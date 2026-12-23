@@ -1,11 +1,11 @@
 <!-- area: Networking -->
 ### Added
-- Server-ordered sessions (`Net::serve`) check and resync like classic
+- Server-ordered sessions (`Lockstep::serve`) check and resync like classic
   ones. The server compares every client's check (with the game's
   `StateHash` sections) and names a difference on both sides, with the
-  section, the tick and the player, in `Net::desync`, in `Net::desyncs` for
-  one tick and in a report when `Net::desync_reports` is on. With
-  `Net::resyncs(max)` on the server, a client whose game differs takes the
+  section, the tick and the player, in `Lockstep::desync`, in `Lockstep::desyncs` for
+  one tick and in a report when `Lockstep::desync_reports` is on. With
+  `Lockstep::resyncs(max)` on the server, a client whose game differs takes the
   server's state again through the join capture and transfer, runs the
   ticks since and keeps its slot; the others don't wait. After `max`
   resyncs the next desync drops it with `DropReason::Desynced`, and its

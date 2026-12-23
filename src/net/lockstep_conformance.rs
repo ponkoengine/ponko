@@ -1,11 +1,11 @@
-//! Transport conformance tests for the lockstep protocol ([`Net`]).
+//! Transport conformance tests for the lockstep protocol ([`Lockstep`]).
 //!
 //! Lockstep sits on the private `Transport` trait in `net.rs`: UDP, the
 //! in-memory loopback, the Steam relay or the lobby server's relay
 //! (feature `lobby`; the tests marked with `EVERY_VIA` run through an
 //! in-memory relay server too). These tests drive that seam with
 //! the scripted network in `net/scripted.rs` and a simulated clock
-//! (`Net::ready_at`), so they need no sockets, no threads, no Steam
+//! (`Lockstep::ready_at`), so they need no sockets, no threads, no Steam
 //! installation and no renderer, and they pin what the protocol does when
 //! the transport delays, loses, duplicates, reorders, refuses or fails
 //! packets. `net/message_conformance.rs` is the same for [`NetMessages`](crate::net::NetMessages).
@@ -61,7 +61,7 @@
 //! | A joiner whose loaded world differs from the host's fails the join | `a_joiner_whose_world_loads_differently_reports_the_desync` |
 //! | A game's own state (`JoinState`) reaches the joiner in place of the engine's | `a_games_own_state_joins_through_its_hook` |
 //! | Desyncs in the game's own state (`StateHash`), their reports and resyncs | `desync_conformance.rs` |
-//! | The same in server-ordered sessions (`Net::serve`): desyncs named on the server and the client, resyncs from the server's state, the drop past the resyncs allowed, a joiner whose state differs, and captures shared by joiners and resyncs | `served_conformance.rs` |
+//! | The same in server-ordered sessions (`Lockstep::serve`): desyncs named on the server and the client, resyncs from the server's state, the drop past the resyncs allowed, a joiner whose state differs, and captures shared by joiners and resyncs | `served_conformance.rs` |
 //!
 //! # What the two protocols share, and what stays different
 //!
@@ -92,7 +92,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use super::scripted::{Datagram, EVERY_VIA, Network, Shared, Via, addr, port};
-use super::{GONE, INPUTS, JoinState, MAGIC, MAX_INPUT_BYTES, Net, NetState, PACKET, PlayerChange, VERSION};
+use super::{GONE, INPUTS, JoinState, MAGIC, MAX_INPUT_BYTES, Lockstep, LockstepState, PACKET, PlayerChange, VERSION};
 use crate::{perf::Instant, reflect::WorldReflect};
 use ponko_ecs::World;
 
@@ -109,7 +109,7 @@ struct Session {
     /// The relay server, polled at every step, for sessions through one.
     #[cfg(feature = "lobby")]
     relay: Option<super::lobby::relay::testing::RelayServer>,
-    nets: Vec<Net>,
+    nets: Vec<Lockstep>,
     start: Instant,
     now: Duration,
     /// Per peer: the next simulation tick to run.
@@ -148,11 +148,11 @@ fn input(i: usize, tick: u64, len: usize) -> Vec<u8> {
 }
 
 impl Session {
-    fn new(players: usize, tune: impl Fn(Net) -> Net, script: impl FnOnce(&mut Network)) -> Self {
+    fn new(players: usize, tune: impl Fn(Lockstep) -> Lockstep, script: impl FnOnce(&mut Network)) -> Self {
         Self::with_seeds(players, &vec![SEED; players], tune, script)
     }
     /// [`new`](Self::new), with the peers reaching each other `via` that.
-    fn via(via: Via, players: usize, tune: impl Fn(Net) -> Net, script: impl FnOnce(&mut Network)) -> Self {
+    fn via(via: Via, players: usize, tune: impl Fn(Lockstep) -> Lockstep, script: impl FnOnce(&mut Network)) -> Self {
         match via {
             Via::Direct => Self::new(players, tune, script),
             #[cfg(feature = "lobby")]
@@ -165,18 +165,18 @@ impl Session {
     /// the scripted network, already shaped by `script`), then the room's
     /// host hosts the session and the others join it.
     #[cfg(feature = "lobby")]
-    fn relayed(players: usize, tune: impl Fn(Net) -> Net, script: impl FnOnce(&mut Network)) -> Self {
+    fn relayed(players: usize, tune: impl Fn(Lockstep) -> Lockstep, script: impl FnOnce(&mut Network)) -> Self {
         let net: Shared = Default::default();
         script(&mut net.lock().unwrap());
         let (server, lobbies) = super::lobby::relay::testing::scripted_room(&net, players, STEP);
-        let nets: Vec<Net> = lobbies
+        let nets: Vec<Lockstep> = lobbies
             .into_iter()
             .enumerate()
             .map(|(i, lobby)| {
                 let n = if i == 0 {
-                    Net::host_relay(lobby, players)
+                    Lockstep::host_relay(lobby, players)
                 } else {
-                    Net::join_relay(lobby)
+                    Lockstep::join_relay(lobby)
                 };
                 let mut n = tune(n.expect("in the room"));
                 n.begin(SEED);
@@ -204,15 +204,15 @@ impl Session {
     }
     /// One endpoint per seed; the host expects `players` (so more seeds than
     /// players is one joiner too many).
-    fn with_seeds(players: usize, seeds: &[u64], tune: impl Fn(Net) -> Net, script: impl FnOnce(&mut Network)) -> Self {
+    fn with_seeds(players: usize, seeds: &[u64], tune: impl Fn(Lockstep) -> Lockstep, script: impl FnOnce(&mut Network)) -> Self {
         Self::build(players, players, seeds, tune, script)
     }
     /// A host of `players` slots that starts with `start` endpoints
-    /// ([`Net::start_with`]); the others join later ([`add_joiner`](Self::add_joiner)).
+    /// ([`Lockstep::start_with`]); the others join later ([`add_joiner`](Self::add_joiner)).
     fn started_with(
         players: usize,
         start: usize,
-        tune: impl Fn(Net) -> Net,
+        tune: impl Fn(Lockstep) -> Lockstep,
         script: impl FnOnce(&mut Network),
     ) -> Self {
         Self::build(players, start, &vec![SEED; start], tune, script)
@@ -221,17 +221,17 @@ impl Session {
         players: usize,
         start: usize,
         seeds: &[u64],
-        tune: impl Fn(Net) -> Net,
+        tune: impl Fn(Lockstep) -> Lockstep,
         script: impl FnOnce(&mut Network),
     ) -> Self {
         let net: Shared = Default::default();
         script(&mut net.lock().unwrap());
-        let nets: Vec<Net> = seeds
+        let nets: Vec<Lockstep> = seeds
             .iter()
             .enumerate()
             .map(|(i, &seed)| {
                 let host = (i != 0).then(|| addr(0));
-                let mut n = Net::transported(port(&net, i), host, if i == 0 { players } else { 0 });
+                let mut n = Lockstep::transported(port(&net, i), host, if i == 0 { players } else { 0 });
                 if i == 0 && start != players {
                     n = n.start_with(start);
                 }
@@ -268,9 +268,9 @@ impl Session {
     }
     /// A new endpoint that joins (with `tune`), at the next free address;
     /// returns its index.
-    fn add_joiner(&mut self, tune: impl Fn(Net) -> Net) -> usize {
+    fn add_joiner(&mut self, tune: impl Fn(Lockstep) -> Lockstep) -> usize {
         let i = self.nets.len();
-        let mut n = tune(Net::transported(port(&self.net, i), Some(addr(0)), 0));
+        let mut n = tune(Lockstep::transported(port(&self.net, i), Some(addr(0)), 0));
         n.begin(SEED);
         self.nets.push(n);
         self.ticks.push(0);
@@ -305,7 +305,7 @@ impl Session {
         self.advance_with_input(i, |net, tick| net.set_input_bytes(&input(i, tick, len)))
     }
 
-    fn advance_with_input(&mut self, i: usize, submit: impl FnOnce(&mut Net, u64)) -> bool {
+    fn advance_with_input(&mut self, i: usize, submit: impl FnOnce(&mut Lockstep, u64)) -> bool {
         if let Some((arrival, mut state)) = self.nets[i].take_arrival() {
             let world = self.worlds[i].get_or_insert_with(sim_world);
             let loaded = super::join::load_world(world, &arrival, state.as_deref_mut());
@@ -435,8 +435,8 @@ impl Session {
     fn errors(&self) -> Vec<Option<String>> {
         self.nets.iter().map(|n| n.error().map(str::to_string)).collect()
     }
-    fn states(&self) -> Vec<NetState> {
-        self.nets.iter().map(Net::state).collect()
+    fn states(&self) -> Vec<LockstepState> {
+        self.nets.iter().map(Lockstep::state).collect()
     }
     /// Every peer saw, for every tick it ran, exactly what each player set
     /// `delay` ticks before (nothing for the first `delay` ticks).
@@ -517,7 +517,7 @@ fn only_proven_addresses_count(mut s: Session) {
     let at = s.ticks[0];
     s.run_to(at + 40);
     assert!(
-        s.states().iter().all(|&state| state == NetState::Running),
+        s.states().iter().all(|&state| state == LockstepState::Running),
         "{:?}",
         s.errors()
     );
@@ -560,7 +560,7 @@ fn every_peer_sees_the_same_inputs_through_latency() {
             "{via:?}: latency costs steps: {delayed} vs {instant}"
         );
         s.assert_inputs(3);
-        assert_eq!(s.states(), [NetState::Running; 3]);
+        assert_eq!(s.states(), [LockstepState::Running; 3]);
         let mut players = [s.nets[1].player(), s.nets[2].player()];
         players.sort_unstable();
         assert_eq!(players, [1, 2], "{via:?}");
@@ -589,7 +589,7 @@ fn loss_duplication_and_reordering_cost_only_time() {
         );
         s.run_to(200);
         s.assert_inputs(3);
-        assert_eq!(s.states(), [NetState::Running; 3], "{via:?}");
+        assert_eq!(s.states(), [LockstepState::Running; 3], "{via:?}");
     }
 }
 
@@ -608,7 +608,7 @@ fn random_loss_and_jitter_cost_only_time() {
         );
         s.run_to(150);
         s.assert_inputs(3);
-        assert_eq!(s.states(), [NetState::Running; 4], "{via:?}");
+        assert_eq!(s.states(), [LockstepState::Running; 4], "{via:?}");
     }
 }
 
@@ -629,7 +629,7 @@ fn refused_and_failed_sends_are_loss_and_recover() {
     s.run_to(60);
     s.assert_inputs(3);
     assert_eq!(s.net.lock().unwrap().refused, 25);
-    assert_eq!(s.states(), [NetState::Running; 2]);
+    assert_eq!(s.states(), [LockstepState::Running; 2]);
 }
 
 #[test]
@@ -657,7 +657,7 @@ fn a_transport_failure_ends_the_session_with_its_message() {
         n.fail_transport.insert(addr(1), "the lobby is gone".into());
     });
     s.step(1);
-    assert_eq!(s.nets[1].state(), NetState::Lost);
+    assert_eq!(s.nets[1].state(), LockstepState::Lost);
     assert_eq!(s.nets[1].error(), Some("the lobby is gone"));
     let stopped = s.ticks[1];
     s.step(10);
@@ -675,12 +675,12 @@ fn a_silent_peer_is_lost_after_the_timeout_in_simulated_time() {
         // Silence shorter than the timeout only stalls.
         while s.now - cut_at + STEP <= timeout {
             s.step(1);
-            assert_eq!(s.states(), [NetState::Running; 2], "{via:?} after {:?}", s.now - cut_at);
+            assert_eq!(s.states(), [LockstepState::Running; 2], "{via:?} after {:?}", s.now - cut_at);
         }
         s.step(3);
         // The host drops the silent client and plays on; the client,
         // which can't go on without the host, loses the session.
-        assert_eq!(s.states(), [NetState::Running, NetState::Lost], "{via:?}");
+        assert_eq!(s.states(), [LockstepState::Running, LockstepState::Lost], "{via:?}");
         assert_eq!(s.nets[1].error(), Some("player 0 stopped answering"));
         assert!(!s.nets[0].is_present(1), "{via:?}: the slot is vacant");
         // The link coming back doesn't revive the client.
@@ -696,18 +696,18 @@ fn a_silent_peer_is_lost_after_the_timeout_in_simulated_time() {
 fn joining_gives_up_after_the_timeout_when_nobody_answers() {
     let timeout = Duration::from_millis(300);
     let net: Shared = Default::default();
-    let mut guest = Net::transported(port(&net, 1), Some(addr(0)), 0).timeout(timeout);
+    let mut guest = Lockstep::transported(port(&net, 1), Some(addr(0)), 0).timeout(timeout);
     guest.begin(SEED);
     let start = Instant::now();
     let mut now = Duration::ZERO;
     while now <= timeout {
         assert!(!guest.ready_at(0, start + now));
         assert!(guest.waited(start + now), "still trying after {now:?}");
-        assert_eq!(guest.state(), NetState::Connecting);
+        assert_eq!(guest.state(), LockstepState::Connecting);
         now += STEP;
     }
     assert!(!guest.waited(start + now));
-    assert_eq!(guest.state(), NetState::Lost);
+    assert_eq!(guest.state(), LockstepState::Lost);
     // The reason names the causes, a host of another engine version among
     // them: its hellos are ignored, never answered (STABILITY.md).
     let error = guest.error().expect("a reason");
@@ -726,7 +726,7 @@ fn a_host_gives_up_after_the_timeout_and_says_who_joined() {
     let timeout = Duration::from_millis(300);
     let mut s = Session::with_seeds(3, &[SEED, SEED], |n| n.timeout(timeout), |_| {});
     s.step(10);
-    assert_eq!(s.nets[0].state(), NetState::Connecting);
+    assert_eq!(s.nets[0].state(), LockstepState::Connecting);
     let start = s.at();
     let mut now = Duration::ZERO;
     while s.nets[0].waited(start + now) {
@@ -778,7 +778,7 @@ fn malformed_foreign_and_forged_packets_are_ignored() {
     }
     s.run_to(80);
     s.assert_inputs(3);
-    assert_eq!(s.states(), [NetState::Running; 3]);
+    assert_eq!(s.states(), [LockstepState::Running; 3]);
 }
 
 #[test]
@@ -819,7 +819,7 @@ fn relayed_packets_with_the_largest_inputs_fit_the_mtu() {
         s.input_len = MAX_INPUT_BYTES;
         s.run_to(40);
         s.assert_inputs(3);
-        assert_eq!(s.states(), vec![NetState::Running; players]);
+        assert_eq!(s.states(), vec![LockstepState::Running; players]);
         let largest = s.net.lock().unwrap().largest;
         assert!(
             largest > MAX_INPUT_BYTES && largest <= super::scripted::MTU,
@@ -833,16 +833,16 @@ fn a_full_host_and_a_different_seed_refuse_the_joiner() {
     // Three endpoints, a host for two: the second joiner is one too many.
     let mut s = Session::with_seeds(2, &[SEED; 3], |n| n, |_| {});
     s.step(30);
-    assert_eq!(s.states()[..2], [NetState::Running; 2]);
-    assert_eq!(s.nets[2].state(), NetState::Lost);
+    assert_eq!(s.states()[..2], [LockstepState::Running; 2]);
+    assert_eq!(s.nets[2].state(), LockstepState::Lost);
     assert_eq!(s.nets[2].error(), Some("the session is full"));
     assert!(s.ticks[0] > 10 && s.ticks[2] == 0, "the session went on without it");
 
     let mut s = Session::with_seeds(2, &[SEED, SEED + 1], |n| n, |_| {});
     s.step(30);
-    assert_eq!(s.nets[1].state(), NetState::Lost);
+    assert_eq!(s.nets[1].state(), LockstepState::Lost);
     assert_eq!(s.nets[1].error(), Some("the host uses a different Game::seed"));
-    assert_eq!(s.nets[0].state(), NetState::Connecting, "the host keeps waiting");
+    assert_eq!(s.nets[0].state(), LockstepState::Connecting, "the host keeps waiting");
 }
 
 #[test]
@@ -873,7 +873,7 @@ fn different_worlds_are_reported_on_both_sides() {
             );
             assert_eq!(d.components, ["Transform2D"]);
         }
-        assert_eq!(s.states(), [NetState::Running; 2], "a desync is reported, not fatal");
+        assert_eq!(s.states(), [LockstepState::Running; 2], "a desync is reported, not fatal");
     }
 }
 
@@ -990,7 +990,7 @@ fn through_the_relay_a_host_leaving_ends_at_once_and_a_client_frees_its_slot() {
     for leaver in [0, 2] {
         let mut s = Session::relayed(3, |n| n, |_| {});
         s.run_to(20);
-        assert_eq!(s.states(), vec![NetState::Running; 3]);
+        assert_eq!(s.states(), vec![LockstepState::Running; 3]);
         let player = s.nets[leaver].player();
         s.nets[leaver]
             .relay_lobby()
@@ -999,10 +999,10 @@ fn through_the_relay_a_host_leaving_ends_at_once_and_a_client_frees_its_slot() {
             .unwrap();
         // Well within the 10 s timeout: a few relay round trips.
         s.step(20);
-        assert_eq!(s.nets[leaver].state(), NetState::Lost);
+        assert_eq!(s.nets[leaver].state(), LockstepState::Lost);
         if leaver == 0 {
             for i in [1, 2] {
-                assert_eq!(s.nets[i].state(), NetState::Lost, "endpoint {i} after the host left");
+                assert_eq!(s.nets[i].state(), LockstepState::Lost, "endpoint {i} after the host left");
                 assert_eq!(s.nets[i].error(), Some("the host left the lobby room"), "endpoint {i}");
             }
         } else {
@@ -1010,7 +1010,7 @@ fn through_the_relay_a_host_leaving_ends_at_once_and_a_client_frees_its_slot() {
             s.run_peer_to(0, at + 20);
             s.run_peer_to(1, at + 20);
             for i in [0, 1] {
-                assert_eq!(s.nets[i].state(), NetState::Running, "endpoint {i} after a client left");
+                assert_eq!(s.nets[i].state(), LockstepState::Running, "endpoint {i} after a client left");
                 assert!(!s.nets[i].is_present(player), "endpoint {i}");
             }
         }
@@ -1028,7 +1028,7 @@ fn every_releases_lockstep_hello_is_welcomed_or_ignored_by_its_version() {
         let net: Shared = Default::default();
         // Three players: the one guest is welcomed (or not) and the game
         // still waits for the third, so the host only answers hellos.
-        let mut host = Net::transported(port(&net, 0), None, 3);
+        let mut host = Lockstep::transported(port(&net, 0), None, 3);
         host.begin(RELEASE_SEED);
         net.lock().unwrap().inject(addr(1), addr(0), hello.clone());
         let start = Instant::now();
@@ -1058,7 +1058,7 @@ fn every_releases_lockstep_hello_is_welcomed_or_ignored_by_its_version() {
                 "{tag} speaks lockstep {}, this build {VERSION}: its hello is ignored, got {answers:?}",
                 hello[4]
             );
-            assert_eq!(host.state(), NetState::Connecting, "{tag}: the host keeps waiting");
+            assert_eq!(host.state(), LockstepState::Connecting, "{tag}: the host keeps waiting");
         }
     }
 }
@@ -1177,7 +1177,7 @@ fn third_joins(ticks: u64, after: u64, script: impl FnOnce(&mut Network)) -> Ses
     let target = s.ticks[0] + after;
     s.run_peer_to(j, target);
     s.assert_agree();
-    assert_eq!(s.states(), [NetState::Running; 3], "errors {:?}", s.errors());
+    assert_eq!(s.states(), [LockstepState::Running; 3], "errors {:?}", s.errors());
     assert!(s.nets.iter().all(|n| n.desync().is_none()), "a desync after the join");
     assert_eq!(s.nets[j].player(), 2);
     s
@@ -1243,7 +1243,7 @@ fn two_players_join_at_once() {
     s.run_peer_to(a, target);
     s.run_peer_to(b, target);
     s.assert_agree();
-    assert_eq!(s.states(), [NetState::Running; 4], "errors {:?}", s.errors());
+    assert_eq!(s.states(), [LockstepState::Running; 4], "errors {:?}", s.errors());
     let mut players = [s.nets[a].player(), s.nets[b].player()];
     players.sort_unstable();
     assert_eq!(players, [2, 3]);
@@ -1254,7 +1254,7 @@ fn two_players_join_at_once() {
 fn a_session_starts_with_fewer_players_and_runs_on_its_own() {
     let mut s = Session::started_with(4, 1, |n| n, |_| {}).simulated();
     s.run_to(50);
-    assert_eq!(s.states(), [NetState::Running]);
+    assert_eq!(s.states(), [LockstepState::Running]);
     assert!(s.nets[0].is_present(0));
     assert!(!s.nets[0].is_present(1), "vacant slots have nobody");
     assert!(
@@ -1292,7 +1292,7 @@ fn a_leaving_player_frees_the_slot_and_the_session_goes_on() {
     let steps = s.run_peer_to(0, left_at + 30) + s.run_peer_to(1, left_at + 30);
     assert!(steps <= 40, "{steps} steps for 30 ticks");
     for i in [0, 1] {
-        assert_eq!(s.nets[i].state(), NetState::Running);
+        assert_eq!(s.nets[i].state(), LockstepState::Running);
         assert!(!s.nets[i].is_present(player));
         let left: Vec<u64> = s.changes[i]
             .iter()
@@ -1324,8 +1324,8 @@ fn a_dropped_player_rejoins_its_slot_with_the_token() {
     });
     let cut = s.ticks[0];
     s.run_peer_to(0, cut + 20);
-    assert_eq!(s.nets[gone].state(), NetState::Lost);
-    assert_eq!(s.nets[0].state(), NetState::Running);
+    assert_eq!(s.nets[gone].state(), LockstepState::Lost);
+    assert_eq!(s.nets[0].state(), LockstepState::Running);
     assert!(!s.nets[0].is_present(player));
     let stalled = s.stalls[0].0 as u32;
     assert!(STEP * stalled <= timeout + 4 * STEP, "the host stalled {stalled} steps");
@@ -1336,7 +1336,7 @@ fn a_dropped_player_rejoins_its_slot_with_the_token() {
     assert_eq!(s.nets[back].player(), player, "its old slot");
     s.assert_agree();
     for i in [0, 1, back] {
-        assert_eq!(s.nets[i].state(), NetState::Running, "endpoint {i}: {:?}", s.errors());
+        assert_eq!(s.nets[i].state(), LockstepState::Running, "endpoint {i}: {:?}", s.errors());
         assert!(s.nets[i].is_present(player));
     }
     let changes = |i: usize| -> Vec<PlayerChange> { s.changes[i].iter().map(|&(_, c)| c).collect() };
@@ -1360,11 +1360,11 @@ fn a_damaged_state_fails_the_join_and_leaves_the_others_running() {
     });
     let j = s.add_joiner(|n| n);
     s.step(300);
-    assert_eq!(s.nets[j].state(), NetState::Lost);
+    assert_eq!(s.nets[j].state(), LockstepState::Lost);
     let error = s.nets[j].error().expect("a reason");
     assert!(error.contains("arrived damaged"), "{error}");
     assert_eq!(s.ticks[j], 0, "it ran nothing");
-    assert_eq!(&s.states()[..2], [NetState::Running; 2]);
+    assert_eq!(&s.states()[..2], [LockstepState::Running; 2]);
     assert!(s.ticks[0] > 200, "the others never waited for it");
     assert!(!s.nets[0].is_present(2));
 }
@@ -1381,10 +1381,10 @@ fn a_joiner_whose_world_loads_differently_reports_the_desync() {
     w.reflect_resource::<Total>();
     s.worlds[j] = Some(w);
     s.step(300);
-    assert_eq!(s.nets[j].state(), NetState::Lost);
+    assert_eq!(s.nets[j].state(), LockstepState::Lost);
     let error = s.nets[j].error().expect("a reason");
     assert!(error.starts_with("joining at tick "), "{error}");
-    assert_eq!(&s.states()[..2], [NetState::Running; 2]);
+    assert_eq!(&s.states()[..2], [LockstepState::Running; 2]);
 }
 
 #[test]
@@ -1407,7 +1407,7 @@ fn a_games_own_state_joins_through_its_hook() {
     // joiner's would differ from its first tick on.
     s.assert_agree();
     assert_ne!(*counters[2].lock().unwrap(), 0);
-    assert_eq!(s.states(), [NetState::Running; 3]);
+    assert_eq!(s.states(), [LockstepState::Running; 3]);
 }
 
 #[path = "served_conformance.rs"]

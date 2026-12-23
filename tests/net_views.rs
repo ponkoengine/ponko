@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use ponko::net::{Desync, JoinState, LoopbackLink, Net, NetState, ServeOptions, StateHash, StateSections};
+use ponko::net::{Desync, JoinState, LoopbackLink, Lockstep, LockstepState, ServeOptions, StateHash, StateSections};
 use ponko::prelude::*;
 use ponko::render::Mesh;
 
@@ -107,7 +107,7 @@ struct Seen {
     resyncs: u32,
     /// The tick the last resync or join's state was captured before.
     loaded_from: Option<u64>,
-    state: Option<NetState>,
+    state: Option<LockstepState>,
     player: usize,
     /// This peer's view entities alive at the end, and their positions.
     view_at_end: Vec<Vec3>,
@@ -117,7 +117,7 @@ struct Seen {
 
 /// Runs a peer per session: clients to their tick `end`, a dedicated server
 /// (when `server` is set, the first session) until every client stopped.
-fn play(nets: Vec<Net>, peers: Vec<Peer>, end: u64, server: bool) -> Vec<Seen> {
+fn play(nets: Vec<Lockstep>, peers: Vec<Peer>, end: u64, server: bool) -> Vec<Seen> {
     let clients = if server { nets.len() - 1 } else { nets.len() };
     let done = Arc::new(AtomicUsize::new(0));
     let threads: Vec<_> = nets
@@ -144,13 +144,13 @@ fn play(nets: Vec<Net>, peers: Vec<Peer>, end: u64, server: bool) -> Vec<Seen> {
                     .lockstep(net)
                     .sim_system(|ctx: &mut Ctx| {
                         if ctx.net.has_player() {
-                            let cell = (ctx.time.sim_tick() * 7 + ctx.net.player() as u64 * 5) % CELLS as u64;
-                            ctx.net.set_input(&(cell as u16));
+                            let cell = (ctx.time.sim_tick() * 7 + ctx.net.lockstep.player() as u64 * 5) % CELLS as u64;
+                            ctx.net.lockstep.set_input(&(cell as u16));
                         }
                     })
                     .sim_system(move |ctx: &mut Ctx| {
                         let tick = ctx.time.sim_tick();
-                        let plants: Vec<(usize, u16)> = (0..ctx.net.players())
+                        let plants: Vec<(usize, u16)> = (0..ctx.net.lockstep.players())
                             .filter_map(|p| ctx.net.input::<u16>(p).map(|c| (p, c)))
                             .collect();
                         let field = ctx.world.resource_mut::<Field>();
@@ -168,11 +168,11 @@ fn play(nets: Vec<Net>, peers: Vec<Peer>, end: u64, server: bool) -> Vec<Seen> {
                         let hash = field.hash;
                         let mut s = seen.lock().unwrap();
                         s.hashes.insert(tick, hash);
-                        s.desyncs.extend(ctx.net.desyncs().iter().cloned());
-                        s.resyncs = ctx.net.resync_count();
-                        s.loaded_from = ctx.net.join_stats().map(|j| j.tick).or(s.loaded_from);
-                        s.state = Some(ctx.net.state());
-                        s.player = ctx.net.player();
+                        s.desyncs.extend(ctx.net.lockstep.desyncs().iter().cloned());
+                        s.resyncs = ctx.net.lockstep.resync_count();
+                        s.loaded_from = ctx.net.lockstep.join_stats().map(|j| j.tick).or(s.loaded_from);
+                        s.state = Some(ctx.net.lockstep.state());
+                        s.player = ctx.net.lockstep.player();
                         let finished = if is_server {
                             all_done.load(Ordering::SeqCst) >= clients || started.elapsed().as_secs() > 60
                         } else {
@@ -226,9 +226,9 @@ fn link() -> LoopbackLink {
 }
 
 /// A dedicated server without a view, and `views.len()` clients with theirs.
-fn served(game_state_only: bool, resyncs: u32) -> Vec<Net> {
+fn served(game_state_only: bool, resyncs: u32) -> Vec<Lockstep> {
     let options = ServeOptions::default().with_dedicated(true).with_max_players(4);
-    Net::serve_loopback(3, options, link())
+    Lockstep::serve_loopback(3, options, link())
         .into_iter()
         .map(|n| {
             let n = n

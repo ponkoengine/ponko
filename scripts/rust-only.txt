@@ -48,9 +48,9 @@ Ui::sparkline                    ui-widgets.md     # same
 Ui::set_italic                   ui.md             # not bound yet; an italic font file set as the label's font
 Smoothing                        networking.md     # generic over what is drawn (Smooth types); C and C++ fade the correction offset themselves
 Physics3D::move_character        physics3d.md      # C and C++ characters walk with the physics step only; no replay of one tick
-Net::accept_web                  networking.md     # not bound yet; C and C++ hosts take UDP players only
-Net::join_web                    networking.md     # same; C and C++ web games have no web endpoint yet
-Net::web_addr                    networking.md     # same
+Lockstep::accept_web                  networking.md     # not bound yet; C and C++ hosts take UDP players only
+Lockstep::join_web                    networking.md     # same; C and C++ web games have no web endpoint yet
+Lockstep::web_addr                    networking.md     # same
 NetMessages::accept_web          networking.md     # same
 NetMessages::join_web            networking.md     # same
 NetMessages::web_addr            networking.md     # same
@@ -60,9 +60,9 @@ Signaling                        webrtc.md         # C and C++ WebRTC endpoints 
 RtcConfig::turn                  webrtc.md         # not bound yet: C and C++ WebRTC endpoints take STUN servers only (stun_urls)
 RtcConfig::relay_only            webrtc.md         # same; it needs TURN servers
 RtcConfig::turn_servers          webrtc.md         # same
-Net::host_relay                  lobby.md          # not bound yet; C and C++ games relay their own packets with ponko_lobby_relay
-Net::join_relay                  lobby.md          # same
-Net::relay_lobby                 lobby.md          # same
+Lockstep::host_relay                  lobby.md          # not bound yet; C and C++ games relay their own packets with ponko_lobby_relay
+Lockstep::join_relay                  lobby.md          # same
+Lockstep::relay_lobby                 lobby.md          # same
 NetMessages::host_relay          lobby.md          # same
 NetMessages::join_relay          lobby.md          # same
 NetMessages::relay_lobby         lobby.md          # same

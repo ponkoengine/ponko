@@ -12,7 +12,7 @@ use std::thread;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ponko::net::{
-    Desync, DropReason, JoinState, LoopbackLink, Net, NetState, PlayerChange, ServeOptions, StateHash, StateSections,
+    Desync, DropReason, JoinState, LoopbackLink, Lockstep, LockstepState, PlayerChange, ServeOptions, StateHash, StateSections,
 };
 use ponko::prelude::*;
 
@@ -89,14 +89,14 @@ struct Seen {
     resyncs: u32,
     /// The tick the last resync's state was captured before.
     resynced_from: Option<u64>,
-    state: Option<NetState>,
+    state: Option<LockstepState>,
     /// Its player number (endpoints join in any order).
     player: usize,
 }
 
 /// Runs a peer per session until tick `end`; peer `diverge.0` corrupts its
 /// own field once, after `diverge.1` of its ticks.
-fn play(nets: Vec<Net>, end: u64, diverge: Option<(usize, u64)>) -> Vec<Seen> {
+fn play(nets: Vec<Lockstep>, end: u64, diverge: Option<(usize, u64)>) -> Vec<Seen> {
     let threads: Vec<_> = nets
         .into_iter()
         .enumerate()
@@ -109,12 +109,12 @@ fn play(nets: Vec<Net>, end: u64, diverge: Option<(usize, u64)>) -> Vec<Seen> {
                 Game::new("desync", 1, 1)
                     .lockstep(net)
                     .sim_system(|ctx: &mut Ctx| {
-                        let cell = (ctx.time.sim_tick() * 7 + ctx.net.player() as u64 * 5) % CELLS as u64;
-                        ctx.net.set_input(&(cell as u16));
+                        let cell = (ctx.time.sim_tick() * 7 + ctx.net.lockstep.player() as u64 * 5) % CELLS as u64;
+                        ctx.net.lockstep.set_input(&(cell as u16));
                     })
                     .sim_system(move |ctx: &mut Ctx| {
                         let tick = ctx.time.sim_tick();
-                        let plants: Vec<(usize, u16)> = (0..ctx.net.players())
+                        let plants: Vec<(usize, u16)> = (0..ctx.net.lockstep.players())
                             .filter_map(|p| ctx.net.input::<u16>(p).map(|c| (p, c)))
                             .collect();
                         let field = ctx.world.resource_mut::<Field>();
@@ -132,13 +132,13 @@ fn play(nets: Vec<Net>, end: u64, diverge: Option<(usize, u64)>) -> Vec<Seen> {
                         let hash = field.hash;
                         let mut s = seen.lock().unwrap();
                         s.hashes.insert(tick, hash);
-                        s.desyncs.extend(ctx.net.desyncs().iter().cloned());
-                        s.resyncs = ctx.net.resync_count();
+                        s.desyncs.extend(ctx.net.lockstep.desyncs().iter().cloned());
+                        s.resyncs = ctx.net.lockstep.resync_count();
                         if s.resyncs > 0 {
-                            s.resynced_from = ctx.net.join_stats().map(|j| j.tick);
+                            s.resynced_from = ctx.net.lockstep.join_stats().map(|j| j.tick);
                         }
-                        s.state = Some(ctx.net.state());
-                        s.player = ctx.net.player();
+                        s.state = Some(ctx.net.lockstep.state());
+                        s.player = ctx.net.lockstep.player();
                         if tick == end {
                             ctx.quit();
                         }
@@ -154,8 +154,8 @@ fn play(nets: Vec<Net>, end: u64, diverge: Option<(usize, u64)>) -> Vec<Seen> {
 }
 
 /// Three loopback sessions with the field in their checks and joins.
-fn sessions(resyncs: u32, reports: Option<&Path>) -> Vec<Net> {
-    Net::loopback(3)
+fn sessions(resyncs: u32, reports: Option<&Path>) -> Vec<Lockstep> {
+    Lockstep::loopback(3)
         .into_iter()
         .map(|n| {
             let n = n
@@ -216,24 +216,24 @@ fn a_diverged_client_is_reported_resynced_and_back_in_step() {
         assert_eq!(diverged.hashes[&tick], host.hashes[&tick], "tick {tick}");
         assert_eq!(other.hashes[&tick], host.hashes[&tick], "tick {tick}");
     }
-    assert!(seen.iter().all(|s| s.state == Some(NetState::Running)));
+    assert!(seen.iter().all(|s| s.state == Some(LockstepState::Running)));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
 // ---------------------------------------------------------------------------
-// Server-ordered sessions (`Net::serve`): the server is the reference.
+// Server-ordered sessions (`Lockstep::serve`): the server is the reference.
 
 /// What one peer of a server-ordered session saw.
 #[derive(Default)]
 struct Served {
     /// The field's hash after each tick (a tick run again overwrites it).
     hashes: BTreeMap<u64, u64>,
-    /// Every tick whose `ctx.net.desyncs()` wasn't empty, with them.
+    /// Every tick whose `ctx.net.lockstep.desyncs()` wasn't empty, with them.
     desync_ticks: Vec<(u64, Vec<Desync>)>,
     resyncs: u32,
     /// The tick the last resync's state was captured before.
     resynced_from: Option<u64>,
-    state: Option<NetState>,
+    state: Option<LockstepState>,
     player: usize,
     players: usize,
     /// When each tick ran.
@@ -264,7 +264,7 @@ fn serve_play(resyncs: u32, reports: Option<&Path>, faults: &[Fault], end: u64) 
         .delay(std::time::Duration::from_millis(3))
         .jitter(std::time::Duration::from_millis(3));
     let options = ServeOptions::default().with_dedicated(true).with_max_players(clients);
-    let nets = Net::serve_loopback(clients, options, link);
+    let nets = Lockstep::serve_loopback(clients, options, link);
     let done = Arc::new(AtomicUsize::new(0));
     let threads: Vec<_> = nets
         .into_iter()
@@ -292,13 +292,13 @@ fn serve_play(resyncs: u32, reports: Option<&Path>, faults: &[Fault], end: u64) 
                     .lockstep(net)
                     .sim_system(|ctx: &mut Ctx| {
                         if ctx.net.has_player() {
-                            let cell = (ctx.time.sim_tick() * 7 + ctx.net.player() as u64 * 5) % CELLS as u64;
-                            ctx.net.set_input(&(cell as u16));
+                            let cell = (ctx.time.sim_tick() * 7 + ctx.net.lockstep.player() as u64 * 5) % CELLS as u64;
+                            ctx.net.lockstep.set_input(&(cell as u16));
                         }
                     })
                     .sim_system(move |ctx: &mut Ctx| {
                         let tick = ctx.time.sim_tick();
-                        let plants: Vec<(usize, u16)> = (0..ctx.net.players())
+                        let plants: Vec<(usize, u16)> = (0..ctx.net.lockstep.players())
                             .filter_map(|p| ctx.net.input::<u16>(p).map(|c| (p, c)))
                             .collect();
                         let field = ctx.world.resource_mut::<Field>();
@@ -319,24 +319,24 @@ fn serve_play(resyncs: u32, reports: Option<&Path>, faults: &[Fault], end: u64) 
                         let mut s = seen.lock().unwrap();
                         s.hashes.insert(tick, hash);
                         s.times.push((tick, std::time::Instant::now()));
-                        if !ctx.net.desyncs().is_empty() {
-                            s.desync_ticks.push((tick, ctx.net.desyncs().to_vec()));
+                        if !ctx.net.lockstep.desyncs().is_empty() {
+                            s.desync_ticks.push((tick, ctx.net.lockstep.desyncs().to_vec()));
                         }
                         for d in ctx.net.drops() {
                             s.drops.push((tick, d.player, d.reason));
                         }
-                        for &c in ctx.net.player_changes() {
+                        for &c in ctx.net.lockstep.player_changes() {
                             s.changes.push((tick, c));
                         }
-                        s.resyncs = ctx.net.resync_count();
+                        s.resyncs = ctx.net.lockstep.resync_count();
                         if s.resyncs > 0 {
-                            s.resynced_from = ctx.net.join_stats().map(|j| j.tick);
+                            s.resynced_from = ctx.net.lockstep.join_stats().map(|j| j.tick);
                         }
-                        s.state = Some(ctx.net.state());
-                        s.player = ctx.net.player();
-                        s.players = ctx.net.players();
+                        s.state = Some(ctx.net.lockstep.state());
+                        s.player = ctx.net.lockstep.player();
+                        s.players = ctx.net.lockstep.players();
                         if server {
-                            for p in 0..ctx.net.players() {
+                            for p in 0..ctx.net.lockstep.players() {
                                 if let Some(link) = ctx.net.player_link(p) {
                                     s.link_resyncs.insert(p, link.resyncs);
                                 }
@@ -447,7 +447,7 @@ fn a_served_client_that_diverges_resyncs_while_the_others_go_on() {
     for gap in gaps {
         assert!(gap < std::time::Duration::from_millis(250), "{gap:?}");
     }
-    assert!(seen.iter().all(|s| s.state == Some(NetState::Running)));
+    assert!(seen.iter().all(|s| s.state == Some(LockstepState::Running)));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

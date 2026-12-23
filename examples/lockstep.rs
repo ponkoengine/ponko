@@ -27,7 +27,7 @@
 #[allow(unused_imports)]
 use ponko::d2::*;
 #[allow(unused_imports)]
-use ponko::net::{Net, NetState};
+use ponko::net::{Lockstep, LockstepState};
 use ponko::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -53,7 +53,7 @@ fn read_keys(ctx: &mut Ctx) {
         }
     }
     pad.shove = ctx.input.key_down(Key::Space);
-    ctx.net.set_input(&pad);
+    ctx.net.lockstep.set_input(&pad);
 }
 // ANCHOR_END: input
 
@@ -71,7 +71,7 @@ fn spawn_crabs(ctx: &mut Ctx) {
     if ctx.time.sim_tick() > 0 {
         return;
     }
-    let players = ctx.net.players().max(1);
+    let players = ctx.net.lockstep.players().max(1);
     for player in 0..players {
         let x = 100.0 + 600.0 * player as f32 / (players.max(2) - 1) as f32;
         ctx.world.spawn((
@@ -88,7 +88,7 @@ fn spawn_crabs(ctx: &mut Ctx) {
 /// The simulation: every peer runs it on every player's input, in the
 /// same order, so every peer ends up with the same world.
 fn move_crabs(ctx: &mut Ctx) {
-    let pads: Vec<Pad> = (0..ctx.net.players())
+    let pads: Vec<Pad> = (0..ctx.net.lockstep.players())
         .map(|p| ctx.net.input::<Pad>(p).unwrap_or_default())
         .collect();
     let dt = ctx.time.dt();
@@ -134,27 +134,27 @@ fn draw(ctx: &mut Ctx) {
     }
     let net = &ctx.net;
     let status = match net.state() {
-        NetState::Connecting => "waiting for the other players...".to_string(),
-        NetState::Running => format!(
+        LockstepState::Connecting => "waiting for the other players...".to_string(),
+        LockstepState::Running => format!(
             "you are player {} of {}, tick {}{}",
             net.player() + 1,
             net.players(),
             ctx.time.sim_tick(),
             net.desync().map_or(String::new(), |d| format!("  DESYNC: {d}"))
         ),
-        NetState::Lost => format!("connection lost: {}", net.error().unwrap_or("?")),
-        NetState::Offline => "offline".into(),
+        LockstepState::Lost => format!("connection lost: {}", net.error().unwrap_or("?")),
+        LockstepState::Offline => "offline".into(),
         _ => String::new(),
     };
     ctx.gfx.draw_text(&status, vec2(20.0, 20.0), 20.0, Color::WHITE);
     #[cfg(feature = "steam")]
-    if ctx.net.state() == NetState::Connecting
-        && let Some(lobby) = ctx.net.steam_lobby()
+    if ctx.net.lockstep.state() == LockstepState::Connecting
+        && let Some(lobby) = ctx.net.lockstep.steam_lobby()
     {
         let text = format!("Steam lobby {}: press I to invite a friend", lobby.raw());
         ctx.gfx.draw_text(&text, vec2(20.0, 50.0), 20.0, Color::WHITE);
         if ctx.input.key_pressed(Key::I) {
-            ctx.net.steam_invite();
+            ctx.net.lockstep.steam_invite();
         }
     }
     if ctx.input.key_pressed(Key::Escape) {
@@ -183,15 +183,15 @@ fn main() {
     // ANCHOR: session
     let net = match args.first().map(String::as_str) {
         Some("host") => {
-            let host = Net::host(at(address.map_or("7777", |a| a)), players);
+            let host = Lockstep::host(at(address.map_or("7777", |a| a)), players);
             match flag("--web") {
                 // Browser players join over WebSocket on this TCP port.
                 Some(web) => host.and_then(|host| host.accept_web(at(web))),
                 None => host,
             }
         }
-        Some("join") => Net::join(address.map_or("127.0.0.1:7777", |a| a)),
-        Some("join-web") => Net::join_web(address.map_or("ws://127.0.0.1:7778", |a| a)),
+        Some("join") => Lockstep::join(address.map_or("127.0.0.1:7777", |a| a)),
+        Some("join-web") => Lockstep::join_web(address.map_or("ws://127.0.0.1:7778", |a| a)),
         _ => {
             eprintln!(
                 "usage: lockstep host [port] [--players n] [--web port] | join <host:port> \
@@ -226,11 +226,11 @@ fn main() {
         .find_map(|pair| pair.strip_prefix("server="))
         .map(str::to_string);
     let server = named.unwrap_or_else(|| format!("ws://{}:7778", location.hostname().unwrap_or_default()));
-    play(Net::join_web(&server).expect("a ws:// or wss:// server URL"));
+    play(Lockstep::join_web(&server).expect("a ws:// or wss:// server URL"));
 }
 
 // ANCHOR: play
-fn play(net: Net) {
+fn play(net: Lockstep) {
     game(net)
         .system(read_keys) // frame system: input out
         .system(draw)
@@ -240,7 +240,7 @@ fn play(net: Net) {
 }
 
 /// What every peer runs: the session and the simulation.
-fn game(net: Net) -> Game {
+fn game(net: Lockstep) -> Game {
     Game::new("Lockstep", 800, 600)
         .lockstep(net)
         .sim_system(spawn_crabs) // sim systems: everyone's input in
@@ -262,7 +262,7 @@ const FINGERPRINT_TICK: u64 = 300;
 struct Fingerprint(Option<u64>, [u32; 8]);
 
 fn fingerprint(ctx: &mut Ctx) {
-    for player in 0..ctx.net.players() {
+    for player in 0..ctx.net.lockstep.players() {
         if ctx.time.sim_tick() < FINGERPRINT_TICK && ctx.net.input::<Pad>(player).is_some_and(|p| p.dir != Vec2::ZERO) {
             ctx.world.resource_mut::<Fingerprint>().1[player] += 1;
         }
@@ -320,7 +320,7 @@ fn report(ctx: &mut Ctx) {
 /// `--headless <ticks>`: plays without a window, a bot at the keys, and
 /// prints the final state. Waits up to a minute for everyone to join.
 #[cfg(not(target_arch = "wasm32"))]
-fn headless(net: Net, ticks: u64) {
+fn headless(net: Lockstep, ticks: u64) {
     let summary = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
     let out = summary.clone();
     game(net.timeout(std::time::Duration::from_secs(60)))
@@ -333,17 +333,17 @@ fn headless(net: Net, ticks: u64) {
 /// The headless player's keys: a different walk for every player.
 #[cfg(not(target_arch = "wasm32"))]
 fn bot(ctx: &mut Ctx) {
-    let step = (ctx.time.sim_tick() / 40 + ctx.net.player() as u64) % 4;
+    let step = (ctx.time.sim_tick() / 40 + ctx.net.lockstep.player() as u64) % 4;
     let dir = [Vec2::X, Vec2::Y, -Vec2::X, -Vec2::Y][step as usize];
     let shove = ctx.time.sim_tick() % 120 == 60;
-    ctx.net.set_input(&Pad { dir, shove });
+    ctx.net.lockstep.set_input(&Pad { dir, shove });
 }
 
 // ANCHOR: steam
 /// Steam: the host creates a friends-only lobby and invites from the
 /// overlay; the friend accepts in Steam. No addresses, no port forwarding.
 #[cfg(feature = "steam")]
-fn steam_session(args: &[String]) -> Option<Net> {
+fn steam_session(args: &[String]) -> Option<Lockstep> {
     let mode = args.first().map(String::as_str);
     let invited = ponko::net::steam_lobby_from_args(); // launched by accepting an invite
     if !matches!(mode, Some("steam" | "steam-join")) && invited.is_none() {
@@ -352,13 +352,13 @@ fn steam_session(args: &[String]) -> Option<Net> {
     // 480 is Valve's test app; a real game uses its own app id.
     let client = ponko::net::SteamClient::init_app(480).expect("Steam must be running and logged in");
     if let Some(lobby) = invited {
-        return Some(Net::steam_join(&client, lobby));
+        return Some(Lockstep::steam_join(&client, lobby));
     }
     if mode == Some("steam") {
-        return Some(Net::steam_host(&client, 2));
+        return Some(Lockstep::steam_host(&client, 2));
     }
     println!("waiting for you to accept a Steam invite...");
     let lobby = ponko::net::steam_wait_for_invite(&client, std::time::Duration::from_secs(300))?;
-    Some(Net::steam_join(&client, lobby))
+    Some(Lockstep::steam_join(&client, lobby))
 }
 // ANCHOR_END: steam

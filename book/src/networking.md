@@ -55,7 +55,7 @@ is late, the simulation waits: frames (drawing, UI) go on, ticks don't.
 
 ### Inputs out, inputs in
 
-A player's input is whatever you send with `ctx.net.set_input(&value)`: a
+A player's input is whatever you send with `ctx.net.lockstep.set_input(&value)`: a
 serde type in Rust (a plain struct in C++, up to 1024 bytes; a
 [server-ordered session](#large-commands) takes larger ones). Set it in a
 frame system from the keys and mouse; the session sends it. Then
@@ -96,7 +96,7 @@ Input set at tick `t` is used at tick `t + input_delay` on every machine
 (default 3 ticks, 50 ms at 60 Hz). That's the time it has to reach the
 others; as long as the round trip is shorter, nobody ever waits. A longer
 delay hides a worse connection but makes controls feel laggier. Set it on
-the host: `Net::host(addr, players)?.input_delay(5)`.
+the host: `Lockstep::host(addr, players)?.input_delay(5)`.
 
 Packets get lost; nobody notices. Every packet repeats all inputs the other
 side hasn't acknowledged yet, so the next one fills the gap.
@@ -121,7 +121,7 @@ ticks (default 60) the peers compare a hash of every
 [reflected](reflection.md) component and resource: the same
 `ponko::reflect::world_hash` your own determinism tests can use, taken part
 by part (`WorldHashParts`), read in place without making JSON. On a
-mismatch, `ctx.net.desync()` reports the tick, the player and **which
+mismatch, `ctx.net.lockstep.desync()` reports the tick, the player and **which
 components differ**, so you know where to look:
 
 ```text
@@ -151,11 +151,11 @@ world differs at all) and `desync.sections` (the game's own):
 ponko lockstep: desync with player 2 at tick 119: section field differ
 ```
 
-`ctx.net.desyncs()` lists the desyncs found since the tick before, for a
-system that shows or collects them; `ctx.net.desync()` keeps the first one
+`ctx.net.lockstep.desyncs()` lists the desyncs found since the tick before, for a
+system that shows or collects them; `ctx.net.lockstep.desync()` keeps the first one
 until a resync.
 
-**Reports.** `Net::desync_reports(dir)` writes a file for every desync
+**Reports.** `Lockstep::desync_reports(dir)` writes a file for every desync
 this peer finds, on both sides of it:
 `desync-t<tick>-p<this player>-vs-p<other>.txt` with the tick, both
 totals, every part's hash on both sides (the differing ones marked) and
@@ -163,24 +163,24 @@ the game's `StateHash::dump` after that tick. Diff the two peers' files
 to see where they went apart. With a dump, every check takes one, so keep
 it cheap or check less often.
 
-**Resyncs.** The host is the reference. With `Net::resyncs(max)` on the
+**Resyncs.** The host is the reference. With `Lockstep::resyncs(max)` on the
 host, a player whose game differs takes the host's state again the way a
 joiner does: the host captures at a tick from which the player still has
 every input, sends the state (the game's `JoinState`, or the world save
 and arrangement), and the player loads it, checks it against the host's
 hash, runs the ticks since from the inputs it kept and goes on in its
-slot, without leaving. Nobody else waits. `ctx.net.resync_count()` counts
-them and `ctx.net.join_stats()` says what the last one cost. A player
+slot, without leaving. Nobody else waits. `ctx.net.lockstep.resync_count()` counts
+them and `ctx.net.lockstep.join_stats()` says what the last one cost. A player
 that desyncs again after `max` resyncs is dropped: its slot goes vacant
 and its session ends with the reason. Without `resyncs`, a desync is only
 reported, as before.
 
 ```rust
-# use ponko::net::{Net, StateSections};
+# use ponko::net::{Lockstep, StateSections};
 # use ponko::prelude::*;
 # struct Economy { hash: u64 }
 # fn main() -> std::io::Result<()> {
-let host = Net::host("0.0.0.0:7777", 8)?
+let host = Lockstep::host("0.0.0.0:7777", 8)?
     .start_with(1)
     .state_hash(|world: &World, sections: &mut StateSections| {
         sections.hash("economy", world.resource::<Economy>().hash);
@@ -224,14 +224,14 @@ joining at tick 2 failed: the loaded state differs from the server's (desync wit
 ```
 
 A game whose simulation lives in its own state (resources it hashes
-itself) says so with **`Net::game_state_only()`** on every peer. The
+itself) says so with **`Lockstep::game_state_only()`** on every peer. The
 checks then compare only its `StateHash` sections, and joins and resyncs
 send only its `JoinState`. A joiner's world, and a resynced player's,
 stays as it is, view entities and all; only the game's state is restored.
 Desyncs still name the game's sections that differ.
 
 ```rust
-# use ponko::net::{JoinState, Net, StateSections};
+# use ponko::net::{JoinState, Lockstep, StateSections};
 # use ponko::prelude::*;
 # struct Economy { hash: u64 }
 # struct EconomyState;
@@ -240,7 +240,7 @@ Desyncs still name the game's sections that differ.
 #     fn restore(&mut self, _: &mut World, _: &[u8]) -> Result<(), String> { Ok(()) }
 # }
 # fn main() -> std::io::Result<()> {
-let host = Net::host("0.0.0.0:7777", 8)?
+let host = Lockstep::host("0.0.0.0:7777", 8)?
     .state_hash(|world: &World, sections: &mut StateSections| {
         sections.hash("economy", world.resource::<Economy>().hash);
     })
@@ -264,14 +264,14 @@ server-ordered sessions.
 
 ### Status
 
-`ctx.net.state()` says where the session is: `Connecting`, `Running`, or
+`ctx.net.lockstep.state()` says where the session is: `Connecting`, `Running`, or
 `Lost` (the host left or was silent for longer than the timeout, 10 s by
 default, the session didn't start within it, or the host refused us; a
 host [frees the slot](#leaving-and-coming-back) of a player who goes
 quiet instead;
-`ctx.net.error()` says why). A host of another Ponko version ignores a
+`ctx.net.lockstep.error()` says why). A host of another Ponko version ignores a
 joiner rather than refusing it, so a joiner that gets no answer says that
-this may be why, and a host still missing players says how many joined. `ctx.net.player()` and
+this may be why, and a host still missing players says how many joined. `ctx.net.lockstep.player()` and
 `players()` say who's who; `stats()` counts packets and bytes sent.
 
 ### Joining a running session
@@ -279,21 +279,21 @@ this may be why, and a host still missing players says how many joined. `ctx.net
 A session doesn't have to wait for everyone: `start_with(n)` on the host
 starts it with `n` players (the host counts), and the other slots are
 **vacant** until somebody joins. A player joins a running session the same
-way as one that is starting: `Net::join(address)`.
+way as one that is starting: `Lockstep::join(address)`.
 
 ```rust
-# use ponko::net::Net;
+# use ponko::net::Lockstep;
 # fn main() -> std::io::Result<()> {
 // Runs at once; up to seven more players drop in and out.
-let host = Net::host("0.0.0.0:7777", 8)?.start_with(1);
+let host = Lockstep::host("0.0.0.0:7777", 8)?.start_with(1);
 # let _ = host;
 # Ok(())
 # }
 ```
 
 In a simulation system, a vacant slot's input is empty, like that of a
-player who set none. `ctx.net.is_present(player)` tells them apart, and
-`ctx.net.player_changes()` says who joined or left in this tick
+player who set none. `ctx.net.lockstep.is_present(player)` tells them apart, and
+`ctx.net.lockstep.player_changes()` says who joined or left in this tick
 (`PlayerChange::Joined(p)`, `PlayerChange::Left(p)`): it is the same tick
 on every peer, so spawning a joiner's units or removing a leaver's from it
 stays deterministic.
@@ -316,12 +316,12 @@ stays deterministic.
    joiner has them. The session goes on meanwhile: nobody waits for a join.
 3. The state travels in chunks of up to 1,370 bytes, at most 256 in
    flight, each acknowledged and resent after 80 ms when it went missing;
-   the joiner shows how far it is with `ctx.net.join_progress()`.
+   the joiner shows how far it is with `ctx.net.lockstep.join_progress()`.
 4. The joiner checks the state (a checksum), **loads** it in place of its
    world (like `Ctx::load_scene`: what that replaces and what it keeps),
    arranges it like the host's, and compares the world's hash with the
    host's at `C`. A mismatch fails the join with a desync report
-   (`ctx.net.desync()`), naming the components that differ.
+   (`ctx.net.lockstep.desync()`), naming the components that differ.
 5. It then **catches up**: it runs the ticks since `C` with the inputs the
    host kept, several per frame, until it has run every tick the host sent.
 6. It tells the host it is ready; the host picks the tick `A` from which
@@ -329,7 +329,7 @@ stays deterministic.
    and, from `A` on, waits for them like for anyone's. Every peer sees
    `PlayerChange::Joined` in tick `A`.
 
-The joiner's `ctx.net.join_stats()` says what it cost: bytes, download,
+The joiner's `ctx.net.lockstep.join_stats()` says what it cost: bytes, download,
 load and catch-up times; the host's says how long the capture held the
 game thread.
 
@@ -364,7 +364,7 @@ rounds, or keep the state that matters in a smaller `JoinState`.
 
 **The game's own state.** A simulation that keeps state outside the ECS
 world (or more than the reflected part of it) gives a `JoinState` with
-`Net::join_state` on every peer: its `capture` writes what a joiner needs,
+`Lockstep::join_state` on every peer: its `capture` writes what a joiner needs,
 its `restore` puts it back, and the engine sends that in place of the
 world. The world's hash is still checked after `restore`.
 
@@ -385,9 +385,9 @@ must register the same reflected components and resources.
   and every peer sees `PlayerChange::Left` in that tick. The others don't
   wait: a goodbye frees the slot at once, a silent player holds them up
   for at most the timeout.
-- **Coming back**: `ctx.net.token()` is a number the host gave this player
+- **Coming back**: `ctx.net.lockstep.token()` is a number the host gave this player
   for its slot. Keep it, and after a crash or a lost connection join with
-  `Net::join(address)?.rejoin(token)`: the player gets their own slot back
+  `Lockstep::join(address)?.rejoin(token)`: the player gets their own slot back
   (if nobody took it meanwhile; otherwise a free one) and catches up like
   any joiner. The token stays theirs until the slot goes to somebody
   else.
@@ -396,7 +396,7 @@ must register the same reflected components and resources.
   session`. To outlive any one player, run the host as a [dedicated
   server](servers.md).
 - **Failures**: a state that arrives damaged, doesn't load, or loads into
-  another world fails the join with the reason in `ctx.net.error()`; the
+  another world fails the join with the reason in `ctx.net.lockstep.error()`; the
   others never notice. A joiner that goes quiet while it downloads or
   catches up is dropped after the timeout, which includes a load that
   takes longer than it.
@@ -411,7 +411,7 @@ players in a byte or a bit of one. For more players, the
 ### Server-ordered sessions
 
 For a persistent game with tens of players on a server, one slow or late
-player must not stall the others. `Net::serve`
+player must not stall the others. `Lockstep::serve`
 starts a **server-ordered** session: the simulation is still lockstep
 (every peer runs every tick from the same inputs), but one peer, the
 server, decides what goes into each tick:
@@ -444,16 +444,16 @@ server, decides what goes into each tick:
   process under [`Game::run_server`](servers.md).
 
 ```rust
-use ponko::net::{Net, ServeOptions};
+use ponko::net::{Lockstep, ServeOptions};
 # fn main() -> std::io::Result<()> {
 // A dedicated server for 64 players, which drops a client 10 s behind.
 let options = ServeOptions::default()
     .with_dedicated(true)
     .with_max_players(64)
     .with_max_behind(600);
-let server = Net::serve("0.0.0.0:7777", options)?;
+let server = Lockstep::serve("0.0.0.0:7777", options)?;
 // Players join it like any session, and rejoin with their token.
-let player = Net::join("127.0.0.1:7777")?;
+let player = Lockstep::join("127.0.0.1:7777")?;
 # let _ = (server, player);
 # Ok(())
 # }
@@ -485,9 +485,9 @@ with the server as the reference: every client sends its check
 (`checksum_every`, with the game's `StateHash` sections) to the server,
 which compares it with its own and sends its own back. A difference is
 named on the server and on the client, each naming the other, with the
-section and the tick, in `ctx.net.desync()`, in `ctx.net.desyncs()` for
+section and the tick, in `ctx.net.lockstep.desync()`, in `ctx.net.lockstep.desyncs()` for
 that one tick and in a report with `desync_reports`. With
-`Net::resyncs(max)` on the server, a client whose game differs takes the
+`Lockstep::resyncs(max)` on the server, a client whose game differs takes the
 server's state again through the same capture and download as a join,
 runs the ticks since and keeps its slot; the server and the other clients
 never wait for it. `ctx.net.player_link(player).resyncs` counts them on
@@ -498,12 +498,12 @@ that reason; it may rejoin with its token. A joiner whose loaded state
 differs from the server's is refused, as in a classic session.
 
 ```rust
-use ponko::net::{Net, ServeOptions, StateSections};
+use ponko::net::{Lockstep, ServeOptions, StateSections};
 # use ponko::prelude::*;
 # struct Economy { hash: u64 }
 # fn main() -> std::io::Result<()> {
 let options = ServeOptions::default().with_dedicated(true).with_max_players(64);
-let server = Net::serve("0.0.0.0:7777", options)?
+let server = Lockstep::serve("0.0.0.0:7777", options)?
     .checksum_every(60)
     .state_hash(|world: &World, sections: &mut StateSections| {
         sections.hash("economy", world.resource::<Economy>().hash);
@@ -528,18 +528,18 @@ a packet reaches every client in parts too and runs there whole, in the
 same tick and order as on the server. Small inputs go as before, with the
 same packets and delay.
 
-`ctx.net.input_limit()` is the limit (the server's, once a client is
+`ctx.net.lockstep.input_limit()` is the limit (the server's, once a client is
 welcomed). `set_input` panics over it; `try_set_input_bytes` returns an
 error instead, and also says `WouldBlock` while the player's earlier large
 commands still wait for the server, so a game can keep a command until it
 goes out:
 
 ```rust
-use ponko::net::{Net, ServeOptions};
+use ponko::net::{Lockstep, ServeOptions};
 # use ponko::prelude::*;
 # fn main() -> std::io::Result<()> {
 let options = ServeOptions::default().with_max_input_bytes(128 * 1024);
-let server = Net::serve("0.0.0.0:7777", options)?;
+let server = Lockstep::serve("0.0.0.0:7777", options)?;
 # let _ = server;
 # Ok(())
 # }
@@ -547,11 +547,11 @@ let server = Net::serve("0.0.0.0:7777", options)?;
 /// Sends `command` (the game's own encoding), or keeps it for a later frame.
 fn send_command(ctx: &mut Ctx, command: &mut Option<Vec<u8>>) {
     let Some(bytes) = command.as_deref() else { return };
-    match ctx.net.try_set_input_bytes(bytes) {
+    match ctx.net.lockstep.try_set_input_bytes(bytes) {
         Ok(()) => *command = None,
         Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
         Err(e) => {
-            // Over ctx.net.input_limit(): split it in the game, or refuse it.
+            // Over ctx.net.lockstep.input_limit(): split it in the game, or refuse it.
             eprintln!("{e}");
             *command = None;
         }
@@ -568,8 +568,8 @@ Limits hold against a hostile client: the server keeps at most
 parts for transfers it doesn't know, and drops a client that announces a
 larger input with `DropReason::InputTooLarge`; its session ends with that
 reason. A client that falls more than 16 MiB of large ticks behind is
-dropped with `DropReason::TickHistoryLimit`. Classic lockstep (`Net::host`,
-`Net::join` to a host, the lobby relay) keeps the 1024-byte limit, and the
+dropped with `DropReason::TickHistoryLimit`. Classic lockstep (`Lockstep::host`,
+`Lockstep::join` to a host, the lobby relay) keeps the 1024-byte limit, and the
 C and C++ bindings too.
 
 **Many joins at once.** Joins and resyncs that ask within about two
@@ -581,7 +581,7 @@ chunks arrive and halves when they are lost), so a slow link doesn't take
 bandwidth from the others, and it spreads a flush over the clients in
 turn. While a capture is shared, the server keeps the ticks since it.
 
-`Net::serve_loopback(clients, options, link)` connects a server and its
+`Lockstep::serve_loopback(clients, options, link)` connects a server and its
 clients in memory over a `LoopbackLink` that loses, delays and reorders
 packets, for tests: `tests/net_served.rs` runs 64 and 128 players, a
 client that stalls, late inputs and a drop and rejoin with it;
@@ -597,7 +597,7 @@ What it costs and what it doesn't do yet:
   every 30 ticks, 39 B and 35 B at 8 players, 60 B and 35 B at 64. The
   server sends each client one packet per tick, so its upload grows with
   players times the size of a tick.
-- The server's own work per tick (`NetStats::busy`, including its short
+- The server's own work per tick (`LockstepStats::busy`, including its short
   polls between ticks) was about 20 to 40 µs with 8 players and 80 to
   160 µs with 64, on one desktop machine running every client as well.
 - A warm server and client allocate nothing per tick
@@ -649,8 +649,8 @@ game waits:
 </div>
 </div>
 
-While connecting, `ctx.net.steam_lobby()` is the lobby, and
-`ctx.net.steam_invite()` opens the overlay's invite dialog (the example
+While connecting, `ctx.net.lockstep.steam_lobby()` is the lobby, and
+`ctx.net.lockstep.steam_invite()` opens the overlay's invite dialog (the example
 does that on the I key). The Steam calls take and return Ponko's own types:
 `SteamClient` (started once with `SteamClient::init_app`), `SteamLobbyId` and
 `SteamUserId` (64-bit numbers: `from_raw`, `raw`, and they print and parse as
@@ -683,18 +683,18 @@ on the other, then accept the invite.
 A web build can't open UDP sockets, so browser players connect over
 **WebSocket**, which every browser has. The host keeps its UDP socket for
 desktop players and also listens for browsers with `accept_web`; a web
-build joins with `Net::join_web` and the host's URL. Desktop and browser
+build joins with `Lockstep::join_web` and the host's URL. Desktop and browser
 players are in one session and one player count, and the lockstep itself
 is the same, so nothing else in the game changes (port 0 picks a free port;
 `web_addr()` says which):
 
 ```rust
-# use ponko::net::Net;
+# use ponko::net::Lockstep;
 // The host (a desktop game, or a headless server): UDP on 7777 for
 // desktop players, WebSocket on TCP port 7778 for browser players.
-let host = Net::host("0.0.0.0:7777", 4)?.accept_web("0.0.0.0:7778")?;
+let host = Lockstep::host("0.0.0.0:7777", 4)?.accept_web("0.0.0.0:7778")?;
 // The web build: the page's host, port 7778.
-let browser = Net::join_web("ws://127.0.0.1:7778")?;
+let browser = Lockstep::join_web("ws://127.0.0.1:7778")?;
 # let _ = (host, browser);
 # Ok::<(), std::io::Error>(())
 ```
@@ -736,7 +736,7 @@ up with the same world.
 
 ### Testing
 
-`Net::loopback(players)` connects sessions in memory, so a test can run a
+`Lockstep::loopback(players)` connects sessions in memory, so a test can run a
 whole match headless, one thread per player, and check that every world
 ends identical:
 
@@ -1116,7 +1116,7 @@ Everything networking is behind `ctx.net` (and in the `ponko::net` module):
 | Pick | For | Start with |
 |---|---|---|
 | [Replication](replication.md) | Server-authoritative games: declare components, mark entities, the engine syncs them (deltas, interest, budget, prediction, events) | `Game::replication(Replication::new()...)` with `Game::messages(endpoint)`, then `ctx.net.replication` |
-| Lockstep (above) | Deterministic simulations with 2–8 players: only inputs cross the network | `Game::lockstep(net)`, then `ctx.net.set_input` and `ctx.net.input` (`ctx.net.lockstep`) |
+| Lockstep (above) | Deterministic simulations with 2–8 players: only inputs cross the network | `Game::lockstep(net)`, then `ctx.net.lockstep.set_input` and `ctx.net.lockstep.input` (`ctx.net.lockstep`) |
 | [Messages](#application-messages-rust) | Everything else: your own packets on reliable and unreliable lanes | `Game::messages(endpoint)`, then `ctx.net.messages` |
 | [Snapshots](#replicating-state-over-messages) | Server-authoritative worlds with your own packet format, on top of messages | `ctx.net.snapshots` and `ctx.net.interest` |
 | [Rollback](#rollback) | Small deterministic games that must answer at once (fighting, racing): predict, roll back, re-simulate | `Rollback::new(players, me)`, a `RollbackGame`, packets over messages |
@@ -1124,9 +1124,9 @@ Everything networking is behind `ctx.net` (and in the `ponko::net` module):
 Lockstep and messages are independent and can run side by side. A
 single-player game has an offline lockstep session and nothing else.
 
-Both run over UDP (`Net::host`, `NetMessages::host`), WebSocket for
+Both run over UDP (`Lockstep::host`, `NetMessages::host`), WebSocket for
 browsers (`accept_web`, `join_web`), Steam, or the lobby server's relay
-for players who can't reach each other (`Net::host_relay`,
+for players who can't reach each other (`Lockstep::host_relay`,
 `NetMessages::host_relay`, see [Game sessions through the
 relay](lobby.md#game-sessions-through-the-relay)); messages also over
 [WebRTC](webrtc.md). The session works the same on each.

@@ -1,4 +1,4 @@
-//! Client-side prediction from C (Rust `net::Prediction` and `net::InputQueue`),
+//! Client-side prediction from C (Rust `net::parts::Prediction` and `net::parts::InputQueue`),
 //! with the state and the input as fixed-size byte blobs and the step as a
 //! callback.
 //!
@@ -17,7 +17,7 @@
 use std::cell::{Cell, RefCell, UnsafeCell};
 use std::ffi::c_void;
 
-use ponko::net::{InputPush, InputQueue, Prediction, Reconciled};
+use ponko::net::parts::{InputPush, InputQueue, Prediction, Reconciled};
 
 use crate::ctx::out;
 use crate::{Failure, PonkoStatus, boundary, error, invalid, invalid_owned};
@@ -180,7 +180,7 @@ impl Stepper {
 pub const PONKO_PREDICTION_DEFAULT_CAPACITY: usize = 256;
 
 /// Client-side prediction of a state the client controls (Rust
-/// `net::Prediction`), over fixed-size byte states and inputs. From
+/// `net::parts::Prediction`), over fixed-size byte states and inputs. From
 /// `ponko_prediction_new`, freed with `ponko_prediction_free`. Not
 /// thread-safe: use it from one thread at a time.
 pub struct PonkoPrediction {
@@ -625,7 +625,7 @@ pub unsafe extern "C" fn ponko_prediction_stats(
 
 // ---- the server's input queue -----------------------------------------------
 
-/// The server's side of prediction (Rust `net::InputQueue`): one client's
+/// The server's side of prediction (Rust `net::parts::InputQueue`): one client's
 /// inputs of a fixed size, put in sequence order whatever order the packets
 /// came in, duplicates and late ones dropped. From `ponko_input_queue_new`,
 /// freed with `ponko_input_queue_free`.

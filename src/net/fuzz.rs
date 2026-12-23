@@ -24,7 +24,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use super::messages::{MessageEvent, NetMessages};
-use super::{Local, MAGIC, Net, NetState, Settings, VERSION};
+use super::{Local, MAGIC, Lockstep, LockstepState, Settings, VERSION};
 use crate::perf::Instant;
 use ponko_ecs::World;
 
@@ -46,15 +46,15 @@ fn datagrams(mut data: &[u8]) -> impl Iterator<Item = (u8, &[u8])> {
 
 const STRANGER: SocketAddr = SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::new(10, 0, 0, 9)), 9);
 
-/// Feeds lockstep datagrams to a running two-player session ([`Net`]).
+/// Feeds lockstep datagrams to a running two-player session ([`Lockstep`]).
 pub fn lockstep_packets(data: &[u8]) {
     lockstep(data);
 }
 
 /// [`lockstep_packets`]; the peers after it.
-fn lockstep(data: &[u8]) -> Vec<Net> {
+fn lockstep(data: &[u8]) -> Vec<Lockstep> {
     let start = Instant::now();
-    let mut nets = Net::loopback(2);
+    let mut nets = Lockstep::loopback(2);
     for net in &mut nets {
         // Dropping a started session waits for its peers on the wall clock.
         net.linger = false;
@@ -63,7 +63,7 @@ fn lockstep(data: &[u8]) -> Vec<Net> {
     let world = World::new();
     let mut ticks = [0u64; 2];
     let mut now = start;
-    let step = |nets: &mut [Net], now: Instant, ticks: &mut [u64; 2]| {
+    let step = |nets: &mut [Lockstep], now: Instant, ticks: &mut [u64; 2]| {
         for (i, net) in nets.iter_mut().enumerate() {
             net.set_input_bytes(&[i as u8, ticks[i] as u8]);
             if net.ready_at(ticks[i], now) {
@@ -92,7 +92,7 @@ fn lockstep(data: &[u8]) -> Vec<Net> {
         }
         packet.extend_from_slice(bytes);
         let net = &mut nets[to];
-        if net.state() != NetState::Lost
+        if net.state() != LockstepState::Lost
             && let Some(s) = net.session.as_deref_mut()
         {
             if flags & 8 != 0 && to == 1 {

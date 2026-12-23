@@ -103,7 +103,7 @@ these differences:
   why the server stopped (`interrupt`, `terminate`, `requested`,
   `max_ticks` or `quit`), how many ticks ran and the last report.
 - **Lockstep.** A server can host a lockstep session as player 0
-  (`Game::lockstep(Net::host(addr, 8)?.start_with(1))`): it starts at
+  (`Game::lockstep(Lockstep::host(addr, 8)?.start_with(1))`): it starts at
   once, players [join while it runs](networking.md#joining-a-running-session),
   leave and rejoin with their token, and the session outlives every one
   of them. A tick waits for late inputs as on any peer; a player who goes
@@ -112,7 +112,7 @@ these differences:
   follows (see the numbers there).
   For many players, serve a
   [server-ordered session](networking.md#server-ordered-sessions) instead
-  (`Game::lockstep(Net::serve(addr, ServeOptions::default().with_dedicated(true))?)`):
+  (`Game::lockstep(Lockstep::serve(addr, ServeOptions::default().with_dedicated(true))?)`):
   the server plays no slot, orders every tick itself and never waits for a
   late or slow client.
 - **Smoke runs.** With `PONKO_SMOKE=<ticks>` it runs that many ticks as

@@ -989,7 +989,7 @@ mod lockstep {
     use std::thread;
 
     use ponko::d2::Transform as Transform2D;
-    use ponko::net::{Desync, Net};
+    use ponko::net::{Desync, Lockstep};
     use serde::{Deserialize, Serialize};
 
     use super::*;
@@ -1016,12 +1016,12 @@ mod lockstep {
     struct Burned(#[allow(dead_code)] u32);
 
     fn play_along(ctx: &mut Ctx) {
-        let t = ctx.time.sim_tick() as f32 * 0.05 + ctx.net.player() as f32;
-        ctx.net.set_input(&Steer {
+        let t = ctx.time.sim_tick() as f32 * 0.05 + ctx.net.lockstep.player() as f32;
+        ctx.net.lockstep.set_input(&Steer {
             dir: vec2(t.cos(), t.sin()),
         });
         let mut steer = [Vec2::ZERO; ponko::net::MAX_PLAYERS];
-        for (p, s) in steer.iter_mut().enumerate().take(ctx.net.players()) {
+        for (p, s) in steer.iter_mut().enumerate().take(ctx.net.lockstep.players()) {
             if let Some(Steer { dir }) = ctx.net.input::<Steer>(p) {
                 *s = dir;
             }
@@ -1071,7 +1071,7 @@ mod lockstep {
         sys.world.resource_mut::<Score>().0 += n;
     }
 
-    fn peer(net: Net, mode: Mode, ticks: u64) -> (ponko::reflect::json::Value, Option<Desync>, i64, usize) {
+    fn peer(net: Lockstep, mode: Mode, ticks: u64) -> (ponko::reflect::json::Value, Option<Desync>, i64, usize) {
         let time_and_random = || {
             SystemAccess::new()
                 .read_service(Service::Time)
@@ -1105,7 +1105,7 @@ mod lockstep {
             )
             .sim_system(move |ctx: &mut Ctx| {
                 if ctx.time.sim_tick() + 1 == ticks {
-                    let desync = ctx.net.desync().cloned();
+                    let desync = ctx.net.lockstep.desync().cloned();
                     ctx.world.insert_resource(desync);
                 }
             })
@@ -1133,7 +1133,7 @@ mod lockstep {
 
     /// Runs two peers over loopback, each with its own mode.
     fn play(modes: [Mode; 2], ticks: u64) -> Vec<(ponko::reflect::json::Value, Option<Desync>, i64, usize)> {
-        let runs: Vec<_> = (Net::loopback(2).into_iter().zip(modes))
+        let runs: Vec<_> = (Lockstep::loopback(2).into_iter().zip(modes))
             .map(|(net, mode)| thread::spawn(move || peer(net, mode, ticks)))
             .collect();
         runs.into_iter().map(|r| r.join().unwrap()).collect()

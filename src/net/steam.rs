@@ -11,7 +11,7 @@ use steamworks::networking_messages::NetworkingMessages;
 use steamworks::networking_types::{NetworkingIdentity, SendFlags};
 use steamworks::{LobbyId, LobbyType, SteamId};
 
-use super::{Net, Role, Session, SteamClient, SteamLobbyId, SteamUserId, Transport};
+use super::{Lockstep, Role, Session, SteamClient, SteamLobbyId, SteamUserId, Transport};
 
 /// Steam ids travel inside the session as addresses in a private IPv6 range,
 /// so the lockstep code is the same for UDP and Steam.
@@ -165,7 +165,7 @@ impl Drop for Steam {
     }
 }
 
-impl Net {
+impl Lockstep {
     /// Hosts a session for `players` (2–8) on Steam: creates a friends-only
     /// lobby that friends join from the Steam overlay ("Join game", or an
     /// invite from [`steam_invite`](Self::steam_invite)). Packets go through
@@ -177,7 +177,7 @@ impl Net {
     /// use ponko::prelude::*;
     /// let client = ponko::net::SteamClient::init_app(480).expect("is Steam running?"); // 480: Valve's test app
     /// Game::new("RTS", 1280, 720)
-    ///     .lockstep(ponko::net::Net::steam_host(&client, 2))
+    ///     .lockstep(ponko::net::Lockstep::steam_host(&client, 2))
     ///     .run();
     /// ```
     ///
@@ -185,7 +185,7 @@ impl Net {
     ///
     /// Unless `players` is 2 to 8.
     #[must_use]
-    pub fn steam_host(client: &SteamClient, players: usize) -> Net {
+    pub fn steam_host(client: &SteamClient, players: usize) -> Lockstep {
         assert!(
             (2..=super::MAX_PLAYERS).contains(&players),
             "Steam: expected 2 to 8 players; pass a player count in that range"
@@ -202,7 +202,7 @@ impl Net {
                     Err(e) => l.error = Some(format!("could not create a Steam lobby: {e}")),
                 }
             });
-        Net::with(Session::new(Box::new(steam), Role::Host), 0, players)
+        Lockstep::with(Session::new(Box::new(steam), Role::Host), 0, players)
     }
 
     /// Joins the Steam lobby `lobby` (its host's session): from an invite
@@ -213,13 +213,13 @@ impl Net {
     /// use ponko::prelude::*;
     /// let client = ponko::net::SteamClient::init_app(480).expect("is Steam running?");
     /// let net = match ponko::net::steam_lobby_from_args() {
-    ///     Some(lobby) => ponko::net::Net::steam_join(&client, lobby), // accepted an invite
-    ///     None => ponko::net::Net::steam_host(&client, 2),
+    ///     Some(lobby) => ponko::net::Lockstep::steam_join(&client, lobby), // accepted an invite
+    ///     None => ponko::net::Lockstep::steam_host(&client, 2),
     /// };
     /// Game::new("RTS", 1280, 720).lockstep(net).run();
     /// ```
     #[must_use]
-    pub fn steam_join(client: &SteamClient, lobby: SteamLobbyId) -> Net {
+    pub fn steam_join(client: &SteamClient, lobby: SteamLobbyId) -> Lockstep {
         let steam = Steam::new(client, false);
         let joined = steam.lobby.clone();
         client
@@ -232,7 +232,7 @@ impl Net {
                     Err(()) => l.error = Some("could not join the Steam lobby (full, closed or not a friend's)".into()),
                 }
             });
-        Net::with(Session::new(Box::new(steam), Role::Client(HOST)), 0, 0)
+        Lockstep::with(Session::new(Box::new(steam), Role::Client(HOST)), 0, 0)
     }
 
     /// The Steam lobby of this session, once created or joined (`None`
@@ -279,7 +279,7 @@ fn lobby_in_args(args: impl IntoIterator<Item = String>) -> Option<SteamLobbyId>
 /// let client = ponko::net::SteamClient::init_app(480).expect("is Steam running?");
 /// println!("accept your friend's invite in Steam...");
 /// if let Some(lobby) = ponko::net::steam_wait_for_invite(&client, std::time::Duration::from_secs(120)) {
-///     Game::new("RTS", 1280, 720).lockstep(ponko::net::Net::steam_join(&client, lobby)).run();
+///     Game::new("RTS", 1280, 720).lockstep(ponko::net::Lockstep::steam_join(&client, lobby)).run();
 /// }
 /// ```
 #[must_use]

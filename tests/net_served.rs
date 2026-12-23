@@ -1,6 +1,6 @@
-//! Server-ordered lockstep (`Net::serve`): the server decides what goes
+//! Server-ordered lockstep (`Lockstep::serve`): the server decides what goes
 //! into every tick and never waits for a client. Every test runs each peer
-//! in its own thread over the in-memory link (`Net::serve_loopback`), with
+//! in its own thread over the in-memory link (`Lockstep::serve_loopback`), with
 //! injected latency, jitter and loss where it says so, and checks that every
 //! peer ends with the same world.
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ponko::net::{DropReason, LoopbackLink, MAX_INPUT_BYTES, Net, NetState, PlayerChange, ServeOptions};
+use ponko::net::{DropReason, LoopbackLink, MAX_INPUT_BYTES, Lockstep, LockstepState, PlayerChange, ServeOptions};
 use ponko::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -97,7 +97,7 @@ fn setup(ctx: &mut Ctx) {
 /// Builds a site for every order in the tick, then walks.
 fn simulate(ctx: &mut Ctx) {
     let tick = ctx.time.sim_tick();
-    for p in 0..ctx.net.players() {
+    for p in 0..ctx.net.lockstep.players() {
         if let Some(Order { n }) = ctx.net.input::<Order>(p) {
             ctx.world.spawn((Site {
                 owner: p as u32,
@@ -120,7 +120,7 @@ fn simulate(ctx: &mut Ctx) {
 
 /// Runs one peer until its plan's end (a server: until `done` reaches
 /// `clients`), recording what it saw.
-fn peer(net: Net, plan: Plan, server: bool, done: Arc<AtomicUsize>, clients: usize) -> thread::JoinHandle<Seen> {
+fn peer(net: Lockstep, plan: Plan, server: bool, done: Arc<AtomicUsize>, clients: usize) -> thread::JoinHandle<Seen> {
     thread::spawn(move || {
         let seen = Arc::new(Mutex::new(Seen::default()));
         let record = seen.clone();
@@ -134,12 +134,12 @@ fn peer(net: Net, plan: Plan, server: bool, done: Arc<AtomicUsize>, clients: usi
                 let tick = ctx.time.sim_tick();
                 let mut s = record.lock().unwrap();
                 s.first_tick.get_or_insert(tick);
-                s.player = ctx.net.player();
-                s.token = s.token.or(ctx.net.token());
+                s.player = ctx.net.lockstep.player();
+                s.token = s.token.or(ctx.net.lockstep.token());
                 s.times.push((tick, Instant::now()));
                 s.max_backlog = s.max_backlog.max(ctx.net.backlog());
                 s.ticks_run += 1;
-                for &c in ctx.net.player_changes() {
+                for &c in ctx.net.lockstep.player_changes() {
                     s.changes.push((tick, c));
                 }
                 for d in ctx.net.drops() {
@@ -155,7 +155,7 @@ fn peer(net: Net, plan: Plan, server: bool, done: Arc<AtomicUsize>, clients: usi
                 s.pending_in_past |= pending.iter().any(|p| p.scheduled() && p.tick() < tick);
                 if plan.order_every > 0 && ctx.net.has_player() && tick.is_multiple_of(plan.order_every) {
                     let n = s.sent;
-                    ctx.net.set_input(&Order { n });
+                    ctx.net.lockstep.set_input(&Order { n });
                     s.sent += 1;
                 }
                 let at_end = tick + 1 == plan.end;
@@ -169,11 +169,11 @@ fn peer(net: Net, plan: Plan, server: bool, done: Arc<AtomicUsize>, clients: usi
                         .collect();
                     sites.sort_unstable();
                     s.sites = sites;
-                    s.stats_bytes = ctx.net.stats().bytes_sent;
-                    s.busy = ctx.net.stats().busy;
+                    s.stats_bytes = ctx.net.lockstep.stats().bytes_sent;
+                    s.busy = ctx.net.lockstep.stats().busy;
                     s.stats_ticks = s.ticks_run;
                     if server {
-                        s.links = (0..ctx.net.players())
+                        s.links = (0..ctx.net.lockstep.players())
                             .filter_map(|p| ctx.net.player_link(p).map(|l| (p, l.input_delay, l.rtt, l.late_inputs)))
                             .collect();
                     }
@@ -208,7 +208,7 @@ fn peer(net: Net, plan: Plan, server: bool, done: Arc<AtomicUsize>, clients: usi
 
 /// Runs a server and its clients with one plan each; returns what each saw
 /// (the server first).
-fn run(nets: Vec<Net>, plans: Vec<Plan>) -> Vec<Seen> {
+fn run(nets: Vec<Lockstep>, plans: Vec<Plan>) -> Vec<Seen> {
     let clients = nets.len() - 1;
     let done = Arc::new(AtomicUsize::new(0));
     let runs: Vec<_> = nets
@@ -279,7 +279,7 @@ fn every_peer_runs_the_same_world_through_latency_jitter_and_loss() {
         .jitter(Duration::from_millis(25))
         .loss(0.05)
         .seed(3);
-    let nets = Net::serve_loopback(3, ServeOptions::default().with_max_players(8), link);
+    let nets = Lockstep::serve_loopback(3, ServeOptions::default().with_max_players(8), link);
     let seen = run(nets, vec![plan(60, 300, 2); 4]);
     assert_same_worlds(&seen);
     assert_orders_ran_once(&seen);
@@ -321,7 +321,7 @@ fn a_stalled_client_does_not_hold_the_others_up() {
     let link = LoopbackLink::new()
         .delay(Duration::from_millis(5))
         .jitter(Duration::from_millis(5));
-    let nets = Net::serve_loopback(3, ServeOptions::default().with_dedicated(true), link);
+    let nets = Lockstep::serve_loopback(3, ServeOptions::default().with_dedicated(true), link);
     let stall = Duration::from_millis(1500);
     let mut plans = vec![plan(60, 360, 3); 4];
     // The third client's game thread stops for 1.5 s at its tick 120.
@@ -367,7 +367,7 @@ fn late_inputs_run_in_a_later_tick_and_are_never_dropped() {
         .jitter(Duration::from_millis(10))
         .loss(0.02);
     let options = ServeOptions::default().with_max_players(4).with_input_delay(1, 1);
-    let nets = Net::serve_loopback(2, options, link);
+    let nets = Lockstep::serve_loopback(2, options, link);
     let seen = run(nets, vec![plan(60, 300, 1); 3]);
     assert_same_worlds(&seen);
     assert_orders_ran_once(&seen);
@@ -383,7 +383,7 @@ fn late_inputs_run_in_a_later_tick_and_are_never_dropped() {
 fn the_input_delay_follows_the_measured_round_trip() {
     let delay_with = |one_way: u64| {
         let link = LoopbackLink::new().delay(Duration::from_millis(one_way));
-        let nets = Net::serve_loopback(1, ServeOptions::default().with_dedicated(true), link);
+        let nets = Lockstep::serve_loopback(1, ServeOptions::default().with_dedicated(true), link);
         let seen = run(nets, vec![plan(60, 180, 2); 2]);
         assert_same_worlds(&seen);
         let (_, delay, rtt, _) = seen[0].links[0];
@@ -406,7 +406,7 @@ fn the_input_delay_follows_the_measured_round_trip() {
 fn a_client_too_far_behind_is_dropped_and_rejoins_its_slot() {
     let options = ServeOptions::default().with_dedicated(true).with_max_behind(30);
     // Two clients play; a third endpoint rejoins later.
-    let mut nets = Net::serve_loopback(3, options, LoopbackLink::new().delay(Duration::from_millis(2)));
+    let mut nets = Lockstep::serve_loopback(3, options, LoopbackLink::new().delay(Duration::from_millis(2)));
     let spare = nets.pop().unwrap();
     let done = Arc::new(AtomicUsize::new(0));
     let end = 420;
@@ -461,7 +461,7 @@ fn players_stay_in_step(players: usize, end: u64, order_every: u64) {
     let link = LoopbackLink::new()
         .delay(Duration::from_millis(5))
         .jitter(Duration::from_millis(5));
-    let nets = Net::serve_loopback(players, options, link);
+    let nets = Lockstep::serve_loopback(players, options, link);
     let seen = run(nets, vec![plan(60, end, order_every); players + 1]);
     assert_same_worlds(&seen);
     assert_orders_ran_once(&seen);
@@ -476,7 +476,7 @@ fn players_stay_in_step(players: usize, end: u64, order_every: u64) {
 fn a_dedicated_server_runs_headless_under_run_server() {
     use ponko::server::{ServerConfig, ServerStatus};
     let options = ServeOptions::default().with_dedicated(true).with_max_players(4);
-    let mut nets = Net::serve_loopback(2, options, LoopbackLink::new());
+    let mut nets = Lockstep::serve_loopback(2, options, LoopbackLink::new());
     let server = nets.remove(0);
     let done = Arc::new(AtomicUsize::new(0));
     let clients: Vec<_> = nets
@@ -530,7 +530,7 @@ fn commands_larger_than_a_packet_run_whole_in_the_same_tick_on_every_peer() {
         .loss(0.05)
         .seed(7);
     let options = ServeOptions::default().with_max_players(4).with_max_input_bytes(LIMIT);
-    let nets = Net::serve_loopback(2, options, link);
+    let nets = Lockstep::serve_loopback(2, options, link);
     let done = Arc::new(AtomicUsize::new(0));
     let runs: Vec<_> = nets
         .into_iter()
@@ -549,8 +549,8 @@ fn commands_larger_than_a_packet_run_whole_in_the_same_tick_on_every_peer() {
                     .sim_system(move |ctx: &mut Ctx| {
                         let tick = ctx.time.sim_tick();
                         let mut r = record.lock().unwrap();
-                        for p in 0..ctx.net.players() {
-                            let bytes = ctx.net.input_bytes(p);
+                        for p in 0..ctx.net.lockstep.players() {
+                            let bytes = ctx.net.lockstep.input_bytes(p);
                             if bytes.first() == Some(&b'C') {
                                 r.0.push((tick, p, bytes.len(), checksum(bytes)));
                             }
@@ -558,18 +558,18 @@ fn commands_larger_than_a_packet_run_whole_in_the_same_tick_on_every_peer() {
                         // The first client sends the commands, one at a time;
                         // the second keeps sending small inputs meanwhile.
                         if i == 1 && ctx.net.has_player() && next < sizes.len() {
-                            assert_eq!(ctx.net.input_limit(), LIMIT);
-                            let refused = ctx.net.try_set_input_bytes(&vec![b'C'; LIMIT + 1]).unwrap_err();
+                            assert_eq!(ctx.net.lockstep.input_limit(), LIMIT);
+                            let refused = ctx.net.lockstep.try_set_input_bytes(&vec![b'C'; LIMIT + 1]).unwrap_err();
                             assert_eq!(refused.kind(), std::io::ErrorKind::InvalidInput);
                             assert!(refused.to_string().contains("32769 bytes"), "{refused}");
                             let mut command: Vec<u8> = (0..sizes[next]).map(|k| (k * 7 + next) as u8).collect();
                             command[0] = b'C';
-                            if ctx.net.try_set_input_bytes(&command).is_ok() {
+                            if ctx.net.lockstep.try_set_input_bytes(&command).is_ok() {
                                 next += 1;
                             }
                         }
                         if i == 2 && tick.is_multiple_of(2) {
-                            ctx.net.set_input_bytes(b"x");
+                            ctx.net.lockstep.set_input_bytes(b"x");
                         }
                         let finished = if i == 0 {
                             all_done.load(Ordering::SeqCst) == 2
@@ -578,7 +578,7 @@ fn commands_larger_than_a_packet_run_whole_in_the_same_tick_on_every_peer() {
                         };
                         if finished || started.elapsed() > Duration::from_secs(60) {
                             if !finished {
-                                r.1 = Some(format!("peer {i} never finished: {:?}", ctx.net.error()));
+                                r.1 = Some(format!("peer {i} never finished: {:?}", ctx.net.lockstep.error()));
                             }
                             ctx.quit();
                         }
@@ -609,10 +609,10 @@ fn commands_larger_than_a_packet_run_whole_in_the_same_tick_on_every_peer() {
 
 #[test]
 fn a_client_joins_a_server_over_udp() {
-    let server = Net::serve("127.0.0.1:0", ServeOptions::default().with_max_players(4)).unwrap();
+    let server = Lockstep::serve("127.0.0.1:0", ServeOptions::default().with_max_players(4)).unwrap();
     let addr = server.local_addr().unwrap();
-    let client = Net::join(addr).unwrap();
-    assert_eq!(client.state(), NetState::Connecting);
+    let client = Lockstep::join(addr).unwrap();
+    assert_eq!(client.state(), LockstepState::Connecting);
     let seen = run(vec![server, client], vec![plan(60, 120, 2); 2]);
     assert_same_worlds(&seen);
     assert_orders_ran_once(&seen);
@@ -626,7 +626,7 @@ fn served_cost() {
     for players in [8, 64] {
         for (what, every) in [("an order every tick", 1), ("an order every 30 ticks", 30)] {
             let options = ServeOptions::default().with_dedicated(true).with_max_players(players);
-            let nets = Net::serve_loopback(players, options, LoopbackLink::new());
+            let nets = Lockstep::serve_loopback(players, options, LoopbackLink::new());
             let ticks = 600;
             let seen = run(nets, vec![plan(60, ticks, every); players + 1]);
             assert_same_worlds(&seen);

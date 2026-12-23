@@ -7795,7 +7795,7 @@ public:
     std::uint32_t player() const { std::uint32_t p = 0, n = 0; detail::check(ponko_ctx_net_player(raw_, &p, &n)); return p; }
     /// How many players the session has (1 offline).
     std::uint32_t players() const { std::uint32_t p = 0, n = 0; detail::check(ponko_ctx_net_player(raw_, &p, &n)); return n; }
-    /// Where the lockstep session is (Rust `NetState`): offline, waiting, playing, ...
+    /// Where the lockstep session is (Rust `LockstepState`): offline, waiting, playing, ...
     PonkoNetState net_state() const { std::uint32_t s = 0; detail::check(ponko_ctx_net_state(raw_, &s)); return static_cast<PonkoNetState>(s); }
     /// Whether the players' worlds stopped matching (details on stderr).
     bool desynced() const {

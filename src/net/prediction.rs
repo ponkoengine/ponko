@@ -97,7 +97,7 @@ struct Pending<S, I> {
 /// the last input it applied ([`InputQueue`]).
 ///
 /// ```
-/// use ponko::net::{InputQueue, Prediction, Reconciled};
+/// use ponko::net::parts::{InputQueue, Prediction, Reconciled};
 ///
 /// // A 1D walker: the input is a speed, the state a position.
 /// let step = |x: &mut f32, speed: &f32| *x += speed * 0.1;
@@ -413,7 +413,7 @@ pub struct InputStats {
 ///   ticks aren't any input's, so the client is corrected after them.
 ///
 /// ```
-/// use ponko::net::{InputPush, InputQueue};
+/// use ponko::net::parts::{InputPush, InputQueue};
 /// let mut q = InputQueue::new();
 /// assert_eq!(q.push(1, 'b'), InputPush::Added);
 /// assert_eq!(q.push(0, 'a'), InputPush::Added); // reordered
@@ -477,7 +477,7 @@ impl<I: Clone> InputQueue<I> {
     /// Queues input `seq` (in order, whatever order packets came in).
     ///
     /// ```
-    /// use ponko::net::{InputPush, InputQueue};
+    /// use ponko::net::parts::{InputPush, InputQueue};
     /// let mut queue = InputQueue::new();
     /// assert_eq!(queue.push(0, "left"), InputPush::Added);
     /// assert_eq!(queue.push(0, "left"), InputPush::Duplicate); // a resent packet

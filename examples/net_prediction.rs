@@ -7,7 +7,7 @@
 //! `cargo run --example net_prediction --no-default-features`.
 use std::time::Duration;
 
-use ponko::net::{InputQueue, Lane, MessageEvent, NetMessages, PeerId, Prediction, Reconciled, Smoothing};
+use ponko::net::{Lane, MessageEvent, NetMessages, PeerId, parts::{InputQueue, Prediction, Reconciled, Smoothing}};
 use ponko::prelude::*;
 use serde::{Deserialize, Serialize};
 

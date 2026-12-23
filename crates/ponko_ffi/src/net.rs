@@ -2,8 +2,8 @@
 //! input as bytes, read everyone's.
 use std::ffi::{c_char, c_void};
 
-use ponko::net::Net;
-use ponko::net::NetState;
+use ponko::net::Lockstep;
+use ponko::net::LockstepState;
 
 use crate::ctx::{PonkoCtx, ctx_access, out, text};
 use crate::game::build;
@@ -30,7 +30,7 @@ pub enum PonkoNetState {
 /// Gives the game its session.
 /// # Safety
 /// `game` null or live.
-unsafe fn session(game: *mut PonkoGame, net: Option<Net>, status: PonkoStatus) -> PonkoStatus {
+unsafe fn session(game: *mut PonkoGame, net: Option<Lockstep>, status: PonkoStatus) -> PonkoStatus {
     match net {
         // SAFETY: forwarded caller contract.
         Some(net) => unsafe { build(game, |g| (g.lockstep(net), Ok(()))) },
@@ -68,7 +68,7 @@ pub unsafe extern "C" fn ponko_game_lockstep_host(
         }
         // SAFETY: forwarded caller contract.
         let addr = unsafe { text(addr)? };
-        let n = Net::host(addr, players as usize)?
+        let n = Lockstep::host(addr, players as usize)?
             .input_delay(input_delay)
             .checksum_every(checksum_every);
         if !out_port.is_null() {
@@ -98,7 +98,7 @@ pub unsafe extern "C" fn ponko_game_lockstep_join(game: *mut PonkoGame, addr: *c
         }
         // SAFETY: forwarded caller contract.
         let addr = unsafe { text(addr)? };
-        net = Some(Net::join(addr)?);
+        net = Some(Lockstep::join(addr)?);
         Ok(())
     });
     // SAFETY: forwarded caller contract.
@@ -132,7 +132,7 @@ pub unsafe extern "C" fn ponko_ctx_net_player(
         }
         // SAFETY: forwarded caller contract.
         unsafe {
-            let (p, n) = ctx_access(ctx, |c| Ok((c.net.player(), c.net.players())))?;
+            let (p, n) = ctx_access(ctx, |c| Ok((c.net.lockstep.player(), c.net.lockstep.players())))?;
             out(out_player, p as u32)?;
             out(out_players, n as u32)
         }
@@ -151,12 +151,12 @@ pub unsafe extern "C" fn ponko_ctx_net_state(ctx: *mut PonkoCtx, out_state: *mut
         // SAFETY: forwarded caller contract.
         unsafe {
             let state = ctx_access(ctx, |c| {
-                Ok(match c.net.state() {
-                    NetState::Offline => PonkoNetState::PONKO_NET_OFFLINE,
-                    NetState::Connecting => PonkoNetState::PONKO_NET_CONNECTING,
-                    NetState::Running => PonkoNetState::PONKO_NET_RUNNING,
-                    NetState::Lost => PonkoNetState::PONKO_NET_LOST,
-                    _ => unreachable!("a new NetState needs a PonkoNetState"),
+                Ok(match c.net.lockstep.state() {
+                    LockstepState::Offline => PonkoNetState::PONKO_NET_OFFLINE,
+                    LockstepState::Connecting => PonkoNetState::PONKO_NET_CONNECTING,
+                    LockstepState::Running => PonkoNetState::PONKO_NET_RUNNING,
+                    LockstepState::Lost => PonkoNetState::PONKO_NET_LOST,
+                    _ => unreachable!("a new LockstepState needs a PonkoNetState"),
                 })
             })?;
             out(out_state, state as u32)
@@ -190,7 +190,7 @@ pub unsafe extern "C" fn ponko_ctx_set_input(ctx: *mut PonkoCtx, data: *const c_
         // SAFETY: forwarded caller contract.
         unsafe {
             ctx_access(ctx, |c| {
-                c.net.set_input_bytes(bytes);
+                c.net.lockstep.set_input_bytes(bytes);
                 Ok(())
             })
         }
@@ -223,7 +223,7 @@ pub unsafe extern "C" fn ponko_ctx_input(
         // the next tick, which can't start while this system runs.
         unsafe {
             let (ptr, len) = ctx_access(ctx, |c| {
-                let b = c.net.input_bytes(player as usize);
+                let b = c.net.lockstep.input_bytes(player as usize);
                 Ok((b.as_ptr().cast::<c_void>(), b.len()))
             })?;
             out(out_data, ptr)?;
@@ -253,7 +253,7 @@ pub unsafe extern "C" fn ponko_ctx_net_desync(
         }
         // SAFETY: forwarded caller contract.
         unsafe {
-            let d = ctx_access(ctx, |c| Ok(c.net.desync().map(|d| (d.tick, d.player as u32))))?;
+            let d = ctx_access(ctx, |c| Ok(c.net.lockstep.desync().map(|d| (d.tick, d.player as u32))))?;
             out(out_found, d.is_some())?;
             out(out_tick, d.map_or(0, |d| d.0))?;
             out(out_player, d.map_or(0, |d| d.1))

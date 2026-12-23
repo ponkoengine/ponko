@@ -453,7 +453,7 @@ pub struct Game {
     #[cfg(feature = "physics3d")]
     gravity3d: Option<glam::Vec3>,
     /// The lockstep session from `lockstep`, moved into `ctx.net` at start.
-    net: Option<crate::net::Net>,
+    net: Option<crate::net::Lockstep>,
     /// The message endpoint from `messages`, moved into `ctx.net` at start.
     messages: Option<crate::net::NetMessages>,
     replication: Option<crate::net::Replication>,
@@ -1850,8 +1850,8 @@ impl Game {
     }
 
     /// Plays over the network in deterministic lockstep: `net` from
-    /// [`Net::host`](crate::net::Net::host), [`Net::join`](crate::net::Net::join) or
-    /// [`Net::loopback`](crate::net::Net::loopback). Ticks then run only once
+    /// [`Lockstep::host`](crate::net::Lockstep::host), [`Lockstep::join`](crate::net::Lockstep::join) or
+    /// [`Lockstep::loopback`](crate::net::Lockstep::loopback). Ticks then run only once
     /// every player's input for them is in, and the setup and simulation
     /// systems must be deterministic (same seed, no wall clock, no frame
     /// systems changing the world). Without it, `ctx.net.lockstep` is offline.
@@ -1860,8 +1860,8 @@ impl Game {
     /// use ponko::prelude::*;
     /// use std::thread;
     ///
-    /// // Two players in one process; over the network it's ponko::net::Net::host / ponko::net::Net::join.
-    /// let games: Vec<_> = ponko::net::Net::loopback(2)
+    /// // Two players in one process; over the network it's ponko::net::Lockstep::host / ponko::net::Lockstep::join.
+    /// let games: Vec<_> = ponko::net::Lockstep::loopback(2)
     ///     .into_iter()
     ///     .map(|net| thread::spawn(move || {
     ///         let world = Game::new("t", 1, 1).lockstep(net).run_headless(30);
@@ -1872,7 +1872,7 @@ impl Game {
     ///     assert_eq!(g.join().unwrap(), 0);
     /// }
     /// ```
-    pub fn lockstep(mut self, net: crate::net::Net) -> Self {
+    pub fn lockstep(mut self, net: crate::net::Lockstep) -> Self {
         self.net = Some(net);
         self
     }

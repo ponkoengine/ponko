@@ -169,7 +169,7 @@ one room. Once the room is complete, the room's host hosts and the others
 join it:
 
 ```rust
-use ponko::net::Net;
+use ponko::net::Lockstep;
 use ponko::net::lobby::LobbyClient;
 use ponko::prelude::*;
 
@@ -177,9 +177,9 @@ use ponko::prelude::*;
 // Every member, once in the room (LobbyEvent::Joined) and it is full:
 let players = lobby.room().map_or(2, |room| room.members.len());
 let net = if lobby.is_host() {
-    Net::host_relay(lobby, players)?.input_delay(6)
+    Lockstep::host_relay(lobby, players)?.input_delay(6)
 } else {
-    Net::join_relay(lobby)? // joins the room's host
+    Lockstep::join_relay(lobby)? // joins the room's host
 };
 let game = Game::new("arena", 640, 360).lockstep(net);
 # let _ = game;
@@ -399,7 +399,7 @@ and the opaque payload), over the engine's message endpoint.
 `_members`, `_room_meta`, `_disconnect` and `_free`, and `ponko::lobby` in
 C++, are the client. A native game joins over UDP only:
 `LobbyClient::join_web` is Rust-only, so a C or C++ game built for the
-web has no lobby client. Relay sessions (`Net::host_relay`, `join_relay`,
+web has no lobby client. Relay sessions (`Lockstep::host_relay`, `join_relay`,
 `NetMessages::host_relay`, `join_relay`) are Rust-only for now: a C or
 C++ game relays its own packets with `ponko_lobby_relay`. The server is
 Rust: a native game talks to `ponko-lobby` as it is.

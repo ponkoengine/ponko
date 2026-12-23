@@ -336,7 +336,7 @@ lists every removed name with its replacement. Moving off them:
 
 - A type, trait or function: import it from the module the changelog names
   (`ponko::RigidBody3D` is `ponko::d3::RigidBody`, `ponko::Net` is
-  `ponko::net::Net`). Canonical modules export the original types, so
+  `ponko::net::Lockstep`). Canonical modules export the original types, so
   identity, layouts, saves and flat C/C++ names do not change.
 - A built-in system (`step_physics`, `draw_sprites`, ...): `ponko::systems`.
 - A root constant that became an associated constant: `d3::Decal::MAX` and

@@ -1,4 +1,4 @@
-//! A server-ordered lockstep session (`Net::serve`) allocates nothing per
+//! A server-ordered lockstep session (`Lockstep::serve`) allocates nothing per
 //! tick once warm, on the server and on a client, with every player giving
 //! an input every tick: tick bodies, queued inputs and pending inputs reuse
 //! their buffers. Over UDP on localhost, whose sockets don't allocate (the
@@ -11,7 +11,7 @@
 use std::sync::{Arc, Mutex};
 use std::thread;
 
-use ponko::net::{Net, ServeOptions};
+use ponko::net::{Lockstep, ServeOptions};
 use ponko::perf::{CountingAllocator, thread_alloc_counts};
 use ponko::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -33,7 +33,7 @@ const END: u64 = 700;
 
 /// Runs a peer to `END`, giving an order every tick; returns the
 /// allocations of each tick from `WARM` on, on its game thread.
-fn play(net: Net) -> Vec<u64> {
+fn play(net: Lockstep) -> Vec<u64> {
     let measured = Arc::new(Mutex::new(Vec::new()));
     let out = measured.clone();
     // Counted into room made beforehand, on the game thread: the shared
@@ -45,14 +45,14 @@ fn play(net: Net) -> Vec<u64> {
         .lockstep(net)
         .sim_system(|ctx: &mut Ctx| {
             let mut sum = 0;
-            for p in 0..ctx.net.players() {
+            for p in 0..ctx.net.lockstep.players() {
                 if let Some(Order { n }) = ctx.net.input::<Order>(p) {
                     sum += u64::from(n);
                 }
             }
             ctx.world.query::<&mut Total>().for_each(|t| t.0 += sum);
             let n = ctx.time.sim_tick() as u32;
-            ctx.net.set_input(&Order { n });
+            ctx.net.lockstep.set_input(&Order { n });
         })
         .sim_system(move |ctx: &mut Ctx| {
             let tick = ctx.time.sim_tick();
@@ -80,11 +80,11 @@ fn play(net: Net) -> Vec<u64> {
 
 #[test]
 fn a_warm_server_and_client_allocate_nothing_per_tick() {
-    let server = Net::serve("127.0.0.1:0", ServeOptions::default().with_max_players(4))
+    let server = Lockstep::serve("127.0.0.1:0", ServeOptions::default().with_max_players(4))
         .unwrap()
         .checksum_every(0);
     let addr = server.local_addr().unwrap();
-    let client = thread::spawn(move || play(Net::join(addr).unwrap()));
+    let client = thread::spawn(move || play(Lockstep::join(addr).unwrap()));
     let server = play(server);
     let client = client.join().unwrap();
     // A client joins at tick 1 or 2 and so runs to END as well.

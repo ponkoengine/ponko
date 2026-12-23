@@ -1,5 +1,5 @@
 //! Browser players over WebSocket: the packet transport under lockstep
-//! ([`Net`](super::Net)) and messages ([`NetMessages`](super::NetMessages))
+//! ([`Lockstep`](super::Lockstep)) and messages ([`NetMessages`](super::NetMessages))
 //! for clients that can't open a UDP socket.
 //!
 //! Every datagram the sessions send is one binary WebSocket message, so the

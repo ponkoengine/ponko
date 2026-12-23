@@ -9,7 +9,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use super::{
-    Desync, Interest, LatestWins, Net, NetMessages, NetState, NetStats, Pose, Replication, SnapshotSample,
+    Desync, Interest, LatestWins, Lockstep, NetMessages, LockstepState, LockstepStats, Pose, Replication, SnapshotSample,
     SnapshotStream, UpdateStamp,
 };
 use crate::events::Events;
@@ -20,7 +20,7 @@ use ponko_ecs::World;
 ///
 /// | Field | What | Driven by the engine |
 /// |---|---|---|
-/// | [`lockstep`](Self::lockstep) | The deterministic lockstep session ([`Net`]); offline unless [`Game::lockstep`](crate::game::Game::lockstep) gave one | Every simulation tick waits for all inputs, then checks the worlds |
+/// | [`lockstep`](Self::lockstep) | The deterministic lockstep session ([`Lockstep`]); offline unless [`Game::lockstep`](crate::game::Game::lockstep) gave one | Every simulation tick waits for all inputs, then checks the worlds |
 /// | [`messages`](Self::messages) | The byte-message endpoint ([`NetMessages`]) from [`Game::messages`](crate::game::Game::messages) | Polled once per frame before any system (once per tick headless), also while paused |
 /// | [`snapshots`](Self::snapshots) | Incoming [`Pose`] snapshots per remote entity ([`NetSnapshots`]) | Nothing to drive: push when a packet arrives, sample when drawing |
 /// | [`interest`](Self::interest) | Who receives which entity ([`Interest`]), if the game set one | Nothing: only the game knows its viewers, so it calls [`Interest::update`] on its send tick |
@@ -31,8 +31,8 @@ use ponko_ecs::World;
 /// for them.
 ///
 /// The lockstep calls of a simulation system are also methods here
-/// (`ctx.net.set_input(..)` is `ctx.net.lockstep.set_input(..)`), and
-/// `&ctx.net` passes where a `&Net` is expected.
+/// (`ctx.net.lockstep.set_input(..)` is `ctx.net.lockstep.set_input(..)`), and
+/// `&ctx.net` passes where a `&Lockstep` is expected.
 ///
 /// ```
 /// use ponko::net::*;
@@ -94,7 +94,7 @@ pub struct Networking {
     /// The deterministic lockstep session: this player's input out,
     /// everyone's in. Offline (one player) unless the game was given a
     /// session with [`Game::lockstep`](crate::game::Game::lockstep).
-    pub lockstep: Net,
+    pub lockstep: Lockstep,
     /// The byte-message endpoint, if the game has one
     /// ([`Game::messages`](crate::game::Game::messages), or set it here at any
     /// time, for example from a menu). The engine polls it; systems send and
@@ -230,18 +230,18 @@ impl Networking {
         &mut **self.rollback_inputs.as_mut().expect("a rollback session has inputs")
     }
 
-    /// [`Net::player`] of the lockstep session: which player this is.
+    /// [`Lockstep::player`] of the lockstep session: which player this is.
     ///
     /// The lockstep calls a simulation makes every tick are also methods
-    /// here, so `ctx.net.set_input(..)` is `ctx.net.lockstep.set_input(..)`.
+    /// here, so `ctx.net.lockstep.set_input(..)` is `ctx.net.lockstep.set_input(..)`.
     ///
     /// ```
     /// # use ponko::net::*;
     /// # use ponko::prelude::*;
     /// let world = Game::new("t", 1, 1).run_headless_with(1, |ctx| {
-    ///     // Reading and writing in one call works, as it does on `Net`.
-    ///     ctx.net.set_input(&(ctx.net.player(), ctx.net.players()));
-    ///     assert_eq!(ctx.net.state(), NetState::Offline);
+    ///     // Reading and writing in one call works, as it does on `Lockstep`.
+    ///     ctx.net.lockstep.set_input(&(ctx.net.lockstep.player(), ctx.net.lockstep.players()));
+    ///     assert_eq!(ctx.net.lockstep.state(), LockstepState::Offline);
     /// });
     /// # let _ = world;
     /// ```
@@ -249,88 +249,88 @@ impl Networking {
     pub fn player(&self) -> usize {
         self.lockstep.player()
     }
-    /// [`Net::players`] of the lockstep session.
+    /// [`Lockstep::players`] of the lockstep session.
     ///
     /// ```
     /// # use ponko::prelude::*;
     /// Game::new("t", 1, 1).run_headless_with(1, |ctx| {
-    ///     assert_eq!(ctx.net.players(), 1); // offline: just this player
+    ///     assert_eq!(ctx.net.lockstep.players(), 1); // offline: just this player
     /// });
     /// ```
     #[must_use]
     pub fn players(&self) -> usize {
         self.lockstep.players()
     }
-    /// [`Net::state`] of the lockstep session.
+    /// [`Lockstep::state`] of the lockstep session.
     ///
     /// ```
-    /// # use ponko::net::NetState;
+    /// # use ponko::net::LockstepState;
     /// # use ponko::prelude::*;
     /// Game::new("t", 1, 1).run_headless_with(1, |ctx| {
-    ///     assert_eq!(ctx.net.state(), NetState::Offline);
+    ///     assert_eq!(ctx.net.lockstep.state(), LockstepState::Offline);
     /// });
     /// ```
     #[must_use]
-    pub fn state(&self) -> NetState {
+    pub fn state(&self) -> LockstepState {
         self.lockstep.state()
     }
-    /// [`Net::error`] of the lockstep session.
+    /// [`Lockstep::error`] of the lockstep session.
     ///
     /// ```
     /// # use ponko::prelude::*;
     /// Game::new("t", 1, 1).run_headless_with(1, |ctx| {
-    ///     assert!(ctx.net.error().is_none());
+    ///     assert!(ctx.net.lockstep.error().is_none());
     /// });
     /// ```
     #[must_use]
     pub fn error(&self) -> Option<&str> {
         self.lockstep.error()
     }
-    /// [`Net::stats`] of the lockstep session.
+    /// [`Lockstep::stats`] of the lockstep session.
     #[must_use]
-    pub fn stats(&self) -> NetStats {
+    pub fn stats(&self) -> LockstepStats {
         self.lockstep.stats()
     }
-    /// [`Net::desync`] of the lockstep session.
+    /// [`Lockstep::desync`] of the lockstep session.
     #[must_use]
     pub fn desync(&self) -> Option<&Desync> {
         self.lockstep.desync()
     }
-    /// [`Net::local_addr`] of the lockstep session.
+    /// [`Lockstep::local_addr`] of the lockstep session.
     #[must_use]
     pub fn local_addr(&self) -> Option<SocketAddr> {
         self.lockstep.local_addr()
     }
-    /// [`Net::set_input`] on the lockstep session.
+    /// [`Lockstep::set_input`] on the lockstep session.
     ///
     /// # Panics
     /// If serialization fails, or the encoded input exceeds
-    /// [`Net::input_limit`].
+    /// [`Lockstep::input_limit`].
     pub fn set_input<T: Serialize>(&mut self, input: &T) {
         self.lockstep.set_input(input);
     }
-    /// [`Net::set_input_bytes`] on the lockstep session.
+    /// [`Lockstep::set_input_bytes`] on the lockstep session.
     ///
     /// # Panics
-    /// If `input` exceeds [`Net::input_limit`]. Use
+    /// If `input` exceeds [`Lockstep::input_limit`]. Use
     /// [`try_set_input_bytes`](Self::try_set_input_bytes) to handle that.
     pub fn set_input_bytes(&mut self, input: &[u8]) {
         self.lockstep.set_input_bytes(input);
     }
-    /// [`Net::try_set_input_bytes`] on the lockstep session.
+    /// [`Lockstep::try_set_input_bytes`] on the lockstep session.
     ///
     /// # Errors
-    /// As [`Net::try_set_input_bytes`]: the input is too large, or earlier
+    /// As [`Lockstep::try_set_input_bytes`]: the input is too large, or earlier
     /// inputs still wait for the server.
     pub fn try_set_input_bytes(&mut self, input: &[u8]) -> std::io::Result<()> {
         self.lockstep.try_set_input_bytes(input)
     }
-    /// [`Net::input_limit`] of the lockstep session.
+    /// [`Lockstep::input_limit`] of the lockstep session.
     #[must_use]
     pub fn input_limit(&self) -> usize {
         self.lockstep.input_limit()
     }
-    /// [`Net::input`] of the lockstep session.
+    /// [`Lockstep::input`] of the lockstep session.
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -343,7 +343,7 @@ impl Networking {
     pub fn input<T: DeserializeOwned>(&self, player: usize) -> Option<T> {
         self.lockstep.input(player)
     }
-    /// [`Net::input_bytes`] of the lockstep session.
+    /// [`Lockstep::input_bytes`] of the lockstep session.
     #[must_use]
     pub fn input_bytes(&self, player: usize) -> &[u8] {
         self.lockstep.input_bytes(player)
@@ -396,19 +396,19 @@ impl std::fmt::Debug for Networking {
 }
 
 impl Deref for Networking {
-    type Target = Net;
-    fn deref(&self) -> &Net {
+    type Target = Lockstep;
+    fn deref(&self) -> &Lockstep {
         &self.lockstep
     }
 }
 impl DerefMut for Networking {
-    fn deref_mut(&mut self) -> &mut Net {
+    fn deref_mut(&mut self) -> &mut Lockstep {
         &mut self.lockstep
     }
 }
-impl From<Net> for Networking {
+impl From<Lockstep> for Networking {
     /// A lockstep session and nothing else, as [`Game::lockstep`](crate::game::Game::lockstep) makes.
-    fn from(lockstep: Net) -> Self {
+    fn from(lockstep: Lockstep) -> Self {
         Self {
             lockstep,
             ..Self::default()
@@ -423,7 +423,7 @@ impl From<Net> for Networking {
 /// The wire format stays yours.
 ///
 /// ```
-/// use ponko::{net::{NetSnapshots, Pose, UpdateStamp}, prelude::*};
+/// use ponko::{net::parts::{NetSnapshots, Pose, UpdateStamp}, prelude::*};
 /// let mut snapshots = NetSnapshots::default();
 /// // From a decoded packet: entity 7, its stamp, the sender's clock, yours.
 /// for n in 0u16..10 {
@@ -452,7 +452,7 @@ impl NetSnapshots {
     /// and packets that arrive late.
     ///
     /// ```
-    /// # use ponko::{net::{NetSnapshots, Pose, UpdateStamp}, prelude::*};
+    /// # use ponko::{net::parts::{NetSnapshots, Pose, UpdateStamp}, prelude::*};
     /// let mut snapshots = NetSnapshots::default();
     /// assert!(snapshots.accept(1, UpdateStamp { epoch: 0, seq: 5 }));
     /// assert!(!snapshots.accept(1, UpdateStamp { epoch: 0, seq: 5 }));
@@ -465,7 +465,7 @@ impl NetSnapshots {
     /// into it with [`SnapshotStream::push`].
     ///
     /// ```
-    /// # use ponko::{net::{NetSnapshots, Pose, UpdateStamp}, prelude::*};
+    /// # use ponko::{net::parts::{NetSnapshots, Pose, UpdateStamp}, prelude::*};
     /// let mut snapshots = NetSnapshots::default();
     /// snapshots.stream(1).push(0.0, 0.0, Pose::default());
     /// assert_eq!(snapshots.len(), 1);
@@ -477,7 +477,7 @@ impl NetSnapshots {
     /// The stream of `id`, if it has one.
     ///
     /// ```
-    /// # use ponko::{net::{NetSnapshots, Pose, UpdateStamp}, prelude::*};
+    /// # use ponko::{net::parts::{NetSnapshots, Pose, UpdateStamp}, prelude::*};
     /// assert!(NetSnapshots::default().get(1).is_none());
     /// ```
     #[must_use]
@@ -489,7 +489,7 @@ impl NetSnapshots {
     /// `None` if nothing arrived for it yet.
     ///
     /// ```
-    /// # use ponko::{net::{NetSnapshots, Pose, UpdateStamp}, prelude::*};
+    /// # use ponko::{net::parts::{NetSnapshots, Pose, UpdateStamp}, prelude::*};
     /// let mut snapshots = NetSnapshots::default();
     /// snapshots.stream(1).push(0.0, 0.0, Pose::at(vec3(2.0, 0.0, 0.0)));
     /// assert_eq!(snapshots.sample(1, 1.0).unwrap().value.position.x, 2.0);
@@ -502,7 +502,7 @@ impl NetSnapshots {
     /// Forgets `id`: its stream and its newest stamp. True if it had a stream.
     ///
     /// ```
-    /// # use ponko::{net::{NetSnapshots, Pose, UpdateStamp}, prelude::*};
+    /// # use ponko::{net::parts::{NetSnapshots, Pose, UpdateStamp}, prelude::*};
     /// let mut snapshots = NetSnapshots::default();
     /// snapshots.stream(1);
     /// assert!(snapshots.remove(1) && !snapshots.remove(1));
@@ -515,7 +515,7 @@ impl NetSnapshots {
     /// Forgets every entity (leaving a session).
     ///
     /// ```
-    /// # use ponko::{net::{NetSnapshots, Pose, UpdateStamp}, prelude::*};
+    /// # use ponko::{net::parts::{NetSnapshots, Pose, UpdateStamp}, prelude::*};
     /// let mut snapshots = NetSnapshots::default();
     /// snapshots.stream(1);
     /// snapshots.clear();
@@ -529,7 +529,7 @@ impl NetSnapshots {
     /// The ids that have a stream, in no particular order.
     ///
     /// ```
-    /// # use ponko::{net::{NetSnapshots, Pose, UpdateStamp}, prelude::*};
+    /// # use ponko::{net::parts::{NetSnapshots, Pose, UpdateStamp}, prelude::*};
     /// let mut snapshots = NetSnapshots::default();
     /// snapshots.stream(4);
     /// assert_eq!(snapshots.ids().collect::<Vec<_>>(), [4]);

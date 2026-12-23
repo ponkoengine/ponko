@@ -15,7 +15,7 @@ use ponko::d3::Physics as Physics3D;
 #[allow(unused_imports)]
 use ponko::input::Input;
 #[allow(unused_imports)]
-use ponko::net::Net;
+use ponko::net::Lockstep;
 use ponko::prelude::*;
 #[allow(unused_imports)]
 use ponko::system_view::SystemView;
@@ -762,7 +762,7 @@ mod guide {
     #[allow(unused_imports)]
     use ponko::input::Input;
     #[allow(unused_imports)]
-    use ponko::net::Net;
+    use ponko::net::Lockstep;
     use ponko::prelude::*;
     #[allow(unused_imports)]
     use ponko::system_view::SystemView;
@@ -844,7 +844,7 @@ mod physics2d {
     #[allow(unused_imports)]
     use ponko::input::Input;
     #[allow(unused_imports)]
-    use ponko::net::Net;
+    use ponko::net::Lockstep;
     use ponko::prelude::*;
     #[allow(unused_imports)]
     use ponko::system_view::SystemView;
@@ -902,7 +902,7 @@ mod physics3d {
     #[allow(unused_imports)]
     use ponko::input::Input;
     #[allow(unused_imports)]
-    use ponko::net::Net;
+    use ponko::net::Lockstep;
     use ponko::prelude::*;
     #[allow(unused_imports)]
     use ponko::system_view::SystemView;

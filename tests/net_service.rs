@@ -1,19 +1,19 @@
 //! `ctx.net`: one networking entry for lockstep, messages, snapshots and
 //! interest, with the engine polling the message endpoint.
 
-use ponko::net::Interest;
+use ponko::net::parts::Interest;
 use ponko::net::InterestConfig;
-use ponko::net::InterestEntity;
-use ponko::net::InterestViewer;
+use ponko::net::parts::InterestEntity;
+use ponko::net::parts::InterestViewer;
 use ponko::net::Lane;
 use ponko::net::MessageEvent;
-use ponko::net::Net;
+use ponko::net::Lockstep;
 use ponko::net::NetMessages;
-use ponko::net::NetState;
+use ponko::net::LockstepState;
 use ponko::net::PeerId;
-use ponko::net::Pose;
-use ponko::net::SnapshotState;
-use ponko::net::UpdateStamp;
+use ponko::net::parts::Pose;
+use ponko::net::parts::SnapshotState;
+use ponko::net::parts::UpdateStamp;
 use ponko::prelude::*;
 use std::sync::mpsc;
 use std::thread;
@@ -113,7 +113,7 @@ fn the_endpoint_is_polled_while_lockstep_waits_for_inputs() {
             thread::sleep(Duration::from_millis(1));
         }
     });
-    let lockstep = Net::join("127.0.0.1:9").unwrap().timeout(Duration::from_millis(600));
+    let lockstep = Lockstep::join("127.0.0.1:9").unwrap().timeout(Duration::from_millis(600));
     let world = Game::new("guest", 1, 1)
         .lockstep(lockstep)
         .messages(guest_end)
@@ -132,8 +132,8 @@ fn ctx_net_is_offline_and_empty_by_default_and_still_reads_as_lockstep() {
     let world = Game::new("t", 1, 1)
         .sim_system(|ctx: &mut Ctx| {
             // The old spelling and the new one are the same session.
-            ctx.net.set_input(&7u32);
-            assert_eq!(ctx.net.state(), NetState::Offline);
+            ctx.net.lockstep.set_input(&7u32);
+            assert_eq!(ctx.net.lockstep.state(), LockstepState::Offline);
             assert_eq!(ctx.net.lockstep.players(), 1);
             assert!(ctx.net.messages.is_none());
             assert!(ctx.net.interest.is_none());

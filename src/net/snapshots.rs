@@ -10,7 +10,7 @@ use glam::{Quat, Vec2, Vec3};
 /// implement it for your own state to use [`SnapshotBuffer`] with it.
 ///
 /// ```
-/// use ponko::net::{Interpolate, SnapshotBuffer};
+/// use ponko::net::{Interpolate, parts::SnapshotBuffer};
 ///
 /// #[derive(Clone, Copy, Debug, PartialEq)]
 /// struct Health(f32);
@@ -90,7 +90,7 @@ impl Interpolate for Quat {
 /// snapshots when there is none; rotation is held.
 ///
 /// ```
-/// use ponko::net::{Interpolate, Pose};
+/// use ponko::net::{Interpolate, parts::Pose};
 /// use ponko::prelude::*;
 /// let a = ponko::net::Pose::at(vec3(0.0, 0.0, 0.0));
 /// let b = ponko::net::Pose::at(vec3(10.0, 0.0, 0.0));

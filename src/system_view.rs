@@ -144,7 +144,7 @@ pub struct SystemView<'a> {
 #[non_exhaustive]
 pub struct ViewNet<'a> {
     /// Lockstep networking, as `ctx.net.lockstep` (`Service::Net`).
-    pub lockstep: ViewService<'a, crate::net::Net>,
+    pub lockstep: ViewService<'a, crate::net::Lockstep>,
 }
 
 /// One engine service of a [`SystemView`], behind the system's declaration.
@@ -583,7 +583,7 @@ struct Rest<'a> {
     physics: Held<'a, crate::d2::Physics>,
     #[cfg(feature = "physics3d")]
     physics3d: Held<'a, crate::d3::Physics>,
-    net: Held<'a, crate::net::Net>,
+    net: Held<'a, crate::net::Lockstep>,
     debug: &'a mut crate::debug::DebugDraw,
 }
 

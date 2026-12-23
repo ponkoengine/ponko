@@ -40,8 +40,8 @@ const WRAPPED: &[(&str, &[&str])] = &[
     ),
 ];
 
-/// The item a listing line declares (`pub fn ponko::net::Net::steam_lobby(...)`
-/// declares `ponko::net::Net::steam_lobby`), or `None` for an `impl` line.
+/// The item a listing line declares (`pub fn ponko::net::Lockstep::steam_lobby(...)`
+/// declares `ponko::net::Lockstep::steam_lobby`), or `None` for an `impl` line.
 fn item(line: &str) -> Option<&str> {
     let mut rest = line;
     loop {
@@ -124,7 +124,7 @@ fn the_check_catches_the_old_steam_api() {
     // Negative control: lines from the 0.1 listing, before Steam was wrapped,
     // a conversion that is not one of the listed unstable ones, and the 0.2
     // `UiLayout::custom` that 0.3.0 removed.
-    let old = "pub fn ponko::net::Net::steam_lobby(&self) -> core::option::Option<steamworks::matchmaking::LobbyId>\n\
+    let old = "pub fn ponko::net::Lockstep::steam_lobby(&self) -> core::option::Option<steamworks::matchmaking::LobbyId>\n\
                pub fn ponko::net::SteamLobby::members(&self) -> alloc::vec::Vec<steamworks::SteamId>\n\
                impl core::convert::From<steamworks::SteamId> for ponko::net::PeerId\n\
                impl core::convert::From<steamworks::SteamId> for ponko::net::SteamUserId\n\

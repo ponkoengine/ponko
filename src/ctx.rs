@@ -197,7 +197,7 @@ pub struct Ctx {
     #[cfg(feature = "physics3d")]
     pub physics3d: crate::d3::Physics,
     /// Networking: the lockstep session (`ctx.net.lockstep`, which
-    /// `ctx.net.set_input(..)` and the other per-tick calls reach directly),
+    /// `ctx.net.lockstep.set_input(..)` and the other per-tick calls reach directly),
     /// the message endpoint (`ctx.net.messages`), snapshot streams and
     /// interest. Offline and empty unless the game was given a session with
     /// [`Game::lockstep`](crate::game::Game::lockstep) or

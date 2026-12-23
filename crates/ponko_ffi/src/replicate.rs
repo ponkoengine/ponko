@@ -3,25 +3,25 @@
 //! the byte messages of `ponko_net_messages_*` and never touch the wire, so
 //! the game keeps its own packet format.
 
-use ponko::net::Authority;
-use ponko::net::AuthorityCheck;
-use ponko::net::Interest;
-use ponko::net::InterestChange;
-use ponko::net::InterestChangeKind;
+use ponko::net::parts::Authority;
+use ponko::net::parts::AuthorityCheck;
+use ponko::net::parts::Interest;
+use ponko::net::parts::InterestChange;
+use ponko::net::parts::InterestChangeKind;
 use ponko::net::InterestConfig;
-use ponko::net::InterestEntity;
+use ponko::net::parts::InterestEntity;
 use ponko::net::InterestTier;
-use ponko::net::InterestViewer;
-use ponko::net::LatestWins;
+use ponko::net::parts::InterestViewer;
+use ponko::net::parts::LatestWins;
 use ponko::net::PeerId;
-use ponko::net::Pose;
+use ponko::net::parts::Pose;
 use ponko::net::SnapshotConfig;
-use ponko::net::SnapshotPush;
-use ponko::net::SnapshotState;
-use ponko::net::SnapshotStream;
-use ponko::net::UpdateStamp;
-use ponko::net::seq_diff;
-use ponko::net::seq_newer;
+use ponko::net::parts::SnapshotPush;
+use ponko::net::parts::SnapshotState;
+use ponko::net::parts::SnapshotStream;
+use ponko::net::parts::UpdateStamp;
+use ponko::net::parts::seq_diff;
+use ponko::net::parts::seq_newer;
 use ponko::{net::MAX_INTEREST_TIERS, prelude::Vec3};
 
 use crate::ctx::{collect, out};
