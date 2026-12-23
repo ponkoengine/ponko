@@ -340,12 +340,15 @@ fn host_a_full_game(clients: usize, seconds: usize) -> (u64, u64) {
     let packet = vec![7; ponko::net::DEFAULT_BUDGET as usize / 50 + 40];
     for step in 0..seconds * 100 {
         for &to in members.iter().filter(|_| step % 2 == 0) {
-            lobby.clients[0].relay(Some(to), Lane::Unreliable, &packet).unwrap();
+            // Not unreliable: the loopback delivers the newest first.
+            lobby.clients[0].relay(Some(to), Lane::Reliable, &packet).unwrap();
         }
         lobby.step();
         lobby.events.iter_mut().for_each(Vec::clear);
     }
     lobby.steps(10);
+    let sent = seconds * 50 * clients;
+    assert_eq!(lobby.server.stats().relay_in, sent as u64);
     (lobby.server.stats().relay_dropped, lobby.clients[0].relay_dropped())
 }
 
@@ -356,7 +359,7 @@ fn the_defaults_carry_a_full_budget_to_each_of_15_clients() {
 
 #[test]
 fn a_host_over_the_relay_limit_is_told_how_much_was_dropped() {
-    let (dropped, told) = host_a_full_game(30, 4);
+    let (dropped, told) = host_a_full_game(30, 8);
     assert!(dropped > 1000, "{dropped}");
     // Once a second: what was dropped since comes with the next one.
     assert!(told > 0 && told <= dropped, "{told} of {dropped}");
