@@ -88,7 +88,7 @@ macro_rules! baseline_table {
         s!(PonkoComputePass: has_buffer, buffer, compute, target, has_material, material);
         s!(PonkoEffect: id);
         s!(PonkoScreenEffect: effect, has_material, material);
-        s!(PonkoCamera3D: position, rotation, fov_y, near, far);
+        s!(PonkoCamera3D: position, rotation, fov_y, near_plane, far_plane);
         s!(PonkoTargetCamera: camera, target, has_clip_plane, clip_plane);
         s!(PonkoLighting: sun_direction, sun_color, sun_intensity, sky_color, ground_color, ambient_intensity, shadows, shadow_distance, shadow_cascades, shadow_resolution, light_shadow_views, light_shadow_resolution, light_shadow_atlas, shadow_refresh, shadow_filter, has_equator, equator_color, gi_enabled, gi_extent, gi_spacing, gi_probes_per_frame, gi_intensity);
         s!(PonkoSky: atmosphere, haze, sun_size, stars, night_light, fog_density, fog_height, fog_falloff, fog_color, fog_start, fog_end, fog_sun_glow, fog_sun_focus, light_shafts);
