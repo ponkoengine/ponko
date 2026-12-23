@@ -238,7 +238,7 @@ fn the_audio_service_owns_sounds_buses_and_the_shortcuts_reach_it() {
             .play_on(beep, SoundParams::default(), music, AudioEffects::default());
         ctx.audio.set_effects(on_bus, AudioEffects::default());
         ctx.audio.stop(on_bus);
-        assert!(ctx.audio.try_load("missing.ogg").is_err());
+        assert!(ctx.audio.try_load_sound("missing.ogg").is_err());
         ctx.free(beep);
         assert!(!ctx.is_live(beep));
     });

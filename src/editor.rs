@@ -688,16 +688,10 @@ impl Editor {
         Ok(e)
     }
 
-    /// A copy of `e`'s reflected components, `offset` away.
-    #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
-    pub fn duplicate(&mut self, ctx: &mut Ctx, e: Entity, offset: Vec2) -> Result<Entity, crate::error::Error> {
-        let copies = self.duplicate_many(ctx, &[e], offset, Offset3::ZERO)?;
-        Ok(copies[0])
-    }
-
     /// Copies of `roots` with their trees (prefab parts and what is
     /// attached to them; references inside a tree name the copies), moved
-    /// by `offset` (2D) or `offset3` (3D). Returns the copies of `roots`.
+    /// by `offset` (2D) or `offset3` (3D). Returns the copies of `roots`. A
+    /// copy stays attached to what its original is attached to, beside it.
     pub fn duplicate_many(
         &mut self,
         ctx: &mut Ctx,
@@ -709,9 +703,17 @@ impl Editor {
         let snapshot = snapshot(&ctx.world, &members)?;
         let map = respawn(ctx, &snapshot, HashMap::new())?;
         let copies: Vec<Entity> = roots.iter().map(|r| map[r]).collect();
-        for &copy in &copies {
-            if let Some(t) = ctx.world.get_mut::<crate::d2::Transform>(copy) {
-                t.position += offset;
+        for (&copy, &root) in copies.iter().zip(roots) {
+            // One that hangs off another copied one moves with it.
+            if ancestors(&ctx.world, root).iter().any(|a| roots.contains(a)) {
+                continue;
+            }
+            if let Some(&t) = ctx.world.get::<crate::d2::Transform>(copy) {
+                let moved = crate::d2::Transform {
+                    position: t.position + offset,
+                    ..t
+                };
+                place_world2d(&mut ctx.world, copy, moved);
             }
             #[cfg(feature = "3d")]
             if let Some(&t) = ctx.world.get::<crate::d3::Transform>(copy) {
@@ -1717,6 +1719,9 @@ mod tests {
         ctx.world.reflect::<Hp>();
         ctx
     }
+    fn duplicate(ed: &mut Editor, ctx: &mut Ctx, e: Entity, offset: Vec2) -> Entity {
+        ed.duplicate_many(ctx, &[e], offset, Offset3::ZERO).unwrap()[0]
+    }
     fn at(ctx: &Ctx, e: Entity) -> Vec2 {
         ctx.world.get::<Transform2D>(e).unwrap().position
     }
@@ -1727,7 +1732,7 @@ mod tests {
         let mut ed = Editor::default();
         let a = ed.spawn_empty(&mut ctx, vec2(1.0, 1.0));
         ed.set(&mut ctx, a, "Hp", json!(5.0)).unwrap();
-        let b = ed.duplicate(&mut ctx, a, vec2(10.0, 0.0)).unwrap();
+        let b = duplicate(&mut ed, &mut ctx, a, vec2(10.0, 0.0));
         assert_eq!((at(&ctx, b), ctx.world.get::<Hp>(b)), (vec2(11.0, 1.0), Some(&Hp(5.0))));
         ed.remove(&mut ctx, a, "Hp").unwrap();
         ed.delete(&mut ctx, b).unwrap();
@@ -2131,6 +2136,28 @@ mod tests {
     }
 
     #[test]
+    fn the_copy_of_an_attached_entity_stays_attached_and_stands_beside_it() {
+        use crate::attach::Attached;
+        let mut ctx = ctx();
+        let mut ed = Editor::default();
+        let parent = ed.spawn_empty(&mut ctx, vec2(100.0, 0.0));
+        let child = ed.spawn_empty(&mut ctx, vec2(120.0, 0.0));
+        ed.set_parent(&mut ctx, child, Some(parent)).unwrap();
+        let copy = duplicate(&mut ed, &mut ctx, child, vec2(16.0, 16.0));
+        settle(&mut ctx.world);
+        assert_eq!(at(&ctx, copy), vec2(136.0, 16.0));
+        assert_eq!(ctx.world.get::<Attached>(copy).unwrap().to, parent);
+
+        // With its parent selected too, it moves once, with the parent's copy.
+        let both = [child, parent];
+        let copies = ed
+            .duplicate_many(&mut ctx, &both, vec2(16.0, 16.0), Offset3::ZERO)
+            .unwrap();
+        assert_eq!(at(&ctx, copies[1]), vec2(116.0, 16.0));
+        assert_eq!(at(&ctx, copies[0]), vec2(136.0, 16.0));
+    }
+
+    #[test]
     fn duplicating_a_tree_copies_its_links_to_the_copies() {
         let mut ctx = ctx();
         let mut ed = Editor::default();
@@ -2138,7 +2165,7 @@ mod tests {
         let child = ctx
             .world
             .spawn((Transform2D::default(), crate::attach::Attached::to(parent)));
-        let copy = ed.duplicate(&mut ctx, parent, vec2(5.0, 0.0)).unwrap();
+        let copy = duplicate(&mut ed, &mut ctx, parent, vec2(5.0, 0.0));
         assert_eq!(ctx.world.len(), 4);
         let copied_child = hierarchy(&ctx.world)
             .into_iter()

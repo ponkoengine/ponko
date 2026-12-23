@@ -334,7 +334,7 @@ impl Plugin for Drawing {
             field: picture("coin_dash/field.png"),
         };
         ctx.world.insert_resource(art);
-        let mut sound = |name: &str| ctx.audio.load(&format!("coin_dash/sounds/{name}.ogg"));
+        let mut sound = |name: &str| ctx.audio.load_sound(&format!("coin_dash/sounds/{name}.ogg"));
         let sounds = Sounds {
             pickup: sound("pickup"),
             win: sound("win"),

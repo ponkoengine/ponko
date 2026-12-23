@@ -473,7 +473,7 @@ fn load_assets(ctx: &mut Ctx) -> GroveAssets {
     let glow = MaterialDesc::color(Color::hex(0x9ff5ff)).with_emissive(Color::hex(0x49d8ff));
     let glow = ctx.gfx.create_material(glow);
     let shard = ctx.gfx.create_mesh(&MeshData::sphere(0.28, 4), glow);
-    let mut sound = |name: &str| ctx.audio.load(&format!("shard_grove/sounds/{name}.ogg"));
+    let mut sound = |name: &str| ctx.audio.load_sound(&format!("shard_grove/sounds/{name}.ogg"));
     let sounds = Sounds {
         shard: sound("shard"),
         pulse: sound("pulse"),

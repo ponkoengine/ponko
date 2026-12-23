@@ -38,6 +38,12 @@ that may legitimately be missing, such as mods or user content. Both carry
 the same message. Match on `err.kind()`, never on the text; the text is for
 people and may get better between versions.
 
+`load_<thing>` says what comes back: `ctx.gfx.load_texture`,
+`ctx.gfx.load_font`, `ctx.audio.load_sound`, `ctx.audio.load_stream`. Types a
+game keeps itself load themselves, `GltfScene::load(ctx, path)` or
+`Video::load(ctx, path)`, and return a `Result` under the plain name, because
+a game may go on without them.
+
 A panic names the line of your code that made the call, not a file inside
 the engine: `panicked at src/main.rs:4:28` is the `load_texture` to fix,
 and the same goes for `Game::run` and `run_headless` when a setup step or a
@@ -122,7 +128,7 @@ message says what the file is, and which call loads it. A renamed sound
 given to `load_texture`:
 
 ```text
-ponko: "/home/me/game/assets/crab.png" is not a valid image: its bytes are an Ogg sound, not an image; load it with `ctx.audio.load` instead
+ponko: "/home/me/game/assets/crab.png" is not a valid image: its bytes are an Ogg sound, not an image; load it with `ctx.audio.load_sound` instead
 ```
 
 The other cases have their own fix:

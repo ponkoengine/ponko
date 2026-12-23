@@ -470,7 +470,7 @@ other work at the same time (load average 37–79), so the times are rough:
 | Asset bytes | 3.7 MiB | 8.7 MiB: the level 1.8 MiB -> 6.8 MiB (its images become KTX2), the warden 1.2 -> 1.1 MiB, the crawler 176.2 -> 167.4 KiB; the Ogg Vorbis files are copied |
 | Asset pack (`ponko pack`, `ponko cook --pack`) | 2.7 MiB | 7.7 MiB |
 | Cook, cold (3 runs) / warm | | 2.82–4.29 s / 0.01 s (3 files from the cache) |
-| Setup loads (its 3 `load_mesh`, 1 `load_mesh_data`, 8 `audio.load`; 31 headless runs, release, 3 times) | medians 53.8–141.3 ms, fastest 53.3–54.0 ms | medians 57.1–99.5 ms, fastest 56.3–70.0 ms |
+| Setup loads (its 3 `load_mesh`, 1 `load_mesh_data`, 8 `audio.load_sound`; 31 headless runs, release, 3 times) | medians 53.8–141.3 ms, fastest 53.3–54.0 ms | medians 57.1–99.5 ms, fastest 56.3–70.0 ms |
 | Video memory of the textures | 28.0 MiB (RGBA8 with mipmaps) | 7.0 MiB (BC7, and BC5 for the normal maps) |
 
 KTX2 trades a bigger download for a quarter of the video memory. `ponko package` makes KTX2 only for a game built with the

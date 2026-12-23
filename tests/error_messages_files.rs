@@ -44,7 +44,7 @@ fn a_sound_given_to_the_texture_loader_says_what_it_is_and_what_loads_it() {
             message.contains("is not a valid image: its bytes are an Ogg sound, not an image"),
             "{err}"
         );
-        assert!(message.contains("load it with `ctx.audio.load` instead"), "{err}");
+        assert!(message.contains("load it with `ctx.audio.load_sound` instead"), "{err}");
     });
 }
 
@@ -96,7 +96,7 @@ fn a_texture_given_to_the_sound_loader_says_what_it_is_and_which_sounds_load() {
     let empty = file(&dir, "silence.wav", b"");
     let noise = file(&dir, "noise.ogg", &[0xde, 0xad, 0xbe, 0xef, 1, 2, 3, 4, 5]);
     Game::new("t", 1, 1).run_headless(0, move |ctx| {
-        let err = ctx.audio.try_load(&path).unwrap_err();
+        let err = ctx.audio.try_load_sound(&path).unwrap_err();
         assert_eq!(err.kind(), ErrorKind::Decode);
         assert!(
             err.message()
@@ -107,10 +107,10 @@ fn a_texture_given_to_the_sound_loader_says_what_it_is_and_which_sounds_load() {
             err.message().contains("load it with `ctx.gfx.load_texture` instead"),
             "{err}"
         );
-        let err = ctx.audio.try_load(&empty).unwrap_err();
+        let err = ctx.audio.try_load_sound(&empty).unwrap_err();
         assert!(err.message().contains("the file is empty (0 bytes)"), "{err}");
         // A file that starts like nothing ponko reads names the formats that load.
-        let err = ctx.audio.try_load(&noise).unwrap_err();
+        let err = ctx.audio.try_load_sound(&noise).unwrap_err();
         assert!(err.message().contains("(de ad be ef 01 02 03 04)"), "{err}");
         assert!(
             err.message()

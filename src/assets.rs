@@ -1890,7 +1890,7 @@ impl Assets {
     /// Every load by name goes through it: [`load_texture`](crate::gfx::Graphics::load_texture),
     /// [`load_font`](crate::gfx::Graphics::load_font), [`load_resource`](Self::load_resource),
     /// [`load_scene`](crate::ctx::Ctx::load_scene), [`spawn_prefab`](crate::ctx::Ctx::spawn_prefab)
-    /// (and the textures their scenes name), [`load_sound`](crate::audio::Audio::load),
+    /// (and the textures their scenes name), [`load_sound`](crate::audio::Audio::load_sound),
     /// [`load_with`](Self::load_with) and, with the `3d` feature,
     /// meshes, skeletons and animation clips (and the files a glTF refers to),
     /// shaders, screen effects and compute passes.
@@ -2350,11 +2350,16 @@ impl Assets {
         if let Some(t) = components.get_mut("Transform2D") {
             t["position"] = json!([0.0, 0.0]);
         }
+        if let Some(t) = components.get_mut("Transform3D") {
+            t["position"] = json!([0.0, 0.0, 0.0]);
+        }
         // Spawning gives the root its parts again.
         if let Value::Object(map) = &mut components {
             map.remove("PrefabParts");
         }
         let members = crate::scene::prefab_members(world, e);
+        let inside: std::collections::HashSet<Entity> = members.iter().copied().collect();
+        crate::scene::drop_outside_links(world, e, &inside, &mut components);
         if members.len() == 1 {
             let prefab = json!({ "format": PREFAB_FORMAT, "version": PREFAB_VERSION, "components": components });
             let text = serde_json::to_string_pretty(&prefab)?;
@@ -2374,6 +2379,7 @@ impl Assets {
             };
             if m != e {
                 crate::scene::relative_to(world, m, e, &mut json);
+                crate::scene::drop_outside_links(world, m, &inside, &mut json);
             }
             // Spawning gives the root its parts again.
             if let Value::Object(map) = &mut json {

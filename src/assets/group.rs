@@ -38,7 +38,7 @@ enum Kind {
     /// As `stream_mesh`: under the mesh residency budget.
     #[cfg(feature = "3d")]
     Mesh,
-    /// As `Audio::load`.
+    /// As `Audio::load_sound`.
     Sound,
     /// The game's own loader; its value is taken with `take_group_value`.
     Value(Decoder),
@@ -144,7 +144,7 @@ impl<L: SliceLoader> AnySlices for L {
 /// start it). Each asset is named as every load names it, so it comes from
 /// the added [asset sources](Assets::add_source), `assets/` or the asset
 /// packs, in that order. Once the group is [`GroupState::Ready`], get each
-/// asset the usual way: `ctx.gfx.load_texture(path)`, `ctx.audio.load(path)`
+/// asset the usual way: `ctx.gfx.load_texture(path)`, `ctx.audio.load_sound(path)`
 /// and `ctx.gfx.load_mesh(path)` return the loaded handles without reading
 /// anything again, `stream_texture` and `resident_texture` the streamed
 /// textures, and [`Assets::take_group_value`] the values of your own
@@ -279,8 +279,8 @@ impl AssetGroup {
         self
     }
 
-    /// Adds sound `path`, decoded on a worker, as [`Audio::load`](crate::audio::Audio::load)
-    /// would decode it on the game thread. Once loaded, `ctx.audio.load(path)`
+    /// Adds sound `path`, decoded on a worker, as [`Audio::load_sound`](crate::audio::Audio::load_sound)
+    /// would decode it on the game thread. Once loaded, `ctx.audio.load_sound(path)`
     /// returns it.
     ///
     /// ```
@@ -2049,7 +2049,7 @@ mod tests {
             // About 8192 frames a slice (whole packets, so a little more):
             // around a hundred steps for 882 000 frames.
             assert!(steps.len() > 50, "{} steps", steps.len());
-            let sound = ctx.audio.load("music.wav");
+            let sound = ctx.audio.load_sound("music.wav");
             assert!((sound.seconds() - 20.0).abs() < 0.01, "{} s", sound.seconds());
         });
     }

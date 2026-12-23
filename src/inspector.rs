@@ -542,10 +542,7 @@ impl Panels {
             self.report(deleted);
             self.select(None, false);
         } else if duplicate {
-            let copy = ctx.edit(|ed, ctx| ed.duplicate(ctx, e, DUPLICATE_OFFSET));
-            if let Some(copy) = self.report(copy) {
-                self.select(Some(copy), false);
-            }
+            self.duplicate(ctx, &[e]);
         }
     }
 
@@ -796,8 +793,11 @@ impl Panels {
             CollapsingHeader::new(&name)
                 .id_salt(("resource", &name))
                 .show(ui, |ui| {
+                    let before = value.clone();
                     if edit_value(ui, &mut value) {
-                        let set = ctx.edit(|ed, ctx| ed.set_resource_merged(ctx, &name, value));
+                        let set = set_edited(&before, value, |value| {
+                            ctx.edit(|ed, ctx| ed.set_resource_merged(ctx, &name, value))
+                        });
                         self.report(set);
                     }
                 });
@@ -866,10 +866,7 @@ impl Panels {
                 self.key_hint(keys::Action::Delete),
             );
             if ui.button("Duplicate").on_hover_text(duplicate_keys).clicked() {
-                let copy = ctx.edit(|ed, ctx| ed.duplicate(ctx, e, DUPLICATE_OFFSET));
-                if let Some(copy) = self.report(copy) {
-                    self.select(Some(copy), false);
-                }
+                self.duplicate(ctx, &[e]);
             }
             if ui.button("Despawn").on_hover_text(delete_keys).clicked() {
                 let deleted = ctx.edit(|ed, ctx| ed.delete(ctx, e));
@@ -892,13 +889,20 @@ impl Panels {
             let Ok(mut value) = ctx.world.get_json(e, &name) else {
                 continue;
             };
+            let no_fields = ctx.world.component_info(id).layout().size() == 0;
+            let before = value.clone();
             let mut remove = false;
             CollapsingHeader::new(&name)
                 .id_salt(("component", &name))
                 .default_open(true)
                 .show(ui, |ui| {
-                    if edit_value(ui, &mut value) {
-                        let set = ctx.edit(|ed, ctx| ed.set_merged(ctx, e, &name, value));
+                    // What is being typed belongs to this entity's field,
+                    // not to the next selected one's.
+                    let changed = !no_fields && ui.push_id(e.to_bits(), |ui| edit_value(ui, &mut value)).inner;
+                    if changed {
+                        let set = set_edited(&before, value, |value| {
+                            ctx.edit(|ed, ctx| ed.set_merged(ctx, e, &name, value))
+                        });
                         self.report(set);
                     }
                     remove = ui.small_button("Remove").clicked();
@@ -1048,10 +1052,13 @@ fn pick(ctx: &mut Ctx, at: Vec2) -> Option<Entity> {
 /// Edits a JSON value in place with the widget that fits it. Returns whether it changed.
 fn edit_value(ui: &mut Ui, value: &mut Value) -> bool {
     match value {
-        Value::Null => {
-            ui.label(RichText::new("none").weak());
-            false
-        }
+        Value::Null => match new_value(ui, "none: type a value") {
+            Some(new) => {
+                *value = new;
+                true
+            }
+            None => false,
+        },
         Value::Bool(b) => ui.checkbox(b, "").changed(),
         Value::Number(n) => edit_number(ui, n),
         Value::String(s) => {
@@ -1072,20 +1079,42 @@ fn edit_value(ui: &mut Ui, value: &mut Value) -> bool {
                 changed
             }
         }
+        Value::Array(items) if items.is_empty() => match new_value(ui, "empty list: type its first item") {
+            Some(new) => {
+                items.push(new);
+                true
+            }
+            None => false,
+        },
         Value::Array(items) if items.len() <= 4 && items.iter().all(Value::is_number) => {
-            // Vectors and colors: one row.
+            // Vectors, colors and short lists of numbers, which look the
+            // same here: one row, with the list's edits in its menu.
             let mut changed = false;
+            let mut edit = None;
             ui.horizontal(|ui| {
-                for item in items.iter_mut() {
+                for (i, item) in items.iter_mut().enumerate() {
                     if let Value::Number(n) = item {
-                        changed |= edit_number(ui, n);
+                        let field = number_field(ui, n);
+                        changed |= field.changed();
+                        field.context_menu(|ui| {
+                            ui.label(RichText::new("In a list:").weak());
+                            if ui.button("Add an item").clicked() {
+                                edit = Some(ListEdit::Add);
+                                ui.close();
+                            }
+                            if ui.button("Remove this item").clicked() {
+                                edit = Some(ListEdit::Remove(i));
+                                ui.close();
+                            }
+                        });
                     }
                 }
             });
-            changed
+            changed | edit_list(items, edit)
         }
         Value::Array(items) => {
             let mut changed = false;
+            let mut edit = None;
             CollapsingHeader::new(format!("[{}]", items.len()))
                 .id_salt(ui.next_auto_id())
                 .show(ui, |ui| {
@@ -1094,11 +1123,21 @@ fn edit_value(ui: &mut Ui, value: &mut Value) -> bool {
                             ui.horizontal(|ui| {
                                 ui.label(i.to_string());
                                 changed |= edit_value(ui, item);
+                                if ui.small_button("×").on_hover_text("Remove this item").clicked() {
+                                    edit = Some(ListEdit::Remove(i));
+                                }
                             });
                         });
                     }
+                    if ui
+                        .small_button("+ item")
+                        .on_hover_text("Add a copy of the last item")
+                        .clicked()
+                    {
+                        edit = Some(ListEdit::Add);
+                    }
                 });
-            changed
+            changed | edit_list(items, edit)
         }
         Value::Object(fields) => {
             let mut changed = false;
@@ -1117,24 +1156,107 @@ fn edit_value(ui: &mut Ui, value: &mut Value) -> bool {
     }
 }
 
-/// Keeps the number's kind: unsigned stays unsigned, integers stay integers.
+/// What a list's buttons ask for.
+#[derive(Clone, Copy)]
+enum ListEdit {
+    /// A copy of the last item, at the end.
+    Add,
+    Remove(usize),
+}
+
+fn edit_list(items: &mut Vec<Value>, edit: Option<ListEdit>) -> bool {
+    match edit {
+        Some(ListEdit::Add) => items.extend(items.last().cloned()),
+        Some(ListEdit::Remove(i)) => drop(items.remove(i)),
+        None => return false,
+    }
+    true
+}
+
+/// A field for a value that isn't there yet, whose type JSON doesn't tell:
+/// what is typed is read as JSON (`3`, `true`, `[1, 2]`, `{"x": 1}`), else
+/// taken as text. `Some` once editing ends.
+fn new_value(ui: &mut Ui, hint: &str) -> Option<Value> {
+    let id = ui.next_auto_id();
+    let mut draft = ui.data_mut(|d| d.get_temp::<String>(id)).unwrap_or_default();
+    let response = ui
+        .add(TextEdit::singleline(&mut draft).hint_text(hint).desired_width(180.0))
+        .on_hover_text("A number, true or false, text, or JSON such as [1, 2] or {\"x\": 1}");
+    if response.has_focus() {
+        ui.data_mut(|d| d.insert_temp(id, draft));
+        return None;
+    }
+    ui.data_mut(|d| d.remove::<String>(id));
+    let text = draft.trim();
+    (response.lost_focus() && !text.is_empty())
+        .then(|| serde_json::from_str(text).unwrap_or_else(|_| Value::String(text.to_owned())))
+}
+
+/// Writes an edited value with `set`. JSON doesn't say whether a whole
+/// number's field is signed, so the widgets let every one go below zero. If
+/// `set` refuses, those that just did are unsigned: they stop at 0.
+fn set_edited<E>(before: &Value, value: Value, mut set: impl FnMut(Value) -> Result<(), E>) -> Result<(), E> {
+    let mut stopped = value.clone();
+    let below = stop_at_zero(before, &mut stopped);
+    match set(value) {
+        Err(_) if below && stopped == *before => Ok(()),
+        Err(_) if below => set(stopped),
+        done => done,
+    }
+}
+
+/// Sets the whole numbers of `value` that went below zero since `before`
+/// to 0; returns whether there were any.
+fn stop_at_zero(before: &Value, value: &mut Value) -> bool {
+    match (before, value) {
+        (Value::Number(then), Value::Number(now)) => {
+            let below = then.is_u64() && now.as_i64().is_some_and(|n| n < 0);
+            if below {
+                *now = 0.into();
+            }
+            below
+        }
+        (Value::Array(then), Value::Array(now)) => then
+            .iter()
+            .zip(now)
+            .fold(false, |below, (then, now)| stop_at_zero(then, now) | below),
+        (Value::Object(then), Value::Object(now)) => now.iter_mut().fold(false, |below, (key, now)| {
+            then.get(key).is_some_and(|then| stop_at_zero(then, now)) | below
+        }),
+        _ => false,
+    }
+}
+
 fn edit_number(ui: &mut Ui, n: &mut serde_json::Number) -> bool {
-    if let Some(mut v) = n.as_u64() {
-        let changed = ui.add(DragValue::new(&mut v)).changed();
-        *n = v.into();
-        changed
-    } else if let Some(mut v) = n.as_i64() {
-        let changed = ui.add(DragValue::new(&mut v)).changed();
-        *n = v.into();
-        changed
+    number_field(ui, n).changed()
+}
+
+/// Keeps the number's kind: whole numbers stay whole. Any of them may go
+/// below zero (see [`set_edited`]).
+fn number_field(ui: &mut Ui, n: &mut serde_json::Number) -> egui::Response {
+    if let Some(mut v) = n.as_i64() {
+        let response = ui.add(DragValue::new(&mut v));
+        if response.changed() {
+            *n = v.into();
+        }
+        response
+    } else if let Some(mut v) = n.as_u64() {
+        // Too large for a signed number.
+        let response = ui.add(DragValue::new(&mut v));
+        if response.changed() {
+            *n = v.into();
+        }
+        response
     } else {
         let mut v = n.as_f64().unwrap_or(0.0);
         let speed = (v.abs() * 0.01).clamp(0.001, 10.0);
-        let changed = ui.add(DragValue::new(&mut v).speed(speed)).changed();
-        if let Some(f) = serde_json::Number::from_f64(v) {
+        let response = ui.add(DragValue::new(&mut v).speed(speed));
+        if response.changed()
+            && let Some(f) = serde_json::Number::from_f64(v)
+        {
             *n = f;
         }
-        changed
+        response
     }
 }
 
@@ -1626,6 +1748,78 @@ mod tests {
             json!({ "current": 2.5, "max": 7, "offset": -3, "name": "crab", "on": true })
         );
         assert!(value["max"].is_u64() && value["offset"].is_i64() && value["current"].is_f64());
+    }
+
+    #[test]
+    fn a_whole_number_goes_below_zero_unless_its_field_is_unsigned() {
+        #[derive(Serialize, Deserialize, Component, PartialEq, Debug)]
+        struct Layers {
+            layer: i32,
+            count: u32,
+        }
+        let mut ctx = Ctx::new(1.0 / 60.0, Vec2::new(1280.0, 720.0));
+        ctx.world.reflect::<Layers>();
+        let e = ctx.world.spawn((Layers { layer: 0, count: 2 },));
+        let mut set = |layer: i64, count: i64| {
+            let before = ctx.world.get_json(e, "Layers").unwrap();
+            let value = json!({ "layer": layer, "count": count });
+            set_edited(&before, value, |v| {
+                ctx.edit(|ed, ctx| ed.set_merged(ctx, e, "Layers", v))
+            })
+            .unwrap();
+            ctx.world.get_json(e, "Layers").unwrap()
+        };
+        assert_eq!(set(-1, 2), json!({ "layer": -1, "count": 2 }));
+        assert_eq!(set(-1, -3), json!({ "layer": -1, "count": 0 }));
+        assert_eq!(
+            set(-1, -1),
+            json!({ "layer": -1, "count": 0 }),
+            "stays, without an error"
+        );
+    }
+
+    #[test]
+    fn an_empty_option_and_list_take_a_typed_value_and_lists_change_length() {
+        let egui = egui::Context::default();
+        let typed = |value: &mut Value, text: &str| {
+            let mut changed = false;
+            let mut field = None;
+            for step in 0..3 {
+                let events = match step {
+                    1 => vec![egui::Event::Text(text.into())],
+                    _ => vec![],
+                };
+                let input = egui::RawInput {
+                    events,
+                    ..Default::default()
+                };
+                egui.run_ui(input, |ui| {
+                    match step {
+                        0 => {
+                            let id = ui.next_auto_id();
+                            ui.memory_mut(|m| m.request_focus(id));
+                            field = Some(id);
+                        }
+                        2 => ui.memory_mut(|m| field.into_iter().for_each(|id| m.surrender_focus(id))),
+                        _ => {}
+                    }
+                    changed |= edit_value(ui, value);
+                })
+                .drop_without_applying_deltas();
+            }
+            changed
+        };
+        let mut value = Value::Null;
+        assert!(typed(&mut value, "3"));
+        assert_eq!(value, json!(3));
+        let mut value = json!([]);
+        assert!(typed(&mut value, "gate"));
+        assert_eq!(value, json!(["gate"]));
+
+        let mut items = vec![json!(1), json!(2)];
+        assert!(edit_list(&mut items, Some(ListEdit::Add)));
+        assert!(edit_list(&mut items, Some(ListEdit::Remove(0))));
+        assert_eq!(items, [json!(2), json!(2)]);
     }
 
     /// Every text drawn on the screen of one headless egui frame.
