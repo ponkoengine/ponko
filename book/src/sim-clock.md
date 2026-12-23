@@ -152,8 +152,8 @@ both is two calls.
 - **The game stays responsive.** Once the ticks of a frame took 1/60 s, the
   frame starts no further one, and the ticks still due are dropped: the game
   slows down instead of drawing a few frames a second. With ticks of 20 ms at
-  60 Hz it draws about 45 frames a second and runs at three quarters of its
-  speed. [How to choose this](#when-the-simulation-cant-keep-up).
+  60 Hz and 2 ms of drawing it draws 45 frames a second and runs at three
+  quarters of its speed (with vsync on a 60 Hz display, 30 and half). [How to choose this](#when-the-simulation-cant-keep-up).
 - `ctx.time.sim_tick()` counts ticks; `ctx.time.sim_time()` is simulated seconds as an
   `f64` (no drift after hours of simulated time).
 
