@@ -95,10 +95,10 @@ fn input_steps_land_on_their_own_tick_when_a_frame_runs_several_ticks() {
         [
             seen(0, false, false, false),
             seen(1, true, true, false),  // fed before tick 1's systems
-            seen(2, true, true, false),  // edges last to the end of the frame, as with live input
-            seen(3, false, true, false), // the next frame starts clean; the key is still held
+            seen(2, false, true, false), // one press is one tick's; the key is still held
+            seen(3, false, true, false),
             seen(4, false, false, true), // fed before tick 4's systems
-            seen(5, false, false, true),
+            seen(5, false, false, false),
             seen(6, false, false, false),
             seen(7, false, false, false),
             seen(8, false, false, false),
@@ -107,7 +107,7 @@ fn input_steps_land_on_their_own_tick_when_a_frame_runs_several_ticks() {
 }
 
 #[test]
-fn a_press_and_release_in_one_multi_tick_frame_keep_both_edges() {
+fn a_press_and_release_in_one_multi_tick_frame_are_each_seen_on_their_own_tick() {
     let scenario = InputScenario::new()
         .at(1, InputEvent::Key(Key::Space, true))
         .at(2, InputEvent::Key(Key::Space, false));
@@ -118,8 +118,8 @@ fn a_press_and_release_in_one_multi_tick_frame_keep_both_edges() {
         [
             seen(0, false, false, false),
             seen(1, true, true, false),
-            seen(2, true, false, true),
-            seen(3, true, false, true),
+            seen(2, false, false, true),
+            seen(3, false, false, false),
         ]
     );
 }
@@ -135,7 +135,7 @@ fn frames_with_no_ticks_do_not_advance_the_scenario() {
     frame(&mut game, &mut ctx, 2);
     assert_eq!(
         trace(&mut ctx),
-        [seen(1, true, true, false), seen(2, true, true, false)]
+        [seen(1, true, true, false), seen(2, false, true, false)]
     );
 }
 
