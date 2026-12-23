@@ -1,13 +1,15 @@
 //! What the editor remembers between runs: the theme, recent projects, and
 //! for each project the open tabs and where each view looks.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::dock::Tab;
+use crate::document::Id;
+use crate::options::Options;
 use crate::theme::Mode;
 use crate::view::Camera;
 
@@ -37,7 +39,20 @@ pub struct Settings {
 #[serde(default)]
 pub struct Workspace {
     pub dock: Option<egui_dock::DockState<Tab>>,
-    pub cameras: BTreeMap<String, Camera>,
+    pub options: Options,
+    /// How each level was looked at.
+    pub views: BTreeMap<String, LevelView>,
+}
+
+/// How a level is looked at: the person's own, never part of the level.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LevelView {
+    pub camera: Camera,
+    /// Entities that aren't shown in the view.
+    pub hidden: BTreeSet<Id>,
+    /// Entities a click in the view goes through.
+    pub locked: BTreeSet<Id>,
 }
 
 /// The folder of the editor's files: `$PONKO_CONFIG_DIR/editor`, or the

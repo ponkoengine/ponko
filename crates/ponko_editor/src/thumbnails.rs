@@ -130,7 +130,7 @@ fn read(file: &std::path::Path) -> Option<(ColorImage, [u32; 2])> {
 }
 
 /// The engine's built-in textures, as plain as they are.
-fn shape(name: &str) -> Option<image::RgbaImage> {
+pub fn shape(name: &str) -> Option<image::RgbaImage> {
     let inside: fn(f32, f32) -> bool = match name {
         "shape:square" => |_, _| true,
         "shape:circle" => |x, y| x * x + y * y <= 1.0,

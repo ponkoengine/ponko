@@ -1,0 +1,386 @@
+//! What floats over the view of a level: the tools and what the view
+//! shows, the axes, questions about the level, and where things are.
+
+use eframe::egui::{
+    self, Align2, Color32, CornerRadius, Frame, Margin, Pos2, Rect, Response, RichText, Sense, Stroke, Ui,
+};
+use ponko::prelude::*;
+
+use crate::commands::{self, Command};
+use crate::editor::{Editor, Request};
+use crate::level::Level;
+use crate::log::Level as Weight;
+use crate::options::{Options, Shading};
+use crate::panels::hierarchy;
+use crate::theme::{self, size, space, theme};
+use crate::view::{Camera, Kind};
+use crate::{entities, icons, level_view, settings, stage, tools, widgets};
+
+/// A group of buttons that floats over the view.
+fn island(ui: &mut Ui, at: Rect, right: bool, add: impl FnOnce(&mut Ui)) -> Rect {
+    let t = theme(ui);
+    let layout = if right {
+        egui::Layout::right_to_left(egui::Align::Min)
+    } else {
+        egui::Layout::left_to_right(egui::Align::Min)
+    };
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(at).layout(layout));
+    let frame = Frame::new()
+        .fill(t.panel.gamma_multiply(0.94))
+        .stroke(Stroke::new(1.0, t.line))
+        .corner_radius(CornerRadius::same(space::ROUND_LARGE - 1))
+        .inner_margin(Margin::same(3));
+    let shown = frame.show(&mut child, |ui| {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = space::XS;
+            add(ui);
+        });
+    });
+    // A click between the buttons doesn't go through to the level.
+    ui.interact(shown.response.rect, child.scope_id().with("island"), Sense::hover());
+    shown.response.rect
+}
+
+pub fn ui(ui: &mut Ui, editor: &mut Editor, name: &str, response: &Response, rect: Rect) {
+    let inner = rect.shrink(10.0);
+    let top = Rect::from_min_size(inner.min, egui::vec2(inner.width(), 34.0));
+    let mut now = editor.tool;
+    let left = island(ui, top, false, |ui| {
+        for def in tools::all() {
+            let hint = format!("{}   {}", def.name, def.key.name());
+            if widgets::icon_button(ui, def.icon, now == def.id, &hint).clicked() {
+                now = def.id;
+            }
+        }
+        level_view::with_tool(editor.tool, |tool| tool.bar(ui, editor));
+    });
+    editor.tool = now;
+    let mut kind = editor.level_named(name).map_or(Kind::Flat, |level| level.camera.kind);
+    let right = island(ui, top, true, |ui| {
+        widgets::command_button(ui, editor, "view.frame_all", false);
+        show_menu(ui, editor, kind);
+        if kind == Kind::Solid {
+            look_menu(ui, editor);
+        }
+        line(ui);
+        for (of, name) in [(Kind::Solid, "3D"), (Kind::Flat, "2D")] {
+            if word_button(ui, name, kind == of).clicked() {
+                kind = of;
+            }
+        }
+    });
+    let Some(mut level) = editor.take_level(name) else {
+        return;
+    };
+    if level.camera.kind != kind {
+        level.camera.kind = kind;
+        level.framing = Some(crate::level::Framing::Reveal);
+    }
+    if kind == Kind::Solid {
+        let at = egui::pos2(right.right() - 38.0, right.bottom() + 50.0);
+        compass(ui, at, &mut level.camera);
+    }
+    // Under the buttons if the view is too narrow for all in one row.
+    let free = Rect::from_min_max(egui::pos2(inner.left(), left.bottom().max(right.bottom())), inner.max);
+    questions(ui, editor, &mut level, free);
+    status(ui, editor, &level, response, rect);
+    editor.put_level(level);
+}
+
+/// A line between two groups of buttons.
+pub fn line(ui: &mut Ui) {
+    let t = theme(ui);
+    ui.add_space(space::S);
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(1.0, space::ROW + 2.0), Sense::hover());
+    ui.painter()
+        .vline(rect.center().x, rect.y_range().shrink(5.0), Stroke::new(1.0, t.line));
+    ui.add_space(space::S);
+}
+
+/// A button with a short word on it.
+pub fn word_button(ui: &mut Ui, text: &str, on: bool) -> Response {
+    let t = theme(ui);
+    let text = RichText::new(text).font(theme::medium(size::BODY));
+    let button = egui::Button::new(text.color(if on { t.accent } else { t.text_dim }))
+        .fill(if on { t.selected } else { Color32::TRANSPARENT })
+        .stroke(Stroke::NONE)
+        .min_size(egui::vec2(32.0, space::ROW + 2.0));
+    ui.add(button)
+}
+
+/// A button that opens a menu.
+pub fn menu_button(ui: &mut Ui, text: &str, add: impl FnOnce(&mut Ui)) {
+    let button = word_button(ui, &format!("{text} {}", icons::CARET_DOWN), false);
+    egui::Popup::menu(&button).show(|ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        add(ui);
+    });
+}
+
+/// A command in a menu that is on or off; the menu stays open.
+fn switch(ui: &mut Ui, editor: &mut Editor, id: &str, on: bool) {
+    let Some(command) = commands::find(id) else { return };
+    let icon = if on { icons::CHECK } else { "" };
+    if widgets::menu_item(ui, icon, command.name, command.keys.as_ref(), true).clicked() {
+        editor.request(Request::Command(command.id));
+    }
+}
+
+fn look_menu(ui: &mut Ui, editor: &mut Editor) {
+    let Options { shading, sun, .. } = editor.workspace.options;
+    menu_button(ui, "Look", |ui| {
+        switch(ui, editor, "view.lit", shading == Shading::Lit);
+        switch(ui, editor, "view.unlit", shading == Shading::Unlit);
+        switch(ui, editor, "view.wireframe", shading == Shading::Wireframe);
+        ui.separator();
+        switch(ui, editor, "view.sun", sun);
+    });
+}
+
+fn show_menu(ui: &mut Ui, editor: &mut Editor, kind: Kind) {
+    let options = editor.workspace.options;
+    menu_button(ui, "Show", |ui| {
+        switch(ui, editor, "view.grid", options.grid);
+        switch(ui, editor, "view.names", options.names);
+        switch(ui, editor, "view.sounds", options.sounds);
+        if kind == Kind::Solid {
+            switch(ui, editor, "view.lights", options.lights);
+            switch(ui, editor, "view.navigation", options.navigation);
+        }
+        switch(ui, editor, "view.colliders", options.colliders);
+        ui.separator();
+        widgets::command_item(ui, editor, "view.show_all");
+        widgets::command_item(ui, editor, "view.unlock_all");
+    });
+}
+
+/// The menu of the right mouse button: what can be done with the
+/// selection, or with Alt everything under the pointer.
+pub fn context_menu(ui: &mut Ui, editor: &mut Editor, name: &str) {
+    let level = editor.level_named(name);
+    let listed = level.map_or_else(Vec::new, |level| {
+        let line = |&id: &u64| {
+            let icon = level.doc.entity(id).map_or("", |e| entities::icon(e).0);
+            let icon = if level.locked.contains(&id) { icons::LOCK } else { icon };
+            (id, icon, level.doc.label(id))
+        };
+        level.listed.iter().map(line).collect()
+    });
+    if listed.is_empty() {
+        hierarchy::menu(ui, editor);
+        return;
+    }
+    let t = theme(ui);
+    ui.set_max_width(260.0);
+    ui.label(RichText::new("Under the pointer").size(size::SMALL).color(t.text_faint));
+    for (id, icon, label) in listed.iter().take(24) {
+        if widgets::menu_item(ui, icon, label, None, true).clicked() {
+            if let Some(level) = editor.level_mut() {
+                level.selection.set([*id]);
+            }
+            ui.close();
+        }
+    }
+    if listed.len() > 24 {
+        let more = format!("and {} more", listed.len() - 24);
+        ui.label(RichText::new(more).size(size::SMALL).color(t.text_faint));
+    }
+}
+
+/// News about the level that wants an answer, or what to do first.
+fn questions(ui: &mut Ui, editor: &mut Editor, level: &mut Level, free: Rect) {
+    let t = theme(ui);
+    if level.outside.is_some() {
+        let text = format!("Another program changed {}.", level.title());
+        let answers = ["Take the file's", "Keep mine"];
+        match notice(ui, free, icons::WARNING, t.warn, &text, &answers) {
+            Some(0) => {
+                if let Err(error) = level.take_outside() {
+                    editor.toast(Weight::Error, format!("The file can't be read as a level: {error}"));
+                }
+            }
+            Some(_) => level.keep_mine(),
+            None => {}
+        }
+    } else if let Some(offer) = level.offers.first() {
+        let text = format!("Unsaved work from {} was kept.", settings::ago(offer.when));
+        let icon = icons::CLOCK_COUNTER_CLOCKWISE;
+        if let Some(answer) = notice(ui, free, icon, t.accent, &text, &["Restore", "Discard"])
+            && let Err(error) = level.recover(answer == 0)
+        {
+            editor.toast(Weight::Error, format!("Can't restore it: {error}"));
+        }
+    } else if level.doc.is_empty() {
+        let at = free.center();
+        let title = theme::medium(size::TITLE);
+        ui.painter()
+            .text(at, Align2::CENTER_CENTER, "An empty level", title, t.text_dim);
+        let keys = commands::find("entity.add").and_then(|c: &Command| c.keys);
+        let keys = keys.map_or_else(String::new, |k| ui.ctx().format_shortcut(&k));
+        ui.painter().text(
+            at + egui::vec2(0.0, 24.0),
+            Align2::CENTER_CENTER,
+            format!("Press {keys} to add an entity, or drag a file here"),
+            theme::regular(size::BODY),
+            t.text_faint,
+        );
+    }
+}
+
+/// What is selected and where the pointer is; how fine the grid is and how
+/// large things are.
+fn status(ui: &Ui, editor: &Editor, level: &Level, response: &Response, rect: Rect) {
+    let t = theme(ui);
+    let (camera, size) = (&level.camera, vec2(rect.width(), rect.height()));
+    let place = |id| {
+        let spot = level.stage_now()?.spot(id)?;
+        Some(match camera.kind {
+            Kind::Flat => {
+                let at = spot.flat?.position;
+                format!("{:.1}, {:.1}", at.x, at.y)
+            }
+            Kind::Solid => {
+                let at = spot.solid?.position;
+                format!("{:.2}, {:.2}, {:.2} m", at.x, at.y, at.z)
+            }
+        })
+    };
+    let mut left = Vec::new();
+    match level.selection.len() {
+        0 => {}
+        1 => left.extend(level.selection.primary().and_then(place)),
+        n => {
+            left.push(format!("{n} selected"));
+            left.extend(level.selection.primary().and_then(place));
+        }
+    }
+    if level.is_following() {
+        left.push("following".into());
+    }
+    if let (Kind::Flat, Some(at)) = (camera.kind, response.hover_pos()) {
+        let at = camera.to_world(vec2(at.x - rect.left(), at.y - rect.top()), size);
+        left.push(format!("pointer {:.0}, {:.0}", at.x, at.y));
+    }
+    let step = stage::grid_step(camera, &editor.workspace.options);
+    let right = match camera.kind {
+        Kind::Flat => format!("grid {step} · {:.0} %", camera.zoom * 100.0),
+        Kind::Solid => format!("grid {step} m · {:.1}x", camera.speed),
+    };
+    let inner = rect.shrink(8.0);
+    for (at, align, text) in [
+        (inner.left_bottom(), Align2::LEFT_BOTTOM, left.join(" · ")),
+        (inner.right_bottom(), Align2::RIGHT_BOTTOM, right),
+    ] {
+        if text.is_empty() {
+            continue;
+        }
+        let painter = ui.painter();
+        let galley = painter.layout_no_wrap(text, theme::mono(size::SMALL), t.text_dim);
+        let card = align.anchor_size(at, galley.size() + egui::vec2(12.0, 6.0));
+        painter.rect_filled(card, CornerRadius::same(5), t.panel.gamma_multiply(0.7));
+        painter.galley(card.min + egui::vec2(6.0, 3.0), galley, t.text_dim);
+    }
+}
+
+/// A question or a note about the level in a bar over the view: which of
+/// its buttons was clicked.
+fn notice(ui: &mut Ui, over: Rect, icon: &str, color: Color32, text: &str, answers: &[&str]) -> Option<usize> {
+    let id = ui.scope_id().with(("notice", text));
+    let width = ui.data(|d| d.get_temp(id)).unwrap_or(430.0);
+    let at = egui::pos2(over.center().x, over.top() + 28.0);
+    let bar = Rect::from_center_size(at, egui::vec2(width, 36.0));
+    let mut answer = None;
+    let shown = island(ui, bar, false, |ui| {
+        ui.add_space(space::S);
+        ui.label(RichText::new(icon).color(color));
+        ui.label(text);
+        ui.add_space(space::S);
+        for (i, name) in answers.iter().enumerate() {
+            let button = if i == 0 && answers.len() > 1 {
+                widgets::main_button(ui, "", name)
+            } else {
+                ui.button(*name)
+            };
+            if button.clicked() {
+                answer = Some(i);
+            }
+        }
+    });
+    if (shown.width() - width).abs() > 0.5 {
+        // Known now: in the middle from the next frame on.
+        ui.data_mut(|d| d.insert_temp(id, shown.width()));
+        ui.ctx().request_repaint();
+    }
+    answer
+}
+
+/// The three axes as the camera sees them. A click on one looks along it, a
+/// click in the middle switches between perspective and none.
+fn compass(ui: &mut Ui, center: Pos2, camera: &mut Camera) {
+    let t = theme(ui);
+    let turn = camera.rotation().inverse();
+    let mut ends: Vec<(Vec3, usize, bool)> = Vec::new();
+    for i in 0..3 {
+        let mut axis = Vec3::ZERO;
+        axis[i] = 1.0;
+        ends.push((turn * axis, i, true));
+        ends.push((turn * -axis, i, false));
+    }
+    ends.sort_by(|a, b| a.0.z.total_cmp(&b.0.z));
+    let painter = ui.painter().clone();
+    // A click between the axes doesn't go through to the level.
+    let whole = Rect::from_center_size(center, egui::Vec2::splat(74.0));
+    ui.interact(whole, ui.scope_id().with("compass"), Sense::click());
+    painter.circle_filled(center, 37.0, t.panel.gamma_multiply(0.45));
+    let round = Rect::from_center_size(center, egui::Vec2::splat(18.0));
+    let middle = ui.interact(round, ui.scope_id().with("compass middle"), Sense::click());
+    let hint = if camera.parallel {
+        "Without perspective. Click for perspective"
+    } else {
+        "With perspective. Click for none"
+    };
+    let middle = middle.on_hover_text(hint);
+    if middle.clicked() {
+        camera.parallel = !camera.parallel;
+    }
+    for (at, i, positive) in ends {
+        let end = center + egui::vec2(at.x, -at.y) * 27.0;
+        // What points away is fainter.
+        let color = t.axes[i].gamma_multiply(0.55 + 0.45 * (at.z * 0.5 + 0.5));
+        let spot = ui.interact(
+            Rect::from_center_size(end, egui::Vec2::splat(17.0)),
+            ui.scope_id().with(("compass", i, positive)),
+            Sense::click(),
+        );
+        if positive {
+            painter.line_segment([center, end], Stroke::new(2.0, color));
+            painter.circle_filled(end, 8.5, if spot.hovered() { t.text } else { color });
+            let name = ["X", "Y", "Z"][i];
+            painter.text(end, Align2::CENTER_CENTER, name, theme::semibold(10.5), t.base);
+        } else {
+            let fill = if spot.hovered() { t.text } else { t.panel };
+            painter.circle(end, 6.0, fill, Stroke::new(1.5, color));
+        }
+        if spot.clicked() {
+            let pivot = camera.pivot();
+            let side = if positive { 0.0 } else { std::f32::consts::PI };
+            (camera.yaw, camera.pitch) = match i {
+                0 => (std::f32::consts::FRAC_PI_2 + side, 0.0),
+                1 if positive => (camera.yaw, -std::f32::consts::FRAC_PI_2 + 0.0001),
+                1 => (camera.yaw, std::f32::consts::FRAC_PI_2 - 0.0001),
+                _ => (side, 0.0),
+            };
+            camera.look_at(pivot);
+        }
+    }
+    let fill = if middle.hovered() { t.text } else { t.text_dim };
+    if camera.parallel {
+        painter.rect_filled(
+            Rect::from_center_size(center, egui::Vec2::splat(7.0)),
+            CornerRadius::same(1),
+            fill,
+        );
+    } else {
+        painter.circle_filled(center, 4.0, fill);
+    }
+}

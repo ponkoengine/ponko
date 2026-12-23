@@ -192,8 +192,8 @@ impl App {
         let Some(root) = self.editor.project.as_ref().map(|p| p.root.clone()) else {
             return;
         };
-        let cameras: Vec<_> = self.editor.levels().map(|l| (l.name.clone(), l.camera)).collect();
-        self.editor.workspace.cameras.extend(cameras);
+        let views: Vec<_> = self.editor.levels().map(|l| (l.name.clone(), l.view())).collect();
+        self.editor.workspace.views.extend(views);
         self.editor.workspace.dock = Some(self.dock.clone());
         self.editor.workspace.save(&root);
     }

@@ -110,7 +110,8 @@ impl std::fmt::Debug for Embedded {
 }
 
 impl Embedded {
-    /// The game's context: its world, cameras and assets.
+    /// The game's context: its world, cameras and assets. Debug shapes drawn
+    /// with it show in the next frame.
     pub fn ctx(&mut self) -> &mut Ctx {
         &mut self.ctx
     }
