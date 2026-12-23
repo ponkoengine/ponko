@@ -82,6 +82,7 @@ that doesn't parse, or holds values your game can't have produced, may be
 damaged: start from the defaults, tell the player, and keep the bytes (the
 reference game copies them to `<name>.bad`). A write that fails (a read-only
 or full disk) shouldn't stop the game either; say that it couldn't save.
+Some writes fail only [after their call returned](#when-a-save-fails-later).
 
 ## Safe writes
 
@@ -169,6 +170,46 @@ a float that is one is saved as `{ "$float": "inf" }`, `"-inf"` or `"nan"`
 `"nan:ffc00000"`). A save migration that converts such a field sees that
 object. As the key of a map they can't be saved.
 
+### When a save fails later
+
+A [background save](#large-worlds) writes its file after the call returned,
+and [in a browser](#in-the-browser) every write is only handed over: the
+browser may still reject it, usually because the site's storage is full.
+`take_write_errors()` has what failed since the last time you asked, each error
+with its file as the path. Ask once a frame and tell the player:
+
+```rust
+# use ponko::prelude::*;
+/// "Saving..." while a save is on its way, and what went wrong.
+#[derive(Default)]
+struct SaveNotice(String);
+
+fn save_notice(ctx: &mut Ctx) {
+    let errors = ctx.storage.take_write_errors();
+    let saving = ctx.storage.is_saving();
+    let notice = &mut ctx.world.resource_mut::<SaveNotice>().0;
+    if let Some(e) = errors.first() {
+        *notice = format!("Not saved: {}", e.path().unwrap_or("your progress"));
+        eprintln!("{e}"); // the reason, for the log
+    } else if saving {
+        *notice = "Saving...".into();
+    } else if notice == "Saving..." {
+        *notice = "Saved".into();
+    }
+}
+# let dir = std::env::temp_dir().join(format!("ponko-book-save-notice-{}", std::process::id()));
+# Game::new("Crabs", 800, 600).data_dir(&dir).system(save_notice).run_headless(1, |ctx| {
+#     ctx.world.insert_resource(SaveNotice::default());
+# });
+# let _ = std::fs::remove_dir_all(dir);
+```
+
+`is_saving()` turning `false` only says that nothing is on its way any more;
+with no error, everything was kept. A file whose write failed holds what it held
+before: the save before it is still there. C and C++:
+`ponko_ctx_storage_take_write_errors` and `ctx.storage_take_write_errors()`,
+one `<file>: <reason>` per failure.
+
 ## Large worlds
 
 A JSON save is easy to read and diff, but for a world of a million entities
@@ -212,8 +253,10 @@ if let Some(written) = saving.take() {
   background saves are written in order, and a call that touches the slot
   (`read`, `list`, `load_world`, another save) waits for it. `is_saving()`
   is `true` until it is written, `finish_saves()` waits for all of them, and
-  the game waits for them when it ends. On the web, the save is written
-  before the call returns.
+  the game waits for them when it ends. The job says how it went;
+  `take_write_errors()` [does too](#when-a-save-fails-later), for a game that
+  doesn't keep the job. On the web, the save is handed to the browser before
+  the call returns, and only `take_write_errors()` knows if it was kept.
 
 A world of 1,000,000 entities in twelve archetypes (a `Transform2D` and a
 two-field component each; some with a velocity, an enum, a `String` name,
@@ -484,14 +527,18 @@ After that the calls work as on the desktop:
 
 - reads, `exists` and `list` answer from memory;
 - a write or delete changes memory at once, and the browser stores it in one
-  IndexedDB transaction: the file and its backup together, so a tab closed
-  halfway keeps both old versions or both new ones;
+  IndexedDB transaction: the file and its backup together, and a save slot
+  with all its files, so a tab closed halfway keeps the old version or the new
+  one;
+- a change the browser rejects (the site's storage is full) is taken back in
+  memory too, so `read` gives what is really stored, and
+  [`take_write_errors()`](#when-a-save-fails-later) reports it;
 - `ctx.storage.is_saving()` is `true` until the browser confirmed every
   change. Closing the tab sooner may lose the last write (never half of it).
   On the desktop it is always `false`: `write` returns once the file is on the
   disk.
 
-The same game code works on both; nothing needs to wait or poll. Two
+The same game code works on both; nothing needs to wait. Two
 differences remain. Some private windows refuse a site its storage:
 `ctx.storage.is_persistent()` is then `false` and files last until the page
 closes. And browsers may clear a site's storage when the disk runs low, so
@@ -514,6 +561,7 @@ that the settings come back from the browser's storage.
 | `ponko_ctx_save_world`, `ponko_ctx_load_world` | `save_world(slot)`, `load_world(slot)` |
 | `ponko_ctx_storage_world_slots` (slots, one per line), `ponko_ctx_delete_world` | `storage_world_slots()`, `delete_world(slot)` |
 | `ponko_ctx_storage_is_persistent`, `ponko_ctx_storage_is_saving` | `storage_is_persistent()`, `storage_is_saving()` |
+| `ponko_ctx_storage_take_write_errors` (one `<file>: <reason>` per line) | `storage_take_write_errors()` |
 | `ponko_resource_json`, `ponko_resource_set_json` with `ponko_ctx_storage_write` and `_read` | `storage_write_json<T>(name)`, `storage_read_json<T>(name)`; `world_view::resource_json<T>()`, `set_resource_json<T>(text)` |
 
 `Storage::write_json` and `read_json` are generic over serde types, so they

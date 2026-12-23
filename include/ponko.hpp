@@ -8594,6 +8594,19 @@ public:
     bool storage_is_persistent() { bool p = false; detail::check(ponko_ctx_storage_is_persistent(raw_, &p)); return p; }
     /// Whether writes are still on their way to the disk (on the web); always false on the desktop.
     bool storage_is_saving() { bool s = false; detail::check(ponko_ctx_storage_is_saving(raw_, &s)); return s; }
+    /// The writes that failed after their call returned, each as "<file>: <reason>", told once: on the web, when the
+    /// browser rejected one later (usually because the site's storage is full). Ask once a frame and tell the player.
+    std::vector<std::string> storage_take_write_errors() {
+        const std::string text = detail::read_text([&](char* b, std::size_t c, std::size_t* n) { return ponko_ctx_storage_take_write_errors(raw_, b, c, n); });
+        std::vector<std::string> errors;
+        std::size_t start = 0;
+        while (start < text.size()) {
+            const std::size_t end = std::min(text.find('\n', start), text.size());
+            errors.emplace_back(text, start, end - start);
+            start = end + 1;
+        }
+        return errors;
+    }
 private:
     /// Reads bytes a C function writes into a buffer (asks for the size, then
     /// fills it; asks again if it grew); nothing for PONKO_NOT_FOUND.
