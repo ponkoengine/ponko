@@ -361,7 +361,7 @@ same characters as 10,000 skinned models posed every frame by the same
 clips:
 
 ```sh
-cargo test --release --lib --features 3d crowd_benchmark -- --ignored --nocapture
+cargo test --release --lib --features gpu-tests crowd_benchmark -- --ignored --nocapture
 ```
 
 Measured on an Apple M4 Max (Metal), 1280x720 with 4x MSAA and a depth

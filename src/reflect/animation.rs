@@ -153,6 +153,18 @@ fn hash_words(a: &Animation, h: &mut Words) {
     ));
 }
 
+/// Reflects [`CharacterAnimator`](crate::anim::CharacterAnimator), hashed
+/// without what frames advance.
+#[cfg(feature = "3d")]
+pub(crate) fn reflect_character(world: &mut World) {
+    use crate::anim::CharacterAnimator;
+    super::WorldReflect::reflect::<CharacterAnimator>(world);
+    world.resource_mut::<Registry>().hashers.insert(
+        "CharacterAnimator".into(),
+        hash::of_played::<CharacterAnimator>(|a, h| h.value(&a.asked())),
+    );
+}
+
 /// Reflects [`Animation`] as `"Animation"`.
 pub(crate) fn reflect_animation(world: &mut World) {
     if world.get_resource::<TextureNames>().is_none() {

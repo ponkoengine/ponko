@@ -10,7 +10,7 @@
 //! 512 x 512 render target) and a second window view (split screen), which
 //! camera-relative rendering measures from render origins of their own.
 //! Run explicitly, in release:
-//! `cargo test --release --lib --features 3d camera_relative_ -- --ignored --nocapture`
+//! `cargo test --release --lib --features gpu-tests camera_relative_ -- --ignored --nocapture`
 use super::render_test_support as support;
 use crate::d3::{Line as Line3D, ParticleEmitter, ParticleSettings, Text as Text3D, Trail, Transform as Transform3D};
 use crate::prelude::*;

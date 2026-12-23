@@ -11,7 +11,7 @@ impl Graphics {
     /// Moves the renderer's world-space state by `-delta`, for
     /// [`origin::shift`](crate::origin::shift): instance
     /// batches and cells (streamed cells still being built too), crowds, the
-    /// terrain height map, and what the GPU renderer keeps.
+    /// terrain height map, baked lighting, and what the GPU renderer keeps.
     pub(crate) fn shift_origin(&mut self, delta: Vec3) {
         self.world_origin.moved(delta);
         let a = &mut self.assets3d;
@@ -29,6 +29,10 @@ impl Graphics {
         }
         if let Some(map) = &mut a.terrain_height {
             map.shift_origin(delta);
+        }
+        // Baked lighting no renderer took yet (one that did moves its own).
+        if let Some(Some(baked)) = &mut a.baked_upload {
+            std::sync::Arc::make_mut(baked).probe_origin -= delta;
         }
         self.frame3d.shift_origin(delta);
         // GPU-driven batch rows move where they are; no record is uploaded.

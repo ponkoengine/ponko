@@ -93,7 +93,9 @@ Ask the physics world what is under the pointer; the first hit is the topmost. A
 
 ## A platformer player
 
-Set the horizontal speed from the input and leave gravity to the physics. "On the ground" is a short ray down from the feet. It runs before the physics step, so the new speed is what the step uses.
+Give the player a [`d2::Character`](../physics.md#a-character-that-runs-and-jumps) next to its collider, set how fast it runs, and call `jump` when the button is pressed. The physics step does the rest: gravity, slopes, steps, moving platforms and standing on ledges.
+
+A jump that works only on the exact tick the player touches the ground feels unfair, so `jump` has two small windows. *Coyote time* lets the player jump for a moment after running off a ledge. The *jump buffer* remembers a press that came just before landing, and jumps on landing. Both are a tenth of a second; change `coyote_time` and `jump_buffer` on the character, or set them to 0. One press is one jump. Letting go of the button early cuts the jump short, which is the last line of the recipe.
 
 <div class="lang-pair">
 <div>
@@ -111,15 +113,3 @@ Set the horizontal speed from the input and leave gravity to the physics. "On th
 
 </div>
 </div>
-
-## Forgiving jumps: coyote time and a jump buffer
-
-A jump that works only on the exact tick the player touches the ground feels unfair. Two small windows fix it. *Coyote time* lets the player jump for a moment after running off a ledge. A *jump buffer* remembers a press that came just before landing, and jumps on landing. Each is a `Recent`, which knows whether something was true a moment ago: standing on something, and jump being pressed. The player jumps when both were, and then forgets them, so one press is one jump. The window lengths are the named constants at the top: a tenth of a second each is a common start.
-
-This replaces the walk-and-jump system of the recipe above; give the player a `JumpWindows::default()` along with its other components. The test runs it headless: a press 0.05 s after leaving a ledge jumps, one 0.3 s after does not, a press 0.05 s before landing jumps on landing, and one 0.2 s before is forgotten.
-
-Rust only for now: the C++ half has not been written.
-
-```rust
-{{#include ../../../tests/cookbook_physics.rs:forgiving_jump}}
-```

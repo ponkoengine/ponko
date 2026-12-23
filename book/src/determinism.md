@@ -138,6 +138,7 @@ assert_ne!(world_hash(world), before);
   | `Animation` | `time`, and the image and region it gives its `Sprite` | sheet, frames, `fps`, `looping` |
   | `AsepriteAnimation` | the same | atlas, tag, layer |
   | 2D `Skeleton`, unless it is `manual` | time, the graph's state and triggers | the clip the game asked for, parameters, skin, attachments, look |
+  | `CharacterAnimator` | how far its clips are, and what plays once | file, the clip that loops, speeds, events, fade, root motion |
 
   Saves keep all of it. Don't let the simulation decide by these (a hit in the
   third frame of a swing, `finished()`): count ticks there. Components that

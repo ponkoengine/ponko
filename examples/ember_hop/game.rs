@@ -43,8 +43,8 @@ pub mod smoke;
 pub mod fit2d;
 
 use ponko::d2::{
-    Collider, FollowCamera, ParticleEmitter, ParticleSettings, ParticleShape, PixelPerfect, QueryFilter, RigidBody,
-    Transform, Velocity,
+    Character, Collider, FollowCamera, ParticleEmitter, ParticleSettings, ParticleShape, PixelPerfect, QueryFilter,
+    Transform,
 };
 use ponko::particles::{ParticleCurve, ParticleGradient};
 use ponko::prelude::*;
@@ -70,10 +70,6 @@ pub const RUN_SPEED: f32 = 92.0;
 pub const JUMP_SPEED: f32 = 310.0;
 /// Letting go of jump early keeps this much of the upward speed.
 pub const JUMP_CUT: f32 = 0.45;
-/// A jump still works this long after running off a ledge, and a press this
-/// long before landing jumps on landing.
-pub const COYOTE: f32 = 0.1;
-pub const JUMP_BUFFER: f32 = 0.12;
 /// The flare: drips this close burn up.
 pub const FLARE_RADIUS: f32 = 26.0;
 pub const FLARE_COOLDOWN: f32 = 0.6;
@@ -122,19 +118,13 @@ pub enum Pose {
     Fall,
 }
 
-/// The hero, an ember spirit. Its position is its `Transform`, its speed its
-/// `Velocity`; this is the rest of its state.
+/// The hero, an ember spirit. Its position is its `Transform`, how it moves
+/// its `Character`; this is the rest of its state.
 #[derive(Component, Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Player {
     /// 1 right, -1 left.
     pub facing: f32,
-    /// Standing on something (the last tick's two rays down).
-    pub grounded: bool,
-    /// Stood on the ground a moment ago: a jump still works.
-    pub footing: Recent,
-    /// Jump was pressed a moment ago: it happens on landing.
-    pub jump: Recent,
     pub flare: Cooldown,
     pub pose: Pose,
 }
@@ -143,9 +133,6 @@ impl Default for Player {
     fn default() -> Self {
         Self {
             facing: 1.0,
-            grounded: false,
-            footing: Recent::new(),
-            jump: Recent::new(),
             flare: Cooldown::new(FLARE_COOLDOWN),
             pose: Pose::Idle,
         }
@@ -673,12 +660,8 @@ pub fn spawn_hero(ctx: &mut Ctx, at: Vec2) -> Entity {
         Transform::at(at),
         art.hero.sprite(0).with_z(0.5),
         Animation::new(art.hero, 0..2, 3.0),
-        RigidBody {
-            lock_rotation: true,
-            ..RigidBody::dynamic()
-        },
-        Collider::rect(HERO_SIZE).offset(HERO_OFFSET).friction(0.0),
-        Velocity::default(),
+        Collider::rect(HERO_SIZE).offset(HERO_OFFSET),
+        Character::default(),
         Player::default(),
         CameraTarget,
         ParticleEmitter::new(trail(art.ember)),
@@ -748,7 +731,7 @@ pub fn rehydrate(ctx: &mut Ctx) {
     // A rule, not a repair: the hero starts again from rest.
     let heroes: Vec<Entity> = ctx.world.query::<(Entity, &Player)>().iter().map(|(e, _)| e).collect();
     for e in heroes {
-        ctx.world.insert(e, Velocity::default());
+        ctx.world.insert(e, Character::default());
         ctx.world.insert(e, CameraTarget); // saves from before it was saved
     }
 }
@@ -923,11 +906,12 @@ fn play(ctx: &mut Ctx, intent: &Intent, hits: &[CollisionStarted]) {
             notice(ctx, "The brazier keeps your progress");
         } else if ctx.world.has::<Drip>(other) {
             let drip_at = ctx.world.get::<Transform>(other).map_or(at, |t| t.position);
-            let falling = ctx.world.get::<Velocity>(hero).is_some_and(|v| v.linear.y > 20.0);
-            if falling && at.y < drip_at.y - 3.0 {
+            let fall = ctx.world.get::<Character>(hero).map_or(0.0, |c| c.velocity.y);
+            // The hit is from the start of the step: where the hero was then.
+            if fall > 20.0 && at.y - fall * dt < drip_at.y - 3.0 {
                 burn_drip(ctx, other, art);
-                if let Some(v) = ctx.world.get_mut::<Velocity>(hero) {
-                    v.linear.y = -STOMP_BOUNCE;
+                if let Some(c) = ctx.world.get_mut::<Character>(hero) {
+                    c.velocity.y = -STOMP_BOUNCE;
                 }
                 ctx.world.resource_mut::<Tally>().stomps += 1;
                 sfx(ctx, |s| s.stomp);
@@ -952,57 +936,35 @@ fn play(ctx: &mut Ctx, intent: &Intent, hits: &[CollisionStarted]) {
     pose_hero(ctx, hero, art);
 }
 
-/// Runs, jumps (with a little forgiveness both ways) and faces where it goes.
+/// Runs, jumps and faces where it goes.
 fn move_hero(ctx: &mut Ctx, hero: Entity, intent: &Intent, dt: f32) {
-    let at = ctx.world.get::<Transform>(hero).map_or(Vec2::ZERO, |t| t.position);
-    let velocity = ctx.world.get::<Velocity>(hero).map_or(Vec2::ZERO, |v| v.linear);
-    // Two short rays down from inside the feet: standing on something solid.
-    let feet = at.y + HERO_OFFSET.y + HERO_SIZE.y / 2.0;
-    let filter = QueryFilter::default().exclude(hero);
-    let grounded = velocity.y >= -1.0
-        && [-HERO_SIZE.x / 2.0 + 1.0, HERO_SIZE.x / 2.0 - 1.0].iter().any(|dx| {
-            ctx.physics
-                .cast_ray(vec2(at.x + dx, feet - 2.0), vec2(0.0, 1.0), 4.0, filter)
-                .is_some()
-        });
     let dropped = intent.jump && intent.down && ctx.physics.drop_through(hero);
-    let mut jumped = false;
-    let mut v = velocity;
-    {
-        let Some(player) = ctx.world.get_mut::<Player>(hero) else {
-            return;
-        };
-        player.grounded = grounded;
-        player.footing.set(&ctx.time, grounded);
-        player.jump.set(&ctx.time, intent.jump && !dropped);
-        let target = intent.move_x * RUN_SPEED;
-        let grip = if grounded { 20.0 } else { 9.0 };
-        v.x += (target - v.x) * (grip * dt).min(1.0);
-        if intent.move_x.abs() > 0.1 {
-            player.facing = intent.move_x.signum();
-        }
-        if player.jump.within(&ctx.time, JUMP_BUFFER) && player.footing.within(&ctx.time, COYOTE) {
-            v.y = -JUMP_SPEED;
-            player.jump.clear();
-            player.footing.clear();
-            jumped = true;
-        } else if !intent.jump_held && v.y < 0.0 && !grounded {
-            // Let go early: a short hop.
-            v.y *= JUMP_CUT.powf(dt * 60.0 / 4.0);
-        }
-    }
-    if let Some(vel) = ctx.world.get_mut::<Velocity>(hero) {
-        vel.linear = v;
-    }
-    let facing = ctx.world.get::<Player>(hero).map_or(1.0, |p| p.facing);
-    // Mirror the picture only: the trail and the collider stay as they are.
-    if let Some(sprite) = ctx.world.get_mut::<Sprite>(hero) {
-        sprite.flip_x = facing < 0.0;
-    }
-    if jumped {
+    let mut jumped = None;
+    ctx.world
+        .query::<(&Transform, &mut Player, &mut Character, &mut Sprite)>()
+        .for_each(|(t, player, body, sprite)| {
+            let grip = if body.grounded { 20.0 } else { 9.0 };
+            body.velocity.x += (intent.move_x * RUN_SPEED - body.velocity.x) * (grip * dt).min(1.0);
+            if intent.jump && !dropped {
+                body.jump(JUMP_SPEED);
+            }
+            if !intent.jump_held && body.velocity.y < 0.0 {
+                // Let go early: a short hop.
+                body.velocity.y *= JUMP_CUT.powf(dt * 60.0 / 4.0);
+            }
+            if intent.move_x.abs() > 0.1 {
+                player.facing = intent.move_x.signum();
+            }
+            // Mirror the picture only: the trail and the collider stay as they are.
+            sprite.flip_x = player.facing < 0.0;
+            if body.jumped {
+                jumped = Some(t.position + HERO_OFFSET + vec2(0.0, HERO_SIZE.y / 2.0));
+            }
+        });
+    if let Some(feet) = jumped {
         ctx.world.resource_mut::<Tally>().jumps += 1;
         let art = *ctx.world.resource::<Art>();
-        ctx.play_effect(&puff(art.ember, Color::hex(0x9a8fb0), 6, 30.0), vec2(at.x, feet));
+        ctx.play_effect(&puff(art.ember, Color::hex(0x9a8fb0), 6, 30.0), feet);
         sfx(ctx, |s| s.jump);
     }
 }
@@ -1071,15 +1033,15 @@ fn crawl_drips(ctx: &mut Ctx, dt: f32) {
 
 /// The hero's animation follows what it does.
 fn pose_hero(ctx: &mut Ctx, hero: Entity, art: Art) {
-    let Some(v) = ctx.world.get::<Velocity>(hero).map(|v| v.linear) else {
+    let Some(body) = ctx.world.get::<Character>(hero).copied() else {
         return;
     };
     let Some(player) = ctx.world.get::<Player>(hero).cloned() else {
         return;
     };
-    let pose = if !player.grounded {
-        if v.y < 0.0 { Pose::Jump } else { Pose::Fall }
-    } else if v.x.abs() > 12.0 {
+    let pose = if !body.grounded {
+        if body.velocity.y < 0.0 { Pose::Jump } else { Pose::Fall }
+    } else if body.velocity.x.abs() > 12.0 {
         Pose::Run
     } else {
         Pose::Idle
@@ -1467,7 +1429,8 @@ pub fn hud_text(ctx: &mut Ctx) -> Vec<fit2d::Placed> {
                 vec2(room.min.x + 14.0, room.max.y - 26.0),
                 14.0,
                 room.size().x - 28.0,
-                Color::hex(0x9a8fb0),
+                // As light as the status line: it lies on the cave's purple ground.
+                Color::hex(0xe8dcc8),
             );
         }
     }

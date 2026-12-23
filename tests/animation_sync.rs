@@ -164,3 +164,31 @@ fn a_difference_in_what_plays_is_found() {
         assert_eq!(same.differing(&other), [part]);
     }
 }
+
+#[cfg(feature = "3d")]
+#[test]
+fn a_character_is_compared_by_the_clip_it_loops() {
+    use ponko::anim::CharacterAnimator;
+    let run = |frames: bool, clip: &'static str| {
+        Game::new("character", 1, 1)
+            .headless_frames(frames)
+            .sim_system(move |ctx: &mut Ctx| {
+                let tick = ctx.time.sim_tick();
+                ctx.world.query::<&mut CharacterAnimator>().for_each(|anim| {
+                    anim.play(if tick < 10 { "idle" } else { clip });
+                    if tick == 15 {
+                        anim.play_once("pulse").only("Chest");
+                    }
+                });
+            })
+            .run_headless_with(20, |ctx| {
+                let guard = ctx.gfx.load_character("shard_grove/warden.glb");
+                ctx.world.spawn((d3::Transform::default(), guard));
+            })
+    };
+    let (window, server) = (run(true, "walk"), run(false, "walk"));
+    let (a, b) = (WorldHashParts::of(&window), WorldHashParts::of(&server));
+    assert_eq!(a.differing(&b), Vec::<String>::new());
+    let other = WorldHashParts::of(&run(true, "idle"));
+    assert_eq!(a.differing(&other), ["CharacterAnimator"]);
+}

@@ -2,6 +2,7 @@
 // in tests/cookbook_*.rs. Everything here compiles in CI; main() runs each
 // recipe headless for a few ticks and checks that it did its job.
 #include "ponko.hpp"
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -1549,17 +1550,20 @@ static void units_land_on_the_minimap_in_proportion_and_the_map_draws_in_a_frame
 
 // ---- 2D physics
 // ANCHOR: platformer
-// Runs before the physics step, so the new speed is what the step uses.
+// The player has a collider and a character2d. Runs before the physics step,
+// which moves it.
 static void platformer_controls(ponko::ctx& ctx) {
     const float run = ctx.action_axis2(ctx.world().resource<Move>().id).x; // `move`, resolved once
-    const bool jump = ctx.key_pressed(PONKO_KEY_SPACE);
-    ctx.world().each([&](ponko::entity me, const Player&, const ponko::transform2d& t, ponko::velocity& v) {
-        v.linear.x = run * 200.0f; // gravity keeps handling y
-        // Standing on something: a short ray down from the feet finds ground.
-        const ponko::vec2 feet = t.position + ponko::vec2{0, 10};
-        const bool grounded = ctx.cast_ray(feet, {0, 1}, 4, ponko::filter2d().exclude(me)).has_value();
-        if (jump && grounded) v.linear.y = -450.0f; // y points down
-    });
+    const bool pressed = ctx.key_pressed(PONKO_KEY_SPACE), held = ctx.key_down(PONKO_KEY_SPACE);
+    std::vector<ponko::entity> heroes;
+    ctx.world().each([&](ponko::entity me, const Player&) { heroes.push_back(me); });
+    for (const auto me : heroes) {
+        auto hero = ctx.world().get<ponko::character2d>(me);
+        hero.velocity.x = run * 200.0f;            // the step adds gravity to y
+        if (pressed) ponko::jump(hero, 450.0f);    // now, or when it lands in a moment
+        if (!held && hero.velocity.y < 0) hero.velocity.y *= 0.8f; // let go early: a short hop
+        ctx.world().set(me, hero);
+    }
 }
 // ANCHOR_END: platformer
 
@@ -1567,7 +1571,7 @@ static void the_platformer_player_runs_jumps_from_the_ground_only_and_lands() {
     std::vector<float> heights;
     ponko::input_scenario keys; // fed before the simulation systems of its tick, so before the physics step
     keys.at(10, ponko::input_event::key(PONKO_KEY_D, true)).at(40, ponko::input_event::key(PONKO_KEY_D, false))
-        .at(60, ponko::input_event::key(PONKO_KEY_SPACE, true)).at(61, ponko::input_event::key(PONKO_KEY_SPACE, false));
+        .at(60, ponko::input_event::key(PONKO_KEY_SPACE, true)).at(90, ponko::input_event::key(PONKO_KEY_SPACE, false));
     auto world = ponko::game("platformer", 640, 480)
         .physics({0, 900})
         .input_scenario(keys)
@@ -1579,13 +1583,11 @@ static void the_platformer_player_runs_jumps_from_the_ground_only_and_lands() {
             bind_move(ctx);
             auto w = ctx.world();
             w.spawn(ponko::transform_at({300, 300}), ponko::fixed_body(), ponko::rect_collider({2000, 20})); // the floor, top at y = 290
-            auto body = ponko::dynamic_body();
-            body.lock_rotation = true;
-            w.spawn(Player{}, ponko::transform_at({100, 270}), body, ponko::rect_collider({16, 20}), ponko::velocity{});
+            w.spawn(Player{}, ponko::transform_at({100, 270}), ponko::rect_collider({16, 20}), ponko::default_character2d());
         });
     float x = 0;
     world.each([&](const Player&, const ponko::transform2d& t) { x = t.position.x; });
-    check(near(x, 190, 8), "platformer: 30 ticks at 200 pixels a second");
+    check(near(x, 200, 1), "platformer: 30 ticks at 200 pixels a second");
     check(heights.size() == 150, "platformer: recorded every tick");
     if (heights.size() == 150) {
         float highest = heights[50];
@@ -1742,6 +1744,55 @@ static void the_hero_walks_where_the_camera_looks_and_the_camera_stays_behind() 
     // About a second at 5 units a second along the camera's flat forward: -Z by default.
     check(at.z > -7.0f && at.z < -4.5f && std::fabs(at.x) < 0.01f, "walk_3d: walked forward");
     check(camera_at.z > at.z + 2 && camera_at.y > 0.5f, "walk_3d: the camera is behind and above the hero");
+}
+
+// ANCHOR: character
+struct Sentry { float speed; };
+
+static ponko::entity spawn_guard(ponko::ctx& ctx, ponko::vec3 at) {
+    const ponko::entity guard = ctx.world().spawn(ponko::transform3d_at(at), Sentry{0});
+    ctx.load_character(guard, "shard_grove/warden.glb"); // model, skeleton, clips
+    return guard;
+}
+
+// Every tick, without checking what plays already.
+static void animate_guards(ponko::ctx& ctx) {
+    const bool hit = ctx.key_pressed(PONKO_KEY_H), waves = ctx.key_pressed(PONKO_KEY_E);
+    std::vector<std::pair<ponko::entity, Sentry>> guards; // ctx waits until the query is over
+    ctx.world().each([&](ponko::entity e, const Sentry& guard) { guards.push_back({e, guard}); });
+    for (const auto& [e, guard] : guards) {
+        ctx.character_play(e, guard.speed > 0.4f ? "walk" : "idle");
+        ctx.character_match_speed(e, "walk", guard.speed, 1.1f); // made for 1.1 m/s: the feet don't slide
+        if (hit) ctx.character_play_once(e, "hurt");             // then back to what plays underneath
+        if (waves) ctx.character_play_once(e, "pulse", "Chest"); // the legs go on walking
+    }
+}
+// ANCHOR_END: character
+
+static void a_guard_stands_walks_waves_and_takes_a_hit() {
+    ponko::entity guard = 0;
+    std::vector<std::array<bool, 4>> seen;
+    ponko::input_scenario scenario;
+    scenario.at(50, ponko::input_event::key(PONKO_KEY_E, true))
+        .at(52, ponko::input_event::key(PONKO_KEY_E, false))
+        .duration(200);
+    auto run = ponko::game("guard", 64, 64)
+        .sim_system([&](ponko::ctx& ctx) {
+            ctx.world().set(guard, Sentry{ctx.sim_tick() >= 30 ? 1.6f : 0.0f});
+            animate_guards(ctx);
+        }, "guards")
+        .sim_system([&](ponko::ctx& ctx) {
+            seen.push_back({ctx.character_is_playing(guard, "idle"), ctx.character_is_playing(guard, "walk"),
+                            ctx.character_is_playing(guard, "pulse"), ctx.character_finished(guard, "pulse")});
+        }, "look")
+        .headless_frames(true)
+        .run_headless_scenario(scenario, [&](ponko::ctx& ctx) { guard = spawn_guard(ctx, {0, 0, 0}); });
+    check(run.report.passed() && seen.size() > 180, "character: the scenario ran");
+    if (seen.size() <= 180) return;
+    check(seen[20] == std::array<bool, 4>{true, false, false, false}, "character: it stands");
+    check(seen[60] == std::array<bool, 4>{false, true, true, false}, "character: it walks and waves");
+    check(seen[180] == std::array<bool, 4>{false, true, false, false}, "character: the wave is over");
+    check(std::count_if(seen.begin(), seen.end(), [](const auto& s) { return s[3]; }) == 1, "character: it finished once");
 }
 
 // ---- Prefabs and footsteps
@@ -1917,6 +1968,7 @@ int main() {
     a_ray_through_the_pointer_finds_the_cube_under_it_and_nothing_in_the_sky();
     clicking_marks_what_the_pointer_is_over();
     the_hero_walks_where_the_camera_looks_and_the_camera_stays_behind();
+    a_guard_stands_walks_waves_and_takes_a_hit();
     the_puddle_sheet_is_made_over_the_ground_and_asks_for_the_map();
     three_crabs_from_one_prefab_file_share_a_speed_and_differ_in_heading();
     walking_two_hundred_pixels_takes_five_steps();
