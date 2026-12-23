@@ -5076,6 +5076,12 @@ public:
     paint& border(ponko::color c, float width) { c_.border = c; c_.border_width = width; return *this; }
     /// Border thickness in points, in the default border color.
     paint& border_width(float width) { c_.border_width = width; return *this; }
+    /// How round the corners are, in points, instead of the theme's radius.
+    paint& radius(float all) { return radius(all, all, all, all); }
+    /// The same for each corner, clockwise from the top left.
+    paint& radius(float top_left, float top_right, float bottom_right, float bottom_left) {
+        c_.radius[0] = top_left; c_.radius[1] = top_right; c_.radius[2] = bottom_right; c_.radius[3] = bottom_left; return *this;
+    }
     /// Focus ring, a slider's fill and a toggle's tick.
     paint& accent(ponko::color c) { c_.accent = c; return *this; }
     /// Text and image tint.
@@ -5562,6 +5568,12 @@ public:
     bool is_capturing(id node) const { bool b = false; detail::check(ponko_ctx_ui_is_capturing(raw_, target_, node, &b)); return b; }
     /// A node's tooltip (empty for none): shown on hover after the theme's delay, at once on key focus.
     void set_tooltip(id node, const char* text) { detail::check(ponko_ctx_ui_set_tooltip(raw_, target_, node, text)); }
+    /// The words an empty text field shows, faintly, until the player types (empty for none).
+    void set_placeholder(id node, const char* text) { detail::check(ponko_ctx_ui_set_placeholder(raw_, target_, node, text)); }
+    /// The most characters the player can put into a text field; 0 for no limit.
+    void set_max_length(id node, std::size_t characters) { detail::check(ponko_ctx_ui_set_max_length(raw_, target_, node, characters)); }
+    /// Draws a node turned about its middle by `angle` radians, clockwise; its children stay as they are.
+    void set_rotation(id node, float angle) { detail::check(ponko_ctx_ui_set_rotation(raw_, target_, node, angle)); }
     /// The tooltip assigned to a node, if present.
     std::optional<std::string> tooltip(id node) const {
         std::size_t len = 0;

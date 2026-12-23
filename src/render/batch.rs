@@ -700,6 +700,17 @@ impl DrawList {
         }
     }
 
+    /// Turns the sprites pushed from index `start` on about `center`, by
+    /// `angle` radians, clockwise on a screen whose y grows down.
+    pub fn turn_from(&mut self, start: usize, center: [f32; 2], angle: f32) {
+        let (sin, cos) = angle.sin_cos();
+        for s in self.instances.iter_mut().skip(start) {
+            let (x, y) = (s.pos[0] - center[0], s.pos[1] - center[1]);
+            s.pos = [center[0] + x * cos - y * sin, center[1] + x * sin + y * cos];
+            s.rotation += angle;
+        }
+    }
+
     pub fn clear(&mut self) {
         self.instances.clear();
         self.textures.clear();
