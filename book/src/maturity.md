@@ -29,7 +29,7 @@ are written in `STABILITY.md`; here they are again:
   `python3 scripts/maturity.py` fails when a chapter or a top-level module
   has no level, and regenerates the list and the module docs (`--write`).
 
-Chapters: 0 proven, 86 tested, 9 experimental.
+Chapters: 0 proven, 87 tested, 10 experimental.
 
 ## Chapters
 
@@ -74,6 +74,7 @@ Chapters: 0 proven, 86 tested, 9 experimental.
 | [Physics: bodies that fall, stack and bounce](physics.md) | **tested** | Ember Hop, packaged and played by the list of checks (recorded on macOS) | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
 | [Several cameras: split screen and minimaps](viewports.md) | **tested** | none | a reference game that uses it |
 | [3D: meshes, materials and the sun](3d.md) | **tested** | Shard Grove, played headless by `tests/shard_grove.rs`; its package is played headless in the list of checks | Shard Grove's frame-time baseline for the `baseline` and `webgl2` tiers (`desktop` is recorded on Windows and macOS), and its web build and window played by a person on a real GPU of each OS (#454) |
+| [Materials as files](materials.md) | **tested** | none | a reference game that uses it |
 | [3D physics: bodies, terrain, characters and vehicles](physics3d.md) | **tested** | Shard Grove (character controller), headless only | Shard Grove's package played on each OS |
 | [3D navigation meshes](navigation3d.md) | **tested** | Shard Grove (crawlers on the navmesh), headless only | Shard Grove's package played on each OS |
 | [Crowds: thousands of animated characters](crowds.md) | **tested** | none | a reference game that uses it |
@@ -112,6 +113,7 @@ Chapters: 0 proven, 86 tested, 9 experimental.
 | [The `ponko` command](cli.md) | **tested** | Coin Dash and Ember Hop are packaged with it | — |
 | [The inspector: look inside a running game](inspector.md) | **tested** | none | a recorded run of the overlay in a window |
 | [The editor: build scenes and prefabs](editor.md) | **tested** | none | a reference game that uses it |
+| [The new editor](new-editor.md) | **experimental** | none | a game built with it, and recorded runs on Linux, macOS and Windows |
 | [Debug drawing](debug-draw.md) | **tested** | none | a reference game that uses it |
 | [Changing code while the game runs](hot-patching.md) | **experimental** | none | a patch applied by `dx` in the list of checks |
 | [Performance and profiling](profiling.md) | **tested** | none | a reference game that uses it |
@@ -155,6 +157,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::debug` | **tested** | [Debug drawing](debug-draw.md) |
 | `ponko::diagnostics` | **tested** | [Tools and agents: the control endpoint](control.md) |
 | `ponko::ecs_core` | **tested** | [Entities, components, queries](ecs.md) |
+| `ponko::embed` | **experimental** | its own rustdoc |
 | `ponko::error` | **tested** | [When something fails: reading the message](errors.md) |
 | `ponko::events` | **tested** | [Events: messages between systems](events.md) |
 | `ponko::flow` | **tested** | [Pathfinding with flow fields](pathfinding.md) |
@@ -163,10 +166,12 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::handle` | **tested** | [Handles: freeing what you made](handles.md) |
 | `ponko::hierarchy` | **tested** | [The entity hierarchy](hierarchy.md) |
 | `ponko::input` | **tested** | [Input: keyboard, mouse, gamepads](input.md) |
+| `ponko::interact` | **tested** | its own rustdoc |
 | `ponko::inventory` | **tested** | [Handles: freeing what you made](handles.md) |
 | `ponko::locale` | **tested** | [Localization](localization.md) |
 | `ponko::math` | **tested** | its own rustdoc |
 | `ponko::mods` | **tested** | [Mods: what players can add and change](mods.md) |
+| `ponko::moving_platform` | **tested** | its own rustdoc |
 | `ponko::nav` | **tested** | [3D navigation meshes](navigation3d.md) |
 | `ponko::net` | **tested** | [Multiplayer: pick a model](multiplayer.md) |
 | `ponko::origin` | **tested** | its own rustdoc |
@@ -181,6 +186,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::server` | **tested** | [Dedicated servers](servers.md) |
 | `ponko::sheet` | **tested** | [Sprite sheets, animation, tilemaps](tiles.md) |
 | `ponko::skeleton2d` | **tested** | [2D skeletons: bones, skinned sprites and blending](skeleton2d.md) |
+| `ponko::smooth` | **experimental** | its own rustdoc |
 | `ponko::spatial` | **tested** | [Spatial queries](spatial.md) |
 | `ponko::state` | **tested** | [Game states: menus, loading, playing, paused](states.md) |
 | `ponko::steam` | **tested** | [Shipping on Steam](steam.md) |
@@ -192,6 +198,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::text` | **tested** | [Camera, text and UI](camera-ui.md) |
 | `ponko::texture` | **tested** | [Drawing](drawing.md) |
 | `ponko::tilemap` | **tested** | [Sprite sheets, animation, tilemaps](tiles.md) |
+| `ponko::timers` | **tested** | its own rustdoc |
 | `ponko::ui` | **tested** | [Retained game UI](ui.md) |
 | `ponko::video` | **tested** | [Video: intros and screens in the world](video.md) |
 | `ponko::water` | **tested** | [Water: lakes, rivers and seas](water.md) |

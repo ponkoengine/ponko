@@ -136,6 +136,7 @@ pub(in crate::reflect) mod tests {
             Unsigned | Entity => assert!(value.is_u64(), "unsigned: {value}"),
             Bool => assert!(value.is_boolean(), "bool: {value}"),
             String => assert!(value.is_string(), "string: {value}"),
+            CollisionLayer => assert!(value.is_string() || value.is_object(), "collision layer: {value}"),
             Enum(names) => assert!(names.iter().any(|s| value == s), "{value} not in {names:?}"),
             Vec2 => validate(&Tuple(vec![Number; 2]), value),
             Vec3 => validate(&Tuple(vec![Number; 3]), value),
