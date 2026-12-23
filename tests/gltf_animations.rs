@@ -593,11 +593,10 @@ mod physics {
                         assert!(near(at.position, vec3(10.0, 0.0, 0.0)), "{at:?}");
                         let v = ctx.world.get::<Velocity>(door).unwrap();
                         assert!((v.angular.y + FRAC_PI_2).abs() < 0.02, "{v:?}");
+                        // What hangs from it follows at the end of each tick.
                         let handle = place(&mut ctx.world, "Gate/Door/Handle").position;
-                        assert!(
-                            near(handle, at.matrix().transform_point3(vec3(2.0, 1.0, 0.0))),
-                            "the handle goes along"
-                        );
+                        let end = at.matrix().transform_point3(vec3(2.0, 1.0, 0.0));
+                        assert!(handle.distance(end) < 0.08, "{handle} by {end}");
                     }
                     _ => {}
                 }
@@ -621,6 +620,8 @@ mod physics {
             "{at:?}"
         );
         assert!(world.has::<Attached3D>(door), "and stands still again");
+        let handle = place(&mut world, "Gate/Door/Handle").position;
+        assert!(near(handle, vec3(10.0, 1.0, 2.0)), "with its handle: {handle}");
         assert_eq!(world.get::<Velocity>(door).copied(), Some(Velocity::default()));
     }
 
