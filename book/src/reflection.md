@@ -129,6 +129,10 @@ All of them come from `WorldReflect`, which `use ponko::prelude::*;` brings in.
 | `resource_json(name)` | one resource as JSON |
 | `set_resource_json(name, value)` | writes it; inserts it if missing; objects merge field by field |
 
+Merging goes into an enum too: `{ "Patrol": { "speed": 2.0 } }` changes the
+speed of an `Ai` that is patrolling and keeps its other fields. Another variant
+(`{ "Chase": { "target": 7 } }`) replaces the old one, so it has to be complete.
+
 `entity_json` and `spawn_json` round-trip, so a snapshot of an entity can be
 copied, saved, or sent over the wire:
 
