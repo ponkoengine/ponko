@@ -12,6 +12,7 @@ import pathlib
 import os
 import sys
 import tempfile
+import types
 import unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -173,6 +174,24 @@ class Project(unittest.TestCase):
             "props/crate.glb": ["Crate"],
         })
         self.assertNotIn("", project.files_of(root, "")[0], "no level: only the files of their own")
+
+    def test_modifiers_that_change_the_mesh_are_told_from_the_others(self):
+        def modifier(name, kind, shown=True):
+            return types.SimpleNamespace(name=name, type=kind, show_viewport=shown)
+
+        flag = FakeObject()
+        flag.modifiers = [
+            modifier("Rig", "ARMATURE"),
+            modifier("Round", "BEVEL"),
+            modifier("Off", "ARRAY", False),
+        ]
+        self.assertEqual(project.modifiers(flag), ["Round"])
+        self.assertFalse(project.has_shape_keys(flag))
+        keys = types.SimpleNamespace(key_blocks=["Basis"])
+        flag.data = types.SimpleNamespace(shape_keys=keys)
+        self.assertFalse(project.has_shape_keys(flag), "a basis alone is no other shape")
+        keys.key_blocks.append("Wave")
+        self.assertTrue(project.has_shape_keys(flag))
 
     def test_a_wrong_property_of_a_collection_is_a_problem(self):
         root = FakeCollection("Scene", [], [
