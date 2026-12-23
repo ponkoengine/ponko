@@ -54,6 +54,8 @@ use std::time::Duration;
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::net::NetMessages;
+
 /// How [`Game::run_server`](crate::game::Game::run_server) runs. Every
 /// setting has a default; `ServerConfig::new()` is a server that reports
 /// every 10 seconds in JSON lines and stops at once on `SIGINT`/`SIGTERM`.
@@ -335,6 +337,16 @@ pub struct TickReport {
     pub entities: usize,
     /// Peers connected to the game's message endpoint, if it has one.
     pub peers: Option<usize>,
+    /// The median round trip to a peer
+    /// ([`NetMessages::quality`](crate::net::NetMessages::quality)), in
+    /// milliseconds: how far away the players are.
+    pub rtt_ms_median: Option<f64>,
+    /// The longest one: a single player's bad line, if the median is fine.
+    pub rtt_ms_worst: Option<f64>,
+    /// Polls of that endpoint which left datagrams waiting, because more
+    /// came than its clients should send
+    /// ([`MessageStats::full_polls`](crate::net::MessageStats::full_polls)).
+    pub full_polls: u64,
     /// Resident memory now, bytes (Linux).
     pub rss_bytes: Option<u64>,
     /// The most resident memory so far, bytes (Linux, macOS and the other
@@ -486,6 +498,8 @@ pub(crate) struct TickStats {
     max_ms: f32,
     late: u64,
     skipped: u64,
+    /// The endpoint's count when the window began.
+    full_polls: u64,
 }
 
 impl TickStats {
@@ -497,6 +511,7 @@ impl TickStats {
             max_ms: 0.0,
             late: 0,
             skipped: 0,
+            full_polls: 0,
         }
     }
 
@@ -528,8 +543,14 @@ impl TickStats {
         window: Duration,
         target_hz: u32,
         entities: usize,
-        peers: Option<usize>,
+        messages: Option<&NetMessages>,
     ) -> TickReport {
+        let full_polls = messages.map_or(0, |m| m.stats().full_polls);
+        let mut rtts: Vec<f64> = messages.map_or(Vec::new(), |m| {
+            let quality = m.peer_ids().filter_map(|p| m.quality(p));
+            quality.map(|q| q.round_trip.as_secs_f64() * 1000.0).collect()
+        });
+        rtts.sort_unstable_by(f64::total_cmp);
         self.samples.sort_unstable_by(f32::total_cmp);
         // Nearest rank: the smallest sample with 99% of them at or below it.
         let p99 = match self.samples.len() {
@@ -556,10 +577,15 @@ impl TickStats {
             late_ticks: self.late,
             skipped_ticks: self.skipped,
             entities,
-            peers,
+            peers: messages.map(NetMessages::connected_peers),
+            rtt_ms_median: rtts.get(rtts.len() / 2).copied(),
+            rtt_ms_worst: rtts.last().copied(),
+            // Another endpoint counts from zero.
+            full_polls: full_polls.checked_sub(self.full_polls).unwrap_or(full_polls),
             rss_bytes: rss_bytes(),
             peak_rss_bytes: peak_rss_bytes(),
         };
+        self.full_polls = full_polls;
         self.samples.clear();
         (self.ticks, self.sum_ms, self.max_ms, self.late, self.skipped) = (0, 0.0, 0.0, 0, 0);
         report
@@ -568,7 +594,7 @@ impl TickStats {
 
 pub(crate) fn log_report(report: &TickReport) {
     let fields = serde_json::to_value(report).unwrap_or(Value::Null);
-    let level = if report.skipped_ticks > 0 || report.hz < f64::from(report.target_hz) * 0.95 {
+    let level = if report.skipped_ticks > 0 || report.full_polls > 0 || report.hz < f64::from(report.target_hz) * 0.95 {
         LogLevel::Warn
     } else {
         LogLevel::Info
@@ -832,10 +858,10 @@ mod tests {
         }
         stats.late();
         stats.skipped(3);
-        let report = stats.finish(Duration::from_secs(2), 60, 7, Some(2));
+        let report = stats.finish(Duration::from_secs(2), 60, 7, Some(&NetMessages::loopback(2)[0]));
         assert_eq!(
             (report.ticks, report.target_hz, report.entities, report.peers),
-            (100, 60, 7, Some(2))
+            (100, 60, 7, Some(0))
         );
         assert!((report.hz - 50.0).abs() < 1e-9);
         assert!((report.tick_ms_mean - 1.98).abs() < 1e-6);

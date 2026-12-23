@@ -44,7 +44,8 @@ fn take_turns(game: Game, turns: Arc<Turns>, me: usize) -> World {
     game.headless_frames(true)
         .system(move |ctx: &mut Ctx| {
             after.pass(me);
-            if ctx.time.sim_tick() < TICKS {
+            // The server leaves last: a game ends for all when its host goes.
+            if ctx.time.sim_tick() < TICKS || me == 0 {
                 after.wait(me);
             }
         })

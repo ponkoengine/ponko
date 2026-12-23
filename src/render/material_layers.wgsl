@@ -178,7 +178,7 @@ fn fill_layers(s: Surface, uv: vec2<f32>, uv1: vec2<f32>, steps: ScreenSteps, ge
     l.clearcoat_roughness = clamp(values[0].y * layer_map(MAP_CLEARCOAT_ROUGHNESS, vec4<f32>(1.0)).g, 0.03, 1.0);
     l.clearcoat_normal = geometric;
     if has_layer_map(MAP_CLEARCOAT_NORMAL) {
-        var m = layer_map(MAP_CLEARCOAT_NORMAL, vec4<f32>(0.5, 0.5, 1.0, 1.0)).xyz * 2.0 - 1.0;
+        var m = ponko_normal_from_map(layer_map(MAP_CLEARCOAT_NORMAL, vec4<f32>(0.5, 0.5, 1.0, 1.0)).xyz);
         m = vec3<f32>(m.xy * values[0].z, m.z);
         // glTF: +Y up the image, along -v (see `surface_at`).
         var coat_basis = basis;

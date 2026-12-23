@@ -108,14 +108,12 @@ switch!(
 /// Whether what `e` hangs off, or the skeleton whose joint holds it, is
 /// switched.
 fn above<T: Switch>(world: &World, e: Entity) -> bool {
-    if world.parent(e).is_some_and(|p| world.has::<T>(p)) {
-        return true;
-    }
+    let parent = world.parent(e).is_some_and(|p| world.has::<T>(p));
     #[cfg(feature = "3d")]
-    if let Some(held) = world.get::<crate::anim::AttachToJoint>(e) {
+    if !parent && let Some(held) = world.get::<crate::anim::AttachToJoint>(e) {
         return world.has::<T>(held.skeleton);
     }
-    false
+    parent
 }
 
 /// The entities the joints of `e` hold, if it is a skeleton.

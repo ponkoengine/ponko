@@ -239,7 +239,7 @@ headless game waits for requests and runs only the ticks you step.
 | `shaders.status` | | each custom shader's last compile or hot reload result (`compiled`, `reloaded`, `failed`, `reload_failed`), reload count, frame, and errors with line and column in the game's own WGSL, cause and GPU variant |
 | `camera.get` | | position, zoom, center, visible rect |
 | `camera.set` | `position`?, `zoom`?, `look_at`? | move the camera; returns `camera.get` |
-| `screenshot` | `path`?, `max_size`? | save the next frame as a PNG (windowed games only); returns `path`, `width`, `height` |
+| `screenshot` | `path`?, `max_size`? | save the next frame as a PNG (a game with a window, or one that [draws without one](headless.md#pictures-without-a-window)); returns `path`, `width`, `height` |
 | `game.quit` | | |
 
 Component values use [reflection](reflection.md): a component that derives

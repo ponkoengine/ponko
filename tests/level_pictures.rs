@@ -178,3 +178,100 @@ fn a_placed_animated_tile_plays_in_step_with_a_painted_one() {
         assert_picture(&shown, &[wanted]);
     }
 }
+
+#[test]
+fn ldtk_entities_show_their_whole_picture() {
+    let modes = ["FitInside", "Cover", "FullSizeCropped", "FullSizeUncropped", "Stretch"];
+    let defs: Vec<String> = (modes.iter().enumerate())
+        .map(|(uid, mode)| format!(r#"{{"uid": {uid}, "tileRenderMode": "{mode}"}}"#))
+        .collect();
+    // The mode, the point, the pivot and the size of an entity, and the part
+    // of the tileset it shows.
+    type Entity = (usize, [u32; 2], [f32; 2], [u32; 2], (u32, [u32; 4]));
+    let entities: [Entity; 8] = [
+        (0, [4, 16], [0.5, 1.0], [8, 16], (1, [0, 0, 8, 16])),
+        (0, [16, 0], [0.0, 0.0], [16, 16], (1, [8, 0, 16, 16])),
+        (0, [44, 24], [0.5, 1.0], [8, 24], (1, [0, 0, 8, 16])),
+        (1, [56, 16], [0.0, 0.0], [8, 8], (1, [8, 0, 16, 8])),
+        (2, [56, 8], [0.0, 1.0], [8, 8], (1, [0, 0, 8, 16])),
+        (3, [0, 40], [0.0, 1.0], [8, 8], (1, [0, 0, 8, 16])),
+        (4, [16, 32], [0.0, 0.0], [16, 8], (1, [16, 8, 8, 8])),
+        // Two tiles of the tileset with gaps, and the gap.
+        (0, [32, 16], [0.0, 0.0], [8, 24], (2, [0, 0, 8, 24])),
+    ];
+    let entities: Vec<String> = (entities.iter())
+        .map(|(mode, px, pivot, [w, h], (set, [x, y, tw, th]))| {
+            format!(
+                r#"{{"__identifier": "E", "iid": "e", "defUid": {mode}, "px": {px:?}, "__pivot": {pivot:?}, "width": {w}, "height": {h},
+                "__tile": {{"tilesetUid": {set}, "x": {x}, "y": {y}, "w": {tw}, "h": {th}}}}}"#
+            )
+        })
+        .collect();
+    let project = format!(
+        r#"{{"jsonVersion": "1.5.3", "defs": {{"entities": [{}], "tilesets": [
+        {{"identifier": "T", "uid": 1, "relPath": "tiles.png", "tileGridSize": 8, "__cWid": 4, "__cHei": 3}},
+        {{"identifier": "S", "uid": 2, "relPath": "tiles.png", "tileGridSize": 8, "spacing": 8, "__cWid": 2, "__cHei": 2}}]}},
+        "levels": [{{"identifier": "L", "iid": "l", "layerInstances": [{{"__identifier": "Entities", "__type": "Entities",
+        "__cWid": 8, "__cHei": 5, "__gridSize": 8, "entityInstances": [{}]}}]}}]}}"#,
+        defs.join(","),
+        entities.join(",")
+    );
+    let files = MemorySource::new("maps")
+        .with("tiles.png", image(&["RGBY", "BYWR", "WRGB"]))
+        .with("map.ldtk", project);
+    let shown = draw((8, 5), files, |ctx| {
+        ctx.spawn_level("map.ldtk", Vec2::ZERO).unwrap();
+    });
+    assert_picture(&shown, &["R.GB...B", "B.YW.R..", "....RB.G", "R...B...", "B.WWW..."]);
+}
+
+#[test]
+fn every_2d_camera_draws_the_tiles_it_sees() {
+    // A row of 1000 tiles with every 8th one red, and one behind it that
+    // moves half as fast, seen from two places far apart.
+    let row = |x: u32| if x.is_multiple_of(8) { "1," } else { "0," };
+    let tiles: String = (0..1000).map(row).collect();
+    let tiles = tiles.trim_end_matches(',');
+    let map = format!(
+        r#"<map orientation="orthogonal" width="1000" height="1" tilewidth="8" tileheight="8">
+        <tileset firstgid="1" name="t" tilewidth="8" tileheight="8" tilecount="1" columns="1">
+        <image source="tile.png" width="8" height="8"/></tileset>
+        <layer name="Far" width="1000" height="1" parallaxx="0.5" offsety="8"><data encoding="csv">{tiles}</data></layer>
+        <layer name="Near" width="1000" height="1"><data encoding="csv">{tiles}</data></layer></map>"#
+    );
+    let files = MemorySource::new("maps")
+        .with("tile.png", image(&["R"]))
+        .with("map.tmx", map);
+    let shown = draw((16, 2), files, |ctx| {
+        ctx.spawn_level("map.tmx", Vec2::ZERO).unwrap();
+        ctx.camera.rect = ponko::camera::Viewport::split(2, 0);
+        let mut second = ctx.camera;
+        second.rect = ponko::camera::Viewport::split(2, 1);
+        second.position.x += 4000.0;
+        ctx.views2d.push(ponko::d2::View::new(second));
+    });
+    assert_picture(&shown, &["R...........R...", "..R.....R......."]);
+}
+
+#[test]
+fn one_camera_submits_only_the_tiles_it_sees() {
+    let Some((_, _, gpu)) = picture::gpu() else {
+        return;
+    };
+    let mut game = Game::new("Levels", 1, 1).embed(&gpu, 64, 16).unwrap();
+    let ctx = game.ctx();
+    let texture = ctx.gfx.create_texture(1, 1, &[255; 4]);
+    let mut map = ponko::tilemap::TileMap::new(SpriteSheet::new(texture, 1, 1), 1000, 1);
+    map.tile_size = vec2(8.0, 8.0);
+    map.tiles.fill(0);
+    ctx.world.spawn((ponko::d2::Transform::at(Vec2::ZERO), map));
+    game.frame(0.0);
+    assert_eq!(game.ctx().perf.render_stats().sprites, 8);
+    // A second camera brings the tiles it sees, not a second set of all.
+    let mut far = game.ctx().camera;
+    far.position.x = 4000.0;
+    far.rect = ponko::camera::Viewport::new(0.5, 0.0, 0.5, 1.0);
+    game.ctx().views2d.push(ponko::d2::View::new(far));
+    game.frame(0.0);
+    assert_eq!(game.ctx().perf.render_stats().sprites, 12);
+}

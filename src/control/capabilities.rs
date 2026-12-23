@@ -68,8 +68,8 @@ pub(super) const FEATURES: &[(&str, bool)] = &[
 pub(super) fn unavailable(ctx: &Ctx, method: &str) -> Option<String> {
     match method {
         "debug.console.help" | "debug.console.run" => ctx.console.unavailable().map(String::from),
-        "screenshot" if ctx.headless => {
-            Some("headless games have no window to capture; launch the game with a window".into())
+        "screenshot" if !ctx.draws_frames() => {
+            Some("this headless game draws nothing; start it with PONKO_OFFSCREEN=1 to draw without a window".into())
         }
         "perf.trace" if ctx.headless => Some("headless games have no frames to trace".into()),
         "input.scenario.load" if !ctx.input.injection_allowed() => Some(
@@ -91,8 +91,8 @@ pub(super) fn unavailable(ctx: &Ctx, method: &str) -> Option<String> {
 /// Accepted, but with less effect than in a windowed game.
 fn limited(ctx: &Ctx, method: &str) -> Option<&'static str> {
     match method {
-        "perf.hud" if ctx.headless => Some("accepted, but a headless game draws no overlay"),
-        "debug.draw" if ctx.headless => Some("accepted, but a headless game draws nothing"),
+        "perf.hud" if !ctx.draws_frames() => Some("accepted, but a headless game draws no overlay"),
+        "debug.draw" if !ctx.draws_frames() => Some("accepted, but a headless game draws nothing"),
         #[cfg(feature = "3d")]
         "quality.set" if ctx.headless => Some(
             "accepted (the settings change and perf.get reports them), but a headless game draws nothing, and `recommended` needs a GPU",
@@ -139,7 +139,7 @@ fn subsystems(ctx: &Ctx, gpu: Option<&crate::render::GpuCapabilities>) -> Value 
     let windowed = !ctx.headless;
     let renderer = if !cfg!(feature = "window") {
         compiled_out("window")
-    } else if !windowed {
+    } else if !ctx.draws_frames() {
         json!({ "feature": "window", "compiled": true, "active": false, "reason": "running headless" })
     } else {
         json!({

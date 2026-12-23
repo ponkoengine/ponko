@@ -423,3 +423,29 @@ fn a_door_a_chest_and_a_villager_are_used_one_after_the_other() {
     assert_eq!(texts.len(), 2, "the empty chest offers nothing: {texts:?}");
     assert!(texts.iter().any(|t| t == "Close"));
 }
+
+/// A level file can hold them, and a save keeps them.
+#[test]
+fn a_saved_world_keeps_what_can_be_used_and_who_uses_it() {
+    let mut world = game().run_headless_with(1, |ctx| {
+        ctx.world.spawn((
+            d2::Transform::default(),
+            Usable::new("Open").within(60.0),
+            Lifetime::seconds(9.0),
+        ));
+        ctx.world.spawn((d2::Transform::default(), Uses::on("interact")));
+    });
+    let save = world.save().unwrap();
+    let mut loaded = Game::new("loaded", 800, 600).run_headless(1);
+    loaded.load(&save).unwrap();
+    let mut things = 0;
+    loaded.query::<(&Usable, &Lifetime)>().for_each(|(usable, _)| {
+        assert_eq!((usable.text.as_str(), usable.within), ("Open", 60.0));
+        things += 1;
+    });
+    loaded.query::<&Uses>().for_each(|uses| {
+        assert_eq!(uses.action, "interact");
+        things += 1;
+    });
+    assert_eq!(things, 2);
+}

@@ -1937,6 +1937,15 @@ pub(crate) fn entities_to_save(world: &World) -> (Vec<Entity>, HashMap<Component
         .filter(|a| !a.is_empty() && left_out.is_none_or(|id| !a.component_ids().contains(&id)))
     {
         for &id in a.component_ids() {
+            // A character's skeleton comes back with its files.
+            #[cfg(feature = "3d")]
+            if world.component_id::<crate::anim::Skeleton>() == Some(id)
+                && world
+                    .component_id::<crate::anim::CharacterAnimator>()
+                    .is_some_and(|c| a.component_ids().contains(&c))
+            {
+                continue;
+            }
             if !reflected.contains(world.component_info(id).name()) {
                 *left.entry(id).or_default() += a.len();
             }

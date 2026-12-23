@@ -487,6 +487,9 @@ impl Ctx {
         crate::reflect::WorldReflect::reflect::<RenderLayers>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::camera::CameraTarget>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::storage::SaveRegion>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::interact::Usable>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::interact::Uses>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::timers::Lifetime>(&mut world);
         crate::reflect::reflect_sprite(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::light2d::PointLight2D>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::light2d::SpotLight2D>(&mut world);
@@ -641,6 +644,12 @@ impl Ctx {
     pub(crate) fn gpu_loss_error(&self) -> Option<crate::error::Error> {
         let why = self.gfx.gpu_lost.as_deref()?;
         Some(crate::error::Error::new(crate::error::ErrorKind::GpuLost, why))
+    }
+
+    /// Whether frames are drawn: in a window, or without one
+    /// ([`Game::draw_offscreen`](crate::Game::draw_offscreen)).
+    pub(crate) fn draws_frames(&self) -> bool {
+        !self.headless || self.gfx.renderer.is_some()
     }
 
     /// Engine side: draw everything queued this frame, then reset the queue.
@@ -823,6 +832,20 @@ impl Ctx {
         }
         cameras.push(Camera2DFrame::of(&self.camera, None));
         cameras.extend(self.views2d.iter().map(|v| Camera2DFrame::of(&v.camera, v.clear)));
+    }
+
+    /// The 2D camera `index` (0 is the main one), and what to push sprites
+    /// for it alone with ([`DrawList::set_views`]). A camera without others
+    /// isn't told apart: its sprites are for every view.
+    ///
+    /// [`DrawList::set_views`]: crate::render::batch::DrawList::set_views
+    pub(crate) fn view2d(&self, index: usize) -> Option<(u32, crate::camera2d::Camera2D)> {
+        use crate::render::batch::{ALL_VIEWS, view_bit};
+        match index {
+            0 if self.views2d.is_empty() => Some((ALL_VIEWS, self.camera)),
+            0 => Some((view_bit(0), self.camera)),
+            _ => self.views2d.get(index - 1).map(|v| (view_bit(index), v.camera)),
+        }
     }
 
     /// Tells every camera the window's size (each takes its part of it
@@ -1208,7 +1231,7 @@ impl Ctx {
         }
     }
 
-    /// The GPU a [`Game::bench_offscreen`](crate::Game::bench_offscreen) run
+    /// The GPU a [`Game::draw_offscreen`](crate::Game::draw_offscreen) run
     /// draws on (name and backend), or `None` without a renderer. Unstable
     /// (`bench-internals`).
     #[doc(hidden)]

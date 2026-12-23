@@ -3,7 +3,7 @@
 //! tick (interest, priority, budget), and what the clients send back
 //! (acknowledgements, inputs).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 use glam::Vec3;
 use ponko_ecs::{ChunkQuery, ComponentId, Entity, Tick, World};
@@ -11,7 +11,8 @@ use ponko_ecs::{ChunkQuery, ComponentId, Entity, Tick, World};
 use super::bits::{BitReader, BitWriter};
 use super::inputs::InputStream;
 use super::kinds::Kind;
-use super::wire::{self, ACK_WINDOW, HISTORY, MAX_PACKET, Meta, View};
+use super::pace::Pace;
+use super::wire::{self, HISTORY, MAX_PACKET, Meta, View};
 use super::{PeerStats, Replicated, ResendStats};
 use crate::net::{
     NetMessages, PeerId,
@@ -45,6 +46,19 @@ const MAX_BACKOFF_STEPS: u32 = 16;
 /// The reordering tolerance shrinks by a tick after this many acknowledged
 /// packets without a needless early resend.
 const REORDER_DECAY: u32 = 128;
+
+/// A packet is remembered until it is acknowledged, at least this long: 2 s.
+const REMEMBER_SECONDS: f64 = 2.0;
+/// The longest, on a link with longer round trips: 10 s.
+const MAX_REMEMBER_SECONDS: f64 = 10.0;
+/// Packets remembered at most (9 MB of state on their way to one client).
+/// With that many, nothing is sent until some are acknowledged.
+const MAX_REMEMBERED: usize = 8192;
+/// Acknowledgements of forgotten packets at most this many ticks apart come
+/// from a link that is slow, not from one that was cut.
+const LATE_ACKS_APART: u64 = 30;
+/// Forgotten packets of which a late acknowledgement is still noticed.
+const MAX_FORGOTTEN: usize = 1024;
 
 /// When the server sends unacknowledged records again. All on in a game;
 /// tests turn one off to show what it does.
@@ -145,6 +159,8 @@ struct PacketRecord {
     /// Acknowledgements of later packets skipped it: what it carried went
     /// again (an acknowledgement may still come, if it was only late).
     lost: bool,
+    /// Its size.
+    bytes: usize,
     entries: Vec<Entry>,
     words: Vec<u32>,
     destroys: Vec<(u32, u32)>,
@@ -167,16 +183,31 @@ pub(crate) struct Conn {
     next_seq: u64,
     views: Vec<ViewState>,
     base_words: Vec<u32>,
-    records: Vec<PacketRecord>,
+    /// The packets sent, without gaps, from the oldest not acknowledged yet;
+    /// and records to use again.
+    records: VecDeque<PacketRecord>,
+    spare: Vec<PacketRecord>,
+    /// The number and tick of packets forgotten without an acknowledgement.
+    forgotten: VecDeque<(u64, u64)>,
     tokens: f64,
+    /// How much of the budget its connection takes.
+    pace: Pace,
     pub(crate) stats: PeerStats,
+    /// The pieces of a large event that came so far.
+    pub(crate) pieces: Vec<u8>,
     /// The resend counters (the rest of `ResendStats` is read from the
     /// state below).
     resends: ResendStats,
     pub(crate) viewer: Option<Vec3>,
+    /// Where it last looked from, and the tick: a player who died, and owns
+    /// nothing for now, still sees what is around that place.
+    seen_from: Vec<Vec3>,
+    seen_at: u64,
     /// Smoothed round trip in ticks, and its mean deviation (as TCP's
     /// RFC 6298), from the acknowledgements; `None` before the first.
     rtt: Option<(f32, f32)>,
+    /// The tick the last acknowledgement of a forgotten packet came.
+    late_ack: Option<u64>,
     /// The tick the newest acknowledged packet was sent: unacknowledged
     /// packets sent before it (by more than `reorder`) are lost.
     newest_acked: u64,
@@ -205,18 +236,35 @@ impl Conn {
             next_seq: 0,
             views: Vec::new(),
             base_words: Vec::new(),
-            records: (0..ACK_WINDOW).map(|_| PacketRecord::default()).collect(),
+            records: VecDeque::new(),
+            spare: Vec::new(),
+            forgotten: VecDeque::new(),
             tokens: 0.0,
+            pace: Pace::default(),
             stats: PeerStats::default(),
+            pieces: Vec::new(),
             resends: ResendStats::default(),
             viewer: None,
+            seen_from: Vec::new(),
+            seen_at: 0,
             rtt: None,
+            late_ack: None,
             newest_acked: 0,
             reorder: 0,
             reorder_quiet: 0,
             backoff: 0,
             backed_off_at: 0,
         }
+    }
+
+    /// It looks from `position` in tick `now`, and no longer from where it
+    /// did before.
+    fn look_from(&mut self, position: Vec3, now: u64) {
+        if self.seen_at != now {
+            self.seen_at = now;
+            self.seen_from.clear();
+        }
+        self.seen_from.push(position);
     }
 
     /// The resend timeout now: [`resend_ticks`](Self::resend_ticks),
@@ -246,6 +294,7 @@ impl Conn {
             records,
             views,
             newest_acked,
+            pace,
             ..
         } = self;
         for record in records.iter_mut() {
@@ -253,6 +302,7 @@ impl Conn {
                 continue;
             }
             record.lost = true;
+            pace.lost(record.bytes);
             for entry in &record.entries {
                 let Some(view) = views.get_mut(entry.slot as usize) else {
                     continue;
@@ -290,6 +340,35 @@ impl Conn {
             None => (FIRST_RESEND_SECONDS * hz).ceil() as u32,
         };
         ticks.clamp(MIN_RESEND_TICKS, most)
+    }
+
+    /// Forgets the oldest packets: the acknowledged ones, and those so old
+    /// that no acknowledgement will come.
+    fn forget_packets(&mut self, tick: u64, hz: f64) {
+        let rtt = self.rtt.map_or(0.0, |(srtt, _)| f64::from(srtt));
+        let keep = (REMEMBER_SECONDS * hz)
+            .max(rtt * 3.0)
+            .min(MAX_REMEMBER_SECONDS * hz.max(1.0));
+        while let Some(record) = self.records.front() {
+            if record.live && !record.acked {
+                if tick.saturating_sub(record.tick) as f64 <= keep {
+                    break;
+                }
+                self.stats.packets_lost += 1;
+                if self.forgotten.len() >= MAX_FORGOTTEN {
+                    self.forgotten.pop_front();
+                }
+                self.forgotten.push_back((record.seq, record.tick));
+            }
+            self.spare.extend(self.records.pop_front());
+        }
+    }
+
+    /// The whole number of the packet a client calls `seq`: the newest one
+    /// that ends with these bits.
+    fn number_of(&self, seq: u16) -> Option<u64> {
+        let newest = self.next_seq.checked_sub(1)?;
+        newest.checked_sub(u64::from((newest as u16).wrapping_sub(seq)))
     }
 
     /// A round trip of `ticks`, measured by an acknowledgement.
@@ -741,13 +820,18 @@ impl Server {
         let conn = self.clients.get_mut(&peer).filter(|c| c.entered)?;
         if r.read_bool()? {
             let latest = r.read(16)? as u16;
-            let mask = u64::from(r.read(32)?) | u64::from(r.read(32)?) << 32;
-            for back in 0..=ACK_WINDOW as u16 {
-                if back > 0 && mask & (1 << (back - 1)) == 0 {
-                    continue;
-                }
+            let words = r.read(wire::ACK_WORDS_BITS)? as u16 + 1;
+            let mut acknowledged = |back: u16| {
                 let seq = latest.wrapping_sub(back);
                 acknowledge(conn, (&mut self.slots, &mut self.free, shared), seq, stride, tick);
+            };
+            acknowledged(0);
+            for word in 0..words {
+                let mut mask = u64::from(r.read(32)?) | u64::from(r.read(32)?) << 32;
+                while mask != 0 {
+                    acknowledged(word * 64 + mask.trailing_zeros() as u16 + 1);
+                    mask &= mask - 1;
+                }
             }
         }
         let count = r.read_varint()? as usize;
@@ -780,12 +864,10 @@ impl Server {
         let Some(interest) = &mut self.interest else { return };
         self.viewers.clear();
         self.entities.clear();
-        for (peer, conn) in &self.clients {
-            if !conn.entered {
-                continue;
-            }
+        let now = self.sync_count;
+        for conn in self.clients.values_mut() {
             if let Some(position) = conn.viewer {
-                self.viewers.push(InterestViewer { peer: *peer, position });
+                conn.look_from(position, now);
             }
         }
         for (id, slot) in self.slots.iter().enumerate() {
@@ -794,12 +876,9 @@ impl Server {
             }
             let Some(position) = slot.position else { continue };
             if let Some(owner) = slot.meta.owner
-                && self
-                    .clients
-                    .get(&owner)
-                    .is_some_and(|c| c.entered && c.viewer.is_none())
+                && let Some(conn) = self.clients.get_mut(&owner).filter(|c| c.viewer.is_none())
             {
-                self.viewers.push(InterestViewer { peer: owner, position });
+                conn.look_from(position, now);
             }
             if !slot.global {
                 self.entities.push(InterestEntity {
@@ -807,6 +886,11 @@ impl Server {
                     position,
                 });
             }
+        }
+        for (&peer, conn) in self.clients.iter().filter(|(_, c)| c.entered) {
+            let from = conn.seen_from.iter();
+            self.viewers
+                .extend(from.map(|&position| InterestViewer { peer, position }));
         }
         interest.update(tick, &self.viewers, &self.entities);
     }
@@ -989,20 +1073,39 @@ impl Server {
         }
         candidates.sort_by(|a, b| b.forced.cmp(&a.forced).then(b.acc.total_cmp(&a.acc)));
 
-        // The budget: a token bucket refilled every tick, allowed to save
-        // up a few ticks' worth for bursts (spawning many at once).
-        let per_tick = f64::from(settings.budget) / settings.hz.max(1.0);
+        conn.forget_packets(settings.tick, settings.hz);
+        // The budget, or what the connection carries: a token bucket
+        // refilled every tick, allowed to save up a few ticks' worth for
+        // bursts (spawning many at once).
+        let hz = settings.hz.max(1.0);
+        let budget = f64::from(settings.budget);
+        let round_trip = conn.rtt.map_or(0.0, |(srtt, _)| srtt);
+        let overdue = conn
+            .records
+            .front()
+            .is_some_and(|r| r.live && !r.acked && settings.tick - r.tick > u64::from(conn.timeout_ticks(hz)));
+        let rate = conn.pace.update(settings.tick, hz, budget, round_trip, overdue);
+        conn.stats.rate = rate as u32;
+        let per_tick = rate / hz;
         conn.tokens = (conn.tokens + per_tick).min(per_tick * 4.0 + MAX_PACKET as f64);
-
+        // Its own things always go, but not into a queue: on a connection
+        // that carries less than the budget they wait for their turn, a
+        // fifth of a second at most.
+        conn.tokens = conn.tokens.max(-rate / 5.0);
+        let too_soon = rate < budget && conn.tokens < 0.0;
+        // What waits in front of the connection already is older than what
+        // would go now.
+        if too_soon || !endpoint.has_room(peer) {
+            conn.pace.held_back();
+            conn.stats.deferred += candidates.len() as u64;
+            return;
+        }
         let mut next = 0usize;
-        loop {
+        while conn.records.len() < MAX_REMEMBERED {
             let number = conn.next_seq;
             let seq = number as u16;
             conn.next_seq += 1;
-            let record = &mut conn.records[usize::from(seq) % ACK_WINDOW];
-            if record.live && !record.acked {
-                conn.stats.packets_lost += 1;
-            }
+            let mut record = conn.spare.pop().unwrap_or_default();
             record.seq = number;
             record.tick = settings.tick;
             record.live = true;
@@ -1113,10 +1216,13 @@ impl Server {
             writer.write_bool(false);
             let bytes = writer.finish();
             let sent = bytes.len();
-            if endpoint.send_internal(peer, false, bytes).is_err() {
-                record_unsent(&mut conn.records[usize::from(seq) % ACK_WINDOW], &mut conn.views);
+            record.bytes = sent;
+            if endpoint.send_internal(peer, false, bytes.to_vec()).is_err() {
+                record_unsent(&mut record, &mut conn.views);
+                conn.records.push_back(record);
                 break;
             }
+            conn.records.push_back(record);
             conn.stats.packets_sent += 1;
             conn.stats.bytes_sent += sent as u64;
             conn.stats.records_sent += records;
@@ -1125,6 +1231,9 @@ impl Server {
             if !more || records == 0 || (conn.tokens <= 0.0 && !candidates[next].forced) {
                 break;
             }
+        }
+        if next < candidates.len() {
+            conn.pace.held_back();
         }
         conn.stats.deferred += (candidates.len() - next) as u64;
         if timed_out && rules.backoff {
@@ -1175,12 +1284,28 @@ fn acknowledge(
     stride: usize,
     tick: u64,
 ) {
-    let ring = usize::from(seq) % ACK_WINDOW;
-    let record = &conn.records[ring];
-    if !record.live || record.acked || record.seq as u16 != seq {
+    let Some(number) = conn.number_of(seq) else { return };
+    let first = conn.records.front().map_or(conn.next_seq, |r| r.seq);
+    let Some(at) = number.checked_sub(first).map(|at| at as usize) else {
+        if let Some(i) = conn.forgotten.iter().position(|f| f.0 == number) {
+            // Too late to be of use, but one after the other they say how
+            // long the way is, and so how long to remember packets. A single
+            // one only says that nothing came through for a while.
+            if let Some((_, sent)) = conn.forgotten.remove(i) {
+                conn.stats.acks_too_late += 1;
+                let last = conn.late_ack.replace(tick);
+                if last.is_some_and(|last| last < tick && tick - last <= LATE_ACKS_APART) {
+                    conn.sample_rtt(tick.saturating_sub(sent) as f32);
+                }
+            }
+        }
         return;
-    }
+    };
+    let Some(record) = conn.records.get(at).filter(|r| r.live && !r.acked) else {
+        return;
+    };
     let (number, sent, lost) = (record.seq, record.tick, record.lost);
+    conn.pace.acked(record.bytes, tick.saturating_sub(sent));
     conn.sample_rtt(tick.saturating_sub(sent) as f32);
     // The client is reachable: resends wait the plain timeout again.
     conn.backoff = 0;
@@ -1206,7 +1331,7 @@ fn acknowledge(
         stats,
         ..
     } = conn;
-    let record = &mut records[ring];
+    let Some(record) = records.get_mut(at) else { return };
     record.acked = true;
     stats.packets_acked += 1;
 

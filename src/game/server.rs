@@ -313,8 +313,7 @@ impl NetworkLog {
 }
 
 fn finish_report(stats: &mut TickStats, ctx: &Ctx, window: Duration, hz: u32) -> server::TickReport {
-    let peers = ctx.net.messages.as_ref().map(|m| m.connected_peers());
-    stats.finish(window, hz, ctx.world.len(), peers)
+    stats.finish(window, hz, ctx.world.len(), ctx.net.messages.as_ref())
 }
 
 #[cfg(test)]

@@ -1142,13 +1142,13 @@ impl Renderer {
         renderer
     }
 
-    /// Benchmarks: the window's renderer drawing every frame into an
-    /// offscreen `size` target on the high-performance adapter, with the
-    /// device features and limits a window asks for, 4x multisampling, and
-    /// no surface or present. What [`Game::bench_offscreen`](crate::Game::bench_offscreen)
-    /// draws with. `Err` says why there is no GPU. Unstable (`bench-internals`).
-    #[cfg(all(feature = "3d", feature = "bench-internals", not(target_arch = "wasm32")))]
-    pub(crate) fn offscreen_bench(size: (u32, u32)) -> Result<Self, String> {
+    /// The window's renderer drawing every frame into a picture of `size` that
+    /// is never shown, on the high-performance adapter, with the device
+    /// features and limits a window asks for and 4x multisampling. What
+    /// [`Game::draw_offscreen`](crate::Game::draw_offscreen) draws with. `Err`
+    /// says why there is no GPU.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn without_window(size: (u32, u32)) -> Result<Self, String> {
         // A test takes one of the places GPU tests share (render_test_support).
         #[cfg(all(test, feature = "window", feature = "3d"))]
         crate::render::render_test_support::take_gpu_place();
@@ -1164,7 +1164,7 @@ impl Renderer {
         let info = adapter.get_info();
         // As `new_async` opens the window's device (without a forced tier).
         let descriptor = wgpu::DeviceDescriptor {
-            label: Some("ponko bench device"),
+            label: Some("ponko device without a window"),
             required_features: adapter.features()
                 & (wgpu::Features::TIMESTAMP_QUERY
                     | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
@@ -1187,7 +1187,10 @@ impl Renderer {
         };
         let (device, queue) = pollster::block_on(adapter.request_device(&descriptor))
             .map_err(|e| format!("no GPU device on {} ({e})", info.name))?;
+        #[cfg(feature = "3d")]
         let (msaa, msaa_counts) = offscreen_msaa(info.backend);
+        #[cfg(not(feature = "3d"))]
+        let msaa = 1;
         let capabilities = super::capabilities::of_device(&info, &device, (4, msaa));
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
@@ -1206,6 +1209,7 @@ impl Renderer {
             config,
             capabilities,
             &[],
+            #[cfg(feature = "3d")]
             Render3DSettings {
                 msaa,
                 requested_msaa: 4,
@@ -1218,9 +1222,9 @@ impl Renderer {
         Ok(renderer)
     }
 
-    /// Benchmarks: blocks until the GPU has finished everything submitted.
-    #[cfg(all(feature = "3d", feature = "bench-internals", not(target_arch = "wasm32")))]
-    pub(crate) fn bench_wait(&self) {
+    /// Blocks until the GPU has finished everything submitted.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn wait_for_gpu(&self) {
         super::gpu_loss::poll(&self.device, wgpu::PollType::wait_indefinitely());
     }
 
@@ -1311,6 +1315,7 @@ impl Renderer {
             config,
             capabilities,
             &[],
+            #[cfg(feature = "3d")]
             Render3DSettings {
                 msaa,
                 requested_msaa: 4,
@@ -4915,7 +4920,7 @@ impl Renderer {
                 &mut pass,
                 p,
                 (batches, base),
-                ([0, 0, width, height], u32::MAX, origin),
+                ([0, 0, width, height], (u32::MAX, batch::ALL_VIEWS), origin),
                 looks,
                 &mut look,
             );
@@ -4924,21 +4929,21 @@ impl Renderer {
 
     /// Draws `batches` (their instances from `base` on) with the bound
     /// camera, inside `area` (`[x, y, width, height]` of the target, in
-    /// pixels): those on one of `mask`'s render layers, each clipped to its
+    /// pixels): those `camera` draws (render layers, view), each clipped to its
     /// own clip too (moved by `origin` pixels: the clips' pixel at `origin`
     /// is the target's top-left one). `look` is the pipeline the pass has set.
     fn sprite_batches(
         pass: &mut wgpu::RenderPass<'_>,
         p: &SpritePass<'_>,
         (batches, base): (&[batch::Batch], u32),
-        (area, mask, [ox, oy]): ([u32; 4], u32, [f32; 2]),
+        (area, camera, [ox, oy]): ([u32; 4], (u32, u32), [f32; 2]),
         looks: Option<(&super::sprite_pipelines::SpritePipelines, wgpu::TextureFormat)>,
         look: &mut (u32, bool),
     ) {
         let [ax, ay, aw, ah] = area;
         let (right, bottom) = (ax + aw, ay + ah);
         for batch in batches {
-            if batch.layers & mask == 0 {
+            if !batch.drawn_by(camera.0, camera.1) {
                 continue;
             }
             let (x, y, w, h) = batch.clip.map_or((ax, ay, aw, ah), |r| {
@@ -5053,7 +5058,8 @@ impl Renderer {
                 open.set_vertex_buffer(0, p.instances.slice(..));
                 open.set_bind_group(0, camera, &[]);
                 let mut look = (0, false);
-                Self::sprite_batches(open, p, (world, base), (rect, v.layers, [0.0, 0.0]), looks, &mut look);
+                let camera = (v.layers, batch::view_bit(i));
+                Self::sprite_batches(open, p, (world, base), (rect, camera, [0.0, 0.0]), looks, &mut look);
             }
             if let Some(lighting) = lighting {
                 drop(pass.take());
@@ -5223,13 +5229,7 @@ pub(crate) fn device_descriptor(
 /// The 3D frame's samples and the counts on offer for a renderer drawing
 /// offscreen at 4x (tests, benchmarks, thumbnails): 4, or one where the
 /// window's renderer draws with one (wgpu's GL backend, see [`msaa_counts`]).
-#[cfg(all(
-    feature = "3d",
-    any(
-        test,
-        all(not(target_arch = "wasm32"), any(feature = "bench-internals", feature = "editor"))
-    )
-))]
+#[cfg(all(feature = "3d", any(test, not(target_arch = "wasm32"))))]
 fn offscreen_msaa(backend: wgpu::Backend) -> (u32, MsaaCounts) {
     if super::gpu3d::gl_has_no_multisampled_textures(backend) {
         (1, MsaaCounts::SINGLE)

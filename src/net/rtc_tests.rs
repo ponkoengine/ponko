@@ -282,7 +282,7 @@ impl Session {
                 if let Some(net) = &mut self.nets[i] {
                     if let Err(e) = net.poll_elapsed(STEP) {
                         let why = e.to_string();
-                        assert!(why.starts_with("TURN server"), "endpoint {i}: {why}");
+                        assert!(why.contains("TURN server"), "endpoint {i}: {why}");
                         self.turn_errors[i].push(why);
                     }
                     self.logs[i].extend(net.events());

@@ -1509,6 +1509,10 @@ pub(crate) fn remove_web_file(name: &str) {
 }
 
 #[cfg(target_arch = "wasm32")]
+#[cfg_attr(
+    not(feature = "editor"),
+    allow(dead_code, reason = "some features ask for paths in a browser")
+)]
 pub(crate) fn resolve(name: &str) -> Result<PathBuf, String> {
     find_file(name).map_err(|wrong| missing_message(name, wrong.as_deref(), &[]))
 }
@@ -1839,10 +1843,57 @@ pub(crate) fn decode_image(bytes: &[u8], path: &str, what: &str) -> Result<Image
         )
         .with_path(path));
     }
-    let by_magic = image::guess_format(bytes).ok();
-    let format = by_magic.or_else(|| image::ImageFormat::from_path(path).ok());
+    let rgba = decode_pixels(bytes, path, what, 4)?.into_rgba8();
+    Ok(Image {
+        width: rgba.width(),
+        height: rgba.height(),
+        rgba: rgba.into_raw(),
+    })
+}
+
+/// Decodes a picture of light (an environment) into linear RGB floats. HDR
+/// and EXR files hold that already; every other image, read as
+/// [`decode_image`] reads it (so a cooked one too), holds sRGB colors.
+#[cfg(feature = "3d")]
+pub(crate) fn decode_light(bytes: &[u8], path: &str, what: &str) -> Result<image::Rgb32FImage, crate::error::Error> {
+    use image::ImageFormat::{Hdr, OpenExr};
+    if matches!(image_format(bytes, path).1, Some(Hdr | OpenExr)) {
+        return Ok(decode_pixels(bytes, path, what, 16)?.into_rgb32f());
+    }
+    let image = decode_image(bytes, path, what)?;
+    let linear: [f32; 256] = std::array::from_fn(|v| {
+        let v = v as f32 / 255.0;
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    });
+    Ok(image::Rgb32FImage::from_fn(image.width, image.height, |x, y| {
+        let at = (y as usize * image.width as usize + x as usize) * 4;
+        image::Rgb(std::array::from_fn(|c| linear[usize::from(image.rgba[at + c])]))
+    }))
+}
+
+/// The format of an image file: whether its first bytes say so, and it.
+fn image_format(bytes: &[u8], path: &str) -> (bool, Option<image::ImageFormat>) {
+    match image::guess_format(bytes) {
+        Ok(format) => (true, Some(format)),
+        Err(_) => (false, image::ImageFormat::from_path(path).ok()),
+    }
+}
+
+/// [`decode_image`] in the file's own pixels, of up to `pixel_bytes` each:
+/// the limit on decoded bytes counts 4 for each.
+fn decode_pixels(
+    bytes: &[u8],
+    path: &str,
+    what: &str,
+    pixel_bytes: u64,
+) -> Result<image::DynamicImage, crate::error::Error> {
+    let (by_magic, format) = image_format(bytes, path);
     if let Some(format) = format.filter(|f| !f.reading_enabled()) {
-        return Err(format_unavailable(format, what, path, by_magic.is_some()));
+        return Err(format_unavailable(format, what, path, by_magic));
     }
     let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes));
     match format {
@@ -1867,7 +1918,7 @@ pub(crate) fn decode_image(bytes: &[u8], path: &str, what: &str) -> Result<Image
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(in_force.max_side);
     limits.max_image_height = Some(in_force.max_side);
-    limits.max_alloc = Some(in_force.max_bytes);
+    limits.max_alloc = Some(in_force.max_bytes.saturating_mul(pixel_bytes / 4));
     reader.limits(limits);
     let decoded = reader.decode().map_err(|e| match e {
         image::ImageError::Limits(_) => crate::error::Error::new(
@@ -1890,12 +1941,7 @@ pub(crate) fn decode_image(bytes: &[u8], path: &str, what: &str) -> Result<Image
         ),
     })?;
     check_image_size(u64::from(decoded.width()), u64::from(decoded.height()), path, what)?;
-    let rgba = decoded.into_rgba8();
-    Ok(Image {
-        width: rgba.width(),
-        height: rgba.height(),
-        rgba: rgba.into_raw(),
-    })
+    Ok(decoded)
 }
 
 /// Fuzzing entry point for texture files as a game ships them (`ponko

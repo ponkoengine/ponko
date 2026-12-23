@@ -103,6 +103,11 @@ impl WebClient {
         self.error.take()
     }
 
+    /// Whether the connection ended, or could never be made.
+    pub(in crate::net) fn is_closed(&self) -> bool {
+        self.done && SOCKETS.with(|s| s.borrow().get(&self.id).is_none_or(|socket| socket.inbox.is_empty()))
+    }
+
     /// Reports a close after the connection opened; retries one that never did.
     fn update(&mut self) {
         if self.done {
