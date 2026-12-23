@@ -315,7 +315,7 @@ fn the_last_device_follows_presses_not_stick_drift() {
 }
 
 fn prompt_map(ctx: &mut Ctx) {
-    let p = pad(0);
+    let p = pad(0).into();
     let mut map = ActionMap::default();
     map.set(
         "jump",
@@ -475,6 +475,65 @@ fn per_player_actions_retarget_gamepad_bindings() {
         assert!(ctx.input.action_down("jump.p2"));
         assert!(!ctx.input.action_down("jump"), "player one's binding is slot 0");
     });
+}
+
+fn south(pad: impl Into<GamepadSelector>) -> Action {
+    let button = GamepadButton::South;
+    Action::Button(vec![ButtonBinding::Gamepad {
+        pad: pad.into(),
+        button,
+    }])
+}
+
+#[test]
+fn a_different_controller_keeps_a_single_player_game_playable() {
+    let fake = FakeGamepads::new();
+    let first = fake.connect(GamepadInfo::new("Pad A"));
+    let script = fake.clone();
+    run(&fake, 4, move |ctx, frame| match frame {
+        0 => {
+            ctx.input.set_action("jump", south(GamepadSelector::Any));
+            ctx.input.set_action("slot 0", south(pad(0)));
+            script.disconnect(first);
+        }
+        1 => {
+            let second = script.connect(GamepadInfo::new("Pad B"));
+            script.press(second, GamepadButton::South);
+        }
+        2 => {
+            assert_eq!(ctx.input.gamepads(), [pad(1)], "a new device gets its own slot");
+            assert!(ctx.input.action_down("jump") && ctx.input.action_pressed("jump"));
+            assert!(!ctx.input.action_down("slot 0"));
+        }
+        _ => assert!(ctx.input.action_down("jump") && !ctx.input.action_pressed("jump")),
+    });
+}
+
+#[test]
+fn a_players_binding_follows_the_pad_the_player_holds() {
+    Game::new("t", 1, 1).run_headless(0, |ctx| {
+        ctx.input.set_action("jump", south(GamepadSelector::Player(0)));
+        ctx.input
+            .feed(InputEvent::GamepadButton(pad(1), GamepadButton::South, true));
+        assert!(!ctx.input.action_down("jump"), "nobody holds the pad yet");
+        ctx.input.assign_player(0, InputDevice::Gamepad(pad(1)));
+        assert!(ctx.input.action_down("jump"));
+        assert!(!ctx.input.action_pressed("jump"), "the press that joined isn't a jump");
+        ctx.input.unassign_player(0);
+        assert!(!ctx.input.action_down("jump"));
+    });
+}
+
+#[test]
+fn saved_bindings_of_a_slot_still_load() {
+    let binding = |json: &str| serde_json::from_str::<ButtonBinding>(json).unwrap();
+    let old = r#"{"Gamepad":{"pad":1,"button":"South"}}"#;
+    assert_eq!(binding(old), south(pad(1)).buttons()[0]);
+    assert_eq!(serde_json::to_string(&binding(old)).unwrap(), old);
+    for pads in [GamepadSelector::Any, GamepadSelector::Player(2)] {
+        let new = south(pads).buttons()[0].clone();
+        assert_eq!(binding(&serde_json::to_string(&new).unwrap()), new);
+    }
 }
 
 #[test]

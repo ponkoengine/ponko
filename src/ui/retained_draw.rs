@@ -1,5 +1,5 @@
 use super::retained::*;
-use crate::input::{GamepadButton, MouseButton};
+use crate::input::{GamepadButton, GamepadStick, MouseButton};
 use crate::render::batch::{SpriteInstance, uv_region};
 use crate::{camera::Rect, color::Color, ctx::Ctx, input::Key, text::TextAlign, text::TextParams};
 use glam::Vec2;
@@ -159,7 +159,20 @@ impl Ctx {
         text.clear();
         text.push_str(self.input.typed_text());
         let pressed = |key| self.input.key_pressed(key);
-        let pad = |b| self.input.gamepads().iter().any(|&p| self.input.gamepad_pressed(p, b));
+        let pads = self.input.gamepads();
+        let pad = |b| pads.iter().any(|&p| self.input.gamepad_pressed(p, b));
+        // A tap within one frame counts as held in it.
+        let key_held = |key| self.input.key_down(key) || pressed(key);
+        let pad_held = |b| pads.iter().any(|&p| self.input.gamepad_down(p, b)) || pad(b);
+        let axis = |back: bool, on: bool| f32::from(i8::from(on) - i8::from(back));
+        // The stick pushed furthest, of all pads.
+        let stick = pads
+            .iter()
+            .map(|&p| self.input.gamepad_stick(p, GamepadStick::Left))
+            .max_by(|a, b| a.length_squared().total_cmp(&b.length_squared()))
+            .unwrap_or_default();
+        // World panels take the screen's buttons.
+        let buttons = self.ui.navigation();
         let shift = self.input.key_down(Key::LeftShift) || self.input.key_down(Key::RightShift);
         let ctrl = self.input.key_down(Key::LeftCtrl)
             || self.input.key_down(Key::RightCtrl)
@@ -182,12 +195,12 @@ impl Ctx {
                     - (pressed(Key::Up) || pad(GamepadButton::DPadUp)) as u8 as f32,
             ),
             confirm: pressed(Key::Enter)
-                || pad(GamepadButton::South)
+                || pad(buttons.confirm)
                 || (pressed(Key::Space)
                     && !ui
                         .focus()
                         .is_some_and(|id| ui.node(id).is_some_and(|n| n.widget == crate::ui::UiWidget::TextInput))),
-            cancel: pressed(Key::Escape) || pad(GamepadButton::East),
+            cancel: pressed(Key::Escape) || pad(buttons.cancel),
             shift,
             select_all: ctrl && pressed(Key::A),
             backspace: pressed(Key::Backspace),
@@ -197,12 +210,26 @@ impl Ctx {
             text,
             dt: self.time.frame_dt(),
             secondary: self.input.mouse_pressed(MouseButton::Right),
-            menu: (shift && pressed(Key::F10)) || pad(GamepadButton::North),
+            menu: (shift && pressed(Key::F10)) || pad(buttons.menu),
             // Only a listening key-binding field reads it.
             captured: ui
                 .capturing()
                 .then(|| self.input.pressed_this_frame().find_map(|p| p.button().cloned()))
                 .flatten(),
+            keys_held: crate::ui::UiHeldInput::default()
+                .with_direction(Vec2::new(
+                    axis(
+                        key_held(Key::Left) || pad_held(GamepadButton::DPadLeft),
+                        key_held(Key::Right) || pad_held(GamepadButton::DPadRight),
+                    ),
+                    axis(
+                        key_held(Key::Up) || pad_held(GamepadButton::DPadUp),
+                        key_held(Key::Down) || pad_held(GamepadButton::DPadDown),
+                    ),
+                ))
+                .with_stick(stick)
+                .with_backspace(key_held(Key::Backspace))
+                .with_delete(key_held(Key::Delete)),
             ..Default::default()
         }
     }

@@ -1,0 +1,296 @@
+//! Moving through the retained UI without a pointer: held keys, d-pads and
+//! sticks, spatial navigation, scroll areas and long pop-ups. Tests marked
+//! with a scenario run the engine's own input, as a window's frame does.
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use ponko::actions::InputEvent;
+use ponko::input::{Gamepad, GamepadAxis, GamepadButton};
+use ponko::prelude::*;
+use ponko::scenario::InputScenario;
+use ponko::ui::{UiEvent, UiLayout, UiNavigation};
+
+/// Runs `scenario` for `frames` whole frames of 1/60 s and returns what
+/// `read` saw after each one.
+fn drive<T: 'static>(
+    scenario: InputScenario,
+    frames: u64,
+    setup: impl FnOnce(&mut Ctx) + 'static,
+    read: impl Fn(&mut Ctx) -> T + 'static,
+) -> Vec<T> {
+    let log = Rc::new(RefCell::new(Vec::new()));
+    let seen = log.clone();
+    let (_, report) = Game::new("navigation", 640, 480)
+        .headless_frames(true)
+        .system(move |ctx: &mut Ctx| {
+            let now = read(ctx);
+            seen.borrow_mut().push(now);
+        })
+        .run_headless_scenario(scenario.duration(frames), setup);
+    report.assert_passed();
+    log.take()
+}
+
+/// How often consecutive entries differ.
+fn changes<T: PartialEq>(log: &[T]) -> usize {
+    log.windows(2).filter(|w| w[0] != w[1]).count()
+}
+
+fn pad() -> Gamepad {
+    Gamepad::from_slot(0).unwrap()
+}
+
+/// Holds `button` of the first gamepad from frame 1 on.
+fn hold_pad(button: GamepadButton) -> InputScenario {
+    InputScenario::new()
+        .at(0, InputEvent::GamepadConnected(pad()))
+        .at(1, InputEvent::GamepadButton(pad(), button, true))
+}
+
+fn hold_key(key: Key) -> InputScenario {
+    InputScenario::new().at(1, InputEvent::Key(key, true))
+}
+
+// ---- held keys (#1128) --------------------------------------------------------
+
+/// A focused text field holding "0123456789", its caret at the end.
+fn ten_characters(ctx: &mut Ctx) {
+    let root = ctx.ui.root().layout(UiLayout::fill()).id();
+    let field = ctx
+        .ui
+        .text_input(root)
+        .text("0123456789")
+        .name("field")
+        .layout(UiLayout::fixed(300.0, 30.0))
+        .id();
+    ctx.ui.push_modeless(root);
+    ctx.ui.set_focus(field);
+}
+
+fn field_text(ctx: &mut Ctx) -> String {
+    let field = ctx.ui.find("field").unwrap();
+    ctx.ui.text(field).unwrap().to_string()
+}
+
+#[test]
+fn a_held_backspace_erases_after_a_delay_and_again_at_the_rate() {
+    let texts = drive(
+        hold_key(Key::Backspace).at(0, InputEvent::Key(Key::End, true)),
+        61,
+        ten_characters,
+        field_text,
+    );
+    assert_eq!(texts[1].len(), 9, "the press itself erases one");
+    assert_eq!(texts[20].len(), 9, "nothing more before the delay");
+    assert!(texts[60].len() <= 3, "held for a second: {:?}", texts[60]);
+}
+
+/// A focused list of 100 rows with row 0 chosen, a button above and below.
+fn hundred_rows(ctx: &mut Ctx) {
+    let root = ctx.ui.root().layout(UiLayout::fill()).id();
+    ctx.ui.button(root, "Above").layout(UiLayout::fixed(200.0, 30.0));
+    let list = ctx
+        .ui
+        .list(root, 24.0)
+        .name("list")
+        .layout(UiLayout::fixed(200.0, 240.0))
+        .id();
+    ctx.ui.set_items(list, (0..100).map(|i| format!("Row {i}")));
+    ctx.ui.set_selected(list, Some(0));
+    ctx.ui
+        .button(root, "Below")
+        .name("below")
+        .layout(UiLayout::fixed(200.0, 30.0));
+    ctx.ui.push_modeless(root);
+    ctx.ui.set_focus(list);
+}
+
+fn chosen_row(ctx: &mut Ctx) -> usize {
+    let list = ctx.ui.find("list").unwrap();
+    ctx.ui.selected(list).unwrap()
+}
+
+#[test]
+fn a_held_arrow_and_a_held_d_pad_walk_down_a_list_alike() {
+    let by_key = drive(hold_key(Key::Down), 61, hundred_rows, chosen_row);
+    let by_pad = drive(hold_pad(GamepadButton::DPadDown), 61, hundred_rows, chosen_row);
+    assert_eq!(by_key[1], 1, "the press itself moves one row");
+    assert_eq!(by_key[20], 1, "nothing more before the delay");
+    assert!((6..=12).contains(&by_key[60]), "held for a second: {}", by_key[60]);
+    assert_eq!(changes(&by_key), by_key[60], "one row at a time");
+    assert_eq!(by_key, by_pad);
+}
+
+#[test]
+fn held_confirm_and_cancel_act_once() {
+    for (scenario, what) in [
+        (hold_key(Key::Enter), "Enter"),
+        (hold_key(Key::Space), "Space"),
+        (hold_pad(GamepadButton::South), "South"),
+    ] {
+        let on = drive(
+            scenario,
+            90,
+            |ctx| {
+                let root = ctx.ui.root().layout(UiLayout::fill()).id();
+                let music = ctx
+                    .ui
+                    .toggle(root, "Music")
+                    .name("music")
+                    .layout(UiLayout::fixed(120.0, 30.0))
+                    .id();
+                ctx.ui.push_modeless(root);
+                ctx.ui.set_focus(music);
+            },
+            |ctx| {
+                let id = ctx.ui.find("music").unwrap();
+                ctx.ui.value(id).unwrap()
+            },
+        );
+        assert_eq!(changes(&on), 1, "{what} held flipped the toggle more than once");
+    }
+    for scenario in [hold_key(Key::Escape), hold_pad(GamepadButton::East)] {
+        let open = drive(
+            scenario,
+            90,
+            |ctx| {
+                for _ in 0..3 {
+                    let root = ctx.ui.root().layout(UiLayout::fill()).id();
+                    ctx.ui.button(root, "OK").layout(UiLayout::fixed(120.0, 30.0));
+                    ctx.ui.push_modeless(root);
+                }
+            },
+            |ctx| ctx.ui.top_screen(),
+        );
+        assert_eq!(changes(&open), 1, "a held cancel closed more than one screen");
+    }
+}
+
+#[test]
+fn the_delay_and_the_rate_of_held_keys_can_be_set() {
+    fn rows_with(navigation: UiNavigation) -> usize {
+        *drive(
+            hold_key(Key::Down),
+            121,
+            move |ctx| {
+                hundred_rows(ctx);
+                ctx.ui.set_navigation(navigation);
+            },
+            chosen_row,
+        )
+        .last()
+        .unwrap()
+    }
+    let usual = rows_with(UiNavigation::default());
+    let slow = rows_with(UiNavigation::default().with_repeat_delay(1.0).with_repeat_rate(2.0));
+    let fast = rows_with(UiNavigation::default().with_repeat_delay(0.1).with_repeat_rate(30.0));
+    let never = rows_with(UiNavigation::default().with_repeat_rate(0.0));
+    assert!((3..=5).contains(&slow), "2 a second after a second: {slow}");
+    assert!(slow < usual && usual < fast, "{slow} < {usual} < {fast}");
+    assert_eq!(never, 1, "a rate of zero turns repeating off");
+}
+
+#[test]
+fn a_held_arrow_stops_at_a_lists_end_and_the_next_press_leaves_it() {
+    let scenario = hold_key(Key::Down)
+        .at(1000, InputEvent::Key(Key::Down, false))
+        .at(1002, InputEvent::Key(Key::Down, true));
+    let seen = drive(scenario, 1003, hundred_rows, |ctx| {
+        let list = ctx.ui.find("list").unwrap();
+        (chosen_row(ctx), ctx.ui.focus() == Some(list))
+    });
+    assert_eq!(seen[999], (99, true), "held to the last row, and no further");
+    assert!(!seen[1002].1, "a press at the end goes on to the button below");
+}
+
+// ---- sticks and buttons (#1150) -----------------------------------------------
+
+/// A menu of three buttons in a column and one to the right, Play focused.
+fn play_and_quit(ctx: &mut Ctx) {
+    let root = ctx.ui.root().layout(UiLayout::fill()).id();
+    ctx.ui
+        .button(root, "Play")
+        .name("Play")
+        .focused()
+        .layout(UiLayout::fixed(120.0, 30.0));
+    ctx.ui
+        .button(root, "Load")
+        .name("Load")
+        .layout(UiLayout::fixed(120.0, 30.0));
+    ctx.ui
+        .button(root, "Quit")
+        .name("Quit")
+        .layout(UiLayout::fixed(120.0, 30.0));
+    let help = UiLayout::anchored(0.0, 0.0, 0.0, 0.0)
+        .left(300.0)
+        .width(120.0)
+        .height(30.0);
+    ctx.ui.button(root, "Help").name("Help").layout(help);
+    ctx.ui.push_modeless(root);
+}
+
+fn focused_name(ctx: &mut Ctx) -> String {
+    let id = ctx.ui.focus().unwrap();
+    ctx.ui.name(id).unwrap().to_string()
+}
+
+fn stick(scenario: InputScenario, frame: u64, x: f32, y: f32) -> InputScenario {
+    scenario
+        .at(frame, InputEvent::GamepadAxis(pad(), GamepadAxis::LeftStickX, x))
+        .at(frame, InputEvent::GamepadAxis(pad(), GamepadAxis::LeftStickY, y))
+}
+
+fn with_pad() -> InputScenario {
+    InputScenario::new().at(0, InputEvent::GamepadConnected(pad()))
+}
+
+#[test]
+fn the_left_stick_moves_the_focus_and_repeats_like_the_d_pad() {
+    let by_stick = drive(stick(with_pad(), 1, 0.0, 1.0), 61, hundred_rows, chosen_row);
+    let by_pad = drive(hold_pad(GamepadButton::DPadDown), 61, hundred_rows, chosen_row);
+    assert!(by_pad[60] > 5);
+    assert_eq!(by_stick, by_pad);
+    let menu = drive(
+        stick(stick(stick(with_pad(), 1, 0.0, 1.0), 5, 0.0, 0.0), 8, 0.0, -1.0),
+        10,
+        play_and_quit,
+        focused_name,
+    );
+    assert_eq!((&*menu[4], &*menu[9]), ("Load", "Play"));
+}
+
+#[test]
+fn a_game_can_swap_confirm_and_cancel_and_move_the_menu_button() {
+    fn setup(ctx: &mut Ctx) {
+        let root = ctx.ui.root().layout(UiLayout::fill()).id();
+        ctx.ui
+            .button(root, "Potion")
+            .name("potion")
+            .focused()
+            .context_menu(["Use"])
+            .layout(UiLayout::fixed(120.0, 30.0));
+        ctx.ui.push_modeless(root);
+        ctx.ui.set_navigation(
+            UiNavigation::default()
+                .with_confirm(GamepadButton::East)
+                .with_cancel(GamepadButton::South)
+                .with_menu(GamepadButton::West),
+        );
+    }
+    /// Whether the press clicked, closed the screen, opened the menu.
+    fn seen(ctx: &mut Ctx) -> (bool, bool, bool) {
+        let potion = ctx.ui.find("potion").unwrap();
+        let menu = ctx.ui.popup_owner().is_some();
+        let events: Vec<UiEvent> = ctx.ui.events().collect();
+        (
+            events.contains(&UiEvent::Clicked(potion)),
+            events.iter().any(|e| matches!(e, UiEvent::ScreenPopped(_))),
+            menu,
+        )
+    }
+    let press = |button| drive(hold_pad(button), 2, setup, seen)[1];
+    assert_eq!(press(GamepadButton::East), (true, false, false));
+    assert_eq!(press(GamepadButton::South), (false, true, false));
+    assert_eq!(press(GamepadButton::West), (false, false, true));
+    assert_eq!(press(GamepadButton::North), (false, false, false));
+}

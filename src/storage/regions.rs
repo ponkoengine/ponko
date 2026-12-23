@@ -391,7 +391,7 @@ pub(super) struct Loaded {
 
 /// Reads region slot `slot` (its manifest and every file it names).
 pub(super) fn read(storage: &Storage, slot: &str) -> Result<Loaded, Error> {
-    read_files(storage, slot).map_err(|e| e.context(&describe(slot)))
+    read_files(storage, slot).map_err(|e| e.context(describe(slot)))
 }
 
 fn read_files(storage: &Storage, slot: &str) -> Result<Loaded, Error> {
@@ -496,9 +496,13 @@ pub(super) fn start(
     Ok(Job::spawn_on_web_page(move || {
         let whole = capture.save();
         *super::lock_spare(&spare) = Some(capture);
-        let whole = whole?;
         ticket.wait_turn();
-        write_files(&whole, work)
+        let slot = format!("{}{MANIFEST}", work.folder);
+        let backend = work.backend.clone();
+        ticket.report(match whole {
+            Ok(whole) => backend.batch(&slot, || write_files(&whole, work)),
+            Err(e) => Err(e.into()),
+        })
     }))
 }
 

@@ -11,6 +11,7 @@ mod archive;
 mod dxc;
 mod flags;
 mod layout;
+mod licenses;
 mod notices;
 mod pe;
 mod smoke;
@@ -996,7 +997,26 @@ fn third_party_notices(
         linked.retain(|(n, v)| !(n == package && v == version));
     }
     let crates = notices::crates(&full_metadata(options, project, triple)?)?;
-    notices::render(title, triple, &linked, &crates, &project.workspace_root)
+    let rust = standard_library(options, project, triple)?;
+    notices::render(title, triple, &linked, &crates, &rust, &project.workspace_root)
+}
+
+/// The standard library the program links on `triple`.
+fn standard_library(options: &Options, project: &Project, triple: &str) -> Result<notices::Rust, String> {
+    let rustc = |args: &[&str]| {
+        let mut cmd = build_rustc(options);
+        cmd.current_dir(&project.cwd).args(args);
+        output(cmd, "rustc")
+    };
+    let version = rustc(&["--version"])?;
+    let version = version.split_whitespace().nth(1).unwrap_or_default();
+    let folder = rustc(&["--print", "target-libdir", "--target", triple])?;
+    // Missing when the library is compiled with the game.
+    let files = std::fs::read_dir(folder.trim()).into_iter().flatten().flatten();
+    Ok(notices::Rust::new(
+        version,
+        files.map(|f| f.file_name().to_string_lossy().into_owned()),
+    ))
 }
 
 /// `ponko notices`: the third-party notices of a library.
@@ -1018,8 +1038,8 @@ pub fn notices_command(options: &Options, cwd: &Path) -> Result<String, String> 
     let mut msg = format!("wrote {} ({count} libraries)", out.display());
     if !without.is_empty() {
         msg.push_str(&format!(
-            "\nnote: {} libraries ship no license file; their declared license is listed",
-            without.len()
+            "\nnote: add the license texts of these, which are not in it: {}",
+            without.join(", ")
         ));
     }
     Ok(msg)
@@ -1320,8 +1340,8 @@ pub fn package_command(options: &Options, cwd: &Path) -> Result<String, String> 
     let (notices, count, without) = third_party_notices(options, &project, &triple, &game.name, edges, !example)?;
     if !without.is_empty() {
         notes.push(format!(
-            "{} libraries ship no license file in their source; their declared license and authors are listed",
-            without.len()
+            "add the license texts of these libraries, which are not in the notices: {}",
+            without.join(", ")
         ));
     }
 

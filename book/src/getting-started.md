@@ -356,9 +356,12 @@ fn main() -> Result<(), Error> {
 On native platforms `try_run` returns event-loop, window, GPU surface,
 adapter and device initialization failures, plus setup/plugin errors.
 Startup failures return directly without invoking the panic hook, including
-in `panic = "abort"` builds. User panics, later device loss, and the mid-game
-"lost the GPU surface" panic are not covered. The ordinary `run` and
-`run_headless` methods panic with the error's message.
+in `panic = "abort"` builds. A GPU that is lost while the game runs ends
+`try_run` with an error too (kind `ErrorKind::GpuLost`), after the game had a
+frame to save: see
+[The GPU stops while the game runs](errors.md#the-gpu-stops-while-the-game-runs).
+User panics are not covered. The ordinary `run` and `run_headless` methods
+panic with the error's message.
 
 Browser startup is asynchronous. Only event-loop construction errors can
 return to the caller. After submission, winit transfers control using a
