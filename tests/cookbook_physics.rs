@@ -30,15 +30,7 @@ fn hold(scenario: InputScenario, key: Key, from: u64, to: u64) -> InputScenario 
 struct Move(ActionId);
 
 fn bind_move(ctx: &mut Ctx) {
-    ctx.input.set_action(
-        "move",
-        Action::Axis2(vec![Axis2Binding::Keys {
-            left: Key::A,
-            right: Key::D,
-            up: Key::W,
-            down: Key::S,
-        }]),
-    );
+    ctx.input.set_action("move", Action::move2d()); // WASD, arrow keys, left stick and d-pad
     let movement = ctx.input.action_id("move");
     ctx.world.insert_resource(Move(movement));
 }

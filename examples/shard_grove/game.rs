@@ -543,54 +543,12 @@ actions! {
 
 /// Keys and a gamepad, bound to the same actions.
 pub fn bindings() -> ActionMap {
-    let pad = GamepadSelector::Any; // whichever controller the player uses
     let mut map = ActionMap::default();
-    map.set(
-        "move",
-        Action::Axis2(vec![
-            Axis2Binding::Keys {
-                left: Key::A,
-                right: Key::D,
-                up: Key::W,
-                down: Key::S,
-            },
-            Axis2Binding::Keys {
-                left: Key::Left,
-                right: Key::Right,
-                up: Key::Up,
-                down: Key::Down,
-            },
-            Axis2Binding::Gamepad {
-                pad,
-                stick: GamepadStick::Left,
-                deadzone: 0.2,
-            },
-        ]),
-    );
-    map.set(
-        "turn",
-        Action::Axis(vec![
-            AxisBinding::Keys {
-                negative: Key::Q,
-                positive: Key::E,
-            },
-            AxisBinding::Gamepad {
-                pad,
-                axis: GamepadAxis::RightStickX,
-                deadzone: 0.2,
-            },
-        ]),
-    );
-    let button = |key: Key, alt: Key, button: GamepadButton| {
-        Action::Button(vec![
-            ButtonBinding::Key(key),
-            ButtonBinding::Key(alt),
-            ButtonBinding::Gamepad { pad, button },
-        ])
-    };
-    map.set("jump", button(Key::Space, Key::Space, GamepadButton::South));
-    map.set("pulse", button(Key::F, Key::LeftShift, GamepadButton::West));
-    map.set("pause", button(Key::Escape, Key::P, GamepadButton::Start));
+    map.move2d("move");
+    map.axis("turn", ([Key::Q, Key::E], GamepadAxis::RightStickX));
+    map.button("jump", (Key::Space, GamepadButton::South));
+    map.button("pulse", (Key::F, Key::LeftShift, GamepadButton::West));
+    map.button("pause", (Key::Escape, Key::P, GamepadButton::Start));
     map
 }
 

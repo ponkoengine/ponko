@@ -334,3 +334,57 @@ fn map_equality_compares_bindings_ignoring_runtime_edges_and_slot_history() {
         assert_eq!(ActionMap::from_json(&map.to_json().unwrap()).unwrap(), map);
     });
 }
+
+#[test]
+fn short_bindings_read_any_controller_and_save_like_the_long_ones() {
+    let mut short = ActionMap::default();
+    short.button("jump", (Key::Space, MouseButton::Left, GamepadButton::South));
+    short.axis("walk", ([Key::A, Key::D], GamepadAxis::LeftStickX));
+    let mut long = ActionMap::default();
+    let pad = GamepadSelector::Any;
+    long.set(
+        "jump",
+        Action::Button(vec![
+            ButtonBinding::Key(Key::Space),
+            ButtonBinding::Mouse(MouseButton::Left),
+            ButtonBinding::Gamepad {
+                pad,
+                button: GamepadButton::South,
+            },
+        ]),
+    );
+    long.set(
+        "walk",
+        Action::Axis(vec![
+            AxisBinding::Keys {
+                negative: Key::A,
+                positive: Key::D,
+            },
+            AxisBinding::Gamepad {
+                pad,
+                axis: GamepadAxis::LeftStickX,
+                deadzone: ponko::actions::DEFAULT_DEADZONE,
+            },
+        ]),
+    );
+    assert_eq!(short.to_json().unwrap(), long.to_json().unwrap());
+    short.move2d("move");
+    assert_eq!(ActionMap::from_json(&short.to_json().unwrap()).unwrap(), short);
+
+    Game::new("move2d", 1, 1).run_headless_with(0, |ctx| {
+        ctx.input.set_actions(short);
+        let pad = Gamepad::from_slot(1).unwrap();
+        let mut feed = |event| {
+            ctx.input.feed(event);
+            ctx.input.action_axis2("move")
+        };
+        assert_eq!(
+            feed(InputEvent::GamepadButton(pad, GamepadButton::DPadUp, true)),
+            Vec2::NEG_Y
+        );
+        let diagonal = feed(InputEvent::GamepadButton(pad, GamepadButton::DPadRight, true));
+        assert!((diagonal.length() - 1.0).abs() < 1e-6 && diagonal.x > 0.0 && diagonal.y < 0.0);
+        feed(InputEvent::FocusLost);
+        assert_eq!(feed(InputEvent::Key(Key::Left, true)), Vec2::NEG_X);
+    });
+}
