@@ -704,11 +704,12 @@ struct system_id {
 /// The built-in systems' ids (Rust `Systems`), for game::remove. Removing
 /// one that isn't installed does nothing.
 namespace systems {
-/// The 2D physics step; 3D physics; moving 3D bodies smoothly between ticks; rebuilding the
+/// The 2D physics step; 3D physics; moving 2D and 3D bodies smoothly between ticks; rebuilding the
 /// spatial grid; sprite animation; tilemap and sprite drawing; attachments; navmesh agents.
 ///@{
 inline constexpr system_id physics{PONKO_SYSTEM_PHYSICS};
 inline constexpr system_id physics3d{PONKO_SYSTEM_PHYSICS3D};
+inline constexpr system_id interpolate_physics{PONKO_SYSTEM_INTERPOLATE_PHYSICS};
 inline constexpr system_id interpolate_physics3d{PONKO_SYSTEM_INTERPOLATE_PHYSICS3D};
 inline constexpr system_id rebuild_spatial_grid{PONKO_SYSTEM_REBUILD_SPATIAL_GRID};
 inline constexpr system_id animate_sprites{PONKO_SYSTEM_ANIMATE_SPRITES};

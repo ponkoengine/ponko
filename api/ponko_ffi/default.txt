@@ -7040,6 +7040,7 @@ pub const ponko_ffi::PONKO_SYSTEM_DRAW_PARTICLES: u32
 pub const ponko_ffi::PONKO_SYSTEM_DRAW_SPRITES: u32
 pub const ponko_ffi::PONKO_SYSTEM_DRAW_TILEMAPS: u32
 pub const ponko_ffi::PONKO_SYSTEM_FOLLOW_ATTACHMENTS: u32
+pub const ponko_ffi::PONKO_SYSTEM_INTERPOLATE_PHYSICS: u32
 pub const ponko_ffi::PONKO_SYSTEM_INTERPOLATE_PHYSICS3D: u32
 pub const ponko_ffi::PONKO_SYSTEM_PHYSICS: u32
 pub const ponko_ffi::PONKO_SYSTEM_PHYSICS3D: u32

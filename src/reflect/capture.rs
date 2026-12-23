@@ -243,6 +243,8 @@ fn copy_context(world: &World, copy: &mut WorldCopy) {
         None => drop(copy.remove_resource::<Registry>()),
     }
     share::<super::TextureNames>(world, copy);
+    #[cfg(feature = "physics")]
+    share::<crate::physics::Drawn2D>(world, copy);
     #[cfg(feature = "3d")]
     {
         share::<super::MeshNames>(world, copy);

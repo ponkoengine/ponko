@@ -626,6 +626,9 @@ pub const PONKO_SYSTEM_PHYSICS: u32 = 1;
 pub const PONKO_SYSTEM_PHYSICS3D: u32 = 2;
 /// Per-frame blending of 3D physics transforms between steps.
 pub const PONKO_SYSTEM_INTERPOLATE_PHYSICS3D: u32 = 3;
+/// Per-frame blending of 2D physics transforms between steps
+/// (`ponko_game_physics`): remove it to draw bodies at their last step.
+pub const PONKO_SYSTEM_INTERPOLATE_PHYSICS: u32 = 16;
 /// Spatial grid rebuild (`ponko_game_spatial_grid`).
 pub const PONKO_SYSTEM_REBUILD_SPATIAL_GRID: u32 = 4;
 /// Sprite animation.
