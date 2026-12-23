@@ -4531,6 +4531,7 @@ pub ponko::d3::Wheel::force_app_point_distance: f32
 pub ponko::d3::Wheel::forward_friction: ponko::d3::FrictionCurve
 pub ponko::d3::Wheel::forward_slip: f32
 pub ponko::d3::Wheel::grounded: bool
+pub ponko::d3::Wheel::last_inputs: [f32; 3]
 pub ponko::d3::Wheel::local_position: glam::f32::vec3::Vec3
 pub ponko::d3::Wheel::local_rotation: glam::f32::sse2::quat::Quat
 pub ponko::d3::Wheel::mass: f32
@@ -12321,6 +12322,7 @@ pub ponko::prelude::d3::Wheel::force_app_point_distance: f32
 pub ponko::prelude::d3::Wheel::forward_friction: ponko::d3::FrictionCurve
 pub ponko::prelude::d3::Wheel::forward_slip: f32
 pub ponko::prelude::d3::Wheel::grounded: bool
+pub ponko::prelude::d3::Wheel::last_inputs: [f32; 3]
 pub ponko::prelude::d3::Wheel::local_position: glam::f32::vec3::Vec3
 pub ponko::prelude::d3::Wheel::local_rotation: glam::f32::sse2::quat::Quat
 pub ponko::prelude::d3::Wheel::mass: f32
