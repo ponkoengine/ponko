@@ -147,7 +147,8 @@ fn keyboard(ctx: &mut Ctx) {
     let key = |k: Key| if ctx.input.key_down(k) { 1.0_f32 } else { 0.0 };
     let stick = vec2(
         key(Key::Right).max(key(Key::D)) - key(Key::Left).max(key(Key::A)),
-        key(Key::Up).max(key(Key::W)) - key(Key::Down).max(key(Key::S)),
+        // Down is positive: y grows downwards in 2D.
+        key(Key::Down).max(key(Key::S)) - key(Key::Up).max(key(Key::W)),
     );
     let dash = ctx.input.key_down(Key::LeftShift) || ctx.input.key_down(Key::RightShift);
     ctx.net.replication.set_input(Controls { stick, dash });
@@ -199,7 +200,9 @@ fn overlay(ctx: &mut Ctx) {
             } else {
                 Color::WHITE
             };
-            ctx.gfx.draw_text(&label, p.at + vec2(-20.0, -34.0), 14.0, color);
+            // Text is placed in window pixels, the player in the world.
+            let at = ctx.camera.world_to_screen(p.at) + vec2(-20.0, -34.0);
+            ctx.gfx.draw_text(&label, at, 14.0, color);
         });
     ctx.world.insert_resource(shout);
 }

@@ -76,7 +76,7 @@ use crate::hot_reload::Asset;
 use crate::reflect::WorldReflect;
 
 pub(crate) mod group;
-mod pack;
+pub(crate) mod pack;
 mod shapes;
 pub(crate) mod sniff;
 

@@ -371,7 +371,12 @@ impl Ctx {
     /// origin.
     pub(crate) fn spawn_prefab_as_saved(&mut self, path: &str) -> Result<Entity, crate::error::Error> {
         if is_gltf(path) {
-            return self.spawn_gltf_prefab(path, Placement::Position3(glam::Vec3::ZERO));
+            #[cfg(feature = "3d")]
+            let origin = Placement::Position3(glam::Vec3::ZERO);
+            // Refused: glTF needs the `3d` feature.
+            #[cfg(not(feature = "3d"))]
+            let origin = Placement::Position2(Vec2::ZERO);
+            return self.spawn_gltf_prefab(path, origin);
         }
         self.spawn_prefab_file(path, None)
     }

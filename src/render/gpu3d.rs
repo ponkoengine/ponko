@@ -94,17 +94,35 @@ mod post;
 mod prepare;
 mod reactive;
 mod record;
-#[cfg(all(not(target_arch = "wasm32"), any(test, feature = "bench-internals")))]
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    any(all(test, feature = "gpu-tests"), feature = "bench-internals")
+))]
 mod record_bench;
-#[cfg(all(not(target_arch = "wasm32"), any(test, feature = "bench-internals")))]
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    any(all(test, feature = "gpu-tests"), feature = "bench-internals")
+))]
 pub use record_bench::{RecordBench, RecordScene};
-#[cfg(all(not(target_arch = "wasm32"), any(test, feature = "bench-internals")))]
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    any(all(test, feature = "gpu-tests"), feature = "bench-internals")
+))]
 mod lod_bench;
-#[cfg(all(not(target_arch = "wasm32"), any(test, feature = "bench-internals")))]
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    any(all(test, feature = "gpu-tests"), feature = "bench-internals")
+))]
 pub use lod_bench::{LodBench, LodFrame, LodMemory, LodPath, LodScene};
-#[cfg(all(not(target_arch = "wasm32"), any(test, feature = "bench-internals")))]
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    any(all(test, feature = "gpu-tests"), feature = "bench-internals")
+))]
 mod scene_bench;
-#[cfg(all(not(target_arch = "wasm32"), any(test, feature = "bench-internals")))]
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    any(all(test, feature = "gpu-tests"), feature = "bench-internals")
+))]
 pub use scene_bench::{SceneBench, SceneFrame, SceneKind, SceneSetup};
 #[cfg(test)]
 mod cook_shader_parts_test;
@@ -125,10 +143,10 @@ mod shafts;
 mod sky_shaders;
 mod terrain_height;
 pub(crate) use sky_shaders::{SKY_VARIANT, compose_sky};
-#[cfg(test)]
+#[cfg(all(test, feature = "gpu-tests"))]
 pub(in crate::render) mod sky_render_test;
 mod stencil;
-#[cfg(test)]
+#[cfg(all(test, feature = "gpu-tests"))]
 mod stencil_render_test;
 mod target_mips;
 mod targets;
@@ -3127,7 +3145,7 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "gpu-tests"))]
 #[path = "material_render_test.rs"]
 mod material_render_test;
 
@@ -3139,26 +3157,26 @@ mod webgl2_shaders_test;
 #[path = "gpu3d/water_shaders_test.rs"]
 mod water_shaders_test;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "gpu-tests"))]
 #[path = "capabilities_render_test.rs"]
 mod capabilities_render_test;
-#[cfg(test)]
+#[cfg(all(test, feature = "gpu-tests"))]
 #[path = "post_effects_render_test.rs"]
 mod post_effects_render_test;
-#[cfg(test)]
+#[cfg(all(test, feature = "gpu-tests"))]
 #[path = "post_links_render_test.rs"]
 mod post_links_render_test;
-#[cfg(test)]
+#[cfg(all(test, feature = "gpu-tests"))]
 #[path = "shader_reload_render_test.rs"]
 mod shader_reload_render_test;
-#[cfg(test)]
+#[cfg(all(test, feature = "gpu-tests"))]
 #[path = "skin_motion_render_test.rs"]
 mod skin_motion_render_test;
-#[cfg(test)]
+#[cfg(all(test, feature = "gpu-tests"))]
 #[path = "vertex_motion_render_test.rs"]
 mod vertex_motion_render_test;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "gpu-tests"))]
 #[path = "transmission_render_test.rs"]
 mod transmission_render_test;
 

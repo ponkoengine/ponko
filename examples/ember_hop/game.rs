@@ -1429,7 +1429,8 @@ pub fn hud_text(ctx: &mut Ctx) -> Vec<fit2d::Placed> {
                 vec2(room.min.x + 14.0, room.max.y - 26.0),
                 14.0,
                 room.size().x - 28.0,
-                Color::hex(0x9a8fb0),
+                // As light as the status line: it lies on the cave's purple ground.
+                Color::hex(0xe8dcc8),
             );
         }
     }

@@ -843,7 +843,14 @@ pub fn hud(ctx: &mut Ctx) {
     let room = ctx.window.safe_area();
     ctx.camera.fit(arena(), room);
     let font = strings(&ctx.world).font().unwrap_or(Font::DEFAULT);
-    for p in hud_text(ctx) {
+    let text = hud_text(ctx);
+    // Over the arena, a screen's lines stand on a shade, not on the bright grass.
+    if matches!(screen(&ctx.world), Screen::Paused | Screen::Result(_)) {
+        let shade = 0.8 * ctx.world.resource::<MenuFade>().shown;
+        let view = ctx.camera.visible_rect();
+        ctx.gfx.draw_rect(view, Color::rgba(0.03, 0.05, 0.08, shade));
+    }
+    for p in text {
         let params = TextParams::default()
             .with_font(font)
             .with_size(p.size)

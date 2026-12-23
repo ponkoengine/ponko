@@ -42,7 +42,8 @@ Rules:
 - Panics that are part of the API get `#[should_panic(expected = "...")]` tests, so the message stays helpful.
 - Benchmarks are not tests: never assert on timings in tests, except for coarse bounds such as "≥ 6 ms for three 2 ms steps".
 - Run one area locally with `cargo test -p ponko_ecs --test queries`.
-- Offscreen GPU tests (`src/render/*_render_test.rs`) follow the book's "GPU regression tests" (`book/src/render-tests.md`): devices through `render_test_support`, semantic assertions with a negative control, tolerances instead of byte equality across adapters. Reference images in `tests/fixtures/render` change only with `PONKO_UPDATE_REFERENCES=1 PONKO_REFERENCE_REASON="..."`, the before/after images in the pull request, and the `references-reviewed` label from a maintainer.
+- Compile only what you need: `cargo check -p <crate>` while writing (about 5 s of CPU after any edit of the engine), then the one test file that covers the change (`--test <file>`). The engine's unit tests (`-p ponko --lib`) are one binary of the whole engine and cost several times as much as a file in `tests/`, so put tests of public behavior there. Keep `--features` the same between runs: every other set builds the engine again.
+- Offscreen GPU tests are built only with `--features gpu-tests`. They (`src/render/*_render_test.rs`) follow the book's "GPU regression tests" (`book/src/render-tests.md`): devices through `render_test_support`, semantic assertions with a negative control, tolerances instead of byte equality across adapters. Reference images in `tests/fixtures/render` change only with `PONKO_UPDATE_REFERENCES=1 PONKO_REFERENCE_REASON="..."`, the before/after images in the pull request, and the `references-reviewed` label from a maintainer.
 
 ## Integration checks
 

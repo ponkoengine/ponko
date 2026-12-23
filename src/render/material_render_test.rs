@@ -286,7 +286,7 @@ fn uniform_updates_reuse_bindings_and_resource_changes_sample_new_textures() {
 }
 
 #[test]
-#[ignore = "release GPU microbenchmark: cargo test --release --features 3d --lib material_update_cpu_cost -- --ignored --nocapture"]
+#[ignore = "release GPU microbenchmark: cargo test --release --features gpu-tests --lib material_update_cpu_cost -- --ignored --nocapture"]
 fn material_update_cpu_cost() {
     let Some(mut rig) = Rig::new() else { return };
     let desc = GpuMaterialDesc::new(&MaterialDesc::default());

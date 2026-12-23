@@ -3415,7 +3415,6 @@ impl Game {
             .replication_begin_tick(&mut ctx.world, &mut ctx.events, tick, hz);
         ctx.dress_replicas();
         let ticked = self.run_sim_list(ctx, tick);
-        crate::smooth::end_tick(&mut ctx.world);
         // The tick a system went on from, if it loaded a save.
         let tick = if ticked { tick } else { ctx.time.sim_tick() };
         // A rollback session that waits for the others ran no new tick: its
@@ -3427,6 +3426,8 @@ impl Game {
         }
         ctx.net.replication_end_tick(&mut ctx.world);
         ctx.dress_replicas();
+        // Also what replication moved: a predicted player.
+        crate::smooth::end_tick(&mut ctx.world);
         ctx.net.lockstep.end_tick(&ctx.world, tick);
         if !ticked {
             ctx.advance_tick();

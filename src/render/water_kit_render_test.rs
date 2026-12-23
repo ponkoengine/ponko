@@ -885,7 +885,7 @@ fn rings_on_a_sea_are_near_the_camera_and_stay_where_they_are() {
 /// passes (the whole frame's GPU time against the same sea with Gerstner
 /// waves, 1280 x 720) and the CPU's FFT (the height query's, and on
 /// WebGL2 each frame's), interleaved run after run. Run by hand in release:
-/// `cargo test -p ponko --lib --features 3d --release spectrum_waves_cost -- --ignored --nocapture`.
+/// `cargo test -p ponko --lib --features gpu-tests --release spectrum_waves_cost -- --ignored --nocapture`.
 #[test]
 #[ignore]
 fn spectrum_waves_cost() {

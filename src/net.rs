@@ -135,8 +135,8 @@ pub(crate) use join::load as load_join;
 pub use join::{JoinState, JoinStats};
 pub use players::{DEFAULT_PORT, HostOptions, NetPlayer, PlayerJoined, PlayerLeft, SpawnPlayer};
 pub use replicate::{
-    ClientStats, DEFAULT_BUDGET, Fields, LevelStart, LevelStarted, MAX_RAW_EVENT_BYTES, NetEvent, NetId, PeerStats,
-    Quantize, RawEvent, RawField, RawType, Replica, Replicate, ReplicateField, Replicated, Replication,
+    ClientStats, Corrected, DEFAULT_BUDGET, Fields, LevelStart, LevelStarted, MAX_RAW_EVENT_BYTES, NetEvent, NetId,
+    PeerStats, Quantize, RawEvent, RawField, RawType, Replica, Replicate, ReplicateField, Replicated, Replication,
     ReplicationRole, ResendStats, Shared, replicated_bits,
 };
 pub use rollback::{Advance, Rollback, RollbackDesync, RollbackGame, RollbackStats};

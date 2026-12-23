@@ -4,7 +4,7 @@
 //! screen-space effects. It is the before/after measurement of renderer
 //! refactors that must not change the frame's cost. No window is opened.
 //! Run explicitly, in release:
-//! `cargo test --release --lib --features 3d renderer_frame_benchmark -- --ignored --nocapture`
+//! `cargo test --release --lib --features gpu-tests renderer_frame_benchmark -- --ignored --nocapture`
 //! The results are in `crates/ponko_bench/RENDERER_FRAME.md`.
 use super::render_test_support as support;
 use super::static_batch_render_test::{BatchRig, RigSetup};

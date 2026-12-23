@@ -4,7 +4,7 @@
 //! order is made again each frame; and collecting particles of many alpha
 //! emitters sorted together. No window is opened. Run explicitly, in
 //! release:
-//! `cargo test --release --lib --features 3d transparency_sort_benchmark -- --ignored --nocapture`
+//! `cargo test --release --lib --features gpu-tests transparency_sort_benchmark -- --ignored --nocapture`
 use super::static_batch_render_test::{BatchRig, RigSetup};
 use crate::d3::{
     Camera as Camera3D, ParticleEmitter as ParticleEmitter3D, ParticleSettings as ParticleSettings3D,

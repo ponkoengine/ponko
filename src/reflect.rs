@@ -37,6 +37,8 @@ mod particles3d;
 mod save_format;
 mod skeleton2d;
 pub(crate) use animation::reflect_animation;
+#[cfg(feature = "3d")]
+pub(crate) use animation::reflect_character;
 pub use capture::WorldCapture;
 pub(crate) use capture::scratch;
 #[doc(hidden)]
