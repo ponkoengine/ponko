@@ -272,6 +272,7 @@ impl Ctx {
     pub(crate) fn replace_world_now(&mut self, save: &Value) -> Result<(), crate::error::Error> {
         #[cfg(feature = "3d")]
         self.gltf_before_world_load(save);
+        crate::timers::before_world_load(&mut self.world, save);
         // Migrated first, so the assets are found under the current names.
         let save = crate::reflect::migrate_save(&self.world, save)?;
         self.load_scene_assets(&save)?;

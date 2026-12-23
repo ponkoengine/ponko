@@ -2235,17 +2235,127 @@ fn unsaved_references<T>(
         Some(&bits) if e.to_bits() < bits => false, // its slot moved on: it stays dead
         None if (e.index() as usize) < slots => true,
         _ => {
-            never.insert(e, Entity::from_bits(u64::MAX));
+            never.insert(e, Entity::NOBODY);
             false
         }
     });
     (named, never)
 }
 
+/// Takes the references to entities that aren't `inside` out of an entity's
+/// JSON `components`: they name [`Entity::NOBODY`] afterwards. Gives those
+/// that named a living entity, as (component, field, entity); the field is a
+/// path such as `targets[0]`, empty for a component that is one entity.
+pub(crate) fn drop_outside_references(
+    world: &World,
+    components: &mut Value,
+    inside: &std::collections::HashSet<Entity>,
+) -> Vec<(String, String, Entity)> {
+    let mut dropped = Vec::new();
+    let (Some(reg), Value::Object(components)) = (registry(world), components) else {
+        return dropped;
+    };
+    for (name, value) in components {
+        let Some(&i) = reg.by_name.get(name) else { continue };
+        let read = |value: &Value| {
+            let (_, read) = Entity::recording(|| (reg.list[i].check)(value));
+            read.into_iter()
+                .filter(|e| *e != Entity::NOBODY && !inside.contains(e))
+                .collect::<Vec<_>>()
+        };
+        let mut left = read(value);
+        if left.is_empty() {
+            continue;
+        }
+        // Only the type knows which numbers are entities: each number that
+        // could be one is changed, and stays changed if the type then reads
+        // one outside entity fewer.
+        let mut paths = Vec::new();
+        numbers(value, &mut String::new(), &mut paths);
+        for path in paths {
+            let Some(at) = value.pointer_mut(&path) else { continue };
+            let Some(e) = at.as_u64().map(Entity::from_bits).filter(|e| left.contains(e)) else {
+                continue;
+            };
+            let before = std::mem::replace(at, Value::from(Entity::NOBODY.to_bits()));
+            let now = read(value);
+            if now.len() < left.len() {
+                left = now;
+                if world.is_alive(e) {
+                    dropped.push((name.clone(), field_of(&path), e));
+                }
+            } else if let Some(at) = value.pointer_mut(&path) {
+                *at = before;
+            }
+        }
+    }
+    dropped
+}
+
+/// The JSON pointers of every number in `value`, which is at `path`.
+fn numbers(value: &Value, path: &mut String, out: &mut Vec<String>) {
+    let len = path.len();
+    match value {
+        Value::Number(_) => out.push(path.clone()),
+        Value::Array(items) => {
+            for (i, item) in items.iter().enumerate() {
+                path.push_str(&format!("/{i}"));
+                numbers(item, path, out);
+                path.truncate(len);
+            }
+        }
+        Value::Object(fields) => {
+            for (key, item) in fields {
+                path.push('/');
+                path.push_str(&key.replace('~', "~0").replace('/', "~1"));
+                numbers(item, path, out);
+                path.truncate(len);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// A JSON pointer as a field is written in code: `/targets/0` is `targets[0]`.
+fn field_of(pointer: &str) -> String {
+    let mut field = String::new();
+    for part in pointer.split('/').skip(1) {
+        if part.bytes().all(|b| b.is_ascii_digit()) {
+            field.push_str(&format!("[{part}]"));
+        } else {
+            if !field.is_empty() {
+                field.push('.');
+            }
+            field.push_str(&part.replace("~1", "/").replace("~0", "~"));
+        }
+    }
+    field
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn only_a_field_that_is_an_entity_loses_its_outside_reference() {
+        #[derive(Component, Serialize, serde::Deserialize)]
+        struct Aim {
+            score: u64,
+            targets: Vec<Entity>,
+        }
+        let mut world = World::new();
+        world.reflect::<Aim>();
+        let [own, other] = [0, 1].map(|score| world.spawn((Aim { score, targets: vec![] },)));
+        let bits = other.to_bits();
+        let mut json = json!({ "Aim": { "score": bits, "targets": [own.to_bits(), bits] } });
+        let dropped = drop_outside_references(&world, &mut json, &[own].into());
+        assert_eq!(dropped, [("Aim".to_string(), "targets[1]".to_string(), other)]);
+        assert_eq!(
+            json,
+            json!({ "Aim": { "score": bits, "targets": [own.to_bits(), Entity::NOBODY.to_bits()] } })
+        );
+    }
 
     #[test]
     fn short_names_drop_every_path_but_keep_generics() {

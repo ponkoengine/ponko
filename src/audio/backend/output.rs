@@ -340,7 +340,7 @@ impl Audio {
     /// Opens the output on the chosen device or the default, every voice
     /// and the music going on from where they are. Whether a device opened;
     /// if not, the engine keeps trying.
-    fn open_output(&mut self) -> bool {
+    pub(super) fn open_output(&mut self) -> bool {
         let music_at = self.music_position();
         let opened = self.output.open_chosen();
         let ok = opened.is_some();
@@ -476,6 +476,8 @@ impl Audio {
         self.output = OutputState::with(Box::new(OfflineOutputs {
             sample_rate: sample_rate.max(1),
         }));
+        // Nothing is heard, so no browser has to allow it.
+        self.gate.open();
         self.reopen();
     }
 
@@ -492,6 +494,12 @@ impl Audio {
             .offline
             .as_ref()
             .map_or_else(Vec::new, |o| o.render(seconds))
+    }
+
+    /// For tests: as on the web before the player's first gesture.
+    #[cfg(test)]
+    pub(in crate::audio) fn lock(&mut self) {
+        self.gate.lock();
     }
 
     /// For tests: the backend on a set of fake devices.

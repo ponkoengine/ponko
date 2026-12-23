@@ -131,12 +131,11 @@ pub struct Player {
     pub facing: f32,
     /// Standing on something (the last tick's two rays down).
     pub grounded: bool,
-    /// Seconds left to jump after leaving the ground.
-    pub coyote: f32,
-    /// Seconds left of a jump pressed in the air.
-    pub buffer: f32,
-    /// Seconds until the next flare.
-    pub flare: f32,
+    /// Stood on the ground a moment ago: a jump still works.
+    pub footing: Recent,
+    /// Jump was pressed a moment ago: it happens on landing.
+    pub jump: Recent,
+    pub flare: Cooldown,
     pub pose: Pose,
 }
 
@@ -145,9 +144,9 @@ impl Default for Player {
         Self {
             facing: 1.0,
             grounded: false,
-            coyote: 0.0,
-            buffer: 0.0,
-            flare: 0.0,
+            footing: Recent::new(),
+            jump: Recent::new(),
+            flare: Cooldown::new(FLARE_COOLDOWN),
             pose: Pose::Idle,
         }
     }
@@ -289,7 +288,7 @@ pub struct CurrentLevel {
 #[derive(Debug, Clone, Default)]
 pub struct Notice {
     pub text: String,
-    pub seconds: f32,
+    pub showing: Cooldown,
 }
 
 /// Counts of what happened, for tests and the smoke report. Not saved.
@@ -520,14 +519,16 @@ impl Plugin for Rules {
     }
 }
 
-/// Holds the physics step while the game is paused or between runs; the
-/// rules keep running, so they see the press that resumes.
+/// Holds the physics step while the game is paused or between runs, and the
+/// hero's timers under the pause screen; the rules keep running, so they see
+/// the press that resumes.
 pub fn hold_physics(ctx: &mut Ctx) {
     let moving = matches!(
         screen(&ctx.world),
         Screen::Playing | Screen::Dying | Screen::Transition { .. }
     );
     ctx.physics.set_paused(!moving);
+    ctx.hold_timers(screen(&ctx.world) == Screen::Paused);
 }
 
 fn load_art(ctx: &mut Ctx) -> Art {
@@ -571,9 +572,11 @@ fn sfx(ctx: &mut Ctx, pick: fn(&Sounds) -> Sound) {
 }
 
 fn notice(ctx: &mut Ctx, text: impl Into<String>) {
+    let mut showing = Cooldown::new(2.0);
+    showing.start(&ctx.time);
     *ctx.world.resource_mut::<Notice>() = Notice {
         text: text.into(),
-        seconds: 2.0,
+        showing,
     };
 }
 
@@ -823,10 +826,6 @@ pub fn rules(ctx: &mut Ctx) {
     // This tick's collisions. Read every tick, so none are left over for a
     // later tick (after a load they would name the old world's entities).
     let hits: Vec<CollisionStarted> = ctx.events.read::<CollisionStarted>().to_vec();
-    {
-        let notice = ctx.world.resource_mut::<Notice>();
-        notice.seconds = (notice.seconds - dt).max(0.0);
-    }
     tick_bursts(ctx, dt);
 
     match screen(&ctx.world) {
@@ -972,27 +971,18 @@ fn move_hero(ctx: &mut Ctx, hero: Entity, intent: &Intent, dt: f32) {
             return;
         };
         player.grounded = grounded;
-        player.coyote = if grounded {
-            COYOTE
-        } else {
-            (player.coyote - dt).max(0.0)
-        };
-        player.buffer = if intent.jump {
-            JUMP_BUFFER
-        } else {
-            (player.buffer - dt).max(0.0)
-        };
-        player.flare = (player.flare - dt).max(0.0);
+        player.footing.set(&ctx.time, grounded);
+        player.jump.set(&ctx.time, intent.jump);
         let target = intent.move_x * RUN_SPEED;
         let grip = if grounded { 20.0 } else { 9.0 };
         v.x += (target - v.x) * (grip * dt).min(1.0);
         if intent.move_x.abs() > 0.1 {
             player.facing = intent.move_x.signum();
         }
-        if player.buffer > 0.0 && player.coyote > 0.0 {
+        if player.jump.within(&ctx.time, JUMP_BUFFER) && player.footing.within(&ctx.time, COYOTE) {
             v.y = -JUMP_SPEED;
-            player.buffer = 0.0;
-            player.coyote = 0.0;
+            player.jump.clear();
+            player.footing.clear();
             jumped = true;
         } else if !intent.jump_held && v.y < 0.0 && !grounded {
             // Let go early: a short hop.
@@ -1022,12 +1012,9 @@ fn move_hero(ctx: &mut Ctx, hero: Entity, intent: &Intent, dt: f32) {
 
 /// The flare: every drip within [`FLARE_RADIUS`] burns up.
 fn flare(ctx: &mut Ctx, hero: Entity, at: Vec2) {
-    let ready = ctx.world.get::<Player>(hero).is_some_and(|p| p.flare <= 0.0);
-    if !ready {
+    let player = ctx.world.get_mut::<Player>(hero);
+    if !player.is_some_and(|p| p.flare.try_use(&ctx.time)) {
         return;
-    }
-    if let Some(p) = ctx.world.get_mut::<Player>(hero) {
-        p.flare = FLARE_COOLDOWN;
     }
     let mut near = Vec::new();
     ctx.physics.overlap_circle(
@@ -1513,7 +1500,7 @@ pub fn hud_text(ctx: &mut Ctx) -> Vec<fit2d::Placed> {
         }
     }
     let notice = ctx.world.resource::<Notice>().clone();
-    if notice.seconds > 0.0 {
+    if !notice.showing.ready(&ctx.time) {
         let width = ctx.gfx.measure_text(&notice.text, 18.0).x;
         let size = fit2d::fit_size(18.0, width, room.size().x - 28.0);
         let width = width * size / 18.0;

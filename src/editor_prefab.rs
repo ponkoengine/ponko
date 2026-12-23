@@ -792,6 +792,28 @@ mod tests {
     }
 
     #[test]
+    fn apply_writes_no_reference_to_an_entity_outside_the_prefab() {
+        #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug, Component)]
+        struct Follows(Entity);
+        let mut files = TempAssets(Vec::new());
+        let path = TempAssets::name("follows");
+        files.write(&path, &cart());
+        let mut ctx = game();
+        ctx.world.reflect::<Follows>();
+        let player = ctx.world.spawn((T2::at(vec2(0.0, 200.0)),));
+        let root = place(&mut ctx, &path, Vec2::ZERO);
+        let other = place(&mut ctx, &path, vec2(300.0, 0.0));
+        let w = wheel(&ctx, root);
+        ctx.world.insert(root, Follows(player));
+        ctx.world.insert(w, Follows(root));
+        ctx.edit(|ed, ctx| ed.apply_to_prefab(ctx, root)).unwrap();
+        assert_eq!(ctx.world.get::<Follows>(root), Some(&Follows(player)), "its own stays");
+        assert_eq!(ctx.world.get::<Follows>(other), Some(&Follows(Entity::NOBODY)));
+        let w = wheel(&ctx, other);
+        assert_eq!(ctx.world.get::<Follows>(w), Some(&Follows(other)));
+    }
+
+    #[test]
     fn a_placed_prefab_is_an_instance_without_overrides_wherever_it_is_moved() {
         let mut files = TempAssets(Vec::new());
         let path = TempAssets::name("clean");

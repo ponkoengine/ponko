@@ -22,7 +22,7 @@ accept one it lists.
 | Command | Does |
 |---|---|
 | [`ponko new`](#ponko-new) | Makes a game project from a template |
-| [`ponko editor`](#ponko-editor) | Opens a game in the editor |
+| [`ponko editor`](#ponko-editor) | Makes and edits games: projects, levels, assets, play |
 | [`ponko package`](#ponko-package) | Builds a game and packages it for players |
 | [`ponko notices`](#ponko-notices) | Writes `THIRD-PARTY-NOTICES.txt` for a library |
 | [`ponko pack`](#ponko-pack) | Packs a folder of assets into one asset pack |
@@ -61,27 +61,22 @@ crates.io.
 ## `ponko editor`
 
 ```sh
-ponko editor [<project> | --last] [--open <file>] [--bin <name> | --example <name>]
-             [-p <package>] [--features <list>] [--release] [--print] [-- <game arguments>]
-ponko editor --recent
+ponko editor [<project>] [--open <file>]
+ponko editor --old [...]
 ```
 
-Builds the game with the engine's `editor` feature and runs it in edit mode;
-[The editor](editor.md) has the rest.
+Opens the editor: its start screen, which lists your projects and makes new
+ones, or a project. In a project's folder it opens that project.
 
 | Option | Does |
 |---|---|
-| `<project>` | The game's folder (default: the current one) |
-| `--open <file>` | A scene or prefab in `assets/` to open (default: the world the game's setup makes) |
-| `--bin <name>` | Run this binary of the package |
-| `--example <name>` | Run this example instead |
-| `-p`, `--package <name>` | The package to run, in a workspace |
-| `--features <list>` | More Cargo features to build with |
-| `--release` | An optimized build |
-| `--print` | Print the command instead of running it |
-| `--last` | The project opened last, at the file opened last |
-| `--recent` | List the recent projects and their files |
-| `-- <game arguments>` | Everything after `--` goes to the game |
+| `<project>` | The game's folder |
+| `--open <file>` | A level or another file of its `assets/` to open |
+| `--old [...]` | The [editor that runs inside the game](editor.md), with its own options (`ponko editor --old --help`) |
+
+The editor is a program of its own, `ponko_editor`. `ponko editor` starts the
+one installed beside it, or builds and starts the one of the engine checkout
+it is run in or was installed from.
 
 ## `ponko package`
 

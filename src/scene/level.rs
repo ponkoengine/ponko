@@ -76,11 +76,15 @@ impl Scratch {
 
 /// Entities by the names one file gives them.
 fn named<'a>(members: impl IntoIterator<Item = &'a (String, Entity)>) -> Rc<EntityNames> {
+    Rc::new(names_of(members))
+}
+
+fn names_of<'a>(members: impl IntoIterator<Item = &'a (String, Entity)>) -> EntityNames {
     let mut names = EntityNames::default();
     for (name, e) in members {
         names.insert(name.as_str(), *e);
     }
-    Rc::new(names)
+    names
 }
 
 // ---- loading ----------------------------------------------------------------
@@ -514,6 +518,18 @@ fn content(
         }
         Ok(out)
     })
+}
+
+/// Says which references of `e` prefab `path` can't keep: to entities that
+/// aren't `inside` it.
+fn tell_dropped(world: &World, path: &str, e: Entity, inside: &HashSet<Entity>) -> Result<(), Error> {
+    let mut components = world.entity_json(e)?;
+    if let Value::Object(map) = &mut components {
+        // What it hangs off goes without a word, and its parts are given.
+        map.retain(|name, _| !GIVEN.contains(&name.as_str()) && link_target(world, e, name).is_none());
+    }
+    crate::assets::drop_references(world, path, e, inside, &mut components);
+    Ok(())
 }
 
 /// The transform of `e` that its parent works out every tick, if it has one.
@@ -1043,7 +1059,7 @@ impl Ctx {
 
         let own = instances.get(&e).filter(|i| i.path == path && old.is_some());
         let hung = super::prefab_members(&self.world, e);
-        let (file, members) = self.prefab_from(e, own, old.as_deref(), &instances, &hung)?;
+        let (file, members) = self.prefab_from(path, e, own, old.as_deref(), &instances, &hung)?;
         let json = file.to_json();
         crate::assets::write_asset(path, text::write(&json).as_bytes())?;
         // As it will be read: spawning it now is spawning it later.
@@ -1071,6 +1087,7 @@ impl Ctx {
     /// an instance of the file that is there, `old`.
     fn prefab_from(
         &self,
+        path: &str,
         e: Entity,
         own: Option<&Instance>,
         old: Option<&PrefabFile>,
@@ -1086,9 +1103,14 @@ impl Ctx {
                 Unit::Link(instance) => members.extend(instance.members(&id)),
             }
         }
-        let names = named(&members);
+        let mut names = names_of(&members);
+        names.only_these();
+        let names = Rc::new(names);
         let inside: HashSet<Entity> = members.iter().map(|m| m.1).collect();
         let world = &self.world;
+        for &e in &inside {
+            tell_dropped(world, path, e, &inside)?;
+        }
         let poses = Poses::of(world);
         let mut scratch = Scratch::new(world);
         let mut entries = Vec::with_capacity(units.len());
@@ -1163,7 +1185,7 @@ impl Ctx {
         let hung: Vec<Entity> = inst.iter().flatten().chain(added).copied().collect();
         let old = self.assets.prefabs[path].clone();
         Ok(self
-            .prefab_from(root, Some(&own), Some(&old), &instances, &hung)?
+            .prefab_from(path, root, Some(&own), Some(&old), &instances, &hung)?
             .0
             .to_json())
     }

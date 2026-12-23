@@ -420,6 +420,9 @@ impl<'a> Spawner<'a> {
             }
             groups.push(group);
         }
+        if !self.chain.is_empty() {
+            names.only_these();
+        }
         Entity::with_names(&Rc::new(names), || {
             for (entry, group) in entries.iter().zip(&groups) {
                 let changed = self.change(world, entry, group);

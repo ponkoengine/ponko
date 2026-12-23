@@ -429,8 +429,8 @@ fn despawning_an_entity_without_parts_despawns_only_it() {
 
 #[test]
 fn only_entity_values_of_the_prefab_are_remapped() {
-    // Saved ids 0 and 1; a plain number 1 and a reference to an entity
-    // outside the prefab (id 7) are read as written.
+    // Saved ids 0 and 1; a plain number 1 is read as written, and a
+    // reference to an entity outside the prefab (id 7) names nobody.
     let file = TempAsset::with_contents(
         "test-prefab-numbers.json",
         &serde_json::json!({
@@ -450,8 +450,32 @@ fn only_entity_values_of_the_prefab_are_remapped() {
         assert_eq!(ctx.world.get::<Count>(root), Some(&Count(1)));
         assert_eq!(ctx.world.get::<Count>(part), Some(&Count(0)));
         assert_eq!(ctx.world.get::<Follows>(root), Some(&Follows(part)));
-        assert_eq!(ctx.world.get::<Follows>(part), Some(&Follows(Entity::from_bits(7))));
+        assert_eq!(ctx.world.get::<Follows>(part), Some(&Follows(Entity::NOBODY)));
     });
+}
+
+#[test]
+fn a_reference_out_of_the_prefab_never_finds_an_unrelated_entity() {
+    let file = TempAsset::new("test-prefab-outside.json");
+    game().run_headless_with(0, |ctx| {
+        reflect_tree_types(ctx);
+        let player = ctx.world.spawn((Count(1),));
+        let guard = ctx.world.spawn((Follows(player), Count(player.to_bits())));
+        ctx.save_prefab(guard, file.name()).unwrap();
+        // The entity itself keeps what it follows; only the copies don't.
+        assert_eq!(ctx.world.get::<Follows>(guard), Some(&Follows(player)));
+        let copy = ctx.spawn_prefab(file.name(), Vec2::ZERO).unwrap();
+        let follows = ctx.world.get::<Follows>(copy).unwrap().0;
+        assert_eq!(follows, Entity::NOBODY);
+        assert!(!ctx.world.is_alive(follows));
+        assert_eq!(
+            ctx.world.get::<Count>(copy),
+            Some(&Count(player.to_bits())),
+            "a number is a number"
+        );
+    });
+    let saved = std::fs::read_to_string(file.path()).unwrap();
+    assert!(saved.contains("\"Follows\": 18446744073709551615"), "{saved}");
 }
 
 #[test]

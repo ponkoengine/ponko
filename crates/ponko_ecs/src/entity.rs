@@ -128,6 +128,8 @@ pub struct EntityNames {
     /// Whether an entity with no name is written by its id even where that
     /// is somebody's name.
     plain: bool,
+    /// Whether an entity with no name is nobody: a prefab's file.
+    only: bool,
 }
 
 /// How [`EntityNames`] writes an entity.
@@ -153,6 +155,12 @@ impl EntityNames {
             plain: true,
             ..Self::default()
         }
+    }
+
+    /// From now on, who has no name is [`NOBODY`](Entity::NOBODY): a prefab
+    /// is spawned where its numbers may be some unrelated entity's.
+    pub fn only_these(&mut self) {
+        self.only = true;
     }
 
     /// Calls `e` `name` from now on: a number (`"12"`) is written as one.
@@ -184,6 +192,7 @@ impl EntityNames {
             Some(name) => name
                 .parse()
                 .map_or_else(|_| Written::Text(name.clone()), Written::Number),
+            None if self.only => Written::Number(Entity::NOBODY.to_bits()),
             // Its id could be somebody's name.
             None if !self.plain && self.entities.contains_key(&e.to_bits().to_string()) => {
                 Written::Text(format!("#{}", e.to_bits()))
@@ -195,8 +204,12 @@ impl EntityNames {
     /// `"12/3"` as written; without such a part, the nearest entity above it
     /// (`12`), so what hung off a part that is gone stays with the rest.
     fn read(&self, name: &str) -> Option<Entity> {
+        let unnamed = |id: &str| {
+            let e = id.parse().ok().map(Entity::from_bits)?;
+            Some(if self.only { Entity::NOBODY } else { e })
+        };
         if let Some(id) = name.strip_prefix('#') {
-            return id.parse().ok().map(Entity::from_bits);
+            return unnamed(id);
         }
         let mut at = name;
         loop {
@@ -205,7 +218,7 @@ impl EntityNames {
             }
             match at.rsplit_once('/') {
                 Some((above, _)) => at = above,
-                None => return at.parse().ok().map(Entity::from_bits),
+                None => return unnamed(at),
             }
         }
     }
@@ -213,15 +226,17 @@ impl EntityNames {
 
 thread_local! {
     /// The maps of the [`Entity::with_remap`] calls running on this thread,
-    /// innermost last.
-    static REMAPS: std::cell::RefCell<Vec<std::collections::HashMap<Entity, Entity>>> =
-        const { std::cell::RefCell::new(Vec::new()) };
+    /// innermost last, each with what an id outside its map reads as (`None`:
+    /// itself).
+    static REMAPS: std::cell::RefCell<Vec<Remap>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 thread_local! {
     /// The ids read since the running [`Entity::recording`] began.
     static READ: std::cell::RefCell<Option<Vec<Entity>>> = const { std::cell::RefCell::new(None) };
 }
+
+type Remap = (std::collections::HashMap<Entity, Entity>, Option<Entity>);
 
 /// Pops the innermost remap, also when `f` panics.
 struct PopRemap;
@@ -254,10 +269,35 @@ impl Entity {
     /// assert_eq!(saved.remapped(), saved, "outside, ids read as written");
     /// ```
     pub fn with_remap<R>(map: &std::collections::HashMap<Entity, Entity>, f: impl FnOnce() -> R) -> R {
-        REMAPS.with(|r| r.borrow_mut().push(map.clone()));
+        Self::remapping(map, None, f)
+    }
+
+    /// [`with_remap`](Self::with_remap), but an id `map` doesn't name reads
+    /// as [`NOBODY`](Self::NOBODY). For the engine's prefabs.
+    #[doc(hidden)]
+    pub fn with_remap_only<R>(map: &std::collections::HashMap<Entity, Entity>, f: impl FnOnce() -> R) -> R {
+        Self::remapping(map, Some(Self::NOBODY), f)
+    }
+
+    fn remapping<R>(
+        map: &std::collections::HashMap<Entity, Entity>,
+        others: Option<Entity>,
+        f: impl FnOnce() -> R,
+    ) -> R {
+        REMAPS.with(|r| r.borrow_mut().push((map.clone(), others)));
         let _pop = PopRemap;
         f()
     }
+
+    /// The id no entity ever has: never alive, and nothing is found by it.
+    ///
+    /// A reference in a prefab to an entity outside it reads as this in the
+    /// spawned copies. Use it for a component's entity field that names
+    /// nobody yet.
+    pub const NOBODY: Entity = Entity {
+        index: u32::MAX,
+        generation: u32::MAX,
+    };
 
     /// This id as the innermost running [`with_remap`](Self::with_remap)
     /// maps it; itself when none runs or its map doesn't name it.
@@ -268,10 +308,18 @@ impl Entity {
                 read.push(self);
             }
         });
-        if let Some(named) = EntityNames::current(|names| names.get(&self.to_bits().to_string())) {
-            return named.unwrap_or(self);
+        let named = EntityNames::current(|names| {
+            let others = if names.only { Self::NOBODY } else { self };
+            names.get(&self.to_bits().to_string()).unwrap_or(others)
+        });
+        if let Some(named) = named {
+            return named;
         }
-        REMAPS.with(|r| r.borrow().last().and_then(|m| m.get(&self).copied()).unwrap_or(self))
+        REMAPS.with(|r| {
+            let maps = r.borrow();
+            let Some((map, others)) = maps.last() else { return self };
+            map.get(&self).copied().or(*others).unwrap_or(self)
+        })
     }
 
     /// Runs `f` with entities written as `names` calls them and read back
