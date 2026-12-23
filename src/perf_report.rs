@@ -497,8 +497,14 @@ impl PerfReport {
     ///
     /// # Errors
     /// If the file can't be written.
-    pub fn save(&self, path: impl AsRef<Path>) -> std::io::Result<()> {
-        std::fs::write(path, self.to_json())
+    pub fn save(&self, path: impl AsRef<Path>) -> Result<(), crate::error::Error> {
+        let path = path.as_ref();
+        std::fs::write(path, self.to_json()).map_err(|e| {
+            let shown = path.display().to_string();
+            crate::error::Error::from(e)
+                .context(format!("could not write {shown}"))
+                .with_path(shown)
+        })
     }
 
     /// Reads a report saved with [`save`](Self::save).

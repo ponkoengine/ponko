@@ -395,6 +395,7 @@ pub ponko_ffi::PonkoErrorKind::PONKO_ERROR_INVALID = 9
 pub ponko_ffi::PonkoErrorKind::PONKO_ERROR_IO = 2
 pub ponko_ffi::PonkoErrorKind::PONKO_ERROR_JSON = 7
 pub ponko_ffi::PonkoErrorKind::PONKO_ERROR_LIMIT = 8
+pub ponko_ffi::PonkoErrorKind::PONKO_ERROR_NETWORK = 12
 pub ponko_ffi::PonkoErrorKind::PONKO_ERROR_NONE = 0
 pub ponko_ffi::PonkoErrorKind::PONKO_ERROR_NOT_FOUND = 1
 pub ponko_ffi::PonkoErrorKind::PONKO_ERROR_OTHER = 10

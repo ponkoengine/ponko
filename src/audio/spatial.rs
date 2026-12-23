@@ -204,6 +204,7 @@ struct Voice {
     position: Vec3,
     settings: AudioSettings3D,
     fresh: bool,
+    /// Seconds of it left, where nothing is mixed that would know.
     remaining: f32,
     /// The priority the backend has for it, so a change is sent once.
     priority: u8,
@@ -388,6 +389,7 @@ pub(crate) fn update_audio3d(ctx: &mut Ctx) {
     // Ambient emitters are placed in absolute coordinates: the ears too.
     let ears = ctx.gfx.world_origin().to_absolute(listener.position);
     ctx.audio.update_ambient(ears, listener.rotation, velocity, dt);
+    let silent = ctx.audio.silent_output() || cfg!(not(feature = "audio"));
     let mut i = 0;
     while i < ctx.audio.backend.spatial.voices.len() {
         let voice = &mut ctx.audio.backend.spatial.voices[i];
@@ -429,8 +431,8 @@ pub(crate) fn update_audio3d(ctx: &mut Ctx) {
         let settings = voice.settings;
         let speed = settings.sound.speed.max(0.01)
             * doppler(offset.normalize_or_zero(), emitter_velocity, velocity, settings.doppler);
-        // A paused bus holds the sound where it is.
-        if !ctx.audio.backend.buses.paused(settings.bus) {
+        // Nothing plays: count its length here. A paused bus holds it.
+        if silent && !ctx.audio.backend.buses.paused(settings.bus) {
             voice.remaining -= dt.max(0.0) * speed;
         }
         voice.position = position;
@@ -440,7 +442,12 @@ pub(crate) fn update_audio3d(ctx: &mut Ctx) {
             settings.sound.volume * gain(offset.length(), settings),
             pan(offset, listener.rotation),
         );
-        let finished = !settings.sound.looping && voice.remaining <= 0.0;
+        // The mixer knows when a sound ends, whatever speed it was given.
+        let finished = if silent {
+            !settings.sound.looping && voice.remaining <= 0.0
+        } else {
+            ctx.audio.backend.is_virtual(id.0).is_none()
+        };
         if let Some(effects) = changed_effects {
             // Kira smooths the change, so a filter can follow the game (a
             // door closing, the camera moving inside).
@@ -555,6 +562,46 @@ mod tests {
                 "the raised one takes the voice"
             );
             assert_eq!(playing(ctx, chaser), c, "the same voice, not a restart");
+        });
+    }
+    #[cfg(feature = "audio")]
+    #[test]
+    fn a_slowed_sound_follows_the_listener_until_it_ends() {
+        crate::game::Game::new("audio test", 1, 1).run_headless_with(0, |ctx| {
+            const RATE: u32 = 48_000;
+            let (backend, out) = super::super::Backend::with_buffer_output(RATE);
+            ctx.audio = crate::audio::Audio {
+                backend,
+                ..Default::default()
+            };
+            let ears = |turned: f32| {
+                Some(AudioListener3D {
+                    position: Vec3::ZERO,
+                    rotation: Quat::from_rotation_y(turned),
+                })
+            };
+            ctx.audio.set_listener(ears(0.0));
+            let sound = ctx.audio.create(RATE, &[0.5; RATE as usize / 2]);
+            let playing = ctx.audio.play_at(sound, Vec3::X, AudioSettings3D::default());
+            ctx.audio.set_speed(playing, 0.5, 0.0);
+            // Left and right at the end of `seconds`.
+            let mut heard = |ctx: &mut Ctx, seconds: f32| {
+                let mut last = [0.0; 2];
+                for _ in 0..(seconds * 60.0) as u32 {
+                    update_audio3d(ctx);
+                    ctx.audio.advance_mixer(1.0 / 60.0);
+                    last = *out.render(1.0 / 60.0).last().unwrap();
+                }
+                last
+            };
+            let [left, right] = heard(ctx, 0.7);
+            assert!(right > 0.3 && left < 0.05, "on the right: {left} {right}");
+            // Over half of it played, longer than it is at full speed.
+            ctx.audio.set_listener(ears(std::f32::consts::PI));
+            let [left, right] = heard(ctx, 0.2);
+            assert!(left > 0.3 && right < 0.05, "turned round: {left} {right}");
+            heard(ctx, 0.3);
+            assert!(ctx.audio.backend.spatial.voices.is_empty(), "let go once it ended");
         });
     }
     #[test]

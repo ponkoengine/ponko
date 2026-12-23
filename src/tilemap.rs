@@ -325,6 +325,9 @@ pub(crate) fn draw_tilemaps(ctx: &mut Ctx) {
         let tex_size = tex.size().max(Vec2::ONE);
         let color = map.color.to_rgba8();
         let uv_size = (map.sheet.frame_size / tex_size).into();
+        // Where the lines between tiles are: a tile's right edge is computed
+        // as its neighbor's left one, so no gap opens between them.
+        let line = |x: u32, y: u32| origin + Vec2::new(x as f32, y as f32) * ts;
         let (xs, ys) = (lo.x as u32..hi.x as u32, lo.y as u32..hi.y as u32);
         if map.animations.is_empty() && map.flips.is_empty() {
             // The common case, kept exactly as cheap as before animations.
@@ -336,8 +339,8 @@ pub(crate) fn draw_tilemaps(ctx: &mut Ctx) {
                         continue;
                     }
                     let frame = map.sheet.frame(u32::from(tile));
-                    let pos = origin + Vec2::new(x as f32, y as f32) * ts;
-                    let instance = SpriteInstance::new(pos.into(), ts.into(), [0.0, 0.0], 0.0, color)
+                    let (min, max) = (line(x, y), line(x + 1, y + 1));
+                    let instance = SpriteInstance::new(min.into(), (max - min).into(), [0.0, 0.0], 0.0, color)
                         .with_uv(uv_region((frame.min / tex_size).into(), uv_size));
                     list.push(tex.id, map.z, instance);
                 }
@@ -359,14 +362,9 @@ pub(crate) fn draw_tilemaps(ctx: &mut Ctx) {
                     }
                     let frame = map.sheet.frame(u32::from(tile));
                     let uv = uv_region((frame.min / tex_size).into(), uv_size);
-                    let cell = origin + Vec2::new(x as f32, y as f32) * ts;
                     let flip = map.flips.get(i).copied().unwrap_or(0);
-                    let instance = if flip == 0 {
-                        SpriteInstance::new(cell.into(), ts.into(), [0.0, 0.0], 0.0, color)
-                    } else {
-                        let (size, rotation) = flipped(flip, ts);
-                        SpriteInstance::new((cell + ts * 0.5).into(), size.into(), [0.5, 0.5], rotation, color)
-                    };
+                    let (corner, size, rotation) = flipped(flip, line(x, y), line(x + 1, y + 1));
+                    let instance = SpriteInstance::new(corner.into(), size.into(), [0.0, 0.0], rotation, color);
                     list.push(tex.id, map.z, instance.with_uv(uv));
                 }
             }
@@ -393,18 +391,23 @@ fn animation_frames(map: &TileMap, time: f64, frame_of: &mut Vec<u16>) {
     }
 }
 
-/// The instance size and rotation that draw a tile flipped by `flip`
-/// (pivot at the tile's center). A diagonal flip is a quarter turn with one
-/// axis mirrored: the shader turns `(x, y)` into `(-y, x)` at +90°.
-fn flipped(flip: u8, ts: Vec2) -> (Vec2, f32) {
-    let sign = |on: bool| if on { -1.0 } else { 1.0 };
+/// The instance position, size and rotation that draw a tile from `min` to
+/// `max` flipped by `flip`, with the pivot at the image's top-left corner:
+/// placed by a corner, not the center, so that the tile's edges are exactly
+/// its neighbors'. A diagonal flip is a quarter turn with one axis
+/// mirrored: the shader turns `(x, y)` into `(-y, x)` at +90°.
+fn flipped(flip: u8, min: Vec2, max: Vec2) -> (Vec2, Vec2, f32) {
     let (fx, fy) = (flip & TileMap::FLIP_X != 0, flip & TileMap::FLIP_Y != 0);
+    let (left, right) = if fx { (max.x, min.x) } else { (min.x, max.x) };
+    let (top, bottom) = if fy { (max.y, min.y) } else { (min.y, max.y) };
+    let corner = Vec2::new(left, top);
     if flip & TileMap::FLIP_DIAGONAL == 0 {
-        (Vec2::new(ts.x * sign(fx), ts.y * sign(fy)), 0.0)
+        (corner, Vec2::new(right - left, bottom - top), 0.0)
     } else {
         // Turned a quarter: the x extent on screen comes from the size's y.
         (
-            Vec2::new(ts.y * sign(fy), -ts.x * sign(fx)),
+            corner,
+            Vec2::new(bottom - top, left - right),
             std::f32::consts::FRAC_PI_2,
         )
     }
@@ -417,10 +420,10 @@ mod tests {
     /// Where texture corner `corner` (0..1 each way) lands, as the sprite
     /// shader places it, relative to the tile's center.
     fn lands(flip: u8, corner: Vec2) -> Vec2 {
-        let (size, rot) = flipped(flip, Vec2::splat(16.0));
-        let local = (corner - Vec2::splat(0.5)) * size;
+        let (at, size, rot) = flipped(flip, Vec2::splat(-8.0), Vec2::splat(8.0));
+        let local = corner * size;
         let (s, c) = rot.sin_cos();
-        let p = Vec2::new(local.x * c - local.y * s, local.x * s + local.y * c);
+        let p = at + Vec2::new(local.x * c - local.y * s, local.x * s + local.y * c);
         Vec2::new(p.x.round(), p.y.round())
     }
 

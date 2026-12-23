@@ -77,7 +77,7 @@ impl AssetSource for CSource {
         &self.id
     }
 
-    fn read(&self, name: &str) -> std::io::Result<Vec<u8>> {
+    fn read(&self, name: &str) -> Result<Vec<u8>, ponko::error::Error> {
         let c_name = Self::c_name(name)?;
         let mut data: *const u8 = std::ptr::null();
         let mut len = 0usize;
@@ -88,21 +88,24 @@ impl AssetSource for CSource {
         const NOT_FOUND: u32 = PonkoStatus::PONKO_NOT_FOUND as u32;
         match status {
             OK if len == 0 => Ok(Vec::new()),
-            OK if data.is_null() => Err(std::io::Error::other(format!(
-                "asset source \"{}\" returned no bytes for \"{name}\"",
-                self.id
-            ))),
+            OK if data.is_null() => Err(ponko::error::Error::new(
+                ponko::error::ErrorKind::Io,
+                format!("asset source \"{}\" returned no bytes for \"{name}\"", self.id),
+            )),
             // SAFETY: the callback promised `len` readable bytes at `data`,
             // valid until the next call into this source.
             OK => Ok(unsafe { std::slice::from_raw_parts(data, len) }.to_vec()),
-            NOT_FOUND => Err(std::io::Error::new(
-                std::io::ErrorKind::NotFound,
+            NOT_FOUND => Err(ponko::error::Error::new(
+                ponko::error::ErrorKind::NotFound,
                 format!("\"{name}\" is not in asset source \"{}\"", self.id),
             )),
-            other => Err(std::io::Error::other(format!(
-                "asset source \"{}\" could not read \"{name}\" (status {})",
-                self.id, other
-            ))),
+            other => Err(ponko::error::Error::new(
+                ponko::error::ErrorKind::Io,
+                format!(
+                    "asset source \"{}\" could not read \"{name}\" (status {})",
+                    self.id, other
+                ),
+            )),
         }
     }
 
@@ -113,7 +116,7 @@ impl AssetSource for CSource {
                 Ok(c_name) => unsafe { contains(self.user, c_name.as_ptr()) },
                 Err(_) => false,
             },
-            None => !matches!(self.read(name), Err(e) if e.kind() == std::io::ErrorKind::NotFound),
+            None => !matches!(self.read(name), Err(e) if e.kind() == ponko::error::ErrorKind::NotFound),
         }
     }
 }
