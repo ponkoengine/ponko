@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use ponko::anim::{AnimationClip, Skeleton};
 use ponko::d3::Transform;
 use ponko::prelude::*;
-use ponko::render::{Material, Mesh, MeshLevels, Model, Texture};
+use ponko::render::{Material, Mesh, MeshLevels, Model};
 use serde_json::{Value, json};
 
 /// A folder in `assets/` of its own, gone with it.
