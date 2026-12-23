@@ -4176,6 +4176,8 @@ struct lobby_event {
     lobby_error error;
     /// Why the client left its room (left).
     lobby_leave_reason reason;
+    /// Relayed messages the server left out, more than it forwards (relay limited).
+    std::uint64_t dropped;
 };
 
 /// A client of a lobby server (Rust `ponko::net::lobby::LobbyClient`, the `ponko-lobby` program): rooms with
@@ -4209,7 +4211,7 @@ public:
         detail::check(ponko_lobby_next_event(raw_, &e, &found));
         if (!found) return std::nullopt;
         return lobby_event{e.kind, e.member, e.lane, std::vector<std::uint8_t>(e.bytes, e.bytes + e.len),
-                           std::string(e.text), e.error, e.reason};
+                           std::string(e.text), e.error, e.reason, e.dropped};
     }
     /// Makes a room for up to `size` members and joins it as host; the joined event brings its code.
     void create_room(std::uint16_t size) { detail::check(ponko_lobby_create_room(raw_, size)); }

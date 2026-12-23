@@ -193,20 +193,35 @@ pub struct ServerLimits {
     /// ```
     #[serde(default)]
     pub idle_timeout_ms: u64,
+    /// Relayed bytes a second the server takes from one address on average;
+    /// it drops the rest. A host sends each of its clients a part of this.
+    /// 0: not known.
+    /// ```
+    /// let n = ponko::net::lobby::protocol::ServerLimits::default().relay_bytes_per_second;
+    /// ```
+    #[serde(default)]
+    pub relay_bytes_per_second: u32,
 }
 
 impl ServerLimits {
     /// Limits with every field set, for a server implementation.
     /// ```
-    /// let l = ponko::net::lobby::protocol::ServerLimits::new(4096, 16, 256, 60_000);
+    /// let l = ponko::net::lobby::protocol::ServerLimits::new(4096, 16, 256, 60_000, 1_310_720);
     /// assert_eq!(l.max_room_size, 16);
     /// ```
-    pub const fn new(max_relay_bytes: u32, max_room_size: u16, max_meta_bytes: u32, idle_timeout_ms: u64) -> Self {
+    pub const fn new(
+        max_relay_bytes: u32,
+        max_room_size: u16,
+        max_meta_bytes: u32,
+        idle_timeout_ms: u64,
+        relay_bytes_per_second: u32,
+    ) -> Self {
         Self {
             max_relay_bytes,
             max_room_size,
             max_meta_bytes,
             idle_timeout_ms,
+            relay_bytes_per_second,
         }
     }
 }
@@ -337,6 +352,18 @@ pub enum Reply {
     /// let r = ponko::net::lobby::protocol::Reply::Unqueued;
     /// ```
     Unqueued,
+    /// This client's address sends more through the relay than the server
+    /// forwards. Told at most once a second.
+    /// ```
+    /// let r = ponko::net::lobby::protocol::Reply::RelayLimited { dropped: 12 };
+    /// ```
+    RelayLimited {
+        /// Relay messages dropped for it since the last time.
+        /// ```
+        /// let dropped: u64 = 12;
+        /// ```
+        dropped: u64,
+    },
     /// A request was not done.
     /// ```
     /// let r = ponko::net::lobby::protocol::Reply::Refused { error: ponko::net::lobby::LobbyError::RoomFull };
@@ -449,7 +476,7 @@ mod tests {
             Reply::Welcome {
                 version: VERSION,
                 member: MemberId::from_bits(9),
-                limits: ServerLimits::new(1, 2, 3, 4),
+                limits: ServerLimits::new(1, 2, 3, 4, 5),
             },
             Reply::Joined { room },
             Reply::MemberJoined {
@@ -462,6 +489,7 @@ mod tests {
                 host: MemberId::from_bits(2),
             },
             Reply::MetaChanged { meta: "x".into() },
+            Reply::RelayLimited { dropped: 3 },
             Reply::Left {
                 reason: LeaveReason::RoomClosed,
             },

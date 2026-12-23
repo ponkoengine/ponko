@@ -610,6 +610,11 @@ pub(super) trait PacketTransport: Send {
     fn departed(&mut self) -> Option<(SocketAddr, &'static str)> {
         None
     }
+    /// Bytes a second the carrier takes from this endpoint, for all peers
+    /// together, if it has a limit (the lobby relay).
+    fn carries(&self) -> Option<u32> {
+        None
+    }
     /// The signaling peer behind a session address (WebRTC).
     #[cfg(feature = "webrtc")]
     fn signal_peer(&self, _addr: SocketAddr) -> Option<u64> {
@@ -2100,6 +2105,16 @@ impl NetMessages {
     pub(crate) fn with_identity(mut self, identity: Identity) -> Self {
         self.identity = identity;
         self
+    }
+
+    /// Bytes a second the carrier takes for all peers together, if it has a
+    /// limit.
+    pub(crate) fn carries(&self) -> Option<u32> {
+        match &self.wire {
+            #[cfg(any(test, feature = "steam", feature = "webrtc", feature = "lobby"))]
+            Wire::Custom(t) => t.carries(),
+            _ => None,
+        }
     }
 
     /// Whether the connection to `peer` took what was sent so far. If not, a
