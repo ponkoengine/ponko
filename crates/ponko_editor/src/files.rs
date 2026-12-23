@@ -10,6 +10,7 @@ use crate::index::COOK;
 use crate::log::Level as Weight;
 use crate::panels::files::parent;
 use crate::project::{AssetKind, Project, kind_of};
+use crate::rearrange;
 use crate::settings::write_bytes;
 
 /// Files that run when they are opened. One that came with a project of
@@ -57,7 +58,7 @@ fn is_program(_: &Path) -> bool {
 }
 
 /// `names` with what is in the folders of them.
-fn with_contents(project: &Project, names: &[String]) -> Vec<String> {
+pub fn with_contents(project: &Project, names: &[String]) -> Vec<String> {
     let mut all: BTreeSet<&str> = names.iter().map(String::as_str).collect();
     for name in names {
         if project.asset(name).is_some_and(|a| a.folder) {
@@ -102,43 +103,6 @@ pub fn used_in_words(project: &Project, names: &[String]) -> Option<String> {
     Some(format!("used in {}", parts.collect::<Vec<_>>().join(", ")))
 }
 
-/// Moves assets to the trash, and closes the levels among them that have
-/// nothing unsaved.
-pub fn delete(editor: &mut Editor, names: &[String]) {
-    let Some(project) = &mut editor.project else { return };
-    // What is in a folder goes with it.
-    let inside = |name: &str| {
-        names
-            .iter()
-            .any(|n| name.strip_prefix(n.as_str()).is_some_and(|r| r.starts_with('/')))
-    };
-    let top: Vec<&String> = names.iter().filter(|n| !inside(n)).collect();
-    let files: Vec<_> = top.iter().map(|n| project.file(n)).collect();
-    let all = with_contents(project, names);
-    let done = crate::trash::put(&files);
-    project.rescan();
-    let gone = |name: &String| !project.file(name).exists();
-    let closed: Vec<String> = all.into_iter().filter(gone).collect();
-    for name in &closed {
-        if editor.level_named(name).is_some_and(|l| !l.doc.is_dirty()) {
-            editor.close_level(name);
-        }
-    }
-    let files = &mut editor.workspace.files;
-    files.recent.retain(|n| !closed.contains(n));
-    files.favourites.retain(|n| !closed.contains(n));
-    match done {
-        Ok(()) => {
-            let what = match top.as_slice() {
-                [one] => title(one).to_string(),
-                many => format!("{} files", many.len()),
-            };
-            editor.toast(Weight::Info, format!("{what} moved to the trash"));
-        }
-        Err(error) => editor.toast(Weight::Error, format!("Not deleted: {error}")),
-    }
-}
-
 fn title(name: &str) -> &str {
     name.rsplit('/').next().unwrap_or(name)
 }
@@ -170,6 +134,8 @@ pub fn check_title(title: &str) -> Result<(), String> {
         Err(format!("A name can't have {c:?} in it."))
     } else if title.ends_with(['.', ' ']) {
         Err("A name can't end with a dot or a space.".into())
+    } else if let Err(why) = check_web(title) {
+        Err(why)
     } else if TAKEN.contains(&stem.as_str()) || port(&stem) {
         Err(format!("Windows keeps the name {stem} for itself."))
     } else {
@@ -177,14 +143,28 @@ pub fn check_title(title: &str) -> Result<(), String> {
     }
 }
 
-/// Gives the file or folder `from` the name `to` in its folder; what it is
-/// called then, or `None` if that is what it was called before.
+/// Whether the web can load a file called `title`: an address ends at `#`,
+/// and `%` begins a number there.
+///
+/// # Errors
+/// Says why not.
+pub fn check_web(title: &str) -> Result<(), String> {
+    match title.chars().find(|c| "#%".contains(*c)) {
+        Some(c) => Err(format!(
+            "A name can't have {c:?} in it: the web doesn't find such a file."
+        )),
+        None => Ok(()),
+    }
+}
+
+/// Gives the file or folder `from` the name `to` in its folder, asking
+/// first if something names it.
 ///
 /// # Errors
 /// Says why it keeps its name.
-pub fn rename(editor: &mut Editor, from: &str, to: &str) -> Result<Option<String>, String> {
-    let Some(project) = &mut editor.project else {
-        return Ok(None);
+pub fn rename(editor: &mut Editor, from: &str, to: &str) -> Result<(), String> {
+    let Some(project) = &editor.project else {
+        return Ok(());
     };
     let to = to.trim();
     let folder = project.asset(from).is_some_and(|a| a.folder);
@@ -196,24 +176,15 @@ pub fn rename(editor: &mut Editor, from: &str, to: &str) -> Result<Option<String
         to.to_string()
     };
     if to == title(from) {
-        return Ok(None);
+        return Ok(());
     }
     check_title(&to)?;
     let target = match parent(from) {
-        "" => to.clone(),
+        "" => to,
         parent => format!("{parent}/{to}"),
     };
-    // On some systems `Crab.png` and `crab.png` are the same file.
-    let same = target.to_lowercase() == from.to_lowercase();
-    if !same && project.file(&target).exists() {
-        return Err(format!("There is a {to} already."));
-    }
-    std::fs::rename(project.file(from), project.file(&target)).map_err(|e| format!("Not renamed: {e}"))?;
-    project.rescan();
-    // What is open goes on under its new name.
-    editor.workspace.files.renamed(from, &target);
-    editor.renamed(from, &target);
-    Ok(Some(target))
+    rearrange::rename(editor, from, &target);
+    Ok(())
 }
 
 /// Copies files and folders, each beside itself; the names of the copies.
@@ -243,7 +214,7 @@ pub fn duplicate(editor: &mut Editor, names: &[String]) -> Vec<String> {
     copies
 }
 
-fn copy_all(from: &Path, to: &Path) -> std::io::Result<()> {
+pub fn copy_all(from: &Path, to: &Path) -> std::io::Result<()> {
     if !from.is_dir() {
         return copy_file(from, to);
     }
@@ -344,16 +315,20 @@ mod tests {
     #[test]
     fn a_new_name_keeps_the_ending_and_takes_no_other_file() {
         let mut editor = editor("file_names");
-        assert_eq!(
-            rename(&mut editor, "sea/fish.png", "shark"),
-            Ok(Some("sea/shark.png".into()))
-        );
-        assert_eq!(rename(&mut editor, "sea", "ocean"), Ok(Some("ocean".into())));
-        assert_eq!(rename(&mut editor, "crab.png", "Crab"), Ok(Some("Crab.png".into())));
-        assert_eq!(rename(&mut editor, "Crab.png", "Crab.png"), Ok(None));
-        for bad in ["crab-2.png", "a/b", "", ".crab", "con.png", "what?", "crab."] {
+        for (from, to) in [
+            ("sea/fish.png", "shark"),
+            ("sea", "ocean"),
+            ("crab.png", "Crab"),
+            ("Crab.png", "Crab.png"),
+        ] {
+            assert_eq!(rename(&mut editor, from, to), Ok(()));
+        }
+        for bad in ["a/b", "", ".crab", "con.png", "what?", "crab.", "50%.png"] {
             assert!(rename(&mut editor, "Crab.png", bad).is_err(), "{bad}");
         }
+        assert!(editor.files.asking.is_none());
+        rename(&mut editor, "Crab.png", "crab-2.png").unwrap();
+        assert!(editor.files.asking.is_some(), "that one is taken");
         let project = editor.project.as_ref().unwrap();
         assert!(project.asset("ocean/shark.png").is_some() && project.asset("Crab.png").is_some());
     }

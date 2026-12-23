@@ -97,7 +97,7 @@ fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     let project = field.env.project;
     let fits = |file: &DraggedFile| {
         let of = project.map_or_else(|| kind_of(&file.0), |p| p.kind(&file.0));
-        kind == AssetKind::Other || of == kind
+        file.1.contains(&file.0) && (kind == AssetKind::Other || of == kind)
     };
     // All fields that could take it, so nobody has to try.
     let dragged = egui::DragAndDrop::payload::<DraggedFile>(ui.ctx());

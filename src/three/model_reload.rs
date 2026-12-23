@@ -117,12 +117,15 @@ impl Graphics {
     fn reload_model(&mut self, path: &str) -> Result<Option<Reloaded>, String> {
         let at = assets::resolve(path)?;
         let file = Origin::File(at.clone());
-        let Some(mesh) = self.assets3d.loaded.get(&file).copied() else {
+        let stand_in = self.stand_ins.meshes.get(path).filter(|m| self.is_live(**m));
+        let Some(mesh) = self.assets3d.loaded.get(&file).or(stand_in).copied() else {
             return Ok(None);
         };
         let bytes = assets::read(&at).map_err(|e| e.to_string())?;
         let (mut loaded, image_keys) = self.decode_gltf(path, &bytes, true).map_err(|e| e.to_string())?;
         // From here on nothing fails.
+        self.stand_ins.meshes.remove(path);
+        self.assets3d.loaded.insert(file.clone(), mesh);
         let mut notes = Vec::new();
         let levels = Self::take_levels(&mut loaded);
         let size = loaded.data.extent();

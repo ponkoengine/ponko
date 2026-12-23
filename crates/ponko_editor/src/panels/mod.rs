@@ -4,10 +4,12 @@
 //! To add one: write `my_panel.rs` with a type that is a [`Panel`] and an
 //! `inventory::submit! { PanelDef { .. } }`, and name the file below.
 
+mod check;
 pub mod files;
 pub mod hierarchy;
 mod inspector;
 mod log;
+mod uses;
 
 use eframe::egui::Ui;
 

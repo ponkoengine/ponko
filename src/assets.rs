@@ -1251,6 +1251,17 @@ pub(crate) fn read(path: &Path) -> std::io::Result<Vec<u8>> {
     std::fs::read(path)
 }
 
+/// Where asset `name` is on the disk, or would be if it were there; `None`
+/// for one in a pack.
+pub(crate) fn place_of(sources: &SharedSources, name: &str) -> Option<PathBuf> {
+    match sources.locate(name) {
+        Some(Origin::File(file)) => Some(file),
+        Some(_) => None,
+        None if Path::new(name).is_absolute() => Some(name.into()),
+        None => write_path(&asset_roots(), name).ok(),
+    }
+}
+
 /// Where [`write`] puts `name` given asset folders `roots`: over the first
 /// existing file, else into the first folder that exists (or the first one).
 #[cfg(not(target_arch = "wasm32"))]

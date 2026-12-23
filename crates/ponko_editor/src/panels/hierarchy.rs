@@ -1242,7 +1242,8 @@ fn load(ctx: &egui::Context) -> Option<Load> {
     if let Some(folder) = DragAndDrop::payload::<DraggedFolder>(ctx) {
         return Some(Load::Folder(folder.0));
     }
-    DragAndDrop::payload::<DraggedFile>(ctx).map(Load::File)
+    let files = DragAndDrop::payload::<DraggedFile>(ctx);
+    files.filter(|files| !files.1.is_empty()).map(Load::File)
 }
 
 /// What can be added to the level in front: the presets, and the prefabs it

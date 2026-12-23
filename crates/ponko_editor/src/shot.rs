@@ -97,6 +97,7 @@ pub fn take(options: &Options, project: Option<PathBuf>, open: Option<String>) -
     let mut app = App::new(&ctx, Some(gpu), settings, size);
     app.editor.reads_components = false;
     app.editor.opens_programs = false;
+    crate::trash::ASIDE.store(true, std::sync::atomic::Ordering::Relaxed);
     let mut studio = Studio {
         ctx,
         app,

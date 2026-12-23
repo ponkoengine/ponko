@@ -20,7 +20,7 @@ use crate::settings::Settings;
 use crate::stage::Gpu;
 use crate::theme::{self, size, space, theme};
 use crate::widgets::{self, icon, icon_button};
-use crate::{icons, import, logo, palette, panels, preview, start};
+use crate::{icons, import, logo, palette, panels, preview, rearrange, start};
 
 pub struct App {
     pub editor: Editor,
@@ -80,6 +80,7 @@ impl App {
             status_bar(ui, &mut self.editor);
             question(ui, &mut self.editor);
             import::question(ui, &mut self.editor);
+            rearrange::bar(ui, &mut self.editor);
             crate::physics::bar(ui, &mut self.editor);
             let around = Frame::new().fill(theme(ui).base).inner_margin(Margin::same(4));
             let shown = egui::CentralPanel::no_frame().show(ui, |ui| {
@@ -92,6 +93,7 @@ impl App {
         }
         preview::ui(&ctx, &mut self.editor);
         palette::ui(&ctx, &mut self.editor);
+        rearrange::window(&ctx, &mut self.editor);
         toasts(&ctx, &mut self.editor);
         self.do_requests();
         self.end_joined_edits(&ctx);
@@ -185,6 +187,16 @@ impl App {
             Request::Command(id) => self.editor.run(id),
             Request::Panel(id) => dock::show(&mut self.dock, Tab::Panel(id.to_string())),
             Request::Open(name) => dock::open_asset(&mut self.editor, &mut self.dock, &name),
+            Request::Show(name, entity) => {
+                dock::open_asset(&mut self.editor, &mut self.dock, &name);
+                if let Some(id) = entity
+                    && let Some(level) = self.editor.level_mut().filter(|l| l.name == name)
+                    && level.doc.entity(id).is_some()
+                {
+                    level.selection.set([id]);
+                    level.framing = Some(crate::level::Framing::Selection);
+                }
+            }
             Request::OpenProject(folder) => self.editor.leave(Leaving::OpenProject(folder)),
             Request::SwitchProject(folder) => self.open_project(&folder),
             Request::Renamed(from, to) => dock::rename(&mut self.dock, &mut self.open, &from, &to),
@@ -574,6 +586,7 @@ fn toasts(ctx: &egui::Context, editor: &mut Editor) {
     }
     let t = theme::of(ctx);
     let mut gone = None;
+    let mut run = None;
     egui::Area::new(Id::unique("toasts"))
         .order(Order::Foreground)
         .anchor(Align2::RIGHT_BOTTOM, Vec2::new(-16.0, -36.0))
@@ -593,9 +606,20 @@ fn toasts(ctx: &egui::Context, editor: &mut Editor) {
                         .inner_margin(Margin::symmetric(12, 9));
                     let shown = card.show(ui, |ui| {
                         ui.set_max_width(360.0);
-                        ui.horizontal(|ui| {
+                        let line = Vec2::new(360.0, 18.0);
+                        ui.allocate_ui_with_layout(line, Layout::left_to_right(Align::Center), |ui| {
                             ui.label(widgets::icon(icon).color(color));
-                            ui.add(egui::Label::new(toast.text.as_str()).wrap());
+                            let button = if toast.button.is_some() { 64.0 } else { 0.0 };
+                            ui.scope(|ui| {
+                                ui.set_max_width(ui.available_width() - button);
+                                ui.add(egui::Label::new(toast.text.as_str()).wrap());
+                            });
+                            if let Some((text, command)) = toast.button
+                                && widgets::small_button(ui, text).clicked()
+                            {
+                                run = Some(command);
+                                gone = Some(i);
+                            }
                         });
                     });
                     if shown.response.interact(Sense::click()).clicked() {
@@ -607,6 +631,9 @@ fn toasts(ctx: &egui::Context, editor: &mut Editor) {
         });
     if let Some(i) = gone {
         editor.toasts.remove(i);
+    }
+    if let Some(command) = run {
+        editor.request(Request::Command(command));
     }
 }
 

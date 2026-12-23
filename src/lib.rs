@@ -350,6 +350,7 @@ pub mod sheet;
 pub mod skeleton2d;
 pub mod spatial;
 mod sprite_material;
+mod stand_in;
 pub mod state;
 #[cfg(feature = "steam")]
 pub mod steam;
