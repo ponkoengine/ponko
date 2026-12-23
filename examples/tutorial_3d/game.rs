@@ -88,54 +88,10 @@ actions! {
 
 /// Keys and a gamepad, bound to the same actions.
 pub fn bindings() -> ActionMap {
-    let pad = GamepadSelector::Any; // whichever controller the player uses
     let mut map = ActionMap::default();
-    map.set(
-        "move",
-        Action::Axis2(vec![
-            Axis2Binding::Keys {
-                left: Key::A,
-                right: Key::D,
-                up: Key::W,
-                down: Key::S,
-            },
-            Axis2Binding::Keys {
-                left: Key::Left,
-                right: Key::Right,
-                up: Key::Up,
-                down: Key::Down,
-            },
-            Axis2Binding::Gamepad {
-                pad,
-                stick: GamepadStick::Left,
-                deadzone: 0.2,
-            },
-        ]),
-    );
-    map.set(
-        "turn",
-        Action::Axis(vec![
-            AxisBinding::Keys {
-                negative: Key::Q,
-                positive: Key::E,
-            },
-            AxisBinding::Gamepad {
-                pad,
-                axis: GamepadAxis::RightStickX,
-                deadzone: 0.2,
-            },
-        ]),
-    );
-    map.set(
-        "jump",
-        Action::Button(vec![
-            ButtonBinding::Key(Key::Space),
-            ButtonBinding::Gamepad {
-                pad,
-                button: GamepadButton::South,
-            },
-        ]),
-    );
+    map.move2d("move"); // WASD, arrow keys, left stick and d-pad
+    map.axis("turn", ([Key::Q, Key::E], GamepadAxis::RightStickX));
+    map.button("jump", (Key::Space, GamepadButton::South));
     map
 }
 

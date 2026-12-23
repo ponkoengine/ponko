@@ -53,8 +53,7 @@ fn main() {
             Ok(_) => println!("phone: storage gave back other bytes"),
             Err(e) => println!("phone: storage failed: {e}"),
         }
-        ctx.input
-            .set_action("keyboard", Action::Button(vec![ButtonBinding::Gesture(Gesture::Tap)]));
+        ctx.input.set_action("keyboard", Action::button(Gesture::Tap));
         if std::env::var("PONKO_PHONE_KEYBOARD").is_ok_and(|v| v == "1") {
             ctx.input.set_ime_allowed(true);
         }

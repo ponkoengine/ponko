@@ -146,7 +146,8 @@ bind keys and gamepad buttons to the names once
 ```
 
 `walk` is an axis from -1 to 1, fed by the arrow keys, A and D, and a
-gamepad's left stick. `jump` and `menu` are buttons. `actions!` makes `Act`,
+gamepad's left stick: a pair of keys is `[negative, positive]`, and several
+sources go in a tuple. `jump` and `menu` are buttons. `actions!` makes `Act`,
 a struct of ids looked up once, so a typo in a name is reported at startup
 instead of reading false forever.
 

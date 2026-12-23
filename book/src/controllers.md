@@ -269,10 +269,7 @@ write the bindings once and install a copy per player with `Action::for_pad`:
 ```rust
 # use ponko::prelude::*;
 # fn setup(ctx: &mut Ctx) {
-let jump = Action::Button(vec![ButtonBinding::Gamepad {
-    pad: GamepadSelector::Any,
-    button: GamepadButton::South,
-}]);
+let jump = Action::button(GamepadButton::South);
 ctx.input.set_action("jump.p1", jump.for_pad(GamepadSelector::Player(0)));
 ctx.input.set_action("jump.p2", jump.for_pad(GamepadSelector::Player(1)));
 # }

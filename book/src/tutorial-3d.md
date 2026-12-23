@@ -115,8 +115,8 @@ The yard:
 ## Step 2: a character controller and a camera
 
 Named actions first, as in 2D ([Named input actions](actions.md)): a 2D
-`move` axis for WASD, the arrow keys and the left stick, a `turn` axis for Q,
-E and the right stick, and `jump`.
+`move` axis for WASD, the arrow keys, the left stick and the d-pad (`move2d`
+binds them all), a `turn` axis for Q, E and the right stick, and `jump`.
 
 ```rust
 {{#include ../../examples/tutorial_3d/game.rs:bindings}}

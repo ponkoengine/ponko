@@ -823,6 +823,8 @@ enum PonkoActionSource
   PONKO_ACTION_GESTURE = 7,
   PONKO_ACTION_GESTURE_AXIS = 8,
   PONKO_ACTION_DRAG = 9,
+  PONKO_ACTION_GAMEPAD_BUTTONS = 10,
+  PONKO_ACTION_GAMEPAD_BUTTONS2 = 11,
 };
 #ifndef __cplusplus
 typedef uint32_t PonkoActionSource;

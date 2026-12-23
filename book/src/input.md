@@ -12,6 +12,29 @@ Input is read from `ctx` in any system. Every kind works the same way:
 frame it came up. A tap shorter than a frame still shows up as pressed and
 released.
 
+**Start with actions.** Name what the player can do and bind keys and
+controller buttons to it once; the game then reads the name, works with a
+controller from the first day and can offer rebinding later:
+
+```rust
+# use ponko::prelude::*;
+fn setup(ctx: &mut Ctx) {
+    let mut map = ActionMap::default();
+    map.move2d("move"); // WASD, arrow keys, left stick and d-pad
+    map.button("jump", (Key::Space, GamepadButton::South));
+    ctx.input.set_actions(map);
+}
+
+fn walk(ctx: &mut Ctx) {
+    let direction = ctx.input.action_axis2("move"); // at most 1 long, y down
+    if ctx.input.action_pressed("jump") { /* ... */ }
+#   let _ = direction;
+}
+```
+
+[Named input actions](actions.md) has the rest. This chapter is about the
+devices themselves, for tools, prototypes and what actions don't cover.
+
 ### Presses in simulation systems
 
 [Simulation systems](systems.md) run on their own clock: a frame runs no tick

@@ -512,12 +512,32 @@ fn pad_glyphs(action: &Action, mine: impl Fn(GamepadSelector) -> bool, family: C
             {
                 return Glyphs::from_slice(&[Glyph::Axis(family, axis)]);
             }
+            if let AxisBinding::Buttons {
+                pad: p,
+                negative,
+                positive,
+            } = *a
+                && (!only_mine || mine(p))
+            {
+                return Glyphs::from_slice(&[Glyph::Button(family, negative), Glyph::Button(family, positive)]);
+            }
         }
         for a in action.axes2() {
             if let Axis2Binding::Gamepad { pad: p, stick, .. } = *a
                 && (!only_mine || mine(p))
             {
                 return Glyphs::from_slice(&[Glyph::Stick(family, stick)]);
+            }
+            if let Axis2Binding::Buttons {
+                pad: p,
+                left,
+                right,
+                up,
+                down,
+            } = *a
+                && (!only_mine || mine(p))
+            {
+                return Glyphs::from_slice(&[up, left, down, right].map(|b| Glyph::Button(family, b)));
             }
         }
     }
