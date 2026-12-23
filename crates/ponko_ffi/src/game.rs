@@ -5,7 +5,7 @@ use std::ffi::{CStr, c_char, c_void};
 use ponko::prelude::{Ctx, Game, IntoSystem, Phase, Plugin, SystemId};
 
 use crate::ctx::{PonkoCtx, with_ctx};
-use crate::{Failure, PonkoStatus, PonkoWorld, boundary, error, invalid, owned_world};
+use crate::{Failure, PonkoStatus, PonkoWorld, boundary, error, invalid, invalid_owned, owned_world};
 
 /// A game being set up. Run it with `ponko_game_run` (window) or
 /// `ponko_game_run_headless`; both consume it. Free it only if never run.
@@ -42,6 +42,37 @@ pub unsafe extern "C" fn ponko_game_new(title: *const c_char, width: u32, height
         let title = unsafe { name(title)? };
         result = Box::into_raw(Box::new(PonkoGame {
             game: Some(Game::new(title, width, height)),
+        }));
+        Ok(())
+    });
+    result
+}
+
+/// Starts a game from its project file, `file` in `assets/` (usually
+/// `project.json`): title, window, physics, keys, languages and the first
+/// level (Rust `Game::from_project`). What is set on the game after this counts
+/// more than the file. The level is loaded after the setups; a setup that
+/// spawns entities calls `ponko_ctx_load_start_level` first. Returns null if
+/// there is no such file (see `ponko_last_error`).
+///
+/// Ownership: the returned game is the caller's (null on failure); free it with
+/// ponko_game_free. ponko_game_run and ponko_game_run_headless free it instead.
+///
+/// # Safety
+/// `file` must be a NUL-terminated string.
+/// ```
+/// let g = unsafe { ponko_ffi::ponko_game_from_project(c"no/project.json".as_ptr()) };
+/// assert!(g.is_null());
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_game_from_project(file: *const c_char) -> *mut PonkoGame {
+    let mut result = std::ptr::null_mut();
+    boundary(|| {
+        // SAFETY: caller supplies a NUL-terminated string.
+        let file = unsafe { name(file)? };
+        let project = ponko::project::Project::read(file).map_err(invalid_owned)?;
+        result = Box::into_raw(Box::new(PonkoGame {
+            game: Some(Game::from_project(project)),
         }));
         Ok(())
     });
@@ -1095,7 +1126,12 @@ pub unsafe extern "C" fn ponko_game_run_headless(
         }
         // SAFETY: checked non-null; caller supplies writable storage.
         unsafe { out_world.write(std::ptr::null_mut()) };
-        let world = game.run_headless_with(ticks, setup_fn(setup, user));
+        // Before the first level of a project, as in a window: it registers
+        // the components the level has.
+        let world = game
+            .setup(setup_fn(setup, user))
+            .try_run_headless(ticks)
+            .map_err(invalid_owned)?;
         // SAFETY: as above.
         unsafe { out_world.write(owned_world(world)) };
         Ok(())

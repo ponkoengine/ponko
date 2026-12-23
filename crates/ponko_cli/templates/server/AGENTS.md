@@ -25,6 +25,7 @@ servers: <https://ponko.dev/guide/servers.html>.
 - `src/main.rs`: starts the server with `run_server` (signals, tick
   reports, JSON logs, shutdown grace).
 - `examples/client.rs`: the bot client.
+- `assets/project.json`: its name and what `ponko package` ships.
 - `assets/settings.json`: numbers to tune.
 
 ## Operating it

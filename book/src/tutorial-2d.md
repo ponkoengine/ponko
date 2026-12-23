@@ -92,8 +92,16 @@ will look at the end; for now, add it with only the first plugin,
 {{#include ../../examples/tutorial_2d/game.rs:game}}
 ```
 
-Like the template's, it returns a `Game` ready to `run()`; the plugins
-hold all of its setup. So
+Like the template's, it returns a `Game` ready to `run()`. Its title and the
+size of its window are in the [project file](project.md), your
+`assets/project.json` (write `ponko::project!()` for that one):
+
+```json
+{{#include ../../assets/tutorial_2d/project.json}}
+```
+
+Take out the `"start"` and `"physics"` lines that the template has there: the
+plugins load the level and set the gravity themselves. So
 `src/main.rs` stays as the template wrote it, calling `game().run()` (or
 `run_headless` without a window), and the tests in
 [step 6](#step-6-test-it) add their settings to the same `game()`.
@@ -247,7 +255,7 @@ and the plugin:
 {{#include ../../examples/tutorial_2d/game.rs:saves}}
 ```
 
-- `app_id` names the game's folder (`crab-cove`); pick it once and keep it.
+- The project's `"id"` names the folder of the saves; pick it once and keep it.
 - `ctx.storage.read_json` reads the file at startup. A missing file is a
   first run, so the default (zero) is right; `unwrap_or_default` treats a
   damaged file the same way. [Saves and settings](storage.md#reading-and-writing)
@@ -302,17 +310,8 @@ in
 
 ## Step 7: package it, and put it on the web
 
-`Cargo.toml`'s `[package.metadata.ponko]` table says what players get. Give
-the game its name and an id:
-
-```toml
-[package.metadata.ponko]
-name = "Crab Cove"
-id = "com.example.crab-cove"   # a reverse-DNS id you own
-assets = ["assets"]
-```
-
-Then:
+The title and the `"id"` in `assets/project.json` name the app players get. An
+app id is a reverse-DNS name you own, such as `com.example.crab-cove`. Then:
 
 ```sh
 ponko package

@@ -262,6 +262,8 @@ pub struct Ctx {
     pub(crate) scene_file: Option<String>,
     /// The reflected resources right after that scene was loaded.
     pub(crate) scene_resources: serde_json::Map<String, serde_json::Value>,
+    /// From `Game::from_project`.
+    pub(crate) project: Option<Box<crate::project::RunningProject>>,
     /// The look of the level that is on the screen.
     pub(crate) look: crate::look::show::ShownLook,
     /// The editor's undo and redo history and Play snapshot, shared by the
@@ -590,6 +592,7 @@ impl Ctx {
             scene_loads: 0,
             scene_file: None,
             scene_resources: serde_json::Map::new(),
+            project: None,
             look: Default::default(),
             editor: crate::editor::Editor::default(),
             input: Input::new(),
@@ -1502,6 +1505,11 @@ impl Ctx {
                 Asset::Look => {
                     self.reload_look();
                     self.assets.report_reload(name, Ok(()));
+                    continue;
+                }
+                Asset::Project => {
+                    let applied = self.reload_project(&name, &file);
+                    self.assets.report_reload(name, applied);
                     continue;
                 }
                 Asset::Mixer => {

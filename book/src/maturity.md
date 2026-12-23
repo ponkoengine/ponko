@@ -29,7 +29,7 @@ are written in `STABILITY.md`; here they are again:
   `python3 scripts/maturity.py` fails when a chapter or a top-level module
   has no level, and regenerates the list and the module docs (`--write`).
 
-Chapters: 0 proven, 87 tested, 10 experimental.
+Chapters: 0 proven, 89 tested, 10 experimental.
 
 ## Chapters
 
@@ -75,6 +75,8 @@ Chapters: 0 proven, 87 tested, 10 experimental.
 | [Several cameras: split screen and minimaps](viewports.md) | **tested** | none | a reference game that uses it |
 | [3D: meshes, materials and the sun](3d.md) | **tested** | Shard Grove, played headless by `tests/shard_grove.rs`; its package is played headless in the list of checks | Shard Grove's frame-time baseline for the `baseline` and `webgl2` tiers (`desktop` is recorded on Windows and macOS), and its web build and window played by a person on a real GPU of each OS (#454) |
 | [Materials as files](materials.md) | **tested** | none | a reference game that uses it |
+| [The project file](project.md) | **tested** | Coin Dash and Ember Hop take their title, window and package from it | a reference game with a first level, layers and languages in it |
+| [The look of a level](looks.md) | **tested** | none | a reference game that uses it |
 | [3D physics: bodies, terrain, characters and vehicles](physics3d.md) | **tested** | Shard Grove (character controller), headless only | Shard Grove's package played on each OS |
 | [3D navigation meshes](navigation3d.md) | **tested** | Shard Grove (crawlers on the navmesh), headless only | Shard Grove's package played on each OS |
 | [Crowds: thousands of animated characters](crowds.md) | **tested** | none | a reference game that uses it |
@@ -169,6 +171,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::interact` | **tested** | its own rustdoc |
 | `ponko::inventory` | **tested** | [Handles: freeing what you made](handles.md) |
 | `ponko::locale` | **tested** | [Localization](localization.md) |
+| `ponko::look` | **tested** | [The look of a level](looks.md) |
 | `ponko::math` | **tested** | its own rustdoc |
 | `ponko::mods` | **tested** | [Mods: what players can add and change](mods.md) |
 | `ponko::moving_platform` | **tested** | its own rustdoc |
@@ -178,6 +181,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::particles` | **tested** | [Drawing](drawing.md) |
 | `ponko::perf` | **tested** | [Performance and profiling](profiling.md) |
 | `ponko::planet` | **tested** | its own rustdoc |
+| `ponko::project` | **tested** | [The project file](project.md) |
 | `ponko::random` | **tested** | [Randomness, determinism and saving](determinism.md) |
 | `ponko::reflect` | **tested** | [Reflection: components as JSON](reflection.md) |
 | `ponko::render` | **tested** | [3D: meshes, materials and the sun](3d.md) |

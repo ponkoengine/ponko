@@ -216,8 +216,7 @@ caves are built so that this simple player gets through them:
 
 ## Packaging and the smoke test
 
-The root `Cargo.toml` describes the package in
-`[package.metadata.ponko.examples.ember_hop]`: its name, id, the
+`assets/ember_hop/project.json` describes the package: its title, id, the
 `assets/ember_hop` folder, the licenses, `CONTENT-NOTICES.txt` and a readme
 for players. `ponko package --example ember_hop --features physics` builds
 it, runs its own smoke run, and archives it. `ember_hop --smoke
