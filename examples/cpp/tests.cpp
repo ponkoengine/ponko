@@ -2925,6 +2925,36 @@ static void particles2d() {
     });
 }
 
+// An effect plays once and its entity goes by itself; a stopped emitter goes when it is over.
+static void effects() {
+    ponko::entity on_torch = 0, looping = 0;
+    int alive_early = 0;
+    auto world = ponko::game("effects", 1, 1)
+        .sim_system([&](ponko::ctx& ctx) {
+            if (ctx.sim_tick() == 5) {
+                alive_early = ctx.world().alive(on_torch) + ctx.world().alive(looping);
+                ctx.particle_stop(looping);
+            }
+        }, "look")
+        .run_headless(120, [&](ponko::ctx& ctx) {
+            const auto sparks = ponko::particle_settings().rate(0).burst(8).lifetime(0.2f, 0.4f);
+            const auto puff = ponko::particle_settings2d().rate(0).burst(8).lifetime(0.2f, 0.4f);
+            ctx.play_effect(puff, {10, 20});
+            ctx.play_effect(puff, {10, 20}, ponko::vec2{0, -1});
+            ctx.play_effect(sparks, {0, 1, 0}, ponko::vec3{1, 0, 0});
+            auto torch = ctx.world().spawn(ponko::transform3d_at({3, 0, 0}));
+            on_torch = ctx.play_effect_on(torch, sparks, {0, 1, 0});
+            CHECK(ctx.world().get<ponko::transform3d>(on_torch).position.y == 1);
+            looping = ctx.world().spawn(ponko::transform3d_at({0, 0, 0}));
+            ctx.set_particle_emitter3d(looping, ponko::particle_settings().rate(20).lifetime(0.2f, 0.4f));
+            ctx.particle_then_despawn(looping);
+            throws([&] { ctx.play_effect(ponko::particle_settings().lifetime(0, 1), {0, 0, 0}); });
+            throws([&] { ctx.particle_stop(torch); });
+        });
+    CHECK(alive_early == 2);
+    CHECK(!world.alive(on_torch) && !world.alive(looping));
+}
+
 // A 4 x 4 m floor facing up, as a glTF file.
 static void ribbons_and_decals() {
     const auto file = std::filesystem::temp_directory_path() / "ponko-cpp-floor.gltf";
@@ -6432,6 +6462,7 @@ int main() {
     navigation_save_load();
     particles3d();
     particles2d();
+    effects();
     ragdolls();
     contacts3d();
     ribbons_and_decals();
