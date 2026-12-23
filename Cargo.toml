@@ -500,7 +500,7 @@ aseprite-source = ["dep:ponko_aseprite"]
 bench-internals = []
 # Contributors only: builds the offscreen GPU tests and the renderer's
 # benchmarks (`src/render/*_render_test.rs`, `*_bench.rs`; the guide's "GPU
-# regression tests") into the engine's unit tests. They are a quarter of the
+# regression tests") into the engine's unit tests. They are a sixth of the
 # engine's lines, so without this feature the unit tests build faster. It
 # changes nothing outside `cargo test`.
 gpu-tests = ["3d", "window"]

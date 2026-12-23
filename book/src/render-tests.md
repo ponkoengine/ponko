@@ -28,7 +28,7 @@ cargo test -p ponko --lib --features gpu-tests regression_render_test -- --nocap
 ```
 
 They are only built with the `gpu-tests` feature (which turns on `3d`): the
-suites are a quarter of the engine's code, and every other unit test would
+suites are a sixth of the engine's code, and every other unit test would
 wait for them to compile. Without it, `cargo test render_test` runs nothing
 and says so. `cargo test --workspace --features ponko/gpu-tests` runs them
 with everything else.
