@@ -18,8 +18,10 @@ fn tile(world: &mut World, i: i32) -> Entity {
     world.spawn_derived((A(i), Tile(format!("tile {i}"))))
 }
 
+type Row = (Entity, Option<A>, Option<B>, Option<C>, Option<D>);
+
 /// The simulation's entities in the order queries visit them.
-fn visit(world: &mut World) -> Vec<(Entity, Option<A>, Option<B>, Option<C>, Option<D>)> {
+fn visit(world: &mut World) -> Vec<Row> {
     let mut query = world.query::<(Entity, Option<&A>, Option<&B>, Option<&C>, Option<&D>)>();
     let all = query.iter();
     all.filter(|(e, ..)| !e.is_derived())
