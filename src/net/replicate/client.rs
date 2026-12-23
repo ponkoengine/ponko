@@ -32,6 +32,24 @@ struct Slot {
     seq: Option<u64>,
 }
 
+impl Slot {
+    /// The component its entity has.
+    fn replica(&self, id: u32) -> Replica {
+        Replica {
+            id: NetId(id),
+            owner: self.meta.owner,
+            epoch: self.meta.epoch,
+            mine: self.mine,
+        }
+    }
+}
+
+/// Whether `e` is the entity replication spawned for net id `id`. After a
+/// level was loaded the same handle may be one of the level's own entities.
+fn is_replica(world: &World, e: Entity, id: u32) -> bool {
+    world.get::<Replica>(e).is_some_and(|r| r.id == NetId(id))
+}
+
 /// One received record of an id, kept as a possible baseline.
 #[derive(Clone, Copy, Default)]
 struct Hist {
@@ -80,6 +98,10 @@ pub(crate) struct Client {
     /// The newest server tick received.
     pub(crate) server_tick: u64,
     pub(crate) stats: ClientStats,
+    /// The world the replicas are in: its id, and how often it was cleared.
+    /// Another one (a level was loaded) has none of them, and may use their
+    /// ids for its own entities.
+    world: Option<(u64, u64)>,
     // Scratch, reused every packet.
     pending: Vec<Pending>,
     decoded_words: Vec<u32>,
@@ -93,8 +115,8 @@ impl Client {
     /// Despawns every replica and forgets the session.
     pub(crate) fn reset(&mut self, world: &mut World, inputs: Option<&mut (dyn InputStream + 'static)>) {
         let mut inputs = inputs;
-        for slot in &self.slots {
-            if let Some(e) = slot.entity {
+        for (id, slot) in self.entries() {
+            if let Some(e) = slot.entity.filter(|&e| is_replica(world, e, id)) {
                 if slot.mine
                     && let Some(i) = inputs.as_deref_mut()
                 {
@@ -103,11 +125,77 @@ impl Client {
                 world.despawn(e);
             }
         }
-        let stats = self.stats;
-        *self = Self::default();
-        self.stats = stats;
+        *self = Self {
+            stats: self.stats,
+            world: self.world,
+            ..Self::default()
+        };
         if let Some(i) = inputs {
             i.reset();
+        }
+    }
+
+    /// Every id that had a record, with its slot, in the order of the ids.
+    fn entries(&self) -> impl Iterator<Item = (u32, &Slot)> {
+        let rows = self.rows.iter().enumerate();
+        rows.filter_map(|(id, &row)| Some((id as u32, self.slots.get(row as usize)?)))
+    }
+
+    /// Puts every replica back after the game replaced the world (it loaded
+    /// a level, or cleared it), from the newest record of each: the server
+    /// won't send again what doesn't change. The entities now under their
+    /// old ids are the game's and stay as they are.
+    pub(crate) fn follow_world(
+        &mut self,
+        kinds: &[Kind],
+        stride: usize,
+        world: &mut World,
+        inputs: Option<&mut (dyn InputStream + 'static)>,
+    ) {
+        let now = Some((world.id(), world.clears()));
+        if self.world == now {
+            return;
+        }
+        let first = self.world.is_none();
+        self.world = now;
+        if first {
+            return;
+        }
+        let mut inputs = inputs;
+        let predicted = inputs.as_deref().map_or(0, |i| i.predicted());
+        let hz = if self.hz > 0.0 { self.hz } else { 60.0 };
+        let time = self.server_tick as f64 / hz;
+        for id in 0..self.rows.len() as u32 {
+            let Some(row) = self.row(id) else { continue };
+            let slot = self.slots[row];
+            if slot.entity.is_none_or(|e| is_replica(world, e, id)) {
+                continue;
+            }
+            // The newest record applied is the newest one kept.
+            let Some(at) = slot.seq.and_then(|seq| self.baseline(row, seq)) else {
+                self.slots[row].entity = None;
+                continue;
+            };
+            let from = (row * HISTORY + at) * stride;
+            let words = &self.hist_words[from..from + stride];
+            let e = world.spawn((slot.replica(id),));
+            for (k, kind) in kinds.iter().enumerate() {
+                if slot.present & (1 << k) == 0 {
+                    continue;
+                }
+                let value = &words[kind.offset..kind.offset + kind.words()];
+                if slot.mine
+                    && predicted & (1 << k) != 0
+                    && let Some(i) = inputs.as_deref_mut()
+                {
+                    // From the server's state, with the inputs it hasn't
+                    // applied: where the prediction was.
+                    i.client_state(world, e, k, value, self.input_ack, slot.meta.epoch, &mut self.stats);
+                } else if slot.mine || !kind.access.buffer(world, e, time, value) {
+                    kind.access.write(world, e, value);
+                }
+            }
+            self.slots[row].entity = Some(e);
         }
     }
 
@@ -281,7 +369,7 @@ impl Client {
             if !self.is_news(id, seq) {
                 continue;
             }
-            if let Some(e) = slot.entity {
+            if let Some(e) = slot.entity.filter(|&e| is_replica(world, e, self.destroys[k])) {
                 if slot.mine
                     && let Some(i) = inputs.as_deref_mut()
                 {
@@ -303,13 +391,13 @@ impl Client {
             let words = &self.decoded_words[p.at..p.at + stride];
             let slot = self.slots[id];
             let mine = self.me.is_some() && p.meta.owner == self.me;
-            let replica = Replica {
-                id: NetId(p.id),
-                owner: p.meta.owner,
-                epoch: p.meta.epoch,
+            let replica = Slot {
+                meta: p.meta,
                 mine,
-            };
-            let e = match slot.entity.filter(|&e| world.is_alive(e)) {
+                ..slot
+            }
+            .replica(p.id);
+            let e = match slot.entity.filter(|&e| is_replica(world, e, p.id)) {
                 Some(e) => {
                     if let Some(r) = world.get_mut::<Replica>(e)
                         && *r != replica

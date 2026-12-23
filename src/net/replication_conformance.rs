@@ -29,6 +29,7 @@
 //! | A component taken off an entity is taken off its replicas | `a_removed_component_is_removed_from_replicas` |
 //! | A write the world can't see still arrives, within a sweep | `writes_the_world_cannot_see_arrive_within_a_sweep` |
 //! | A world the game replaced is read in full | `a_replaced_world_is_read_in_full` |
+//! | A client that replaces its world (loads a level) has every replica again in the same tick, predicts on, and the level's own entities are left alone | `a_client_that_loads_a_level_keeps_its_replicas_and_the_levels_things` |
 //! | A server without clients keeps nothing pending, and its first client gets everything | `a_server_without_clients_keeps_nothing_pending` |
 //! | A change is sent once; while its acknowledgement is on the way it isn't sent again | `a_change_is_sent_once_while_its_acknowledgement_is_on_the_way` |
 //! | What isn't acknowledged in time (changes, despawns) is sent again after the resend timeout, not every tick, and arrives once the link is back | `unacknowledged_changes_are_resent_after_the_timeout_not_every_tick` |
@@ -1114,6 +1115,61 @@ fn a_replaced_world_is_read_in_full() {
     s.run(60, |_, _| {});
     assert_eq!(replicas(&mut s.sides[1].world).len(), 12);
     assert_converged(&mut s, |_, _, _| true);
+}
+
+#[test]
+fn a_client_that_loads_a_level_keeps_its_replicas_and_the_levels_things() {
+    let mut s = Session::scripted(1, declarations, |_| {});
+    s.join(200);
+    let me = s.me(1);
+    let (still, moves, dies) = {
+        let world = &mut s.sides[0].world;
+        world.spawn((Body::default(), Replicated::owned_by(me)));
+        let mut one = |hp: u8| world.spawn((Pos { at: vec2(9.0, 9.0) }, Hp(hp), Replicated::new()));
+        (one(1), one(2), one(3))
+    };
+    let stick = |i: usize, side: &mut Side| {
+        if i == 1 {
+            side.rep.set_input(Stick { dir: vec2(0.5, 0.0) });
+        }
+    };
+    s.run(60, stick);
+    let ids = net_ids(&s.sides[0].world, &[still, moves, dies]);
+    let before = s.sides[1].rep.client_stats();
+    let mut level = Vec::new();
+    s.step(|i, side| {
+        stick(i, side);
+        if i == 1 {
+            // As a loaded file: the level's entities get the low handles.
+            side.world.reset();
+            level = (0..10).map(|_| side.world.spawn((Hp(200),))).collect();
+        }
+    });
+    assert_eq!(replicas(&mut s.sides[1].world).len(), 4, "all back in the same tick");
+    s.run(60, |i, side| {
+        stick(i, side);
+        if i == 0 {
+            side.world.get_mut::<Hp>(moves).unwrap().0 = 77;
+            side.world.despawn(dies);
+        }
+    });
+    let client = &mut s.sides[1];
+    for &e in &level {
+        assert_eq!(client.world.get::<Hp>(e), Some(&Hp(200)), "the level's own");
+        assert!(!client.world.has::<Pos>(e) && !client.world.has::<Replica>(e));
+    }
+    let now = replicas(&mut client.world);
+    assert_eq!(now.len(), 3);
+    assert_eq!(
+        client.world.get::<Hp>(now[&ids[0]]),
+        Some(&Hp(1)),
+        "it never changed again"
+    );
+    assert_eq!(client.world.get::<Hp>(now[&ids[1]]), Some(&Hp(77)));
+    assert!(!now.contains_key(&ids[2]));
+    let after = client.rep.client_stats();
+    assert_eq!(after.corrections, before.corrections);
+    assert!(after.confirmed > before.confirmed + 30, "predicted again");
 }
 
 #[test]

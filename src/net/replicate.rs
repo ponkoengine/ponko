@@ -901,6 +901,7 @@ impl Inner {
             // The server is gone: so are its entities.
             self.client.reset(world, self.inputs.as_deref_mut());
         }
+        self.follow_world(world);
         while let Some((peer, reliable, bytes)) = m.next_internal() {
             if peer != PeerId::HOST {
                 continue;
@@ -919,6 +920,12 @@ impl Inner {
             }
         }
         self.deliver(events);
+    }
+
+    /// Puts the replicas back after the game replaced the world.
+    fn follow_world(&mut self, world: &mut World) {
+        self.client
+            .follow_world(&self.kinds, self.stride, world, self.inputs.as_deref_mut());
     }
 
     fn client_message(&mut self, m: &mut NetMessages, world: &mut World, bytes: &[u8]) {
@@ -965,6 +972,7 @@ impl Inner {
     }
 
     fn client_end(&mut self, m: &mut NetMessages, world: &mut World) {
+        self.follow_world(world);
         if !self.client.joined {
             return;
         }
@@ -1856,6 +1864,15 @@ impl Replication {
                 inner.client_begin(m, world, events);
             }
             (_, endpoint) => inner.server_begin(endpoint, events),
+        }
+    }
+
+    /// The game replaced the world (it loaded a level): a client's replicas
+    /// are put back at once. Without this call it happens at the end of the
+    /// tick.
+    pub(crate) fn world_replaced(&mut self, world: &mut World) {
+        if let Some(inner) = self.inner.as_mut().filter(|i| i.role == ReplicationRole::Client) {
+            inner.follow_world(world);
         }
     }
 
