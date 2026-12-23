@@ -1419,11 +1419,11 @@ fn an_old_save_loads_without_doubling_its_prefab_instances() {
     assert_eq!(player, Some((vec3(0.0, 0.0, 8.0), Health { hp: 3.0 })));
 }
 
-/// Writes `tools/blender/fixtures/ponko-schema.json`, the schema the
+/// Writes `crates/ponko_cli/blender/fixtures/ponko-schema.json`, the schema the
 /// Blender add-on's tests read: what `ponko schema` writes for a game that
 /// reflects `Health` (described: `{"hp": number}`, nothing else) and
 /// `Barrel`. Run again when the convention changes:
-/// `PONKO_SCHEMA_FIXTURE_OUT=$PWD/tools/blender/fixtures/ponko-schema.json
+/// `PONKO_SCHEMA_FIXTURE_OUT=$PWD/crates/ponko_cli/blender/fixtures/ponko-schema.json
 /// cargo test -p ponko --features 3d --test gltf_scenes -- --ignored --exact write_blender_schema_fixture`.
 #[test]
 #[ignore = "writes the Blender add-on's test schema"]
@@ -1443,7 +1443,10 @@ fn write_blender_schema_fixture() {
 #[test]
 fn the_blender_add_on_test_schema_matches_what_the_engine_writes() {
     use ponko::reflect::ValueSchema;
-    let fixture = concat!(env!("CARGO_MANIFEST_DIR"), "/tools/blender/fixtures/ponko-schema.json");
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/crates/ponko_cli/blender/fixtures/ponko-schema.json"
+    );
     let saved: Value = serde_json::from_str(&std::fs::read_to_string(fixture).unwrap()).unwrap();
     game().run_headless_with(0, move |ctx| {
         reflect(ctx);

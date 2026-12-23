@@ -1,0 +1,143 @@
+"""Runs the add-on in a real Blender without a window, on a scene it makes
+in a temporary game folder:
+
+    blender --background --factory-startup --python crates/ponko_cli/blender/try_in_blender.py
+
+Exits with 1 and the reason when something isn't as it should be.
+"""
+
+import json
+import pathlib
+import struct
+import sys
+import tempfile
+import traceback
+
+import addon_utils
+import bpy
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+
+def nodes(path):
+    """The nodes of a `.glb`, by name, and the whole JSON."""
+    data = path.read_bytes()
+    size = struct.unpack_from("<I", data, 12)[0]
+    gltf = json.loads(data[20:20 + size])
+    return {n["name"]: n for n in gltf["nodes"]}, gltf
+
+
+def cube(name, collection, at=(0, 0, 0), **props):
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata([(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1)], [], [(0, 2, 1), (0, 1, 3), (1, 2, 3), (0, 3, 2)])
+    obj = bpy.data.objects.new(name, mesh)
+    obj.location = at
+    for key, value in props.items():
+        obj["ponko:" + key] = value
+    collection.objects.link(obj)
+    return obj
+
+
+def run(folder):
+    # Enabled as the exporter looks for it: among the preferences' add-ons.
+    bpy.context.preferences.addons.new().module = "ponko_properties"
+    import ponko_properties
+    from ponko_properties import export
+
+    ponko_properties.register()
+    assert "io_scene_gltf2" in sys.modules or addon_utils.enable("io_scene_gltf2")
+
+    game = folder / "crab"
+    (game / "assets" / "levels").mkdir(parents=True)
+    (game / "Cargo.toml").write_text("")
+    (game / "target").mkdir()
+    schema = game / "target" / "ponko-schema.json"
+    schema.write_bytes((HERE / "fixtures" / "ponko-schema.json").read_bytes())
+
+    scene = bpy.context.scene
+    for obj in list(bpy.data.objects):
+        bpy.data.objects.remove(obj)
+    ground = cube("Ground", scene.collection, collider="box")
+    hidden = cube("Wall", scene.collection, hidden=True)
+    hidden.hide_set(True)
+    typo = cube("Crate", scene.collection, (2, 0, 0), colider="box")
+    for name, at in (("Barrel", (5, 0, 0)), ("Chest", (9, 0, 0))):
+        prop = bpy.data.collections.new(name)
+        scene.collection.children.link(prop)
+        prop["ponko:file"] = f"props/{name.lower()}.glb"
+        prop.instance_offset = at
+        cube(name, prop, at)
+    shown = bpy.data.objects.new("Shown barrel", None)
+    shown.instance_type, shown.instance_collection = "COLLECTION", bpy.data.collections["Barrel"]
+    scene.collection.objects.link(shown)
+
+    # Nothing is exported before a target is chosen, except files of their own.
+    level = game / "assets" / "levels" / "yard.glb"
+    scene.ponko_export_path = "levels/yard"
+    bpy.context.view_layer.objects.active = ground
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.wm.save_as_mainfile(filepath=str(game / "yard.blend"))
+    report = export.last
+    assert report and report.error is None, report and report.error
+    assert report.files == ["levels/yard.glb", "props/barrel.glb", "props/chest.glb"], report.files
+    assert ground.mode == "EDIT", "the mode is as it was"
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+    found, _ = nodes(level)
+    assert {"Ground", "Wall", "Crate", "Shown barrel", "Barrel"} <= set(found), sorted(found)
+    assert "Chest" not in found, "the chest is a file of its own"
+    assert found["Ground"]["extras"] == {"ponko:collider": "box"}, found["Ground"]
+    barrel, _ = nodes(game / "assets" / "props" / "barrel.glb")
+    assert set(barrel) == {"Barrel"}, sorted(barrel)
+    if "collection_center_mode" in bpy.ops.export_scene.gltf.get_rna_type().properties:
+        assert "translation" not in barrel["Barrel"], barrel
+    assert not list((game / "assets").rglob("*.part.glb")), "nothing half written is left"
+
+    # The typing mistake is shown right after saving.
+    assert [(p[0], p[1]) for p in report.problems] == [("OBJECT", "Crate")], report.problems
+    assert "ponko:collider" in report.problems[0][2]
+    del typo["ponko:colider"]
+
+    # Only what changed is written again; a copy isn't exported.
+    chest = game / "assets" / "props" / "chest.glb"
+    before = {p: p.stat().st_mtime_ns for p in (level, chest)}
+    ground.location.z = 1
+    bpy.ops.wm.save_as_mainfile(filepath=str(game / "copy.blend"), copy=True)
+    assert level.stat().st_mtime_ns == before[level], "Save Copy doesn't export"
+    bpy.ops.wm.save_mainfile()
+    assert export.last.problems == [], export.last.problems
+    assert level.stat().st_mtime_ns != before[level], "saving does"
+    assert chest.stat().st_mtime_ns == before[chest], "the chest is as it was"
+
+    # A new component is known after the game's next run.
+    data = json.loads(schema.read_text())
+    data["properties"]["ponko:Lever"] = {"type": "object"}
+    schema.write_text(json.dumps(data))
+    assert "ponko:Lever" in export.schema(bpy.context)[0].keys()
+
+    # Shape keys survive.
+    ground.shape_key_add(name="Basis")
+    ground.shape_key_add(name="Dent").data[0].co.z = 0.5
+    ground.modifiers.new("Bevel", "BEVEL")
+    bpy.ops.wm.save_mainfile()
+    _, gltf = nodes(level)
+    assert any("targets" in p for m in gltf["meshes"] for p in m["primitives"]), "the shape keys"
+
+    # An export that can't be made says why, and the file stays.
+    scene.ponko_export_path = "../yard.glb"
+    bpy.ops.wm.save_mainfile()
+    assert "not a file below assets/" in export.last.error, export.last.error
+    assert level.is_file()
+
+    ponko_properties.unregister()
+
+
+try:
+    with tempfile.TemporaryDirectory() as temp:
+        run(pathlib.Path(temp).resolve())
+except BaseException:
+    traceback.print_exc()
+    print("try_in_blender: FAILED")
+    sys.exit(1)
+print("try_in_blender: ok")
