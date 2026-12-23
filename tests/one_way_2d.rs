@@ -219,3 +219,28 @@ fn a_tiled_level_has_ledges_from_tiles_layers_and_options() {
     let found = ledges_of("one-way-solid", level(""), LevelOptions::default().solid("Ledges"));
     assert_eq!(found[1].1, Collider::rect(vec2(128.0, 16.0)), "solid stays solid");
 }
+
+#[test]
+fn a_thin_ledge_catches_a_fast_fall_and_lets_a_fast_jump_by() {
+    for (from, velocity, to) in [(0.0, 3000.0, 94.0), (150.0, -3000.0, -1000.0)] {
+        let world = Game::new("fast", 1, 1)
+            .physics(Vec2::ZERO)
+            .sim_system(record)
+            .run_headless_with(30, |ctx| {
+                ctx.world.spawn((
+                    Transform::at(vec2(0.0, 100.0)),
+                    Collider::rect(vec2(100.0, 2.0)).one_way(Vec2::NEG_Y),
+                ));
+                spawn_hero(ctx, vec2(0.0, from), vec2(0.0, velocity));
+            });
+        let heights = &world.resource::<Heights>().0;
+        if velocity > 0.0 {
+            assert!((heights[29] - to).abs() < 1.0, "it stopped at {}", heights[29]);
+        } else {
+            let step = velocity / 60.0;
+            for pair in heights.windows(2) {
+                assert!((pair[1] - pair[0] - step).abs() < 1.0, "held up at {}", pair[0]);
+            }
+        }
+    }
+}

@@ -963,7 +963,7 @@ fn collider_of(c: Collider, e: Entity) -> rp::Collider {
     };
     // Only contacts with a one-way collider ask the hook.
     let hooks = if one_way::side(&c).is_some() {
-        rp::ActiveHooks::MODIFY_SOLVER_CONTACTS
+        rp::ActiveHooks::MODIFY_SOLVER_CONTACTS | rp::ActiveHooks::FILTER_CONTACT_PAIRS
     } else {
         rp::ActiveHooks::empty()
     };

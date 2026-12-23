@@ -39,6 +39,40 @@ const ALLOWED: u32 = 1;
 const FORBIDDEN: u32 = 2;
 
 impl rp::PhysicsHooks for Hooks<'_> {
+    /// Every contact is computed ([`modify_solver_contacts`] judges it). A
+    /// body so fast that rapier sweeps it is stopped only where it would fall
+    /// through the solid side: by the sweep it would else catch on the edge of
+    /// the next platform, and stop a moment under one it jumps through.
+    ///
+    /// [`modify_solver_contacts`]: rp::PhysicsHooks::modify_solver_contacts
+    fn filter_contact_pair(&self, context: &rp::PairFilterContext) -> Option<rp::SolverFlags> {
+        let pairs = [
+            (context.collider1, context.collider2, context.rigid_body2),
+            (context.collider2, context.collider1, context.rigid_body1),
+        ];
+        let through = pairs.into_iter().any(|(platform, other, body)| {
+            let (Some(platform), Some(other)) = (context.colliders.get(platform), context.colliders.get(other)) else {
+                return false;
+            };
+            let entity = |c: &rp::Collider| Entity::from_bits(c.user_data as u64);
+            let Some(up) = self.links.get(entity(platform)).and_then(|l| side(&l.shape)) else {
+                return false;
+            };
+            // Only the sweep sees a body between where it was and will be.
+            let Some(body) = body.and_then(|b| context.bodies.get(b)) else {
+                return false;
+            };
+            if !body.is_dynamic() || body.position() == body.next_position() {
+                return false;
+            }
+            let at = |body: &rp::Pose| *body * other.position_wrt_parent().copied().unwrap_or_default();
+            let lands = height(platform, other, &at(body.position()), up) >= -NEAR * 0.1
+                && height(platform, other, &at(body.next_position()), up) < -NEAR;
+            !lands || self.dropping.contains(&(entity(other), entity(platform)))
+        });
+        (!through).then(rp::SolverFlags::default)
+    }
+
     fn modify_solver_contacts(&self, context: &mut rp::ContactModificationContext) {
         let entity = |h| context.colliders.get(h).map(|c| Entity::from_bits(c.user_data as u64));
         let (Some(a), Some(b)) = (entity(context.collider1), entity(context.collider2)) else {
@@ -50,7 +84,8 @@ impl rp::PhysicsHooks for Hooks<'_> {
                 let level = {
                     let (c1, c2) = (context.collider1, context.collider2);
                     let (platform, other) = if first { (c1, c2) } else { (c2, c1) };
-                    stands_level(&context.colliders[platform], &context.colliders[other], up)
+                    let other = &context.colliders[other];
+                    height(&context.colliders[platform], other, other.position(), up) >= -NEAR
                 };
                 pass(context, up, first, drops, level);
             }
@@ -63,14 +98,14 @@ pub(super) fn side(c: &super::Collider) -> Option<Vec2> {
     c.one_way.and_then(Vec2::try_normalize)
 }
 
-/// Whether `other` is no deeper than [`NEAR`] below the highest point of
-/// `platform`, seen along its solid side `up`.
-fn stands_level(platform: &rp::Collider, other: &rp::Collider, up: Vec2) -> bool {
+/// How far `other`, at `pose`, is above the highest point of `platform`, seen
+/// along its solid side `up`.
+fn height(platform: &rp::Collider, other: &rp::Collider, pose: &rp::Pose, up: Vec2) -> f32 {
     // Both turned so that the solid side is +y: there the bounds are exact.
     let to_up = rp::Pose::rotation(FRAC_PI_2 - up.to_angle()) * platform.position().inverse();
     let top = platform.shape().compute_aabb(&(to_up * *platform.position())).maxs.y;
-    let bottom = other.shape().compute_aabb(&(to_up * *other.position())).mins.y;
-    bottom >= top - NEAR
+    let bottom = other.shape().compute_aabb(&(to_up * *pose)).mins.y;
+    bottom - top
 }
 
 /// Clears the contacts of a body that comes from another side than `up`, or
@@ -95,13 +130,6 @@ fn pass(context: &mut rp::ContactModificationContext, up: Vec2, first: bool, dro
     let from_above = from_rp(local).dot(up) >= LEAN;
     match *rigid.user_data {
         UNKNOWN if from_above => *rigid.user_data = ALLOWED,
-        UNKNOWN => {
-            rigid.solver_contacts.clear();
-            // A zero normal (touching at a single point) can't tell yet.
-            if !level && local.length_squared() > 0.1 {
-                *rigid.user_data = FORBIDDEN;
-            }
-        }
         FORBIDDEN => {
             if from_above && rigid.solver_contacts.iter().all(|c| c.dist > 0.0) {
                 *rigid.user_data = ALLOWED;
@@ -109,9 +137,17 @@ fn pass(context: &mut rp::ContactModificationContext, up: Vec2, first: bool, dro
                 rigid.solver_contacts.clear();
             }
         }
-        _ => {
+        _ if from_above => {
             if rigid.solver_contacts.is_empty() {
                 *rigid.user_data = UNKNOWN;
+            }
+        }
+        // From the side, also after standing on it: never held.
+        _ => {
+            rigid.solver_contacts.clear();
+            // A zero normal (touching at a single point) can't tell yet.
+            if !level && local.length_squared() > 0.1 {
+                *rigid.user_data = FORBIDDEN;
             }
         }
     }
