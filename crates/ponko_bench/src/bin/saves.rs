@@ -84,7 +84,10 @@ fn save_slots(w: World, dir: &std::path::Path, one_thread: &rayon::ThreadPool) -
     let w = Game::new("saves", 1, 1).data_dir(dir).run_headless(0, |ctx| {
         ctx.world = w;
         let (m, f, ()) = time(|| {
-            one_thread.install(|| ctx.save_world("slot")).expect("saved");
+            let w = &ctx.world;
+            let save = one_thread.install(|| w.save().unwrap());
+            let bytes = SaveFormat::Json.encode(&save);
+            ctx.storage.write("saves/slot.json", &bytes).expect("saved");
         });
         row("before: save_world, JSON, game thread blocked", (m, f));
         let json_size = std::fs::metadata(dir.join("saves/slot.json")).expect("written").len() as usize;

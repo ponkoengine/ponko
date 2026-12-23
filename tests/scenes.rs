@@ -901,7 +901,7 @@ fn an_override_can_change_an_enum_to_another_variant() {
         ctx.world.reflect::<Ai>();
         ctx.world.reflect::<Stock>();
         ctx.spawn_prefab(over.name(), vec2(0.0, 0.0)).unwrap();
-        ctx.assets.save_scene(&ctx.world, scene.name()).unwrap();
+        ctx.save_scene(scene.name()).unwrap();
         ctx.load_scene(scene.name()).unwrap();
         let e = ctx.world.query::<(Entity, &Ai)>().iter().next().unwrap().0;
         assert_eq!(ctx.world.get::<Ai>(e), Some(&Ai::Chase { target: 7 }));
