@@ -29,6 +29,11 @@ pub struct PonkoLevelOptions {
     pub solid: *const *const c_char,
     /// How many solid names.
     pub solid_count: usize,
+    /// One-way things by name, as `solid`: ledges to jump up through and
+    /// stand on (Rust `LevelOptions::one_way`).
+    pub one_way: *const *const c_char,
+    /// How many one-way names.
+    pub one_way_count: usize,
     /// For an LDtk project: the level (identifier or iid); null for the first.
     pub level: *const c_char,
     /// Spawn no colliders.
@@ -143,6 +148,9 @@ pub(crate) unsafe fn options(o: *const PonkoLevelOptions) -> Result<LevelOptions
         }
         for name in strings(o.solid, o.solid_count)? {
             options = options.solid(name);
+        }
+        for name in strings(o.one_way, o.one_way_count)? {
+            options = options.one_way(name);
         }
         if !o.level.is_null() {
             options = options.level(text(o.level)?);
@@ -787,7 +795,7 @@ unsafe fn solid_set<'a>(tiles: *const u16, count: usize) -> Result<&'a [u16], Fa
         return Ok(&[]);
     }
     if tiles.is_null() {
-        return Err(invalid("solid_tiles is null"));
+        return Err(invalid("the tiles are null"));
     }
     // SAFETY: the caller supplies `count` values.
     Ok(unsafe { std::slice::from_raw_parts(tiles, count) })
@@ -853,12 +861,44 @@ pub unsafe extern "C" fn ponko_tilemap_spawn_colliders(
     count: usize,
     out_count: *mut usize,
 ) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe { spawn_tile_bodies(world, entity, solid_tiles, count, false, out_count) }
+}
+
+/// Like `ponko_tilemap_spawn_colliders`, for tiles to jump up through and
+/// stand on (`ponko_set_collider_one_way`): one body for each run of the
+/// `ledge_tiles` in a row.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_tilemap_spawn_one_way_colliders(std::ptr::null_mut(), 0, std::ptr::null(), 0, std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// `world` null or live; `ledge_tiles` holds `count` values; `out_count` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_tilemap_spawn_one_way_colliders(
+    world: *mut PonkoWorld,
+    entity: u64,
+    ledge_tiles: *const u16,
+    count: usize,
+    out_count: *mut usize,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe { spawn_tile_bodies(world, entity, ledge_tiles, count, true, out_count) }
+}
+
+unsafe fn spawn_tile_bodies(
+    world: *mut PonkoWorld,
+    entity: u64,
+    tiles: *const u16,
+    count: usize,
+    one_way: bool,
+    out_count: *mut usize,
+) -> PonkoStatus {
     boundary(|| {
         if out_count.is_null() {
             return Err(invalid("output is null"));
         }
         // SAFETY: forwarded caller contract.
-        let solid = unsafe { solid_set(solid_tiles, count)? };
+        let picked = unsafe { solid_set(tiles, count)? };
         #[cfg(feature = "physics")]
         {
             // SAFETY: forwarded caller contract.
@@ -869,7 +909,11 @@ pub unsafe extern "C" fn ponko_tilemap_spawn_colliders(
                         .get::<TileMap>(e)
                         .ok_or_else(|| error(PonkoStatus::PONKO_NOT_FOUND, "entity has no tilemap"))?;
                     let at = w.get::<ponko::d2::Transform>(e).map_or(Vec2::ZERO, |t| t.position);
-                    let bodies = map.colliders(at, |t| solid.contains(&t));
+                    let bodies = if one_way {
+                        map.one_way_colliders(at, |t| picked.contains(&t))
+                    } else {
+                        map.colliders(at, |t| picked.contains(&t))
+                    };
                     let n = bodies.len();
                     w.spawn_batch(bodies);
                     out(out_count, n)
@@ -878,7 +922,7 @@ pub unsafe extern "C" fn ponko_tilemap_spawn_colliders(
         }
         #[cfg(not(feature = "physics"))]
         {
-            let _ = (world, entity, solid);
+            let _ = (world, entity, picked, one_way);
             Err(invalid("ponko_ffi was built without the `physics` feature"))
         }
     })

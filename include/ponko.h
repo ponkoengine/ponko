@@ -2420,6 +2420,8 @@ typedef struct PonkoLevelOptions {
   size_t prefab_count;
   const char *const *solid;
   size_t solid_count;
+  const char *const *one_way;
+  size_t one_way_count;
   const char *level;
   bool no_colliders;
   float z;
@@ -3963,6 +3965,7 @@ typedef struct PonkoColliderEx {
   struct PonkoCollisionGroups groups;
   uint32_t point_count;
   struct PonkoVec2 points[8];
+  struct PonkoVec2 one_way;
 } PonkoColliderEx;
 
 typedef struct PonkoQueryFilterEx {
@@ -6911,6 +6914,12 @@ enum PonkoStatus ponko_tilemap_spawn_colliders(struct PonkoWorld *world,
                                                size_t count,
                                                size_t *out_count);
 
+enum PonkoStatus ponko_tilemap_spawn_one_way_colliders(struct PonkoWorld *world,
+                                                       uint64_t entity,
+                                                       const uint16_t *ledge_tiles,
+                                                       size_t count,
+                                                       size_t *out_count);
+
 struct PonkoPointLight2D ponko_point_light2d_default(void);
 
 struct PonkoSpotLight2D ponko_spot_light2d_default(void);
@@ -7715,6 +7724,16 @@ enum PonkoStatus ponko_set_collider_groups(struct PonkoWorld *world,
 enum PonkoStatus ponko_collider_groups(struct PonkoWorld *world,
                                        uint64_t entity,
                                        struct PonkoCollisionGroups *out_groups);
+
+enum PonkoStatus ponko_set_collider_one_way(struct PonkoWorld *world,
+                                            uint64_t entity,
+                                            struct PonkoVec2 up);
+
+enum PonkoStatus ponko_collider_one_way(struct PonkoWorld *world,
+                                        uint64_t entity,
+                                        struct PonkoVec2 *out_up);
+
+enum PonkoStatus ponko_ctx_drop_through(struct PonkoCtx *ctx, uint64_t entity, bool *out_dropped);
 
 /* Unstable: experimental (book/src/webrtc.md) */
 enum PonkoStatus ponko_net_messages_rtc_host(struct PonkoLobby *lobby,

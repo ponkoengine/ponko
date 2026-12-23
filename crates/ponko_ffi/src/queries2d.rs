@@ -95,6 +95,65 @@ pub unsafe extern "C" fn ponko_collider_groups(
     unsafe { imp::groups(world, entity, out_groups) }
 }
 
+/// Makes `entity`'s 2D collider solid only from the side `up` points to, in
+/// the entity's own frame (y is down: `{0, -1}` is a platform to jump up
+/// through and stand on); `{0, 0}` makes it solid all round again. Setting a
+/// `PonkoCollider` with `ponko_set` does too, so call this after it.
+/// `PONKO_NOT_FOUND` if the entity has no 2D collider.
+/// # Safety
+/// Live world, outside query callbacks.
+/// ```
+/// use ponko_ffi::*;
+/// let s = unsafe { ponko_set_collider_one_way(std::ptr::null_mut(), 0, PonkoVec2 { x: 0.0, y: -1.0 }) };
+/// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT); // no world
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_set_collider_one_way(world: *mut PonkoWorld, entity: u64, up: PonkoVec2) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe { imp::set_one_way(world, entity, up) }
+}
+
+/// The side `entity`'s 2D collider is solid from into `*out_up`, `{0, 0}`
+/// for all of them. `PONKO_NOT_FOUND` if it has no 2D collider.
+/// # Safety
+/// Live world, outside query callbacks; writable output.
+/// ```
+/// use ponko_ffi::*;
+/// let mut up = PonkoVec2::default();
+/// let s = unsafe { ponko_collider_one_way(std::ptr::null_mut(), 0, &mut up) };
+/// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT); // no world
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_collider_one_way(
+    world: *mut PonkoWorld,
+    entity: u64,
+    out_up: *mut PonkoVec2,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe { imp::one_way(world, entity, out_up) }
+}
+
+/// Lets `entity` fall through the one-way colliders it stands on (Rust
+/// `d2::Physics::drop_through`), for "down and jump". `*out_dropped` is
+/// false if it stands on none.
+/// # Safety
+/// Live ctx, outside query callbacks; writable output.
+/// ```
+/// use ponko_ffi::*;
+/// let mut dropped = false;
+/// let s = unsafe { ponko_ctx_drop_through(std::ptr::null_mut(), 0, &mut dropped) };
+/// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT); // no ctx
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_drop_through(
+    ctx: *mut PonkoCtx,
+    entity: u64,
+    out_dropped: *mut bool,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe { imp::drop_through(ctx, entity, out_dropped) }
+}
+
 /// `ponko_ctx_cast_ray2d_ex`, its descriptor read.
 /// # Safety
 /// As `ponko_ctx_cast_ray2d_ex`.
@@ -467,6 +526,55 @@ mod imp {
         })
     }
 
+    pub(super) unsafe fn set_one_way(world: *mut PonkoWorld, entity: u64, up: PonkoVec2) -> PonkoStatus {
+        boundary(|| {
+            let up = vec(up);
+            if !up.is_finite() {
+                return Err(invalid("the one-way direction must be finite"));
+            }
+            // SAFETY: forwarded caller contract.
+            unsafe {
+                crate::access(world, |w, _| {
+                    let c = w
+                        .get_mut::<Collider>(Entity::from_bits(entity))
+                        .ok_or_else(|| error(PonkoStatus::PONKO_NOT_FOUND, "entity or collider not found"))?;
+                    c.one_way = (up != Vec2::ZERO).then_some(up);
+                    Ok(())
+                })
+            }
+        })
+    }
+
+    pub(super) unsafe fn one_way(world: *mut PonkoWorld, entity: u64, out_up: *mut PonkoVec2) -> PonkoStatus {
+        boundary(|| {
+            if out_up.is_null() {
+                return Err(invalid("output is null"));
+            }
+            // SAFETY: forwarded caller contract.
+            unsafe {
+                let up = crate::access(world, |w, _| {
+                    w.get::<Collider>(Entity::from_bits(entity))
+                        .map(|c| c.one_way.unwrap_or_default())
+                        .ok_or_else(|| error(PonkoStatus::PONKO_NOT_FOUND, "entity or collider not found"))
+                })?;
+                out(out_up, to_c(up))
+            }
+        })
+    }
+
+    pub(super) unsafe fn drop_through(ctx: *mut PonkoCtx, entity: u64, out_dropped: *mut bool) -> PonkoStatus {
+        boundary(|| {
+            if out_dropped.is_null() {
+                return Err(invalid("output is null"));
+            }
+            // SAFETY: forwarded caller contract.
+            unsafe {
+                let dropped = crate::ctx::ctx_access(ctx, |c| Ok(c.physics.drop_through(Entity::from_bits(entity))))?;
+                out(out_dropped, dropped)
+            }
+        })
+    }
+
     pub(super) unsafe fn groups(
         world: *mut PonkoWorld,
         entity: u64,
@@ -725,6 +833,15 @@ mod imp {
     }
 
     pub(super) unsafe fn set_groups(_: *mut PonkoWorld, _: u64, _: PonkoCollisionGroups) -> PonkoStatus {
+        off()
+    }
+    pub(super) unsafe fn set_one_way(_: *mut PonkoWorld, _: u64, _: PonkoVec2) -> PonkoStatus {
+        off()
+    }
+    pub(super) unsafe fn one_way(_: *mut PonkoWorld, _: u64, _: *mut PonkoVec2) -> PonkoStatus {
+        off()
+    }
+    pub(super) unsafe fn drop_through(_: *mut PonkoCtx, _: u64, _: *mut bool) -> PonkoStatus {
         off()
     }
     pub(super) unsafe fn groups(_: *mut PonkoWorld, _: u64, _: *mut PonkoCollisionGroups) -> PonkoStatus {

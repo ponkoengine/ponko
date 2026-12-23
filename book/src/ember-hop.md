@@ -35,6 +35,7 @@ cargo test --test ember_hop --features physics       # 22 headless tests
 |---|---|---|
 | Move | arrow keys, A / D | left stick, d-pad |
 | Jump (hold for higher) | Space, Up, W, Z, K | South |
+| Down through planks | Down or S with jump | d-pad down with South |
 | Flare | X, J, Left Shift | West, right bumper |
 | Pause | Esc, P | Start |
 | Title: new run / continue | Enter / C | South / North |
