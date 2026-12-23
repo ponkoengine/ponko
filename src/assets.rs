@@ -496,7 +496,7 @@ impl Sources {
         // A name from a pack (no loose file): cached without unpacking it again.
         let packs = self.packs();
         if !packs.is_empty()
-            && resolve(name).is_err()
+            && find_file(name).is_err()
             && let Some(pack) = packs.iter().find(|p| p.contains(name))
         {
             let origin = Origin::Source {
@@ -535,7 +535,7 @@ impl Sources {
                 name: name.to_string(),
             }),
             None if shapes::is(name) => Some(shape_origin(name)),
-            None => resolve(name).ok().map(Origin::File).or_else(|| {
+            None => find_file(name).ok().map(Origin::File).or_else(|| {
                 self.packs()
                     .iter()
                     .find(|p| p.contains(name))
@@ -668,14 +668,14 @@ fn search<'a>(
             bytes: Some(bytes),
         });
     }
-    let e = match resolve(name) {
+    let wrong = match find_file(name) {
         Ok(path) => {
             return Ok(Found {
                 origin: Origin::File(path),
                 bytes: None,
             });
         }
-        Err(e) => e,
+        Err(wrong) => wrong,
     };
     // Loose files win over the packs, so a file can be patched (and
     // hot reloaded) beside a pack.
@@ -696,7 +696,7 @@ fn search<'a>(
             };
         }
     }
-    let mut message = e;
+    let mut message = missing_message(name, wrong.as_deref(), packs);
     if !packs.is_empty() {
         let ids: Vec<&str> = packs.iter().map(|p| p.id()).collect();
         message.push_str(&format!("\nAsset packs searched after them: {}", ids.join(", ")));
@@ -762,7 +762,7 @@ impl BackgroundRead {
         if let Some(source) = self.sources.iter().find(|s| s.contains(name)) {
             return source.size(name);
         }
-        if let Ok(path) = resolve(name) {
+        if let Ok(path) = find_file(name) {
             return file_size(&path);
         }
         self.packs.iter().find(|p| p.contains(name)).and_then(|p| p.size(name))
@@ -920,22 +920,163 @@ fn bundle_resources(exe_dir: &Path) -> Option<PathBuf> {
 /// Resolves `name` (relative to `assets/`) to an existing file.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn resolve(name: &str) -> Result<PathBuf, String> {
-    let labelled = labelled_asset_roots();
-    for root in &labelled {
+    find_file(name).map_err(|wrong| missing_message(name, wrong.as_deref(), &[]))
+}
+
+/// The file `name` (relative to `assets/`) in the first folder that has it.
+///
+/// # Errors
+/// If none has it, with the name to write instead when one has it under a
+/// name that only this system takes for the same: in another case (macOS and
+/// Windows), with `\\` (Windows), or with `./` or `//` in it. A pack, a web
+/// server and most Linux disks compare names byte for byte, so a game must
+/// not get used to such a name.
+#[cfg(not(target_arch = "wasm32"))]
+fn find_file(name: &str) -> Result<PathBuf, Option<String>> {
+    let mut wrong = None;
+    for root in labelled_asset_roots() {
         let candidate = root.path.join(name);
         if candidate.is_file() {
-            return Ok(candidate);
+            match real_name(&root.path, name) {
+                None => return Ok(candidate),
+                Some(real) => wrong = wrong.or(Some(real)),
+            }
         }
     }
+    Err(wrong)
+}
+
+/// The name of the file at `root.join(name)` as it is spelled on the disk, if
+/// that isn't `name`. Names that leave the folder (absolute ones, `../x`)
+/// can't be packed at all and are left alone.
+#[cfg(not(target_arch = "wasm32"))]
+fn real_name(root: &Path, name: &str) -> Option<String> {
+    if Path::new(name).is_absolute() {
+        return None;
+    }
+    let clean = if cfg!(windows) || !name.contains('\\') {
+        beside("", name)
+    } else {
+        name.to_string() // a plain character of the name here
+    };
+    if clean.starts_with("..") {
+        return None;
+    }
+    let mut folder = root.to_path_buf();
+    let mut real = String::with_capacity(clean.len());
+    for part in clean.split('/') {
+        let part = spelled(&folder, part);
+        folder.push(&part);
+        if !real.is_empty() {
+            real.push('/');
+        }
+        real.push_str(&part);
+    }
+    (real != name).then_some(real)
+}
+
+/// How `name` in `folder` is spelled there. Folders are listed once and
+/// remembered, and listed again for a name that isn't in the list.
+#[cfg(not(target_arch = "wasm32"))]
+fn spelled(folder: &Path, name: &str) -> String {
+    use std::collections::HashSet;
+    use std::sync::{Mutex, PoisonError};
+    static LISTED: Mutex<Option<HashMap<PathBuf, HashSet<String>>>> = Mutex::new(None);
+
+    let mut listed = LISTED.lock().unwrap_or_else(PoisonError::into_inner);
+    let listed = listed.get_or_insert_default();
+    if listed.get(folder).is_some_and(|names| names.contains(name)) {
+        return name.to_string();
+    }
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return name.to_string();
+    };
+    let names: HashSet<String> = entries
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    let real = if names.contains(name) {
+        None
+    } else {
+        let lower = name.to_lowercase();
+        names.iter().filter(|n| n.to_lowercase() == lower).min().cloned()
+    };
+    listed.insert(folder.to_path_buf(), names);
+    real.unwrap_or_else(|| name.to_string())
+}
+
+/// The error for `name`, which no loose file and none of `packs` has;
+/// `wrong`: the name a file has that [`find_file`] found under `name`.
+#[cfg(not(target_arch = "wasm32"))]
+fn missing_message(name: &str, wrong: Option<&str>, packs: &[PackSource]) -> String {
+    if let Some(real) = wrong {
+        return format!(
+            "\"{name}\" not found in assets/: the file there is called \"{real}\", so write that name. \
+             This system's disk takes both for the same file; a packaged game, a web page and Linux don't."
+        );
+    }
+    let labelled = labelled_asset_roots();
     let existing: Vec<bool> = labelled.iter().map(|root| root.path.is_dir()).collect();
     let working_dir = std::env::current_dir().ok();
-    Err(not_found_message(name, &labelled, &existing, working_dir.as_deref()))
+    not_found_message(name, &labelled, &existing, working_dir.as_deref(), packs)
+}
+
+/// The error for `name`, which neither the fetched files nor `packs` have.
+#[cfg(target_arch = "wasm32")]
+fn missing_message(name: &str, _wrong: Option<&str>, packs: &[PackSource]) -> String {
+    let mut known: Vec<String> = web_files::with(|files| files.keys().cloned().collect());
+    known.extend(packs.iter().flat_map(PackSource::names).map(str::to_string));
+    let known: Vec<&str> = known.iter().map(String::as_str).collect();
+    format!(
+        "\"{name}\" not found in assets/. Web builds load the files listed in assets/index.json; \
+         is it listed there?{}",
+        nearby_assets(name, &[], &known)
+    )
+}
+
+/// Resolves `rel` (a path in file `base`) to an asset name: relative to
+/// `base`'s folder, with `.` and `..` worked out. Both may use `\\` (Windows)
+/// or `/`; the result uses `/`. An absolute `rel` (`/x`, `C:/x`) stays as is.
+pub(crate) fn beside(base: &str, rel: &str) -> String {
+    let rel = rel.replace('\\', "/");
+    let base = base.replace('\\', "/");
+    let joined = if rel.starts_with('/') || rel.contains(':') {
+        rel
+    } else {
+        match base.rfind('/') {
+            Some(i) => format!("{}/{rel}", &base[..i]),
+            None => rel,
+        }
+    };
+    let mut parts: Vec<&str> = Vec::new();
+    for part in joined.split('/') {
+        match part {
+            "." => {}
+            "" if !parts.is_empty() => {}
+            ".." => match parts.last() {
+                // Never above the root or a drive (`C:`).
+                Some(p) if p.is_empty() || p.ends_with(':') => {}
+                Some(p) if *p != ".." => {
+                    parts.pop();
+                }
+                _ => parts.push(".."),
+            },
+            p => parts.push(p),
+        }
+    }
+    parts.join("/")
 }
 
 /// The message of [`resolve`] for `name`, found in none of `roots`
 /// (`exists[i]`: whether `roots[i]` is a folder).
 #[cfg(not(target_arch = "wasm32"))]
-fn not_found_message(name: &str, roots: &[AssetRoot], exists: &[bool], working_dir: Option<&Path>) -> String {
+fn not_found_message(
+    name: &str,
+    roots: &[AssetRoot],
+    exists: &[bool],
+    working_dir: Option<&Path>,
+    packs: &[PackSource],
+) -> String {
     let searched: Vec<String> = roots
         .iter()
         .zip(exists)
@@ -945,12 +1086,16 @@ fn not_found_message(name: &str, roots: &[AssetRoot], exists: &[bool], working_d
         })
         .collect();
     let paths: Vec<PathBuf> = roots.iter().map(|root| root.path.clone()).collect();
+    let packed: Vec<&str> = packs.iter().flat_map(PackSource::names).collect();
+    // A packaged game has a pack instead of the folder.
+    let no_folder = if packs.is_empty() {
+        no_folder_hint(roots, exists, working_dir)
+    } else {
+        String::new()
+    };
     format!(
         "\"{name}\" not found in assets/. Looked in:\n{}",
-        searched.join("\n")
-            + &nearby_assets(name, &paths)
-            + &path_hint(name, &paths)
-            + &no_folder_hint(roots, exists, working_dir)
+        searched.join("\n") + &nearby_assets(name, &paths, &packed) + &path_hint(name, &paths, &packed) + &no_folder
     )
 }
 
@@ -980,10 +1125,10 @@ fn no_folder_hint(roots: &[AssetRoot], exists: &[bool], working_dir: Option<&Pat
 /// that starts with the `assets/` folder itself (names are relative to it)
 /// and one written with Windows separators (names use `/` everywhere).
 #[cfg(not(target_arch = "wasm32"))]
-fn path_hint(name: &str, roots: &[PathBuf]) -> String {
+fn path_hint(name: &str, roots: &[PathBuf], packed: &[&str]) -> String {
     let fixed = name.replace('\\', "/");
     let relative = fixed.strip_prefix("assets/").unwrap_or(&fixed);
-    let exists = |n: &str| roots.iter().any(|r| r.join(n).is_file());
+    let exists = |n: &str| packed.contains(&n) || roots.iter().any(|r| r.join(n).is_file());
     if relative == name {
         return String::new();
     }
@@ -1000,52 +1145,74 @@ fn path_hint(name: &str, roots: &[PathBuf]) -> String {
     format!("\nHint: {why}: try \"{relative}\" ({found})")
 }
 
-/// Suggestions are bounded to the requested folder, only on lookup failure.
-#[cfg(not(target_arch = "wasm32"))]
-fn nearby_assets(name: &str, roots: &[PathBuf]) -> String {
-    let requested = Path::new(name);
-    let filename = requested
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .to_lowercase();
-    let mut nearby = Vec::new();
-    let mut every = Vec::new();
+/// The names like `name`: files in its folder on the disk, and of `packed`
+/// (full names) also those that differ in case or are in another folder.
+/// Only looked for when a lookup failed.
+fn nearby_assets(name: &str, roots: &[PathBuf], packed: &[&str]) -> String {
+    let (folder, filename) = name.rsplit_once('/').unwrap_or(("", name));
+    let filename = filename.to_lowercase();
+    let stem = |file: &str| Path::new(file).file_stem().map(|s| s.to_string_lossy().to_lowercase());
+    let full = |file: &str| {
+        if folder.is_empty() {
+            file.to_string()
+        } else {
+            format!("{folder}/{file}")
+        }
+    };
+    // What to show, and the whole name.
+    let mut nearby: Vec<String> = Vec::new();
+    let mut every: Vec<(String, String)> = Vec::new();
     for root in roots {
-        let folder = root.join(requested.parent().unwrap_or_else(|| Path::new("")));
-        if let Ok(entries) = std::fs::read_dir(folder) {
+        if let Ok(entries) = std::fs::read_dir(root.join(folder)) {
             for entry in entries.take(256).flatten() {
-                let candidate = entry.file_name().to_string_lossy().into_owned();
-                let lower = candidate.to_lowercase();
-                let common = lower.chars().zip(filename.chars()).take_while(|(a, b)| a == b).count();
-                if lower == filename || common >= 2 || Path::new(&candidate).file_stem() == requested.file_stem() {
-                    nearby.push(candidate.clone());
-                }
-                every.push(candidate);
+                let file = entry.file_name().to_string_lossy().into_owned();
+                every.push((file.clone(), full(&file)));
             }
+        }
+    }
+    let mut elsewhere = None;
+    for &packed in packed {
+        let (its_folder, file) = packed.rsplit_once('/').unwrap_or(("", packed));
+        if its_folder == folder {
+            every.push((file.to_string(), packed.to_string()));
+        } else if its_folder.to_lowercase() == folder.to_lowercase() {
+            every.push((packed.to_string(), packed.to_string()));
+        } else if file.to_lowercase() == filename {
+            nearby.push(packed.to_string());
+            elsewhere.get_or_insert(packed.to_string());
+        }
+    }
+    let file_of = |full: &str| full.rsplit('/').next().unwrap_or_default().to_lowercase();
+    for (shown, whole) in &every {
+        let lower = file_of(whole);
+        let common = lower.chars().zip(filename.chars()).take_while(|(a, b)| a == b).count();
+        if lower == filename || common >= 2 || stem(&lower) == stem(&filename) {
+            nearby.push(shown.clone());
         }
     }
     // The closest name by edits (a swapped pair of letters, one missing or
     // extra, another case), whatever it starts with.
-    let known: Vec<&str> = every.iter().map(String::as_str).collect();
-    let closest = crate::suggest::suggestions(&filename, &known)
+    let known: Vec<String> = every.iter().map(|(_, whole)| file_of(whole)).collect();
+    let names: Vec<&str> = known.iter().map(String::as_str).collect();
+    let closest = crate::suggest::suggestions(&filename, &names)
         .first()
-        .map(ToString::to_string);
-    nearby.extend(closest.clone());
+        .and_then(|&closest| known.iter().position(|k| k == closest))
+        .map(|i| every[i].clone());
+    nearby.extend(closest.iter().map(|(shown, _)| shown.clone()));
     nearby.sort();
     nearby.dedup();
     nearby.truncate(8);
-    let did_you_mean = closest.map_or(String::new(), |closest| {
-        let parent = name.rsplit_once('/').map_or("", |(parent, _)| parent);
-        let path = if parent.is_empty() {
-            closest
-        } else {
-            format!("{parent}/{closest}")
-        };
-        format!("\nDid you mean \"{path}\"?")
-    });
+    let did_you_mean = closest
+        .map(|(_, whole)| whole)
+        .or(elsewhere)
+        .map_or(String::new(), |whole| format!("\nDid you mean \"{whole}\"?"));
+    let place = if roots.is_empty() {
+        ""
+    } else {
+        ", or place the file under one of these assets/ folders"
+    };
     format!(
-        "\nCheck spelling and case, or place the file under one of these assets/ folders. Nearby names: {}{did_you_mean}",
+        "\nCheck spelling and case{place}. Nearby names: {}{did_you_mean}",
         if nearby.is_empty() {
             "(none)".into()
         } else {
@@ -1296,13 +1463,16 @@ pub(crate) fn remove_web_file(name: &str) {
 
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn resolve(name: &str) -> Result<PathBuf, String> {
+    find_file(name).map_err(|wrong| missing_message(name, wrong.as_deref(), &[]))
+}
+
+/// Web builds: the fetched files, whose names are compared byte for byte.
+#[cfg(target_arch = "wasm32")]
+fn find_file(name: &str) -> Result<PathBuf, Option<String>> {
     if web_files::with(|files| files.contains_key(name)) {
         Ok(PathBuf::from(name))
     } else {
-        Err(format!(
-            "\"{name}\" not found in assets/. Web builds load the files listed in assets/index.json; \
-             is it listed there?"
-        ))
+        Err(None)
     }
 }
 
@@ -2485,7 +2655,7 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("Wall.PNG"), []).unwrap();
         std::fs::write(root.join("wall.jpg"), []).unwrap();
-        let suggestions = nearby_assets("wall.png", std::slice::from_ref(&root));
+        let suggestions = nearby_assets("wall.png", std::slice::from_ref(&root), &[]);
         assert!(suggestions.contains("Wall.PNG"), "{suggestions}");
         assert!(suggestions.contains("wall.jpg"), "{suggestions}");
         assert!(suggestions.contains("Check spelling and case"), "{suggestions}");
@@ -2506,6 +2676,40 @@ mod tests {
         assert!(err.message().contains("compressed-textures"), "{err}");
     }
 
+    /// The usual disks of macOS and Windows take `Hero.png` for `hero.png`;
+    /// a pack doesn't. On any system `./` and `//` are such slips too.
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn a_name_only_this_disk_understands_is_told_the_real_one() {
+        let root = std::env::temp_dir().join(format!("ponko-real-names-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("Props")).unwrap();
+        std::fs::write(root.join("Props/crate.png"), []).unwrap();
+        assert_eq!(real_name(&root, "Props/crate.png"), None);
+        for wrong in [
+            "props/Crate.png",
+            "Props//crate.png",
+            "./Props/crate.png",
+            "Props/../Props/crate.png",
+        ] {
+            assert_eq!(real_name(&root, wrong).as_deref(), Some("Props/crate.png"), "{wrong}");
+        }
+        // A file added later is found, though the folder was listed before.
+        std::fs::write(root.join("Props/new.png"), []).unwrap();
+        assert_eq!(real_name(&root, "Props/new.png"), None);
+        assert_eq!(real_name(&root, "../elsewhere.png"), None, "outside: left alone");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_name_missing_from_a_pack_lists_the_names_like_it() {
+        let packed = ["hero.png", "props/crate.png", "music/theme.ogg"];
+        let message = |name| nearby_assets(name, &[], &packed);
+        assert!(message("Hero.png").ends_with("hero.png\nDid you mean \"hero.png\"?"));
+        assert!(message("Props/crate.png").contains("Did you mean \"props/crate.png\"?"));
+        assert!(message("crate.png").contains("Did you mean \"props/crate.png\"?"));
+        assert!(message("volcano.glb").contains("(none)"));
+    }
+
     fn root(path: &str, reasons: &[&'static str]) -> AssetRoot {
         AssetRoot {
             path: PathBuf::from(path),
@@ -2519,7 +2723,7 @@ mod tests {
             root("/games/crabs/assets", &["next to the program"]),
             root("/home/me/assets", &["in the working directory"]),
         ];
-        let message = not_found_message("crab.png", &roots, &[false, false], Some(Path::new("/home/me")));
+        let message = not_found_message("crab.png", &roots, &[false, false], Some(Path::new("/home/me")), &[]);
         assert_eq!(
             message,
             "\"crab.png\" not found in assets/. Looked in:\n  \
@@ -2538,7 +2742,7 @@ mod tests {
             root("/src/crabs/assets", &["next to Cargo.toml", "in the working directory"]),
             root("/src/crabs/target/debug/assets", &["next to the program"]),
         ];
-        let message = not_found_message("crab.png", &roots, &[false, false], Some(Path::new("/src/crabs")));
+        let message = not_found_message("crab.png", &roots, &[false, false], Some(Path::new("/src/crabs")), &[]);
         assert!(
             message.contains("  /src/crabs/assets (next to Cargo.toml, in the working directory; no such folder)\n"),
             "{message}"
@@ -2555,7 +2759,7 @@ mod tests {
     #[test]
     fn an_existing_assets_folder_leaves_the_folder_hint_out() {
         let roots = [root("/src/crabs/assets", &["next to Cargo.toml"])];
-        let message = not_found_message("crab.png", &roots, &[true], None);
+        let message = not_found_message("crab.png", &roots, &[true], None, &[]);
         assert!(
             message.contains("  /src/crabs/assets (next to Cargo.toml)\n"),
             "{message}"
