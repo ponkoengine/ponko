@@ -224,3 +224,68 @@ fn the_3d_examples_use_the_d3_module_without_suffixed_names() {
         }
     }
 }
+
+#[cfg(feature = "physics")]
+#[test]
+fn a_2d_impulse_and_velocity_write_in_one_tick_both_count_in_either_order() {
+    use ponko::d2::*;
+    for push_first in [true, false] {
+        let world = Game::new("t", 1, 1)
+            .physics(Vec2::ZERO)
+            .sim_system(move |ctx: &mut Ctx| {
+                if ctx.time.sim_tick() != 1 {
+                    return;
+                }
+                let e = ctx.world.query::<Entity>().iter().next().unwrap();
+                let steer = |ctx: &mut Ctx| ctx.world.get_mut::<Velocity>(e).unwrap().linear = vec2(7.0, 0.0);
+                if !push_first {
+                    steer(ctx);
+                }
+                let mass = ctx.physics.mass(e).unwrap();
+                assert!(ctx.physics.apply_impulse(e, vec2(0.0, 5.0) * mass));
+                if push_first {
+                    steer(ctx);
+                }
+            })
+            .run_headless(4, |ctx| {
+                let ball = (Transform::default(), RigidBody::dynamic(), Collider::circle(5.0));
+                ctx.world.spawn(ball);
+            });
+        let v = world.query_ref::<&Velocity>().iter().next().unwrap().linear;
+        assert!((v - vec2(7.0, 5.0)).length() < 1e-3, "push first {push_first}: {v}");
+    }
+}
+
+#[cfg(feature = "physics3d")]
+#[test]
+fn a_3d_impulse_and_velocity_write_in_one_tick_both_count_in_either_order() {
+    use ponko::d3::*;
+    for push_first in [true, false] {
+        let world = Game::new("t", 1, 1)
+            .physics3d(Vec3::ZERO)
+            .sim_system(move |ctx: &mut Ctx| {
+                if ctx.time.sim_tick() != 1 {
+                    return;
+                }
+                let e = ctx.world.query::<Entity>().iter().next().unwrap();
+                let steer = |ctx: &mut Ctx| ctx.world.get_mut::<Velocity>(e).unwrap().linear = vec3(7.0, 0.0, 0.0);
+                if !push_first {
+                    steer(ctx);
+                }
+                let mass = ctx.physics3d.mass(e).unwrap();
+                assert!(ctx.physics3d.apply_impulse(e, vec3(0.0, 5.0, 0.0) * mass));
+                if push_first {
+                    steer(ctx);
+                }
+            })
+            .run_headless(4, |ctx| {
+                let ball = (Transform::default(), RigidBody::dynamic(), Collider::sphere(0.5));
+                ctx.world.spawn(ball);
+            });
+        let v = world.query_ref::<&Velocity>().iter().next().unwrap().linear;
+        assert!(
+            (v - vec3(7.0, 5.0, 0.0)).length() < 1e-3,
+            "push first {push_first}: {v}"
+        );
+    }
+}
