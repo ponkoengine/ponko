@@ -1,37 +1,36 @@
-//! The view of a level: the picture the engine draws, the camera, the
-//! tool in use, and the buttons that float over it.
+//! The view of a level: the picture the engine draws, the camera, and the
+//! tool in use. What floats over it is in `overlay.rs`.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 
 use eframe::egui::{
-    self, Align2, Color32, CornerRadius, CursorIcon, Event, Frame, Key, Margin, MouseWheelUnit, PointerButton, Pos2,
-    Rect, Response, RichText, Sense, Shape, Stroke, StrokeKind, Ui,
+    self, Align2, Color32, CornerRadius, CursorIcon, Event, Key, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, Rect,
+    Response, RichText, Sense, Stroke, StrokeKind, Ui,
 };
 use ponko::prelude::*;
 
-use crate::commands::Command;
+use crate::document::Id;
 use crate::editor::Editor;
-use crate::level::Level;
+use crate::level::{Level, Parts};
 use crate::log::Level as Weight;
 use crate::panels::files::DraggedFile;
-use crate::panels::hierarchy;
-use crate::stage::{Look, Place, Stage, entity_for_asset};
+use crate::stage::{self, Look, Place, Stage, entity_for_asset};
 use crate::theme::{self, size, space, theme};
-use crate::tools::{self, Mark, Tool, View, gizmo2d, gizmo3d};
+use crate::tools::{self, Tool, View, gizmo3d, pick};
 use crate::view::{Camera, Kind};
-use crate::{entities, icons, settings, transform, widgets};
-
-/// The tools with their state, and the icons of each level: made when they
-/// are first needed. Only the window's thread draws.
-#[derive(Default)]
-struct Kept {
-    tools: HashMap<&'static str, Box<dyn Tool>>,
-    marks: HashMap<String, (u64, Kind, usize, Vec<Mark>)>,
-}
+use crate::{icons, marks, overlay};
 
 thread_local! {
-    static KEPT: RefCell<Kept> = RefCell::default();
+    /// The tools with their state, made when they are first needed. Only
+    /// the window's thread draws.
+    static TOOLS: RefCell<HashMap<&'static str, Box<dyn Tool>>> = RefCell::default();
+}
+
+/// Lets `with` have the tool called `id`.
+pub fn with_tool<R>(id: &str, with: impl FnOnce(&mut dyn Tool) -> R) -> Option<R> {
+    let def = tools::all().into_iter().find(|d| d.id == id)?;
+    TOOLS.with_borrow_mut(|tools| Some(with(tools.entry(def.id).or_insert_with(def.make).as_mut())))
 }
 
 fn color(c: Color32) -> Color {
@@ -68,8 +67,22 @@ pub fn ui(ui: &mut Ui, editor: &mut Editor, name: &str) {
     editor.put_level(level);
     // Commands look for the level in the editor: only now it is back.
     if let Some((response, rect)) = shown {
-        overlay(ui, editor, name, &response, rect);
-        response.context_menu(|ui| hierarchy::menu(ui, editor));
+        overlay::ui(ui, editor, name, &response, rect);
+        response.context_menu(|ui| overlay::context_menu(ui, editor, name));
+        tool_keys(ui, editor, name);
+    }
+}
+
+/// The letters of the tools.
+fn tool_keys(ui: &Ui, editor: &mut Editor, name: &str) {
+    let quiet = !ui.ctx().text_edit_focused() && editor.palette.is_none() && !editor.tool_busy;
+    let steady = ui.input(|i| !i.pointer.secondary_down() && i.modifiers.is_none());
+    if quiet && steady && editor.level_is_active(name) {
+        for def in tools::all() {
+            if ui.input(|i| i.key_pressed(def.key)) {
+                editor.tool = def.id;
+            }
+        }
     }
 }
 
@@ -101,112 +114,123 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
 
     let assets = editor.project.as_ref().map(crate::project::Project::assets_folder);
     let gpu = editor.gpu.clone()?;
-    let ready = level.stage(&gpu, assets.as_deref()).is_some();
-    if !ready {
+    if level.stage(&gpu, assets.as_deref()).is_none() {
         let why = level.stage_error.clone().unwrap_or_default();
-        ui.put(
-            rect,
-            egui::Label::new(RichText::new(format!("Can't draw the level: {why}")).color(t.error)),
-        );
+        let why = RichText::new(format!("Can't draw the level: {why}")).color(t.error);
+        ui.put(rect, egui::Label::new(why));
         return None;
     }
     // Sizes are known once the pictures and models are there.
     let loaded = level.stage_now().is_none_or(|s| s.progress().is_none());
+    let window = editor.project.as_ref().and_then(|p| p.window);
     if let Some(framing) = level.framing.filter(|_| loaded) {
         level.framing = None;
-        level.frame(framing, size);
+        level.frame(framing, size, Vec2::from(window.unwrap_or([800.0, 600.0])));
     }
+    let options = editor.workspace.options;
+    let active = editor.level_is_active(&level.name);
     let flying = steer(ui, &response, &mut level.camera, rect);
+    if !editor.tool_busy {
+        level.go_along();
+    }
     let camera = level.camera;
     let look = Look {
         background: color(t.view_2d),
-        grid: editor.grid,
+        options,
         line: color(t.grid),
         axes: t.axes.map(color),
     };
-    let marks = marks(level);
-    let selected = level.selection.clone();
-    let hidden = level.hidden.clone();
-    let (doc, selection, stage) = level.parts();
-    let stage = stage?;
-    if let Some(picture) = stage.draw(&camera, pixels, scale, &look) {
+    let around = around(level, &t);
+    let mut icons = std::mem::take(&mut level.marks);
+    let mut parts = level.at_hand();
+    let stage = parts.stage.as_deref_mut()?;
+    let lines = if camera.kind == Kind::Solid {
+        around.iter().map(|&(id, c)| (id, color(c))).collect()
+    } else {
+        Vec::new()
+    };
+    if let Some(picture) = stage.draw(&camera, pixels, scale, &look, lines) {
         let whole = Rect::from_min_max(Pos2::ZERO, egui::pos2(1.0, 1.0));
         ui.painter().image(picture, rect, whole, Color32::WHITE);
     }
     if stage.is_busy() {
         ui.ctx().request_repaint();
     }
-    let lens = *stage.camera_3d();
-    let snap = gizmo2d::Snap {
-        // Command turns it around for the moment, as in other editors.
-        on: editor.snapping != ui.input(|i| i.modifiers.command),
-        ..if camera.kind == Kind::Flat {
-            gizmo2d::Snap::pixels()
-        } else {
-            gizmo2d::Snap::default()
+    let lens = *stage.lens();
+    let marks = icons.update(&mut parts, &camera, size, &options, |stage, id| {
+        let spot = stage.spot(id)?;
+        match camera.kind {
+            Kind::Flat => Some(camera.to_view(spot.flat?.position, size)),
+            Kind::Solid => crate::view::project(&lens, spot.solid?.position),
         }
-    };
+    });
+    let Parts {
+        doc,
+        selection,
+        stage,
+        locked,
+        hover,
+        caught,
+        ..
+    } = parts;
     let mut view = View {
         ui,
         response: &response,
         rect,
         doc,
         selection,
-        stage,
-        hidden: &hidden,
+        stage: stage?,
+        locked,
+        hover,
+        caught,
         camera,
         lens,
-        snap,
-        space: if editor.local_axes {
-            gizmo2d::Space::Local
-        } else {
-            gizmo2d::Space::World
-        },
+        options,
         theme: t,
         marks: &marks,
     };
     if camera.kind == Kind::Flat {
-        if editor.grid {
+        if options.grid {
             grid(&view);
         }
-        if let Some(window) = editor.project.as_ref().and_then(|p| p.window) {
+        if let Some(window) = window {
             game_window(&view, window);
         }
+        outlines(&mut view, &around);
     }
-    draw_marks(&view);
-    outlines(&mut view, selected.ids());
+    missing(&view);
+    marks::draw(&view);
     let picks = crate::fields::picking(view.ui.ctx());
-    if let Some(what) = &picks {
+    let listed = if let Some(what) = &picks {
         pick_for_field(&mut view, what);
-    }
-    let free = picks.is_none() && !flying && !view.ui.input(|i| i.modifiers.alt || i.key_down(Key::Space));
-    if free {
-        KEPT.with_borrow_mut(|kept| {
-            if let Some(def) = tools::all().into_iter().find(|d| d.id == editor.tool) {
-                kept.tools.entry(def.id).or_insert_with(def.make).ui(&mut view);
-            }
-        });
-    }
+        None
+    } else {
+        use_tool(&mut view, editor, flying, active);
+        under_right_click(&mut view)
+    };
+    padlock(&mut view);
     drop_file(&mut view, editor);
+    if view.doc.has_changes() {
+        // The tool changed something this frame's picture doesn't show yet.
+        view.ui.ctx().request_repaint();
+    }
+    level.marks = icons;
+    if let Some(listed) = listed {
+        level.listed = listed;
+    }
     Some((response, rect))
 }
 
 /// Lets a click choose the entity a field of the inspector is to name.
 fn pick_for_field(view: &mut View, what: &str) {
     let t = view.theme;
-    let hovered = view.response.hover_pos().and_then(|p| {
-        let at = p - view.rect.min;
-        tools::pick::under(view, vec2(at.x, at.y)).first().copied()
-    });
-    if let Some(id) = hovered {
-        outlines(view, &[id]);
-    }
+    let hovered = view.pointer().and_then(|at| pick::under(view, at).first().copied());
+    *view.hover = hovered;
     let banner = match hovered {
         Some(id) => format!("{what}: {}", view.doc.label(id)),
         None => format!("Click the entity for {what}, or press Escape"),
     };
-    let font = theme::medium(size::BODY);
-    let galley = view.painter().layout_no_wrap(banner, font, t.text);
+    let galley = view.painter().layout_no_wrap(banner, theme::medium(size::BODY), t.text);
     let place = view.rect.center_top() + egui::vec2(0.0, 58.0);
     let rect = Align2::CENTER_CENTER.anchor_size(place, galley.size() + egui::vec2(24.0, 12.0));
     let round = CornerRadius::same(space::ROUND);
@@ -217,6 +241,85 @@ fn pick_for_field(view: &mut View, what: &str) {
     if view.response.clicked() && hovered.is_some() {
         crate::fields::picked(view.ui.ctx(), hovered);
     }
+}
+
+/// Gives the tool the pointer, and Escape.
+fn use_tool(view: &mut View, editor: &mut Editor, flying: bool, active: bool) {
+    let looking = flying || view.ui.input(|i| i.modifiers.alt || i.key_down(Key::Space));
+    let quiet = editor.palette.is_none()
+        && editor.leaving.is_none()
+        && !view.ui.ctx().text_edit_focused()
+        && !egui::Popup::is_any_open(view.ui.ctx());
+    let escape = quiet && active && view.ui.input(|i| i.key_pressed(Key::Escape));
+    let busy = with_tool(editor.tool, |tool| {
+        // Whatever takes the pointer away ends what was begun.
+        let away = view
+            .ui
+            .input(|i| !i.focused || (i.pointer.secondary_pressed() && i.pointer.primary_down()));
+        let cancels = tool.is_busy() && (escape || away);
+        if cancels {
+            tool.cancel(view);
+        } else if !looking || tool.is_busy() {
+            tool.ui(view);
+        } else {
+            *view.hover = None;
+        }
+        (tool.is_busy(), cancels)
+    });
+    let (busy, cancelled) = busy.unwrap_or_default();
+    editor.tool_busy = busy;
+    if escape && !cancelled {
+        let basic = tools::all().iter().any(|d| d.id == editor.tool && d.basic);
+        if !basic {
+            editor.tool = "select";
+        } else {
+            view.selection.clear();
+        }
+    }
+}
+
+/// What the menu of the right button is about: with Alt everything under
+/// the pointer, else the selection, which is what is there.
+fn under_right_click(view: &mut View) -> Option<Vec<Id>> {
+    if !view.response.secondary_clicked() {
+        return None;
+    }
+    let at = view.pointer()?;
+    if view.ui.input(|i| i.modifiers.alt) {
+        return Some(pick::under_that(view, at, |_| true));
+    }
+    let under = pick::under(view, at);
+    if let Some(&first) = under.first()
+        && !under.iter().any(|&id| view.selection.contains(id))
+    {
+        view.selection.set([first]);
+    }
+    Some(Vec::new())
+}
+
+/// Says why nothing was selected where something is: it is locked.
+fn padlock(view: &mut View) {
+    const TIME: f64 = 0.9;
+    let Some((at, since)) = *view.caught else { return };
+    let part = (view.ui.input(|i| i.time) - since) / TIME;
+    if !(0.0..1.0).contains(&part) {
+        *view.caught = None;
+        return;
+    }
+    let t = view.theme;
+    let fade = (1.0 - part as f32).sqrt();
+    let at = view.on_screen(at + vec2(0.0, -22.0));
+    let painter = view.painter();
+    painter.circle_filled(at, 13.0, t.raised.gamma_multiply(fade));
+    let font = theme::regular(size::ICON);
+    painter.text(
+        at,
+        Align2::CENTER_CENTER,
+        icons::LOCK,
+        font,
+        t.warn.gamma_multiply(fade),
+    );
+    view.ui.ctx().request_repaint();
 }
 
 /// Moves the camera with the mouse and the keys; whether it is flying.
@@ -241,7 +344,7 @@ fn steer(ui: &Ui, response: &Response, camera: &mut Camera, rect: Rect) -> bool 
         let axis = |plus, minus| f32::from(u8::from(held(plus))) - f32::from(u8::from(held(minus)));
         let step = vec3(axis(Key::D, Key::A), axis(Key::E, Key::Q), axis(Key::W, Key::S));
         if step != Vec3::ZERO {
-            let speed = camera.distance.clamp(2.0, 60.0) * if keys.shift { 3.0 } else { 0.9 };
+            let speed = camera.distance.clamp(2.0, 60.0) * camera.speed * if keys.shift { 3.0 } else { 0.9 };
             camera.fly(step.normalize() * speed * dt);
             ui.ctx().request_repaint();
         }
@@ -258,97 +361,96 @@ fn steer(ui: &Ui, response: &Response, camera: &mut Camera, rect: Rect) -> bool 
         camera.zoom_by(pinch, pointer);
         return flying;
     }
-    let wheel: Vec<(MouseWheelUnit, egui::Vec2)> = ui.input(|i| {
+    // Whether two fingers did it, and how far.
+    let wheel: Vec<(bool, egui::Vec2)> = ui.input(|i| {
         let wheel = |event: &Event| match event {
-            Event::MouseWheel { unit, delta, .. } => Some((*unit, *delta)),
+            Event::MouseWheel {
+                unit, delta, source, ..
+            } => {
+                let points = *unit == MouseWheelUnit::Point;
+                Some(match source {
+                    // Smooth wheels count in points, about 20 a notch.
+                    MouseWheelSource::Wheel if points => (false, *delta / 20.0),
+                    _ => (points, *delta),
+                })
+            }
             _ => None,
         };
         i.events.iter().filter_map(wheel).collect()
     });
-    for (unit, by) in wheel {
-        match unit {
-            // A mouse's wheel zooms; two fingers on a trackpad slide.
-            MouseWheelUnit::Line | MouseWheelUnit::Page => camera.zoom_by(1.12f32.powf(by.y), pointer),
-            MouseWheelUnit::Point if solid && !keys.shift => camera.orbit(vec2(by.x, by.y)),
-            MouseWheelUnit::Point => camera.pan(vec2(by.x, by.y), rect.height()),
+    for (fingers, by) in wheel {
+        if flying {
+            // How fast.
+            let notches = if fingers { by.y / 20.0 } else { by.y };
+            camera.speed = (camera.speed * 1.12f32.powf(notches.clamp(-3.0, 3.0))).clamp(0.05, 50.0);
+        } else if !fingers {
+            camera.zoom_by(1.12f32.powf(by.y), pointer);
+        } else if solid && !keys.shift {
+            camera.orbit(vec2(by.x, by.y));
+        } else {
+            camera.pan(vec2(by.x, by.y), rect.height());
         }
     }
     flying
 }
 
-/// The entities that need an icon to be seen: lights, sounds, empty ones.
-fn marks(level: &Level) -> Vec<Mark> {
-    let kind = level.camera.kind;
-    let now = (level.doc.revision(), kind, level.hidden.len());
-    KEPT.with_borrow_mut(|kept| {
-        let (revision, of, hidden, marks) = kept
-            .marks
-            .entry(level.name.clone())
-            .or_insert_with(|| (u64::MAX, kind, 0, Vec::new()));
-        if (*revision, *of, *hidden) != now {
-            (*revision, *of, *hidden) = now;
-            let doc = &level.doc;
-            *marks = doc
-                .ids()
-                .iter()
-                .filter(|id| !level.hidden.contains(id))
-                .filter_map(|&id| {
-                    let entity = doc.entity(id)?;
-                    let at = match kind {
-                        Kind::Flat if entity.has("Transform2D") && !entity.has("Sprite") => {
-                            Place::Flat(transform::world_2d(doc, id)?.position)
-                        }
-                        Kind::Solid if entity.has("Transform3D") && !entity.has("Model") => {
-                            Place::Solid(transform::world_3d(doc, id)?.position)
-                        }
-                        _ => return None,
-                    };
-                    Some(Mark { id, at })
-                })
-                .collect();
+/// The most entities a line is drawn around.
+const LINED: usize = 3000;
+
+/// What gets a line around it: what the pointer is over, the selection with
+/// what is under it, the primary last.
+fn around(level: &Level, t: &theme::Theme) -> Vec<(Id, Color32)> {
+    let mut list = Vec::new();
+    let tree = level.doc.tree();
+    let mut add = |id: Id, color: Color32| {
+        if list.len() < LINED {
+            list.extend(tree.with_descendants(id).into_iter().map(|id| (id, color)));
         }
-        marks.clone()
-    })
+    };
+    if let Some(id) = level.hover.filter(|id| !level.selection.contains(*id)) {
+        add(id, t.text.gamma_multiply(0.5));
+    }
+    let primary = level.selection.primary();
+    let others = level.selection.ids().iter().filter(|id| Some(**id) != primary);
+    for &id in others.take(LINED) {
+        add(id, t.accent.gamma_multiply(0.65));
+    }
+    if let Some(id) = primary {
+        list.extend(tree.with_descendants(id).into_iter().map(|id| (id, t.accent)));
+    }
+    list
 }
 
-fn draw_marks(view: &View) {
-    let t = view.theme;
-    let painter = view.painter();
-    for mark in view.marks {
-        let Some(at) = view.project(mark.at) else { continue };
-        let at = view.on_screen(at);
-        if !view.rect.expand(12.0).contains(at) {
-            continue;
-        }
-        let Some(entity) = view.doc.entity(mark.id) else {
-            continue;
-        };
-        let (icon, look) = entities::icon(entity);
-        let line = if view.selection.contains(mark.id) {
-            t.accent
+/// The names of images and models that are missing, at what stands in for
+/// them.
+fn missing(view: &View) {
+    for (id, name) in view.stage.missing().take(60) {
+        let Some(spot) = view.stage.spot(id) else { continue };
+        let at = if view.is_solid() {
+            spot.body.as_ref().map(|b| Place::Solid(b.center))
         } else {
-            t.line
+            spot.quad.as_ref().map(|q| {
+                let [min, max] = q.bounds();
+                Place::Flat(vec2((min.x + max.x) / 2.0, max.y))
+            })
         };
-        painter.circle(at, 11.0, t.panel.gamma_multiply(0.85), Stroke::new(1.5, line));
-        painter.text(
-            at,
-            Align2::CENTER_CENTER,
-            icon,
-            theme::regular(size::BODY),
-            look.color(&t),
-        );
+        if let Some(at) = at.and_then(|at| view.project(at)) {
+            marks::name(
+                view,
+                at + vec2(0.0, 4.0),
+                &format!("{name} is missing"),
+                view.theme.error,
+            );
+        }
     }
 }
 
-/// Lines a round number of units apart, never closer than a few points.
+/// Lines a step apart, or ten steps where those would be too close.
 fn grid(view: &View) {
     let t = view.theme;
     let painter = view.painter();
     let (camera, size) = (view.camera, view.size());
-    let mut step = 1.0;
-    while step * camera.zoom < 9.0 {
-        step *= 10.0;
-    }
+    let step = stage::grid_step(&camera, &view.options);
     let strength = ((step * camera.zoom - 9.0) / 40.0).clamp(0.0, 1.0);
     let (min, max) = (camera.to_world(Vec2::ZERO, size), camera.to_world(size, size));
     for (step, alpha) in [(step, 0.05 + 0.05 * strength), (step * 10.0, 0.15)] {
@@ -399,51 +501,40 @@ fn game_window(view: &View, window: [f32; 2]) {
     }
 }
 
-/// Lines around the selected entities.
-fn outlines(view: &mut View, ids: &[u64]) {
-    let t = view.theme;
+/// Lines around what sprites show, in 2D.
+fn outlines(view: &mut View, around: &[(Id, Color32)]) {
     let painter = view.painter();
-    let primary = ids.last().copied();
-    // Around thousands, single boxes say nothing.
-    for &id in ids.iter().rev().take(400) {
-        let color = if Some(id) == primary {
-            t.accent
-        } else {
-            t.accent.gamma_multiply(0.6)
+    // Along the pixels while they are few; else around the whole image.
+    let fine = around.len() < 200;
+    for &(id, color) in around {
+        let Some(quad) = view.stage.spot(id).and_then(|s| s.quad.as_ref()) else {
+            continue;
         };
-        let line = Stroke::new(1.5, color);
-        if view.is_solid() {
-            let (Some(shape), Some(at)) = (view.stage.shape(view.doc, id), transform::world_3d(view.doc, id)) else {
-                continue;
-            };
-            let corners = shape.corners(&at).map(|c| view.project(Place::Solid(c)));
-            for (a, b) in EDGES {
-                if let (Some(a), Some(b)) = (corners[a], corners[b]) {
-                    painter.line_segment([view.on_screen(a), view.on_screen(b)], line);
-                }
+        let [min, max] = quad.bounds().map(|at| view.camera.to_view(at, view.size()));
+        let size = view.size();
+        if max.x < 0.0 || max.y < 0.0 || min.x > size.x || min.y > size.y || (max - min).max_element() < 2.0 {
+            continue;
+        }
+        let loops = if fine {
+            let quad = quad.clone();
+            view.stage.outline_2d(&quad)
+        } else {
+            vec![quad.corners.to_vec()]
+        };
+        for line in loops {
+            let points: Vec<Pos2> = line
+                .iter()
+                .map(|at| view.on_screen(view.camera.to_view(*at, view.size())))
+                .collect();
+            // One by one: where a line turns back on itself, a joined one
+            // would have a long thorn.
+            let line = Stroke::new(1.5, color);
+            for (i, &from) in points.iter().enumerate() {
+                painter.line_segment([from, points[(i + 1) % points.len()]], line);
             }
-        } else if let Some(quad) = view.stage.quad_2d(view.doc, id) {
-            let points = quad.map(|at| view.on_screen(view.camera.to_view(at, view.size())));
-            painter.add(Shape::closed_line(points.to_vec(), line));
         }
     }
 }
-
-/// The edges of a box between the corners `Shape::corners` gives.
-const EDGES: [(usize, usize); 12] = [
-    (0, 1),
-    (1, 2),
-    (2, 3),
-    (3, 0),
-    (4, 5),
-    (5, 6),
-    (6, 7),
-    (7, 4),
-    (0, 4),
-    (1, 5),
-    (2, 6),
-    (3, 7),
-];
 
 /// Takes a file dragged from the Files panel into the level.
 fn drop_file(view: &mut View, editor: &mut Editor) {
@@ -455,7 +546,9 @@ fn drop_file(view: &mut View, editor: &mut Editor) {
     };
     let pointer = view.local(pointer);
     let place = if view.is_solid() {
-        Place::Solid(gizmo3d::ground_point(&view.ray(pointer), 0.0, view.camera.distance))
+        let ground = || gizmo3d::ground_point(&view.ray(pointer), 0.0, view.camera.distance);
+        let on = pick::surface(view, pointer, |_| false).map(|(at, _)| at);
+        Place::Solid(on.unwrap_or_else(ground))
     } else {
         Place::Flat(view.world_2d(pointer).round())
     };
@@ -488,242 +581,177 @@ fn drop_file(view: &mut View, editor: &mut Editor) {
     }
 }
 
-/// A group of buttons that floats over the view.
-fn island(ui: &mut Ui, at: Rect, right: bool, add: impl FnOnce(&mut Ui)) -> Rect {
-    let t = theme(ui);
-    let layout = if right {
-        egui::Layout::right_to_left(egui::Align::Min)
-    } else {
-        egui::Layout::left_to_right(egui::Align::Min)
-    };
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(at).layout(layout));
-    let frame = Frame::new()
-        .fill(t.panel.gamma_multiply(0.94))
-        .stroke(Stroke::new(1.0, t.line))
-        .corner_radius(CornerRadius::same(space::ROUND_LARGE - 1))
-        .inner_margin(Margin::same(3));
-    let shown = frame.show(&mut child, |ui| {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = space::XS;
-            add(ui);
-        });
-    });
-    // A click between the buttons doesn't go through to the level.
-    ui.interact(shown.response.rect, child.scope_id().with("island"), Sense::hover());
-    shown.response.rect
-}
-
-fn overlay(ui: &mut Ui, editor: &mut Editor, name: &str, response: &Response, rect: Rect) {
-    let t = theme(ui);
-    let inner = rect.shrink(10.0);
-    let top = Rect::from_min_size(inner.min, egui::vec2(inner.width(), 34.0));
-    let mut now = editor.tool;
-    island(ui, top, false, |ui| {
-        for def in tools::all() {
-            let hint = format!("{}   {}", def.name, def.key.name());
-            if widgets::icon_button(ui, def.icon, now == def.id, &hint).clicked() {
-                now = def.id;
-            }
-        }
-        ui.add_space(space::S);
-        let (x, y) = (ui.cursor().left(), ui.max_rect().y_range());
-        ui.painter().vline(x, y.shrink(5.0), Stroke::new(1.0, t.line));
-        ui.add_space(space::S);
-        let on = editor.snapping;
-        widgets::command_button(ui, editor, "view.snap", on);
-        let local = editor.local_axes;
-        widgets::command_button(ui, editor, "view.local", local);
-    });
-    editor.tool = now;
-    let mut kind = editor.level_named(name).map_or(Kind::Flat, |level| level.camera.kind);
-    let right = island(ui, top, true, |ui| {
-        let grid = editor.grid;
-        widgets::command_button(ui, editor, "view.grid", grid);
-        widgets::command_button(ui, editor, "view.frame_all", false);
-        ui.add_space(space::S);
-        for (of, name) in [(Kind::Solid, "3D"), (Kind::Flat, "2D")] {
-            let on = kind == of;
-            let text = RichText::new(name).font(theme::medium(size::BODY));
-            let text = text.color(if on { t.accent } else { t.text_dim });
-            let button = egui::Button::new(text)
-                .fill(if on { t.selected } else { Color32::TRANSPARENT })
-                .stroke(Stroke::NONE)
-                .min_size(egui::vec2(32.0, space::ROW + 2.0));
-            if ui.add(button).clicked() {
-                kind = of;
-            }
-        }
-    });
-    let Some(mut level) = editor.take_level(name) else {
-        return;
-    };
-    level.camera.kind = kind;
-    more(ui, editor, &mut level, response, rect, right);
-    editor.put_level(level);
-    // The tools' own keys.
-    let quiet = !ui.ctx().text_edit_focused() && editor.palette.is_none();
-    let steady = ui.input(|i| !i.pointer.secondary_down() && i.modifiers.is_none());
-    if quiet && steady && editor.level_is_active(name) {
-        for def in tools::all() {
-            if ui.input(|i| i.key_pressed(def.key)) {
-                editor.tool = def.id;
-            }
-        }
-    }
-}
-
-/// What the buttons leave room for: the axes, news about the level, and
-/// where the pointer is.
-fn more(ui: &mut Ui, editor: &mut Editor, level: &mut Level, response: &Response, rect: Rect, right: Rect) {
-    let t = theme(ui);
-    let inner = rect.shrink(10.0);
-    if level.camera.kind == Kind::Solid {
-        compass(
-            ui,
-            egui::pos2(right.right() - 38.0, right.bottom() + 50.0),
-            &mut level.camera,
-        );
-    }
-    if level.outside.is_some() {
-        let text = format!("Another program changed {}.", level.title());
-        let answer = notice(
-            ui,
-            inner,
-            icons::WARNING,
-            t.warn,
-            &text,
-            ["Take the file's", "Keep mine"],
-        );
-        match answer {
-            Some(true) => {
-                if let Err(error) = level.take_outside() {
-                    editor.toast(Weight::Error, format!("The file can't be read as a level: {error}"));
-                }
-            }
-            Some(false) => level.keep_mine(),
-            None => {}
-        }
-    } else if let Some(offer) = level.offers.first() {
-        let text = format!("Unsaved work from {} was kept.", settings::ago(offer.when));
-        let icon = icons::CLOCK_COUNTER_CLOCKWISE;
-        let answer = notice(ui, inner, icon, t.accent, &text, ["Restore", "Discard"]);
-        if let Some(take) = answer
-            && let Err(error) = level.recover(take)
-        {
-            editor.toast(Weight::Error, format!("Can't restore it: {error}"));
-        }
-    } else if level.doc.is_empty() {
-        let at = rect.center() + egui::vec2(0.0, 24.0);
-        ui.painter().text(
-            at,
-            Align2::CENTER_CENTER,
-            "An empty level",
-            theme::medium(size::TITLE),
-            t.text_dim,
-        );
-        let keys = crate::commands::find("entity.add").and_then(|c: &Command| c.keys);
-        let keys = keys.map_or_else(String::new, |k| ui.ctx().format_shortcut(&k));
-        let hint = format!("Press {keys} to add an entity, or drag a file here");
-        ui.painter().text(
-            at + egui::vec2(0.0, 24.0),
-            Align2::CENTER_CENTER,
-            hint,
-            theme::regular(size::BODY),
-            t.text_faint,
-        );
-    }
-    // Where the pointer is, and how large things are.
-    if level.camera.kind == Kind::Flat {
-        let size = vec2(rect.width(), rect.height());
-        let mut text = format!("{:.0} %", level.camera.zoom * 100.0);
-        if let Some(at) = response.hover_pos() {
-            let at = level.camera.to_world(vec2(at.x - rect.left(), at.y - rect.top()), size);
-            text = format!("{:.0}, {:.0}    {text}", at.x, at.y);
-        }
-        ui.painter().text(
-            inner.left_bottom(),
-            Align2::LEFT_BOTTOM,
-            text,
-            theme::mono(size::SMALL),
-            t.text_faint,
-        );
-    }
-}
-
-/// A question about the level in a bar over the view: whether the first of
-/// the two answers was clicked, or the second.
-fn notice(ui: &mut Ui, over: Rect, icon: &str, color: Color32, text: &str, answers: [&str; 2]) -> Option<bool> {
-    let id = ui.scope_id().with(("notice", text));
-    let width = ui.data(|d| d.get_temp(id)).unwrap_or(430.0);
-    let at = egui::pos2(over.center().x, over.top() + 62.0);
-    let bar = Rect::from_center_size(at, egui::vec2(width, 36.0));
-    let mut answer = None;
-    let shown = island(ui, bar, false, |ui| {
-        ui.add_space(space::S);
-        ui.label(RichText::new(icon).color(color));
-        ui.label(text);
-        if widgets::main_button(ui, "", answers[0]).clicked() {
-            answer = Some(true);
-        }
-        if ui.button(answers[1]).clicked() {
-            answer = Some(false);
-        }
-    });
-    if (shown.width() - width).abs() > 0.5 {
-        // Known now: in the middle from the next frame on.
-        ui.data_mut(|d| d.insert_temp(id, shown.width()));
-        ui.ctx().request_repaint();
-    }
-    answer
-}
-
-/// The three axes as the camera sees them; a click looks along one.
-fn compass(ui: &mut Ui, center: Pos2, camera: &mut Camera) {
-    let t = theme(ui);
-    let turn = camera.rotation().inverse();
-    let mut ends: Vec<(Vec3, usize, bool)> = Vec::new();
-    for i in 0..3 {
-        let mut axis = Vec3::ZERO;
-        axis[i] = 1.0;
-        ends.push((turn * axis, i, true));
-        ends.push((turn * -axis, i, false));
-    }
-    ends.sort_by(|a, b| a.0.z.total_cmp(&b.0.z));
-    let painter = ui.painter().clone();
-    painter.circle_filled(center, 37.0, t.panel.gamma_multiply(0.45));
-    for (at, i, positive) in ends {
-        let end = center + egui::vec2(at.x, -at.y) * 27.0;
-        // What points away is fainter.
-        let color = t.axes[i].gamma_multiply(0.55 + 0.45 * (at.z * 0.5 + 0.5));
-        let spot = ui.interact(
-            Rect::from_center_size(end, egui::Vec2::splat(17.0)),
-            ui.scope_id().with(("compass", i, positive)),
-            Sense::click(),
-        );
-        if positive {
-            painter.line_segment([center, end], Stroke::new(2.0, color));
-            painter.circle_filled(end, 8.5, if spot.hovered() { t.text } else { color });
-            let name = ["X", "Y", "Z"][i];
-            painter.text(end, Align2::CENTER_CENTER, name, theme::semibold(10.5), t.base);
-        } else {
-            let fill = if spot.hovered() { t.text } else { t.panel };
-            painter.circle(end, 6.0, fill, Stroke::new(1.5, color));
-        }
-        if spot.clicked() {
-            let pivot = camera.pivot();
-            let side = if positive { 0.0 } else { std::f32::consts::PI };
-            (camera.yaw, camera.pitch) = match i {
-                0 => (std::f32::consts::FRAC_PI_2 + side, 0.0),
-                1 if positive => (camera.yaw, -std::f32::consts::FRAC_PI_2 + 0.0001),
-                1 => (camera.yaw, std::f32::consts::FRAC_PI_2 - 0.0001),
-                _ => (side, 0.0),
-            };
-            camera.look_at(pivot);
-        }
-    }
-}
-
 /// Whether the stage has nothing left to load or draw.
 pub fn is_settled(stage: Option<&Stage>) -> bool {
     stage.is_none_or(|stage| !stage.is_busy())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use MouseWheelSource::{Trackpad, Wheel};
+    use eframe::egui::{Modifiers, RawInput, TouchPhase};
+
+    const MIDDLE: Pos2 = Pos2::new(400.0, 300.0);
+
+    /// A hand at an empty view of 800 by 600.
+    struct Hand {
+        ctx: egui::Context,
+        camera: Camera,
+        keys: Modifiers,
+        flying: bool,
+    }
+
+    impl Hand {
+        fn new(kind: Kind) -> Self {
+            let camera = Camera {
+                kind,
+                ..Camera::default()
+            };
+            let mut hand = Self {
+                ctx: egui::Context::default(),
+                camera,
+                keys: Modifiers::NONE,
+                flying: false,
+            };
+            hand.does([Event::PointerMoved(MIDDLE)]);
+            hand
+        }
+
+        /// What `events` made of the camera.
+        fn does(&mut self, events: impl IntoIterator<Item = Event>) -> Camera {
+            let whole = Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 600.0));
+            let input = RawInput {
+                screen_rect: Some(whole),
+                events: events.into_iter().collect(),
+                ..Default::default()
+            };
+            let (camera, flying) = (&mut self.camera, &mut self.flying);
+            let mut output = self.ctx.run_ui(input, |ui| {
+                let response = ui.interact(whole, egui::Id::unique("view"), Sense::click_and_drag());
+                *flying = steer(ui, &response, camera, whole);
+            });
+            output.textures_delta.clear();
+            self.camera
+        }
+
+        fn holds(mut self, keys: Modifiers) -> Self {
+            self.keys = keys;
+            self.does([Event::ModifiersChanged(keys)]);
+            self
+        }
+
+        fn key(&mut self, key: Key) -> Camera {
+            let modifiers = self.keys;
+            self.does([Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers,
+            }])
+        }
+
+        fn presses(&mut self, button: PointerButton) {
+            let modifiers = self.keys;
+            self.does([Event::PointerButton {
+                pos: MIDDLE,
+                button,
+                pressed: true,
+                modifiers,
+            }]);
+        }
+
+        fn drags(&mut self, button: PointerButton) -> Camera {
+            self.presses(button);
+            self.does([Event::PointerMoved(MIDDLE + egui::vec2(40.0, 20.0))])
+        }
+
+        fn scrolls(&mut self, source: MouseWheelSource, by: f32) -> Camera {
+            let modifiers = self.keys;
+            self.does([Event::MouseWheel {
+                unit: MouseWheelUnit::Point,
+                delta: egui::vec2(by / 2.0, by),
+                phase: TouchPhase::Move,
+                source,
+                modifiers,
+            }])
+        }
+    }
+
+    #[test]
+    fn a_2d_view_moves_under_the_hand_and_zooms_at_the_pointer() {
+        let before = Hand::new(Kind::Flat).camera;
+        let moved = |now: Camera| now.center != before.center && now.zoom == before.zoom;
+        let hand = || Hand::new(Kind::Flat);
+        assert!(moved(hand().drags(PointerButton::Middle)));
+        let mut space = hand();
+        space.key(Key::Space);
+        assert!(moved(space.drags(PointerButton::Primary)), "with Space");
+        assert_eq!(hand().drags(PointerButton::Primary), before, "that is the tool's");
+        assert!(moved(hand().scrolls(Trackpad, 30.0)), "two fingers");
+        let off_centre = MIDDLE + egui::vec2(100.0, 0.0);
+        for zooms in [
+            Event::Zoom(1.5),
+            Event::MouseWheel {
+                unit: MouseWheelUnit::Line,
+                delta: egui::vec2(0.0, 2.0),
+                phase: TouchPhase::Move,
+                source: MouseWheelSource::Unknown,
+                modifiers: Modifiers::NONE,
+            },
+        ] {
+            let mut hand = hand();
+            hand.does([Event::PointerMoved(off_centre)]);
+            let now = hand.does([zooms]);
+            assert!(now.zoom > before.zoom);
+            let (at, size) = (vec2(500.0, 300.0), vec2(800.0, 600.0));
+            assert!((now.to_world(at, size) - before.to_world(at, size)).length() < 0.01);
+        }
+    }
+
+    #[test]
+    fn a_3d_view_looks_flies_orbits_slides_and_comes_closer() {
+        let before = Hand::new(Kind::Solid).camera;
+        let hand = || Hand::new(Kind::Solid);
+        let near = |a: Vec3, b: Vec3| (a - b).length() < 1e-3;
+        let turned = |now: Camera| now.yaw != before.yaw && now.pitch != before.pitch;
+        let orbits = |now: Camera| turned(now) && near(now.pivot(), before.pivot());
+        let slides = |now: Camera| !turned(now) && !near(now.position, before.position);
+        let looks = hand().drags(PointerButton::Secondary);
+        assert!(turned(looks) && near(looks.position, before.position));
+        assert!(orbits(hand().holds(Modifiers::ALT).drags(PointerButton::Primary)));
+        assert!(slides(hand().drags(PointerButton::Middle)));
+        assert!(orbits(hand().scrolls(Trackpad, 30.0)), "two fingers");
+        let mut shift = hand().holds(Modifiers::SHIFT);
+        assert!(slides(shift.scrolls(Trackpad, 30.0)), "with Shift");
+        assert!(hand().scrolls(Wheel, 40.0).distance < before.distance);
+        assert!(hand().does([Event::Zoom(1.5)]).distance < before.distance, "a pinch");
+        assert_eq!(hand().drags(PointerButton::Primary), before, "that is the tool's");
+    }
+
+    #[test]
+    fn with_the_right_button_the_keys_fly_and_the_wheel_sets_the_speed() {
+        let flown = |keys: Modifiers, key: Key| {
+            let mut hand = Hand::new(Kind::Solid).holds(keys);
+            hand.presses(PointerButton::Secondary);
+            let before = hand.camera;
+            let step = hand.key(key).position - before.position;
+            assert!(hand.flying);
+            (step, before)
+        };
+        let (ahead, camera) = flown(Modifiers::NONE, Key::W);
+        assert!(ahead.normalize().dot(camera.forward()) > 0.99);
+        assert!(flown(Modifiers::NONE, Key::S).0.dot(camera.forward()) < 0.0);
+        assert!(flown(Modifiers::NONE, Key::E).0.y > 0.0);
+        assert!(flown(Modifiers::NONE, Key::Q).0.y < 0.0);
+        let (right, left) = (flown(Modifiers::NONE, Key::D).0, flown(Modifiers::NONE, Key::A).0);
+        assert!(right.dot(camera.rotation() * Vec3::X) > 0.0 && right.dot(left) < 0.0);
+        assert!(flown(Modifiers::SHIFT, Key::W).0.length() > ahead.length() * 2.0);
+        let mut hand = Hand::new(Kind::Solid);
+        hand.presses(PointerButton::Secondary);
+        let before = hand.camera;
+        let now = hand.scrolls(Wheel, 40.0);
+        assert!(now.speed > before.speed && now.distance == before.distance);
+    }
 }

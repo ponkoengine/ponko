@@ -255,19 +255,19 @@ pub fn new_component(level: &mut Level, catalog: &Catalog, id: Id, name: &str) -
 }
 
 /// How large what `id` shows is in the world, and its model if it has one.
-pub fn size_of(level: &mut Level, id: Id) -> ([f32; 3], Option<String>) {
+pub fn size_of(level: &Level, id: Id) -> ([f32; 3], Option<String>) {
     let solid = level.doc.component(id, "Transform3D").is_some();
     let model = level.doc.component(id, "Model").and_then(|m| m.get("mesh")?.as_str());
     let model = model.map(str::to_string);
     let usual = if solid { 1.0 } else { 32.0 };
-    let (doc, _, stage) = level.parts();
-    let measured = stage.and_then(|stage| {
-        if let Some([a, b, c, _]) = stage.quad_2d(doc, id) {
+    let measured = level.stage_now().and_then(|stage| {
+        let spot = stage.spot(id)?;
+        if let Some(quad) = &spot.quad {
+            let [a, b, c, _] = quad.corners;
             return Some([a.distance(b), b.distance(c), 0.0]);
         }
-        let shape = stage.shape(doc, id)?;
-        let at = transform::world_3d(doc, id)?;
-        Some(((shape.max - shape.min) * at.scale.abs()).to_array())
+        let body = spot.body.as_ref()?;
+        Some(((body.shape.max - body.shape.min) * body.at.scale.abs()).to_array())
     });
     let neat = |side: f32| (side * 1000.0).round() / 1000.0;
     (measured.unwrap_or([usual; 3]).map(neat), model)

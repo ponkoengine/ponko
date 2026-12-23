@@ -107,3 +107,30 @@ fn an_embedded_game_is_heard_only_once_its_host_opens_the_audio() {
     assert!(audio.is_playing(heard));
     audio.stop(heard);
 }
+
+#[test]
+fn debug_shapes_the_host_draws_between_two_frames_show_in_the_next_one_only() {
+    let Some((device, queue, gpu)) = gpu() else {
+        eprintln!("no GPU: skipped");
+        return;
+    };
+    let game = Game::new("Embedded", 1, 1).debug_draw(true);
+    let mut game = game.embed(&gpu, 64, 64).unwrap();
+    game.ctx().gfx.clear(Color::BLUE);
+    let camera = &game.ctx().scene3d.camera;
+    let (across, side) = (
+        camera.position + camera.forward() * 5.0,
+        camera.rotation * Vec3::X * 5.0,
+    );
+    game.ctx()
+        .debug
+        .line(across - side, across + side, Color::RED)
+        .width(9.0)
+        .on_top();
+    game.frame(0.0);
+    let [r, _, b, _] = middle(&game, &device, &queue);
+    assert!(r > 200 && b < 50, "the line: red {r}, blue {b}");
+    game.frame(0.0);
+    let [r, _, b, _] = middle(&game, &device, &queue);
+    assert!(b > 200 && r < 50, "only the background: red {r}, blue {b}");
+}

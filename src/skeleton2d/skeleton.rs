@@ -326,6 +326,21 @@ impl Skeleton {
         })
     }
 
+    /// The clip the game asked for last and whether it loops, from the call
+    /// on (it starts to play with the next [`update`](Self::update)). `None`
+    /// with nothing or a state of the graph: which one plays also depends on
+    /// the frames so far.
+    pub(crate) fn asked_clip(&self) -> Option<(&str, bool)> {
+        let (what, looping) = match self.pending {
+            Some((what, _, _, looping)) => (what, looping),
+            None => self.play.map(|p| (p.what, p.looping))?,
+        };
+        match what {
+            Playing::Clip(c) => Some((&self.data.clips[c].name, looping)),
+            Playing::State(_) => None,
+        }
+    }
+
     /// What the game set with [`set_attachment`](Self::set_attachment), for
     /// saves: the slot's name and the attachment (`None`: nothing).
     pub(crate) fn set_attachments(&self) -> impl Iterator<Item = (&str, Option<&str>)> {

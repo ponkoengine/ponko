@@ -125,7 +125,8 @@ pub fn handle_shortcuts(ctx: &egui::Context, editor: &mut Editor) {
     let mut pressed: Vec<&Command> = Vec::new();
     ctx.input_mut(|input| {
         // While the right button flies the camera, W, E and the like steer.
-        let flying = input.pointer.secondary_down();
+        // And a tool in the middle of something has the keys for itself.
+        let flying = input.pointer.secondary_down() || editor.tool_busy;
         let mut list: Vec<_> = all().filter_map(|c| Some((c, c.keys?))).collect();
         // Those with more keys first: Shift+Command+Z is not Command+Z.
         list.sort_by_key(|(_, k)| std::cmp::Reverse(u8::from(k.modifiers.shift) + u8::from(k.modifiers.alt)));

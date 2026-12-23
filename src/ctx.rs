@@ -441,6 +441,7 @@ impl Ctx {
         crate::reflect::describe_transform2d(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::attach::Attached>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::scene::PrefabParts>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::net::Shared>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::Children>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::EntityName>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::PrefabInstance>(&mut world);

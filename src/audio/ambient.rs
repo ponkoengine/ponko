@@ -19,7 +19,7 @@
 //! [`ctx.gfx.world_origin()`](crate::gfx::Graphics::world_origin), so a
 //! game that shifts the origin ([`origin::shift`](crate::origin::shift))
 //! keeps every emitter where it was, with nothing to move.
-use super::spatial::{blend, doppler, gain, mix, pan};
+use super::spatial::{Motion, blend, doppler, gain, mix, pan};
 use super::{Audio, AudioSettings3D, Playing, Sound};
 use glam::{DVec3, Quat, Vec3};
 use std::collections::HashMap;
@@ -288,8 +288,8 @@ struct Slot {
     stamp: u32,
     distance: f64,
     nearest: DVec3,
-    /// A point emitter's position at the last update, for its velocity.
-    last: Option<DVec3>,
+    /// A point emitter's position at the last update, and its velocity.
+    last: Option<(DVec3, Motion)>,
     gain: f32,
     pan: f32,
 }
@@ -670,9 +670,10 @@ impl Audio {
     /// The frame's ambient work: measures the emitters listed in the
     /// listener's cell, starts the voices of those that came into earshot,
     /// fades out those that left, and moves the others. `ears` is the
-    /// listener's absolute position; `velocity` its velocity, for doppler.
+    /// listener's absolute position; `velocity` its velocity, for doppler;
+    /// `dt` the frame's seconds and `step` a simulation step's.
     /// Allocates nothing unless a voice starts.
-    pub(crate) fn update_ambient(&mut self, ears: DVec3, rotation: Quat, velocity: Vec3, dt: f32) {
+    pub(crate) fn update_ambient(&mut self, ears: DVec3, rotation: Quat, velocity: Vec3, (dt, step): (f32, f32)) {
         let state = &mut self.ambient;
         if state.active.is_empty() && state.registered == 0 {
             state.checked = 0;
@@ -759,7 +760,6 @@ impl Audio {
             self.ambient.active.push(index);
         }
         // In earshot: volume, panning and doppler from where it is heard.
-        let inverse_dt = if dt > 0.0 { dt.recip() } else { 0.0 };
         for k in 0..self.ambient.active.len() {
             let index = self.ambient.active[k];
             let Some(slot) = self.ambient.slots.get_mut(index as usize) else {
@@ -777,8 +777,9 @@ impl Audio {
             let p = pan(offset, rotation) * (distance / min).clamp(0.0, 1.0);
             let mut speed = settings.sound.speed.max(0.01);
             if let AmbientShape::Point(at) = emitter.shape {
-                let moved = slot.last.map_or(Vec3::ZERO, |last| (at - last).as_vec3() * inverse_dt);
-                slot.last = Some(at);
+                let (last, mut motion) = slot.last.unwrap_or((at, Motion::default()));
+                let moved = motion.advance((at - last).as_vec3(), dt, step);
+                slot.last = Some((at, motion));
                 let shift = doppler(offset.normalize_or_zero(), moved, velocity, settings.doppler);
                 speed *= mix(1.0, shift, blend);
             }

@@ -139,6 +139,9 @@ pub struct Networking {
     pub(crate) rollback: Option<Box<dyn super::RollbackSession>>,
     /// Every player's input for the tick running: a `Vec<I>`.
     rollback_inputs: Option<Box<dyn std::any::Any + Send + Sync>>,
+    /// The frame time between the last ticks, for the ones a rollback runs
+    /// again.
+    pub(crate) frame_times: crate::frame_times::FrameTimes,
     /// A rollback runs a tick again.
     pub(crate) resimulating: bool,
     /// A tick runs through the rollback session (it is out of `rollback`).
@@ -252,6 +255,34 @@ impl Networking {
     #[must_use]
     pub fn me(&self) -> Option<&NetPlayer> {
         self.players().iter().find(|p| p.is_me)
+    }
+
+    /// While players are taken to a level
+    /// ([`Ctx::load_shared_level`](crate::ctx::Ctx::load_shared_level)): the
+    /// share of them who are there, 0 to 1. `None` once it began. Who still
+    /// loads is [`NetPlayer::loading`].
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// fn loading_screen(ctx: &mut Ctx) {
+    ///     if let Some(ready) = ctx.net.level_loading() {
+    ///         ctx.gfx.draw_text(&format!("{:.0}%", ready * 100.0), Vec2::ZERO, 32.0, Color::WHITE);
+    ///     }
+    /// }
+    /// # let _ = Game::new("t", 1, 1).system(loading_screen);
+    /// ```
+    #[must_use]
+    pub fn level_loading(&self) -> Option<f32> {
+        self.replication.is_level_loading().then(|| {
+            let players = self.players();
+            players.iter().filter(|p| !p.loading).count() as f32 / players.len().max(1) as f32
+        })
+    }
+
+    /// Ends the session here with `why`, a sentence for the player.
+    pub(crate) fn fail(&mut self, why: &str) {
+        self.leave();
+        self.session.refuse(why);
     }
 
     /// The code others join this game with
@@ -400,7 +431,8 @@ impl Networking {
 
     /// Whether the tick running is one a rollback runs again. Sounds are
     /// dropped then by the engine; skip other one-shot output yourself
-    /// (particle bursts, rumble, log lines), as it happened the first time.
+    /// (rumble, log lines), as it happened the first time. Not particle
+    /// bursts and animations: the load took those back, so start them again.
     #[must_use]
     pub fn is_resimulating(&self) -> bool {
         self.resimulating
@@ -457,6 +489,7 @@ impl Networking {
             self.messages.as_mut(),
             active,
             |peer| !active || replication.is_ready(peer),
+            |peer| replication.place_of(peer),
             game_time,
             events,
         );

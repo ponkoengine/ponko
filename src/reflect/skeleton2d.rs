@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::floats::{from_json, read_json, to_json};
+use super::hash::{self, Words};
 use super::{Reflected, Registry, SchemaSource, remove};
 use crate::anim::AnimationParameter;
 use crate::color::Color;
@@ -215,6 +216,35 @@ pub(super) fn schema() -> ValueSchema {
     ])
 }
 
+/// What the game set on a skeleton, without what frames change: the time, the
+/// graph's state and its triggers, which a transition takes back. A manual
+/// one is the game's own to advance, so all of it counts.
+fn hash_words(s: &Skeleton, h: &mut Words) {
+    if s.manual {
+        match skeleton_json(s) {
+            Some(Ok(json)) => h.value(&json),
+            _ => h.word(u64::MAX - 1),
+        }
+        return;
+    }
+    h.value(&(s.data().name(), s.asked_clip(), s.skin()));
+    h.value(&(s.speed, s.z, s.color, s.physics_movement));
+    let parameters = s.data().graph().map_or(0, |g| g.parameter_names().len());
+    for i in 0..parameters {
+        match s.parameter(crate::anim::ParamId(i)) {
+            Some(AnimationParameter::Float(v)) => h.value(&v),
+            Some(AnimationParameter::Bool(v)) => h.value(&v),
+            _ => {}
+        }
+    }
+    for set in s.set_attachments() {
+        h.value(&set);
+    }
+    for set in s.set_ik_mixes() {
+        h.value(&set);
+    }
+}
+
 /// Reflects [`Skeleton`] as `"Skeleton2D"`.
 pub(crate) fn reflect_skeleton2d(world: &mut World) {
     crate::skeleton2d::library(world);
@@ -226,6 +256,7 @@ pub(crate) fn reflect_skeleton2d(world: &mut World) {
         return;
     }
     reg.schemas.insert(NAME.into(), (schema(), SchemaSource::Described));
+    reg.hashers.insert(NAME.into(), hash::of_played::<Skeleton>(hash_words));
     reg.by_name.insert(NAME.into(), reg.list.len());
     reg.list.push(Reflected {
         name: NAME.into(),

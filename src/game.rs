@@ -616,6 +616,43 @@ struct RollbackRunner<'a> {
     ctx: &'a mut Ctx,
     /// The tick this frame runs: earlier ones run again.
     present: u64,
+    /// What the frames play.
+    played: Played,
+}
+
+/// Which built-in systems that play something by the frames' time the game
+/// has (it can take each one out).
+#[derive(Clone, Copy)]
+struct Played {
+    sprites: bool,
+    #[cfg(feature = "3d")]
+    animators: bool,
+    skeletons2d: bool,
+    particles: bool,
+}
+
+impl Played {
+    /// Plays `dt` seconds of it all, in the order of the frame's systems.
+    fn advance(self, ctx: &mut Ctx, dt: f32) {
+        if dt <= 0.0 {
+            return;
+        }
+        #[cfg(feature = "3d")]
+        if self.animators {
+            ctx.advance_animators(dt);
+        }
+        if self.skeletons2d {
+            ctx.advance_skeletons2d(dt);
+        }
+        if self.particles {
+            ctx.update_particles2d(dt);
+            #[cfg(feature = "3d")]
+            ctx.advance_particles3d(dt);
+        }
+        if self.sprites {
+            crate::sheet::advance_sprites(ctx, dt);
+        }
+    }
 }
 
 impl RollbackRunner<'_> {
@@ -724,6 +761,11 @@ impl crate::net::Runner for RollbackRunner<'_> {
         crate::three::gltf_motion::after_tick(ctx);
         ctx.set_sim_steps(1);
         ctx.world.return_idle_ids();
+        if again {
+            // The load took back what the frames since played too.
+            let dt = ctx.net.frame_times.after(tick);
+            self.played.advance(ctx, dt);
+        }
         ctx.net.resimulating = false;
         ctx.audio.replaying = false;
         ctx.advance_tick();
@@ -3305,6 +3347,7 @@ impl Game {
         self.ensure_schedule();
         let now = ctx.time.elapsed();
         ctx.net.begin_frame(now, &mut ctx.world, &mut ctx.events);
+        ctx.enter_level();
         ctx.dress_replicas();
         ctx.frame_begin_services();
         self.begin_timings(ctx);
@@ -3333,6 +3376,7 @@ impl Game {
             }
         }
         ctx.set_in_sim(false);
+        ctx.net.frame_times.frame(ctx.time.dt());
         ctx.net
             .replication_frame(&mut ctx.world, f64::from(ctx.time.fixed_alpha()));
         // Headless frames line up with ticks.
@@ -3428,12 +3472,25 @@ impl Game {
             return false;
         };
         ctx.events.hold_ticks = session.hold_ticks();
+        ctx.net.frame_times.tick(tick, session.hold_ticks());
         ctx.net.advancing = true;
+        let has = |id| {
+            let frame = self.systems.iter().chain(&self.late_systems).chain(&self.draw_systems);
+            frame.into_iter().any(|s| s.key == id || s.builtin == Some(id))
+        };
+        let played = Played {
+            sprites: has(Systems::ANIMATE_SPRITES),
+            #[cfg(feature = "3d")]
+            animators: has(Systems::UPDATE_ANIMATORS),
+            skeletons2d: has(Systems::UPDATE_SKELETONS2D),
+            particles: has(Systems::UPDATE_PARTICLES),
+        };
         let mut runner = RollbackRunner {
             exec: &mut self.exec,
             systems: &mut self.sim_systems,
             ctx,
             present: tick,
+            played,
         };
         let _ = session.advance(&mut runner);
         ctx.net.advancing = false;
@@ -3486,6 +3543,7 @@ impl Game {
             ctx.advance_tick();
         }
         ctx.set_in_sim(false);
+        ctx.net.frame_times.frame(ctx.time.dt());
         let n_sim = self.sim_systems.len();
         let n_frame = self.systems.len();
         let n_late = self.late_systems.len();
@@ -3906,6 +3964,7 @@ impl Game {
             // lockstep waits for inputs.
             let now = ctx.time.elapsed();
             ctx.net.begin_frame(now, &mut ctx.world, &mut ctx.events);
+            ctx.enter_level();
             ctx.dress_replicas();
             if let Some(control) = &control {
                 control.poll(&mut ctx);

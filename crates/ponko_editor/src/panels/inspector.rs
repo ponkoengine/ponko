@@ -68,6 +68,8 @@ struct Shown {
     some: Vec<(String, usize)>,
     size: [f32; 3],
     model: Option<String>,
+    /// The sound that is playing.
+    heard: Option<String>,
 }
 
 #[derive(PartialEq, Clone)]
@@ -127,6 +129,8 @@ impl Inspector {
     fn entities(&mut self, ui: &mut Ui, editor: &mut Editor, level: &mut Level, id: Id) {
         self.head(ui, level, id);
         self.shown.read(editor, level, id);
+        let stage = level.parts().2;
+        self.shown.heard = stage.and_then(|s| s.heard().map(str::to_string));
         let mut kept = std::mem::take(&mut editor.workspace.fields);
         let mut asks = Vec::new();
         let mut todo = None;

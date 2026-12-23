@@ -2,6 +2,9 @@
 //! and what is drawn over the level for it. Each tool is a file of its own
 //! that registers a [`ToolDef`]; it works in 2D and 3D through [`View`].
 //!
+//! While a tool is in the middle of something the keys are its own, and
+//! Escape has it put everything back.
+//!
 //! To add one: write `my_tool.rs` with a type that is a [`Tool`] and an
 //! `inventory::submit! { ToolDef { .. } }`, and name the file below.
 
@@ -15,8 +18,11 @@ use eframe::egui::{Key, Painter, Pos2, Rect, Response, Ui};
 use ponko::d3;
 use ponko::prelude::*;
 
-use crate::document::Document;
+use crate::document::{Document, Id};
+use crate::editor::Editor;
 use crate::level::Selection;
+use crate::marks::Mark;
+use crate::options::Options;
 use crate::stage::{Place, Stage};
 use crate::theme::Theme;
 use crate::view::{self, Camera, Kind};
@@ -33,22 +39,19 @@ pub struct View<'a> {
     pub doc: &'a mut Document,
     pub selection: &'a mut Selection,
     pub stage: &'a mut Stage,
-    pub hidden: &'a std::collections::HashSet<u64>,
+    /// Entities a click goes through.
+    pub locked: &'a std::collections::HashSet<Id>,
+    /// What the pointer is over: it gets a faint outline.
+    pub hover: &'a mut Option<Id>,
+    /// Where a click only met something locked, and when.
+    pub caught: &'a mut Option<(Vec2, f64)>,
     pub camera: Camera,
     /// The engine's camera for 3D, for rays.
     pub lens: d3::Camera,
-    pub snap: Snap,
-    pub space: Space,
+    pub options: Options,
     pub theme: Theme,
-    /// What the icons of entities without a picture stand for.
+    /// The icons of entities without a picture.
     pub marks: &'a [Mark],
-}
-
-/// An entity shown by an icon, as it has nothing else to see.
-#[derive(Clone, Copy, Debug)]
-pub struct Mark {
-    pub id: u64,
-    pub at: Place,
 }
 
 impl View<'_> {
@@ -99,6 +102,30 @@ impl View<'_> {
         self.camera.to_world(at, self.size())
     }
 
+    /// The steps things move by. The command key turns them on or off for
+    /// as long as it is held.
+    pub fn snap(&self) -> Snap {
+        let options = &self.options;
+        Snap {
+            on: options.snap != self.ui.input(|i| i.modifiers.command),
+            step: if self.is_solid() {
+                options.step_3d
+            } else {
+                options.step_2d
+            },
+            angle: options.angle.to_radians(),
+            scale: options.scale,
+        }
+    }
+
+    pub fn space(&self) -> Space {
+        if self.options.own_axes {
+            Space::Local
+        } else {
+            Space::World
+        }
+    }
+
     pub fn painter(&self) -> Painter {
         self.ui.painter().with_clip_rect(self.rect)
     }
@@ -107,6 +134,17 @@ impl View<'_> {
 pub trait Tool {
     /// Draws the tool over the view and uses the pointer.
     fn ui(&mut self, view: &mut View);
+
+    /// Whether it is in the middle of something.
+    fn is_busy(&self) -> bool {
+        false
+    }
+
+    /// Puts back what it is in the middle of.
+    fn cancel(&mut self, _view: &mut View) {}
+
+    /// Its options, in the bar beside the tools.
+    fn bar(&mut self, _ui: &mut Ui, _editor: &mut Editor) {}
 }
 
 pub struct ToolDef {
@@ -115,6 +153,8 @@ pub struct ToolDef {
     pub icon: &'static str,
     pub key: Key,
     pub order: i32,
+    /// Always at hand. Another one ends with Escape.
+    pub basic: bool,
     pub make: fn() -> Box<dyn Tool>,
 }
 
