@@ -267,7 +267,7 @@ mod backend {
 
     use super::mixer::{finite, volume_db};
     use super::tracks::{BusTracks, Manager};
-    use super::unlock::{Gate, Waiting};
+    use super::unlock::Gate;
     use super::{AudioBus, AudioEffects, BusRegistry, SoundParams};
     use kira::effect::{
         filter::{FilterBuilder, FilterHandle},
@@ -580,8 +580,9 @@ mod backend {
         /// One Kira track per bus that has played something.
         tracks: BusTracks,
         reverb: Option<SendTrackHandle>,
-        /// On the web: closed until the player's first gesture, holding
-        /// the looping voices asked for before it.
+        /// On the web: closed until the player's first gesture. Looping
+        /// voices and music asked for before it wait, virtual, where they
+        /// are in the sound.
         gate: Gate,
         /// How many voices are heard at once, and the frame's ranking.
         limits: limits::Limits,
@@ -625,19 +626,23 @@ mod backend {
                 self.pause_page(false);
                 return;
             }
-            let waiting = self.gate.open();
-            // Opened here, inside the gesture, so the browser lets it play.
-            self.manager();
-            for voice in waiting {
-                #[cfg_attr(not(feature = "3d"), allow(unused_mut))]
-                let mut v = Voice::new(voice.sound, voice.params, voice.bus, voice.effects);
-                #[cfg(feature = "3d")]
-                {
-                    v.spatial = voice.spatial;
-                }
-                self.playing.insert(voice.id, v);
-                self.admit(voice.id);
+            self.gate.open();
+            // Opened here, inside the gesture, so the browser lets it play:
+            // with the voices and the music that waited.
+            if self.manager.is_none() {
+                self.open_output();
             }
+        }
+        /// Whether what loops stands still for now: the browser hasn't
+        /// allowed sound yet, or has paused it.
+        pub fn waits(&self) -> bool {
+            #[cfg(target_arch = "wasm32")]
+            if let Some(Some(manager)) = &self.manager
+                && !manager.ready()
+            {
+                return true;
+            }
+            self.gate.is_locked()
         }
         /// For tools: whether the output device was opened (it opens on first use).
         pub(crate) fn device_state(&self) -> &'static str {
@@ -649,6 +654,9 @@ mod backend {
         }
         fn manager(&mut self) -> Option<&mut Manager> {
             if self.manager.is_none() {
+                if self.gate.is_locked() {
+                    return None;
+                }
                 let opened = self.output.open_chosen();
                 if opened.is_none() {
                     self.output.keep_trying();
@@ -727,7 +735,6 @@ mod backend {
                 }
             }
             self.playing.retain(|_, v| v.sound != id);
-            self.gate.forget_sound(id);
         }
         #[cfg(not(target_arch = "wasm32"))]
         pub fn stream(&mut self, path: PathBuf) -> Result<(u32, f32), String> {
@@ -850,10 +857,6 @@ mod backend {
         pub fn play(&mut self, sound: u32, p: SoundParams) -> u64 {
             self.play_from(sound, p, AudioBus::default(), AudioEffects::default(), 0.0)
         }
-        #[cfg(test)]
-        pub fn play_on(&mut self, sound: u32, p: SoundParams, bus: AudioBus, effects: AudioEffects) -> u64 {
-            self.play_from(sound, p, bus, effects, 0.0)
-        }
         /// Plays sound `sound` on `bus`, `from` seconds into the sound (a
         /// looping one wraps into its loop): an ambient loop that comes
         /// into earshot carries on where it would be had it played all
@@ -874,9 +877,9 @@ mod backend {
             });
             self.next += 1;
             let id = self.next;
-            if self.gate.is_locked() {
-                self.gate.hold(Waiting::new(id, sound, p, bus, effects));
-            } else {
+            // Before the first gesture a one-shot is dropped: a click or
+            // footstep heard seconds late would be out of place.
+            if p.looping || !self.gate.is_locked() {
                 let mut voice = Voice::new(sound, p, bus, effects);
                 if from.is_finite() && from > 0.0 {
                     voice.position = from;
@@ -1090,9 +1093,6 @@ mod backend {
             Some(v.real.as_ref().map_or(v.position, |r| r.handle.position()))
         }
         pub fn effects(&mut self, id: u64, effects: AudioEffects) {
-            if self.gate.set_effects(id, effects) {
-                return;
-            }
             if let Some(voice) = self.playing.get_mut(&id) {
                 let effects = effects.validated();
                 voice.effects = effects;
@@ -1110,9 +1110,6 @@ mod backend {
         }
         #[cfg(feature = "3d")]
         pub fn spatialize(&mut self, id: u64, volume: f32, pan: f32, speed: f32) {
-            if self.gate.spatialize(id, volume, pan, speed) {
-                return;
-            }
             if let Some(v) = self.playing.get_mut(&id) {
                 v.spatial = Some([volume, pan, speed]);
                 let (volume, pan, speed) = v.heard();
@@ -1122,9 +1119,6 @@ mod backend {
             }
         }
         pub fn stop(&mut self, id: u64) {
-            if self.gate.cancel(id) {
-                return;
-            }
             if let Some(v) = self.playing.remove(&id)
                 && let Some(real) = v.real
             {
@@ -1175,6 +1169,7 @@ mod backend {
     #[cfg(test)]
     mod tests {
         use super::*;
+        use crate::audio::Quantize;
 
         #[test]
         fn audio_stream_loads_headers_reuses_handle_and_never_opens_device() {
@@ -1240,45 +1235,33 @@ mod backend {
 
         /// The backend as on the web before the first click.
         fn locked() -> Audio {
-            Audio {
-                gate: Gate::locked(),
-                ..Default::default()
-            }
+            let mut audio = Audio::default();
+            audio.gate.lock();
+            audio
         }
 
         #[test]
         fn web_audio_before_the_first_gesture_never_opens_the_device() {
             let mut audio = locked();
             let (sound, _) = audio.create(100, &[0.1; 100]);
-            let music = audio.play_on(
-                sound,
-                SoundParams::default().with_looping(true),
-                AudioBus::default(),
-                AudioEffects::default(),
-            );
+            let looping = SoundParams::default().with_looping(true);
+            let music = audio.play(sound, looping);
             let click = audio.play(sound, SoundParams::default());
             audio.effects(music, AudioEffects::default());
-            assert!(!audio.unlocked());
-            assert_ne!(music, click, "every voice keeps its own id");
-            assert!(audio.manager.is_none());
-            assert!(audio.playing.is_empty());
-            // Only the music waits; its handle is what starts at the gesture.
-            assert_eq!(audio.gate.open().iter().map(|v| v.id).collect::<Vec<_>>(), [music]);
-        }
-
-        #[test]
-        fn stopping_or_freeing_before_the_first_gesture_cancels_the_wait() {
-            let mut audio = locked();
-            let (a, _) = audio.create(100, &[0.1; 100]);
-            let (b, _) = audio.create(100, &[0.1; 100]);
-            let looping = SoundParams::default().with_looping(true);
-            let stopped = audio.play(a, looping);
-            let freed = audio.play(b, looping);
-            let kept = audio.play(a, looping);
+            let song = audio.music_play(&[(sound, 1.0)], 120.0, 4, 1.0, AudioBus::default(), 0.0, Quantize::Now);
+            let stinger = audio.music_stinger(sound, AudioBus::default(), Quantize::Now);
+            let (stopped, freed) = (audio.play(sound, looping), audio.create(100, &[0.1; 100]).0);
+            let freed_voice = audio.play(freed, looping);
             audio.stop(stopped);
-            audio.free(b);
-            assert_ne!(freed, kept);
-            assert_eq!(audio.gate.open().iter().map(|v| v.id).collect::<Vec<_>>(), [kept]);
+            audio.free(freed);
+            audio.update(0.5);
+            assert!(!audio.unlocked());
+            assert!(audio.manager.is_none());
+            // Only what loops waits; one-shots are dropped.
+            assert!(audio.playing.contains_key(&music) && audio.playing.contains_key(&song[0]));
+            for gone in [click, stinger, stopped, freed_voice] {
+                assert!(!audio.playing.contains_key(&gone));
+            }
         }
 
         #[test]
@@ -1381,6 +1364,9 @@ mod backend {
             true
         }
         pub fn user_gesture(&mut self) {}
+        pub fn waits(&self) -> bool {
+            false
+        }
         #[cfg(target_arch = "wasm32")]
         pub fn pause_page(&mut self, _paused: bool) {}
         pub fn load(&mut self, _bytes: Vec<u8>) -> Result<(u32, f32), String> {

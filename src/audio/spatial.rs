@@ -585,7 +585,7 @@ mod tests {
             let playing = ctx.audio.play_at(sound, Vec3::X, AudioSettings3D::default());
             ctx.audio.set_speed(playing, 0.5, 0.0);
             // Left and right at the end of `seconds`.
-            let mut heard = |ctx: &mut Ctx, seconds: f32| {
+            let heard = |ctx: &mut Ctx, seconds: f32| {
                 let mut last = [0.0; 2];
                 for _ in 0..(seconds * 60.0) as u32 {
                     update_audio3d(ctx);
