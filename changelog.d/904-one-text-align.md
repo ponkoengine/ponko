@@ -27,7 +27,7 @@
   ponko::text3d sign("OPEN");
   sign.align = ponko::text_align::start;
   ```
-- `ui::UiTextAlign` is removed. 0.2.1 deprecated it for `text::TextAlign`, the same enum.
+- `ui::UiTextAlign` is `text::TextAlign` now, and the old name is removed.
   Instead: `ponko::text::TextAlign`. Its variants are the same: `Start`, `Center` and `End`.
   Before:
   ```rust

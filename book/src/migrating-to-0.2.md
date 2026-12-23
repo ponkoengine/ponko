@@ -722,7 +722,7 @@ state.events.push(AnimationEvent::new(0.5, "step"));
 
 ### `ponko::anim::Joint` is `#[non_exhaustive]`: struct literals outside the engine no longer compile
 
-**Instead:** use `Joint::new(name, parent)` (`parent` is an index, or `None` for a root) and `with_rest` for its rest pose. Since 0.2.1 the type is named `anim::SkeletonJoint` (`anim::Joint` is a deprecated alias of it, removed in 0.3.0), and the code below uses that name.
+**Instead:** use `Joint::new(name, parent)` (`parent` is an index, or `None` for a root) and `with_rest` for its rest pose. 0.3.0 renames the type `anim::SkeletonJoint`, and the code below uses that name; with 0.2.0, write `Joint`.
 
 **Before:**
 

@@ -400,16 +400,13 @@ above, on `main`) with these differences:
 
 ## Patch releases and backports
 
-> **0.2.0 and 0.2.1 are cut differently, once** (decided in #787). `main` did
-> not stay candidate-only after `v0.2.0-rc.1`, so `release-0.2` was created at
-> the candidate's tag, before the release. `v0.2.0` is tagged on that branch:
-> candidate fixes land on `main` and are cherry-picked there as below, and a
-> further candidate, if one is needed, is tagged there too. `v0.2.1` is then
-> tagged from `main`, which carries the additive work merged since the
-> candidate, after the full list of checks on the three OSes and a Semver check
-> that finds no break against 0.2.0. Until that tag `main` takes no breaking
-> change. After it, `release-0.2` is moved up to `v0.2.1` by a pull request
-> that merges the tag into it, and the rules below apply from 0.2.2 on.
+> **0.2.0 was cut differently, once** (#787). `main` did not stay
+> candidate-only after `v0.2.0-rc.1`, so `v0.2.0` is tagged on a branch
+> created at the candidate's tag. A 0.2.1 was planned from `main`; on
+> 2026-12-22 it was dropped (#927), because `main` has 0.3.0's breaking
+> changes since #873. The next release is 0.3.0, from `main`. If 0.2 needs
+> a patch release before that, `release-0.2` is created at `v0.2.0` and the
+> rules below apply.
 
 `main` may hold breaking changes for the next minor as soon as a minor is
 released, so patch releases (0.1.1, 0.1.2, ...) come from a branch, `release-X.Y`

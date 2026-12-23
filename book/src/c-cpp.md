@@ -185,7 +185,7 @@ calls that have an `_ex` form, three old names) and how to move over. Every
 function it removes is marked in `ponko.h` with
 `PONKO_DEPRECATED_WITH_NOTE`, naming what to call instead. Build with
 `-DPONKO_WARN_DEPRECATED` to see each call as a compiler warning; without it
-the marks are silent in 0.2.x. `ponko.hpp` needs nothing: the wrapper
+the marks are silent on `main` today. `ponko.hpp` needs nothing: the wrapper
 silences the marks on the calls it makes itself.
 
 ## A C++ game
@@ -478,14 +478,14 @@ to it. The full rule is in
 
 | Descriptor | Calls | What it adds to ABI 2 |
 |---|---|---|
-| `PonkoMaterialDescEx` | `ponko_ctx_create_material_ex`, `ponko_ctx_update_material_ex` | the stencil state, in the same description; `masked_tint` (version 2); `unlit` and `layers` (version 3: `PonkoMaterialLayers`); `transmission` (version 4: `PonkoMaterialTransmission`, glass and diffuse transmission); shared and per-map texture transforms (version 5); custom material inputs (version 6, not in 0.2.0: on `main`, for 0.2.1) |
-| `PonkoMaterialGlobals` | `ponko_ctx_set_material_globals` | sixteen shared vectors for the 3D material shaders that opt in (not in 0.2.0: on `main`, for 0.2.1) |
+| `PonkoMaterialDescEx` | `ponko_ctx_create_material_ex`, `ponko_ctx_update_material_ex` | the stencil state, in the same description; `masked_tint` (version 2); `unlit` and `layers` (version 3: `PonkoMaterialLayers`); `transmission` (version 4: `PonkoMaterialTransmission`, glass and diffuse transmission); shared and per-map texture transforms (version 5); custom material inputs (version 6, not in 0.2.0: on `main`, for 0.3.0) |
+| `PonkoMaterialGlobals` | `ponko_ctx_set_material_globals` | sixteen shared vectors for the 3D material shaders that opt in (not in 0.2.0: on `main`, for 0.3.0) |
 | `PonkoNavBakeSettingsEx` | `ponko_ctx_bake_navmesh_ex` | nothing yet: the place new bake settings go |
 | `PonkoLightingEx` | `ponko_ctx_lighting_ex`, `ponko_ctx_set_lighting_ex` | `shadow_sun_size` (the sun's size for contact-hardening shadows), `shadow_sun_step` and, in version 2, `shadow_strength` |
 | `PonkoColliderEx` | `ponko_set_collider_ex`, `ponko_collider_ex` | a 2D collider's collision groups and polygon corners, in one call |
 | `PonkoQueryFilterEx` | the `ponko_ctx_*_ex` 2D and 3D queries | one filter for both, collision groups included |
 | `PonkoPostEx` | `ponko_ctx_post_ex`, `ponko_ctx_set_post_ex`, `ponko_post_ex_lerp`, `ponko_post_blend_volumes` | split toning, depth of field and the sample count (`msaa`); version 2: `ssr_thin_objects` (thin things whole in reflections); version 3: `upscaler` (a `PonkoUpscaler`: the stretch or temporal upscaling); version 4: `auto_exposure` and its `auto_exposure_*` settings; version 5: `ssr_transparent` (reflections on transparent surfaces); version 6: auto exposure neutral band, correction and proportional speed; blending two looks, and post volumes (`PonkoPostVolume` boxes) |
-| `PonkoParticleSettings3DEx` | `ponko_particle_settings3d_ex_defaults`, `ponko_ctx_set_particle_emitter3d_ex` | `softness`: soft particles; version 2 (not in 0.2.0: on `main`, for 0.2.1): `direction` (a `PonkoParticleDirection3D`), `direction_axis` and `turbulence_*` ([ambient effects](3d.md#ambient-effects-directions-turbulence-and-live-changes)); `ponko_ctx_particle_set_rate`, `_set_gravity`, `_set_color_keys` and `_set_turbulence` change a live emitter |
+| `PonkoParticleSettings3DEx` | `ponko_particle_settings3d_ex_defaults`, `ponko_ctx_set_particle_emitter3d_ex` | `softness`: soft particles; version 2 (not in 0.2.0: on `main`, for 0.3.0): `direction` (a `PonkoParticleDirection3D`), `direction_axis` and `turbulence_*` ([ambient effects](3d.md#ambient-effects-directions-turbulence-and-live-changes)); `ponko_ctx_particle_set_rate`, `_set_gravity`, `_set_color_keys` and `_set_turbulence` change a live emitter |
 | `PonkoCamera3DEx` | `ponko_ctx_camera3d_ex`, `ponko_ctx_set_camera3d_ex`, `ponko_camera3d_ex_from` | `occlusion_culling` and `particles` (whether it draws particles, trails and lines) |
 | `PonkoTargetCameraEx` | `ponko_ctx_set_target_cameras_ex`, `ponko_ctx_target_camera_ex`, `ponko_target_camera_ex_from` | `particles`, `debug_draw`, culling box and background (version 3), per target camera |
 | `PonkoIcon` | `ponko_icon_defaults`, `ponko_ctx_render_icon` | size, view direction, field of view, exposure, background and colour of an item icon; part materials are arguments |
@@ -494,11 +494,11 @@ to it. The full rule is in
 | `PonkoCrashReports`, `PonkoTouchControlsDesc`, `PonkoSliceLoader` | `ponko_game_crash_reports`, `ponko_ctx_set_touch_controls_ex`, `ponko_asset_group_add_sliced` | new in this release: [crash report](crash-reports.md#c-and-c) settings and hook, touch controls with their [styles and places](touch.md#c-and-c), [sliced loaders](loading.md#sliced-loaders-from-c) |
 | `PonkoCrowdDesc`, `PonkoNavCrowdStats` | `ponko_ctx_create_crowd_ex`, `ponko_ctx_navmesh_crowd_stats` | new in this release: a crowd with [crossfading levels](crowds.md#c-and-c), the [navmesh crowd's counts](navigation3d.md#counting-the-crowds-work) |
 | `PonkoWaterDesc` version 2 | `ponko_ctx_spawn_water` | `has_spectrum` and `spectrum`: a [sea from a wave spectrum](water.md#from-c-and-c) |
-| `PonkoWaterDesc` version 3 | `ponko_ctx_spawn_water` | (not in 0.2.0: on `main`, for 0.2.1) `glint` and `glint_sharpness`: the [sun's glint](water.md#the-suns-glint) of the surface |
+| `PonkoWaterDesc` version 3 | `ponko_ctx_spawn_water` | (not in 0.2.0: on `main`, for 0.3.0) `glint` and `glint_sharpness`: the [sun's glint](water.md#the-suns-glint) of the surface |
 | `PonkoLoopbackLink` | `ponko_loopback_link_defaults`, `ponko_net_messages_loopback_link` | new in this release: an in-memory link that [loses and delays datagrams](replication.md#test-it), for native tests |
 | `PonkoBuoyancyDesc` | `ponko_buoyancy_desc_box`, `_sphere`, `_points`, `ponko_ctx_set_buoyancy`, `ponko_ctx_buoyancy` | new in this release: a [floating body's](water.md#from-c-and-c) sample points, the water's density, drag and the ripple switch |
-| `PonkoSweepOptions` | `ponko_mesh_sweep_defaults`, `ponko_mesh_data_sweep` | (not in 0.2.0: on `main`, for 0.2.1) the [mesh sweep's](3d.md#sweep-a-road-over-terrain) options (C++: `sweep_options`, which sets its own header) |
-| `PonkoTerrainHeightMapDesc` | `ponko_terrain_height_map_desc`, `ponko_ctx_create_terrain_height_map` | (not in 0.2.0: on `main`, for 0.2.1) what a [terrain height map](3d.md#terrain-height-in-a-shader) covers (C++: `terrain_height_map_of`) |
+| `PonkoSweepOptions` | `ponko_mesh_sweep_defaults`, `ponko_mesh_data_sweep` | (not in 0.2.0: on `main`, for 0.3.0) the [mesh sweep's](3d.md#sweep-a-road-over-terrain) options (C++: `sweep_options`, which sets its own header) |
+| `PonkoTerrainHeightMapDesc` | `ponko_terrain_height_map_desc`, `ponko_ctx_create_terrain_height_map` | (not in 0.2.0: on `main`, for 0.3.0) what a [terrain height map](3d.md#terrain-height-in-a-shader) covers (C++: `terrain_height_map_of`) |
 | `PonkoUploadStatsEx` | `ponko_ctx_upload_stats_ex` | the upload counters with the GPU's own time for [made textures](loading.md#c-and-c) (`gpu_created_ms`) and for the latest upload step (`gpu_upload_ms`) |
 
 In C++ the same types are `ponko::material_desc_ex`,

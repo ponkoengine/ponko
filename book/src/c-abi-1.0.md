@@ -22,7 +22,7 @@ In short:
   successor go (their `..._ex` forms stay, under the same names), and the
   three old names go. Nothing else.
 - **ABI 3 ships in the first minor release after 0.3.0, and 1.0's ABI is
-  ABI 3**, unchanged. Until then every name works; from 0.2.1 the header
+  ABI 3**, unchanged. Until then every name works; from 0.3.0 the header
   marks what ABI 3 removes, and `-DPONKO_WARN_DEPRECATED` turns the marks
   into compiler warnings.
 
@@ -86,10 +86,10 @@ review keep new names to them.
 ### Renamed now
 
 Three names break the rules. Each has its new name in the library from
-0.2.1 (the third one's since 0.2.0); the old one stays, marked deprecated,
+0.3.0 (the third one's since 0.2.0); the old one stays, marked deprecated,
 until ABI 3 removes it.
 
-| Old name (until ABI 3) | New name (from 0.2.1) | Rule |
+| Old name (until ABI 3) | New name (from 0.3.0) | Rule |
 |---|---|---|
 | `ponko_get_collider_ex` | `ponko_collider_ex` | 2: no `get_` prefix; the setter is `ponko_set_collider_ex`, the other collider getters are `ponko_collider_groups` and `ponko_collider_points` |
 | `ponko_gltf_scene_load` | `ponko_ctx_load_gltf_scene` | 1: it takes a `PonkoCtx *`, so it is a `ponko_ctx_*` call, and with the other loaders it is `ponko_ctx_load_*` |
@@ -103,7 +103,7 @@ return a pointer (`ponko_world_new`, `ponko_game_new`, `ponko_nav_new`,
 
 ## What ABI 3 changes
 
-This is the complete list. A program that compiles against the 0.2.1
+This is the complete list. A program that compiles against the 0.3.0
 header with `-DPONKO_WARN_DEPRECATED` and no warnings, and keeps handle
 ids only in the handle structs, needs nothing but a rebuild.
 
@@ -240,14 +240,14 @@ every program for consistency alone:
 
 ## When
 
-1. **0.2.1** (additive): the two new names; every name ABI 3 removes is
-   marked deprecated in `ponko.h` (`PONKO_DEPRECATED_WITH_NOTE("...")`,
-   naming the replacement). The marks are silent unless a program defines
-   `PONKO_WARN_DEPRECATED` before including the header: a patch release
-   doesn't add warnings to a build that was clean.
-2. **0.3.0**: the marks warn by default; `PONKO_NO_DEPRECATION_WARNINGS`
-   silences them. Nothing is removed.
-3. **The minor after 0.3.0**: ABI 3, as listed above, in one release with
+1. **0.3.0**: the two new names; every name ABI 3 removes is marked
+   deprecated in `ponko.h` (`PONKO_DEPRECATED_WITH_NOTE("...")`, naming the
+   replacement). The marks warn by default, and
+   `PONKO_NO_DEPRECATION_WARNINGS` silences them. On `main` they are still
+   silent unless a program defines `PONKO_WARN_DEPRECATED` before including
+   the header ([#1110](https://github.com/ponkoengine/ponko/issues/1110)).
+   Nothing is removed.
+2. **The minor after 0.3.0**: ABI 3, as listed above, in one release with
    its migration entries. That ABI is 1.0's. If 1.0 is declared without
    another minor in between, ABI 3 still ships in a 0.x minor first, as
    STABILITY.md requires ("1.0 itself breaks nothing").
@@ -273,7 +273,7 @@ are what it means for 1.0:
 
 ## Moving a program over
 
-C, now (0.2.x):
+C, now:
 
 1. Build with `-DPONKO_WARN_DEPRECATED`. Every warning names the call to use
    instead; the tables above say the same. A settings call moves to its

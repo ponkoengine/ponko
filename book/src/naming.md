@@ -235,9 +235,9 @@ recommends together, the prelude with `d2::*` or `d3::*` and a topic module
 - Text alignment has one enum, `text::TextAlign`, with one path: UI
   labels and 3D text both take it.
 
-0.2.1 deprecated the old names (`ai::Key`, `skeleton2d::Key`, `anim::Joint`
-and `ui::UiTextAlign`). 0.3.0 removed them, along with 3D text's own
-`d3::TextAlign` (`Left`, `Center`, `Right`).
+0.3.0 brings these names and removes the old ones (`ai::Key`,
+`skeleton2d::Key`, `anim::Joint` and `ui::UiTextAlign`), along with 3D
+text's own `d3::TextAlign` (`Left`, `Center`, `Right`).
 
 Some pairs stay, because they are rarely glob-imported together and each
 name reads best in its own module:
