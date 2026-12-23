@@ -125,7 +125,7 @@ pub trait IntoSystem<Takes>: Sized {
     /// // 60 ticks at 60 Hz: runs 6 times, 1/6 s each.
     /// let mut world = Game::new("t", 1, 1)
     ///     .add(Phase::AfterPhysics, get_hungry.every(10))
-    ///     .run_headless(60, |ctx| { ctx.world.spawn((Hunger(0.0),)); });
+    ///     .run_headless_with(60, |ctx| { ctx.world.spawn((Hunger(0.0),)); });
     /// let h = world.query::<&Hunger>().iter().next().unwrap().0;
     /// assert!((h - 1.0).abs() < 1e-4);
     /// ```

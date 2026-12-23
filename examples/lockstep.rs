@@ -249,7 +249,6 @@ fn game(net: Net) -> Game {
 }
 
 fn setup(ctx: &mut Ctx) {
-    ctx.world.reflect::<Crab>(); // compared between peers
     ctx.world.insert_resource(Fingerprint(None, [0; 8]));
 }
 // ANCHOR_END: play
@@ -327,7 +326,7 @@ fn headless(net: Net, ticks: u64) {
     game(net.timeout(std::time::Duration::from_secs(60)))
         .sim_system(bot)
         .sim_system(move |ctx: &mut Ctx| *out.borrow_mut() = state(ctx))
-        .run_headless(ticks, setup);
+        .run_headless_with(ticks, setup);
     println!("{}", summary.borrow());
 }
 

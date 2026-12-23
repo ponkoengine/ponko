@@ -24,7 +24,7 @@ use ponko_ecs::Component;
 ///
 /// ```
 /// # use ponko::prelude::*;
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let label = ponko::d3::Text {
 ///         size: 0.3,
 ///         outline: Color::BLACK,

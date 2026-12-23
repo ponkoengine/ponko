@@ -1162,7 +1162,7 @@ mod tests {
 
     #[test]
     fn particles_headless_skips_visual_frame_simulation() {
-        let mut world = crate::game::Game::new("particles test", 1, 1).run_headless(2, |ctx| {
+        let mut world = crate::game::Game::new("particles test", 1, 1).run_headless_with(2, |ctx| {
             ctx.world.spawn((
                 Transform3D::default(),
                 ParticleEmitter3D::new(ParticleSettings3D {

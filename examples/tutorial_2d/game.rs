@@ -22,9 +22,8 @@ pub const TITLE: &str = "Crab Cove";
 
 /// The whole game: one plugin per step of the tutorial, ready to `run()`
 /// in a window or `run_headless(ticks)`.
-pub fn game() -> ConfiguredGame {
-    Game::new(TITLE, 960, 540)
-        .configured() // the plugins hold all of the setup
+pub fn game() -> Game {
+    Game::new(TITLE, 960, 540) // the plugins hold all of the setup
         .plugin(Level) // step 1: sprites and a level
         .plugin(Controls) // step 2: input actions
         .plugin(Pickups) // step 3: collisions and sound
@@ -119,49 +118,13 @@ pub const JUMP_SPEED: f32 = 330.0;
 
 /// Keys and a gamepad, bound to the same three actions.
 pub fn bindings() -> ActionMap {
-    let pad = GamepadSelector::Any; // whichever controller the player uses
     let mut map = ActionMap::default();
-    map.set(
+    map.axis(
         "walk",
-        Action::Axis(vec![
-            AxisBinding::Keys {
-                negative: Key::Left,
-                positive: Key::Right,
-            },
-            AxisBinding::Keys {
-                negative: Key::A,
-                positive: Key::D,
-            },
-            AxisBinding::Gamepad {
-                pad,
-                axis: GamepadAxis::LeftStickX,
-                deadzone: 0.2,
-            },
-        ]),
+        ([Key::Left, Key::Right], [Key::A, Key::D], GamepadAxis::LeftStickX),
     );
-    map.set(
-        "jump",
-        Action::Button(vec![
-            ButtonBinding::Key(Key::Space),
-            ButtonBinding::Key(Key::Up),
-            ButtonBinding::Key(Key::W),
-            ButtonBinding::Gamepad {
-                pad,
-                button: GamepadButton::South,
-            },
-        ]),
-    );
-    // Opens the title screen (step 4).
-    map.set(
-        "menu",
-        Action::Button(vec![
-            ButtonBinding::Key(Key::Escape),
-            ButtonBinding::Gamepad {
-                pad,
-                button: GamepadButton::Start,
-            },
-        ]),
-    );
+    map.button("jump", (Key::Space, Key::Up, Key::W, GamepadButton::South));
+    map.button("menu", (Key::Escape, GamepadButton::Start)); // the title screen (step 4)
     map
 }
 

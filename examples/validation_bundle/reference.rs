@@ -97,7 +97,7 @@ fn game(
     seed: u64,
     scenario: Option<InputScenario>,
     log: impl Fn(String) + 'static,
-) -> ponko::prelude::ConfiguredGame {
+) -> ponko::prelude::Game {
     let game = Game::new("validation-reference", 320, 240).seed(seed);
     let game = match scenario {
         Some(scenario) => game.input_scenario(scenario),
@@ -151,7 +151,7 @@ fn game(
     })
     .setup(|ctx| {
         let mut map = ActionMap::default();
-        map.set("jump", Action::Button(vec![ButtonBinding::Key(Key::Space)]));
+        map.button("jump", Key::Space);
         ctx.input.set_actions(map);
         let jump = ctx.input.action_id("jump");
         ctx.world.insert_resource(Jump(jump));

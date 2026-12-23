@@ -424,7 +424,7 @@ impl Input {
     /// use ponko::prelude::*;
     /// use ponko::actions::InputEvent;
     /// use ponko::input::{Gamepad, GamepadButton};
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let pad = Gamepad::from_slot(0).unwrap();
     ///     let mut map = ActionMap::default();
     ///     map.set("jump", Action::Button(vec![
@@ -450,7 +450,7 @@ impl Input {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::input::InputDevice;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let mut map = ActionMap::default();
     ///     map.set("move", Action::Axis2(vec![Axis2Binding::Keys { left: Key::A, right: Key::D, up: Key::W, down: Key::S }]));
     ///     ctx.input.set_actions(map);
@@ -512,12 +512,32 @@ fn pad_glyphs(action: &Action, mine: impl Fn(GamepadSelector) -> bool, family: C
             {
                 return Glyphs::from_slice(&[Glyph::Axis(family, axis)]);
             }
+            if let AxisBinding::Buttons {
+                pad: p,
+                negative,
+                positive,
+            } = *a
+                && (!only_mine || mine(p))
+            {
+                return Glyphs::from_slice(&[Glyph::Button(family, negative), Glyph::Button(family, positive)]);
+            }
         }
         for a in action.axes2() {
             if let Axis2Binding::Gamepad { pad: p, stick, .. } = *a
                 && (!only_mine || mine(p))
             {
                 return Glyphs::from_slice(&[Glyph::Stick(family, stick)]);
+            }
+            if let Axis2Binding::Buttons {
+                pad: p,
+                left,
+                right,
+                up,
+                down,
+            } = *a
+                && (!only_mine || mine(p))
+            {
+                return Glyphs::from_slice(&[up, left, down, right].map(|b| Glyph::Button(family, b)));
             }
         }
     }

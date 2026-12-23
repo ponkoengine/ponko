@@ -29,7 +29,7 @@ const SAME: Tolerance = Tolerance {
 /// The clip's frames 0 and 13, as `Video` decodes them (headless).
 fn frames() -> (Vec<u8>, Vec<u8>) {
     let mut out = None;
-    Game::new("video frames", 64, 64).run_headless(0, |ctx| {
+    Game::new("video frames", 64, 64).run_headless_with(0, |ctx| {
         let mut video = Video::from_bytes(ctx, CLIP.to_vec()).expect("the test clip loads");
         let first = video.frame_rgba().to_vec();
         video.seek(ctx, 1.3).expect("frame 13 decodes");

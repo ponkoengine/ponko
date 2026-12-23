@@ -359,9 +359,6 @@ fn colonies(game: Game, bounds: Vec2) -> Game {
 
 /// Nests on a grid, one per `NEST_AREA`; ants and food around them.
 fn setup(ctx: &mut Ctx, bounds: Vec2, ants: usize, sprite: Option<Texture>) {
-    ctx.world.reflect::<Ant>();
-    ctx.world.reflect::<Nest>();
-    ctx.world.reflect::<Food>();
     ctx.world.insert_resource(Field::new(bounds));
     ctx.world.insert_resource(AntLook(sprite));
     let mut rng = ctx.random().stream(1);
@@ -506,7 +503,7 @@ fn main() {
         let ticks = env_number("TICKS", 600.0) as u64;
         let mut start = ponko::perf::Instant::now();
         // The two-argument form may borrow a local, here the timer.
-        let mut world = colonies(Game::new("ants", 1, 1).seed(seed), bounds).run_headless(ticks, |ctx| {
+        let mut world = colonies(Game::new("ants", 1, 1).seed(seed), bounds).run_headless_with(ticks, |ctx| {
             setup(ctx, bounds, ants, None);
             start = ponko::perf::Instant::now();
         });

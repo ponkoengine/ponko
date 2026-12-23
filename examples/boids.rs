@@ -97,7 +97,6 @@ fn controls(ctx: &mut Ctx) {
 }
 
 pub fn spawn_boids(ctx: &mut Ctx, n: usize, bounds: Vec2) {
-    ctx.world.reflect::<Vel>();
     let tex = ctx.gfx.load_texture("crab.png");
     let mut s = 0x9E37_79B9_7F4A_7C15u64;
     let mut rand = move || {
@@ -133,7 +132,7 @@ fn main() {
         let world = Game::new("boids", 1, 1)
             .sim_system(flocking(bounds))
             // The two-argument form may borrow a local, here the timer.
-            .run_headless(ticks, |ctx| {
+            .run_headless_with(ticks, |ctx| {
                 spawn_boids(ctx, n, bounds);
                 start = ponko::perf::Instant::now();
             });

@@ -30,7 +30,7 @@ const BLOCK: usize = 64;
 ///
 /// ```
 /// # use ponko::prelude::*;
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     // 8 km of world sampled every 64 m, from (-4096, -4096); tiles 256 m wide.
 ///     let n = 129;
 ///     let heights: Vec<f32> = (0..n * n).map(|i| ((i % n) as f32 * 0.3).sin() * 40.0).collect();
@@ -228,7 +228,7 @@ impl FarTerrain {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let ground = ctx.gfx.default_material();
     ///     let mut far = ponko::terrain::FarTerrain::new(&[0.0; 4 * 4], 4, Vec2::ZERO, 100.0, 100.0, ground);
     ///     ponko::origin::shift(ctx, vec3(1024.0, 0.0, 0.0));
@@ -240,7 +240,7 @@ impl FarTerrain {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let ground = ctx.gfx.default_material();
     ///     let mut far = ponko::terrain::FarTerrain::new(&[0.0; 4 * 4], 4, Vec2::ZERO, 100.0, 100.0, ground);
     ///     far.update(ctx);
@@ -299,7 +299,7 @@ impl FarTerrain {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let ground = ctx.gfx.default_material();
     ///     let mut far = ponko::terrain::FarTerrain::new(&[0.0; 4 * 4], 4, Vec2::ZERO, 100.0, 100.0, ground);
     ///     far.update(ctx);
@@ -325,7 +325,7 @@ impl FarTerrain {
     /// ```
     /// # use ponko::prelude::*;
     /// use ponko::camera::RenderLayers;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let ground = ctx.gfx.default_material();
     ///     let mut far = ponko::terrain::FarTerrain::new(&[0.0; 4 * 4], 4, Vec2::ZERO, 100.0, 100.0, ground);
     ///     far.set_layers(ctx, RenderLayers::layer(4));
@@ -349,7 +349,7 @@ impl FarTerrain {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let ground = ctx.gfx.default_material();
     ///     let mut far = ponko::terrain::FarTerrain::new(&[0.0; 4 * 4], 4, Vec2::ZERO, 100.0, 100.0, ground);
     ///     far.set_cull_sphere(Vec3::ZERO, 5000.0);

@@ -148,7 +148,7 @@ fn zoom_with_the_wheel(ctx: &mut Ctx) {
 
 #[test]
 fn zooming_keeps_the_world_point_under_the_cursor_where_it_was() {
-    Game::new("zoom", 800, 600).run_headless(0, |ctx| {
+    Game::new("zoom", 800, 600).run_headless_with(0, |ctx| {
         ctx.camera.position = vec2(120.0, 80.0);
         ctx.input.feed(InputEvent::MouseMove(vec2(600.0, 150.0))); // the test plays the mouse
         let cursor = ctx.input.mouse_pos();

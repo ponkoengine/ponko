@@ -516,7 +516,7 @@ const KEEP_CHILDREN_ABOVE: f32 = 0.5;
 /// ```
 /// # use ponko::prelude::*;
 /// use ponko::terrain::{LargeTerrain, LargeTerrainDesc, TerrainRegion};
-/// Game::new("t", 640, 360).run_headless(0, |ctx| {
+/// Game::new("t", 640, 360).run_headless_with(0, |ctx| {
 ///     let ground = ctx.gfx.default_material();
 ///     // 64 km with heights down to 8 m apart.
 ///     let desc = LargeTerrainDesc::new(vec2(-32_000.0, -32_000.0), 64_000.0, 8).with_resolution(17);

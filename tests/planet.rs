@@ -88,7 +88,7 @@ fn assert_covers_once(planet: &Planet) {
 
 #[test]
 fn from_orbit_the_planet_is_coarse_and_whole() {
-    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+    Game::new("t", 1280, 720).run_headless_with(0, |ctx| {
         let material = ctx.gfx.default_material();
         let mut planet = Planet::new(desc(), material, fill);
         look_down(ctx, planet.desc(), LatLon::new(20.0, 30.0), RADIUS * 3.0);
@@ -103,7 +103,7 @@ fn from_orbit_the_planet_is_coarse_and_whole() {
 
 #[test]
 fn near_the_ground_the_patches_under_the_camera_are_finest() {
-    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+    Game::new("t", 1280, 720).run_headless_with(0, |ctx| {
         let material = ctx.gfx.default_material();
         let mut planet = Planet::new(desc(), material, fill);
         let place = LatLon::new(-12.0, 140.0);
@@ -132,7 +132,7 @@ fn near_the_ground_the_patches_under_the_camera_are_finest() {
 
 #[test]
 fn memory_stays_bounded_while_flying_round_the_planet() {
-    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+    Game::new("t", 1280, 720).run_headless_with(0, |ctx| {
         let material = ctx.gfx.default_material();
         let mut planet = Planet::new(desc(), material, fill);
         let mut most = 0;
@@ -151,7 +151,7 @@ fn memory_stays_bounded_while_flying_round_the_planet() {
 
 #[test]
 fn heights_and_picks_come_from_the_finest_loaded_patch() {
-    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+    Game::new("t", 1280, 720).run_headless_with(0, |ctx| {
         let material = ctx.gfx.default_material();
         let mut planet = Planet::new(desc(), material, fill);
         assert_eq!(planet.height_at(LatLon::new(0.0, 0.0)), None, "nothing loaded yet");
@@ -184,7 +184,7 @@ fn heights_and_picks_come_from_the_finest_loaded_patch() {
 
 #[test]
 fn patches_follow_the_engine_origin_exactly() {
-    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+    Game::new("t", 1280, 720).run_headless_with(0, |ctx| {
         let material = ctx.gfx.default_material();
         let desc = desc().with_center(DVec3::new(0.0, -RADIUS, 0.0));
         let mut planet = Planet::new(desc, material, fill);
@@ -219,7 +219,7 @@ fn patches_follow_the_engine_origin_exactly() {
 
 #[test]
 fn clearing_frees_every_patch_and_the_air() {
-    Game::new("t", 640, 360).run_headless(0, |ctx| {
+    Game::new("t", 640, 360).run_headless_with(0, |ctx| {
         let material = ctx.gfx.default_material();
         let mut planet = Planet::new(desc(), material, fill);
         planet.set_atmosphere(ctx, Some(ponko::planet::PlanetAtmosphere::default()));
@@ -234,7 +234,7 @@ fn clearing_frees_every_patch_and_the_air() {
 
 #[test]
 fn a_bad_description_is_refused() {
-    Game::new("t", 64, 64).run_headless(0, |ctx| {
+    Game::new("t", 64, 64).run_headless_with(0, |ctx| {
         let material = ctx.gfx.default_material();
         for bad in [
             PlanetDesc::new(0.0),
@@ -254,7 +254,7 @@ fn a_bad_description_is_refused() {
 #[test]
 #[should_panic(expected = "a patch's resolution is one more than a power of two")]
 fn new_names_a_bad_resolution() {
-    Game::new("t", 64, 64).run_headless(0, |ctx| {
+    Game::new("t", 64, 64).run_headless_with(0, |ctx| {
         let material = ctx.gfx.default_material();
         let _ = Planet::new(PlanetDesc::new(RADIUS).with_resolution(10), material, |_, _| {});
     });
@@ -439,7 +439,7 @@ fn around(place: LatLon, metres: f64) -> (LatLon, LatLon) {
 
 #[test]
 fn a_refresh_rebuilds_the_patches_that_read_its_region_and_swaps_them_in_together() {
-    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+    Game::new("t", 1280, 720).run_headless_with(0, |ctx| {
         let ground = Diggable::default();
         let mut planet = ground.planet(ctx, desc());
         let place = LatLon::new(-12.0, 140.0);
@@ -498,7 +498,7 @@ fn a_refresh_rebuilds_the_patches_that_read_its_region_and_swaps_them_in_togethe
 
 #[test]
 fn a_small_refresh_rebuilds_only_the_patches_with_points_inside_it() {
-    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+    Game::new("t", 1280, 720).run_headless_with(0, |ctx| {
         let ground = Diggable::default();
         let desc = desc();
         let mut planet = ground.planet(ctx, desc);
@@ -542,7 +542,7 @@ fn a_small_refresh_rebuilds_only_the_patches_with_points_inside_it() {
 
 #[test]
 fn a_refresh_while_patches_load_ends_with_the_newest_data() {
-    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+    Game::new("t", 1280, 720).run_headless_with(0, |ctx| {
         let ground = Diggable::default();
         let desc = desc().with_max_uploads(2);
         let mut planet = ground.planet(ctx, desc);

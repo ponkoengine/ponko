@@ -113,7 +113,7 @@ fn allocations(declared: bool) -> u64 {
         }
     })
     .add(Phase::SimLast, move |_: &mut Ctx| at_end.set(thread_allocs()))
-    .profile_headless(WARM_UP, TICKS, |ctx| {
+    .profile_headless_with(WARM_UP, TICKS, |ctx| {
         use ponko::d2;
         use ponko::d3;
         ctx.world.spawn((

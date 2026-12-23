@@ -55,73 +55,75 @@ fn noise(ctx: &mut Ctx, size: u32) -> Texture {
 }
 
 fn main() {
-    Game::new("Ponko: sprite effects", 800, 600).run(|ctx| {
-        ctx.gfx.clear(Color::hex(0x141B26));
-        let crab = ctx.gfx.load_texture("crab.png");
-        ctx.gfx.set_texture_filter(crab, TextureFilter::Nearest);
-        let glow = soft_circle(ctx, 64);
-        let noise = noise(ctx, 64);
+    Game::new("Ponko: sprite effects", 800, 600)
+        .setup(|ctx| {
+            ctx.gfx.clear(Color::hex(0x141B26));
+            let crab = ctx.gfx.load_texture("crab.png");
+            ctx.gfx.set_texture_filter(crab, TextureFilter::Nearest);
+            let glow = soft_circle(ctx, 64);
+            let noise = noise(ctx, 64);
 
-        // Additive glow: an entity with a blend mode, behind a crab.
-        let left = vec2(200.0, 300.0);
-        ctx.world.spawn((
-            Transform::at(left).scaled(Vec2::splat(4.0)),
-            Sprite::new(glow).with_color(Color::rgb(1.0, 0.55, 0.15)),
-            BlendMode::Additive,
-        ));
-        ctx.world.spawn((
-            Transform::at(left).scaled(Vec2::splat(4.0)),
-            Sprite::new(crab).with_z(1.0),
-        ));
+            // Additive glow: an entity with a blend mode, behind a crab.
+            let left = vec2(200.0, 300.0);
+            ctx.world.spawn((
+                Transform::at(left).scaled(Vec2::splat(4.0)),
+                Sprite::new(glow).with_color(Color::rgb(1.0, 0.55, 0.15)),
+                BlendMode::Additive,
+            ));
+            ctx.world.spawn((
+                Transform::at(left).scaled(Vec2::splat(4.0)),
+                Sprite::new(crab).with_z(1.0),
+            ));
 
-        // Outline: a sprite material with a shader and two parameters.
-        let outline = ctx.gfx.load_sprite_shader("shaders/sprite_outline.wgsl");
-        let outlined = ctx.gfx.create_sprite_material(
-            SpriteMaterialDesc::new(outline)
-                .with_param(0, vec4(1.0, 0.85, 0.2, 1.0))
-                .with_param(1, vec4(1.0, 0.0, 0.0, 0.0)),
-        );
-        ctx.world.spawn((
-            Transform::at(vec2(400.0, 300.0)).scaled(Vec2::splat(4.0)),
-            Sprite::new(crab),
-            outlined,
-        ));
-
-        // Dissolve: a material with a noise texture, its progress animated.
-        let dissolve = ctx.gfx.load_sprite_shader("shaders/sprite_dissolve.wgsl");
-        let burn = SpriteMaterialDesc::new(dissolve)
-            .with_param(1, vec4(1.0, 0.45, 0.1, 1.0))
-            .with_texture(0, noise);
-        let burning = ctx.gfx.create_sprite_material(burn);
-        ctx.world.spawn((
-            Transform::at(vec2(600.0, 300.0)).scaled(Vec2::splat(4.0)),
-            Sprite::new(crab),
-            burning,
-        ));
-
-        move |ctx: &mut Ctx| {
-            let t = ctx.time.elapsed() as f32;
-            // Burn away over two seconds, wait, come back.
-            let burned = ((t * 0.4).fract() * 1.4 - 0.2).clamp(0.0, 1.0);
-            ctx.gfx
-                .update_sprite_material(burning, burn.with_param(0, vec4(burned, 0.0, 0.0, 0.0)));
-
-            // An immediate additive draw: light where the mouse is.
-            ctx.gfx.draw_ex(
-                glow,
-                ctx.input.mouse_pos(),
-                DrawParams::default()
-                    .with_blend(BlendMode::Additive)
-                    .with_scale(Vec2::splat(2.0 + (t * 4.0).sin() * 0.3))
-                    .with_color(Color::rgb(0.3, 0.6, 1.0))
-                    .with_z(2.0),
+            // Outline: a sprite material with a shader and two parameters.
+            let outline = ctx.gfx.load_sprite_shader("shaders/sprite_outline.wgsl");
+            let outlined = ctx.gfx.create_sprite_material(
+                SpriteMaterialDesc::new(outline)
+                    .with_param(0, vec4(1.0, 0.85, 0.2, 1.0))
+                    .with_param(1, vec4(1.0, 0.0, 0.0, 0.0)),
             );
-            for (x, label) in [(150.0, "additive glow"), (360.0, "outline"), (560.0, "dissolve")] {
-                ctx.gfx.draw_text(label, vec2(x, 400.0), 18.0, Color::WHITE);
+            ctx.world.spawn((
+                Transform::at(vec2(400.0, 300.0)).scaled(Vec2::splat(4.0)),
+                Sprite::new(crab),
+                outlined,
+            ));
+
+            // Dissolve: a material with a noise texture, its progress animated.
+            let dissolve = ctx.gfx.load_sprite_shader("shaders/sprite_dissolve.wgsl");
+            let burn = SpriteMaterialDesc::new(dissolve)
+                .with_param(1, vec4(1.0, 0.45, 0.1, 1.0))
+                .with_texture(0, noise);
+            let burning = ctx.gfx.create_sprite_material(burn);
+            ctx.world.spawn((
+                Transform::at(vec2(600.0, 300.0)).scaled(Vec2::splat(4.0)),
+                Sprite::new(crab),
+                burning,
+            ));
+
+            move |ctx: &mut Ctx| {
+                let t = ctx.time.elapsed() as f32;
+                // Burn away over two seconds, wait, come back.
+                let burned = ((t * 0.4).fract() * 1.4 - 0.2).clamp(0.0, 1.0);
+                ctx.gfx
+                    .update_sprite_material(burning, burn.with_param(0, vec4(burned, 0.0, 0.0, 0.0)));
+
+                // An immediate additive draw: light where the mouse is.
+                ctx.gfx.draw_ex(
+                    glow,
+                    ctx.input.mouse_pos(),
+                    DrawParams::default()
+                        .with_blend(BlendMode::Additive)
+                        .with_scale(Vec2::splat(2.0 + (t * 4.0).sin() * 0.3))
+                        .with_color(Color::rgb(0.3, 0.6, 1.0))
+                        .with_z(2.0),
+                );
+                for (x, label) in [(150.0, "additive glow"), (360.0, "outline"), (560.0, "dissolve")] {
+                    ctx.gfx.draw_text(label, vec2(x, 400.0), 18.0, Color::WHITE);
+                }
+                if ctx.input.key_pressed(Key::Escape) {
+                    ctx.quit();
+                }
             }
-            if ctx.input.key_pressed(Key::Escape) {
-                ctx.quit();
-            }
-        }
-    });
+        })
+        .run();
 }

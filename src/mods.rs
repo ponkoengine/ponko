@@ -36,7 +36,7 @@
 //! )
 //! .unwrap();
 //!
-//! Game::new("modded", 1, 1).run_headless(0, |ctx| {
+//! Game::new("modded", 1, 1).run_headless_with(0, |ctx| {
 //!     ctx.world.reflect::<Slime>(); // reflect first: mods are checked against it
 //!     ModSet::new().with(fast).mount(ctx).expect("the mods are fine");
 //!     let slime = ctx.spawn_prefab("prefabs/slime.json", vec2(0.0, 0.0)).unwrap();
@@ -1150,7 +1150,7 @@ pub struct ModInfo {
 /// use ponko::prelude::*;
 /// let manifest = r#"{"format":"ponko-mod","version":1,"id":"more-enemies"}"#;
 /// let pack = ModPack::from_files("more", [("mod.json", manifest), ("enemies/bat.json", "{}"), ("enemies/rat.json", "{}")]).unwrap();
-/// Game::new("modded", 1, 1).run_headless(0, |ctx| {
+/// Game::new("modded", 1, 1).run_headless_with(0, |ctx| {
 ///     ModSet::new().with(pack).mount(ctx).unwrap();
 ///     let mods = ctx.world.resource::<Mods>();
 ///     assert_eq!(mods.list()[0].id, "more-enemies");

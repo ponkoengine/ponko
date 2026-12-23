@@ -2,20 +2,16 @@ use ponko::prelude::*;
 
 #[test]
 fn windowed_fallible_runners_have_result_signatures_without_opening_windows() {
-    fn direct() -> Result<(), Error> {
-        Game::new("window", 1, 1).try_run(|_| {})
+    fn run() -> Result<(), Error> {
+        Game::new("window", 1, 1).try_run()
     }
-    fn configured() -> Result<(), Error> {
-        Game::new("window", 1, 1).configured().try_run()
-    }
-    let _: fn() -> Result<(), Error> = direct;
-    let _: fn() -> Result<(), Error> = configured;
+    let _: fn() -> Result<(), Error> = run;
 }
 
 #[cfg(not(feature = "window"))]
 #[test]
 fn missing_window_feature_is_recoverable() {
-    let error = Game::new("window", 1, 1).try_run(|_| {}).unwrap_err();
+    let error = Game::new("window", 1, 1).try_run().unwrap_err();
     assert_eq!(error.kind(), ErrorKind::Unsupported);
     assert!(error.message().contains("window` feature is off"));
 }
@@ -95,7 +91,9 @@ fn smoke_runner_returns_setup_errors_without_a_window() {
         let expected = Error::new(ErrorKind::NotFound, "startup failed").with_path("level.json");
         let error = expected.clone();
         assert_eq!(
-            Game::new("startup", 1, 1).try_setup(move |_| Err(error)).try_run(),
+            Game::new("startup", 1, 1)
+                .try_setup(move |_| Err::<(), _>(error))
+                .try_run(),
             Err(expected.clone())
         );
         struct Fails;
@@ -107,7 +105,7 @@ fn smoke_runner_returns_setup_errors_without_a_window() {
                 Err(Error::new(ErrorKind::NotFound, "startup failed").with_path("level.json"))
             }
         }
-        assert_eq!(Game::new("startup", 1, 1).plugin(Fails).try_run(|_| {}), Err(expected));
+        assert_eq!(Game::new("startup", 1, 1).plugin(Fails).try_run(), Err(expected));
         return;
     }
     // Isolate the documented smoke override from parallel tests' environment.

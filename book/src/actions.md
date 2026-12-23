@@ -31,6 +31,30 @@ frame resets and action queries allocate nothing.
 </div>
 </div>
 
+Each line binds one action: `button`, `axis` (-1 to 1) or `axis2` (a vector).
+Several sources go in a tuple (C++: in braces):
+
+| Method | What a source is |
+| --- | --- |
+| `button` | a `Key`, `MouseButton`, `GamepadButton` or `Gesture` |
+| `axis` | `[negative, positive]` keys or gamepad buttons, or a `GamepadAxis` |
+| `axis2` | `[left, right, up, down]` keys or gamepad buttons, or a `GamepadStick` |
+| `move2d` | nothing to give: WASD, the arrow keys, the left stick and the d-pad |
+
+A gamepad source reads whichever controller the player uses, with a dead zone
+of 0.15 (`DEFAULT_DEADZONE`). For a certain pad or another dead zone, write the
+binding out, next to the short forms if you like:
+
+```rust
+# use ponko::prelude::*;
+let mut map = ActionMap::default();
+let aim = Axis2Binding::Gamepad { pad: GamepadSelector::Any, stick: GamepadStick::Right, deadzone: 0.3 };
+map.axis2("aim", (aim, [Key::J, Key::L, Key::I, Key::K]));
+```
+
+To bind one action without a map, `ctx.input.set_action("jump",
+Action::button(Key::Space))`; `Action::axis`, `axis2` and `move2d` go with it.
+
 `feed_input` supplies events manually for headless tests and replay. Live
 keyboard, mouse and gamepad input updates the same action state automatically.
 A press or a release is seen in one frame by frame systems and in one tick by
@@ -60,7 +84,7 @@ let scenario = ponko::scenario::InputScenario::new()
     .expect(12, ponko::scenario::ScenarioCheck::resource("Jumps", "/count", 1)); // a reflected resource, by JSON pointer
 let (world, report) = Game::new("test", 1, 1)
     .sim_system(|ctx: &mut Ctx| {})
-    .run_headless_scenario(scenario, |ctx| {});
+    .run_headless_scenario(scenario);
 report.assert_passed(); // or look at report.failure
 ```
 
@@ -244,12 +268,11 @@ another client asked for with `sim.step`.
 
 | Action | Rust sources | C++ sources |
 | --- | --- | --- |
-| `Action::Button` / `action::button` | `ButtonBinding::Key`, `Mouse`, `Gamepad`, `Gesture` | `action_binding::key`, `mouse`, `button`, `gesture` |
-| `Action::Axis` / `action::axis` | `AxisBinding::Keys`, `Gamepad`, `Gesture` | `action_binding::keys`, `axis`, `gesture_axis` |
-| `Action::Axis2` / `action::axis2` | `Axis2Binding::Keys`, `Gamepad`, `Drag` | `action_binding::keys2`, `stick`, `drag` |
+| `Action::button` / `action::button` | `ButtonBinding::Key`, `Mouse`, `Gamepad`, `Gesture` | `action_binding::key`, `mouse`, `button`, `gesture` |
+| `Action::axis` / `action::axis` | `AxisBinding::Keys`, `Gamepad`, `Buttons`, `Gesture` | `action_binding::keys`, `axis`, `buttons`, `gesture_axis` |
+| `Action::axis2` / `action::axis2` | `Axis2Binding::Keys`, `Gamepad`, `Buttons`, `Drag` | `action_binding::keys2`, `stick`, `dpad`, `drag` |
 
-For example, add `ButtonBinding::Mouse(MouseButton::Left)` or
-`action_binding::mouse(PONKO_MOUSE_LEFT)` to a button action. A scalar key pair
+These are the full forms, which the short ones above make. A scalar key pair
 takes the negative key followed by the positive key. Four-key vectors take
 left, right, up, down, so WASD is A, D, W, S. Opposing keys cancel and keyboard
 diagonals are normalized. Vectors use screen coordinates: positive Y is down.
@@ -395,7 +418,7 @@ if *waiting_for_jump {
     let pressed = ctx.input.pressed_this_frame().find_map(|p| p.button().cloned());
     if let Some(binding) = pressed {
         // On whichever pad the player uses, not only the one it was pressed on.
-        ctx.input.set_action("jump", Action::Button(vec![binding]).for_pad(GamepadSelector::Any));
+        ctx.input.set_action("jump", Action::button(binding).for_pad(GamepadSelector::Any));
         *waiting_for_jump = false;
     }
 }
@@ -419,8 +442,8 @@ if *waiting_for_jump {
   and back within one frame still counts. A simulation system sees each
   press in one tick, also when a frame runs several.
 - **What comes back.** `PressedInput::Button` holds a `ButtonBinding` (key,
-  mouse button or gamepad button) for an `Action::Button`;
-  `PressedInput::Axis` holds an `AxisBinding::Gamepad` for an `Action::Axis`,
+  mouse button or gamepad button) for `Action::button`;
+  `PressedInput::Axis` holds an `AxisBinding::Gamepad` for `Action::axis`,
   with a deadzone of `DEFAULT_DEADZONE` (0.15). `p.button()` and `p.axis()`
   pick one kind. To bind a stick to a vector action, wrap the axis's stick in
   `Axis2Binding::Gamepad` yourself. A gamepad's binding names the slot it was

@@ -79,7 +79,7 @@ fn each_frame(ctx: &mut Ctx) {
 #[test]
 fn a_hand_over_in_the_fade_allocates_nothing_per_frame() {
     let game = Game::new("t", 320, 240).headless_frames(true).system(each_frame);
-    let (_world, report) = game.profile_headless(30, 120, |ctx| {
+    let (_world, report) = game.profile_headless_with(30, 120, |ctx| {
         let material = ctx.gfx.default_material();
         let desc = PlanetDesc::new(RADIUS).with_resolution(17).with_levels(8);
         let painted = Arc::new(AtomicBool::new(false));

@@ -403,7 +403,7 @@ impl CloudQuality {
 /// day.hours_per_second = 0.2; // a day in two minutes
 /// Game::new("day", 1280, 720)
 ///     .system(move |ctx: &mut Ctx| day.update(ctx))
-///     .run(|_| {});
+///     .run();
 /// ```
 ///
 /// [`apply`](Self::apply) turns the kit on if it is off. Turning

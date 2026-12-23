@@ -51,6 +51,10 @@ pub enum PonkoActionSource {
     PONKO_ACTION_GESTURE_AXIS = 8,
     /// Vector one-finger drag in window pixels (`deadzone` = scale, 0 means 1).
     PONKO_ACTION_DRAG = 9,
+    /// Scalar gamepad button pair (`first` negative, `second` positive, PonkoGamepadButton).
+    PONKO_ACTION_GAMEPAD_BUTTONS = 10,
+    /// Vector gamepad buttons, such as the d-pad (`first..fourth` = left, right, up, down).
+    PONKO_ACTION_GAMEPAD_BUTTONS2 = 11,
 }
 
 /// One source: initialize unused fields to zero. `pad` is a controller slot.
@@ -258,6 +262,18 @@ pub(crate) unsafe fn action_from_c(
             }),
             (2, 9) => vectors.push(Axis2Binding::Drag {
                 scale: scale_from_c(b.deadzone)?,
+            }),
+            (1, 10) => axes.push(AxisBinding::Buttons {
+                pad: pads(b.pad)?,
+                negative: button(b.first)?,
+                positive: button(b.second)?,
+            }),
+            (2, 11) => vectors.push(Axis2Binding::Buttons {
+                pad: pads(b.pad)?,
+                left: button(b.first)?,
+                right: button(b.second)?,
+                up: button(b.third)?,
+                down: button(b.fourth)?,
             }),
             _ => return Err(invalid("source does not match action kind")),
         }

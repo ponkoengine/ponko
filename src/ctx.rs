@@ -113,7 +113,7 @@ pub(crate) fn screen_projection(size: Vec2) -> Mat4 {
 /// let mut world = Game::new("Spin", 800, 600)
 ///     .fixed_hz(10)
 ///     .sim_system(spin)
-///     .run_headless(5, |ctx| {
+///     .run_headless_with(5, |ctx| {
 ///         ctx.world.spawn((ponko::d2::Transform::default(),));
 ///     });
 /// let rotation = world.query::<&ponko::d2::Transform>().iter().next().unwrap().rotation;
@@ -418,7 +418,8 @@ impl Ctx {
         Box::new(Self::new(fixed_dt, window_size))
     }
 
-    /// A world with the engine's components reflected. Out of line: the
+    /// A world with the engine's components reflected, and the game's that
+    /// derive serde's traits. Out of line: the
     /// registrations' temporaries stay out of [`Ctx::new`]'s frame.
     #[inline(never)]
     fn engine_world() -> World {
@@ -477,6 +478,14 @@ impl Ctx {
         crate::reflect::reflect_particle_emitter3d(&mut world);
         crate::reflect::reflect_animation(&mut world);
         crate::reflect::reflect_skeleton2d(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::ai::Brain>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::ai::Blackboard>(&mut world);
+        #[cfg(feature = "3d")]
+        {
+            crate::reflect::WorldReflect::reflect::<crate::d3::ReflectionProbe>(&mut world);
+            crate::reflect::WorldReflect::reflect::<crate::d3::ReflectionRefresh>(&mut world);
+        }
+        crate::reflect::reflect_derived(&mut world);
         world
     }
 
@@ -847,7 +856,7 @@ impl Ctx {
     ///         let quit = ctx.quit_requested();
     ///         ctx.world.resource_mut::<Vec<bool>>().push(quit);
     ///     })
-    ///     .run_headless(10, |ctx| ctx.world.insert_resource(Vec::<bool>::new()));
+    ///     .run_headless_with(10, |ctx| ctx.world.insert_resource(Vec::<bool>::new()));
     /// assert_eq!(*world.resource::<Vec<bool>>(), [false, false, false, true], "and no tick after it");
     /// ```
     #[must_use]
@@ -880,7 +889,7 @@ impl Ctx {
     ///     assert_eq!(d.systems[0].phase, "AfterPhysics");
     ///     println!("{}", serde_json::to_string_pretty(&d).unwrap());
     /// }
-    /// Game::new("t", 1, 1).sim_system(report).run_headless(1, |ctx| {
+    /// Game::new("t", 1, 1).sim_system(report).run_headless_with(1, |ctx| {
     ///     ctx.world.spawn_batch([(Pos(0.0),), (Pos(1.0),)]);
     /// });
     /// ```
@@ -894,7 +903,7 @@ impl Ctx {
     /// ```
     /// # use ponko::prelude::*;
     /// let mut addr = None;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| addr = ctx.control_addr());
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| addr = ctx.control_addr());
     /// assert_eq!(addr, None); // off unless enabled
     /// ```
     pub fn control_addr(&self) -> Option<std::net::SocketAddr> {
@@ -910,7 +919,7 @@ impl Ctx {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let report: serde_json::Value = serde_json::from_str(&ctx.capabilities_json()).unwrap();
     ///     assert_eq!(report["mode"], "headless");
     /// });
@@ -1001,7 +1010,7 @@ impl Ctx {
     /// }
     ///
     /// let run = || {
-    ///     let mut w = Game::new("t", 1, 1).sim_system(jitter).run_headless(100, |ctx| {
+    ///     let mut w = Game::new("t", 1, 1).sim_system(jitter).run_headless_with(100, |ctx| {
     ///         ctx.world.spawn_batch((0..1000).map(|_| (Pos(0.0),)));
     ///     });
     ///     w.query::<&Pos>().iter().map(|p| p.0).sum::<f32>()
@@ -1018,6 +1027,10 @@ impl Ctx {
     }
 
     pub(crate) fn set_in_setup(&mut self, in_setup: bool) {
+        if self.in_setup && !in_setup {
+            // Setup may still have renamed one (`reflect_as`).
+            crate::reflect::report_clashes(&self.world);
+        }
         self.in_setup = in_setup;
     }
 
@@ -1502,7 +1515,7 @@ impl Ctx {
     /// ```
     /// use ponko::{actions::InputEvent, prelude::*};
     ///
-    /// Game::new("Aim", 800, 600).run_headless(0, |ctx| {
+    /// Game::new("Aim", 800, 600).run_headless_with(0, |ctx| {
     ///     ctx.camera.position = vec2(1000.0, 0.0); // scrolled right
     ///     ctx.camera.zoom = 2.0;
     ///     ctx.input.feed(InputEvent::MouseMove(vec2(100.0, 50.0)));
@@ -1523,7 +1536,7 @@ impl Ctx {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("Layout", 800, 600).run_headless(0, |ctx| {
+    /// Game::new("Layout", 800, 600).run_headless_with(0, |ctx| {
     ///     let center = ctx.window_size() / 2.0;
     ///     assert_eq!(center, vec2(400.0, 300.0));
     /// });
@@ -1543,7 +1556,7 @@ impl Ctx {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("Quit", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("Quit", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.quit();
     ///     assert!(ctx.quit_requested());
     /// });

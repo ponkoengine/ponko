@@ -114,15 +114,7 @@ struct Hero;
 struct Move(ActionId);
 
 fn bind_walk(ctx: &mut Ctx) {
-    ctx.input.set_action(
-        "move",
-        Action::Axis2(vec![Axis2Binding::Keys {
-            left: Key::A,
-            right: Key::D,
-            up: Key::W,
-            down: Key::S,
-        }]),
-    );
+    ctx.input.set_action("move", Action::move2d()); // WASD, arrow keys, left stick and d-pad
     let movement = ctx.input.action_id("move");
     ctx.world.insert_resource(Move(movement));
 }
@@ -211,7 +203,7 @@ fn lay_puddles(ctx: &mut Ctx, ground: &Heightfield, corner: Vec2) -> Result<Enti
 
 #[test]
 fn the_puddle_sheet_is_made_over_the_ground_and_asks_for_the_map() {
-    let mut world = Game::new("puddles", 64, 64).run_headless(1, |ctx| {
+    let mut world = Game::new("puddles", 64, 64).run_headless_with(1, |ctx| {
         let mut dips = vec![2.0; 65 * 65];
         dips[32 * 65 + 32] = 0.0;
         let ground = Heightfield::new(&dips, 128.0);

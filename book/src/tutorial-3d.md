@@ -80,8 +80,8 @@ now, and each other line at its step:
 {{#include ../../examples/tutorial_3d/game.rs:game}}
 ```
 
-As in the template, `game() -> ConfiguredGame`: a game ready to `run()` (the
-plugins hold all of its setup, which `.configured()` says), so `src/main.rs` stays
+As in the template, `game() -> Game`: a game ready to `run()` (the
+plugins hold all of its setup), so `src/main.rs` stays
 as the template wrote it, and the tests in [step 6](#step-6-test-it) add
 their settings to the same `game()`.
 
@@ -115,8 +115,8 @@ The yard:
 ## Step 2: a character controller and a camera
 
 Named actions first, as in 2D ([Named input actions](actions.md)): a 2D
-`move` axis for WASD, the arrow keys and the left stick, a `turn` axis for Q,
-E and the right stick, and `jump`.
+`move` axis for WASD, the arrow keys, the left stick and the d-pad (`move2d`
+binds them all), a `turn` axis for Q, E and the right stick, and `jump`.
 
 ```rust
 {{#include ../../examples/tutorial_3d/game.rs:bindings}}

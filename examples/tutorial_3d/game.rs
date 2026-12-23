@@ -20,9 +20,8 @@ pub const TITLE: &str = "Lantern Yard";
 
 /// The whole game: one plugin per step of the tutorial, ready to `run()`
 /// in a window or `run_headless(ticks)`.
-pub fn game() -> ConfiguredGame {
-    Game::new(TITLE, 1280, 720)
-        .configured() // the plugins hold all of the setup
+pub fn game() -> Game {
+    Game::new(TITLE, 1280, 720) // the plugins hold all of the setup
         .plugin(Yard) // step 1: a glTF scene, solid, under the sun
         .plugin(Walker) // step 2: a character controller and a camera
         .plugin(Lanterns) // step 3: point lights
@@ -88,54 +87,10 @@ actions! {
 
 /// Keys and a gamepad, bound to the same actions.
 pub fn bindings() -> ActionMap {
-    let pad = GamepadSelector::Any; // whichever controller the player uses
     let mut map = ActionMap::default();
-    map.set(
-        "move",
-        Action::Axis2(vec![
-            Axis2Binding::Keys {
-                left: Key::A,
-                right: Key::D,
-                up: Key::W,
-                down: Key::S,
-            },
-            Axis2Binding::Keys {
-                left: Key::Left,
-                right: Key::Right,
-                up: Key::Up,
-                down: Key::Down,
-            },
-            Axis2Binding::Gamepad {
-                pad,
-                stick: GamepadStick::Left,
-                deadzone: 0.2,
-            },
-        ]),
-    );
-    map.set(
-        "turn",
-        Action::Axis(vec![
-            AxisBinding::Keys {
-                negative: Key::Q,
-                positive: Key::E,
-            },
-            AxisBinding::Gamepad {
-                pad,
-                axis: GamepadAxis::RightStickX,
-                deadzone: 0.2,
-            },
-        ]),
-    );
-    map.set(
-        "jump",
-        Action::Button(vec![
-            ButtonBinding::Key(Key::Space),
-            ButtonBinding::Gamepad {
-                pad,
-                button: GamepadButton::South,
-            },
-        ]),
-    );
+    map.move2d("move"); // WASD, arrow keys, left stick and d-pad
+    map.axis("turn", ([Key::Q, Key::E], GamepadAxis::RightStickX));
+    map.button("jump", (Key::Space, GamepadButton::South));
     map
 }
 

@@ -80,7 +80,7 @@ fn pack(files: &[(&str, &[u8])]) -> Vec<u8> {
 
 /// Runs `body` in a headless game that reflects `Slime` and `Rules`.
 fn game(body: impl FnOnce(&mut Ctx)) {
-    Game::new("mods", 1, 1).run_headless(0, |ctx| {
+    Game::new("mods", 1, 1).run_headless_with(0, |ctx| {
         ctx.world.reflect::<Slime>();
         ctx.world.reflect_resource::<Rules>();
         body(ctx);
@@ -610,7 +610,7 @@ fn a_game_registered_asset_field_is_checked_too() {
     }
     let item = prefab(r#"{"ShopItem":{"icon":"icons/gone.png"}}"#);
     let mut err = None;
-    Game::new("mods", 1, 1).run_headless(0, |ctx| {
+    Game::new("mods", 1, 1).run_headless_with(0, |ctx| {
         ctx.world.reflect::<ShopItem>();
         ctx.assets
             .scene_asset_field::<ShopItem>("icon", |ctx, name| ctx.gfx.try_load_texture(name).map(|_| ()));

@@ -58,7 +58,7 @@ pub struct GridEntry<T = ()> {
 /// let mut world = Game::new("sim", 800, 600)
 ///     .spatial_grid(50.0)
 ///     .sim_system(crowding)
-///     .run_headless(1, |ctx| {
+///     .run_headless_with(1, |ctx| {
 ///         for i in 0..5 {
 ///             ctx.world.spawn((ponko::d2::Transform::at(vec2(i as f32, 0.0)), Unit, Crowded(false)));
 ///         }
@@ -99,7 +99,7 @@ pub struct GridEntry<T = ()> {
 ///         });
 ///     }
 /// };
-/// Game::new("flock", 800, 600).sim_system(align).run_headless(1, |_| {});
+/// Game::new("flock", 800, 600).sim_system(align).run_headless(1);
 /// ```
 #[derive(Debug, Clone)]
 pub struct SpatialGrid<T = ()> {

@@ -547,7 +547,7 @@ impl Plugin for Recording {
 
 /// Plays `replay` headless; returns the world and its hash.
 pub fn play_replay(replay: &Replay) -> (World, u64) {
-    let world = with_replay(headless(replay.units, replay.seed), replay).run_headless(replay.ticks, |_| {});
+    let world = with_replay(headless(replay.units, replay.seed), replay).run_headless(replay.ticks);
     let hash = world_hash(&world);
     (world, hash)
 }
@@ -662,9 +662,6 @@ pub fn formations(units: usize, world: Vec2) -> [Rect; 2] {
 pub fn setup(ctx: &mut Ctx, units: usize, art: Option<Art>) {
     let seed = ctx.random().stream(0).u64();
     let (nav, zones) = make_map(units, seed);
-    ctx.world.reflect::<Unit>();
-    ctx.world.reflect::<Arrow>();
-    ctx.world.reflect::<Corpse>();
     ctx.world.reflect_resource::<Score>();
     let start = [zones[0].center(), zones[1].center()];
     ctx.world.insert_resource(Battle {

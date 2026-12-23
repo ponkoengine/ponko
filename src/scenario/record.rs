@@ -188,7 +188,7 @@ impl Input {
     ///         }
     ///         _ => {}
     ///     })
-    ///     .run_headless(5, |ctx| ctx.input.start_recording());
+    ///     .run_headless_with(5, |ctx| ctx.input.start_recording());
     /// let scenario = world.resource::<Recorded>().0.clone().unwrap();
     /// assert_eq!((scenario.ticks(), scenario.step_count()), (5, 1));
     /// ```
@@ -266,7 +266,7 @@ impl Input {
     /// input.
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert!(!ctx.input.is_recording());
     ///     ctx.input.start_recording();
     ///     assert!(ctx.input.is_recording());

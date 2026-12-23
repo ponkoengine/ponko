@@ -42,9 +42,9 @@ pub(crate) struct Header {
 
 impl Header {
     /// Length in seconds; 0 when the file doesn't say.
-    pub fn seconds(&self) -> f32 {
+    pub fn seconds(&self) -> f64 {
         self.frames
-            .map_or(0.0, |frames| (frames as f64 / f64::from(self.sample_rate)) as f32)
+            .map_or(0.0, |frames| frames as f64 / f64::from(self.sample_rate))
     }
 }
 
@@ -547,6 +547,11 @@ impl ChunkedSound {
     fn end(&mut self, reopened: &mut bool) {
         if self.looping && !*reopened {
             *reopened = true;
+            // The whole sound loops if it ends before its loop starts: only
+            // known now for a file whose header doesn't give its length.
+            if self.loop_start >= self.position {
+                self.loop_start = 0;
+            }
             self.seek(self.loop_start);
         } else {
             self.decoding = None;
@@ -809,15 +814,16 @@ mod tests {
     }
 
     #[test]
-    fn a_looping_stream_whose_loop_start_is_past_its_end_ends_instead_of_looping_forever() {
-        // Every packet after the loop start's seek is before its target:
-        // no frame to play, so going back again is no progress.
+    fn a_looping_stream_whose_loop_start_is_past_its_end_loops_whole() {
+        // Every packet after a seek to the loop start is before its target:
+        // no frame to play, so it must not go back there again and again.
         let bytes = wav(8000, &ramp(100));
         let data = ChunkedData::new(bytes, 1.0, 1.0, true).loop_points(1.0, None);
         let (mut sound, _) = ChunkedSound::new(data).unwrap();
         let out = run(&mut sound, 1000, 1.0 / 8000.0);
-        assert!(out[..90].iter().any(|f| f.left != 0.0), "it plays once");
-        assert!(sound.finished(), "then ends");
+        assert!(out[..90].iter().any(|f| f.left != 0.0), "it plays");
+        assert!(!sound.finished(), "and goes on");
+        assert_eq!(out[37].left, out[937].left, "from its start");
     }
 
     /// What the fuzz target `webm_audio` found in its first run: a video's

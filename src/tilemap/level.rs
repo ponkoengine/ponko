@@ -848,10 +848,12 @@ impl Ctx {
     ///
     /// ```no_run
     /// # use ponko::prelude::*;
-    /// Game::new("Platformer", 800, 600).run(|ctx| {
-    ///     ctx.spawn_level("levels/one.tmx", Vec2::ZERO).expect("level");
-    ///     |_ctx: &mut Ctx| {}
-    /// });
+    /// Game::new("Platformer", 800, 600)
+    ///     .setup(|ctx| {
+    ///         ctx.spawn_level("levels/one.tmx", Vec2::ZERO).expect("level");
+    ///         |_ctx: &mut Ctx| {}
+    ///     })
+    ///     .run();
     /// ```
     ///
     /// # Errors

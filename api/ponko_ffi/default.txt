@@ -3,6 +3,8 @@ pub mod ponko_ffi
 pub ponko_ffi::PonkoActionSource::PONKO_ACTION_DRAG = 9
 pub ponko_ffi::PonkoActionSource::PONKO_ACTION_GAMEPAD_AXIS = 4
 pub ponko_ffi::PonkoActionSource::PONKO_ACTION_GAMEPAD_BUTTON = 2
+pub ponko_ffi::PonkoActionSource::PONKO_ACTION_GAMEPAD_BUTTONS = 10
+pub ponko_ffi::PonkoActionSource::PONKO_ACTION_GAMEPAD_BUTTONS2 = 11
 pub ponko_ffi::PonkoActionSource::PONKO_ACTION_GAMEPAD_STICK = 6
 pub ponko_ffi::PonkoActionSource::PONKO_ACTION_GESTURE = 7
 pub ponko_ffi::PonkoActionSource::PONKO_ACTION_GESTURE_AXIS = 8
@@ -1094,11 +1096,11 @@ pub fn ponko_ffi::PonkoMouseButton::fmt(&self, &mut core::fmt::Formatter<'_>) ->
 impl core::marker::Copy for ponko_ffi::PonkoMouseButton
 impl core::marker::StructuralPartialEq for ponko_ffi::PonkoMouseButton
 #[repr(C)] pub enum ponko_ffi::PonkoNavAgentStatus
-pub ponko_ffi::PonkoNavAgentStatus::PONKO_NAV_AGENT_ARRIVED
-pub ponko_ffi::PonkoNavAgentStatus::PONKO_NAV_AGENT_IDLE
-pub ponko_ffi::PonkoNavAgentStatus::PONKO_NAV_AGENT_INVALID_SETTINGS
-pub ponko_ffi::PonkoNavAgentStatus::PONKO_NAV_AGENT_MOVING
-pub ponko_ffi::PonkoNavAgentStatus::PONKO_NAV_AGENT_NO_ROUTE
+pub ponko_ffi::PonkoNavAgentStatus::PONKO_NAV_AGENT_ARRIVED = 2
+pub ponko_ffi::PonkoNavAgentStatus::PONKO_NAV_AGENT_IDLE = 0
+pub ponko_ffi::PonkoNavAgentStatus::PONKO_NAV_AGENT_INVALID_SETTINGS = 4
+pub ponko_ffi::PonkoNavAgentStatus::PONKO_NAV_AGENT_MOVING = 1
+pub ponko_ffi::PonkoNavAgentStatus::PONKO_NAV_AGENT_NO_ROUTE = 3
 impl core::clone::Clone for ponko_ffi::PonkoNavAgentStatus
 pub fn ponko_ffi::PonkoNavAgentStatus::clone(&self) -> Self
 impl core::cmp::Eq for ponko_ffi::PonkoNavAgentStatus
@@ -1109,9 +1111,9 @@ pub fn ponko_ffi::PonkoNavAgentStatus::fmt(&self, &mut core::fmt::Formatter<'_>)
 impl core::marker::Copy for ponko_ffi::PonkoNavAgentStatus
 impl core::marker::StructuralPartialEq for ponko_ffi::PonkoNavAgentStatus
 #[repr(C)] pub enum ponko_ffi::PonkoNavPathResult
-pub ponko_ffi::PonkoNavPathResult::PONKO_NAV_PATH_FOUND
-pub ponko_ffi::PonkoNavPathResult::PONKO_NAV_PATH_NO_ROUTE
-pub ponko_ffi::PonkoNavPathResult::PONKO_NAV_PATH_SEARCH_LIMIT
+pub ponko_ffi::PonkoNavPathResult::PONKO_NAV_PATH_FOUND = 0
+pub ponko_ffi::PonkoNavPathResult::PONKO_NAV_PATH_NO_ROUTE = 1
+pub ponko_ffi::PonkoNavPathResult::PONKO_NAV_PATH_SEARCH_LIMIT = 2
 impl core::clone::Clone for ponko_ffi::PonkoNavPathResult
 pub fn ponko_ffi::PonkoNavPathResult::clone(&self) -> Self
 impl core::cmp::Eq for ponko_ffi::PonkoNavPathResult
@@ -8046,12 +8048,14 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_crossfade_state(*mut ponko_ffi::PonkoCtx, u64, usize, f32, f32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_ik_index(*mut ponko_ffi::PonkoCtx, u64, *const core::ffi::primitives::c_char, *mut usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_look_at(*mut ponko_ffi::PonkoCtx, u64, usize, ponko_ffi::PonkoVec2, f32) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_moved(*mut ponko_ffi::PonkoCtx, u64, ponko_ffi::PonkoTransform2D, ponko_ffi::PonkoTransform2D) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_next_event(*mut ponko_ffi::PonkoCtx, u64, *mut core::ffi::primitives::c_char, usize, *mut bool) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_normalized_time_f64(*mut ponko_ffi::PonkoCtx, u64, *mut f64) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_parameter_index(*mut ponko_ffi::PonkoCtx, u64, *const core::ffi::primitives::c_char, *mut usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_play(*mut ponko_ffi::PonkoCtx, u64, *const core::ffi::primitives::c_char, bool) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_play_index(*mut ponko_ffi::PonkoCtx, u64, usize, bool) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_reset_attachment(*mut ponko_ffi::PonkoCtx, u64, usize) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_reset_physics(*mut ponko_ffi::PonkoCtx, u64) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_set_attachment(*mut ponko_ffi::PonkoCtx, u64, usize, *const core::ffi::primitives::c_char) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_set_bool(*mut ponko_ffi::PonkoCtx, u64, usize, bool) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_set_float(*mut ponko_ffi::PonkoCtx, u64, usize, f32) -> ponko_ffi::PonkoStatus
@@ -8059,6 +8063,7 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_set_ik_target(*mut ponko_ffi::PonkoCtx, u64, usize, ponko_ffi::PonkoVec2) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_set_look(*mut ponko_ffi::PonkoCtx, u64, f32, ponko_ffi::PonkoColor, f32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_set_manual(*mut ponko_ffi::PonkoCtx, u64, bool) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_set_physics_movement(*mut ponko_ffi::PonkoCtx, u64, f32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_set_skin(*mut ponko_ffi::PonkoCtx, u64, *const core::ffi::primitives::c_char) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_set_trigger(*mut ponko_ffi::PonkoCtx, u64, usize, bool) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_skeleton2d_slot_index(*mut ponko_ffi::PonkoCtx, u64, *const core::ffi::primitives::c_char, *mut usize) -> ponko_ffi::PonkoStatus

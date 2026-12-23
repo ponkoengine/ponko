@@ -30,7 +30,7 @@ fn the_report_names_the_system_that_allocates() {
     let (_world, report) = Game::new("t", 1, 1)
         .sim_system(leaky)
         .sim_system(tidy)
-        .profile_headless(10, 100, |_| {});
+        .profile_headless(10, 100);
     let allocs = report.allocs.expect("the counting allocator is installed");
     assert!(allocs.per_frame >= 2.0, "{report}");
     assert!(report.system("leaky").unwrap().allocs_per_frame >= 2.0, "{report}");
@@ -43,6 +43,6 @@ fn the_report_names_the_system_that_allocates() {
     let broken = report.check(&Budget::new().allocs_per_frame(0.0));
     assert_eq!(broken.len(), 1);
     // The counts are exact for a tidy system: it is the one to hold to zero.
-    let (_w, quiet) = Game::new("t", 1, 1).sim_system(tidy).profile_headless(10, 100, |_| {});
+    let (_w, quiet) = Game::new("t", 1, 1).sim_system(tidy).profile_headless(10, 100);
     assert_eq!(quiet.system("tidy").unwrap().allocs_per_frame, 0.0);
 }

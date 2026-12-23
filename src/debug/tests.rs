@@ -663,7 +663,7 @@ fn zz_print_sizes() {
 #[test]
 fn debug_lines_draw_in_every_2d_view_on_the_default_layer_and_screen_lines_once() {
     use crate::camera::{RenderLayers, Viewport};
-    crate::prelude::Game::new("debug views", 800, 600).run_headless(0, |c| {
+    crate::prelude::Game::new("debug views", 800, 600).run_headless_with(0, |c| {
         c.camera.rect = Viewport::split(2, 0);
         let mut right = c.camera;
         right.rect = Viewport::split(2, 1);

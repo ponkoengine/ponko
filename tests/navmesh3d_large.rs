@@ -225,7 +225,7 @@ fn an_agent_stands_still_when_a_carving_obstacle_cuts_its_corridor() {
         .fixed_hz(60)
         .sim_system(drop_wall)
         .sim_system(systems::step_navmesh3d)
-        .run_headless(600, |ctx| {
+        .run_headless_with(600, |ctx| {
             let settings = NavBakeSettings::default().with_carving(true);
             ctx.world
                 .insert_resource(NavMesh3D::bake(&[corridor()], settings).unwrap());

@@ -1,6 +1,5 @@
 //! Named actions, shared by keyboard and gamepad. Runs without a window.
 // ANCHOR: action_map
-use ponko::input::{GamepadAxis, GamepadButton, GamepadStick};
 use ponko::prelude::*;
 
 // The names live in one place; `Act::resolve` turns them into `Copy` ids once.
@@ -9,42 +8,10 @@ actions! {
 }
 
 fn main() {
-    let pad = GamepadSelector::Any; // whichever controller the player uses
     let mut bindings = ActionMap::default();
-    bindings.set(
-        "jump",
-        Action::Button(vec![
-            ButtonBinding::Key(Key::Space),
-            ButtonBinding::Gamepad {
-                pad,
-                button: GamepadButton::South,
-            },
-        ]),
-    );
-    bindings.set(
-        "move",
-        Action::Axis2(vec![
-            Axis2Binding::Keys {
-                left: Key::A,
-                right: Key::D,
-                up: Key::W,
-                down: Key::S,
-            },
-            Axis2Binding::Gamepad {
-                pad,
-                stick: GamepadStick::Left,
-                deadzone: 0.2,
-            },
-        ]),
-    );
-    bindings.set(
-        "throttle",
-        Action::Axis(vec![AxisBinding::Gamepad {
-            pad,
-            axis: GamepadAxis::RightTrigger,
-            deadzone: 0.1,
-        }]),
-    );
+    bindings.button("jump", (Key::Space, GamepadButton::South));
+    bindings.move2d("move"); // WASD, arrow keys, left stick and d-pad
+    bindings.axis("throttle", ([Key::Q, Key::E], GamepadAxis::RightTrigger));
     let saved = bindings.to_json().unwrap();
     let restored = ActionMap::from_json(&saved).unwrap();
     Game::new("actions", 1, 1)
@@ -62,7 +29,7 @@ fn main() {
             ctx.input.feed(actions::InputEvent::Key(Key::Space, false));
             assert!(ctx.input.action_released(act.jump));
             let mut changed = ctx.input.actions().clone();
-            changed.set("jump", Action::Button(vec![ButtonBinding::Key(Key::Enter)]));
+            changed.button("jump", Key::Enter);
             ctx.input.set_actions(changed);
             assert!(!ctx.input.action_pressed(act.jump));
             // The name form still works, for one-off checks and tools.

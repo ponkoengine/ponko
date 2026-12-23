@@ -27,7 +27,7 @@ use ponko::prelude::*;
 use ponko::window::{SafeInsets, WindowEvent};
 
 fn main() {
-    Game::new("Phone check", 390, 844).app_id("dev.ponko.phone-check").run(|ctx| {
+    Game::new("Phone check", 390, 844).app_id("dev.ponko.phone-check").setup(|ctx| {
         // The player's own music may play on under the game's sounds.
         let category = match std::env::var("PONKO_PHONE_AUDIO").as_deref() {
             Ok("solo") => AudioSessionCategory::SoloAmbient,
@@ -53,8 +53,7 @@ fn main() {
             Ok(_) => println!("phone: storage gave back other bytes"),
             Err(e) => println!("phone: storage failed: {e}"),
         }
-        ctx.input
-            .set_action("keyboard", Action::Button(vec![ButtonBinding::Gesture(Gesture::Tap)]));
+        ctx.input.set_action("keyboard", Action::button(Gesture::Tap));
         if std::env::var("PONKO_PHONE_KEYBOARD").is_ok_and(|v| v == "1") {
             ctx.input.set_ime_allowed(true);
         }
@@ -182,5 +181,5 @@ fn main() {
                 line(ctx, entry);
             }
         }
-    });
+    }).run();
 }

@@ -17,7 +17,7 @@ use std::fmt;
 ///
 /// ```
 /// # use ponko::prelude::*;
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let err = ctx.gfx.try_load_texture("no/such/file.png").unwrap_err();
 ///     assert_eq!(err.kind(), ErrorKind::NotFound);
 /// });
@@ -66,7 +66,7 @@ pub enum ErrorKind {
 ///     let texture = ctx.gfx.try_load_texture("maybe.png")?;
 ///     Ok(texture)
 /// }
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let err = load_optional(ctx).unwrap_err();
 ///     assert!(err.to_string().starts_with("ponko:"));
 /// });
@@ -211,6 +211,7 @@ impl From<crate::reflect::ReflectError> for Error {
     fn from(e: crate::reflect::ReflectError) -> Self {
         use crate::reflect::ReflectError as R;
         let kind = match &e {
+            R::NameClash { .. } => ErrorKind::Invalid,
             R::UnknownComponent(_) | R::MissingComponent { .. } | R::UnknownResource(_) | R::MissingResource(_) => {
                 ErrorKind::NotFound
             }

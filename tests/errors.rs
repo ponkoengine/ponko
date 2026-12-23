@@ -17,7 +17,7 @@ fn temp_file(name: &str, bytes: &[u8]) -> String {
 }
 
 fn in_tick(f: impl FnOnce(&mut Ctx) + 'static) {
-    Game::new("errors", 1, 1).run_headless(0, f);
+    Game::new("errors", 1, 1).run_headless_with(0, f);
 }
 
 #[test]
@@ -306,23 +306,25 @@ mod three {
     fn shaders_that_do_not_compile_are_shader_errors() {
         let path = temp_file("broken.wgsl", BROKEN.as_bytes());
         // With hot reload on, a broken file gets a stand-in instead.
-        Game::new("errors", 1, 1).hot_reload(false).run_headless(0, move |ctx| {
-            let err = ctx.gfx.try_create_shader("broken", BROKEN).unwrap_err();
-            assert_eq!(err.kind(), ErrorKind::Shader);
-            assert!(err.message().starts_with("broken:1:"), "{err}");
-            let err = ctx.gfx.try_load_shader(&path).unwrap_err();
-            assert_eq!((err.kind(), err.path()), (ErrorKind::Shader, Some(path.as_str())));
-            let err = ctx
-                .gfx
-                .try_create_effect("fx", "fn effect(p: Pixel) -> f32 { return 1; }")
-                .unwrap_err();
-            assert_eq!(err.kind(), ErrorKind::Shader);
-            let err = ctx
-                .gfx
-                .try_create_compute("c", "fn compute(c: Cell) -> f32 { return 1; }")
-                .unwrap_err();
-            assert_eq!(err.kind(), ErrorKind::Shader);
-        });
+        Game::new("errors", 1, 1)
+            .hot_reload(false)
+            .run_headless_with(0, move |ctx| {
+                let err = ctx.gfx.try_create_shader("broken", BROKEN).unwrap_err();
+                assert_eq!(err.kind(), ErrorKind::Shader);
+                assert!(err.message().starts_with("broken:1:"), "{err}");
+                let err = ctx.gfx.try_load_shader(&path).unwrap_err();
+                assert_eq!((err.kind(), err.path()), (ErrorKind::Shader, Some(path.as_str())));
+                let err = ctx
+                    .gfx
+                    .try_create_effect("fx", "fn effect(p: Pixel) -> f32 { return 1; }")
+                    .unwrap_err();
+                assert_eq!(err.kind(), ErrorKind::Shader);
+                let err = ctx
+                    .gfx
+                    .try_create_compute("c", "fn compute(c: Cell) -> f32 { return 1; }")
+                    .unwrap_err();
+                assert_eq!(err.kind(), ErrorKind::Shader);
+            });
     }
 
     #[cfg(feature = "window")]

@@ -15,7 +15,7 @@ use ponko::scenario::{InputScenario, ScenarioCheck};
 /// The tables the game loads, as the game loads them.
 fn tables() -> Strings {
     let mut strings = None;
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         for table in LANGUAGES {
             ctx.assets.load_strings(&mut ctx.world, table);
         }
@@ -100,7 +100,7 @@ fn switch_language_on_the_settings_screen(data: &std::path::Path, expect_back: &
         .data_dir(data)
         .headless_frames(true)
         .plugin(CoinDash);
-    let (world, report) = game.run_headless_scenario(scenario, |_| {});
+    let (world, report) = game.run_headless_scenario(scenario);
     report.assert_passed();
     world
 }
@@ -140,7 +140,7 @@ fn the_language_button_switches_the_game_into_arabic_and_the_choice_is_kept() {
     Game::new("t", 1, 1)
         .data_dir(&data)
         .plugin(CoinDash)
-        .run_headless(0, |ctx| {
+        .run_headless_with(0, |ctx| {
             language = ctx.world.resource::<Strings>().language().to_string()
         });
     assert_eq!(language, "ar");
@@ -167,7 +167,7 @@ fn a_saved_language_the_game_does_not_have_falls_back_to_english() {
     Game::new("t", 1, 1)
         .data_dir(&data)
         .plugin(CoinDash)
-        .run_headless(0, |ctx| {
+        .run_headless_with(0, |ctx| {
             seen = (
                 ctx.world.resource::<Strings>().language().to_string(),
                 Some(ctx.world.resource::<settings::SettingsFile>().load),
@@ -204,7 +204,7 @@ fn widest_line(ctx: &mut Ctx, scale: f32) -> (f32, String) {
 fn the_pseudo_locales_longer_text_still_fits_the_arena() {
     Game::new("t", ARENA.x as u32, ARENA.y as u32)
         .plugin(CoinDash)
-        .run_headless(0, |ctx| {
+        .run_headless_with(0, |ctx| {
             // Played rounds make the progress line the longest.
             let progress = ctx.world.resource_mut::<Progress>();
             progress.rounds_played = 12;

@@ -1159,7 +1159,7 @@ mod tests {
     fn headless_frames_advance_and_draw_particles() {
         let mut world = crate::game::Game::new("particles 2d", 64, 64)
             .headless_frames(true)
-            .run_headless(3, |ctx| {
+            .run_headless_with(3, |ctx| {
                 ctx.world.spawn((
                     Transform2D::default(),
                     ParticleEmitter2D::new(ParticleSettings2D::default().with_rate(0.0).with_burst(5)),
@@ -1175,7 +1175,7 @@ mod tests {
         let mut world = crate::game::Game::new("particles 2d", 64, 64)
             .headless_frames(true)
             .remove(crate::game::Systems::UPDATE_PARTICLES)
-            .run_headless(3, |ctx| {
+            .run_headless_with(3, |ctx| {
                 ctx.world.spawn((
                     Transform2D::default(),
                     ParticleEmitter2D::new(ParticleSettings2D::default().with_burst(5)),

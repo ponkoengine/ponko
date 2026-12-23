@@ -73,7 +73,7 @@ impl Ctx {
     /// use ponko::assets::MemorySource;
     /// use ponko::prelude::*;
     /// use ponko::skeleton2d::Skeleton;
-    /// Game::new("bones", 64, 64).run_headless(0, |ctx| {
+    /// Game::new("bones", 64, 64).run_headless_with(0, |ctx| {
     ///     ctx.assets.add_source(MemorySource::new("built-in").with(
     ///         "crab.json",
     ///         r#"{ "format": "ponko-skeleton2d", "version": 1, "bones": [{ "name": "root" }] }"#,
@@ -209,11 +209,9 @@ impl Ctx {
             }
         }
         let dt = self.time.dt();
-        self.world.query::<&mut Skeleton>().par_for_each(|s| {
-            if !s.manual {
-                s.update(dt);
-            }
-        });
+        self.world
+            .query::<(ponko_ecs::Entity, &mut Skeleton, Option<&crate::d2::Transform>)>()
+            .par_for_each(|(e, s, at)| s.follow(e, at, dt));
     }
 
     /// Advances every skeleton by `dt` on all cores, as the built-in

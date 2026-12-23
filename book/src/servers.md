@@ -76,7 +76,7 @@ let config = ServerConfig::new()
 let world = Game::new("my server", 1, 1)
     .fixed_hz(30)
     .sim_system(shut_down)
-    .run_server(config, |_| {});
+    .run_server(config);
 # let _ = world;
 # }
 ```

@@ -27,7 +27,7 @@ use crate::camera2d::Camera2D;
 /// use ponko::prelude::*;
 /// use ponko::d2::FollowCamera;
 ///
-/// Game::new("Platformer", 640, 360).run_headless(60, |ctx| {
+/// Game::new("Platformer", 640, 360).run_headless_with(60, |ctx| {
 ///     let mut follow = FollowCamera::default()
 ///         .with_dead_zone(vec2(32.0, 48.0))
 ///         .with_look_ahead(vec2(48.0, 0.0))
@@ -186,7 +186,7 @@ impl FollowCamera2D {
     /// ```
     /// # use ponko::prelude::*;
     /// use ponko::d2::{FollowCamera, PixelPerfect};
-    /// Game::new("Retro", 1280, 720).run_headless(1, |ctx| {
+    /// Game::new("Retro", 1280, 720).run_headless_with(1, |ctx| {
     ///     let mut follow = FollowCamera::default().with_pixel_perfect(PixelPerfect::new(320.0, 180.0));
     ///     follow.update(&mut ctx.camera, vec2(100.3, 50.8), ctx.time.frame_dt());
     ///     assert_eq!(ctx.camera.zoom, 4.0);
@@ -308,7 +308,7 @@ impl FollowCamera2D {
 /// use ponko::prelude::*;
 /// use ponko::d2::PixelPerfect;
 ///
-/// Game::new("Retro", 1280, 720).run_headless(1, |ctx| {
+/// Game::new("Retro", 1280, 720).run_headless_with(1, |ctx| {
 ///     let pixels = PixelPerfect::new(320.0, 180.0);
 ///     ctx.camera.look_at(vec2(100.3, 50.8));
 ///     pixels.apply(&mut ctx.camera);

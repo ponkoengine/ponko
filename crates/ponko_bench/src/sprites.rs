@@ -86,7 +86,7 @@ pub fn run(b: &mut Bench) {
         if b.skips(name) {
             continue;
         }
-        let mut world = Game::new("sprites bench", 1280, 720).run_headless(0, move |ctx| {
+        let mut world = Game::new("sprites bench", 1280, 720).run_headless_with(0, move |ctx| {
             spawn(ctx, n, layered);
             let mut times = Vec::with_capacity(FRAMES);
             for frame in 0..WARMUP + FRAMES {

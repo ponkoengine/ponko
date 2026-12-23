@@ -162,8 +162,9 @@ runs, its clock stays. The save holds the tick: a game that changes its
 
 ### What can't be saved
 
-A save keeps every reflected component and resource or it fails: nothing is
-left out without a word. When a value can't be written, `World::save` and
+A save keeps every reflected component and resource or it fails. A component
+that [isn't reflected](reflection.md), because it lacks the serde derives, is
+left out, and the log names it the first time. When a value can't be written, `World::save` and
 everything built on it (the slots here, in the background and by region,
 `save_scene`, `save_prefab`, the editor's Play) returns an error that names
 the component and the entity, or the resource, and the old slot or file stays
@@ -232,7 +233,7 @@ fn save_notice(ctx: &mut Ctx) {
     }
 }
 # let dir = std::env::temp_dir().join(format!("ponko-book-save-notice-{}", std::process::id()));
-# Game::new("Crabs", 800, 600).data_dir(&dir).system(save_notice).run_headless(1, |ctx| {
+# Game::new("Crabs", 800, 600).data_dir(&dir).system(save_notice).run_headless_with(1, |ctx| {
 #     ctx.world.insert_resource(SaveNotice::default());
 # });
 # let _ = std::fs::remove_dir_all(dir);
@@ -254,7 +255,7 @@ settings fix that; use either or both:
 # use ponko::prelude::*;
 use ponko::reflect::SaveFormat;
 # let dir = std::env::temp_dir().join(format!("ponko-book-large-saves-{}", std::process::id()));
-# Game::new("Crabs", 800, 600).data_dir(&dir).run_headless(0, |ctx| {
+# Game::new("Crabs", 800, 600).data_dir(&dir).run_headless_with(0, |ctx| {
 ctx.storage.set_save_format(SaveFormat::Binary); // once, in setup
 
 // Later, when the player saves:
@@ -345,7 +346,7 @@ same as at the slot's last save isn't written again:
 # use ponko::prelude::*;
 use ponko::storage::SaveRegion;
 # let dir = std::env::temp_dir().join(format!("ponko-book-regions-{}", std::process::id()));
-# Game::new("Crabs", 800, 600).data_dir(&dir).run_headless(0, |ctx| {
+# Game::new("Crabs", 800, 600).data_dir(&dir).run_headless_with(0, |ctx| {
 for chunk in 0..16 {
     ctx.world.spawn((ponko::d2::Transform::default(), SaveRegion(chunk)));
 }
@@ -412,7 +413,7 @@ impl SaveSection for Heights {
     }
 }
 # let dir = std::env::temp_dir().join(format!("ponko-book-sections-{}", std::process::id()));
-# Game::new("Crabs", 800, 600).data_dir(&dir).run_headless(0, |ctx| {
+# Game::new("Crabs", 800, 600).data_dir(&dir).run_headless_with(0, |ctx| {
 let heights = Arc::new(Mutex::new(vec![7; 1024]));
 ctx.storage.add_save_section("heights", Heights(Arc::clone(&heights))).unwrap();
 ctx.save_world_by_region("world").unwrap().wait().unwrap();
@@ -521,7 +522,7 @@ Keep a save from each released version in your tests, for example in
 # std::fs::create_dir_all(&dir).unwrap();
 # std::fs::write(dir.join("v1.json"), r#"{"format":"ponko-world","version":1,"entities":[]}"#).unwrap();
 # let old_saves = dir.clone();
-Game::new("Crabs", 800, 600).run_headless(0, move |ctx| {
+Game::new("Crabs", 800, 600).run_headless_with(0, move |ctx| {
     setup(ctx); // the game's reflection and SaveMigrations
     let loaded = ctx.check_old_saves(&old_saves).expect("old saves load");
     assert!(loaded > 0);

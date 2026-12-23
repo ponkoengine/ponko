@@ -23,7 +23,7 @@ pub struct Settings {
 }
 
 /// Where the player wants to go this tick, -1 to 1 on each axis. The
-/// keyboard sets it in a window; tests and agents set it directly.
+/// `move` action sets it in a window; tests and agents set it directly.
 #[derive(Default, Serialize, Deserialize)]
 pub struct Intent(pub Vec2);
 
@@ -35,7 +35,7 @@ pub struct Player;
 pub const TITLE: &str = "{{project-name}}";
 
 /// The whole game, ready to `run()` in a window or `run_headless(ticks)`.
-pub fn game() -> ConfiguredGame {
+pub fn game() -> Game {
     Game::new(TITLE, ARENA.x as u32, ARENA.y as u32)
         // The folder of the player's saves and crash reports: keep it once
         // the game is out.
@@ -47,13 +47,21 @@ pub fn game() -> ConfiguredGame {
         .setup(setup)
 }
 
+/// What the player can do, and the keys and controller buttons that do it.
+fn bindings() -> ActionMap {
+    let mut map = ActionMap::default();
+    map.move2d("move"); // WASD, the arrow keys, a controller's left stick and d-pad
+    map.button("quit", Key::Escape);
+    map
+}
+
 fn setup(ctx: &mut Ctx) {
     ctx.assets
         .load_resource::<Settings>(&mut ctx.world, "settings.json");
     ctx.world.insert_resource(Intent::default());
-    // Reflected types are what agents can read and change through ponko-mcp.
-    ctx.world.reflect::<Player>();
-    ctx.world.reflect::<ponko::d2::Transform>();
+    ctx.input.set_actions(bindings());
+    // What agents can read and change through ponko-mcp: components that
+    // derive serde by themselves, resources when they are reflected here.
     ctx.world.reflect_resource::<Settings>();
     ctx.world.reflect_resource::<Intent>();
     ctx.world
@@ -73,25 +81,11 @@ pub fn movement(ctx: &mut Ctx) {
         });
 }
 
-/// Frame system: the arrow keys (or WASD) set the intent. Escape quits, but
-/// not in a browser, where it leaves fullscreen.
+/// Frame system: the `move` action sets the intent. Escape quits, but not in a
+/// browser, where it leaves fullscreen.
 fn read_input(ctx: &mut Ctx) {
-    let held = |ctx: &Ctx, a: Key, b: Key| ctx.input.key_down(a) || ctx.input.key_down(b);
-    let mut dir = Vec2::ZERO;
-    if held(ctx, Key::Left, Key::A) {
-        dir.x -= 1.0;
-    }
-    if held(ctx, Key::Right, Key::D) {
-        dir.x += 1.0;
-    }
-    if held(ctx, Key::Up, Key::W) {
-        dir.y -= 1.0;
-    }
-    if held(ctx, Key::Down, Key::S) {
-        dir.y += 1.0;
-    }
-    ctx.world.resource_mut::<Intent>().0 = dir;
-    if cfg!(not(target_arch = "wasm32")) && ctx.input.key_pressed(Key::Escape) {
+    ctx.world.resource_mut::<Intent>().0 = ctx.input.action_axis2("move");
+    if cfg!(not(target_arch = "wasm32")) && ctx.input.action_pressed("quit") {
         ctx.quit();
     }
 }
@@ -108,9 +102,9 @@ fn draw(ctx: &mut Ctx) {
         ctx.gfx.draw_rect(rect, Color::rgb(0.95, 0.55, 0.2));
     }
     let hint = if cfg!(target_arch = "wasm32") {
-        "Arrow keys or WASD to move"
+        "Arrow keys, WASD or a controller to move"
     } else {
-        "Arrow keys or WASD to move, Escape to quit"
+        "Arrow keys, WASD or a controller to move, Escape to quit"
     };
     ctx.gfx.draw_text(
         hint,

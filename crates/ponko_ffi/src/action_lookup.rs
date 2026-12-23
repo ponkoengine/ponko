@@ -79,6 +79,16 @@ pub(crate) fn action_to_c(action: &Action) -> Result<(u32, Vec<PonkoActionBindin
                             deadzone,
                             ..source(PONKO_ACTION_GAMEPAD_AXIS)
                         },
+                        AxisBinding::Buttons {
+                            pad,
+                            negative,
+                            positive,
+                        } => PonkoActionBinding {
+                            pad: pads_to_c(pad).ok_or_else(|| invalid("action source is not supported by this ABI"))?,
+                            first: negative as u32,
+                            second: positive as u32,
+                            ..source(PONKO_ACTION_GAMEPAD_BUTTONS)
+                        },
                         AxisBinding::Gesture { axis, scale } => PonkoActionBinding {
                             first: gesture_axis_to_c(axis)
                                 .ok_or_else(|| invalid("action source is not supported by this ABI"))?,
@@ -110,6 +120,20 @@ pub(crate) fn action_to_c(action: &Action) -> Result<(u32, Vec<PonkoActionBindin
                             },
                             deadzone,
                             ..source(PONKO_ACTION_GAMEPAD_STICK)
+                        },
+                        Axis2Binding::Buttons {
+                            pad,
+                            left,
+                            right,
+                            up,
+                            down,
+                        } => PonkoActionBinding {
+                            pad: pads_to_c(pad).ok_or_else(|| invalid("action source is not supported by this ABI"))?,
+                            first: left as u32,
+                            second: right as u32,
+                            third: up as u32,
+                            fourth: down as u32,
+                            ..source(PONKO_ACTION_GAMEPAD_BUTTONS2)
                         },
                         Axis2Binding::Drag { scale } => PonkoActionBinding {
                             deadzone: scale,

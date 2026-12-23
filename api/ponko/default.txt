@@ -123,8 +123,12 @@ pub ponko::actions::Action::Button(alloc::vec::Vec<ponko::actions::ButtonBinding
 impl ponko::actions::Action
 pub fn ponko::actions::Action::axes(&self) -> &[ponko::actions::AxisBinding]
 pub fn ponko::actions::Action::axes2(&self) -> &[ponko::actions::Axis2Binding]
+pub fn ponko::actions::Action::axis(impl ponko::actions::Bindings<ponko::actions::AxisBinding>) -> ponko::actions::Action
+pub fn ponko::actions::Action::axis2(impl ponko::actions::Bindings<ponko::actions::Axis2Binding>) -> ponko::actions::Action
+pub fn ponko::actions::Action::button(impl ponko::actions::Bindings<ponko::actions::ButtonBinding>) -> ponko::actions::Action
 pub fn ponko::actions::Action::buttons(&self) -> &[ponko::actions::ButtonBinding]
 pub fn ponko::actions::Action::for_pad(&self, impl core::convert::Into<ponko::actions::GamepadSelector>) -> ponko::actions::Action
+pub fn ponko::actions::Action::move2d() -> ponko::actions::Action
 impl core::clone::Clone for ponko::actions::Action
 pub fn ponko::actions::Action::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::actions::Action
@@ -137,6 +141,12 @@ pub fn ponko::actions::Action::serialize<__S>(&self, __S) -> core::result::Resul
 impl<'de> serde_core::de::Deserialize<'de> for ponko::actions::Action
 pub fn ponko::actions::Action::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 #[non_exhaustive] pub enum ponko::actions::Axis2Binding
+pub ponko::actions::Axis2Binding::Buttons
+pub ponko::actions::Axis2Binding::Buttons::down: ponko::input::GamepadButton
+pub ponko::actions::Axis2Binding::Buttons::left: ponko::input::GamepadButton
+pub ponko::actions::Axis2Binding::Buttons::pad: ponko::actions::GamepadSelector
+pub ponko::actions::Axis2Binding::Buttons::right: ponko::input::GamepadButton
+pub ponko::actions::Axis2Binding::Buttons::up: ponko::input::GamepadButton
 pub ponko::actions::Axis2Binding::Drag
 pub ponko::actions::Axis2Binding::Drag::scale: f32
 pub ponko::actions::Axis2Binding::Gamepad
@@ -152,14 +162,28 @@ impl core::clone::Clone for ponko::actions::Axis2Binding
 pub fn ponko::actions::Axis2Binding::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::actions::Axis2Binding
 pub fn ponko::actions::Axis2Binding::eq(&self, &Self) -> bool
+impl core::convert::From<[ponko::input::GamepadButton; 4]> for ponko::actions::Axis2Binding
+pub fn ponko::actions::Axis2Binding::from([ponko::input::GamepadButton; 4]) -> Self
+impl core::convert::From<[ponko::input::Key; 4]> for ponko::actions::Axis2Binding
+pub fn ponko::actions::Axis2Binding::from([ponko::input::Key; 4]) -> Self
+impl core::convert::From<ponko::input::GamepadStick> for ponko::actions::Axis2Binding
+pub fn ponko::actions::Axis2Binding::from(ponko::input::GamepadStick) -> Self
 impl core::fmt::Debug for ponko::actions::Axis2Binding
 pub fn ponko::actions::Axis2Binding::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::actions::Axis2Binding
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for [ponko::input::GamepadButton; 4]
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for [ponko::input::Key; 4]
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for ponko::actions::Axis2Binding
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for ponko::input::GamepadStick
 impl serde_core::ser::Serialize for ponko::actions::Axis2Binding
 pub fn ponko::actions::Axis2Binding::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::actions::Axis2Binding
 pub fn ponko::actions::Axis2Binding::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 #[non_exhaustive] pub enum ponko::actions::AxisBinding
+pub ponko::actions::AxisBinding::Buttons
+pub ponko::actions::AxisBinding::Buttons::negative: ponko::input::GamepadButton
+pub ponko::actions::AxisBinding::Buttons::pad: ponko::actions::GamepadSelector
+pub ponko::actions::AxisBinding::Buttons::positive: ponko::input::GamepadButton
 pub ponko::actions::AxisBinding::Gamepad
 pub ponko::actions::AxisBinding::Gamepad::axis: ponko::input::GamepadAxis
 pub ponko::actions::AxisBinding::Gamepad::deadzone: f32
@@ -181,9 +205,19 @@ impl core::clone::Clone for ponko::actions::AxisBinding
 pub fn ponko::actions::AxisBinding::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::actions::AxisBinding
 pub fn ponko::actions::AxisBinding::eq(&self, &Self) -> bool
+impl core::convert::From<[ponko::input::GamepadButton; 2]> for ponko::actions::AxisBinding
+pub fn ponko::actions::AxisBinding::from([ponko::input::GamepadButton; 2]) -> Self
+impl core::convert::From<[ponko::input::Key; 2]> for ponko::actions::AxisBinding
+pub fn ponko::actions::AxisBinding::from([ponko::input::Key; 2]) -> Self
+impl core::convert::From<ponko::input::GamepadAxis> for ponko::actions::AxisBinding
+pub fn ponko::actions::AxisBinding::from(ponko::input::GamepadAxis) -> Self
 impl core::fmt::Debug for ponko::actions::AxisBinding
 pub fn ponko::actions::AxisBinding::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::actions::AxisBinding
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for [ponko::input::GamepadButton; 2]
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for [ponko::input::Key; 2]
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for ponko::actions::AxisBinding
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for ponko::input::GamepadAxis
 impl serde_core::ser::Serialize for ponko::actions::AxisBinding
 pub fn ponko::actions::AxisBinding::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::actions::AxisBinding
@@ -206,9 +240,22 @@ impl core::clone::Clone for ponko::actions::ButtonBinding
 pub fn ponko::actions::ButtonBinding::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::actions::ButtonBinding
 pub fn ponko::actions::ButtonBinding::eq(&self, &Self) -> bool
+impl core::convert::From<ponko::input::GamepadButton> for ponko::actions::ButtonBinding
+pub fn ponko::actions::ButtonBinding::from(ponko::input::GamepadButton) -> Self
+impl core::convert::From<ponko::input::Key> for ponko::actions::ButtonBinding
+pub fn ponko::actions::ButtonBinding::from(ponko::input::Key) -> Self
+impl core::convert::From<ponko::input::MouseButton> for ponko::actions::ButtonBinding
+pub fn ponko::actions::ButtonBinding::from(ponko::input::MouseButton) -> Self
+impl core::convert::From<ponko::prelude::Gesture> for ponko::actions::ButtonBinding
+pub fn ponko::actions::ButtonBinding::from(ponko::prelude::Gesture) -> Self
 impl core::fmt::Debug for ponko::actions::ButtonBinding
 pub fn ponko::actions::ButtonBinding::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::actions::ButtonBinding
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::actions::ButtonBinding
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::GamepadButton
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::Key
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::MouseButton
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::prelude::Gesture
 impl serde_core::ser::Serialize for ponko::actions::ButtonBinding
 pub fn ponko::actions::ButtonBinding::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::actions::ButtonBinding
@@ -375,11 +422,15 @@ impl core::marker::StructuralPartialEq for ponko::actions::ActionId
 impl ponko::actions::ActionRef for ponko::actions::ActionId
 pub struct ponko::actions::ActionMap
 impl ponko::actions::ActionMap
+pub fn ponko::actions::ActionMap::axis(&mut self, impl core::convert::Into<alloc::string::String>, impl ponko::actions::Bindings<ponko::actions::AxisBinding>)
+pub fn ponko::actions::ActionMap::axis2(&mut self, impl core::convert::Into<alloc::string::String>, impl ponko::actions::Bindings<ponko::actions::Axis2Binding>)
+pub fn ponko::actions::ActionMap::button(&mut self, impl core::convert::Into<alloc::string::String>, impl ponko::actions::Bindings<ponko::actions::ButtonBinding>)
 pub fn ponko::actions::ActionMap::from_json(&str) -> core::result::Result<Self, ponko::error::Error>
 pub fn ponko::actions::ActionMap::get(&self, &str) -> core::option::Option<&ponko::actions::Action>
 pub fn ponko::actions::ActionMap::is_empty(&self) -> bool
 pub fn ponko::actions::ActionMap::iter(&self) -> impl core::iter::traits::exact_size::ExactSizeIterator<Item = (&str, &ponko::actions::Action)> + '_
 pub fn ponko::actions::ActionMap::len(&self) -> usize
+pub fn ponko::actions::ActionMap::move2d(&mut self, impl core::convert::Into<alloc::string::String>)
 pub fn ponko::actions::ActionMap::remove(&mut self, &str)
 pub fn ponko::actions::ActionMap::resolve(&self, &str) -> core::result::Result<ponko::actions::ActionId, ponko::actions::UnknownAction>
 pub fn ponko::actions::ActionMap::set(&mut self, impl core::convert::Into<alloc::string::String>, ponko::actions::Action)
@@ -415,6 +466,30 @@ pub const ponko::actions::PRESS_THRESHOLD: f32
 pub trait ponko::actions::ActionRef: ponko::actions::sealed::Sealed + core::marker::Copy
 impl ponko::actions::ActionRef for ponko::actions::ActionId
 impl<T: core::convert::AsRef<str> + ?core::marker::Sized> ponko::actions::ActionRef for &T
+pub trait ponko::actions::Bindings<B>
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for [ponko::input::GamepadButton; 4]
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for [ponko::input::Key; 4]
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for ponko::actions::Axis2Binding
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for ponko::input::GamepadStick
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for [ponko::input::GamepadButton; 2]
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for [ponko::input::Key; 2]
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for ponko::actions::AxisBinding
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for ponko::input::GamepadAxis
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::actions::ButtonBinding
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::GamepadButton
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::Key
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::MouseButton
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::prelude::Gesture
+impl<B, S1: ponko::actions::Bindings<B>, S2: ponko::actions::Bindings<B>, S3: ponko::actions::Bindings<B>, S4: ponko::actions::Bindings<B>, S5: ponko::actions::Bindings<B>, S6: ponko::actions::Bindings<B>, S7: ponko::actions::Bindings<B>, S8: ponko::actions::Bindings<B>> ponko::actions::Bindings<B> for (S1, S2, S3, S4, S5, S6, S7, S8)
+impl<B, S1: ponko::actions::Bindings<B>, S2: ponko::actions::Bindings<B>, S3: ponko::actions::Bindings<B>, S4: ponko::actions::Bindings<B>, S5: ponko::actions::Bindings<B>, S6: ponko::actions::Bindings<B>, S7: ponko::actions::Bindings<B>> ponko::actions::Bindings<B> for (S1, S2, S3, S4, S5, S6, S7)
+impl<B, S1: ponko::actions::Bindings<B>, S2: ponko::actions::Bindings<B>, S3: ponko::actions::Bindings<B>, S4: ponko::actions::Bindings<B>, S5: ponko::actions::Bindings<B>, S6: ponko::actions::Bindings<B>> ponko::actions::Bindings<B> for (S1, S2, S3, S4, S5, S6)
+impl<B, S1: ponko::actions::Bindings<B>, S2: ponko::actions::Bindings<B>, S3: ponko::actions::Bindings<B>, S4: ponko::actions::Bindings<B>, S5: ponko::actions::Bindings<B>> ponko::actions::Bindings<B> for (S1, S2, S3, S4, S5)
+impl<B, S1: ponko::actions::Bindings<B>, S2: ponko::actions::Bindings<B>, S3: ponko::actions::Bindings<B>, S4: ponko::actions::Bindings<B>> ponko::actions::Bindings<B> for (S1, S2, S3, S4)
+impl<B, S1: ponko::actions::Bindings<B>, S2: ponko::actions::Bindings<B>, S3: ponko::actions::Bindings<B>> ponko::actions::Bindings<B> for (S1, S2, S3)
+impl<B, S1: ponko::actions::Bindings<B>, S2: ponko::actions::Bindings<B>> ponko::actions::Bindings<B> for (S1, S2)
+impl<B, S1: ponko::actions::Bindings<B>> ponko::actions::Bindings<B> for (S1)
+impl<B, S: ponko::actions::Bindings<B>> ponko::actions::Bindings<B> for alloc::vec::Vec<S>
+impl<B, S: ponko::actions::Bindings<B>> ponko::actions::Bindings<B> for core::option::Option<S>
 pub mod ponko::ai
 #[non_exhaustive] pub enum ponko::ai::Curve
 pub ponko::ai::Curve::Cubic
@@ -2701,64 +2776,6 @@ impl core::fmt::Debug for ponko::game::Phase
 pub fn ponko::game::Phase::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::game::Phase
 impl core::marker::StructuralPartialEq for ponko::game::Phase
-pub struct ponko::game::ConfiguredGame
-impl ponko::game::ConfiguredGame
-pub fn ponko::game::ConfiguredGame::add<T>(self, ponko::game::Phase, impl ponko::prelude::IntoSystem<T>) -> Self
-pub fn ponko::game::ConfiguredGame::app_id(self, impl core::convert::Into<alloc::string::String>) -> Self
-pub fn ponko::game::ConfiguredGame::barrier(self, ponko::game::Phase) -> Self
-pub fn ponko::game::ConfiguredGame::console_command(self, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, &[ponko::console::ConsoleArg], impl core::ops::function::FnMut(&mut ponko::prelude::Ctx, &[ponko::console::ConsoleValue]) -> core::result::Result<alloc::string::String, ponko::error::Error> + 'static) -> Self
-pub fn ponko::game::ConfiguredGame::console_key(self, ponko::input::Key) -> Self
-pub fn ponko::game::ConfiguredGame::console_variable(self, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, ponko::console::ConsoleValue) -> Self
-pub fn ponko::game::ConfiguredGame::control_endpoint(self, bool) -> Self
-pub fn ponko::game::ConfiguredGame::control_method(self, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, impl core::ops::function::FnMut(&mut ponko::prelude::Ctx, &ponko::reflect::JsonValue) -> core::result::Result<ponko::reflect::JsonValue, ponko::error::Error> + 'static) -> Self
-pub fn ponko::game::ConfiguredGame::crash_reports(self, impl core::convert::Into<ponko::crash::CrashReports>) -> Self
-pub fn ponko::game::ConfiguredGame::data_dir(self, impl core::convert::Into<std::path::PathBuf>) -> Self
-pub fn ponko::game::ConfiguredGame::debug_draw(self, bool) -> Self
-pub fn ponko::game::ConfiguredGame::debug_toggle(self, impl core::convert::Into<alloc::string::String>, bool) -> Self
-pub fn ponko::game::ConfiguredGame::developer_console(self, bool) -> Self
-pub fn ponko::game::ConfiguredGame::first_window(self, impl core::ops::function::Fn(&[ponko::window::Monitor], ponko::window::WindowSettings) -> ponko::window::WindowSettings + 'static) -> Self
-pub fn ponko::game::ConfiguredGame::fixed_hz(self, u32) -> Self
-pub fn ponko::game::ConfiguredGame::fullscreen(self, bool) -> Self
-pub fn ponko::game::ConfiguredGame::gamepad_backend(self, impl ponko::input::GamepadBackend) -> Self
-pub fn ponko::game::ConfiguredGame::has_plugin(&self, &str) -> bool
-pub fn ponko::game::ConfiguredGame::headless_frame_duration(self, core::time::Duration) -> Self
-pub fn ponko::game::ConfiguredGame::headless_frames(self, bool) -> Self
-pub fn ponko::game::ConfiguredGame::hot_reload(self, bool) -> Self
-pub fn ponko::game::ConfiguredGame::image_limits(self, ponko::assets::ImageLimits) -> Self
-pub fn ponko::game::ConfiguredGame::input_injection(self, bool) -> Self
-pub fn ponko::game::ConfiguredGame::input_scenario(self, ponko::scenario::InputScenario) -> Self
-pub fn ponko::game::ConfiguredGame::inspector(self, bool) -> Self
-pub fn ponko::game::ConfiguredGame::lockstep(self, ponko::net::Net) -> Self
-pub fn ponko::game::ConfiguredGame::max_sim_time_per_frame(self, core::time::Duration) -> Self
-pub fn ponko::game::ConfiguredGame::messages(self, ponko::net::NetMessages) -> Self
-pub fn ponko::game::ConfiguredGame::on_enter<S: ponko::state::States>(self, S, impl core::ops::function::FnMut(&mut ponko::prelude::Ctx) + 'static) -> Self
-pub fn ponko::game::ConfiguredGame::on_exit<S: ponko::state::States>(self, S, impl core::ops::function::FnMut(&mut ponko::prelude::Ctx) + 'static) -> Self
-pub fn ponko::game::ConfiguredGame::order(self, ponko::game::SystemId, ponko::game::SystemId) -> Self
-pub fn ponko::game::ConfiguredGame::pack_limits(self, ponko::assets::PackLimits) -> Self
-pub fn ponko::game::ConfiguredGame::parallel_systems(self, bool) -> Self
-pub fn ponko::game::ConfiguredGame::parallel_systems_env(self, bool) -> Self
-pub fn ponko::game::ConfiguredGame::parallel_threshold(self, core::time::Duration) -> Self
-pub fn ponko::game::ConfiguredGame::plugin(self, impl ponko::game::Plugin + 'static) -> Self
-pub fn ponko::game::ConfiguredGame::profile_headless(self, u64, u64) -> (ponko_ecs::world::World, ponko::perf::PerfReport)
-pub fn ponko::game::ConfiguredGame::remove(self, ponko::game::SystemId) -> Self
-pub fn ponko::game::ConfiguredGame::replication(self, ponko::net::Replication) -> Self
-pub fn ponko::game::ConfiguredGame::restore_window_settings(self, bool) -> Self
-pub fn ponko::game::ConfiguredGame::run(self)
-pub fn ponko::game::ConfiguredGame::run_headless(self, u64) -> ponko_ecs::world::World
-pub fn ponko::game::ConfiguredGame::run_headless_scenario(self, ponko::scenario::InputScenario) -> (ponko_ecs::world::World, ponko::scenario::ScenarioReport)
-pub fn ponko::game::ConfiguredGame::seed(self, u64) -> Self
-pub fn ponko::game::ConfiguredGame::setup(self, impl core::ops::function::FnOnce(&mut ponko::prelude::Ctx) + 'static) -> Self
-pub fn ponko::game::ConfiguredGame::sim_system<F: core::ops::function::FnMut(&mut ponko::prelude::Ctx) + 'static>(self, F) -> Self
-pub fn ponko::game::ConfiguredGame::spatial_grid(self, f32) -> Self
-pub fn ponko::game::ConfiguredGame::state<S: ponko::state::States>(self, S) -> Self
-pub fn ponko::game::ConfiguredGame::state_screen<S: ponko::state::States>(self, S, ponko::ui::ScreenMode, impl core::ops::function::FnMut(&mut ponko::prelude::Ctx) -> ponko::prelude::UiId + 'static) -> Self
-pub fn ponko::game::ConfiguredGame::system<F: core::ops::function::FnMut(&mut ponko::prelude::Ctx) + 'static>(self, F) -> Self
-pub fn ponko::game::ConfiguredGame::try_run(self) -> core::result::Result<(), ponko::error::Error>
-pub fn ponko::game::ConfiguredGame::try_run_headless(self, u64) -> core::result::Result<ponko_ecs::world::World, ponko::error::Error>
-pub fn ponko::game::ConfiguredGame::try_setup(self, impl core::ops::function::FnOnce(&mut ponko::prelude::Ctx) -> core::result::Result<(), ponko::error::Error> + 'static) -> Self
-pub fn ponko::game::ConfiguredGame::vsync(self, bool) -> Self
-impl ponko::game::ConfiguredGame
-pub fn ponko::game::ConfiguredGame::run_server(self, ponko::server::ServerConfig) -> ponko_ecs::world::World
 pub struct ponko::game::Game
 impl ponko::game::Game
 pub fn ponko::game::Game::access_report(&self) -> ponko::access::AccessReport
@@ -2767,7 +2784,6 @@ pub fn ponko::game::Game::add_system<T>(&mut self, ponko::game::Phase, impl ponk
 pub fn ponko::game::Game::app_id(self, impl core::convert::Into<alloc::string::String>) -> Self
 pub fn ponko::game::Game::barrier(self, ponko::game::Phase) -> Self
 pub fn ponko::game::Game::check_order(&self) -> core::result::Result<(), ponko::schedule::OrderError>
-pub fn ponko::game::Game::configured(self) -> ponko::game::ConfiguredGame
 pub fn ponko::game::Game::console_command(self, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, &[ponko::console::ConsoleArg], impl core::ops::function::FnMut(&mut ponko::prelude::Ctx, &[ponko::console::ConsoleValue]) -> core::result::Result<alloc::string::String, ponko::error::Error> + 'static) -> Self
 pub fn ponko::game::Game::console_key(self, ponko::input::Key) -> Self
 pub fn ponko::game::Game::console_variable(self, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, ponko::console::ConsoleValue) -> Self
@@ -2802,32 +2818,36 @@ pub fn ponko::game::Game::pack_limits(self, ponko::assets::PackLimits) -> Self
 pub fn ponko::game::Game::parallel_systems(self, bool) -> Self
 pub fn ponko::game::Game::parallel_threshold(self, core::time::Duration) -> Self
 pub fn ponko::game::Game::plugin(self, impl ponko::game::Plugin + 'static) -> Self
-pub fn ponko::game::Game::profile_headless<S, U>(self, u64, u64, S) -> (ponko_ecs::world::World, ponko::perf::PerfReport) where S: core::ops::function::FnOnce(&mut ponko::prelude::Ctx) -> U, U: SetupResult
+pub fn ponko::game::Game::profile_headless(self, u64, u64) -> (ponko_ecs::world::World, ponko::perf::PerfReport)
+pub fn ponko::game::Game::profile_headless_with<S, U>(self, u64, u64, S) -> (ponko_ecs::world::World, ponko::perf::PerfReport) where S: core::ops::function::FnOnce(&mut ponko::prelude::Ctx) -> U, U: SetupResult
 pub fn ponko::game::Game::remove(self, ponko::game::SystemId) -> Self
 pub fn ponko::game::Game::replication(self, ponko::net::Replication) -> Self
 pub fn ponko::game::Game::restore_window_settings(self, bool) -> Self
-pub fn ponko::game::Game::run<S, U>(self, S) where S: core::ops::function::FnOnce(&mut ponko::prelude::Ctx) -> U, U: SetupResult
-pub fn ponko::game::Game::run_headless<S, U>(self, u64, S) -> ponko_ecs::world::World where S: core::ops::function::FnOnce(&mut ponko::prelude::Ctx) -> U, U: SetupResult
-pub fn ponko::game::Game::run_headless_scenario<S, U>(self, ponko::scenario::InputScenario, S) -> (ponko_ecs::world::World, ponko::scenario::ScenarioReport) where S: core::ops::function::FnOnce(&mut ponko::prelude::Ctx) -> U, U: SetupResult
+pub fn ponko::game::Game::run(self)
+pub fn ponko::game::Game::run_headless(self, u64) -> ponko_ecs::world::World
+pub fn ponko::game::Game::run_headless_scenario(self, ponko::scenario::InputScenario) -> (ponko_ecs::world::World, ponko::scenario::ScenarioReport)
+pub fn ponko::game::Game::run_headless_scenario_with<S, U>(self, ponko::scenario::InputScenario, S) -> (ponko_ecs::world::World, ponko::scenario::ScenarioReport) where S: core::ops::function::FnOnce(&mut ponko::prelude::Ctx) -> U, U: SetupResult
+pub fn ponko::game::Game::run_headless_with<S, U>(self, u64, S) -> ponko_ecs::world::World where S: core::ops::function::FnOnce(&mut ponko::prelude::Ctx) -> U, U: SetupResult
 pub fn ponko::game::Game::schedule_plan(&self) -> ponko::schedule::SchedulePlan
 pub fn ponko::game::Game::seed(self, u64) -> Self
-pub fn ponko::game::Game::setup(self, impl core::ops::function::FnOnce(&mut ponko::prelude::Ctx) + 'static) -> ponko::game::ConfiguredGame
+pub fn ponko::game::Game::setup<S, U>(self, S) -> Self where S: core::ops::function::FnOnce(&mut ponko::prelude::Ctx) -> U + 'static, U: SetupResult
 pub fn ponko::game::Game::sim_system<F: core::ops::function::FnMut(&mut ponko::prelude::Ctx) + 'static>(self, F) -> Self
 pub fn ponko::game::Game::spatial_grid(self, f32) -> Self
 pub fn ponko::game::Game::state<S: ponko::state::States>(self, S) -> Self
 pub fn ponko::game::Game::state_screen<S: ponko::state::States>(self, S, ponko::ui::ScreenMode, impl core::ops::function::FnMut(&mut ponko::prelude::Ctx) -> ponko::prelude::UiId + 'static) -> Self
 pub fn ponko::game::Game::system<F: core::ops::function::FnMut(&mut ponko::prelude::Ctx) + 'static>(self, F) -> Self
 pub fn ponko::game::Game::system_count(&self, ponko::game::SystemId) -> usize
-pub fn ponko::game::Game::try_run<S, U>(self, S) -> core::result::Result<(), ponko::error::Error> where S: core::ops::function::FnOnce(&mut ponko::prelude::Ctx) -> U, U: SetupResult
-pub fn ponko::game::Game::try_run_headless<S, U>(self, u64, S) -> core::result::Result<ponko_ecs::world::World, ponko::error::Error> where S: core::ops::function::FnOnce(&mut ponko::prelude::Ctx) -> U, U: SetupResult
-pub fn ponko::game::Game::try_setup(self, impl core::ops::function::FnOnce(&mut ponko::prelude::Ctx) -> core::result::Result<(), ponko::error::Error> + 'static) -> ponko::game::ConfiguredGame
+pub fn ponko::game::Game::try_run(self) -> core::result::Result<(), ponko::error::Error>
+pub fn ponko::game::Game::try_run_headless(self, u64) -> core::result::Result<ponko_ecs::world::World, ponko::error::Error>
+pub fn ponko::game::Game::try_run_headless_with<S, U>(self, u64, S) -> core::result::Result<ponko_ecs::world::World, ponko::error::Error> where S: core::ops::function::FnOnce(&mut ponko::prelude::Ctx) -> U, U: SetupResult
+pub fn ponko::game::Game::try_setup<S, U>(self, S) -> Self where S: core::ops::function::FnOnce(&mut ponko::prelude::Ctx) -> core::result::Result<U, ponko::error::Error> + 'static, U: SetupResult
 pub fn ponko::game::Game::vsync(self, bool) -> Self
 impl ponko::game::Game
 pub fn ponko::game::Game::loading_state<S: ponko::state::States>(self, S, impl core::ops::function::FnMut(&mut ponko::prelude::Ctx) -> ponko::assets::AssetGroup + 'static, S) -> Self
 impl ponko::game::Game
 pub fn ponko::game::Game::pause_audio_in<S: ponko::state::States>(self, S, &[&str]) -> Self
 impl ponko::game::Game
-pub fn ponko::game::Game::run_server<S, U>(self, ponko::server::ServerConfig, S) -> ponko_ecs::world::World where S: core::ops::function::FnOnce(&mut ponko::prelude::Ctx) -> U, U: SetupResult
+pub fn ponko::game::Game::run_server(self, ponko::server::ServerConfig) -> ponko_ecs::world::World
 pub struct ponko::game::SystemConfig
 impl ponko::prelude::IntoSystem<()> for ponko::game::SystemConfig
 pub fn ponko::game::SystemConfig::access(self, ponko::access::SystemAccess) -> ponko::game::SystemConfig
@@ -3212,12 +3232,15 @@ pub fn ponko::input::GamepadAxis::clone(&self) -> Self
 impl core::cmp::Eq for ponko::input::GamepadAxis
 impl core::cmp::PartialEq for ponko::input::GamepadAxis
 pub fn ponko::input::GamepadAxis::eq(&self, &Self) -> bool
+impl core::convert::From<ponko::input::GamepadAxis> for ponko::actions::AxisBinding
+pub fn ponko::actions::AxisBinding::from(ponko::input::GamepadAxis) -> Self
 impl core::fmt::Debug for ponko::input::GamepadAxis
 pub fn ponko::input::GamepadAxis::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::input::GamepadAxis
 pub fn ponko::input::GamepadAxis::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::input::GamepadAxis
 impl core::marker::StructuralPartialEq for ponko::input::GamepadAxis
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for ponko::input::GamepadAxis
 impl serde_core::ser::Serialize for ponko::input::GamepadAxis
 pub fn ponko::input::GamepadAxis::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::input::GamepadAxis
@@ -3245,12 +3268,15 @@ pub fn ponko::input::GamepadButton::clone(&self) -> Self
 impl core::cmp::Eq for ponko::input::GamepadButton
 impl core::cmp::PartialEq for ponko::input::GamepadButton
 pub fn ponko::input::GamepadButton::eq(&self, &Self) -> bool
+impl core::convert::From<ponko::input::GamepadButton> for ponko::actions::ButtonBinding
+pub fn ponko::actions::ButtonBinding::from(ponko::input::GamepadButton) -> Self
 impl core::fmt::Debug for ponko::input::GamepadButton
 pub fn ponko::input::GamepadButton::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::input::GamepadButton
 pub fn ponko::input::GamepadButton::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::input::GamepadButton
 impl core::marker::StructuralPartialEq for ponko::input::GamepadButton
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::GamepadButton
 impl serde_core::ser::Serialize for ponko::input::GamepadButton
 pub fn ponko::input::GamepadButton::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::input::GamepadButton
@@ -3263,12 +3289,15 @@ pub fn ponko::input::GamepadStick::clone(&self) -> Self
 impl core::cmp::Eq for ponko::input::GamepadStick
 impl core::cmp::PartialEq for ponko::input::GamepadStick
 pub fn ponko::input::GamepadStick::eq(&self, &Self) -> bool
+impl core::convert::From<ponko::input::GamepadStick> for ponko::actions::Axis2Binding
+pub fn ponko::actions::Axis2Binding::from(ponko::input::GamepadStick) -> Self
 impl core::fmt::Debug for ponko::input::GamepadStick
 pub fn ponko::input::GamepadStick::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::input::GamepadStick
 pub fn ponko::input::GamepadStick::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::input::GamepadStick
 impl core::marker::StructuralPartialEq for ponko::input::GamepadStick
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for ponko::input::GamepadStick
 impl serde_core::ser::Serialize for ponko::input::GamepadStick
 pub fn ponko::input::GamepadStick::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::input::GamepadStick
@@ -3291,12 +3320,15 @@ pub fn ponko::prelude::Gesture::clone(&self) -> Self
 impl core::cmp::Eq for ponko::prelude::Gesture
 impl core::cmp::PartialEq for ponko::prelude::Gesture
 pub fn ponko::prelude::Gesture::eq(&self, &Self) -> bool
+impl core::convert::From<ponko::prelude::Gesture> for ponko::actions::ButtonBinding
+pub fn ponko::actions::ButtonBinding::from(ponko::prelude::Gesture) -> Self
 impl core::fmt::Debug for ponko::prelude::Gesture
 pub fn ponko::prelude::Gesture::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::prelude::Gesture
 pub fn ponko::prelude::Gesture::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::prelude::Gesture
 impl core::marker::StructuralPartialEq for ponko::prelude::Gesture
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::prelude::Gesture
 impl serde_core::ser::Serialize for ponko::prelude::Gesture
 pub fn ponko::prelude::Gesture::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::prelude::Gesture
@@ -3517,12 +3549,15 @@ pub fn ponko::input::Key::clone(&self) -> Self
 impl core::cmp::Eq for ponko::input::Key
 impl core::cmp::PartialEq for ponko::input::Key
 pub fn ponko::input::Key::eq(&self, &Self) -> bool
+impl core::convert::From<ponko::input::Key> for ponko::actions::ButtonBinding
+pub fn ponko::actions::ButtonBinding::from(ponko::input::Key) -> Self
 impl core::fmt::Debug for ponko::input::Key
 pub fn ponko::input::Key::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::input::Key
 pub fn ponko::input::Key::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::input::Key
 impl core::marker::StructuralPartialEq for ponko::input::Key
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::Key
 impl serde_core::ser::Serialize for ponko::input::Key
 pub fn ponko::input::Key::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::input::Key
@@ -3538,12 +3573,15 @@ pub fn ponko::input::MouseButton::clone(&self) -> Self
 impl core::cmp::Eq for ponko::input::MouseButton
 impl core::cmp::PartialEq for ponko::input::MouseButton
 pub fn ponko::input::MouseButton::eq(&self, &Self) -> bool
+impl core::convert::From<ponko::input::MouseButton> for ponko::actions::ButtonBinding
+pub fn ponko::actions::ButtonBinding::from(ponko::input::MouseButton) -> Self
 impl core::fmt::Debug for ponko::input::MouseButton
 pub fn ponko::input::MouseButton::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::input::MouseButton
 pub fn ponko::input::MouseButton::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::input::MouseButton
 impl core::marker::StructuralPartialEq for ponko::input::MouseButton
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::MouseButton
 impl serde_core::ser::Serialize for ponko::input::MouseButton
 pub fn ponko::input::MouseButton::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::input::MouseButton
@@ -6612,8 +6650,12 @@ pub ponko::prelude::actions::Action::Button(alloc::vec::Vec<ponko::actions::Butt
 impl ponko::actions::Action
 pub fn ponko::actions::Action::axes(&self) -> &[ponko::actions::AxisBinding]
 pub fn ponko::actions::Action::axes2(&self) -> &[ponko::actions::Axis2Binding]
+pub fn ponko::actions::Action::axis(impl ponko::actions::Bindings<ponko::actions::AxisBinding>) -> ponko::actions::Action
+pub fn ponko::actions::Action::axis2(impl ponko::actions::Bindings<ponko::actions::Axis2Binding>) -> ponko::actions::Action
+pub fn ponko::actions::Action::button(impl ponko::actions::Bindings<ponko::actions::ButtonBinding>) -> ponko::actions::Action
 pub fn ponko::actions::Action::buttons(&self) -> &[ponko::actions::ButtonBinding]
 pub fn ponko::actions::Action::for_pad(&self, impl core::convert::Into<ponko::actions::GamepadSelector>) -> ponko::actions::Action
+pub fn ponko::actions::Action::move2d() -> ponko::actions::Action
 impl core::clone::Clone for ponko::actions::Action
 pub fn ponko::actions::Action::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::actions::Action
@@ -6626,6 +6668,12 @@ pub fn ponko::actions::Action::serialize<__S>(&self, __S) -> core::result::Resul
 impl<'de> serde_core::de::Deserialize<'de> for ponko::actions::Action
 pub fn ponko::actions::Action::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 #[non_exhaustive] pub enum ponko::prelude::actions::Axis2Binding
+pub ponko::prelude::actions::Axis2Binding::Buttons
+pub ponko::prelude::actions::Axis2Binding::Buttons::down: ponko::input::GamepadButton
+pub ponko::prelude::actions::Axis2Binding::Buttons::left: ponko::input::GamepadButton
+pub ponko::prelude::actions::Axis2Binding::Buttons::pad: ponko::actions::GamepadSelector
+pub ponko::prelude::actions::Axis2Binding::Buttons::right: ponko::input::GamepadButton
+pub ponko::prelude::actions::Axis2Binding::Buttons::up: ponko::input::GamepadButton
 pub ponko::prelude::actions::Axis2Binding::Drag
 pub ponko::prelude::actions::Axis2Binding::Drag::scale: f32
 pub ponko::prelude::actions::Axis2Binding::Gamepad
@@ -6641,14 +6689,28 @@ impl core::clone::Clone for ponko::actions::Axis2Binding
 pub fn ponko::actions::Axis2Binding::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::actions::Axis2Binding
 pub fn ponko::actions::Axis2Binding::eq(&self, &Self) -> bool
+impl core::convert::From<[ponko::input::GamepadButton; 4]> for ponko::actions::Axis2Binding
+pub fn ponko::actions::Axis2Binding::from([ponko::input::GamepadButton; 4]) -> Self
+impl core::convert::From<[ponko::input::Key; 4]> for ponko::actions::Axis2Binding
+pub fn ponko::actions::Axis2Binding::from([ponko::input::Key; 4]) -> Self
+impl core::convert::From<ponko::input::GamepadStick> for ponko::actions::Axis2Binding
+pub fn ponko::actions::Axis2Binding::from(ponko::input::GamepadStick) -> Self
 impl core::fmt::Debug for ponko::actions::Axis2Binding
 pub fn ponko::actions::Axis2Binding::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::actions::Axis2Binding
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for [ponko::input::GamepadButton; 4]
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for [ponko::input::Key; 4]
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for ponko::actions::Axis2Binding
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for ponko::input::GamepadStick
 impl serde_core::ser::Serialize for ponko::actions::Axis2Binding
 pub fn ponko::actions::Axis2Binding::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::actions::Axis2Binding
 pub fn ponko::actions::Axis2Binding::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 #[non_exhaustive] pub enum ponko::prelude::actions::AxisBinding
+pub ponko::prelude::actions::AxisBinding::Buttons
+pub ponko::prelude::actions::AxisBinding::Buttons::negative: ponko::input::GamepadButton
+pub ponko::prelude::actions::AxisBinding::Buttons::pad: ponko::actions::GamepadSelector
+pub ponko::prelude::actions::AxisBinding::Buttons::positive: ponko::input::GamepadButton
 pub ponko::prelude::actions::AxisBinding::Gamepad
 pub ponko::prelude::actions::AxisBinding::Gamepad::axis: ponko::input::GamepadAxis
 pub ponko::prelude::actions::AxisBinding::Gamepad::deadzone: f32
@@ -6670,9 +6732,19 @@ impl core::clone::Clone for ponko::actions::AxisBinding
 pub fn ponko::actions::AxisBinding::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::actions::AxisBinding
 pub fn ponko::actions::AxisBinding::eq(&self, &Self) -> bool
+impl core::convert::From<[ponko::input::GamepadButton; 2]> for ponko::actions::AxisBinding
+pub fn ponko::actions::AxisBinding::from([ponko::input::GamepadButton; 2]) -> Self
+impl core::convert::From<[ponko::input::Key; 2]> for ponko::actions::AxisBinding
+pub fn ponko::actions::AxisBinding::from([ponko::input::Key; 2]) -> Self
+impl core::convert::From<ponko::input::GamepadAxis> for ponko::actions::AxisBinding
+pub fn ponko::actions::AxisBinding::from(ponko::input::GamepadAxis) -> Self
 impl core::fmt::Debug for ponko::actions::AxisBinding
 pub fn ponko::actions::AxisBinding::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::actions::AxisBinding
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for [ponko::input::GamepadButton; 2]
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for [ponko::input::Key; 2]
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for ponko::actions::AxisBinding
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for ponko::input::GamepadAxis
 impl serde_core::ser::Serialize for ponko::actions::AxisBinding
 pub fn ponko::actions::AxisBinding::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::actions::AxisBinding
@@ -6695,9 +6767,22 @@ impl core::clone::Clone for ponko::actions::ButtonBinding
 pub fn ponko::actions::ButtonBinding::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::actions::ButtonBinding
 pub fn ponko::actions::ButtonBinding::eq(&self, &Self) -> bool
+impl core::convert::From<ponko::input::GamepadButton> for ponko::actions::ButtonBinding
+pub fn ponko::actions::ButtonBinding::from(ponko::input::GamepadButton) -> Self
+impl core::convert::From<ponko::input::Key> for ponko::actions::ButtonBinding
+pub fn ponko::actions::ButtonBinding::from(ponko::input::Key) -> Self
+impl core::convert::From<ponko::input::MouseButton> for ponko::actions::ButtonBinding
+pub fn ponko::actions::ButtonBinding::from(ponko::input::MouseButton) -> Self
+impl core::convert::From<ponko::prelude::Gesture> for ponko::actions::ButtonBinding
+pub fn ponko::actions::ButtonBinding::from(ponko::prelude::Gesture) -> Self
 impl core::fmt::Debug for ponko::actions::ButtonBinding
 pub fn ponko::actions::ButtonBinding::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::actions::ButtonBinding
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::actions::ButtonBinding
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::GamepadButton
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::Key
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::MouseButton
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::prelude::Gesture
 impl serde_core::ser::Serialize for ponko::actions::ButtonBinding
 pub fn ponko::actions::ButtonBinding::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::actions::ButtonBinding
@@ -6864,11 +6949,15 @@ impl core::marker::StructuralPartialEq for ponko::actions::ActionId
 impl ponko::actions::ActionRef for ponko::actions::ActionId
 pub struct ponko::prelude::actions::ActionMap
 impl ponko::actions::ActionMap
+pub fn ponko::actions::ActionMap::axis(&mut self, impl core::convert::Into<alloc::string::String>, impl ponko::actions::Bindings<ponko::actions::AxisBinding>)
+pub fn ponko::actions::ActionMap::axis2(&mut self, impl core::convert::Into<alloc::string::String>, impl ponko::actions::Bindings<ponko::actions::Axis2Binding>)
+pub fn ponko::actions::ActionMap::button(&mut self, impl core::convert::Into<alloc::string::String>, impl ponko::actions::Bindings<ponko::actions::ButtonBinding>)
 pub fn ponko::actions::ActionMap::from_json(&str) -> core::result::Result<Self, ponko::error::Error>
 pub fn ponko::actions::ActionMap::get(&self, &str) -> core::option::Option<&ponko::actions::Action>
 pub fn ponko::actions::ActionMap::is_empty(&self) -> bool
 pub fn ponko::actions::ActionMap::iter(&self) -> impl core::iter::traits::exact_size::ExactSizeIterator<Item = (&str, &ponko::actions::Action)> + '_
 pub fn ponko::actions::ActionMap::len(&self) -> usize
+pub fn ponko::actions::ActionMap::move2d(&mut self, impl core::convert::Into<alloc::string::String>)
 pub fn ponko::actions::ActionMap::remove(&mut self, &str)
 pub fn ponko::actions::ActionMap::resolve(&self, &str) -> core::result::Result<ponko::actions::ActionId, ponko::actions::UnknownAction>
 pub fn ponko::actions::ActionMap::set(&mut self, impl core::convert::Into<alloc::string::String>, ponko::actions::Action)
@@ -6904,6 +6993,30 @@ pub const ponko::prelude::actions::PRESS_THRESHOLD: f32
 pub trait ponko::prelude::actions::ActionRef: ponko::actions::sealed::Sealed + core::marker::Copy
 impl ponko::actions::ActionRef for ponko::actions::ActionId
 impl<T: core::convert::AsRef<str> + ?core::marker::Sized> ponko::actions::ActionRef for &T
+pub trait ponko::prelude::actions::Bindings<B>
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for [ponko::input::GamepadButton; 4]
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for [ponko::input::Key; 4]
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for ponko::actions::Axis2Binding
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for ponko::input::GamepadStick
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for [ponko::input::GamepadButton; 2]
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for [ponko::input::Key; 2]
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for ponko::actions::AxisBinding
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for ponko::input::GamepadAxis
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::actions::ButtonBinding
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::GamepadButton
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::Key
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::MouseButton
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::prelude::Gesture
+impl<B, S1: ponko::actions::Bindings<B>, S2: ponko::actions::Bindings<B>, S3: ponko::actions::Bindings<B>, S4: ponko::actions::Bindings<B>, S5: ponko::actions::Bindings<B>, S6: ponko::actions::Bindings<B>, S7: ponko::actions::Bindings<B>, S8: ponko::actions::Bindings<B>> ponko::actions::Bindings<B> for (S1, S2, S3, S4, S5, S6, S7, S8)
+impl<B, S1: ponko::actions::Bindings<B>, S2: ponko::actions::Bindings<B>, S3: ponko::actions::Bindings<B>, S4: ponko::actions::Bindings<B>, S5: ponko::actions::Bindings<B>, S6: ponko::actions::Bindings<B>, S7: ponko::actions::Bindings<B>> ponko::actions::Bindings<B> for (S1, S2, S3, S4, S5, S6, S7)
+impl<B, S1: ponko::actions::Bindings<B>, S2: ponko::actions::Bindings<B>, S3: ponko::actions::Bindings<B>, S4: ponko::actions::Bindings<B>, S5: ponko::actions::Bindings<B>, S6: ponko::actions::Bindings<B>> ponko::actions::Bindings<B> for (S1, S2, S3, S4, S5, S6)
+impl<B, S1: ponko::actions::Bindings<B>, S2: ponko::actions::Bindings<B>, S3: ponko::actions::Bindings<B>, S4: ponko::actions::Bindings<B>, S5: ponko::actions::Bindings<B>> ponko::actions::Bindings<B> for (S1, S2, S3, S4, S5)
+impl<B, S1: ponko::actions::Bindings<B>, S2: ponko::actions::Bindings<B>, S3: ponko::actions::Bindings<B>, S4: ponko::actions::Bindings<B>> ponko::actions::Bindings<B> for (S1, S2, S3, S4)
+impl<B, S1: ponko::actions::Bindings<B>, S2: ponko::actions::Bindings<B>, S3: ponko::actions::Bindings<B>> ponko::actions::Bindings<B> for (S1, S2, S3)
+impl<B, S1: ponko::actions::Bindings<B>, S2: ponko::actions::Bindings<B>> ponko::actions::Bindings<B> for (S1, S2)
+impl<B, S1: ponko::actions::Bindings<B>> ponko::actions::Bindings<B> for (S1)
+impl<B, S: ponko::actions::Bindings<B>> ponko::actions::Bindings<B> for alloc::vec::Vec<S>
+impl<B, S: ponko::actions::Bindings<B>> ponko::actions::Bindings<B> for core::option::Option<S>
 pub mod ponko::prelude::d2
 #[non_exhaustive] pub enum ponko::prelude::d2::ParticleShape
 pub ponko::prelude::d2::ParticleShape::Circle
@@ -7241,8 +7354,12 @@ pub ponko::prelude::Action::Button(alloc::vec::Vec<ponko::actions::ButtonBinding
 impl ponko::actions::Action
 pub fn ponko::actions::Action::axes(&self) -> &[ponko::actions::AxisBinding]
 pub fn ponko::actions::Action::axes2(&self) -> &[ponko::actions::Axis2Binding]
+pub fn ponko::actions::Action::axis(impl ponko::actions::Bindings<ponko::actions::AxisBinding>) -> ponko::actions::Action
+pub fn ponko::actions::Action::axis2(impl ponko::actions::Bindings<ponko::actions::Axis2Binding>) -> ponko::actions::Action
+pub fn ponko::actions::Action::button(impl ponko::actions::Bindings<ponko::actions::ButtonBinding>) -> ponko::actions::Action
 pub fn ponko::actions::Action::buttons(&self) -> &[ponko::actions::ButtonBinding]
 pub fn ponko::actions::Action::for_pad(&self, impl core::convert::Into<ponko::actions::GamepadSelector>) -> ponko::actions::Action
+pub fn ponko::actions::Action::move2d() -> ponko::actions::Action
 impl core::clone::Clone for ponko::actions::Action
 pub fn ponko::actions::Action::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::actions::Action
@@ -7255,6 +7372,12 @@ pub fn ponko::actions::Action::serialize<__S>(&self, __S) -> core::result::Resul
 impl<'de> serde_core::de::Deserialize<'de> for ponko::actions::Action
 pub fn ponko::actions::Action::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 #[non_exhaustive] pub enum ponko::prelude::Axis2Binding
+pub ponko::prelude::Axis2Binding::Buttons
+pub ponko::prelude::Axis2Binding::Buttons::down: ponko::input::GamepadButton
+pub ponko::prelude::Axis2Binding::Buttons::left: ponko::input::GamepadButton
+pub ponko::prelude::Axis2Binding::Buttons::pad: ponko::actions::GamepadSelector
+pub ponko::prelude::Axis2Binding::Buttons::right: ponko::input::GamepadButton
+pub ponko::prelude::Axis2Binding::Buttons::up: ponko::input::GamepadButton
 pub ponko::prelude::Axis2Binding::Drag
 pub ponko::prelude::Axis2Binding::Drag::scale: f32
 pub ponko::prelude::Axis2Binding::Gamepad
@@ -7270,14 +7393,28 @@ impl core::clone::Clone for ponko::actions::Axis2Binding
 pub fn ponko::actions::Axis2Binding::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::actions::Axis2Binding
 pub fn ponko::actions::Axis2Binding::eq(&self, &Self) -> bool
+impl core::convert::From<[ponko::input::GamepadButton; 4]> for ponko::actions::Axis2Binding
+pub fn ponko::actions::Axis2Binding::from([ponko::input::GamepadButton; 4]) -> Self
+impl core::convert::From<[ponko::input::Key; 4]> for ponko::actions::Axis2Binding
+pub fn ponko::actions::Axis2Binding::from([ponko::input::Key; 4]) -> Self
+impl core::convert::From<ponko::input::GamepadStick> for ponko::actions::Axis2Binding
+pub fn ponko::actions::Axis2Binding::from(ponko::input::GamepadStick) -> Self
 impl core::fmt::Debug for ponko::actions::Axis2Binding
 pub fn ponko::actions::Axis2Binding::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::actions::Axis2Binding
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for [ponko::input::GamepadButton; 4]
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for [ponko::input::Key; 4]
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for ponko::actions::Axis2Binding
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for ponko::input::GamepadStick
 impl serde_core::ser::Serialize for ponko::actions::Axis2Binding
 pub fn ponko::actions::Axis2Binding::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::actions::Axis2Binding
 pub fn ponko::actions::Axis2Binding::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 #[non_exhaustive] pub enum ponko::prelude::AxisBinding
+pub ponko::prelude::AxisBinding::Buttons
+pub ponko::prelude::AxisBinding::Buttons::negative: ponko::input::GamepadButton
+pub ponko::prelude::AxisBinding::Buttons::pad: ponko::actions::GamepadSelector
+pub ponko::prelude::AxisBinding::Buttons::positive: ponko::input::GamepadButton
 pub ponko::prelude::AxisBinding::Gamepad
 pub ponko::prelude::AxisBinding::Gamepad::axis: ponko::input::GamepadAxis
 pub ponko::prelude::AxisBinding::Gamepad::deadzone: f32
@@ -7299,9 +7436,19 @@ impl core::clone::Clone for ponko::actions::AxisBinding
 pub fn ponko::actions::AxisBinding::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::actions::AxisBinding
 pub fn ponko::actions::AxisBinding::eq(&self, &Self) -> bool
+impl core::convert::From<[ponko::input::GamepadButton; 2]> for ponko::actions::AxisBinding
+pub fn ponko::actions::AxisBinding::from([ponko::input::GamepadButton; 2]) -> Self
+impl core::convert::From<[ponko::input::Key; 2]> for ponko::actions::AxisBinding
+pub fn ponko::actions::AxisBinding::from([ponko::input::Key; 2]) -> Self
+impl core::convert::From<ponko::input::GamepadAxis> for ponko::actions::AxisBinding
+pub fn ponko::actions::AxisBinding::from(ponko::input::GamepadAxis) -> Self
 impl core::fmt::Debug for ponko::actions::AxisBinding
 pub fn ponko::actions::AxisBinding::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::actions::AxisBinding
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for [ponko::input::GamepadButton; 2]
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for [ponko::input::Key; 2]
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for ponko::actions::AxisBinding
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for ponko::input::GamepadAxis
 impl serde_core::ser::Serialize for ponko::actions::AxisBinding
 pub fn ponko::actions::AxisBinding::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::actions::AxisBinding
@@ -7324,9 +7471,22 @@ impl core::clone::Clone for ponko::actions::ButtonBinding
 pub fn ponko::actions::ButtonBinding::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::actions::ButtonBinding
 pub fn ponko::actions::ButtonBinding::eq(&self, &Self) -> bool
+impl core::convert::From<ponko::input::GamepadButton> for ponko::actions::ButtonBinding
+pub fn ponko::actions::ButtonBinding::from(ponko::input::GamepadButton) -> Self
+impl core::convert::From<ponko::input::Key> for ponko::actions::ButtonBinding
+pub fn ponko::actions::ButtonBinding::from(ponko::input::Key) -> Self
+impl core::convert::From<ponko::input::MouseButton> for ponko::actions::ButtonBinding
+pub fn ponko::actions::ButtonBinding::from(ponko::input::MouseButton) -> Self
+impl core::convert::From<ponko::prelude::Gesture> for ponko::actions::ButtonBinding
+pub fn ponko::actions::ButtonBinding::from(ponko::prelude::Gesture) -> Self
 impl core::fmt::Debug for ponko::actions::ButtonBinding
 pub fn ponko::actions::ButtonBinding::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::actions::ButtonBinding
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::actions::ButtonBinding
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::GamepadButton
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::Key
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::MouseButton
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::prelude::Gesture
 impl serde_core::ser::Serialize for ponko::actions::ButtonBinding
 pub fn ponko::actions::ButtonBinding::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::actions::ButtonBinding
@@ -7381,12 +7541,15 @@ pub fn ponko::input::GamepadAxis::clone(&self) -> Self
 impl core::cmp::Eq for ponko::input::GamepadAxis
 impl core::cmp::PartialEq for ponko::input::GamepadAxis
 pub fn ponko::input::GamepadAxis::eq(&self, &Self) -> bool
+impl core::convert::From<ponko::input::GamepadAxis> for ponko::actions::AxisBinding
+pub fn ponko::actions::AxisBinding::from(ponko::input::GamepadAxis) -> Self
 impl core::fmt::Debug for ponko::input::GamepadAxis
 pub fn ponko::input::GamepadAxis::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::input::GamepadAxis
 pub fn ponko::input::GamepadAxis::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::input::GamepadAxis
 impl core::marker::StructuralPartialEq for ponko::input::GamepadAxis
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for ponko::input::GamepadAxis
 impl serde_core::ser::Serialize for ponko::input::GamepadAxis
 pub fn ponko::input::GamepadAxis::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::input::GamepadAxis
@@ -7414,12 +7577,15 @@ pub fn ponko::input::GamepadButton::clone(&self) -> Self
 impl core::cmp::Eq for ponko::input::GamepadButton
 impl core::cmp::PartialEq for ponko::input::GamepadButton
 pub fn ponko::input::GamepadButton::eq(&self, &Self) -> bool
+impl core::convert::From<ponko::input::GamepadButton> for ponko::actions::ButtonBinding
+pub fn ponko::actions::ButtonBinding::from(ponko::input::GamepadButton) -> Self
 impl core::fmt::Debug for ponko::input::GamepadButton
 pub fn ponko::input::GamepadButton::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::input::GamepadButton
 pub fn ponko::input::GamepadButton::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::input::GamepadButton
 impl core::marker::StructuralPartialEq for ponko::input::GamepadButton
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::GamepadButton
 impl serde_core::ser::Serialize for ponko::input::GamepadButton
 pub fn ponko::input::GamepadButton::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::input::GamepadButton
@@ -7453,12 +7619,15 @@ pub fn ponko::input::GamepadStick::clone(&self) -> Self
 impl core::cmp::Eq for ponko::input::GamepadStick
 impl core::cmp::PartialEq for ponko::input::GamepadStick
 pub fn ponko::input::GamepadStick::eq(&self, &Self) -> bool
+impl core::convert::From<ponko::input::GamepadStick> for ponko::actions::Axis2Binding
+pub fn ponko::actions::Axis2Binding::from(ponko::input::GamepadStick) -> Self
 impl core::fmt::Debug for ponko::input::GamepadStick
 pub fn ponko::input::GamepadStick::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::input::GamepadStick
 pub fn ponko::input::GamepadStick::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::input::GamepadStick
 impl core::marker::StructuralPartialEq for ponko::input::GamepadStick
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for ponko::input::GamepadStick
 impl serde_core::ser::Serialize for ponko::input::GamepadStick
 pub fn ponko::input::GamepadStick::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::input::GamepadStick
@@ -7481,12 +7650,15 @@ pub fn ponko::prelude::Gesture::clone(&self) -> Self
 impl core::cmp::Eq for ponko::prelude::Gesture
 impl core::cmp::PartialEq for ponko::prelude::Gesture
 pub fn ponko::prelude::Gesture::eq(&self, &Self) -> bool
+impl core::convert::From<ponko::prelude::Gesture> for ponko::actions::ButtonBinding
+pub fn ponko::actions::ButtonBinding::from(ponko::prelude::Gesture) -> Self
 impl core::fmt::Debug for ponko::prelude::Gesture
 pub fn ponko::prelude::Gesture::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::prelude::Gesture
 pub fn ponko::prelude::Gesture::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::prelude::Gesture
 impl core::marker::StructuralPartialEq for ponko::prelude::Gesture
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::prelude::Gesture
 impl serde_core::ser::Serialize for ponko::prelude::Gesture
 pub fn ponko::prelude::Gesture::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::prelude::Gesture
@@ -7596,12 +7768,15 @@ pub fn ponko::input::Key::clone(&self) -> Self
 impl core::cmp::Eq for ponko::input::Key
 impl core::cmp::PartialEq for ponko::input::Key
 pub fn ponko::input::Key::eq(&self, &Self) -> bool
+impl core::convert::From<ponko::input::Key> for ponko::actions::ButtonBinding
+pub fn ponko::actions::ButtonBinding::from(ponko::input::Key) -> Self
 impl core::fmt::Debug for ponko::input::Key
 pub fn ponko::input::Key::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::input::Key
 pub fn ponko::input::Key::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::input::Key
 impl core::marker::StructuralPartialEq for ponko::input::Key
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::Key
 impl serde_core::ser::Serialize for ponko::input::Key
 pub fn ponko::input::Key::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::input::Key
@@ -7617,12 +7792,15 @@ pub fn ponko::input::MouseButton::clone(&self) -> Self
 impl core::cmp::Eq for ponko::input::MouseButton
 impl core::cmp::PartialEq for ponko::input::MouseButton
 pub fn ponko::input::MouseButton::eq(&self, &Self) -> bool
+impl core::convert::From<ponko::input::MouseButton> for ponko::actions::ButtonBinding
+pub fn ponko::actions::ButtonBinding::from(ponko::input::MouseButton) -> Self
 impl core::fmt::Debug for ponko::input::MouseButton
 pub fn ponko::input::MouseButton::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::input::MouseButton
 pub fn ponko::input::MouseButton::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::input::MouseButton
 impl core::marker::StructuralPartialEq for ponko::input::MouseButton
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::MouseButton
 impl serde_core::ser::Serialize for ponko::input::MouseButton
 pub fn ponko::input::MouseButton::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::input::MouseButton
@@ -7753,11 +7931,15 @@ impl core::marker::StructuralPartialEq for ponko::actions::ActionId
 impl ponko::actions::ActionRef for ponko::actions::ActionId
 pub struct ponko::prelude::ActionMap
 impl ponko::actions::ActionMap
+pub fn ponko::actions::ActionMap::axis(&mut self, impl core::convert::Into<alloc::string::String>, impl ponko::actions::Bindings<ponko::actions::AxisBinding>)
+pub fn ponko::actions::ActionMap::axis2(&mut self, impl core::convert::Into<alloc::string::String>, impl ponko::actions::Bindings<ponko::actions::Axis2Binding>)
+pub fn ponko::actions::ActionMap::button(&mut self, impl core::convert::Into<alloc::string::String>, impl ponko::actions::Bindings<ponko::actions::ButtonBinding>)
 pub fn ponko::actions::ActionMap::from_json(&str) -> core::result::Result<Self, ponko::error::Error>
 pub fn ponko::actions::ActionMap::get(&self, &str) -> core::option::Option<&ponko::actions::Action>
 pub fn ponko::actions::ActionMap::is_empty(&self) -> bool
 pub fn ponko::actions::ActionMap::iter(&self) -> impl core::iter::traits::exact_size::ExactSizeIterator<Item = (&str, &ponko::actions::Action)> + '_
 pub fn ponko::actions::ActionMap::len(&self) -> usize
+pub fn ponko::actions::ActionMap::move2d(&mut self, impl core::convert::Into<alloc::string::String>)
 pub fn ponko::actions::ActionMap::remove(&mut self, &str)
 pub fn ponko::actions::ActionMap::resolve(&self, &str) -> core::result::Result<ponko::actions::ActionId, ponko::actions::UnknownAction>
 pub fn ponko::actions::ActionMap::set(&mut self, impl core::convert::Into<alloc::string::String>, ponko::actions::Action)
@@ -7895,64 +8077,6 @@ impl serde_core::ser::Serialize for ponko::color::Color
 pub fn ponko::color::Color::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::color::Color
 pub fn ponko::color::Color::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
-pub struct ponko::prelude::ConfiguredGame
-impl ponko::game::ConfiguredGame
-pub fn ponko::game::ConfiguredGame::add<T>(self, ponko::game::Phase, impl ponko::prelude::IntoSystem<T>) -> Self
-pub fn ponko::game::ConfiguredGame::app_id(self, impl core::convert::Into<alloc::string::String>) -> Self
-pub fn ponko::game::ConfiguredGame::barrier(self, ponko::game::Phase) -> Self
-pub fn ponko::game::ConfiguredGame::console_command(self, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, &[ponko::console::ConsoleArg], impl core::ops::function::FnMut(&mut ponko::prelude::Ctx, &[ponko::console::ConsoleValue]) -> core::result::Result<alloc::string::String, ponko::error::Error> + 'static) -> Self
-pub fn ponko::game::ConfiguredGame::console_key(self, ponko::input::Key) -> Self
-pub fn ponko::game::ConfiguredGame::console_variable(self, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, ponko::console::ConsoleValue) -> Self
-pub fn ponko::game::ConfiguredGame::control_endpoint(self, bool) -> Self
-pub fn ponko::game::ConfiguredGame::control_method(self, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, impl core::ops::function::FnMut(&mut ponko::prelude::Ctx, &ponko::reflect::JsonValue) -> core::result::Result<ponko::reflect::JsonValue, ponko::error::Error> + 'static) -> Self
-pub fn ponko::game::ConfiguredGame::crash_reports(self, impl core::convert::Into<ponko::crash::CrashReports>) -> Self
-pub fn ponko::game::ConfiguredGame::data_dir(self, impl core::convert::Into<std::path::PathBuf>) -> Self
-pub fn ponko::game::ConfiguredGame::debug_draw(self, bool) -> Self
-pub fn ponko::game::ConfiguredGame::debug_toggle(self, impl core::convert::Into<alloc::string::String>, bool) -> Self
-pub fn ponko::game::ConfiguredGame::developer_console(self, bool) -> Self
-pub fn ponko::game::ConfiguredGame::first_window(self, impl core::ops::function::Fn(&[ponko::window::Monitor], ponko::window::WindowSettings) -> ponko::window::WindowSettings + 'static) -> Self
-pub fn ponko::game::ConfiguredGame::fixed_hz(self, u32) -> Self
-pub fn ponko::game::ConfiguredGame::fullscreen(self, bool) -> Self
-pub fn ponko::game::ConfiguredGame::gamepad_backend(self, impl ponko::input::GamepadBackend) -> Self
-pub fn ponko::game::ConfiguredGame::has_plugin(&self, &str) -> bool
-pub fn ponko::game::ConfiguredGame::headless_frame_duration(self, core::time::Duration) -> Self
-pub fn ponko::game::ConfiguredGame::headless_frames(self, bool) -> Self
-pub fn ponko::game::ConfiguredGame::hot_reload(self, bool) -> Self
-pub fn ponko::game::ConfiguredGame::image_limits(self, ponko::assets::ImageLimits) -> Self
-pub fn ponko::game::ConfiguredGame::input_injection(self, bool) -> Self
-pub fn ponko::game::ConfiguredGame::input_scenario(self, ponko::scenario::InputScenario) -> Self
-pub fn ponko::game::ConfiguredGame::inspector(self, bool) -> Self
-pub fn ponko::game::ConfiguredGame::lockstep(self, ponko::net::Net) -> Self
-pub fn ponko::game::ConfiguredGame::max_sim_time_per_frame(self, core::time::Duration) -> Self
-pub fn ponko::game::ConfiguredGame::messages(self, ponko::net::NetMessages) -> Self
-pub fn ponko::game::ConfiguredGame::on_enter<S: ponko::state::States>(self, S, impl core::ops::function::FnMut(&mut ponko::prelude::Ctx) + 'static) -> Self
-pub fn ponko::game::ConfiguredGame::on_exit<S: ponko::state::States>(self, S, impl core::ops::function::FnMut(&mut ponko::prelude::Ctx) + 'static) -> Self
-pub fn ponko::game::ConfiguredGame::order(self, ponko::game::SystemId, ponko::game::SystemId) -> Self
-pub fn ponko::game::ConfiguredGame::pack_limits(self, ponko::assets::PackLimits) -> Self
-pub fn ponko::game::ConfiguredGame::parallel_systems(self, bool) -> Self
-pub fn ponko::game::ConfiguredGame::parallel_systems_env(self, bool) -> Self
-pub fn ponko::game::ConfiguredGame::parallel_threshold(self, core::time::Duration) -> Self
-pub fn ponko::game::ConfiguredGame::plugin(self, impl ponko::game::Plugin + 'static) -> Self
-pub fn ponko::game::ConfiguredGame::profile_headless(self, u64, u64) -> (ponko_ecs::world::World, ponko::perf::PerfReport)
-pub fn ponko::game::ConfiguredGame::remove(self, ponko::game::SystemId) -> Self
-pub fn ponko::game::ConfiguredGame::replication(self, ponko::net::Replication) -> Self
-pub fn ponko::game::ConfiguredGame::restore_window_settings(self, bool) -> Self
-pub fn ponko::game::ConfiguredGame::run(self)
-pub fn ponko::game::ConfiguredGame::run_headless(self, u64) -> ponko_ecs::world::World
-pub fn ponko::game::ConfiguredGame::run_headless_scenario(self, ponko::scenario::InputScenario) -> (ponko_ecs::world::World, ponko::scenario::ScenarioReport)
-pub fn ponko::game::ConfiguredGame::seed(self, u64) -> Self
-pub fn ponko::game::ConfiguredGame::setup(self, impl core::ops::function::FnOnce(&mut ponko::prelude::Ctx) + 'static) -> Self
-pub fn ponko::game::ConfiguredGame::sim_system<F: core::ops::function::FnMut(&mut ponko::prelude::Ctx) + 'static>(self, F) -> Self
-pub fn ponko::game::ConfiguredGame::spatial_grid(self, f32) -> Self
-pub fn ponko::game::ConfiguredGame::state<S: ponko::state::States>(self, S) -> Self
-pub fn ponko::game::ConfiguredGame::state_screen<S: ponko::state::States>(self, S, ponko::ui::ScreenMode, impl core::ops::function::FnMut(&mut ponko::prelude::Ctx) -> ponko::prelude::UiId + 'static) -> Self
-pub fn ponko::game::ConfiguredGame::system<F: core::ops::function::FnMut(&mut ponko::prelude::Ctx) + 'static>(self, F) -> Self
-pub fn ponko::game::ConfiguredGame::try_run(self) -> core::result::Result<(), ponko::error::Error>
-pub fn ponko::game::ConfiguredGame::try_run_headless(self, u64) -> core::result::Result<ponko_ecs::world::World, ponko::error::Error>
-pub fn ponko::game::ConfiguredGame::try_setup(self, impl core::ops::function::FnOnce(&mut ponko::prelude::Ctx) -> core::result::Result<(), ponko::error::Error> + 'static) -> Self
-pub fn ponko::game::ConfiguredGame::vsync(self, bool) -> Self
-impl ponko::game::ConfiguredGame
-pub fn ponko::game::ConfiguredGame::run_server(self, ponko::server::ServerConfig) -> ponko_ecs::world::World
 pub struct ponko::prelude::Ctx
 pub ponko::prelude::Ctx::assets: ponko::assets::Assets
 pub ponko::prelude::Ctx::audio: ponko::audio::Audio
@@ -7995,6 +8119,8 @@ pub fn ponko::prelude::Ctx::spawn_level_with(&mut self, &str, glam::f32::vec2::V
 impl ponko::prelude::Ctx
 pub fn ponko::prelude::Ctx::despawn_prefab(&mut self, ponko_ecs::entity::Entity) -> usize
 pub fn ponko::prelude::Ctx::load_scene(&mut self, &str) -> core::result::Result<(), ponko::error::Error>
+pub fn ponko::prelude::Ctx::save_prefab(&mut self, ponko_ecs::entity::Entity, &str) -> core::result::Result<(), ponko::error::Error>
+pub fn ponko::prelude::Ctx::save_scene(&self, &str) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::prelude::Ctx::spawn_prefab(&mut self, &str, impl core::convert::Into<ponko::prelude::Placement>) -> core::result::Result<ponko_ecs::entity::Entity, ponko::error::Error>
 impl ponko::prelude::Ctx
 pub fn ponko::prelude::Ctx::finish_uploads(&mut self)
@@ -8009,14 +8135,12 @@ pub fn ponko::prelude::Ctx::load_skeleton2d(&mut self, &str) -> alloc::rcs::arc:
 pub fn ponko::prelude::Ctx::try_load_skeleton2d(&mut self, &str) -> core::result::Result<alloc::rcs::arc::Arc<ponko::skeleton2d::SkeletonData>, ponko::error::Error>
 impl ponko::prelude::Ctx
 pub fn ponko::prelude::Ctx::load_world(&mut self, &str) -> core::result::Result<(), ponko::error::Error>
-impl ponko::prelude::Ctx
-pub fn ponko::prelude::Ctx::pop_state<S: ponko::state::States>(&mut self)
-pub fn ponko::prelude::Ctx::push_state<S: ponko::state::States>(&mut self, S)
-pub fn ponko::prelude::Ctx::save_prefab(&mut self, ponko_ecs::entity::Entity, &str) -> core::result::Result<(), ponko::error::Error>
-pub fn ponko::prelude::Ctx::save_scene(&self, &str) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::prelude::Ctx::save_world(&mut self, &str) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::prelude::Ctx::save_world_by_region(&mut self, &str) -> core::result::Result<ponko::streaming::Job<core::result::Result<ponko::storage::RegionSaveStats, ponko::error::Error>>, ponko::error::Error>
 pub fn ponko::prelude::Ctx::save_world_in_background(&mut self, &str) -> core::result::Result<ponko::streaming::Job<core::result::Result<(), ponko::error::Error>>, ponko::error::Error>
+impl ponko::prelude::Ctx
+pub fn ponko::prelude::Ctx::pop_state<S: ponko::state::States>(&mut self)
+pub fn ponko::prelude::Ctx::push_state<S: ponko::state::States>(&mut self, S)
 pub fn ponko::prelude::Ctx::seconds_in_state<S: ponko::state::States>(&self) -> f32
 pub fn ponko::prelude::Ctx::set_state<S: ponko::state::States>(&mut self, S)
 pub fn ponko::prelude::Ctx::state<S: ponko::state::States>(&self) -> &S
@@ -8121,7 +8245,6 @@ pub fn ponko::game::Game::add_system<T>(&mut self, ponko::game::Phase, impl ponk
 pub fn ponko::game::Game::app_id(self, impl core::convert::Into<alloc::string::String>) -> Self
 pub fn ponko::game::Game::barrier(self, ponko::game::Phase) -> Self
 pub fn ponko::game::Game::check_order(&self) -> core::result::Result<(), ponko::schedule::OrderError>
-pub fn ponko::game::Game::configured(self) -> ponko::game::ConfiguredGame
 pub fn ponko::game::Game::console_command(self, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, &[ponko::console::ConsoleArg], impl core::ops::function::FnMut(&mut ponko::prelude::Ctx, &[ponko::console::ConsoleValue]) -> core::result::Result<alloc::string::String, ponko::error::Error> + 'static) -> Self
 pub fn ponko::game::Game::console_key(self, ponko::input::Key) -> Self
 pub fn ponko::game::Game::console_variable(self, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, ponko::console::ConsoleValue) -> Self
@@ -8156,32 +8279,36 @@ pub fn ponko::game::Game::pack_limits(self, ponko::assets::PackLimits) -> Self
 pub fn ponko::game::Game::parallel_systems(self, bool) -> Self
 pub fn ponko::game::Game::parallel_threshold(self, core::time::Duration) -> Self
 pub fn ponko::game::Game::plugin(self, impl ponko::game::Plugin + 'static) -> Self
-pub fn ponko::game::Game::profile_headless<S, U>(self, u64, u64, S) -> (ponko_ecs::world::World, ponko::perf::PerfReport) where S: core::ops::function::FnOnce(&mut ponko::prelude::Ctx) -> U, U: SetupResult
+pub fn ponko::game::Game::profile_headless(self, u64, u64) -> (ponko_ecs::world::World, ponko::perf::PerfReport)
+pub fn ponko::game::Game::profile_headless_with<S, U>(self, u64, u64, S) -> (ponko_ecs::world::World, ponko::perf::PerfReport) where S: core::ops::function::FnOnce(&mut ponko::prelude::Ctx) -> U, U: SetupResult
 pub fn ponko::game::Game::remove(self, ponko::game::SystemId) -> Self
 pub fn ponko::game::Game::replication(self, ponko::net::Replication) -> Self
 pub fn ponko::game::Game::restore_window_settings(self, bool) -> Self
-pub fn ponko::game::Game::run<S, U>(self, S) where S: core::ops::function::FnOnce(&mut ponko::prelude::Ctx) -> U, U: SetupResult
-pub fn ponko::game::Game::run_headless<S, U>(self, u64, S) -> ponko_ecs::world::World where S: core::ops::function::FnOnce(&mut ponko::prelude::Ctx) -> U, U: SetupResult
-pub fn ponko::game::Game::run_headless_scenario<S, U>(self, ponko::scenario::InputScenario, S) -> (ponko_ecs::world::World, ponko::scenario::ScenarioReport) where S: core::ops::function::FnOnce(&mut ponko::prelude::Ctx) -> U, U: SetupResult
+pub fn ponko::game::Game::run(self)
+pub fn ponko::game::Game::run_headless(self, u64) -> ponko_ecs::world::World
+pub fn ponko::game::Game::run_headless_scenario(self, ponko::scenario::InputScenario) -> (ponko_ecs::world::World, ponko::scenario::ScenarioReport)
+pub fn ponko::game::Game::run_headless_scenario_with<S, U>(self, ponko::scenario::InputScenario, S) -> (ponko_ecs::world::World, ponko::scenario::ScenarioReport) where S: core::ops::function::FnOnce(&mut ponko::prelude::Ctx) -> U, U: SetupResult
+pub fn ponko::game::Game::run_headless_with<S, U>(self, u64, S) -> ponko_ecs::world::World where S: core::ops::function::FnOnce(&mut ponko::prelude::Ctx) -> U, U: SetupResult
 pub fn ponko::game::Game::schedule_plan(&self) -> ponko::schedule::SchedulePlan
 pub fn ponko::game::Game::seed(self, u64) -> Self
-pub fn ponko::game::Game::setup(self, impl core::ops::function::FnOnce(&mut ponko::prelude::Ctx) + 'static) -> ponko::game::ConfiguredGame
+pub fn ponko::game::Game::setup<S, U>(self, S) -> Self where S: core::ops::function::FnOnce(&mut ponko::prelude::Ctx) -> U + 'static, U: SetupResult
 pub fn ponko::game::Game::sim_system<F: core::ops::function::FnMut(&mut ponko::prelude::Ctx) + 'static>(self, F) -> Self
 pub fn ponko::game::Game::spatial_grid(self, f32) -> Self
 pub fn ponko::game::Game::state<S: ponko::state::States>(self, S) -> Self
 pub fn ponko::game::Game::state_screen<S: ponko::state::States>(self, S, ponko::ui::ScreenMode, impl core::ops::function::FnMut(&mut ponko::prelude::Ctx) -> ponko::prelude::UiId + 'static) -> Self
 pub fn ponko::game::Game::system<F: core::ops::function::FnMut(&mut ponko::prelude::Ctx) + 'static>(self, F) -> Self
 pub fn ponko::game::Game::system_count(&self, ponko::game::SystemId) -> usize
-pub fn ponko::game::Game::try_run<S, U>(self, S) -> core::result::Result<(), ponko::error::Error> where S: core::ops::function::FnOnce(&mut ponko::prelude::Ctx) -> U, U: SetupResult
-pub fn ponko::game::Game::try_run_headless<S, U>(self, u64, S) -> core::result::Result<ponko_ecs::world::World, ponko::error::Error> where S: core::ops::function::FnOnce(&mut ponko::prelude::Ctx) -> U, U: SetupResult
-pub fn ponko::game::Game::try_setup(self, impl core::ops::function::FnOnce(&mut ponko::prelude::Ctx) -> core::result::Result<(), ponko::error::Error> + 'static) -> ponko::game::ConfiguredGame
+pub fn ponko::game::Game::try_run(self) -> core::result::Result<(), ponko::error::Error>
+pub fn ponko::game::Game::try_run_headless(self, u64) -> core::result::Result<ponko_ecs::world::World, ponko::error::Error>
+pub fn ponko::game::Game::try_run_headless_with<S, U>(self, u64, S) -> core::result::Result<ponko_ecs::world::World, ponko::error::Error> where S: core::ops::function::FnOnce(&mut ponko::prelude::Ctx) -> U, U: SetupResult
+pub fn ponko::game::Game::try_setup<S, U>(self, S) -> Self where S: core::ops::function::FnOnce(&mut ponko::prelude::Ctx) -> core::result::Result<U, ponko::error::Error> + 'static, U: SetupResult
 pub fn ponko::game::Game::vsync(self, bool) -> Self
 impl ponko::game::Game
 pub fn ponko::game::Game::loading_state<S: ponko::state::States>(self, S, impl core::ops::function::FnMut(&mut ponko::prelude::Ctx) -> ponko::assets::AssetGroup + 'static, S) -> Self
 impl ponko::game::Game
 pub fn ponko::game::Game::pause_audio_in<S: ponko::state::States>(self, S, &[&str]) -> Self
 impl ponko::game::Game
-pub fn ponko::game::Game::run_server<S, U>(self, ponko::server::ServerConfig, S) -> ponko_ecs::world::World where S: core::ops::function::FnOnce(&mut ponko::prelude::Ctx) -> U, U: SetupResult
+pub fn ponko::game::Game::run_server(self, ponko::server::ServerConfig) -> ponko_ecs::world::World
 pub struct ponko::prelude::Gamepad(_)
 impl ponko::input::Gamepad
 pub fn ponko::input::Gamepad::from_slot(usize) -> core::option::Option<ponko::input::Gamepad>
@@ -10515,6 +10642,7 @@ impl core::marker::StructuralPartialEq for ponko::skeleton2d::PhysicsTrack
 pub struct ponko::skeleton2d::Skeleton
 pub ponko::skeleton2d::Skeleton::color: ponko::color::Color
 pub ponko::skeleton2d::Skeleton::manual: bool
+pub ponko::skeleton2d::Skeleton::physics_movement: f32
 pub ponko::skeleton2d::Skeleton::speed: f32
 pub ponko::skeleton2d::Skeleton::z: f32
 impl ponko::skeleton2d::Skeleton
@@ -10535,6 +10663,7 @@ pub fn ponko::skeleton2d::Skeleton::fading(&self) -> bool
 pub fn ponko::skeleton2d::Skeleton::finished(&self) -> bool
 pub fn ponko::skeleton2d::Skeleton::look_at(&mut self, usize, glam::f32::vec2::Vec2, f32)
 pub fn ponko::skeleton2d::Skeleton::looping(&self) -> bool
+pub fn ponko::skeleton2d::Skeleton::moved(&mut self, ponko::d2::Transform, ponko::d2::Transform)
 pub fn ponko::skeleton2d::Skeleton::new(alloc::rcs::arc::Arc<ponko::skeleton2d::SkeletonData>) -> Self
 pub fn ponko::skeleton2d::Skeleton::next_event(&mut self) -> core::option::Option<alloc::rcs::arc::Arc<str>>
 pub fn ponko::skeleton2d::Skeleton::normalized_time(&self) -> f32

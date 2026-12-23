@@ -72,7 +72,7 @@ fn filtered_2d_queries_exclude_entities_and_sensors() {
             assert_eq!(found, vec![*solid]);
             checked.store(true, Ordering::Relaxed);
         })
-        .run_headless(1, |ctx| {
+        .run_headless_with(1, |ctx| {
             let solid = ctx.world.spawn((
                 Transform::at(vec2(10.0, 0.0)),
                 RigidBody::fixed(),
@@ -133,7 +133,7 @@ fn filtered_3d_queries_use_the_same_spelling_and_hit_fields() {
             assert!(!ctx.physics3d.apply_impulse(solid, Vec3::ONE));
             checked.store(true, Ordering::Relaxed);
         })
-        .run_headless(1, |ctx| {
+        .run_headless_with(1, |ctx| {
             let solid = ctx.world.spawn((
                 Transform::at(vec3(10.0, 0.0, 0.0)),
                 RigidBody::fixed(),
@@ -156,7 +156,7 @@ fn prefab_3d_placement_preserves_identity_rotation_scale_and_saved_names() {
     use ponko::d3::*;
 
     let file = common::TempAsset::new("dimension-prefab.json");
-    Game::new("prefab", 1, 1).run_headless(0, |ctx| {
+    Game::new("prefab", 1, 1).run_headless_with(0, |ctx| {
         let source = Transform {
             rotation: Quat::from_rotation_y(0.25),
             scale: Vec3::splat(2.0),
@@ -185,7 +185,7 @@ fn prefab_3d_placement_preserves_identity_rotation_scale_and_saved_names() {
 fn prefab_2d_transform_placement_sets_rotation_and_scale_as_well_as_position() {
     use ponko::d2::Transform;
     let file = common::TempAsset::new("dimension-prefab-2d.json");
-    Game::new("prefab", 1, 1).run_headless(0, |ctx| {
+    Game::new("prefab", 1, 1).run_headless_with(0, |ctx| {
         let source = Transform::at(vec2(1.0, 2.0)).rotated(0.25);
         let e = ctx.world.spawn((source,));
         ctx.save_prefab(e, file.name()).unwrap();
@@ -247,7 +247,7 @@ fn a_2d_impulse_and_velocity_write_in_one_tick_both_count_in_either_order() {
                     steer(ctx);
                 }
             })
-            .run_headless(4, |ctx| {
+            .run_headless_with(4, |ctx| {
                 let ball = (Transform::default(), RigidBody::dynamic(), Collider::circle(5.0));
                 ctx.world.spawn(ball);
             });
@@ -278,7 +278,7 @@ fn a_3d_impulse_and_velocity_write_in_one_tick_both_count_in_either_order() {
                     steer(ctx);
                 }
             })
-            .run_headless(4, |ctx| {
+            .run_headless_with(4, |ctx| {
                 let ball = (Transform::default(), RigidBody::dynamic(), Collider::sphere(0.5));
                 ctx.world.spawn(ball);
             });

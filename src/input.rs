@@ -71,7 +71,7 @@ macro_rules! define_keys {
         /// ```
         /// use ponko::actions::InputEvent;
         /// use ponko::prelude::*;
-        /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+        /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ///     ctx.input.feed(InputEvent::Key(Key::W, true));
         ///     assert!(ctx.input.key_down(Key::W));
         ///     assert!(!ctx.input.key_down(Key::S));
@@ -158,7 +158,7 @@ define_keys! {
 /// ```
 /// use ponko::prelude::*;
 /// use ponko::actions::InputEvent;
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     ctx.input.feed(InputEvent::Mouse(MouseButton::Left, true));
 ///     assert!(ctx.input.mouse_down(MouseButton::Left));
 ///     assert!(!ctx.input.mouse_down(MouseButton::Right));
@@ -211,7 +211,7 @@ impl MouseButton {
 /// use ponko::prelude::*;
 /// use ponko::actions::InputEvent;
 /// use ponko::input::{Gamepad, GamepadAxis, GamepadButton, GamepadStick};
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let pad = Gamepad::from_slot(0).unwrap();
 ///     ctx.input.feed(InputEvent::GamepadButton(pad, GamepadButton::South, true));
 ///     assert!(ctx.input.gamepad_down(pad, GamepadButton::South));
@@ -290,7 +290,7 @@ impl GamepadButton {
 /// use ponko::prelude::*;
 /// use ponko::actions::InputEvent;
 /// use ponko::input::{Gamepad, GamepadAxis, GamepadButton, GamepadStick};
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let pad = Gamepad::from_slot(0).unwrap();
 ///     ctx.input.feed(InputEvent::GamepadAxis(pad, GamepadAxis::LeftStickX, 0.5));
 ///     assert_eq!(ctx.input.gamepad_axis(pad, GamepadAxis::LeftStickX), 0.5);
@@ -332,7 +332,7 @@ impl GamepadAxis {
 /// use ponko::prelude::*;
 /// use ponko::actions::InputEvent;
 /// use ponko::input::{Gamepad, GamepadAxis, GamepadButton, GamepadStick};
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     let pad = Gamepad::from_slot(0).unwrap();
 ///     ctx.input.feed(InputEvent::GamepadAxis(pad, GamepadAxis::LeftStickX, 1.0));
 ///     let left = ctx.input.gamepad_stick(pad, GamepadStick::Left);
@@ -360,7 +360,7 @@ pub enum GamepadStick {
 /// use ponko::prelude::*;
 /// use ponko::actions::InputEvent;
 /// use ponko::input::{Gamepad, GamepadAxis, GamepadButton, GamepadStick};
-/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
 ///     // A pad is named by its slot; queries on a slot with nothing connected
 ///     // read as nothing pressed.
 ///     let pad = Gamepad::from_slot(2).unwrap();
@@ -570,7 +570,7 @@ impl<const N: usize> ButtonStates<N> {
 /// ```
 /// use ponko::prelude::*;
 ///
-/// Game::new("t", 1, 1).run_headless(1, |ctx| {
+/// Game::new("t", 1, 1).run_headless_with(1, |ctx| {
 ///     ctx.input.feed(ponko::actions::InputEvent::Key(Key::Space, true));
 ///     assert!(ctx.input.key_pressed(Key::Space));
 ///     assert!(ctx.input.key_down(Key::Space));
@@ -970,7 +970,7 @@ impl Input {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::actions::InputEvent;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert!(!ctx.input.key_down(Key::Right));
     ///     ctx.input.feed(InputEvent::Key(Key::Right, true));
     ///     assert!(ctx.input.key_down(Key::Right));
@@ -993,7 +993,7 @@ impl Input {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::actions::InputEvent;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.input.feed(InputEvent::Key(Key::P, true));
     ///     assert!(ctx.input.key_pressed(Key::P)); // once: the frame or tick it went down
     /// });
@@ -1015,7 +1015,7 @@ impl Input {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::actions::InputEvent;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.input.feed(InputEvent::Key(Key::Space, true));
     ///     assert!(!ctx.input.key_released(Key::Space));
     ///     ctx.input.feed(InputEvent::Key(Key::Space, false));
@@ -1032,7 +1032,7 @@ impl Input {
     /// ```
     /// use ponko::{actions::InputEvent, prelude::*};
     ///
-    /// Game::new("Drag", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("Drag", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.input.feed(InputEvent::Mouse(MouseButton::Left, true));
     ///     assert!(ctx.input.mouse_down(MouseButton::Left));
     ///     assert!(!ctx.input.mouse_down(MouseButton::Right));
@@ -1056,7 +1056,7 @@ impl Input {
     /// ```
     /// use ponko::{actions::InputEvent, prelude::*};
     ///
-    /// Game::new("Click", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("Click", 1, 1).run_headless_with(0, |ctx| {
     ///     assert!(!ctx.input.mouse_pressed(MouseButton::Left));
     ///     ctx.input.feed(InputEvent::Mouse(MouseButton::Left, true));
     ///     assert!(ctx.input.mouse_pressed(MouseButton::Left));
@@ -1093,7 +1093,7 @@ impl Input {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::actions::InputEvent;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     // Before any mouse event the pointer is at the top-left corner.
     ///     assert_eq!(ctx.input.mouse_pos(), Vec2::ZERO);
     /// });
@@ -1252,7 +1252,7 @@ impl Input {
     /// use ponko::prelude::*;
     /// use ponko::actions::InputEvent;
     ///
-    /// Game::new("rebind", 1, 1).run_headless(1, |ctx| {
+    /// Game::new("rebind", 1, 1).run_headless_with(1, |ctx| {
     ///     ctx.input.feed(InputEvent::Key(Key::J, true));
     ///     let pressed: Vec<PressedInput> = ctx.input.pressed_this_frame().collect();
     ///     assert_eq!(pressed, [PressedInput::Button(ButtonBinding::Key(Key::J))]);
@@ -1277,7 +1277,7 @@ impl Input {
     /// use ponko::actions::InputEvent;
     /// use ponko::input::{Gamepad, GamepadAxis};
     ///
-    /// Game::new("trigger", 1, 1).run_headless(1, |ctx| {
+    /// Game::new("trigger", 1, 1).run_headless_with(1, |ctx| {
     ///     let pad = Gamepad::from_slot(0).unwrap();
     ///     ctx.input.feed(InputEvent::GamepadAxis(pad, GamepadAxis::RightTrigger, 0.3));
     ///     assert_eq!(ctx.input.pressed_this_frame().count(), 0, "under the default 0.5");
@@ -1414,7 +1414,7 @@ impl Input {
     /// ```
     /// use ponko::{actions::InputEvent, prelude::*};
     ///
-    /// Game::new("Jump", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("Jump", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.input.set_action("jump", Action::Button(vec![ButtonBinding::Key(Key::Space)]));
     ///     ctx.input.feed(InputEvent::Key(Key::Space, true));
     ///     assert!(ctx.input.action_pressed("jump"));
@@ -1444,7 +1444,7 @@ impl Input {
     /// # }
     /// ```
     pub fn action_axis(&self, action: impl crate::actions::ActionRef) -> f32 {
-        self.actions.axis(action)
+        self.actions.axis_value(action)
     }
 
     /// A named vector axis, or zero.
@@ -1455,7 +1455,7 @@ impl Input {
     /// # }
     /// ```
     pub fn action_axis2(&self, action: impl crate::actions::ActionRef) -> Vec2 {
-        self.actions.axis2(action)
+        self.actions.axis2_value(action)
     }
 
     /// Replace bindings at runtime. Held sources establish a baseline;
@@ -1463,7 +1463,7 @@ impl Input {
     /// ```
     /// use ponko::{actions::InputEvent, prelude::*};
     ///
-    /// Game::new("Rebind", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("Rebind", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.input.feed(InputEvent::Key(Key::Space, true));
     ///     let mut map = ActionMap::default();
     ///     map.set("jump", Action::Button(vec![ButtonBinding::Key(Key::Space)]));
@@ -1516,7 +1516,7 @@ impl Input {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::actions::InputEvent;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.input.feed(InputEvent::Key(Key::Space, true));
     ///     assert!(ctx.input.key_down(Key::Space));
     ///     ctx.input.feed(InputEvent::FocusLost); // releases everything held
@@ -1533,7 +1533,7 @@ impl Input {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::actions::InputEvent;
-    /// Game::new("t", 800, 600).run_headless(0, |ctx| {
+    /// Game::new("t", 800, 600).run_headless_with(0, |ctx| {
     ///     ctx.input.feed(InputEvent::MouseMove(vec2(400.0, 300.0)));
     ///     ctx.input.feed(InputEvent::MouseWheel(vec2(0.0, 2.0)));
     ///     assert_eq!(ctx.input.mouse_pos(), vec2(400.0, 300.0));
@@ -1595,7 +1595,7 @@ impl Input {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(1, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(1, |ctx| {
     ///     ctx.input.set_cursor_locked(true);
     ///     assert!(ctx.input.cursor_locked());
     /// });

@@ -21,7 +21,7 @@ fn fixed_phases_run_in_order_and_frame_phases_stay_out_of_headless() {
     }
     let log2 = log.clone();
     game = game.sim_system(move |_| log2.borrow_mut().push(Phase::AfterPhysics));
-    game.run_headless(2, |_| {});
+    game.run_headless(2);
     let tick = [
         Phase::Input,
         Phase::BeforePhysics,
@@ -65,7 +65,7 @@ fn physics_builder_placement_does_not_change_observed_tick() {
         } else {
             game.sim_system(observe).physics3d(vec3(0.0, -9.81, 0.0))
         };
-        let world = game.run_headless(3, |ctx| {
+        let world = game.run_headless_with(3, |ctx| {
             ctx.world.insert_resource(Vec::<f32>::new());
             ctx.world.spawn((
                 Transform3D::at(vec3(0.0, 10.0, 0.0)),
@@ -126,7 +126,7 @@ fn before_physics_feeds_the_same_tick_and_sim_system_sees_the_result() {
         .add(Phase::BeforePhysics, kick)
         .add(Phase::BeforePhysics, |ctx: &mut Ctx| push(ctx, "before"))
         .physics3d(Vec3::ZERO)
-        .run_headless(1, |ctx| {
+        .run_headless_with(1, |ctx| {
             ctx.world.insert_resource(Seen::default());
             ctx.world.spawn((
                 Transform3D::at(Vec3::ZERO),

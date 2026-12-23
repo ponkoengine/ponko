@@ -74,7 +74,7 @@ pub const GOODBYE_TICKS: u64 = TICK_HZ as u64;
 
 /// The server around a message endpoint, ready for
 /// `run_server(ServerConfig::new())` (`src/main.rs`) or a test.
-pub fn server(endpoint: NetMessages) -> ConfiguredGame {
+pub fn server(endpoint: NetMessages) -> Game {
     Game::new(TITLE, 1, 1)
         .fixed_hz(TICK_HZ)
         .messages(endpoint)
@@ -88,8 +88,8 @@ pub fn server(endpoint: NetMessages) -> ConfiguredGame {
 fn setup(ctx: &mut Ctx) {
     ctx.assets.load_resource::<Settings>(&mut ctx.world, "settings.json");
     ctx.world.insert_resource(Lobby::default());
-    // Reflected types are what agents can read and change through ponko-mcp.
-    ctx.world.reflect::<Player>();
+    // What agents can read and change through ponko-mcp: components that
+    // derive serde by themselves, resources when they are reflected here.
     ctx.world.reflect_resource::<Settings>();
     ctx.world.reflect_resource::<Lobby>();
 }
@@ -224,7 +224,7 @@ pub struct ClientReport {
 /// and leaves after `ticks` ticks (60 a second) with at least one state, or
 /// when the server says goodbye. Its [`ClientReport`] is in the returned
 /// world. `examples/client.rs` runs it against a server.
-pub fn client(endpoint: NetMessages, name: &str, ticks: u64) -> ConfiguredGame {
+pub fn client(endpoint: NetMessages, name: &str, ticks: u64) -> Game {
     let name = name.to_string();
     Game::new("client", 1, 1)
         .messages(endpoint)

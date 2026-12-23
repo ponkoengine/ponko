@@ -128,8 +128,10 @@ components differ**, so you know where to look:
 ponko lockstep: desync with player 1 at tick 119: Unit differ
 ```
 
-Only reflected components are compared, so reflect the ones your
-simulation changes.
+Only reflected components are compared: in Rust, those that derive serde's
+traits. So derive them for every component your simulation changes, and mark
+one that differs between peers (a camera's, an effect's)
+`#[component(no_reflect)]`.
 
 #### The game's own state, reports and resyncs
 
@@ -902,7 +904,7 @@ fn network(ctx: &mut Ctx) {
 Game::new("duel", 640, 360)
     .sim_system(walk)
     .system(network)
-    .run_headless(10, |ctx| {
+    .run_headless_with(10, |ctx| {
         ctx.world.spawn((Fighter { player: 0, x: 0.0 },));
         ctx.world.spawn((Fighter { player: 1, x: 100.0 },));
         // Player 0 of 2, started on every peer at the same tick of the same world.

@@ -136,7 +136,6 @@ fn setup(ctx: &mut Ctx, agents: usize, texture: Option<Texture>) {
         compute_ms: 0.0,
     };
     paths.set_goal(goal);
-    ctx.world.reflect::<Agent>();
     let starts: Vec<Vec2> = (0..agents).map(|_| walkable_point(&paths.nav, &mut rng)).collect();
     ctx.world.insert_resource(paths);
     match texture {
@@ -286,7 +285,7 @@ fn main() {
                 }
             })
             // The two-argument form may borrow a local, here the timer.
-            .run_headless(ticks, |ctx| {
+            .run_headless_with(ticks, |ctx| {
                 setup(ctx, agents, None);
                 start = ponko::perf::Instant::now();
             });

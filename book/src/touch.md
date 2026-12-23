@@ -30,19 +30,10 @@ controls.
 # fn setup(ctx: &mut Ctx) {
 // A tap fires, a pinch zooms and a drag pans, next to the keys. On a touch
 // screen a stick walks, a round button fires and a corner button pauses.
-ctx.input.set_action(
-    "fire",
-    Action::Button(vec![ButtonBinding::Key(Key::Space), ButtonBinding::Gesture(Gesture::Tap)]),
-);
-ctx.input.set_action(
-    "zoom",
-    Action::Axis(vec![AxisBinding::Gesture { axis: GestureAxis::Pinch, scale: 1.0 }]),
-);
-ctx.input.set_action("pan", Action::Axis2(vec![Axis2Binding::Drag { scale: 1.0 }]));
-ctx.input.set_action(
-    "move",
-    Action::Axis2(vec![Axis2Binding::Keys { left: Key::A, right: Key::D, up: Key::W, down: Key::S }]),
-);
+ctx.input.set_action("fire", Action::button((Key::Space, Gesture::Tap)));
+ctx.input.set_action("zoom", Action::axis(AxisBinding::Gesture { axis: GestureAxis::Pinch, scale: 1.0 }));
+ctx.input.set_action("pan", Action::axis2(Axis2Binding::Drag { scale: 1.0 }));
+ctx.input.set_action("move", Action::move2d());
 ctx.input.set_touch_controls(TouchControls::new().stick("move").button("fire", "Fire").corner_button("pause", "II"));
 # }
 ```
@@ -396,7 +387,7 @@ ctx.ui.show_hud(hud);
 ```rust
 # use ponko::prelude::*;
 use ponko::window::SafeInsets;
-Game::new("notch", 844, 390).run_headless(1, |ctx| {
+Game::new("notch", 844, 390).run_headless_with(1, |ctx| {
     // A phone held sideways: the notch on the left, the home bar below.
     ctx.window.feed_safe_insets(SafeInsets::new(0.0, 0.0, 21.0, 47.0));
     assert_eq!(ctx.window.safe_area(), Rect::new(47.0, 0.0, 797.0, 369.0));

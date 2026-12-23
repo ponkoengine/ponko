@@ -196,7 +196,7 @@ fn prefab(dir: &Path) {
     let name = "release-fixture-prefab.json";
     let saved = root.join("assets").join(name);
     let _ = std::fs::remove_file(&saved);
-    Game::new("release fixtures", 1, 1).run_headless(0, |ctx| {
+    Game::new("release fixtures", 1, 1).run_headless_with(0, |ctx| {
         reflect_all(&mut ctx.world);
         let model = ctx.world.spawn((
             Transform2D {
@@ -256,7 +256,7 @@ fn lockstep_hello(dir: &Path) {
         Game::new("release fixtures", 1, 1)
             .seed(SEED)
             .lockstep(net)
-            .run_headless(1_000_000, |_| {});
+            .run_headless(1_000_000);
     });
     let hello = first_datagram(&socket, || {});
     write(dir, "lockstep-hello.bin", &hello);

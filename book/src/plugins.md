@@ -21,7 +21,7 @@ game makes:
 |---|---|---|
 | Systems, in phases | `build` | `game.add(Phase::..., f)`; `add_system` returns an id for `Game::order` and `Game::remove` |
 | Components and resources | `setup` | `ctx.world.register::<T>()`, `ctx.world.insert_resource(r)` |
-| Their reflection (tools, saves, the inspector) | `setup` | `ctx.world.reflect::<T>()`, `ctx.world.reflect_resource::<R>()` |
+| Their reflection (tools, saves, the inspector) | the derive; `setup` | components: `#[derive(Component, Serialize, Deserialize)]`; resources: `ctx.world.reflect_resource::<R>()` |
 | Asset sources and decoders | `setup` | `ctx.assets.add_source(...)` ([asset sources](asset-sources.md)); a public loader function over `ctx.assets.load_with` that returns your type |
 | UI widgets | `setup` and a system | build them with `ctx.ui` ([retained UI](ui.md)); a system reads their `ctx.ui.events()` |
 | Debug toggles | `build` | `game.debug_toggle(name, on)`, checked with `ctx.debug.toggled(name)` |
@@ -41,8 +41,8 @@ the public API alone, with no hidden engine item (`#[doc(hidden)]`, such as
 A decoder that fails stops startup with the asset's name in the message
 when it runs from `try_setup`, as any fallible setup does. Reflected types
 are known to tools by their short type name, and two types of the same
-short name can't both be reflected: name yours so they won't meet another
-crate's (`WeatherCloud`, not `Cloud`).
+short name can't both be saved: name yours so they won't meet another
+crate's (`WeatherCloud`, not `Cloud`, or `#[component(name = "WeatherCloud")]`).
 
 ## Names, dependencies and duplicates
 
@@ -79,9 +79,9 @@ impl Plugin for Vehicles {
 }
 
 // In order: starts.
-Game::new("ok", 1, 1).plugin(Physics).plugin(Vehicles).try_run_headless(0, |_| {})?;
+Game::new("ok", 1, 1).plugin(Physics).plugin(Vehicles).try_run_headless(0)?;
 // Vehicles first: an error that says to add Physics first.
-let error = Game::new("bad", 1, 1).plugin(Vehicles).try_run_headless(0, |_| {}).err().unwrap();
+let error = Game::new("bad", 1, 1).plugin(Vehicles).try_run_headless(0).err().unwrap();
 assert_eq!(error.kind(), ErrorKind::Invalid);
 ```
 

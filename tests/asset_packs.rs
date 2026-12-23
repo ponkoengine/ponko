@@ -45,7 +45,7 @@ struct Rules {
 
 #[test]
 fn textures_and_data_load_by_name_from_an_added_pack() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         // A pack made with `ponko pack`, compiled into the executable.
         let pack = PackSource::from_bytes("built-in", include_bytes!("fixtures/packs/sample.pack").as_slice())
             .expect("a pack");
@@ -67,7 +67,7 @@ fn a_pack_file_opens_and_reads_a_file_at_a_time() {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("dlc.pack");
     std::fs::write(&path, sample()).unwrap();
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         ctx.assets.add_source(PackSource::open(&path).unwrap());
         assert!(ctx.assets.has_source("dlc.pack"));
         let dot = ctx.gfx.load_texture("sprites/dot.png");

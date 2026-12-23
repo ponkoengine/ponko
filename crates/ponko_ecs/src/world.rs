@@ -1823,6 +1823,9 @@ impl World {
             type_id: Some(TypeId::of::<T>()),
             tracked: false,
             clone: T::__snapshot_clone(),
+            // Also what keeps the type's entry in the engine's list of
+            // components when a C linker picks objects from a static library.
+            described: T::__described(),
         });
         self.by_type.insert(TypeId::of::<T>(), id);
         T::requires(&mut crate::required::Requires::new(self, id));
@@ -1854,6 +1857,7 @@ impl World {
             type_id: None,
             tracked: false,
             clone: None,
+            described: Default::default(),
         })
     }
 

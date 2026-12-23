@@ -94,12 +94,12 @@ fn aggregate_edges_survive_taps_and_clear_between_headless_frames() {
             }
             frame += 1;
         })
-        .run_headless(4, |ctx| ctx.input.set_actions(bindings()));
+        .run_headless_with(4, |ctx| ctx.input.set_actions(bindings()));
 }
 
 #[test]
 fn axes_cancel_normalize_select_strongest_and_apply_deadzones() {
-    Game::new("axes", 1, 1).run_headless(0, |ctx| {
+    Game::new("axes", 1, 1).run_headless_with(0, |ctx| {
         ctx.input.set_actions(bindings());
         ctx.input.feed(InputEvent::Key(Key::W, true));
         ctx.input.feed(InputEvent::Key(Key::D, true));
@@ -144,7 +144,7 @@ fn json_round_trip_and_rebinding_reset_edges_without_releasing_held_sources() {
     assert!(
         ActionMap::from_json(r#"{"bindings":{"bad":{"Button":[{"Gamepad":{"pad":8,"button":"South"}}]}}}"#).is_err()
     );
-    Game::new("rebind", 1, 1).run_headless(0, |ctx| {
+    Game::new("rebind", 1, 1).run_headless_with(0, |ctx| {
         ctx.input.feed(InputEvent::Key(Key::Space, true));
         ctx.input.set_actions(map);
         assert!(ctx.input.action_down("jump"));
@@ -200,7 +200,7 @@ fn a_map_built_in_code_and_one_loaded_from_json_read_back_the_same_bindings() {
 
 #[test]
 fn set_action_changes_one_action_in_place_keeping_ids_and_the_others_state() {
-    Game::new("set_action", 1, 1).run_headless(0, |ctx| {
+    Game::new("set_action", 1, 1).run_headless_with(0, |ctx| {
         ctx.input.set_actions(bindings());
         let [jump, throttle, mv] = ctx.input.action_ids(&["jump", "throttle", "move"]);
         ctx.input.feed(InputEvent::Key(Key::W, true));
@@ -301,7 +301,7 @@ fn repeated_held_events_do_not_repeat_edges_for_any_button_source() {
                 }
                 frame += 1;
             })
-            .run_headless(2, |ctx| ctx.input.set_actions(bindings()));
+            .run_headless_with(2, |ctx| ctx.input.set_actions(bindings()));
     }
 }
 
@@ -327,10 +327,64 @@ fn map_equality_compares_bindings_ignoring_runtime_edges_and_slot_history() {
     changed.remove("temporary");
     changed.set("jump", map.get("jump").unwrap().clone());
     assert_eq!(map, changed);
-    Game::new("equality", 1, 1).run_headless(0, |ctx| {
+    Game::new("equality", 1, 1).run_headless_with(0, |ctx| {
         ctx.input.set_actions(map.clone());
         ctx.input.feed(InputEvent::Key(Key::Space, true));
         assert_eq!(*ctx.input.actions(), map);
         assert_eq!(ActionMap::from_json(&map.to_json().unwrap()).unwrap(), map);
+    });
+}
+
+#[test]
+fn short_bindings_read_any_controller_and_save_like_the_long_ones() {
+    let mut short = ActionMap::default();
+    short.button("jump", (Key::Space, MouseButton::Left, GamepadButton::South));
+    short.axis("walk", ([Key::A, Key::D], GamepadAxis::LeftStickX));
+    let mut long = ActionMap::default();
+    let pad = GamepadSelector::Any;
+    long.set(
+        "jump",
+        Action::Button(vec![
+            ButtonBinding::Key(Key::Space),
+            ButtonBinding::Mouse(MouseButton::Left),
+            ButtonBinding::Gamepad {
+                pad,
+                button: GamepadButton::South,
+            },
+        ]),
+    );
+    long.set(
+        "walk",
+        Action::Axis(vec![
+            AxisBinding::Keys {
+                negative: Key::A,
+                positive: Key::D,
+            },
+            AxisBinding::Gamepad {
+                pad,
+                axis: GamepadAxis::LeftStickX,
+                deadzone: ponko::actions::DEFAULT_DEADZONE,
+            },
+        ]),
+    );
+    assert_eq!(short.to_json().unwrap(), long.to_json().unwrap());
+    short.move2d("move");
+    assert_eq!(ActionMap::from_json(&short.to_json().unwrap()).unwrap(), short);
+
+    Game::new("move2d", 1, 1).run_headless_with(0, |ctx| {
+        ctx.input.set_actions(short);
+        let pad = Gamepad::from_slot(1).unwrap();
+        let mut feed = |event| {
+            ctx.input.feed(event);
+            ctx.input.action_axis2("move")
+        };
+        assert_eq!(
+            feed(InputEvent::GamepadButton(pad, GamepadButton::DPadUp, true)),
+            Vec2::NEG_Y
+        );
+        let diagonal = feed(InputEvent::GamepadButton(pad, GamepadButton::DPadRight, true));
+        assert!((diagonal.length() - 1.0).abs() < 1e-6 && diagonal.x > 0.0 && diagonal.y < 0.0);
+        feed(InputEvent::FocusLost);
+        assert_eq!(feed(InputEvent::Key(Key::Left, true)), Vec2::NEG_X);
     });
 }
