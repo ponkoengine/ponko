@@ -354,6 +354,34 @@ fn spawned_tmx_layers_become_tile_maps_stacked_by_z() {
 }
 
 #[test]
+fn levels_share_the_texture_of_a_spaced_tileset() {
+    let path = fixture("level.tmx");
+    Game::new("levels", 1, 1)
+        .setup(move |ctx| {
+            let spaced = |ctx: &Ctx, root: Entity| {
+                let entities = &ctx.world.get::<LevelRoot>(root).unwrap().entities;
+                let mut maps = entities.iter().filter_map(|&e| ctx.world.get::<TileMap>(e));
+                maps.find(|m| m.sheet.texture.width() == 32).unwrap().sheet.texture
+            };
+            let first = ctx.spawn_level(&path, Vec2::ZERO).unwrap();
+            let live = ctx.live_counts().textures;
+            for _ in 0..20 {
+                let again = ctx.spawn_level(&path, Vec2::ZERO).unwrap();
+                assert_eq!(spaced(ctx, again), spaced(ctx, first));
+                assert!(ctx.despawn_level(again));
+            }
+            assert_eq!(ctx.live_counts().textures, live);
+            // The level still there kept its texture; one the game frees is made again.
+            let texture = spaced(ctx, first);
+            assert!(ctx.is_live(texture));
+            ctx.free(texture);
+            let again = ctx.spawn_level(&path, Vec2::ZERO).unwrap();
+            assert!(ctx.is_live(spaced(ctx, again)));
+        })
+        .run_headless(0);
+}
+
+#[test]
 fn spawned_objects_carry_their_level_object_and_tile_objects_get_sprites() {
     let mut world = spawned("level.tmx", LevelOptions::default(), vec2(100.0, 0.0));
     let objs: Vec<(Vec2, LevelObject)> = world

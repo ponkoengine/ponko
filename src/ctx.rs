@@ -1264,6 +1264,14 @@ impl Ctx {
         for (asset, file, name) in changed.drain(..) {
             let texture = match asset {
                 Asset::Texture(t) => t,
+                Asset::PackedTileset(texture, packing) => {
+                    let applied = assets::load_image_at(&file, &name).map(|image| {
+                        crate::tilemap::repack(&mut self.gfx, texture, packing, &image);
+                        self.assets.reloaded_textures.push(texture);
+                    });
+                    self.assets.report_reload(name, applied);
+                    continue;
+                }
                 Asset::Font(id) => {
                     let applied = assets::read(&file)
                         .map_err(|e| e.to_string())

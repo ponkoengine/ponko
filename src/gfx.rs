@@ -160,6 +160,9 @@ pub struct Graphics {
     pub(crate) watcher: crate::hot_reload::SharedWatcher,
     /// Textures loaded from files, by where they came from.
     pub(crate) loaded_textures: AssetCache<Texture>,
+    /// The textures of level tilesets with a margin or spacing, by the
+    /// image and how it's cut.
+    pub(crate) packed_tilesets: std::collections::HashMap<(assets::Origin, crate::tilemap::TilePacking), Texture>,
     /// Aseprite atlases and timelines shared by the game and hot reload.
     pub(crate) aseprite: std::collections::HashMap<(String, bool), crate::aseprite::Aseprite>,
     /// Fonts loaded from files, by where they came from.
@@ -276,6 +279,7 @@ impl Graphics {
             asset_sources,
             watcher,
             loaded_textures: AssetCache::default(),
+            packed_tilesets: Default::default(),
             aseprite: Default::default(),
             loaded_fonts: AssetCache::default(),
             texture_names,
@@ -1531,7 +1535,9 @@ impl Graphics {
         self.asset_ledger.freed(crate::inventory::AssetClass::RenderTarget, id);
         self.forget_streamed_texture_id(id);
         self.loaded_textures.release(&[AssetKind::Texture], |t| t.id == id);
-        self.watcher.forget(|a| matches!(a, Asset::Texture(t) if t.id == id));
+        self.packed_tilesets.retain(|_, t| t.id != id);
+        self.watcher
+            .forget(|a| matches!(a, Asset::Texture(t) | Asset::PackedTileset(t, _) if t.id == id));
         self.texture_names.remove(id);
         #[cfg(feature = "3d")]
         {
