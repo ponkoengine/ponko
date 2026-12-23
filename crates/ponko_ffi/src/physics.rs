@@ -404,8 +404,10 @@ pub unsafe extern "C" fn ponko_ctx_physics_in_circle(
 }
 
 /// Pushes a dynamic body once (an explosion, a kick), in mass × pixels/s.
-/// `PONKO_NOT_FOUND` if `entity` isn't a physics body (yet: bodies join at
-/// the next physics step).
+/// A velocity written in the same tick, before or after, is added to it.
+/// `PONKO_NOT_FOUND` if nothing was pushed: `entity` isn't a physics body
+/// (yet: bodies join at the next physics step), or is a fixed or kinematic
+/// one.
 /// # Safety
 /// Live ctx, outside query callbacks.
 /// ```

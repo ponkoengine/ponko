@@ -50,7 +50,7 @@ fn filtered_2d_queries_exclude_entities_and_sensors() {
                 .overlap_point(vec2(5.0, 0.0), QueryFilter::default(), &mut found);
             assert!(found.is_empty());
             assert!(ctx.physics.mass(*solid).is_some());
-            assert!(ctx.physics.apply_impulse(*solid, Vec2::ZERO));
+            assert!(!ctx.physics.apply_impulse(*solid, Vec2::ONE));
             // Degenerate queries behave as in 3D: no hit from a non-finite
             // origin, and a negative or NaN radius is a tiny circle.
             let nan = vec2(f32::NAN, 0.0);
@@ -130,7 +130,7 @@ fn filtered_3d_queries_use_the_same_spelling_and_hit_fields() {
             );
             assert_eq!(found.len(), 1);
             assert!(ctx.physics3d.mass(solid).is_some());
-            assert!(ctx.physics3d.apply_impulse(solid, Vec3::ZERO));
+            assert!(!ctx.physics3d.apply_impulse(solid, Vec3::ONE));
             checked.store(true, Ordering::Relaxed);
         })
         .run_headless(1, |ctx| {

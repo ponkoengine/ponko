@@ -188,6 +188,9 @@ so queries don't allocate. The C and C++ `cast_ray`, `entities_at` and
 `entities_in_circle` take no filter and see sensors too.
 - `apply_impulse(e, impulse)`: a one-off push in mass × pixels/s (multiply by
   `mass(e)` to get a speed change).
+  A `Velocity` written in the same tick, before or after, is added to it, so
+  a body you steer still feels an explosion. False for a fixed or kinematic
+  body, which nothing pushes.
 - `set_gravity(g)`: change the pull for everyone.
 - `set_paused(true)`: hold the step while the other sim systems run, for a
   pause screen ([Pausing only physics](sim-clock.md#pausing-only-physics)).

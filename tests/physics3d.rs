@@ -1459,3 +1459,35 @@ fn a_sensor_hears_every_body_leave_and_no_setting_change() {
         }
     }
 }
+
+#[test]
+fn an_impulse_and_a_velocity_write_in_one_tick_both_count_in_either_order() {
+    for push_first in [true, false] {
+        let world = Game::new("t", 1, 1)
+            .physics3d(Vec3::ZERO)
+            .sim_system(move |ctx: &mut Ctx| {
+                if ctx.time.sim_tick() != 1 {
+                    return;
+                }
+                let e = ctx.world.query::<Entity>().iter().next().unwrap();
+                let steer = |ctx: &mut Ctx| ctx.world.get_mut::<Velocity3D>(e).unwrap().linear = vec3(7.0, 0.0, 0.0);
+                if !push_first {
+                    steer(ctx);
+                }
+                let mass = ctx.physics3d.mass(e).unwrap();
+                assert!(ctx.physics3d.apply_impulse(e, vec3(0.0, 5.0, 0.0) * mass));
+                if push_first {
+                    steer(ctx);
+                }
+            })
+            .run_headless(4, |ctx| {
+                let ball = (Transform3D::default(), RigidBody3D::dynamic(), Collider3D::sphere(0.5));
+                ctx.world.spawn(ball);
+            });
+        let v = world.query_ref::<&Velocity3D>().iter().next().unwrap().linear;
+        assert!(
+            (v - vec3(7.0, 5.0, 0.0)).length() < 1e-3,
+            "push first {push_first}: {v}"
+        );
+    }
+}
