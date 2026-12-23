@@ -2172,6 +2172,9 @@ pub(crate) struct Assets3D {
     pub morph_bases: std::collections::HashMap<ponko_ecs::Entity, (u32, MorphWeights, MorphWeights)>,
     /// Bounding sphere of each mesh, in its own space: center and radius.
     pub bounds: Vec<(Vec3, f32)>,
+    /// Half the size of the box around each mesh, whose middle is that of
+    /// its sphere, by mesh slot: what a click meets.
+    pub halves: std::collections::HashMap<usize, Vec3>,
     /// The id each mesh slot was last given out as, and the freed ones
     /// the next meshes take (under a new generation).
     pub mesh_ids: crate::handle::SlotIds,
@@ -2479,6 +2482,20 @@ impl Assets3D {
             count(AssetClass::Effect, self.effects_live.len(), 0),
             count(AssetClass::Compute, self.computes_live.len(), 0),
         ]
+    }
+
+    pub(crate) fn set_bounds(&mut self, slot: usize, data: &MeshData) {
+        self.bounds[slot] = data.bounds();
+        self.halves.insert(slot, data.half_size());
+    }
+
+    /// The box around live mesh `id`: its middle and half its size. `None`
+    /// also for a mesh that only the GPU knows the shape of.
+    pub(crate) fn live_box(&self, id: u32) -> Option<(Vec3, Vec3)> {
+        let slot = self.mesh_slot(id)?;
+        let (center, _) = self.live_bounds(id)?;
+        let moved = self.gpu_mesh_bounds.contains_key(&(slot as u32));
+        Some((center, *self.halves.get(&slot).filter(|_| !moved)?))
     }
 
     /// Mesh `id`'s bounds, unless there's no such mesh or it was freed.

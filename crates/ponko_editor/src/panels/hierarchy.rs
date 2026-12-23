@@ -11,7 +11,7 @@ use eframe::egui::{
 };
 
 use super::files::DraggedFile;
-use super::{Panel, PanelDef, Place};
+use super::{Panel, PanelDef, Place, live};
 use crate::arrange::{self, Put};
 use crate::document::{Document, Entity, Id, Tree};
 use crate::editor::{Editor, Request};
@@ -386,6 +386,9 @@ fn name_of(doc: &Document, shelves: &Shelves, item: Item) -> String {
 
 impl Panel for Hierarchy {
     fn ui(&mut self, ui: &mut Ui, editor: &mut Editor) {
+        if live::page(ui, editor) {
+            return;
+        }
         let Some(name) = editor.level().map(|l| l.name.clone()) else {
             let text = "Open a level to see what is in it.";
             widgets::empty(ui, icons::TREE_VIEW, "No level open", text, |_| {});

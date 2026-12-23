@@ -8,6 +8,7 @@ mod check;
 pub mod files;
 pub mod hierarchy;
 mod inspector;
+pub mod live;
 mod log;
 mod uses;
 

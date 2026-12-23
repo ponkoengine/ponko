@@ -652,6 +652,14 @@ impl MeshData {
         (center, radius)
     }
 
+    /// Half the size of the box around the mesh; its middle is that of
+    /// [`bounds`](Self::bounds).
+    pub(crate) fn half_size(&self) -> Vec3 {
+        let ends = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+        let (min, max) = (self.positions.iter()).fold(ends, |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+        if min.x > max.x { Vec3::ZERO } else { (max - min) / 2.0 }
+    }
+
     /// The corners `indices` use, in the order they are first used, with
     /// all their attributes (`normals` in place of the mesh's own when
     /// given), and `indices` renumbered to them: a level of detail of the

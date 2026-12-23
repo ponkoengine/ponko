@@ -43,7 +43,7 @@ use eframe::egui::{
     TextWrapMode, Ui, Vec2, WidgetText, pos2,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::document::{Document, words};
 use crate::many::{self, How, Mixed};
@@ -86,6 +86,8 @@ pub enum Ask {
     Say(String),
     /// Copy the picked fields.
     Copy,
+    /// Draw the field at a path of a component over time.
+    Watch(String, String),
     /// Give what is other in a component at a path to one of the prefabs in
     /// [`Env::gives`].
     Give(String, String, usize),
@@ -132,6 +134,9 @@ pub struct Env<'e> {
     pub heard: Option<String>,
     /// Whether the code of the component can be opened.
     pub code: bool,
+    /// Whether these are values of the running game: what they are by
+    /// themselves is then what they were before somebody changed them.
+    pub running: bool,
     /// Set by a field for the change that is going on to be taken back.
     pub cancel: bool,
     pub asks: Vec<Ask>,
@@ -167,6 +172,7 @@ impl<'e> Env<'e> {
             picked: Vec::new(),
             heard: None,
             code: false,
+            running: false,
             cancel: false,
             asks: Vec::new(),
             left: 0.0,
@@ -417,6 +423,37 @@ pub fn show_value(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     changed
 }
 
+/// Shows a whole component, whose fields may be several, one or none;
+/// whether it changed.
+pub fn component(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
+    let t = theme(ui);
+    let schema = field.schema;
+    let fields = schema["properties"].as_object();
+    let nothing = schema["type"] == "null"
+        || fields.is_some_and(Map::is_empty)
+        || (value.is_null() && fields.is_none() && schema["type"].is_null() && schema["anyOf"].is_null());
+    // One with names of its own making.
+    let empty = fields.is_none() && value.as_object().is_some_and(Map::is_empty) && schema["anyOf"].is_null();
+    if nothing || empty {
+        ui.horizontal(|ui| {
+            ui.add_space(14.0);
+            let text = if empty {
+                "Nothing in it. The game's code fills it."
+            } else {
+                "Nothing to set: having it is enough."
+            };
+            ui.label(RichText::new(text).size(size::SMALL).color(t.text_faint));
+        });
+        return false;
+    }
+    if (fields.is_some() && !crate::schema::is_color(schema)) || value.is_object() && schema["anyOf"].is_null() {
+        return rows(ui, field, value);
+    }
+    // A component that is a single value: a number, a choice.
+    field.label = Some("Value".into());
+    show(ui, field, value)
+}
+
 /// Whether `field` takes more than the line behind its name.
 pub fn is_own(field: &Field, value: &Value) -> bool {
     find(field, value).is_some_and(|def| def.own)
@@ -524,7 +561,7 @@ pub fn line(ui: &mut Ui, field: &mut Field, value: &mut Value, open: Option<bool
             let line = Rect::from_min_size(full.min - Vec2::new(4.0, 0.0), Vec2::new(2.0, full.height()));
             ui.painter().rect_filled(line, CornerRadius::same(1), theme(ui).accent);
         }
-        if (hot || !field.env.prefab) && reset_mark(ui, mark, id, hot, field.env.prefab) {
+        if (hot || !field.env.prefab) && reset_mark(ui, mark, id, hot, field.env) {
             reset(field, value);
             field.each(How::Reset);
             out.changed = true;
@@ -662,7 +699,9 @@ fn help(ui: &Ui, field: &Field, name: &Response) {
             });
         }
         if let Some(base) = base.filter(|base| !base.is_empty()) {
-            let whose = if field.env.prefab {
+            let whose = if field.env.running {
+                "before"
+            } else if field.env.prefab {
                 "in the prefab"
             } else {
                 "by default"
@@ -724,7 +763,7 @@ fn code_path(field: &Field) -> String {
 }
 
 /// The mark beside a changed value; an arrow back under the pointer.
-fn reset_mark(ui: &Ui, rect: Rect, id: Id, hot: bool, prefab: bool) -> bool {
+fn reset_mark(ui: &Ui, rect: Rect, id: Id, hot: bool, env: &Env) -> bool {
     let t = theme(ui);
     if !hot {
         ui.painter().circle_filled(rect.center(), 2.5, t.accent);
@@ -740,7 +779,9 @@ fn reset_mark(ui: &Ui, rect: Rect, id: Id, hot: bool, prefab: bool) -> bool {
         color,
     );
     let response = response.on_hover_cursor(CursorIcon::PointingHand);
-    let hint = if prefab {
+    let hint = if env.running {
+        "As it was"
+    } else if env.prefab {
         "As in the prefab"
     } else {
         "Back to the default"
@@ -802,7 +843,9 @@ fn menu(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
         changed = *value != clip.0 || field.mixed();
         *value = clip.0;
     }
-    let back = if field.env.prefab {
+    let back = if field.env.running {
+        "As It Was"
+    } else if field.env.prefab {
         "Reset to the Prefab"
     } else {
         "Reset to Default"
@@ -822,6 +865,10 @@ fn menu(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     }
     if field.env.many > 1 && !field.fixed {
         changed |= spread::menu(ui, field, value);
+    }
+    if field.env.running && item(ui, icons::ACTIVITY, "Watch", crate::running::has_number(value)) {
+        let ask = Ask::Watch(field.component.to_string(), field.path.clone());
+        field.env.asks.push(ask);
     }
     ui.separator();
     // Rows of a list have no name to be found by later.
