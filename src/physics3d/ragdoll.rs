@@ -113,6 +113,11 @@ pub struct Ragdoll3D {
 }
 
 impl Ragdoll3D {
+    /// The entities it is made of: its bodies and the joints between them.
+    pub(crate) fn parts(&self) -> impl Iterator<Item = Entity> + '_ {
+        self.bones.iter().map(|b| b.body).chain(self.joints.iter().copied())
+    }
+
     /// The body that bone `joint` (a skeleton joint index) became.
     /// ```
     /// # use ponko::prelude::*;

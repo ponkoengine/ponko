@@ -84,6 +84,7 @@ fn boxed(ctx: &mut Ctx, a: Vec2, b: Vec2) -> Vec<Entity> {
     let placed: Vec<(Entity, crate::d2::Transform)> = ctx
         .world
         .query::<(Entity, &crate::d2::Transform)>()
+        .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>()
         .iter()
         .map(|(e, t)| (e, *t))
         .collect();

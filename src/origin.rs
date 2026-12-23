@@ -237,12 +237,15 @@ pub fn shift(ctx: &mut Ctx, delta: Vec3) {
     crate::profile_scope!("shift_origin");
     ctx.world
         .query::<&mut crate::d3::Transform>()
+        .include_disabled()
         .for_each(|t| t.position -= delta);
     ctx.world
         .query::<&mut crate::d3::ParticleEmitter>()
+        .include_disabled()
         .for_each(|e| e.shift_origin(delta));
     ctx.world
         .query::<&mut crate::d3::Trail>()
+        .include_disabled()
         .for_each(|t| t.shift_origin(delta));
     if let Some(rig) = ctx.world.get_resource_mut::<crate::d3::OrbitCamera>() {
         rig.shift_origin(delta);
@@ -281,9 +284,11 @@ pub fn shift(ctx: &mut Ctx, delta: Vec3) {
         }
         ctx.world
             .query::<&mut crate::d3::NavAgent>()
+            .include_disabled()
             .for_each(|a| a.shift_origin(delta));
         ctx.world
             .query::<&mut crate::d3::NavObstacle>()
+            .include_disabled()
             .for_each(|o| o.shift_origin(delta));
     }
     ctx.audio.shift_origin(delta);

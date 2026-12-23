@@ -213,6 +213,7 @@ fn new_terrain(path: &str) -> TerrainData {
 fn in_scene(ctx: &mut Ctx, path: &str) -> bool {
     ctx.world
         .query::<&TerrainFile>()
+        .include_disabled()
         .filter::<ponko_ecs::Without<crate::reflect::NotSaved>>()
         .iter()
         .any(|f| f.path == path)
@@ -222,6 +223,7 @@ fn in_scene(ctx: &mut Ctx, path: &str) -> bool {
 fn tile_of(ctx: &mut Ctx, path: &str) -> Option<(Entity, Vec3)> {
     ctx.world
         .query::<(Entity, &crate::d3::Transform, &TerrainFile)>()
+        .include_disabled()
         .iter()
         .find(|(_, _, s)| s.path == path)
         .map(|(e, t, _)| (e, t.position))
@@ -629,6 +631,7 @@ impl Panels {
             let previews: Vec<(Entity, Vec3)> = ctx
                 .world
                 .query::<(Entity, &crate::d3::Transform, &TerrainFile, &crate::reflect::NotSaved)>()
+                .include_disabled()
                 .iter()
                 .filter(|(_, _, f, _)| f.path == path)
                 .map(|(e, t, _, _)| (e, t.position))

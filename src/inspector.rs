@@ -1027,7 +1027,12 @@ fn pick(ctx: &mut Ctx, at: Vec2) -> Option<Entity> {
     let camera = *crate::d2::View::camera_at(&ctx.camera, &ctx.views2d, at);
     let world_at = camera.screen_to_world(at);
     let mut top: Option<(f32, Entity)> = None;
-    for (e, t, s) in ctx.world.query::<(Entity, &Transform2D, &Sprite)>().iter() {
+    for (e, t, s) in (ctx
+        .world
+        .query::<(Entity, &Transform2D, &Sprite)>()
+        .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>())
+    .iter()
+    {
         let size = s.region.map_or(s.texture.size(), |r| r.size()) * t.scale.abs();
         let min = t.position - size * s.pivot;
         let rect = Rect { min, max: min + size };
@@ -1039,7 +1044,12 @@ fn pick(ctx: &mut Ctx, at: Vec2) -> Option<Entity> {
         return Some(e);
     }
     let mut best: Option<(f32, Entity)> = None;
-    for (e, t) in ctx.world.query::<(Entity, &Transform2D)>().iter() {
+    for (e, t) in (ctx
+        .world
+        .query::<(Entity, &Transform2D)>()
+        .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>())
+    .iter()
+    {
         let d = camera.world_to_screen(t.position).distance_squared(at);
         if d <= PICK_RADIUS * PICK_RADIUS && best.is_none_or(|(b, _)| d < b) {
             best = Some((d, e));
