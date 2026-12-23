@@ -3,7 +3,7 @@
 //! direct draws) over instance counts, batch counts, occlusion rates and
 //! shadow views, with the culling pass's own GPU time next to the frame's.
 //! No window is opened. Run explicitly, in release:
-//! `cargo test --release --lib --features 3d static_batch_benchmark -- --ignored --nocapture`
+//! `cargo test --release --lib --features gpu-tests static_batch_benchmark -- --ignored --nocapture`
 //! (`PONKO_GPU_TIER=baseline` or `webgl2` for the other tiers' limits). The
 //! results and how to read them are in `crates/ponko_bench/STATIC_BATCHES.md`.
 use super::gpu3d::BatchPath;

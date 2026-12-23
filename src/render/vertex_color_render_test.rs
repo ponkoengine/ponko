@@ -208,7 +208,7 @@ fn a_masked_tint_colours_only_where_the_vertex_alpha_says() {
 /// frame), small on screen so the vertices, not the pixels, take the time
 /// (the shadows are on, but cached: nothing moves). The GPU time of every
 /// pass and the bytes of one corner. For numbers, not a check:
-/// `cargo test --release -p ponko --lib --features 3d vertex_color_costs -- --ignored --nocapture`.
+/// `cargo test --release -p ponko --lib --features gpu-tests vertex_color_costs -- --ignored --nocapture`.
 #[test]
 #[ignore = "offscreen GPU timestamps at 1080p; run in release with --ignored --nocapture"]
 fn vertex_color_costs() {
