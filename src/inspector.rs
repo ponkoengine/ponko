@@ -64,6 +64,8 @@ mod layers_panel;
 #[cfg(all(feature = "editor", feature = "3d"))]
 #[path = "inspector_material.rs"]
 pub(crate) mod material_panel;
+#[path = "inspector_net.rs"]
+mod net_panel;
 #[cfg(feature = "editor")]
 #[path = "inspector_particles.rs"]
 pub(crate) mod particles_panel;
@@ -310,6 +312,7 @@ impl Panels {
                     CollapsingHeader::new("Systems")
                         .default_open(true)
                         .show(ui, |ui| systems(ui, ctx));
+                    net_panel::network(ui, ctx);
                     CollapsingHeader::new("GPU passes")
                         .default_open(false)
                         .show(ui, |ui| gpu_passes(ui, ctx));

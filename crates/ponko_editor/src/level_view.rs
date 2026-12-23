@@ -15,7 +15,7 @@ use crate::editor::Editor;
 use crate::level::{Level, Parts};
 use crate::log::Level as Weight;
 use crate::panels::files::DraggedFile;
-use crate::stage::{self, Look, Place, Stage, entity_for_asset};
+use crate::stage::{self, Look, Place};
 use crate::theme::{self, size, space, theme};
 use crate::tools::{self, Tool, View, gizmo3d, pick};
 use crate::view::{Camera, Kind};
@@ -105,6 +105,7 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
         editor.set_active(&level.name);
         response.request_focus();
     }
+    level.seen = ui.ctx().cumulative_frame_nr();
     let size = vec2(rect.width(), rect.height());
     let pixels = [(size.x * scale).round() as u32, (size.y * scale).round() as u32];
     if pixels[0] < 8 || pixels[1] < 8 {
@@ -402,9 +403,16 @@ const LINED: usize = 3000;
 fn around(level: &Level, t: &theme::Theme) -> Vec<(Id, Color32)> {
     let mut list = Vec::new();
     let tree = level.doc.tree();
+    // With all that hangs off it, and the parts of prefabs.
+    let whole = |id: Id| {
+        let ids = tree.with_descendants(id).into_iter();
+        let parts = |id| level.stage_now().map_or(&[][..], |stage| stage.parts(id));
+        ids.flat_map(|id| std::iter::once(id).chain(parts(id).iter().copied()))
+            .collect::<Vec<_>>()
+    };
     let mut add = |id: Id, color: Color32| {
         if list.len() < LINED {
-            list.extend(tree.with_descendants(id).into_iter().map(|id| (id, color)));
+            list.extend(whole(id).into_iter().map(|id| (id, color)));
         }
     };
     if let Some(id) = level.hover.filter(|id| !level.selection.contains(*id)) {
@@ -416,7 +424,7 @@ fn around(level: &Level, t: &theme::Theme) -> Vec<(Id, Color32)> {
         add(id, t.accent.gamma_multiply(0.65));
     }
     if let Some(id) = primary {
-        list.extend(tree.with_descendants(id).into_iter().map(|id| (id, t.accent)));
+        list.extend(whole(id).into_iter().map(|id| (id, t.accent)));
     }
     list
 }
@@ -435,12 +443,11 @@ fn missing(view: &View) {
             })
         };
         if let Some(at) = at.and_then(|at| view.project(at)) {
-            marks::name(
-                view,
-                at + vec2(0.0, 4.0),
-                &format!("{name} is missing"),
-                view.theme.error,
-            );
+            let text = match view.stage.problem(id, "prefab") {
+                Some(why) => why.to_string(),
+                None => format!("{name} is missing"),
+            };
+            marks::name(view, at + vec2(0.0, 4.0), &text, view.theme.error);
         }
     }
 }
@@ -552,7 +559,7 @@ fn drop_file(view: &mut View, editor: &mut Editor) {
     } else {
         Place::Flat(view.world_2d(pointer).round())
     };
-    let entity = entity_for_asset(&over.0, place);
+    let entity = view.stage.entity_for(&over.0, place);
     let t = view.theme;
     let line = if entity.is_some() { t.accent } else { t.line };
     view.painter()
@@ -570,9 +577,9 @@ fn drop_file(view: &mut View, editor: &mut Editor) {
             }
             None => {
                 let (kind, of) = if view.is_solid() {
-                    ("3D", "models")
+                    ("3D", "models and prefabs")
                 } else {
-                    ("2D", "images")
+                    ("2D", "images and prefabs")
                 };
                 let text = format!("{} can't be put here: a {kind} view takes {of}.", file.0);
                 editor.toast(Weight::Warn, text);
@@ -581,9 +588,11 @@ fn drop_file(view: &mut View, editor: &mut Editor) {
     }
 }
 
-/// Whether the stage has nothing left to load or draw.
-pub fn is_settled(stage: Option<&Stage>) -> bool {
-    stage.is_none_or(|stage| !stage.is_busy())
+/// Whether nothing is left to load or draw of `level`. One in a tab behind
+/// another waits until it is shown.
+pub fn is_settled(ctx: &egui::Context, level: &Level) -> bool {
+    let shown = level.seen + 1 >= ctx.cumulative_frame_nr();
+    !shown || level.stage_now().is_none_or(|stage| !stage.is_busy())
 }
 
 #[cfg(test)]

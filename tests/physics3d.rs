@@ -17,9 +17,6 @@ use ponko::d3::{
     Character as Character3D, Collider as Collider3D, Physics as Physics3D, QueryFilter as QueryFilter3D,
     RigidBody as RigidBody3D, Velocity as Velocity3D,
 };
-#[allow(unused_imports)]
-#[cfg(feature = "physics3d")]
-use ponko::{collision::CollisionGroups, d3::CollisionMesh};
 use ponko::prelude::*;
 #[allow(unused_imports)]
 #[cfg(feature = "3d")]
@@ -27,6 +24,9 @@ use ponko::render::Mesh;
 #[allow(unused_imports)]
 #[cfg(feature = "3d")]
 use ponko::terrain::Heightfield;
+#[allow(unused_imports)]
+#[cfg(feature = "physics3d")]
+use ponko::{collision::CollisionGroups, d3::CollisionMesh};
 
 const GRAVITY: Vec3 = Vec3::new(0.0, -9.81, 0.0);
 

@@ -75,6 +75,8 @@ pub(super) struct ListState {
     pub shown: usize,
     /// One cell's size, in UI units, as the rows were last placed.
     pub cell: Vec2,
+    /// How many of its first rows its own height came from then.
+    pub natural: usize,
     /// The rows show other items than when a system last heard of it.
     pub rows_changed: bool,
 }
@@ -283,10 +285,16 @@ fn placed(at: Vec2, size: Vec2) -> Style {
     }
 }
 
+/// How many rows a list with an automatic height shows, if it has as many
+/// and nothing else gives it a height.
+const NATURAL_ROWS: usize = 8;
+
 /// A list row `size` big in its list's flow, moved `down` from its place
-/// there. Rows stay in the flow: an absolutely placed node is laid out
-/// again by every Taffy pass, an in-flow one only when it changes.
-fn row_style(down: f32, size: Vec2) -> Style {
+/// there. Unless it `counts`, it takes no room in the flow, so the list's
+/// automatic height doesn't come from it. Rows stay in the flow: an
+/// absolutely placed node is laid out again by every Taffy pass, an in-flow
+/// one only when it changes.
+fn row_style(down: f32, size: Vec2, counts: bool) -> Style {
     Style {
         position: Position::Relative,
         inset: taffy::Rect {
@@ -298,6 +306,12 @@ fn row_style(down: f32, size: Vec2) -> Style {
         size: Size {
             width: length(size.x),
             height: length(size.y),
+        },
+        margin: taffy::Rect {
+            left: length(0.0),
+            right: length(0.0),
+            top: length(0.0),
+            bottom: length(if counts { 0.0 } else { -size.y }),
         },
         flex_shrink: 0.0,
         flex_direction: FlexDirection::Column,
@@ -751,6 +765,10 @@ impl Ui {
     /// with its length. Clicking a row, or the arrows while it has focus,
     /// chooses an item ([`UiEvent::Changed`], [`Ui::selected`]); confirm
     /// queues [`UiEvent::Submitted`].
+    ///
+    /// Give it a height, or in a column let it take what its siblings leave
+    /// (`UiLayout::auto().grow(1.0)`). With neither it is as tall as its
+    /// first eight rows.
     /// ```
     /// use ponko::ui::{Ui, UiLayout};
     /// use ponko::prelude::*;
@@ -2234,22 +2252,48 @@ impl Ui {
         moved
     }
 
+    /// Whether the height of `list` comes from its rows: it has none of its
+    /// own, and doesn't grow in a column to the room its siblings leave. A
+    /// table's rows go by the table.
+    fn sized_by_rows(&self, list: UiId) -> bool {
+        let parent = |id: UiId| self.node(id).and_then(|n| n.parent);
+        let style = |id: UiId| self.node(id).and_then(|n| self.tree.style(n.layout).ok());
+        let node = match parent(list) {
+            Some(p) if self.widget(p) == Some(UiWidget::Table) => p,
+            _ => list,
+        };
+        let Some(s) = style(node) else { return false };
+        let in_column = || {
+            let above = parent(node).and_then(style);
+            above.is_some_and(|s| s.flex_direction == FlexDirection::Column)
+        };
+        s.size.height.is_auto() && !(s.flex_grow > 0.0 && in_column())
+    }
+
     fn sync_list(&mut self, list: UiId) -> bool {
         let scale = self.scale;
         let Some(n) = self.node(list) else { return false };
         let (view, scroll, max_scroll) = (n.rect.size() / scale, n.scroll.y, n.max_scroll.y);
         let Some(e) = n.extra.as_deref() else { return false };
         let (len, columns, row_height) = (e.list.len, e.list.columns.max(1), e.list.row_height);
-        let rows_on_screen = if view.y > 0.0 {
-            (view.y / row_height).ceil() as usize + 1
+        // The rows that the list's automatic height is made of. The others
+        // are as many as fit that height, so it mustn't come from them.
+        let natural = if self.sized_by_rows(list) {
+            len.div_ceil(columns).min(NATURAL_ROWS)
         } else {
             0
+        };
+        let rows_on_screen = if view.y > 0.0 {
+            ((view.y / row_height).ceil() as usize + 1).max(natural)
+        } else {
+            natural
         };
         let want = (rows_on_screen * columns).min(len);
         let bar = if max_scroll > 0.0 { 12.0 } else { 0.0 };
         let cell = vec2(((view.x - bar) / columns as f32).max(0.0), row_height);
         let first = ((scroll / row_height).floor().max(0.0) as usize * columns).min(len.saturating_sub(want));
         let (old_first, old_shown, old_cell) = (e.list.first, e.list.shown, e.list.cell);
+        let old_natural = e.list.natural;
         let have = e.parts.len();
         // The rows go top to bottom (a grid's cells wrap left to right,
         // top to bottom), whatever layout the list was given. One line of
@@ -2267,7 +2311,7 @@ impl Ui {
             s.gap = Size::length(0.0);
             s.padding = taffy::Rect::length(0.0);
         });
-        if (first, want, cell) == (old_first, old_shown, old_cell) && have >= want {
+        if (first, want, cell, natural) == (old_first, old_shown, old_cell, old_natural) && have >= want {
             return flow;
         }
         // More rows when the list grew taller; extra ones are hidden.
@@ -2294,8 +2338,9 @@ impl Ui {
             let item = first + (slot + want - first % want) % want;
             // `want` is whole rows, so the item is in the slot's column; it
             // moves down (or up) from the slot's row to its own.
-            let down = (item / columns) as f32 * row_height - (slot / columns) as f32 * row_height;
-            let style = row_style(down, cell);
+            let row_of_slot = (slot / columns).min(natural);
+            let down = (item / columns) as f32 * row_height - row_of_slot as f32 * row_height;
+            let style = row_style(down, cell, slot / columns < natural);
             moved |= self.restyle(row, |s| *s = style);
             let Some(n) = self.node_mut(row) else { continue };
             if let Some(text) = items.get(item)
@@ -2313,6 +2358,7 @@ impl Ui {
         e.list.first = first;
         e.list.shown = want;
         e.list.cell = cell;
+        e.list.natural = natural;
         if (first, want) != (old_first, old_shown) || old_shown == usize::MAX {
             e.list.rows_changed = true;
         }

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use glam::{DVec3, Vec2, Vec3};
 use ponko_ecs::Entity;
 
-use super::{Heightfield, Material, Mesh, MeshData, Model};
+use super::{Heightfield, Material, Mesh, MeshData, Model, ground_entity};
 use crate::ctx::Ctx;
 use crate::d3::Transform as Transform3D;
 use crate::streaming::Job;
@@ -561,8 +561,8 @@ pub struct LargeTerrain {
     refreshes: Vec<(u64, u32)>,
     /// A refresh may have left tiles to rebuild.
     stale: bool,
-    /// The world its entities are in, see [`Self::forget_replaced`].
-    world: Option<(u64, u64)>,
+    /// Its entities in the world, see [`Self::forget_replaced`].
+    owned: ground_entity::Owned,
     /// Loaded tiles may be without their entity.
     respawn: bool,
     /// Tile uploads so far: the last [`TileData::stamp`].
@@ -670,7 +670,7 @@ impl LargeTerrain {
             last_refresh: 0,
             refreshes: Vec::new(),
             stale: false,
-            world: None,
+            owned: ground_entity::Owned::new(),
             respawn: false,
             stamps: 0,
             #[cfg(feature = "physics3d")]
@@ -1020,17 +1020,18 @@ impl LargeTerrain {
     }
 
     /// A tile's entity, showing `mesh` when `shown`.
-    fn spawn_tile(&self, ctx: &mut Ctx, key: Key, mesh: Mesh, shown: bool) -> Entity {
+    fn spawn_tile(&mut self, ctx: &mut Ctx, key: Key, mesh: Mesh, shown: bool) -> Entity {
         let mesh = if shown { mesh } else { Mesh::NONE };
         let at = Transform3D::at(self.drawn_corner(key));
-        super::ground_entity::spawn(&mut ctx.world, at, mesh, self.layers, self.desc.shadows)
+        let shadows = self.desc.shadows;
+        ground_entity::spawn(&mut ctx.world, &mut self.owned, at, mesh, self.layers, shadows)
     }
 
-    /// Forgets its entities, without touching them, if a load replaced the
-    /// world's: the ids may name entities of the save now. First in every
-    /// method that uses them.
-    fn forget_replaced(&mut self, ctx: &Ctx) {
-        if !crate::reflect::entities_replaced(&ctx.world, &mut self.world) {
+    /// Forgets its entities if a load replaced the world's or a rollback
+    /// went back to before they changed: the ids may name others now. First
+    /// in every method that uses them.
+    fn forget_replaced(&mut self, ctx: &mut Ctx) {
+        if !self.owned.replaced(&mut ctx.world) {
             return;
         }
         self.respawn = true;
@@ -1204,6 +1205,7 @@ impl LargeTerrain {
             if let State::Loaded(tile) = &mut node.state {
                 if tile.draw != tile.shown {
                     tile.shown = tile.draw;
+                    self.owned.changed(&mut ctx.world);
                     if let (Some(entity), Some(gpu)) = (tile.entity, &tile.data.gpu)
                         && let Some(model) = ctx.world.get_mut::<Model>(entity)
                     {
@@ -1227,6 +1229,7 @@ impl LargeTerrain {
                 } = *tile;
                 if let Some(entity) = entity {
                     ctx.world.despawn(entity);
+                    self.owned.changed(&mut ctx.world);
                     frees += 1;
                 }
                 free_gpu(ctx, data.gpu);
@@ -1266,6 +1269,7 @@ impl LargeTerrain {
             let Some((next, _)) = refresh.next.take() else { continue };
             refresh.done.clear();
             let old = std::mem::replace(&mut tile.data, *next);
+            self.owned.changed(&mut ctx.world);
             // The entity stays (and keeps its place); its mesh changes in
             // this same update, so no frame shows a hole.
             match (tile.entity, &tile.data.gpu) {
@@ -1282,8 +1286,9 @@ impl LargeTerrain {
                     let [x, z] = corner_f64(&self.desc, key);
                     let corner = (DVec3::new(x, 0.0, z) - self.engine_origin - self.offset.as_dvec3()).as_vec3();
                     let mesh = if tile.shown { gpu.mesh } else { Mesh::NONE };
-                    tile.entity = Some(super::ground_entity::spawn(
+                    tile.entity = Some(ground_entity::spawn(
                         &mut ctx.world,
+                        &mut self.owned,
                         Transform3D::at(corner),
                         mesh,
                         self.layers,
@@ -1755,6 +1760,7 @@ impl LargeTerrain {
                 transform.position = self.drawn_corner(key);
             }
         }
+        self.owned.changed(&mut ctx.world);
         #[cfg(feature = "physics3d")]
         self.place_colliders(ctx);
     }
@@ -1778,6 +1784,7 @@ impl LargeTerrain {
                 ctx.world.insert(entity, layers);
             }
         }
+        self.owned.changed(&mut ctx.world);
     }
 
     /// The render layers its tiles are on.
@@ -1807,6 +1814,7 @@ impl LargeTerrain {
                 }
             }
         }
+        self.owned.changed(&mut ctx.world);
         self.wanted.clear();
         self.refreshes.clear();
         self.completed.clear();

@@ -732,6 +732,7 @@ impl Panels {
         egui::CollapsingHeader::new("Collision layers")
             .default_open(false)
             .show(ui, |ui| super::layers_panel::panel(ui, ctx));
+        super::net_panel::network(ui, ctx);
         egui::CollapsingHeader::new("Performance")
             .default_open(false)
             .show(ui, |ui| {

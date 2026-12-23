@@ -80,8 +80,8 @@ use serde::de::DeserializeOwned;
 
 use super::desync::{Check, DesyncLog, StateHash, StateSections};
 use super::{
-    BYE, CHECK, CHUNK_RESEND, FLUSH_PACKETS, HELLO, JoinProgress, Local, Lockstep, LockstepState, LockstepStats,
-    LoopbackLink, MAGIC, MAX_DELAY, MAX_INPUT_BYTES, PACKET, PlayerChange, REJECT, RESEND, Reader, Role, SNAP_ACK,
+    BYE, CHECK, CHUNK_RESEND, FLUSH_PACKETS, HELLO, JoinProgress, LinkQuality, Local, Lockstep, LockstepState,
+    LockstepStats, MAGIC, MAX_DELAY, MAX_INPUT_BYTES, PACKET, PlayerChange, REJECT, RESEND, Reader, Role, SNAP_ACK,
     Session, Transport, Udp, VERSION, WINDOW, desync, gate, join, random_secret,
 };
 use crate::error::{Error, ErrorKind};
@@ -695,6 +695,12 @@ impl Served {
         match self {
             Served::Server(s) => &*s.transport,
             Served::Client(c) => &*c.transport,
+        }
+    }
+    pub(super) fn transport_mut(&mut self) -> &mut dyn Transport {
+        match self {
+            Served::Server(s) => &mut *s.transport,
+            Served::Client(c) => &mut *c.transport,
         }
     }
     pub(super) fn stats(&self) -> LockstepStats {
@@ -2807,8 +2813,8 @@ impl Lockstep {
     /// left unstarted can join or rejoin later.
     ///
     /// ```
-    /// use ponko::net::{LoopbackLink, Lockstep, ServeOptions};
-    /// let link = LoopbackLink::new().delay(std::time::Duration::from_millis(20));
+    /// use ponko::net::{LinkQuality, Lockstep, ServeOptions};
+    /// let link = LinkQuality::new().delay_ms(20.0);
     /// let nets = Lockstep::serve_loopback(3, ServeOptions::default().with_dedicated(true), link);
     /// assert_eq!(nets.len(), 4);
     /// ```
@@ -2817,7 +2823,7 @@ impl Lockstep {
     ///
     /// If `options` are out of range, or `clients` isn't 1 to 4096.
     #[must_use]
-    pub fn serve_loopback(clients: usize, options: ServeOptions, link: LoopbackLink) -> Vec<Lockstep> {
+    pub fn serve_loopback(clients: usize, options: ServeOptions, link: LinkQuality) -> Vec<Lockstep> {
         if let Some(problem) = options.problem() {
             panic!("{problem}");
         }
@@ -2841,6 +2847,7 @@ impl Lockstep {
     pub(super) fn served_with(transport: Box<dyn Transport>, options: ServeOptions) -> Lockstep {
         let players = options.max_players;
         let mut net = Lockstep::default();
+        let transport = super::Slowed::over(transport);
         net.served = Some(Served::Server(Box::new(Server::new(transport, options))));
         net.player = if options.dedicated { players } else { 0 };
         net.players = players;

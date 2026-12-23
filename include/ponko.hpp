@@ -781,6 +781,8 @@ using sound_started = PonkoSoundStarted;
 /// A sound that is over (Rust `SoundEnded`), from ctx::sounds_ended: its playback, the sound, and
 /// whether it was cut off (`stopped`) or played to its end.
 using sound_ended = PonkoSoundEnded;
+/// Someone used something (Rust `Used`), from ctx::used: who (`by`) and what (`thing`).
+using used_event = PonkoUsed;
 /// What became of a sound (Rust `SoundState`): ended, playing, virtual or waiting for a browser's first click.
 using sound_state = PonkoSoundState;
 /// A voice's low-pass filter and reverb send (Rust `AudioEffects`). Start from audio_effects_defaults().
@@ -7977,6 +7979,11 @@ public:
     }
     /// Leaves the game, back to the menu: everything replicated goes (Rust `ctx.net.leave`).
     void net_leave() { detail::check(ponko_ctx_net_leave(raw_)); }
+    /// Plays the running game over a bad connection, both ways (Rust `ctx.net.simulate_link`), or as it is
+    /// again with nullopt: a phone is loopback_link_defaults() with delay 0.05, jitter 0.03 and loss 0.02.
+    void simulate_link(const std::optional<loopback_link>& link) {
+        detail::check(ponko_ctx_simulate_link(raw_, link ? &*link : nullptr));
+    }
     /// Plays alone, after net_leave() (Rust `ctx.net.play_offline`).
     void net_play_offline() { detail::check(ponko_ctx_net_play_offline(raw_)); }
     /// Whether this machine decides what happens: it hosts, or the game is played alone.
@@ -11539,6 +11546,51 @@ public:
     /// What became of playback `p` (Rust `Audio::state`).
     ponko::sound_state state_of_sound(playing p) {
         ponko::sound_state s = PONKO_SOUND_ENDED; detail::check(ponko_ctx_sound_state(raw_, p, &s)); return s;
+    }
+    /// Lets `e` be used, with `text` in the prompt: "Open" (Rust `Usable`). `within` is how far away its user may be
+    /// (0: 2 units in 3D, 48 pixels in 2D), and with `hold` the button must be held that many seconds.
+    void set_usable(entity e, const char* text, float within = 0, float hold = 0) {
+        PonkoUsable u = ponko_usable_defaults(text);
+        u.within = within; u.hold = hold;
+        set_usable(e, u);
+    }
+    /// The same with every setting: start from ponko_usable_defaults(text).
+    void set_usable(entity e, const PonkoUsable& usable) { detail::check(ponko_ctx_set_usable(raw_, e, &usable)); }
+    /// Nothing to do with `e` any more.
+    void remove_usable(entity e) { detail::check(ponko_ctx_set_usable(raw_, e, nullptr)); }
+    /// Lets `e`, a player's character, use things with `action` (Rust `Uses`). The engine picks the thing that is
+    /// meant and shows "[E] Open" over it; read what was used from used(). `player` is whose button and view the
+    /// prompt is for on a shared screen, from 0.
+    void set_uses(entity e, const char* action, std::uint32_t player = 0, bool prompt = true) {
+        detail::check(ponko_ctx_set_uses(raw_, e, action, player, prompt));
+    }
+    /// `e` uses nothing any more.
+    void remove_uses(entity e) { detail::check(ponko_ctx_set_uses(raw_, e, nullptr, 0, false)); }
+    /// Where `e` looks, so that only what lies that way counts; {0, 0, 0} leaves it to the engine again.
+    void uses_look(entity e, vec3 direction) { detail::check(ponko_ctx_uses_look(raw_, e, direction)); }
+    /// Whether the button is down for a character whose input isn't this machine's: a player on the server, a bot.
+    /// Call it every tick.
+    void uses_press(entity e, bool down) { detail::check(ponko_ctx_uses_press(raw_, e, down)); }
+    /// What `e` would use now, for a prompt of your own.
+    std::optional<entity> uses_target(entity e) {
+        entity t = 0; detail::check(ponko_ctx_uses_target(raw_, e, &t, nullptr));
+        return t ? std::optional<entity>(t) : std::nullopt;
+    }
+    /// What was used, valid until the system returns (ponko_ctx_used).
+    struct used_view {
+        /// The first.
+        const PonkoUsed* data = nullptr;
+        /// How many.
+        std::size_t size = 0;
+        /// For range-for.
+        const PonkoUsed* begin() const { return data; }
+        /// For range-for.
+        const PonkoUsed* end() const { return data + size; }
+    };
+    /// What was used since this system last read it, oldest first (Rust the event `Used`). Read it in a simulation
+    /// system, once per system.
+    used_view used() {
+        used_view v; detail::check(ponko_ctx_used(raw_, &v.data, &v.size)); return v;
     }
     /// The sounds that ended, valid until the system returns (ponko_ctx_sounds_ended).
     struct sounds_ended_view {

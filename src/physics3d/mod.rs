@@ -946,6 +946,12 @@ impl Physics3D {
         })
     }
 
+    /// The world-space box around `e`'s collider, as of the last step.
+    pub(crate) fn box_of(&self, e: Entity) -> Option<(Vec3, Vec3)> {
+        let aabb = self.world.colliders.get(self.links.get(e)?.collider)?.compute_aabb();
+        Some((from_rp(aabb.mins), from_rp(aabb.maxs)))
+    }
+
     fn link(&self, e: Entity) -> Option<&Link> {
         self.links.get(e)
     }

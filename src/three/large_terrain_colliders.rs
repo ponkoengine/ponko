@@ -11,6 +11,7 @@ use crate::collision::CollisionLayer;
 use crate::ctx::Ctx;
 use crate::d3::Transform as Transform3D;
 use crate::physics3d_impl::{ColliderFocus, CollisionMesh, CollisionMeshData, SquareColliderFocus, TerrainCollider};
+use crate::three::ground_entity::Owned;
 
 /// The surface of the colliders a [`LargeTerrain`] makes with
 /// [`LargeTerrain::with_colliders`].
@@ -59,20 +60,28 @@ impl LargeTerrainColliders {
 /// whose heights it was made from (the tile itself, or the finest loaded
 /// tile over it), with that tile's data stamp.
 struct Solid {
-    /// `None` after a load, until the next update.
+    /// `None` after a load or a rollback, until the next update.
     entity: Option<Entity>,
     mesh: CollisionMesh,
     source: Key,
     stamp: u64,
 }
 
-fn spawn_solid(ctx: &mut Ctx, at: Vec3, mesh: CollisionMesh, surface: &LargeTerrainColliders) -> Entity {
+fn spawn_solid(
+    ctx: &mut Ctx,
+    owned: &mut Owned,
+    at: Vec3,
+    mesh: CollisionMesh,
+    surface: &LargeTerrainColliders,
+) -> Entity {
     let solid = TerrainCollider::new(mesh)
         .friction(surface.friction)
         .restitution(surface.restitution)
         .layer(surface.layer);
     // The terrain makes it again after a load: not part of a save.
-    ctx.world.spawn((Transform3D::at(at), solid, crate::reflect::NotSaved))
+    owned.changed(&mut ctx.world);
+    ctx.world
+        .spawn((Transform3D::at(at), solid, crate::reflect::NotSaved, owned.mark()))
 }
 
 /// A focus on the ground: where (world x, z), how near tiles come in and
@@ -246,6 +255,7 @@ impl LargeTerrain {
         }
         for k in 0..colliders.gone.len() {
             if let Some(solid) = colliders.solids.remove(&colliders.gone[k]) {
+                self.owned.changed(&mut ctx.world);
                 if let Some(entity) = solid.entity {
                     ctx.world.despawn(entity);
                 }
@@ -263,7 +273,7 @@ impl LargeTerrain {
         for &(x, z) in &colliders.gone {
             if let Some(solid) = colliders.solids.get_mut(&(x, z)) {
                 let at = self.drawn_corner(Key { level, x, z });
-                solid.entity = Some(spawn_solid(ctx, at, solid.mesh, &colliders.surface));
+                solid.entity = Some(spawn_solid(ctx, &mut self.owned, at, solid.mesh, &colliders.surface));
             }
         }
         // Make those within a focus's radius, and remake those whose
@@ -290,7 +300,8 @@ impl LargeTerrain {
                         && let Some(data) = self.collision_data(key, source, &mut colliders.heights)
                     {
                         let mesh = ctx.physics3d.add_mesh(&data);
-                        let entity = Some(spawn_solid(ctx, self.drawn_corner(key), mesh, &colliders.surface));
+                        let at = self.drawn_corner(key);
+                        let entity = Some(spawn_solid(ctx, &mut self.owned, at, mesh, &colliders.surface));
                         colliders.solids.insert(
                             (x, z),
                             Solid {
@@ -321,6 +332,7 @@ impl LargeTerrain {
             {
                 c.mesh = mesh;
             }
+            self.owned.changed(&mut ctx.world);
             ctx.physics3d.free(solid.mesh);
             *solid = Solid {
                 entity: solid.entity,
@@ -393,7 +405,7 @@ impl LargeTerrain {
         }
     }
 
-    /// Forgets the colliders' entities after a load, without touching them.
+    /// Forgets the colliders' entities, without touching them.
     pub(super) fn forget_colliders(&mut self) {
         for solid in self.colliders.iter_mut().flat_map(|c| c.solids.values_mut()) {
             solid.entity = None;

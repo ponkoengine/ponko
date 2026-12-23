@@ -467,8 +467,12 @@ impl Editor {
     fn assets_changed(&mut self, written: &[String]) {
         for name in written {
             self.thumbnails.forget(name);
-            if let Some(level) = self.levels.iter_mut().find(|l| l.name == *name) {
-                level.look_at_file();
+            for level in &mut self.levels {
+                if level.name == *name {
+                    level.look_at_file();
+                } else {
+                    level.file_changed(name);
+                }
             }
         }
         let drawn = |name: &String| {
