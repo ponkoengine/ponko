@@ -4166,6 +4166,7 @@ static void levels_and_tilemaps() {
         const auto rects = ponko::tilemap_solid_rects(ctx, map, {2, 3, 4, 8});
         CHECK(rects.size() == 2);
         CHECK(ponko::tilemap_spawn_colliders(ctx, map, {2, 3, 4, 8}) == 2);
+        CHECK(ponko::tilemap_spawn_one_way_colliders(ctx, map, {2, 3, 8}) == 1);
 
         // Saves leave the level out; a game's entity is saved unless left out.
         CHECK(!world.saved(root) && !world.saved(ground) && world.saved(map));
@@ -5040,6 +5041,11 @@ static void versioned_descriptors_retargeting_and_prediction() {
         wall.groups = ponko::groups(2, ~0u);
         world.set(e, wall);
         CHECK(world.collider_groups(e).memberships == 2 && world.get_collider_ex(e).collider.radius == 5);
+        // The side it is solid from, alone and with the rest.
+        world.set_collider_one_way(e, {0, -1});
+        CHECK(world.collider_one_way(e).y == -1 && world.get_collider_ex(e).one_way.y == -1);
+        world.set(e, wall);
+        CHECK(world.collider_one_way(e).y == 0 && !ctx.drop_through(e));
         // Retargeting between two humanoids, the second half the size.
         const int parents[15] = {-1, 0, 1, 1, 3, 4, 1, 6, 7, 0, 9, 10, 0, 12, 13};
         const float at[15][3] = {{0, 1, 0}, {0, .1f, 0}, {0, .5f, 0}, {.2f, .4f, 0}, {.3f, 0, 0}, {.3f, 0, 0},
