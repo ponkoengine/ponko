@@ -927,6 +927,9 @@ pub(super) enum PointerOwner {
     Ui,
     /// The press went down on an immediate widget.
     Immediate,
+    /// The press went down on a panel in the 3D world.
+    #[cfg(feature = "3d")]
+    Panel,
     /// The press went down where no UI was: the game's, until let go.
     Game,
 }
@@ -1953,6 +1956,8 @@ impl Ui {
         let modal = self.screens.last().is_some_and(|s| s.modal);
         match self.owner {
             PointerOwner::Ui | PointerOwner::Immediate => true,
+            #[cfg(feature = "3d")]
+            PointerOwner::Panel => true,
             // A drag that began in the game stays the game's over UI.
             PointerOwner::Game => self.consumed || modal,
             PointerOwner::Nobody => {
@@ -1987,10 +1992,11 @@ impl Ui {
     /// or a HUD that takes the pointer, an immediate widget drawn this
     /// frame or the last, the inspector overlay or a world-space panel.
     fn pointer_on_ui(&self, point: Vec2) -> bool {
-        self.hit_test(point).is_some()
-            || self.overlay_has_pointer
-            || self.panel_has_pointer
-            || self.immediate.covers(point)
+        self.pointer_on_screen_ui(point) || self.panel_has_pointer
+    }
+    /// [`pointer_on_ui`](Self::pointer_on_ui) without the panels in the world.
+    fn pointer_on_screen_ui(&self, point: Vec2) -> bool {
+        self.hit_test(point).is_some() || self.overlay_has_pointer || self.immediate.covers(point)
     }
     /// The start of a frame's input: a press takes its owner (the UI when
     /// it lands on UI or an open pop-up or a listening key field takes it,
@@ -2005,9 +2011,14 @@ impl Ui {
             let modal = self.screens.last().is_some_and(|s| s.modal);
             self.owner = if self.immediate.covers(input.pointer) {
                 PointerOwner::Immediate
-            } else if modal || self.widgets.popup.is_some() || self.capturing() || self.pointer_on_ui(input.pointer) {
+            } else if modal
+                || self.widgets.popup.is_some()
+                || self.capturing()
+                || self.pointer_on_screen_ui(input.pointer)
+            {
                 PointerOwner::Ui
             } else {
+                // Or a panel's: `panel_took_press`, once it is known.
                 PointerOwner::Game
             };
         } else if !input.held && !input.released {
@@ -2019,8 +2030,18 @@ impl Ui {
     #[cfg(feature = "3d")]
     pub(crate) fn panel_took_press(&mut self) {
         if self.owner == PointerOwner::Game {
-            self.owner = PointerOwner::Ui;
+            self.owner = PointerOwner::Panel;
         }
+    }
+    /// Engine side: whether the pointer is the screen's UI's, so no panel
+    /// in the world gets it. A press that went down on a panel stays with
+    /// the panels until it is let go.
+    #[cfg(feature = "3d")]
+    pub(crate) fn screen_wants_pointer(&self) -> bool {
+        if self.owner == PointerOwner::Panel {
+            return self.screens.last().is_some_and(|s| s.modal);
+        }
+        self.wants_pointer()
     }
     /// Engine side: where the mouse is now, between frames of the tree.
     pub(crate) fn set_pointer(&mut self, at: Vec2) {
@@ -2807,7 +2828,7 @@ impl Ui {
         self.external_fonts = false;
         std::mem::swap(&mut self.measure, text);
     }
-    pub(super) fn scale(&self) -> f32 {
+    pub(crate) fn scale(&self) -> f32 {
         self.scale
     }
     /// Physical pixels per layout unit, the size text is measured at.
