@@ -21,7 +21,7 @@
 //! [`TOGGLE`] and the control method [`SET_RATE`].
 
 use ponko::prelude::*;
-use ponko::reflect::{JsonValue, WorldReflect};
+use ponko::reflect::JsonValue;
 
 /// The debug toggle that draws each pulse as a circle around its
 /// `ponko::d2::Transform`: `ctx.debug.set_toggle`, or the control
@@ -50,9 +50,8 @@ impl Pulse {
     }
 }
 
-/// The plugin: advances every [`Pulse`] each simulation tick, reflects it
-/// for tools and saves, and adds the debug toggle [`TOGGLE`] and the
-/// control method [`SET_RATE`]. Add it once.
+/// The plugin: advances every [`Pulse`] each simulation tick, and adds the
+/// debug toggle [`TOGGLE`] and the control method [`SET_RATE`]. Add it once.
 pub struct PulsePlugin;
 
 impl Plugin for PulsePlugin {
@@ -65,10 +64,6 @@ impl Plugin for PulsePlugin {
                 "sets every pulse's rate: params {\"rate\": number}",
                 set_rate,
             )
-    }
-
-    fn setup(&self, ctx: &mut Ctx) {
-        ctx.world.reflect::<Pulse>();
     }
 }
 

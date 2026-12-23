@@ -123,8 +123,12 @@ pub ponko::actions::Action::Button(alloc::vec::Vec<ponko::actions::ButtonBinding
 impl ponko::actions::Action
 pub fn ponko::actions::Action::axes(&self) -> &[ponko::actions::AxisBinding]
 pub fn ponko::actions::Action::axes2(&self) -> &[ponko::actions::Axis2Binding]
+pub fn ponko::actions::Action::axis(impl ponko::actions::Bindings<ponko::actions::AxisBinding>) -> ponko::actions::Action
+pub fn ponko::actions::Action::axis2(impl ponko::actions::Bindings<ponko::actions::Axis2Binding>) -> ponko::actions::Action
+pub fn ponko::actions::Action::button(impl ponko::actions::Bindings<ponko::actions::ButtonBinding>) -> ponko::actions::Action
 pub fn ponko::actions::Action::buttons(&self) -> &[ponko::actions::ButtonBinding]
 pub fn ponko::actions::Action::for_pad(&self, impl core::convert::Into<ponko::actions::GamepadSelector>) -> ponko::actions::Action
+pub fn ponko::actions::Action::move2d() -> ponko::actions::Action
 impl core::clone::Clone for ponko::actions::Action
 pub fn ponko::actions::Action::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::actions::Action
@@ -137,6 +141,12 @@ pub fn ponko::actions::Action::serialize<__S>(&self, __S) -> core::result::Resul
 impl<'de> serde_core::de::Deserialize<'de> for ponko::actions::Action
 pub fn ponko::actions::Action::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 #[non_exhaustive] pub enum ponko::actions::Axis2Binding
+pub ponko::actions::Axis2Binding::Buttons
+pub ponko::actions::Axis2Binding::Buttons::down: ponko::input::GamepadButton
+pub ponko::actions::Axis2Binding::Buttons::left: ponko::input::GamepadButton
+pub ponko::actions::Axis2Binding::Buttons::pad: ponko::actions::GamepadSelector
+pub ponko::actions::Axis2Binding::Buttons::right: ponko::input::GamepadButton
+pub ponko::actions::Axis2Binding::Buttons::up: ponko::input::GamepadButton
 pub ponko::actions::Axis2Binding::Drag
 pub ponko::actions::Axis2Binding::Drag::scale: f32
 pub ponko::actions::Axis2Binding::Gamepad
@@ -152,14 +162,28 @@ impl core::clone::Clone for ponko::actions::Axis2Binding
 pub fn ponko::actions::Axis2Binding::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::actions::Axis2Binding
 pub fn ponko::actions::Axis2Binding::eq(&self, &Self) -> bool
+impl core::convert::From<[ponko::input::GamepadButton; 4]> for ponko::actions::Axis2Binding
+pub fn ponko::actions::Axis2Binding::from([ponko::input::GamepadButton; 4]) -> Self
+impl core::convert::From<[ponko::input::Key; 4]> for ponko::actions::Axis2Binding
+pub fn ponko::actions::Axis2Binding::from([ponko::input::Key; 4]) -> Self
+impl core::convert::From<ponko::input::GamepadStick> for ponko::actions::Axis2Binding
+pub fn ponko::actions::Axis2Binding::from(ponko::input::GamepadStick) -> Self
 impl core::fmt::Debug for ponko::actions::Axis2Binding
 pub fn ponko::actions::Axis2Binding::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::actions::Axis2Binding
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for [ponko::input::GamepadButton; 4]
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for [ponko::input::Key; 4]
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for ponko::actions::Axis2Binding
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for ponko::input::GamepadStick
 impl serde_core::ser::Serialize for ponko::actions::Axis2Binding
 pub fn ponko::actions::Axis2Binding::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::actions::Axis2Binding
 pub fn ponko::actions::Axis2Binding::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 #[non_exhaustive] pub enum ponko::actions::AxisBinding
+pub ponko::actions::AxisBinding::Buttons
+pub ponko::actions::AxisBinding::Buttons::negative: ponko::input::GamepadButton
+pub ponko::actions::AxisBinding::Buttons::pad: ponko::actions::GamepadSelector
+pub ponko::actions::AxisBinding::Buttons::positive: ponko::input::GamepadButton
 pub ponko::actions::AxisBinding::Gamepad
 pub ponko::actions::AxisBinding::Gamepad::axis: ponko::input::GamepadAxis
 pub ponko::actions::AxisBinding::Gamepad::deadzone: f32
@@ -181,9 +205,19 @@ impl core::clone::Clone for ponko::actions::AxisBinding
 pub fn ponko::actions::AxisBinding::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::actions::AxisBinding
 pub fn ponko::actions::AxisBinding::eq(&self, &Self) -> bool
+impl core::convert::From<[ponko::input::GamepadButton; 2]> for ponko::actions::AxisBinding
+pub fn ponko::actions::AxisBinding::from([ponko::input::GamepadButton; 2]) -> Self
+impl core::convert::From<[ponko::input::Key; 2]> for ponko::actions::AxisBinding
+pub fn ponko::actions::AxisBinding::from([ponko::input::Key; 2]) -> Self
+impl core::convert::From<ponko::input::GamepadAxis> for ponko::actions::AxisBinding
+pub fn ponko::actions::AxisBinding::from(ponko::input::GamepadAxis) -> Self
 impl core::fmt::Debug for ponko::actions::AxisBinding
 pub fn ponko::actions::AxisBinding::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::actions::AxisBinding
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for [ponko::input::GamepadButton; 2]
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for [ponko::input::Key; 2]
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for ponko::actions::AxisBinding
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for ponko::input::GamepadAxis
 impl serde_core::ser::Serialize for ponko::actions::AxisBinding
 pub fn ponko::actions::AxisBinding::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::actions::AxisBinding
@@ -206,9 +240,22 @@ impl core::clone::Clone for ponko::actions::ButtonBinding
 pub fn ponko::actions::ButtonBinding::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::actions::ButtonBinding
 pub fn ponko::actions::ButtonBinding::eq(&self, &Self) -> bool
+impl core::convert::From<ponko::input::GamepadButton> for ponko::actions::ButtonBinding
+pub fn ponko::actions::ButtonBinding::from(ponko::input::GamepadButton) -> Self
+impl core::convert::From<ponko::input::Key> for ponko::actions::ButtonBinding
+pub fn ponko::actions::ButtonBinding::from(ponko::input::Key) -> Self
+impl core::convert::From<ponko::input::MouseButton> for ponko::actions::ButtonBinding
+pub fn ponko::actions::ButtonBinding::from(ponko::input::MouseButton) -> Self
+impl core::convert::From<ponko::prelude::Gesture> for ponko::actions::ButtonBinding
+pub fn ponko::actions::ButtonBinding::from(ponko::prelude::Gesture) -> Self
 impl core::fmt::Debug for ponko::actions::ButtonBinding
 pub fn ponko::actions::ButtonBinding::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::actions::ButtonBinding
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::actions::ButtonBinding
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::GamepadButton
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::Key
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::MouseButton
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::prelude::Gesture
 impl serde_core::ser::Serialize for ponko::actions::ButtonBinding
 pub fn ponko::actions::ButtonBinding::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::actions::ButtonBinding
@@ -375,11 +422,15 @@ impl core::marker::StructuralPartialEq for ponko::actions::ActionId
 impl ponko::actions::ActionRef for ponko::actions::ActionId
 pub struct ponko::actions::ActionMap
 impl ponko::actions::ActionMap
+pub fn ponko::actions::ActionMap::axis(&mut self, impl core::convert::Into<alloc::string::String>, impl ponko::actions::Bindings<ponko::actions::AxisBinding>)
+pub fn ponko::actions::ActionMap::axis2(&mut self, impl core::convert::Into<alloc::string::String>, impl ponko::actions::Bindings<ponko::actions::Axis2Binding>)
+pub fn ponko::actions::ActionMap::button(&mut self, impl core::convert::Into<alloc::string::String>, impl ponko::actions::Bindings<ponko::actions::ButtonBinding>)
 pub fn ponko::actions::ActionMap::from_json(&str) -> core::result::Result<Self, ponko::error::Error>
 pub fn ponko::actions::ActionMap::get(&self, &str) -> core::option::Option<&ponko::actions::Action>
 pub fn ponko::actions::ActionMap::is_empty(&self) -> bool
 pub fn ponko::actions::ActionMap::iter(&self) -> impl core::iter::traits::exact_size::ExactSizeIterator<Item = (&str, &ponko::actions::Action)> + '_
 pub fn ponko::actions::ActionMap::len(&self) -> usize
+pub fn ponko::actions::ActionMap::move2d(&mut self, impl core::convert::Into<alloc::string::String>)
 pub fn ponko::actions::ActionMap::remove(&mut self, &str)
 pub fn ponko::actions::ActionMap::resolve(&self, &str) -> core::result::Result<ponko::actions::ActionId, ponko::actions::UnknownAction>
 pub fn ponko::actions::ActionMap::set(&mut self, impl core::convert::Into<alloc::string::String>, ponko::actions::Action)
@@ -415,6 +466,30 @@ pub const ponko::actions::PRESS_THRESHOLD: f32
 pub trait ponko::actions::ActionRef: ponko::actions::sealed::Sealed + core::marker::Copy
 impl ponko::actions::ActionRef for ponko::actions::ActionId
 impl<T: core::convert::AsRef<str> + ?core::marker::Sized> ponko::actions::ActionRef for &T
+pub trait ponko::actions::Bindings<B>
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for [ponko::input::GamepadButton; 4]
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for [ponko::input::Key; 4]
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for ponko::actions::Axis2Binding
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for ponko::input::GamepadStick
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for [ponko::input::GamepadButton; 2]
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for [ponko::input::Key; 2]
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for ponko::actions::AxisBinding
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for ponko::input::GamepadAxis
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::actions::ButtonBinding
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::GamepadButton
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::Key
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::MouseButton
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::prelude::Gesture
+impl<B, S1: ponko::actions::Bindings<B>, S2: ponko::actions::Bindings<B>, S3: ponko::actions::Bindings<B>, S4: ponko::actions::Bindings<B>, S5: ponko::actions::Bindings<B>, S6: ponko::actions::Bindings<B>, S7: ponko::actions::Bindings<B>, S8: ponko::actions::Bindings<B>> ponko::actions::Bindings<B> for (S1, S2, S3, S4, S5, S6, S7, S8)
+impl<B, S1: ponko::actions::Bindings<B>, S2: ponko::actions::Bindings<B>, S3: ponko::actions::Bindings<B>, S4: ponko::actions::Bindings<B>, S5: ponko::actions::Bindings<B>, S6: ponko::actions::Bindings<B>, S7: ponko::actions::Bindings<B>> ponko::actions::Bindings<B> for (S1, S2, S3, S4, S5, S6, S7)
+impl<B, S1: ponko::actions::Bindings<B>, S2: ponko::actions::Bindings<B>, S3: ponko::actions::Bindings<B>, S4: ponko::actions::Bindings<B>, S5: ponko::actions::Bindings<B>, S6: ponko::actions::Bindings<B>> ponko::actions::Bindings<B> for (S1, S2, S3, S4, S5, S6)
+impl<B, S1: ponko::actions::Bindings<B>, S2: ponko::actions::Bindings<B>, S3: ponko::actions::Bindings<B>, S4: ponko::actions::Bindings<B>, S5: ponko::actions::Bindings<B>> ponko::actions::Bindings<B> for (S1, S2, S3, S4, S5)
+impl<B, S1: ponko::actions::Bindings<B>, S2: ponko::actions::Bindings<B>, S3: ponko::actions::Bindings<B>, S4: ponko::actions::Bindings<B>> ponko::actions::Bindings<B> for (S1, S2, S3, S4)
+impl<B, S1: ponko::actions::Bindings<B>, S2: ponko::actions::Bindings<B>, S3: ponko::actions::Bindings<B>> ponko::actions::Bindings<B> for (S1, S2, S3)
+impl<B, S1: ponko::actions::Bindings<B>, S2: ponko::actions::Bindings<B>> ponko::actions::Bindings<B> for (S1, S2)
+impl<B, S1: ponko::actions::Bindings<B>> ponko::actions::Bindings<B> for (S1)
+impl<B, S: ponko::actions::Bindings<B>> ponko::actions::Bindings<B> for alloc::vec::Vec<S>
+impl<B, S: ponko::actions::Bindings<B>> ponko::actions::Bindings<B> for core::option::Option<S>
 pub mod ponko::ai
 #[non_exhaustive] pub enum ponko::ai::Curve
 pub ponko::ai::Curve::Cubic
@@ -5792,12 +5867,15 @@ pub fn ponko::input::GamepadAxis::clone(&self) -> Self
 impl core::cmp::Eq for ponko::input::GamepadAxis
 impl core::cmp::PartialEq for ponko::input::GamepadAxis
 pub fn ponko::input::GamepadAxis::eq(&self, &Self) -> bool
+impl core::convert::From<ponko::input::GamepadAxis> for ponko::actions::AxisBinding
+pub fn ponko::actions::AxisBinding::from(ponko::input::GamepadAxis) -> Self
 impl core::fmt::Debug for ponko::input::GamepadAxis
 pub fn ponko::input::GamepadAxis::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::input::GamepadAxis
 pub fn ponko::input::GamepadAxis::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::input::GamepadAxis
 impl core::marker::StructuralPartialEq for ponko::input::GamepadAxis
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for ponko::input::GamepadAxis
 impl serde_core::ser::Serialize for ponko::input::GamepadAxis
 pub fn ponko::input::GamepadAxis::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::input::GamepadAxis
@@ -5825,12 +5903,15 @@ pub fn ponko::input::GamepadButton::clone(&self) -> Self
 impl core::cmp::Eq for ponko::input::GamepadButton
 impl core::cmp::PartialEq for ponko::input::GamepadButton
 pub fn ponko::input::GamepadButton::eq(&self, &Self) -> bool
+impl core::convert::From<ponko::input::GamepadButton> for ponko::actions::ButtonBinding
+pub fn ponko::actions::ButtonBinding::from(ponko::input::GamepadButton) -> Self
 impl core::fmt::Debug for ponko::input::GamepadButton
 pub fn ponko::input::GamepadButton::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::input::GamepadButton
 pub fn ponko::input::GamepadButton::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::input::GamepadButton
 impl core::marker::StructuralPartialEq for ponko::input::GamepadButton
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::GamepadButton
 impl serde_core::ser::Serialize for ponko::input::GamepadButton
 pub fn ponko::input::GamepadButton::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::input::GamepadButton
@@ -5843,12 +5924,15 @@ pub fn ponko::input::GamepadStick::clone(&self) -> Self
 impl core::cmp::Eq for ponko::input::GamepadStick
 impl core::cmp::PartialEq for ponko::input::GamepadStick
 pub fn ponko::input::GamepadStick::eq(&self, &Self) -> bool
+impl core::convert::From<ponko::input::GamepadStick> for ponko::actions::Axis2Binding
+pub fn ponko::actions::Axis2Binding::from(ponko::input::GamepadStick) -> Self
 impl core::fmt::Debug for ponko::input::GamepadStick
 pub fn ponko::input::GamepadStick::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::input::GamepadStick
 pub fn ponko::input::GamepadStick::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::input::GamepadStick
 impl core::marker::StructuralPartialEq for ponko::input::GamepadStick
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for ponko::input::GamepadStick
 impl serde_core::ser::Serialize for ponko::input::GamepadStick
 pub fn ponko::input::GamepadStick::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::input::GamepadStick
@@ -5871,12 +5955,15 @@ pub fn ponko::prelude::Gesture::clone(&self) -> Self
 impl core::cmp::Eq for ponko::prelude::Gesture
 impl core::cmp::PartialEq for ponko::prelude::Gesture
 pub fn ponko::prelude::Gesture::eq(&self, &Self) -> bool
+impl core::convert::From<ponko::prelude::Gesture> for ponko::actions::ButtonBinding
+pub fn ponko::actions::ButtonBinding::from(ponko::prelude::Gesture) -> Self
 impl core::fmt::Debug for ponko::prelude::Gesture
 pub fn ponko::prelude::Gesture::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::prelude::Gesture
 pub fn ponko::prelude::Gesture::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::prelude::Gesture
 impl core::marker::StructuralPartialEq for ponko::prelude::Gesture
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::prelude::Gesture
 impl serde_core::ser::Serialize for ponko::prelude::Gesture
 pub fn ponko::prelude::Gesture::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::prelude::Gesture
@@ -6097,12 +6184,15 @@ pub fn ponko::input::Key::clone(&self) -> Self
 impl core::cmp::Eq for ponko::input::Key
 impl core::cmp::PartialEq for ponko::input::Key
 pub fn ponko::input::Key::eq(&self, &Self) -> bool
+impl core::convert::From<ponko::input::Key> for ponko::actions::ButtonBinding
+pub fn ponko::actions::ButtonBinding::from(ponko::input::Key) -> Self
 impl core::fmt::Debug for ponko::input::Key
 pub fn ponko::input::Key::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::input::Key
 pub fn ponko::input::Key::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::input::Key
 impl core::marker::StructuralPartialEq for ponko::input::Key
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::Key
 impl serde_core::ser::Serialize for ponko::input::Key
 pub fn ponko::input::Key::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::input::Key
@@ -6118,12 +6208,15 @@ pub fn ponko::input::MouseButton::clone(&self) -> Self
 impl core::cmp::Eq for ponko::input::MouseButton
 impl core::cmp::PartialEq for ponko::input::MouseButton
 pub fn ponko::input::MouseButton::eq(&self, &Self) -> bool
+impl core::convert::From<ponko::input::MouseButton> for ponko::actions::ButtonBinding
+pub fn ponko::actions::ButtonBinding::from(ponko::input::MouseButton) -> Self
 impl core::fmt::Debug for ponko::input::MouseButton
 pub fn ponko::input::MouseButton::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::input::MouseButton
 pub fn ponko::input::MouseButton::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::input::MouseButton
 impl core::marker::StructuralPartialEq for ponko::input::MouseButton
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::MouseButton
 impl serde_core::ser::Serialize for ponko::input::MouseButton
 pub fn ponko::input::MouseButton::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::input::MouseButton
@@ -10027,8 +10120,12 @@ pub ponko::prelude::actions::Action::Button(alloc::vec::Vec<ponko::actions::Butt
 impl ponko::actions::Action
 pub fn ponko::actions::Action::axes(&self) -> &[ponko::actions::AxisBinding]
 pub fn ponko::actions::Action::axes2(&self) -> &[ponko::actions::Axis2Binding]
+pub fn ponko::actions::Action::axis(impl ponko::actions::Bindings<ponko::actions::AxisBinding>) -> ponko::actions::Action
+pub fn ponko::actions::Action::axis2(impl ponko::actions::Bindings<ponko::actions::Axis2Binding>) -> ponko::actions::Action
+pub fn ponko::actions::Action::button(impl ponko::actions::Bindings<ponko::actions::ButtonBinding>) -> ponko::actions::Action
 pub fn ponko::actions::Action::buttons(&self) -> &[ponko::actions::ButtonBinding]
 pub fn ponko::actions::Action::for_pad(&self, impl core::convert::Into<ponko::actions::GamepadSelector>) -> ponko::actions::Action
+pub fn ponko::actions::Action::move2d() -> ponko::actions::Action
 impl core::clone::Clone for ponko::actions::Action
 pub fn ponko::actions::Action::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::actions::Action
@@ -10041,6 +10138,12 @@ pub fn ponko::actions::Action::serialize<__S>(&self, __S) -> core::result::Resul
 impl<'de> serde_core::de::Deserialize<'de> for ponko::actions::Action
 pub fn ponko::actions::Action::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 #[non_exhaustive] pub enum ponko::prelude::actions::Axis2Binding
+pub ponko::prelude::actions::Axis2Binding::Buttons
+pub ponko::prelude::actions::Axis2Binding::Buttons::down: ponko::input::GamepadButton
+pub ponko::prelude::actions::Axis2Binding::Buttons::left: ponko::input::GamepadButton
+pub ponko::prelude::actions::Axis2Binding::Buttons::pad: ponko::actions::GamepadSelector
+pub ponko::prelude::actions::Axis2Binding::Buttons::right: ponko::input::GamepadButton
+pub ponko::prelude::actions::Axis2Binding::Buttons::up: ponko::input::GamepadButton
 pub ponko::prelude::actions::Axis2Binding::Drag
 pub ponko::prelude::actions::Axis2Binding::Drag::scale: f32
 pub ponko::prelude::actions::Axis2Binding::Gamepad
@@ -10056,14 +10159,28 @@ impl core::clone::Clone for ponko::actions::Axis2Binding
 pub fn ponko::actions::Axis2Binding::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::actions::Axis2Binding
 pub fn ponko::actions::Axis2Binding::eq(&self, &Self) -> bool
+impl core::convert::From<[ponko::input::GamepadButton; 4]> for ponko::actions::Axis2Binding
+pub fn ponko::actions::Axis2Binding::from([ponko::input::GamepadButton; 4]) -> Self
+impl core::convert::From<[ponko::input::Key; 4]> for ponko::actions::Axis2Binding
+pub fn ponko::actions::Axis2Binding::from([ponko::input::Key; 4]) -> Self
+impl core::convert::From<ponko::input::GamepadStick> for ponko::actions::Axis2Binding
+pub fn ponko::actions::Axis2Binding::from(ponko::input::GamepadStick) -> Self
 impl core::fmt::Debug for ponko::actions::Axis2Binding
 pub fn ponko::actions::Axis2Binding::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::actions::Axis2Binding
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for [ponko::input::GamepadButton; 4]
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for [ponko::input::Key; 4]
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for ponko::actions::Axis2Binding
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for ponko::input::GamepadStick
 impl serde_core::ser::Serialize for ponko::actions::Axis2Binding
 pub fn ponko::actions::Axis2Binding::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::actions::Axis2Binding
 pub fn ponko::actions::Axis2Binding::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 #[non_exhaustive] pub enum ponko::prelude::actions::AxisBinding
+pub ponko::prelude::actions::AxisBinding::Buttons
+pub ponko::prelude::actions::AxisBinding::Buttons::negative: ponko::input::GamepadButton
+pub ponko::prelude::actions::AxisBinding::Buttons::pad: ponko::actions::GamepadSelector
+pub ponko::prelude::actions::AxisBinding::Buttons::positive: ponko::input::GamepadButton
 pub ponko::prelude::actions::AxisBinding::Gamepad
 pub ponko::prelude::actions::AxisBinding::Gamepad::axis: ponko::input::GamepadAxis
 pub ponko::prelude::actions::AxisBinding::Gamepad::deadzone: f32
@@ -10085,9 +10202,19 @@ impl core::clone::Clone for ponko::actions::AxisBinding
 pub fn ponko::actions::AxisBinding::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::actions::AxisBinding
 pub fn ponko::actions::AxisBinding::eq(&self, &Self) -> bool
+impl core::convert::From<[ponko::input::GamepadButton; 2]> for ponko::actions::AxisBinding
+pub fn ponko::actions::AxisBinding::from([ponko::input::GamepadButton; 2]) -> Self
+impl core::convert::From<[ponko::input::Key; 2]> for ponko::actions::AxisBinding
+pub fn ponko::actions::AxisBinding::from([ponko::input::Key; 2]) -> Self
+impl core::convert::From<ponko::input::GamepadAxis> for ponko::actions::AxisBinding
+pub fn ponko::actions::AxisBinding::from(ponko::input::GamepadAxis) -> Self
 impl core::fmt::Debug for ponko::actions::AxisBinding
 pub fn ponko::actions::AxisBinding::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::actions::AxisBinding
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for [ponko::input::GamepadButton; 2]
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for [ponko::input::Key; 2]
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for ponko::actions::AxisBinding
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for ponko::input::GamepadAxis
 impl serde_core::ser::Serialize for ponko::actions::AxisBinding
 pub fn ponko::actions::AxisBinding::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::actions::AxisBinding
@@ -10110,9 +10237,22 @@ impl core::clone::Clone for ponko::actions::ButtonBinding
 pub fn ponko::actions::ButtonBinding::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::actions::ButtonBinding
 pub fn ponko::actions::ButtonBinding::eq(&self, &Self) -> bool
+impl core::convert::From<ponko::input::GamepadButton> for ponko::actions::ButtonBinding
+pub fn ponko::actions::ButtonBinding::from(ponko::input::GamepadButton) -> Self
+impl core::convert::From<ponko::input::Key> for ponko::actions::ButtonBinding
+pub fn ponko::actions::ButtonBinding::from(ponko::input::Key) -> Self
+impl core::convert::From<ponko::input::MouseButton> for ponko::actions::ButtonBinding
+pub fn ponko::actions::ButtonBinding::from(ponko::input::MouseButton) -> Self
+impl core::convert::From<ponko::prelude::Gesture> for ponko::actions::ButtonBinding
+pub fn ponko::actions::ButtonBinding::from(ponko::prelude::Gesture) -> Self
 impl core::fmt::Debug for ponko::actions::ButtonBinding
 pub fn ponko::actions::ButtonBinding::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::actions::ButtonBinding
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::actions::ButtonBinding
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::GamepadButton
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::Key
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::MouseButton
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::prelude::Gesture
 impl serde_core::ser::Serialize for ponko::actions::ButtonBinding
 pub fn ponko::actions::ButtonBinding::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::actions::ButtonBinding
@@ -10279,11 +10419,15 @@ impl core::marker::StructuralPartialEq for ponko::actions::ActionId
 impl ponko::actions::ActionRef for ponko::actions::ActionId
 pub struct ponko::prelude::actions::ActionMap
 impl ponko::actions::ActionMap
+pub fn ponko::actions::ActionMap::axis(&mut self, impl core::convert::Into<alloc::string::String>, impl ponko::actions::Bindings<ponko::actions::AxisBinding>)
+pub fn ponko::actions::ActionMap::axis2(&mut self, impl core::convert::Into<alloc::string::String>, impl ponko::actions::Bindings<ponko::actions::Axis2Binding>)
+pub fn ponko::actions::ActionMap::button(&mut self, impl core::convert::Into<alloc::string::String>, impl ponko::actions::Bindings<ponko::actions::ButtonBinding>)
 pub fn ponko::actions::ActionMap::from_json(&str) -> core::result::Result<Self, ponko::error::Error>
 pub fn ponko::actions::ActionMap::get(&self, &str) -> core::option::Option<&ponko::actions::Action>
 pub fn ponko::actions::ActionMap::is_empty(&self) -> bool
 pub fn ponko::actions::ActionMap::iter(&self) -> impl core::iter::traits::exact_size::ExactSizeIterator<Item = (&str, &ponko::actions::Action)> + '_
 pub fn ponko::actions::ActionMap::len(&self) -> usize
+pub fn ponko::actions::ActionMap::move2d(&mut self, impl core::convert::Into<alloc::string::String>)
 pub fn ponko::actions::ActionMap::remove(&mut self, &str)
 pub fn ponko::actions::ActionMap::resolve(&self, &str) -> core::result::Result<ponko::actions::ActionId, ponko::actions::UnknownAction>
 pub fn ponko::actions::ActionMap::set(&mut self, impl core::convert::Into<alloc::string::String>, ponko::actions::Action)
@@ -10319,6 +10463,30 @@ pub const ponko::prelude::actions::PRESS_THRESHOLD: f32
 pub trait ponko::prelude::actions::ActionRef: ponko::actions::sealed::Sealed + core::marker::Copy
 impl ponko::actions::ActionRef for ponko::actions::ActionId
 impl<T: core::convert::AsRef<str> + ?core::marker::Sized> ponko::actions::ActionRef for &T
+pub trait ponko::prelude::actions::Bindings<B>
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for [ponko::input::GamepadButton; 4]
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for [ponko::input::Key; 4]
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for ponko::actions::Axis2Binding
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for ponko::input::GamepadStick
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for [ponko::input::GamepadButton; 2]
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for [ponko::input::Key; 2]
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for ponko::actions::AxisBinding
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for ponko::input::GamepadAxis
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::actions::ButtonBinding
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::GamepadButton
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::Key
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::MouseButton
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::prelude::Gesture
+impl<B, S1: ponko::actions::Bindings<B>, S2: ponko::actions::Bindings<B>, S3: ponko::actions::Bindings<B>, S4: ponko::actions::Bindings<B>, S5: ponko::actions::Bindings<B>, S6: ponko::actions::Bindings<B>, S7: ponko::actions::Bindings<B>, S8: ponko::actions::Bindings<B>> ponko::actions::Bindings<B> for (S1, S2, S3, S4, S5, S6, S7, S8)
+impl<B, S1: ponko::actions::Bindings<B>, S2: ponko::actions::Bindings<B>, S3: ponko::actions::Bindings<B>, S4: ponko::actions::Bindings<B>, S5: ponko::actions::Bindings<B>, S6: ponko::actions::Bindings<B>, S7: ponko::actions::Bindings<B>> ponko::actions::Bindings<B> for (S1, S2, S3, S4, S5, S6, S7)
+impl<B, S1: ponko::actions::Bindings<B>, S2: ponko::actions::Bindings<B>, S3: ponko::actions::Bindings<B>, S4: ponko::actions::Bindings<B>, S5: ponko::actions::Bindings<B>, S6: ponko::actions::Bindings<B>> ponko::actions::Bindings<B> for (S1, S2, S3, S4, S5, S6)
+impl<B, S1: ponko::actions::Bindings<B>, S2: ponko::actions::Bindings<B>, S3: ponko::actions::Bindings<B>, S4: ponko::actions::Bindings<B>, S5: ponko::actions::Bindings<B>> ponko::actions::Bindings<B> for (S1, S2, S3, S4, S5)
+impl<B, S1: ponko::actions::Bindings<B>, S2: ponko::actions::Bindings<B>, S3: ponko::actions::Bindings<B>, S4: ponko::actions::Bindings<B>> ponko::actions::Bindings<B> for (S1, S2, S3, S4)
+impl<B, S1: ponko::actions::Bindings<B>, S2: ponko::actions::Bindings<B>, S3: ponko::actions::Bindings<B>> ponko::actions::Bindings<B> for (S1, S2, S3)
+impl<B, S1: ponko::actions::Bindings<B>, S2: ponko::actions::Bindings<B>> ponko::actions::Bindings<B> for (S1, S2)
+impl<B, S1: ponko::actions::Bindings<B>> ponko::actions::Bindings<B> for (S1)
+impl<B, S: ponko::actions::Bindings<B>> ponko::actions::Bindings<B> for alloc::vec::Vec<S>
+impl<B, S: ponko::actions::Bindings<B>> ponko::actions::Bindings<B> for core::option::Option<S>
 pub mod ponko::prelude::d2
 #[non_exhaustive] pub enum ponko::prelude::d2::ParticleShape
 pub ponko::prelude::d2::ParticleShape::Circle
@@ -12360,8 +12528,12 @@ pub ponko::prelude::Action::Button(alloc::vec::Vec<ponko::actions::ButtonBinding
 impl ponko::actions::Action
 pub fn ponko::actions::Action::axes(&self) -> &[ponko::actions::AxisBinding]
 pub fn ponko::actions::Action::axes2(&self) -> &[ponko::actions::Axis2Binding]
+pub fn ponko::actions::Action::axis(impl ponko::actions::Bindings<ponko::actions::AxisBinding>) -> ponko::actions::Action
+pub fn ponko::actions::Action::axis2(impl ponko::actions::Bindings<ponko::actions::Axis2Binding>) -> ponko::actions::Action
+pub fn ponko::actions::Action::button(impl ponko::actions::Bindings<ponko::actions::ButtonBinding>) -> ponko::actions::Action
 pub fn ponko::actions::Action::buttons(&self) -> &[ponko::actions::ButtonBinding]
 pub fn ponko::actions::Action::for_pad(&self, impl core::convert::Into<ponko::actions::GamepadSelector>) -> ponko::actions::Action
+pub fn ponko::actions::Action::move2d() -> ponko::actions::Action
 impl core::clone::Clone for ponko::actions::Action
 pub fn ponko::actions::Action::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::actions::Action
@@ -12374,6 +12546,12 @@ pub fn ponko::actions::Action::serialize<__S>(&self, __S) -> core::result::Resul
 impl<'de> serde_core::de::Deserialize<'de> for ponko::actions::Action
 pub fn ponko::actions::Action::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 #[non_exhaustive] pub enum ponko::prelude::Axis2Binding
+pub ponko::prelude::Axis2Binding::Buttons
+pub ponko::prelude::Axis2Binding::Buttons::down: ponko::input::GamepadButton
+pub ponko::prelude::Axis2Binding::Buttons::left: ponko::input::GamepadButton
+pub ponko::prelude::Axis2Binding::Buttons::pad: ponko::actions::GamepadSelector
+pub ponko::prelude::Axis2Binding::Buttons::right: ponko::input::GamepadButton
+pub ponko::prelude::Axis2Binding::Buttons::up: ponko::input::GamepadButton
 pub ponko::prelude::Axis2Binding::Drag
 pub ponko::prelude::Axis2Binding::Drag::scale: f32
 pub ponko::prelude::Axis2Binding::Gamepad
@@ -12389,14 +12567,28 @@ impl core::clone::Clone for ponko::actions::Axis2Binding
 pub fn ponko::actions::Axis2Binding::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::actions::Axis2Binding
 pub fn ponko::actions::Axis2Binding::eq(&self, &Self) -> bool
+impl core::convert::From<[ponko::input::GamepadButton; 4]> for ponko::actions::Axis2Binding
+pub fn ponko::actions::Axis2Binding::from([ponko::input::GamepadButton; 4]) -> Self
+impl core::convert::From<[ponko::input::Key; 4]> for ponko::actions::Axis2Binding
+pub fn ponko::actions::Axis2Binding::from([ponko::input::Key; 4]) -> Self
+impl core::convert::From<ponko::input::GamepadStick> for ponko::actions::Axis2Binding
+pub fn ponko::actions::Axis2Binding::from(ponko::input::GamepadStick) -> Self
 impl core::fmt::Debug for ponko::actions::Axis2Binding
 pub fn ponko::actions::Axis2Binding::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::actions::Axis2Binding
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for [ponko::input::GamepadButton; 4]
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for [ponko::input::Key; 4]
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for ponko::actions::Axis2Binding
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for ponko::input::GamepadStick
 impl serde_core::ser::Serialize for ponko::actions::Axis2Binding
 pub fn ponko::actions::Axis2Binding::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::actions::Axis2Binding
 pub fn ponko::actions::Axis2Binding::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 #[non_exhaustive] pub enum ponko::prelude::AxisBinding
+pub ponko::prelude::AxisBinding::Buttons
+pub ponko::prelude::AxisBinding::Buttons::negative: ponko::input::GamepadButton
+pub ponko::prelude::AxisBinding::Buttons::pad: ponko::actions::GamepadSelector
+pub ponko::prelude::AxisBinding::Buttons::positive: ponko::input::GamepadButton
 pub ponko::prelude::AxisBinding::Gamepad
 pub ponko::prelude::AxisBinding::Gamepad::axis: ponko::input::GamepadAxis
 pub ponko::prelude::AxisBinding::Gamepad::deadzone: f32
@@ -12418,9 +12610,19 @@ impl core::clone::Clone for ponko::actions::AxisBinding
 pub fn ponko::actions::AxisBinding::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::actions::AxisBinding
 pub fn ponko::actions::AxisBinding::eq(&self, &Self) -> bool
+impl core::convert::From<[ponko::input::GamepadButton; 2]> for ponko::actions::AxisBinding
+pub fn ponko::actions::AxisBinding::from([ponko::input::GamepadButton; 2]) -> Self
+impl core::convert::From<[ponko::input::Key; 2]> for ponko::actions::AxisBinding
+pub fn ponko::actions::AxisBinding::from([ponko::input::Key; 2]) -> Self
+impl core::convert::From<ponko::input::GamepadAxis> for ponko::actions::AxisBinding
+pub fn ponko::actions::AxisBinding::from(ponko::input::GamepadAxis) -> Self
 impl core::fmt::Debug for ponko::actions::AxisBinding
 pub fn ponko::actions::AxisBinding::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::actions::AxisBinding
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for [ponko::input::GamepadButton; 2]
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for [ponko::input::Key; 2]
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for ponko::actions::AxisBinding
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for ponko::input::GamepadAxis
 impl serde_core::ser::Serialize for ponko::actions::AxisBinding
 pub fn ponko::actions::AxisBinding::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::actions::AxisBinding
@@ -12462,9 +12664,22 @@ impl core::clone::Clone for ponko::actions::ButtonBinding
 pub fn ponko::actions::ButtonBinding::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::actions::ButtonBinding
 pub fn ponko::actions::ButtonBinding::eq(&self, &Self) -> bool
+impl core::convert::From<ponko::input::GamepadButton> for ponko::actions::ButtonBinding
+pub fn ponko::actions::ButtonBinding::from(ponko::input::GamepadButton) -> Self
+impl core::convert::From<ponko::input::Key> for ponko::actions::ButtonBinding
+pub fn ponko::actions::ButtonBinding::from(ponko::input::Key) -> Self
+impl core::convert::From<ponko::input::MouseButton> for ponko::actions::ButtonBinding
+pub fn ponko::actions::ButtonBinding::from(ponko::input::MouseButton) -> Self
+impl core::convert::From<ponko::prelude::Gesture> for ponko::actions::ButtonBinding
+pub fn ponko::actions::ButtonBinding::from(ponko::prelude::Gesture) -> Self
 impl core::fmt::Debug for ponko::actions::ButtonBinding
 pub fn ponko::actions::ButtonBinding::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::actions::ButtonBinding
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::actions::ButtonBinding
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::GamepadButton
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::Key
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::MouseButton
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::prelude::Gesture
 impl serde_core::ser::Serialize for ponko::actions::ButtonBinding
 pub fn ponko::actions::ButtonBinding::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::actions::ButtonBinding
@@ -12519,12 +12734,15 @@ pub fn ponko::input::GamepadAxis::clone(&self) -> Self
 impl core::cmp::Eq for ponko::input::GamepadAxis
 impl core::cmp::PartialEq for ponko::input::GamepadAxis
 pub fn ponko::input::GamepadAxis::eq(&self, &Self) -> bool
+impl core::convert::From<ponko::input::GamepadAxis> for ponko::actions::AxisBinding
+pub fn ponko::actions::AxisBinding::from(ponko::input::GamepadAxis) -> Self
 impl core::fmt::Debug for ponko::input::GamepadAxis
 pub fn ponko::input::GamepadAxis::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::input::GamepadAxis
 pub fn ponko::input::GamepadAxis::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::input::GamepadAxis
 impl core::marker::StructuralPartialEq for ponko::input::GamepadAxis
+impl ponko::actions::Bindings<ponko::actions::AxisBinding> for ponko::input::GamepadAxis
 impl serde_core::ser::Serialize for ponko::input::GamepadAxis
 pub fn ponko::input::GamepadAxis::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::input::GamepadAxis
@@ -12552,12 +12770,15 @@ pub fn ponko::input::GamepadButton::clone(&self) -> Self
 impl core::cmp::Eq for ponko::input::GamepadButton
 impl core::cmp::PartialEq for ponko::input::GamepadButton
 pub fn ponko::input::GamepadButton::eq(&self, &Self) -> bool
+impl core::convert::From<ponko::input::GamepadButton> for ponko::actions::ButtonBinding
+pub fn ponko::actions::ButtonBinding::from(ponko::input::GamepadButton) -> Self
 impl core::fmt::Debug for ponko::input::GamepadButton
 pub fn ponko::input::GamepadButton::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::input::GamepadButton
 pub fn ponko::input::GamepadButton::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::input::GamepadButton
 impl core::marker::StructuralPartialEq for ponko::input::GamepadButton
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::GamepadButton
 impl serde_core::ser::Serialize for ponko::input::GamepadButton
 pub fn ponko::input::GamepadButton::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::input::GamepadButton
@@ -12591,12 +12812,15 @@ pub fn ponko::input::GamepadStick::clone(&self) -> Self
 impl core::cmp::Eq for ponko::input::GamepadStick
 impl core::cmp::PartialEq for ponko::input::GamepadStick
 pub fn ponko::input::GamepadStick::eq(&self, &Self) -> bool
+impl core::convert::From<ponko::input::GamepadStick> for ponko::actions::Axis2Binding
+pub fn ponko::actions::Axis2Binding::from(ponko::input::GamepadStick) -> Self
 impl core::fmt::Debug for ponko::input::GamepadStick
 pub fn ponko::input::GamepadStick::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::input::GamepadStick
 pub fn ponko::input::GamepadStick::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::input::GamepadStick
 impl core::marker::StructuralPartialEq for ponko::input::GamepadStick
+impl ponko::actions::Bindings<ponko::actions::Axis2Binding> for ponko::input::GamepadStick
 impl serde_core::ser::Serialize for ponko::input::GamepadStick
 pub fn ponko::input::GamepadStick::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::input::GamepadStick
@@ -12619,12 +12843,15 @@ pub fn ponko::prelude::Gesture::clone(&self) -> Self
 impl core::cmp::Eq for ponko::prelude::Gesture
 impl core::cmp::PartialEq for ponko::prelude::Gesture
 pub fn ponko::prelude::Gesture::eq(&self, &Self) -> bool
+impl core::convert::From<ponko::prelude::Gesture> for ponko::actions::ButtonBinding
+pub fn ponko::actions::ButtonBinding::from(ponko::prelude::Gesture) -> Self
 impl core::fmt::Debug for ponko::prelude::Gesture
 pub fn ponko::prelude::Gesture::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::prelude::Gesture
 pub fn ponko::prelude::Gesture::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::prelude::Gesture
 impl core::marker::StructuralPartialEq for ponko::prelude::Gesture
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::prelude::Gesture
 impl serde_core::ser::Serialize for ponko::prelude::Gesture
 pub fn ponko::prelude::Gesture::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::prelude::Gesture
@@ -12734,12 +12961,15 @@ pub fn ponko::input::Key::clone(&self) -> Self
 impl core::cmp::Eq for ponko::input::Key
 impl core::cmp::PartialEq for ponko::input::Key
 pub fn ponko::input::Key::eq(&self, &Self) -> bool
+impl core::convert::From<ponko::input::Key> for ponko::actions::ButtonBinding
+pub fn ponko::actions::ButtonBinding::from(ponko::input::Key) -> Self
 impl core::fmt::Debug for ponko::input::Key
 pub fn ponko::input::Key::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::input::Key
 pub fn ponko::input::Key::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::input::Key
 impl core::marker::StructuralPartialEq for ponko::input::Key
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::Key
 impl serde_core::ser::Serialize for ponko::input::Key
 pub fn ponko::input::Key::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::input::Key
@@ -12755,12 +12985,15 @@ pub fn ponko::input::MouseButton::clone(&self) -> Self
 impl core::cmp::Eq for ponko::input::MouseButton
 impl core::cmp::PartialEq for ponko::input::MouseButton
 pub fn ponko::input::MouseButton::eq(&self, &Self) -> bool
+impl core::convert::From<ponko::input::MouseButton> for ponko::actions::ButtonBinding
+pub fn ponko::actions::ButtonBinding::from(ponko::input::MouseButton) -> Self
 impl core::fmt::Debug for ponko::input::MouseButton
 pub fn ponko::input::MouseButton::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::input::MouseButton
 pub fn ponko::input::MouseButton::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::input::MouseButton
 impl core::marker::StructuralPartialEq for ponko::input::MouseButton
+impl ponko::actions::Bindings<ponko::actions::ButtonBinding> for ponko::input::MouseButton
 impl serde_core::ser::Serialize for ponko::input::MouseButton
 pub fn ponko::input::MouseButton::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::input::MouseButton
@@ -12897,11 +13130,15 @@ impl core::marker::StructuralPartialEq for ponko::actions::ActionId
 impl ponko::actions::ActionRef for ponko::actions::ActionId
 pub struct ponko::prelude::ActionMap
 impl ponko::actions::ActionMap
+pub fn ponko::actions::ActionMap::axis(&mut self, impl core::convert::Into<alloc::string::String>, impl ponko::actions::Bindings<ponko::actions::AxisBinding>)
+pub fn ponko::actions::ActionMap::axis2(&mut self, impl core::convert::Into<alloc::string::String>, impl ponko::actions::Bindings<ponko::actions::Axis2Binding>)
+pub fn ponko::actions::ActionMap::button(&mut self, impl core::convert::Into<alloc::string::String>, impl ponko::actions::Bindings<ponko::actions::ButtonBinding>)
 pub fn ponko::actions::ActionMap::from_json(&str) -> core::result::Result<Self, ponko::error::Error>
 pub fn ponko::actions::ActionMap::get(&self, &str) -> core::option::Option<&ponko::actions::Action>
 pub fn ponko::actions::ActionMap::is_empty(&self) -> bool
 pub fn ponko::actions::ActionMap::iter(&self) -> impl core::iter::traits::exact_size::ExactSizeIterator<Item = (&str, &ponko::actions::Action)> + '_
 pub fn ponko::actions::ActionMap::len(&self) -> usize
+pub fn ponko::actions::ActionMap::move2d(&mut self, impl core::convert::Into<alloc::string::String>)
 pub fn ponko::actions::ActionMap::remove(&mut self, &str)
 pub fn ponko::actions::ActionMap::resolve(&self, &str) -> core::result::Result<ponko::actions::ActionId, ponko::actions::UnknownAction>
 pub fn ponko::actions::ActionMap::set(&mut self, impl core::convert::Into<alloc::string::String>, ponko::actions::Action)

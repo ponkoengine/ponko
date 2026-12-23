@@ -647,8 +647,10 @@ impl RollbackRunner<'_> {
             };
         }
         let systems = &*self.systems;
-        ctx.events
-            .restore_state(&from.events, |reader| systems.iter().any(|s| s.id == reader));
+        ctx.events.restore_state(&from.events, |reader| {
+            let id = reader & !crate::events::BATCH_READER;
+            systems.iter().any(|s| s.id == id)
+        });
         ctx.set_sim_tick(from.tick);
     }
 }
@@ -811,6 +813,7 @@ fn run_one(s: &mut System, ctx: &mut Ctx, timing_index: usize) {
     let start = Instant::now();
     ctx.system_index = timing_index;
     ctx.events.reader = s.id;
+    ctx.events.run += 1;
     // Change filters in this system report what happened since it last ran.
     ctx.world.set_changes_since(s.changes_seen.in_world(&ctx.world));
     ctx.sync_services();

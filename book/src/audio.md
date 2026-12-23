@@ -246,7 +246,7 @@ order on the bus's mix before its volume:
 Values out of range are clamped. Changing settings is smooth. Adding,
 removing or reordering effects, or changing a delay's time, rebuilds the bus
 (and the buses under it); the sounds playing there carry on from where they
-were. A low-pass at 20 kHz changes nothing, which makes it the usual
+were, fades and music waiting for its beat too. A low-pass at 20 kHz changes nothing, which makes it the usual
 placeholder for a snapshot to lower. Every bus also runs two small effects
 of the engine's own, after its chain: the level meter that ducking listens
 to and the ducker.

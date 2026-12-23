@@ -43,6 +43,28 @@ pub(crate) unsafe extern "C-unwind" fn drop_ptr<T>(p: *mut u8) {
     unsafe { p.cast::<T>().drop_in_place() }
 }
 
+/// What `#[derive(Component)]` noticed about a type, for the engine's
+/// reflection. Not part of the API.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Described {
+    /// `#[component(name = "..")]`.
+    pub name: Option<&'static str>,
+    /// Whether the engine reflects the type.
+    pub reflect: Reflect,
+}
+
+/// See [`Described`].
+#[derive(Clone, Copy, Debug, Default)]
+pub enum Reflect {
+    /// Nothing is known: no serde derives, a generic type, or no derive.
+    #[default]
+    Unknown,
+    /// `#[component(no_reflect)]`.
+    Never,
+    /// The type has serde's traits; this reflects it in a world.
+    Serde(fn(&mut crate::World)),
+}
+
 /// What the world knows about a component type.
 #[derive(Clone, Debug)]
 pub struct ComponentInfo {
@@ -55,6 +77,8 @@ pub struct ComponentInfo {
     /// How a world snapshot copies values (see `World::save_snapshot`), if
     /// the type is `Clone`.
     pub(crate) clone: Option<crate::snapshot::CloneFn>,
+    /// What the derive said about the type.
+    pub(crate) described: Described,
 }
 
 impl ComponentInfo {
@@ -71,6 +95,12 @@ impl ComponentInfo {
     #[must_use]
     pub fn name(&self) -> &str {
         &self.name
+    }
+    /// What the derive said about the type. Not part of the API.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn __described(&self) -> Described {
+        self.described
     }
     /// Size and alignment of one value.
     ///

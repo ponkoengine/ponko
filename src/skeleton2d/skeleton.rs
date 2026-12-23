@@ -258,15 +258,32 @@ impl Skeleton {
     }
 
     /// Plays new `data` (a hot reload of the file): the same clip or state
-    /// by name keeps playing from the same point if it is still there,
-    /// parameters keep their values by name, the rest starts over.
+    /// by name keeps playing from the same point if it is still there;
+    /// parameters, the attachments the game set and its IK mixes and targets
+    /// stay by name; the rest starts over.
     pub(crate) fn rebind(&mut self, data: Arc<SkeletonData>) {
         let old = std::mem::replace(&mut self.data, data);
         let (play, entered) = (self.play, self.entered);
         let old_graph = self.graph.clone();
         let old_parameters = std::mem::take(&mut self.parameters);
         let skin = old.skins.get(self.skin).cloned();
+        let overrides = std::mem::take(&mut self.overrides);
+        let ik_mix = std::mem::take(&mut self.ik_mix);
+        let ik_targets = std::mem::take(&mut self.ik_targets);
         self.bind();
+        for (slot, set) in old.slots.iter().zip(overrides) {
+            if let (Some(i), Some(_)) = (self.data.slot(&slot.name), &set) {
+                self.overrides[i] = set;
+            }
+        }
+        for ((ik, mix), target) in old.ik.iter().zip(ik_mix).zip(ik_targets) {
+            if let Some(i) = self.data.ik_constraint(&ik.name) {
+                if mix != ik.mix {
+                    self.ik_mix[i] = mix;
+                }
+                self.ik_targets[i] = target;
+            }
+        }
         self.skin = skin.and_then(|s| self.data.skin(&s)).unwrap_or(0);
         if let (Some(g), Some(old_g)) = (self.graph.clone(), old_graph) {
             for (name, value) in old_g.names.iter().zip(old_parameters) {
@@ -307,6 +324,21 @@ impl Skeleton {
                 play.looping,
             ),
         })
+    }
+
+    /// What the game set with [`set_attachment`](Self::set_attachment), for
+    /// saves: the slot's name and the attachment (`None`: nothing).
+    pub(crate) fn set_attachments(&self) -> impl Iterator<Item = (&str, Option<&str>)> {
+        (self.data.slots.iter().zip(&self.overrides))
+            .filter_map(|(slot, set)| Some((&*slot.name, set.as_ref()?.as_deref())))
+    }
+
+    /// The IK mixes that differ from the data's, for saves: the constraint's
+    /// name and the mix the game set.
+    pub(crate) fn set_ik_mixes(&self) -> impl Iterator<Item = (&str, f32)> {
+        (self.data.ik.iter().zip(&self.ik_mix))
+            .filter(|(ik, mix)| ik.mix != **mix)
+            .map(|(ik, mix)| (&*ik.name, *mix))
     }
 
     /// Restores what [`playing`](Self::playing) saved, without a fade.
@@ -1757,6 +1789,30 @@ mod tests {
         s.crossfade("pushed", 1.0);
         s.update(0.25);
         assert!((offset(&s) - 2.5).abs() < 1e-5, "{}", offset(&s));
+    }
+
+    #[test]
+    fn a_hot_reload_keeps_what_the_game_set_by_name() {
+        let data = |slots: &[&str]| {
+            let mut data = SkeletonData::new();
+            let root = data.add_bone("root", None, BonePose::IDENTITY, 0.0);
+            let hand = data.add_bone("hand", Some(root), BonePose::IDENTITY, 5.0);
+            for slot in slots {
+                data.add_slot(slot, root);
+            }
+            data.add_ik(crate::skeleton2d::IkConstraint::new("reach", &[hand], root));
+            Arc::new(data)
+        };
+        let mut s = Skeleton::new(data(&["hat", "hand", "belt"]));
+        s.set_attachment(1, Some(Some("sword")));
+        s.set_attachment(2, Some(Some("rope")));
+        s.set_ik_mix(0, 0.25);
+        s.rebind(data(&["cape", "hat", "hand"]));
+        assert_eq!(
+            [0, 1, 2].map(|slot| s.attachment(slot).map(str::to_string)),
+            [None, None, Some("sword".to_string())]
+        );
+        assert_eq!(s.ik_mix, [0.25]);
     }
 
     #[test]

@@ -30,15 +30,7 @@ fn hold(scenario: InputScenario, key: Key, from: u64, to: u64) -> InputScenario 
 struct Move(ActionId);
 
 fn bind_move(ctx: &mut Ctx) {
-    ctx.input.set_action(
-        "move",
-        Action::Axis2(vec![Axis2Binding::Keys {
-            left: Key::A,
-            right: Key::D,
-            up: Key::W,
-            down: Key::S,
-        }]),
-    );
+    ctx.input.set_action("move", Action::move2d()); // WASD, arrow keys, left stick and d-pad
     let movement = ctx.input.action_id("move");
     ctx.world.insert_resource(Move(movement));
 }
@@ -49,18 +41,14 @@ struct Hazard {
     damage: i32,
 }
 
-/// Physics sends `CollisionStarted` once when two colliders begin to touch.
+/// Every pair of a hazard and something with health that began to touch.
 fn hazards_hurt(ctx: &mut Ctx) {
-    for contact in ctx.events.read::<CollisionStarted>() {
-        for (hazard, victim) in [(contact.a, contact.b), (contact.b, contact.a)] {
-            let Some(damage) = ctx.world.get::<Hazard>(hazard).map(|h| h.damage) else {
-                continue;
-            };
-            if let Some(health) = ctx.world.get_mut::<Health>(victim) {
-                health.hp -= damage;
-                ctx.commands.despawn(hazard); // a spent hazard
-            }
+    for (hazard, victim) in ctx.touches::<Hazard, Health>() {
+        let damage = ctx.world.get::<Hazard>(hazard).map_or(0, |h| h.damage);
+        if let Some(health) = ctx.world.get_mut::<Health>(victim) {
+            health.hp -= damage;
         }
+        ctx.world.despawn(hazard); // a spent hazard
     }
 }
 // ANCHOR_END: contact_damage

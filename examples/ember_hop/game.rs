@@ -354,8 +354,6 @@ actions! {
     /// The action names, resolved once at startup.
     pub struct Act {
         movement = "move",
-        dpad_left = "dpad_left",
-        dpad_right = "dpad_right",
         jump = "jump",
         flare = "flare",
         pause = "pause",
@@ -367,71 +365,36 @@ actions! {
 
 /// Keyboard and gamepad, bound to the same names.
 pub fn bindings() -> ActionMap {
-    let pad = GamepadSelector::Any; // whichever controller the player uses
-    let keys = |list: &[Key]| list.iter().map(|&k| ButtonBinding::Key(k)).collect::<Vec<_>>();
-    let with_pad = |mut list: Vec<ButtonBinding>, buttons: &[GamepadButton]| {
-        list.extend(buttons.iter().map(|&button| ButtonBinding::Gamepad { pad, button }));
-        Action::Button(list)
-    };
     let mut map = ActionMap::default();
-    map.set(
+    map.axis(
         "move",
-        Action::Axis(vec![
-            AxisBinding::Keys {
-                negative: Key::A,
-                positive: Key::D,
-            },
-            AxisBinding::Keys {
-                negative: Key::Left,
-                positive: Key::Right,
-            },
-            AxisBinding::Gamepad {
-                pad,
-                axis: GamepadAxis::LeftStickX,
-                deadzone: 0.25,
-            },
-        ]),
+        (
+            [Key::A, Key::D],
+            [Key::Left, Key::Right],
+            GamepadAxis::LeftStickX,
+            [GamepadButton::DPadLeft, GamepadButton::DPadRight],
+        ),
     );
-    map.set("dpad_left", with_pad(vec![], &[GamepadButton::DPadLeft]));
-    map.set("dpad_right", with_pad(vec![], &[GamepadButton::DPadRight]));
-    map.set(
+    map.button(
         "jump",
-        with_pad(
-            keys(&[Key::Space, Key::Up, Key::W, Key::Z, Key::K]),
-            &[GamepadButton::South],
-        ),
+        (Key::Space, Key::Up, Key::W, Key::Z, Key::K, GamepadButton::South),
     );
-    map.set(
+    map.button(
         "flare",
-        with_pad(
-            keys(&[Key::X, Key::J, Key::LeftShift]),
-            &[GamepadButton::West, GamepadButton::RightBumper],
+        (
+            Key::X,
+            Key::J,
+            Key::LeftShift,
+            GamepadButton::West,
+            GamepadButton::RightBumper,
         ),
     );
-    map.set("pause", with_pad(keys(&[Key::Escape, Key::P]), &[GamepadButton::Start]));
+    map.button("pause", (Key::Escape, Key::P, GamepadButton::Start));
     // On a touch screen: a tap starts a run (and resumes), a long press
     // continues the saved one.
-    let touch = |mut action: Action, gesture| {
-        if let Action::Button(list) = &mut action {
-            list.push(ButtonBinding::Gesture(gesture));
-        }
-        action
-    };
-    map.set(
-        "confirm",
-        touch(
-            with_pad(keys(&[Key::Enter, Key::Space]), &[GamepadButton::South]),
-            Gesture::Tap,
-        ),
-    );
-    map.set(
-        "continue",
-        touch(with_pad(keys(&[Key::C]), &[GamepadButton::North]), Gesture::LongPress),
-    );
-    map.set(
-        "back",
-        with_pad(keys(&[Key::Q]), &[GamepadButton::East, GamepadButton::Select]),
-    );
+    map.button("confirm", (Key::Enter, Key::Space, GamepadButton::South, Gesture::Tap));
+    map.button("continue", (Key::C, GamepadButton::North, Gesture::LongPress));
+    map.button("back", (Key::Q, GamepadButton::East, GamepadButton::Select));
     map
 }
 // ANCHOR_END: controls
@@ -480,9 +443,7 @@ pub fn read_input(ctx: &mut Ctx) {
     ctx.input.set_touch_control_shown(act.pause, in_run);
     ctx.world.resource_mut::<Hints>().touch = ctx.input.touch_controls_shown();
     let input = &ctx.input;
-    let dpad =
-        f32::from(u8::from(input.action_down(act.dpad_right))) - f32::from(u8::from(input.action_down(act.dpad_left)));
-    let move_x = (input.action_axis(act.movement) + dpad).clamp(-1.0, 1.0);
+    let move_x = input.action_axis(act.movement);
     let jump_held = input.action_down(act.jump);
     let jump = input.action_pressed(act.jump);
     let flare = input.action_pressed(act.flare);
@@ -521,11 +482,6 @@ impl Plugin for Rules {
             .sim_system(rules)
     }
     fn setup(&self, ctx: &mut Ctx) {
-        ctx.world.reflect::<Player>();
-        ctx.world.reflect::<Spark>();
-        ctx.world.reflect::<Drip>();
-        ctx.world.reflect::<Checkpoint>();
-        ctx.world.reflect::<Exit>();
         ctx.world.reflect_resource::<Run>();
         let art = load_art(ctx);
         ctx.world.insert_resource(art);
@@ -952,11 +908,7 @@ fn play(ctx: &mut Ctx, intent: &Intent, hits: &[CollisionStarted]) {
 
     let art = *ctx.world.resource::<Art>();
     for hit in hits {
-        let other = if hit.a == hero {
-            hit.b
-        } else if hit.b == hero {
-            hit.a
-        } else {
+        let Some(other) = hit.other(hero) else {
             continue;
         };
         if !ctx.world.is_alive(other) || !ctx.world.is_alive(hero) {

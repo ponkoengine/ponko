@@ -3,7 +3,7 @@
 //! that starts part-way into it and, like music, is never made virtual or
 //! counted against the voice limits.
 
-use super::{Audio, AudioBus, AudioEffects, Clip, Handle, SoundParams, StartTime, Voice};
+use super::{Audio, AudioBus, AudioEffects, Clip, Handle, SoundParams, Voice};
 use std::sync::Arc;
 
 impl Audio {
@@ -26,7 +26,7 @@ impl Audio {
         voice.exempt = true;
         voice.position = from.max(0.0);
         self.playing.insert(id, voice);
-        self.realize(id, StartTime::Immediate, None);
+        self.realize(id);
         id
     }
 
