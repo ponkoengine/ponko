@@ -960,7 +960,7 @@ pub const PONKO_THIRD_PERSON_CAMERA_VERSION: u32 = 2;
 /// walls with `ponko_third_person_camera_update_physics`. Move the
 /// character along `ponko_third_person_camera_flat_forward` for "forward"
 /// (and `_flat_right` for right). The fields from `current_pivot` to
-/// `started` are its state.
+/// `started`, and `shoulder_in`, are its state.
 ///
 /// Version 1: the fields up to `started`. Version 2 adds the rest.
 #[repr(C)]
@@ -978,7 +978,8 @@ pub struct PonkoThirdPersonCamera {
     pub distance: f32,
     /// How high above the target the pivot is. Default 1.5.
     pub height: f32,
-    /// How far right of the pivot (over the shoulder). Default 0.
+    /// How far right of the pivot (over the shoulder), closer to it beside a
+    /// wall. Default 0.
     pub shoulder: f32,
     /// Lowest pitch. Default -1.2.
     pub min_pitch: f32,
@@ -1007,6 +1008,9 @@ pub struct PonkoThirdPersonCamera {
     /// Characters and dynamic bodies on those layers stop it as well, while
     /// the engine updates it. Default false.
     pub stopped_by_bodies: bool,
+    /// State: how much closer to the head than `shoulder` the camera is now,
+    /// for a wall.
+    pub shoulder_in: f32,
 }
 const _: () =
     assert!(offset_of!(PonkoThirdPersonCamera, struct_size) == 0 && offset_of!(PonkoThirdPersonCamera, version) == 4);
@@ -1016,7 +1020,7 @@ impl Versioned for PonkoThirdPersonCamera {
     fn len_of(version: u32) -> Option<usize> {
         match version {
             1 => Some(end_of!(Self, started: bool)),
-            2 => Some(end_of!(Self, stopped_by_bodies: bool)),
+            2 => Some(end_of!(Self, shoulder_in: f32)),
             _ => None,
         }
     }
@@ -1047,6 +1051,7 @@ fn third_to_c(t: &ThirdPersonCamera) -> PonkoThirdPersonCamera {
         started: t.started,
         walls,
         stopped_by_bodies,
+        shoulder_in: t.shoulder_in,
     }
 }
 
@@ -1067,6 +1072,7 @@ fn third_from_c(c: &PonkoThirdPersonCamera) -> ThirdPersonCamera {
     t.current_distance = c.current_distance;
     t.last_pivot = v3(c.last_pivot);
     t.started = c.started;
+    t.shoulder_in = c.shoulder_in;
     #[cfg(feature = "physics3d")]
     {
         t.walls = crate::collision_layers::seen_from_c(c.walls);

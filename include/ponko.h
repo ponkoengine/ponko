@@ -4512,6 +4512,7 @@ typedef struct PonkoThirdPersonCamera {
   bool started;
   struct PonkoCollisionGroups walls;
   bool stopped_by_bodies;
+  float shoulder_in;
 } PonkoThirdPersonCamera;
 
 typedef struct PonkoViewModel {

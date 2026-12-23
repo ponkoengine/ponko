@@ -527,4 +527,31 @@ mod three {
         assert!(near(chase_with(rig, barrel)));
         assert!(far(chase_with(rig, sword)), "never the hero's own");
     }
+
+    #[cfg(feature = "physics3d")]
+    #[test]
+    fn over_the_shoulder_the_camera_stays_on_the_heros_side_of_a_wall() {
+        let seen = Rc::new(RefCell::new(None));
+        let out = seen.clone();
+        let mut rig = ThirdPersonCamera::default();
+        (rig.shoulder, rig.pitch) = (0.5, 0.0);
+        Game::new("cover", 800, 600)
+            .physics3d(Vec3::ZERO)
+            .headless_frames(true)
+            .add(Phase::Late, move |ctx: &mut Ctx| {
+                *out.borrow_mut() = Some(ctx.scene3d.camera.position)
+            })
+            .run_headless_with(5, move |ctx| {
+                ctx.world.insert_resource(rig);
+                ctx.world
+                    .spawn((Transform::default(), Character::new(1.8, 0.3), CameraTarget));
+                // Thin enough for the camera to be past it at the shoulder.
+                let wall = Transform::at(vec3(0.36, 1.5, 0.0));
+                let shape = Collider::cuboid(vec3(0.02, 10.0, 20.0));
+                ctx.world.spawn((wall, RigidBody::fixed(), shape));
+            });
+        let at = seen.borrow().unwrap();
+        assert!(at.x > 0.1 && at.x <= 0.15, "beside the head, not in the wall: {at}");
+        assert!((at.z - 5.0).abs() < 1e-2, "with all its distance: {at}");
+    }
 }
