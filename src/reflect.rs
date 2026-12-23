@@ -28,7 +28,7 @@ mod animation;
 mod builtin_schemas;
 mod capture;
 mod derived;
-mod floats;
+pub(crate) mod floats;
 mod hash;
 mod migrate;
 mod particles;
