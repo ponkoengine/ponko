@@ -242,7 +242,7 @@ fn relay_never_crosses_rooms() {
 fn relay_needs_a_room() {
     let mut l = Lobby::new(1, limits());
     let e = l.clients[0].relay(None, Lane::Reliable, b"x").unwrap_err();
-    assert_eq!(e.kind(), std::io::ErrorKind::NotConnected);
+    assert_eq!(e.kind(), ponko::error::ErrorKind::Network);
 }
 
 #[test]

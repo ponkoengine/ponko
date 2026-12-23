@@ -631,14 +631,14 @@ impl std::fmt::Display for GpuTier {
 }
 
 impl std::str::FromStr for GpuTier {
-    type Err = String;
+    type Err = crate::error::Error;
 
     /// `webgl2`, `baseline` or `desktop` (any case).
-    fn from_str(s: &str) -> Result<Self, String> {
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
         GpuTier::ALL
             .into_iter()
             .find(|t| t.name().eq_ignore_ascii_case(s.trim()))
-            .ok_or_else(|| format!("unknown GPU tier {s:?}: use webgl2, baseline or desktop"))
+            .ok_or_else(|| format!("unknown GPU tier {s:?}: use webgl2, baseline or desktop").into())
     }
 }
 
@@ -1578,6 +1578,7 @@ mod tests {
             "webgl"
                 .parse::<GpuTier>()
                 .unwrap_err()
+                .message()
                 .contains("webgl2, baseline or desktop")
         );
         let json = serde_json::to_value(GpuTier::Baseline.report()).unwrap();

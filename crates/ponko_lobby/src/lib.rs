@@ -600,9 +600,9 @@ impl LobbyServer {
         }
     }
 
-    fn socket_error(&mut self, e: std::io::Error) {
+    fn socket_error(&mut self, e: ponko::error::Error) {
         self.stats.socket_errors += 1;
-        self.last_error = Some(e.to_string());
+        self.last_error = Some(e.message().to_owned());
     }
 
     /// The latest socket error of an endpoint, for logs. The server keeps
@@ -1213,7 +1213,7 @@ impl LobbyServer {
             let Some(conn) = self.conns.get(&member) else { continue };
             if let Err(e) = self.endpoints[conn.endpoint].send(conn.peer, Lane::Reliable, &bytes) {
                 self.stats.socket_errors += 1;
-                self.last_error = Some(e.to_string());
+                self.last_error = Some(e.message().to_owned());
             }
         }
     }

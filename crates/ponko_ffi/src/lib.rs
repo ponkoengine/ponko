@@ -473,6 +473,9 @@ pub enum PonkoErrorKind {
     /// The GPU stopped while the game ran (`PONKO_WINDOW_EVENT_GPU_LOST`);
     /// `ponko_last_error()` says why.
     PONKO_ERROR_GPU_LOST = 11,
+    /// A connection failed or isn't there: the port is taken, the address is
+    /// unknown or refuses, or the peer isn't connected.
+    PONKO_ERROR_NETWORK = 12,
 }
 impl From<ponko::prelude::ErrorKind> for PonkoErrorKind {
     fn from(kind: ponko::prelude::ErrorKind) -> Self {
@@ -488,6 +491,7 @@ impl From<ponko::prelude::ErrorKind> for PonkoErrorKind {
             K::Limit => PonkoErrorKind::PONKO_ERROR_LIMIT,
             K::Invalid => PonkoErrorKind::PONKO_ERROR_INVALID,
             K::GpuLost => PonkoErrorKind::PONKO_ERROR_GPU_LOST,
+            K::Network => PonkoErrorKind::PONKO_ERROR_NETWORK,
             _ => PonkoErrorKind::PONKO_ERROR_OTHER,
         }
     }
@@ -971,7 +975,7 @@ pub extern "C" fn ponko_last_error_path() -> *const c_char {
 #[unsafe(no_mangle)]
 pub extern "C" fn ponko_error_kind_name(kind: u32) -> *const c_char {
     use PonkoErrorKind::*;
-    const KINDS: [(PonkoErrorKind, &std::ffi::CStr); 12] = [
+    const KINDS: [(PonkoErrorKind, &std::ffi::CStr); 13] = [
         (PONKO_ERROR_NONE, c"none"),
         (PONKO_ERROR_NOT_FOUND, c"not found"),
         (PONKO_ERROR_IO, c"io"),
@@ -984,6 +988,7 @@ pub extern "C" fn ponko_error_kind_name(kind: u32) -> *const c_char {
         (PONKO_ERROR_INVALID, c"invalid"),
         (PONKO_ERROR_OTHER, c"other"),
         (PONKO_ERROR_GPU_LOST, c"gpu lost"),
+        (PONKO_ERROR_NETWORK, c"network"),
     ];
     KINDS
         .iter()

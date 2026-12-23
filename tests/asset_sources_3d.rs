@@ -39,9 +39,9 @@ impl AssetSource for Counting {
     fn id(&self) -> &str {
         self.id
     }
-    fn read(&self, name: &str) -> std::io::Result<Vec<u8>> {
+    fn read(&self, name: &str) -> Result<Vec<u8>, Error> {
         if name != self.name {
-            return Err(std::io::ErrorKind::NotFound.into());
+            return Err(Error::new(ErrorKind::NotFound, format!("no {name:?}")));
         }
         self.reads.set(self.reads.get() + 1);
         Ok(self.bytes.clone())
