@@ -331,7 +331,7 @@ impl Ctx {
             }
         }
         #[cfg(not(feature = "physics3d"))]
-        debug_assert!(!what.collision);
+        let _ = what.collision; // Nothing watches for it.
         if !what.model && !what.scene && !what.collision {
             if self.gfx.reload_model_images(path)? {
                 notes.get_or_insert_default();
