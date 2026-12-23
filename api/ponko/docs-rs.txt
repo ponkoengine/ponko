@@ -1849,7 +1849,9 @@ pub fn ponko::audio::Audio::stop_music(&mut self, f32, ponko::audio::Quantize)
 impl ponko::audio::Audio
 pub fn ponko::audio::Audio::play_at(&mut self, ponko::audio::Sound, glam::f32::vec3::Vec3, ponko::d3::AudioSettings) -> ponko::audio::Playing
 impl ponko::audio::Audio
+pub fn ponko::audio::Audio::plays_while_hidden(&self) -> bool
 pub fn ponko::audio::Audio::session_category(&self) -> ponko::audio::AudioSessionCategory
+pub fn ponko::audio::Audio::set_play_while_hidden(&mut self, bool)
 pub fn ponko::audio::Audio::set_session_category(&mut self, ponko::audio::AudioSessionCategory) -> core::result::Result<(), ponko::error::Error>
 impl core::default::Default for ponko::audio::Audio
 pub fn ponko::audio::Audio::default() -> Self
