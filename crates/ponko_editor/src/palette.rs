@@ -228,7 +228,9 @@ fn component_rows(editor: &Editor, typed: &str, accent: Color32) -> Vec<Row> {
                 icon: about::icon(name, component.from_game),
                 color: component.from_game.then_some(accent),
                 name: title,
-                about: if fits {
+                about: if let Some(feature) = editor.missing_feature(name).filter(|_| fits) {
+                    format!("Adds the {feature} feature to Cargo.toml. {help}")
+                } else if fits {
                     help
                 } else {
                     "Not for this kind of entity".into()
@@ -468,6 +470,7 @@ fn go(editor: &mut Editor, run: Do, place: Option<Place>) {
 
 /// Gives the selected entities component `name` as a new one is.
 pub fn add_component(editor: &mut Editor, name: &str) {
+    editor.provide_for(name);
     let (Some(level), catalog) = editor.level_and_catalog() else {
         return;
     };

@@ -35,9 +35,8 @@ Regenerate the C header with:
 cbindgen --config crates/ponko_ffi/cbindgen.toml crates/ponko_ffi > include/ponko.h
 ```
 
-The native check regenerates it and fails if the committed copy differs, checks every
-dynamic export, and runs the retained ABI 3 baseline header and layouts (see
-`crates/ponko_ffi/tests/fixtures/abi/README.md`).
+The native check regenerates it and fails if the committed copy differs, and
+checks every dynamic export.
 
 ## Environment and build settings
 

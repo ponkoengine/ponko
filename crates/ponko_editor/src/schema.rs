@@ -1,7 +1,7 @@
 //! What components there are, and the shape of each: the engine's own, and
 //! the game's once it told us (`project.rs` runs it for the list).
 
-use std::collections::{BTreeMap, btree_map::Entry};
+use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 use serde_json::{Map, Value, json};
 
@@ -29,6 +29,8 @@ impl Component {
 #[derive(Debug, Clone, Default)]
 pub struct Catalog {
     list: BTreeMap<String, Component>,
+    /// All that the game has, the engine's in it too.
+    in_game: BTreeSet<String>,
     resources: BTreeMap<String, Component>,
     /// Goes up with every change.
     version: usize,
@@ -59,6 +61,9 @@ impl Catalog {
         let all = of("components").into_iter().map(|item| (item, true));
         for (item, is_component) in all.chain(of("resources").into_iter().map(|item| (item, false))) {
             let Some(name) = item["name"].as_str() else { continue };
+            if from_game {
+                self.in_game.insert(name.to_string());
+            }
             let known = |value: &Value| (!value.is_null()).then(|| value.clone());
             let component = Component {
                 name: name.to_string(),
@@ -85,8 +90,14 @@ impl Catalog {
     /// Forgets the game's components, before reading them again.
     pub fn forget_game(&mut self) {
         self.list.retain(|_, c| !c.from_game);
+        self.in_game.clear();
         self.resources.retain(|_, c| !c.from_game);
         self.version += 1;
+    }
+
+    /// Whether the game said that it has component `name`.
+    pub fn in_game(&self, name: &str) -> bool {
+        self.in_game.contains(name)
     }
 
     /// Another number whenever something in it changed.
@@ -270,6 +281,50 @@ pub fn guess(value: &Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_component_that_only_some_engines_have_names_its_feature() {
+        let list = crate::stage::components();
+        let names = list["components"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["name"].as_str().unwrap());
+        let (some, all): (Vec<&str>, Vec<&str>) = names.partition(|name| ponko::reflect::feature_of(name).is_some());
+        assert!(some.contains(&"Collider") && some.contains(&"Transform3D"));
+        // What an engine without features has.
+        const EVERY: [&str; 23] = [
+            "Animation",
+            "Attached",
+            "Blackboard",
+            "Brain",
+            "CameraTarget",
+            "Children",
+            "DirectionalLight2D",
+            "Disabled",
+            "EntityName",
+            "Hidden",
+            "Occluder2D",
+            "ParticleEmitter2D",
+            "PointLight2D",
+            "PrefabInstance",
+            "PrefabParts",
+            "RenderLayers",
+            "SaveRegion",
+            "Shared",
+            "Skeleton2D",
+            "SmoothMotion",
+            "SpotLight2D",
+            "Sprite",
+            "Transform2D",
+        ];
+        let forgotten: Vec<&&str> = all.iter().filter(|name| !EVERY.contains(name)).collect();
+        assert!(
+            forgotten.is_empty(),
+            "new components: say which feature has them, in FEATURE_COMPONENTS of the engine, or add them here if \
+             every engine has them: {forgotten:?}"
+        );
+    }
 
     #[test]
     fn the_engine_list_comes_first_and_the_games_goes_away() {

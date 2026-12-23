@@ -11,8 +11,9 @@ Crates that tumble down a hill, a first-person character that walks up
 slopes and stairs, a car that drives over the terrain, rays that find what
 the player is looking at: 3D
 rigid-body physics on [rapier](https://rapier.rs), designed like the
-[2D physics](physics.md). It's behind the `physics3d` feature (which turns
-on `3d`):
+[2D physics](physics.md). A new 3D project (`ponko new --3d` or the
+editor) has it on, with gravity. In another one it's behind the `physics3d`
+feature (which turns on `3d`):
 
 ```toml
 ponko = { version = "0.2", features = ["physics3d"] }

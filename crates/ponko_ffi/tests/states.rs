@@ -390,3 +390,69 @@ fn a_builder_that_returns_no_root_gets_an_empty_screen() {
     }
     assert!(seen.iter().all(|(_, state, up)| *state == PAUSED && *up), "{seen:?}");
 }
+
+/// Counts its calls through `user`, and that it was freed (100 each).
+unsafe extern "C" fn stop_rain(_: *mut PonkoCtx, user: *mut c_void) {
+    unsafe { *user.cast::<u32>() += 1 }
+}
+
+unsafe extern "C" fn drop_rain(user: *mut c_void) {
+    unsafe { *user.cast::<u32>() += 100 }
+}
+
+unsafe extern "C" fn start_level(ctx: *mut PonkoCtx, user: *mut c_void) {
+    unsafe {
+        let world = ponko_ctx_world(ctx);
+        let mut level = 0;
+        assert_eq!(ponko_spawn(world, std::ptr::null(), 0, &mut level), PONKO_OK);
+        assert_eq!(ponko_despawn_on_exit(world, level, PLAYING), PONKO_OK);
+        assert_eq!(ponko_despawn_on_exit(world, u64::MAX, PLAYING), PONKO_NOT_FOUND);
+        assert_eq!(
+            ponko_ctx_on_exit(ctx, PLAYING, Some(stop_rain), user, Some(drop_rain)),
+            PONKO_OK
+        );
+        assert_eq!(
+            ponko_ctx_on_exit(ctx, PLAYING, None, user, Some(drop_rain)),
+            PONKO_INVALID_ARGUMENT
+        );
+    }
+}
+
+#[test]
+fn what_belongs_to_a_state_goes_with_it() {
+    let mut rain = 0u32;
+    let user = (&raw mut rain).cast::<c_void>();
+    let mut run = Run::default();
+    let mut world = null_mut();
+    unsafe {
+        let g = ponko_game_new(c"belongs".as_ptr(), 1, 1);
+        assert_eq!(ponko_game_state(g, TITLE), PONKO_OK);
+        assert_eq!(ponko_game_on_enter(g, PLAYING, Some(start_level), user), PONKO_OK);
+        assert_eq!(
+            ponko_game_sim_system(g, c"menus".as_ptr(), 1, Some(back_to_title), (&raw mut run).cast()),
+            PONKO_OK
+        );
+        assert_eq!(ponko_game_run_headless(g, 6, None, null_mut(), &mut world), PONKO_OK);
+        assert_eq!(rain, 101, "run once, then freed");
+        assert_eq!(run.played, 1, "the level was there while playing");
+        let mut left = 9;
+        assert_eq!(ponko_world_len(world, &mut left), PONKO_OK);
+        assert_eq!(left, 0);
+        ponko_world_free(world);
+    }
+}
+
+unsafe extern "C" fn back_to_title(ctx: *mut PonkoCtx, user: *mut c_void) {
+    unsafe {
+        match ponko_ctx_sim_tick(ctx) {
+            0 => assert_eq!(ponko_ctx_set_state(ctx, PLAYING), PONKO_OK),
+            2 => {
+                let mut n = 0;
+                assert_eq!(ponko_world_len(ponko_ctx_world(ctx), &mut n), PONKO_OK);
+                run_of(user).played = n as u32;
+                assert_eq!(ponko_ctx_set_state(ctx, TITLE), PONKO_OK);
+            }
+            _ => {}
+        }
+    }
+}

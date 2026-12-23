@@ -9,6 +9,7 @@ use ponko::prelude::*;
 use ponko::schedule::Alone;
 use ponko::state::{Condition, Next, State};
 use ponko::system_view::SystemView;
+use ponko::ui::ScreenMode;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -705,7 +706,6 @@ fn record_screens(ctx: &mut Ctx) {
 }
 
 fn screens_game(initial: Screen) -> Game {
-    use ponko::ui::ScreenMode;
     Game::new("screens", 800, 600)
         .state(initial)
         .state_screen(Screen::Title, ScreenMode::Modeless, named_screen("title"))
@@ -837,4 +837,307 @@ fn a_state_screen_leaves_the_ui_events_to_the_game() {
         "{heard:?}"
     );
     assert_eq!(world.resource::<State<Screen>>().get(), &Screen::Playing);
+}
+
+// ---- What belongs to a state ------------------------------------------------
+
+#[derive(Component, Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+struct Named(u8);
+
+fn names(world: &mut World) -> Vec<u8> {
+    let mut names: Vec<u8> = world.query::<&Named>().iter().map(|n| n.0).collect();
+    names.sort_unstable();
+    names
+}
+
+fn at(x: f32) -> ponko::d2::Transform {
+    ponko::d2::Transform::at(vec2(x, 0.0))
+}
+
+/// Play spawns a parent (1) with a child (2) and a grandchild (3), the pause
+/// menu an entity of its own (9); 0 belongs to nothing.
+fn belongings() -> Game {
+    Game::new("t", 1, 1)
+        .state(Screen::Title)
+        .setup(|ctx| {
+            ctx.world.reflect::<Named>();
+            ctx.world.spawn((Named(0),));
+        })
+        .on_enter(Screen::Playing, |ctx: &mut Ctx| {
+            let parent = ctx.world.spawn((Named(1), at(0.0), DespawnOnExit(Screen::Playing)));
+            let child = ctx.world.spawn((Named(2), at(1.0)));
+            let hidden = ctx.world.spawn((Named(3), at(2.0)));
+            ctx.world.set_parent(child, parent).unwrap();
+            ctx.world.set_parent(hidden, child).unwrap();
+            ctx.world.set_disabled(hidden, true);
+        })
+        .on_enter(Screen::Paused, |ctx: &mut Ctx| {
+            ctx.world.spawn((Named(9), DespawnOnExit(Screen::Paused)));
+        })
+}
+
+/// The names alive on each tick.
+fn alive_each_tick(game: Game, ticks: u64) -> Vec<Vec<u8>> {
+    let mut world = game
+        .sim_system(|ctx| {
+            let mut all: Vec<u8> = ctx
+                .world
+                .query::<&Named>()
+                .include_disabled()
+                .iter()
+                .map(|n| n.0)
+                .collect();
+            all.sort_unstable();
+            match ctx.world.get_resource_mut::<Vec<Vec<u8>>>() {
+                Some(seen) => seen.push(all),
+                None => ctx.world.insert_resource(vec![all]),
+            }
+        })
+        .run_headless(ticks);
+    std::mem::take(world.resource_mut::<Vec<Vec<u8>>>())
+}
+
+#[test]
+fn what_belongs_to_a_state_goes_with_its_children_when_it_is_left() {
+    let game = belongings()
+        .sim_system(at_tick(0, |ctx| ctx.set_state(Screen::Playing)))
+        .sim_system(at_tick(1, |ctx| ctx.push_state(Screen::Paused)))
+        .sim_system(at_tick(2, |ctx| ctx.pop_state::<Screen>()))
+        .sim_system(at_tick(3, |ctx| ctx.push_state(Screen::Paused)))
+        .sim_system(at_tick(4, |ctx| ctx.set_state(Screen::Title)));
+    assert_eq!(
+        alive_each_tick(game, 6),
+        [
+            vec![0],
+            vec![0, 1, 2, 3],
+            vec![0, 1, 2, 3, 9], // a push leaves nothing
+            vec![0, 1, 2, 3],    // a pop takes what the menu had
+            vec![0, 1, 2, 3, 9],
+            vec![0], // a set leaves the whole stack
+        ]
+    );
+}
+
+#[test]
+fn a_restart_takes_what_the_last_round_left_and_exit_work_still_finds_it() {
+    let game = belongings()
+        .on_exit(Screen::Playing, |ctx: &mut Ctx| {
+            assert_eq!(
+                names(&mut ctx.world),
+                [0, 1, 2],
+                "the disabled one is hidden from queries"
+            );
+        })
+        .sim_system(at_tick(0, |ctx| ctx.set_state(Screen::Playing)))
+        .sim_system(at_tick(2, |ctx| ctx.set_state(Screen::Playing)));
+    assert_eq!(alive_each_tick(game, 4)[3], [0, 1, 2, 3], "one round, not two");
+}
+
+#[test]
+fn a_state_pushed_over_itself_keeps_its_things_until_the_last_one_is_left() {
+    let game = Game::new("t", 1, 1)
+        .state(Screen::Options)
+        .setup(|ctx| {
+            ctx.world.spawn((Named(1), DespawnOnExit(Screen::Options)));
+        })
+        .sim_system(at_tick(0, |ctx| ctx.push_state(Screen::Options)))
+        .sim_system(at_tick(1, |ctx| ctx.pop_state::<Screen>()))
+        .sim_system(at_tick(2, |ctx| ctx.set_state(Screen::Title)));
+    assert_eq!(alive_each_tick(game, 4), [vec![1], vec![1], vec![1], vec![]]);
+}
+
+#[test]
+fn a_state_with_data_is_left_for_the_next_value() {
+    #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+    struct Level(u8);
+    let mut world = Game::new("t", 1, 1)
+        .state(Level(1))
+        .on_enter(Level(1), |ctx: &mut Ctx| {
+            ctx.world.spawn((Named(1), DespawnOnExit(Level(1))));
+        })
+        .on_enter(Level(2), |ctx: &mut Ctx| {
+            ctx.world.spawn((Named(2), DespawnOnExit(Level(2))));
+        })
+        .sim_system(at_tick(1, |ctx| ctx.set_state(Level(2))))
+        .run_headless(3);
+    assert_eq!(names(&mut world), [2]);
+}
+
+#[test]
+fn a_loaded_save_still_knows_what_belongs_to_its_state() {
+    let dir = std::env::temp_dir().join(format!("ponko-states-belong-{}", std::process::id()));
+    belongings()
+        .data_dir(&dir)
+        .sim_system(at_tick(0, |ctx| ctx.set_state(Screen::Playing)))
+        .sim_system(at_tick(1, |ctx| ctx.push_state(Screen::Paused)))
+        .sim_system(at_tick(2, |ctx| ctx.save_world("slot").unwrap()))
+        .run_headless(3);
+    // Another run, on its title screen, loads the paused game.
+    let loaded = |then: fn(&mut Ctx)| {
+        let mut ticks = 0;
+        let mut world = belongings()
+            .data_dir(&dir)
+            .sim_system(move |ctx: &mut Ctx| {
+                match ticks {
+                    0 => ctx.load_world("slot").unwrap(),
+                    1 => then(ctx),
+                    _ => {}
+                }
+                ticks += 1;
+            })
+            .run_headless(3);
+        let mut all: Vec<u8> = world.query::<&Named>().include_disabled().iter().map(|n| n.0).collect();
+        all.sort_unstable();
+        all
+    };
+    assert_eq!(loaded(|_| {}), [0, 1, 2, 3, 9]);
+    assert_eq!(loaded(|ctx| ctx.pop_state::<Screen>()), [0, 1, 2, 3]);
+    assert_eq!(loaded(|ctx| ctx.set_state(Screen::Title)), [0]);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_level_goes_whole_with_what_was_hung_on_it() {
+    let world = Game::new("t", 1, 1)
+        .state(Screen::Playing)
+        .on_enter(Screen::Playing, |ctx: &mut Ctx| {
+            let level = ctx.spawn_level("tutorial_2d/cove.tmx", Vec2::ZERO).unwrap();
+            let inside = ctx.spawn_level("tutorial_2d/cove.tmx", vec2(2000.0, 0.0)).unwrap();
+            ctx.world.set_parent(inside, level).unwrap();
+            ctx.world.insert(level, DespawnOnExit(Screen::Playing));
+            assert!(ctx.world.len() > 4);
+        })
+        .sim_system(at_tick(1, |ctx| ctx.set_state(Screen::Title)))
+        .run_headless(3);
+    assert_eq!(world.len(), 0, "both levels, their layers and objects");
+}
+
+/// What [`Ctx::on_exit`] ran, in order.
+#[derive(Default)]
+struct Ended(Vec<&'static str>);
+
+fn ends(ctx: &mut Ctx, state: Screen, what: &'static str) {
+    ctx.on_exit(state, move |ctx| ctx.world.resource_mut::<Ended>().0.push(what));
+}
+
+#[test]
+fn work_given_for_the_next_exit_runs_once_after_the_games_own() {
+    let world = Game::new("t", 1, 1)
+        .state(Screen::Playing)
+        .setup(|ctx| ctx.world.insert_resource(Ended::default()))
+        .on_enter(Screen::Playing, |ctx: &mut Ctx| {
+            ends(ctx, Screen::Playing, "rain");
+            ends(ctx, Screen::Playing, "music");
+            ends(ctx, Screen::Paused, "menu");
+        })
+        .on_exit(Screen::Playing, |ctx: &mut Ctx| {
+            ctx.world.resource_mut::<Ended>().0.push("game")
+        })
+        .sim_system(at_tick(1, |ctx| ctx.push_state(Screen::Paused)))
+        .sim_system(at_tick(2, |ctx| {
+            assert!(ctx.world.resource::<Ended>().0.is_empty(), "a push leaves nothing");
+            ctx.pop_state::<Screen>();
+        }))
+        .sim_system(at_tick(3, |ctx| ctx.set_state(Screen::Title)))
+        .sim_system(at_tick(5, |ctx| ctx.push_state(Screen::Options)))
+        .sim_system(at_tick(6, |ctx| ctx.pop_state::<Screen>()))
+        .run_headless(8);
+    assert_eq!(world.resource::<Ended>().0, ["menu", "game", "rain", "music"]);
+}
+
+#[test]
+fn loading_a_save_of_another_state_ends_what_the_old_one_had() {
+    let dir = std::env::temp_dir().join(format!("ponko-states-ended-{}", std::process::id()));
+    let mut ticks = 0;
+    let world = Game::new("t", 800, 600)
+        .data_dir(&dir)
+        .headless_frames(true)
+        .state(Screen::Title)
+        .state_screen(Screen::Playing, ScreenMode::Modal, named_screen("hud"))
+        .state_screen(Screen::Title, ScreenMode::Modal, named_screen("title"))
+        .setup(|ctx| ctx.world.insert_resource(Ended::default()))
+        .on_enter(Screen::Playing, |ctx: &mut Ctx| ends(ctx, Screen::Playing, "rain"))
+        .sim_system(move |ctx: &mut Ctx| {
+            match ticks {
+                0 => ctx.save_world("title").unwrap(),
+                1 => ctx.set_state(Screen::Playing),
+                3 => {
+                    assert!(ctx.ui.find("hud").is_some() && ctx.ui.find("title").is_none());
+                    ctx.load_world("title").unwrap();
+                }
+                5 => {
+                    assert_eq!(ctx.world.resource::<Ended>().0, ["rain"]);
+                    assert!(ctx.ui.find("hud").is_none() && ctx.ui.find("title").is_some());
+                }
+                _ => {}
+            }
+            ticks += 1;
+        })
+        .run_headless(6);
+    assert_eq!(world.resource::<State<Screen>>().get(), &Screen::Title);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+#[should_panic(expected = "no state of type")]
+fn exit_work_needs_a_state() {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| ctx.on_exit(Screen::Title, |_| {}));
+}
+
+// The guide's example ("What belongs to a state", book/src/states.md).
+mod guide {
+    use ponko::prelude::*;
+    use serde::{Deserialize, Serialize};
+
+    // ANCHOR: belongs
+    #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+    enum Screen {
+        Title,
+        Playing,
+    }
+
+    fn open_menu(ctx: &mut Ctx) {
+        let crab = ctx.gfx.load_texture("crab.png");
+        let at = d2::Transform::at(vec2(400.0, 200.0));
+        ctx.world.spawn((at, Sprite::new(crab), DespawnOnExit(Screen::Title)));
+    }
+
+    fn start_level(ctx: &mut Ctx) {
+        // The whole level: its layers, objects and colliders.
+        let level = ctx
+            .spawn_level("tutorial_2d/cove.tmx", Vec2::ZERO)
+            .expect("the level loads");
+        ctx.world.insert(level, DespawnOnExit(Screen::Playing));
+
+        let sea = ctx.audio.load_sound("tutorial_2d/coin.wav");
+        let sea = ctx.audio.play_ex(sea, SoundParams::default().with_looping(true));
+        ctx.on_exit(Screen::Playing, move |ctx| ctx.audio.stop(sea));
+    }
+
+    fn game() -> Game {
+        Game::new("Cove", 960, 540)
+            .state(Screen::Title)
+            .on_enter(Screen::Title, open_menu)
+            .on_enter(Screen::Playing, start_level)
+    }
+    // ANCHOR_END: belongs
+
+    #[test]
+    fn the_menu_and_the_level_leave_nothing_behind() {
+        let mut counts = Vec::new();
+        let world = game()
+            .sim_system(move |ctx: &mut Ctx| {
+                counts.push(ctx.world.len());
+                match ctx.time.sim_tick() {
+                    0 | 4 => ctx.set_state(Screen::Playing),
+                    2 | 6 => ctx.set_state(Screen::Title),
+                    8 => ctx.world.insert_resource(std::mem::take(&mut counts)),
+                    _ => {}
+                }
+            })
+            .run_headless(9);
+        let counts = world.resource::<Vec<usize>>();
+        assert_eq!((counts[0], counts[3], counts[7]), (1, 1, 1), "only the logo");
+        assert!(counts[1] > 2 && counts[1] == counts[5], "only the level: {counts:?}");
+    }
 }

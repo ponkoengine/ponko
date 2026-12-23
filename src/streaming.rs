@@ -1550,6 +1550,24 @@ impl crate::gfx::Graphics {
         }
     }
 
+    /// Whether streamed texture `name` is there or on its way.
+    pub(crate) fn knows_streamed_texture(&self, name: &str) -> bool {
+        self.streaming.textures.get(name).is_some_and(|t| {
+            t.state != AssetState::Failed && t.texture.is_none_or(|t| self.textures_live.contains(t.id))
+        })
+    }
+
+    /// Frees streamed texture `name`, wherever its stream is.
+    pub(crate) fn free_streamed_texture(&mut self, name: &str) {
+        match self.streaming.textures.get(name).map(|t| t.texture) {
+            Some(Some(texture)) => self.free(texture),
+            Some(None) => {
+                self.streaming.textures.remove(name);
+            }
+            None => {}
+        }
+    }
+
     fn max_texture_side(&self) -> u32 {
         if self.headless {
             return u32::MAX;

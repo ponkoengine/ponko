@@ -176,18 +176,9 @@ the library yourself, make the same check at startup:
 {{#include ../../examples/cpp/guide.c:abi_check}}
 ```
 
-Within a version, existing functions and struct layouts never change and new
-releases only add functions and enum values, except for the
-[unstable functions](#unstable-functions). The version was 2 in 0.1 and 0.2,
-and is 3 from 0.3.0 on (on `main` now), which is also 1.0's.
-[The 1.0 C ABI](c-abi-1.0.md) lists everything ABI 3 changed, with a script
-that renames the calls. A program built against ABI 2 has to be rebuilt; the
-functions it finds missing fail with an error that says so.
-
-A later version won't take a function away without notice: `ponko.h` marks it
-with `PONKO_DEPRECATED_WITH_NOTE`, naming what to call instead, and compilers
-warn at each call. `-DPONKO_NO_DEPRECATION_WARNINGS` silences that. Nothing is
-marked today.
+Until 1.0 a minor release may change the ABI, so rebuild a program when you take a
+new library. [The C ABI](c-abi.md) has the rules for names, structs and the
+version.
 
 ## A C++ game
 
@@ -492,7 +483,7 @@ to it. The full rule is in
 | `PonkoParticleSettings3DEx` | `ponko_particle_settings3d_ex_defaults`, `ponko_ctx_set_particle_emitter3d_ex` | `softness`: soft particles; version 2 (not in 0.2.0: on `main`, for 0.3.0): `direction` (a `PonkoParticleDirection3D`), `direction_axis` and `turbulence_*` ([ambient effects](3d.md#ambient-effects-directions-turbulence-and-live-changes)); `ponko_ctx_particle_set_rate`, `_set_gravity`, `_set_color_keys` and `_set_turbulence` change a live emitter |
 | `PonkoCamera3DEx` | `ponko_ctx_camera3d_ex`, `ponko_ctx_set_camera3d_ex`, `ponko_camera3d_ex_from` | `occlusion_culling` and `particles` (whether it draws particles, trails and lines) |
 | `PonkoTargetCameraEx` | `ponko_ctx_set_target_cameras_ex`, `ponko_ctx_target_camera_ex`, `ponko_target_camera_ex_from` | `particles`, `debug_draw`, culling box and background (version 3), per target camera |
-| `PonkoDrawParams`, `PonkoTextParams` | `ponko_draw_params_defaults`, `ponko_ctx_draw_ex`, `ponko_ctx_draw_styled`; `ponko_text_params_defaults`, `ponko_ctx_draw_text_ex` | the options of drawing a texture and a text (no plain struct); versioned since ABI 3 |
+| `PonkoDrawParams`, `PonkoTextParams` | `ponko_draw_params_defaults`, `ponko_ctx_draw_ex`, `ponko_ctx_draw_styled`; `ponko_text_params_defaults`, `ponko_ctx_draw_text_ex` | the options of drawing a texture and a text (no plain struct) |
 | `PonkoIcon` | `ponko_icon_defaults`, `ponko_ctx_render_icon` | size, view direction, field of view, exposure, background and colour of an item icon; part materials are arguments |
 | `PonkoWindowModeEx`, `PonkoWindowVideoModeEx` | `ponko_ctx_window_mode_ex`, `ponko_ctx_window_set_mode_ex`, `ponko_ctx_window_video_mode_ex` | new in this release (no plain struct): the [window](window.md#c-and-c) mode and a monitor's exclusive modes |
 | `PonkoWindowPropertiesEx`, `PonkoWindowStateEx`, `PonkoWindowMonitorEx`, `PonkoWindowImageEx`, `PonkoWindowEventEx` | `ponko_ctx_window_properties_ex`, `ponko_ctx_window_state_ex`, `ponko_ctx_window_monitor_ex`, `ponko_ctx_window_set_icon_ex`, `ponko_ctx_window_set_cursor_image_ex`, `ponko_ctx_window_event_ex` | new in this release: requested and reported window state, monitors, icon and cursor images, window events |

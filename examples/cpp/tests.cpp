@@ -1935,6 +1935,14 @@ static void handle_lifecycle() {
         ctx.free(pixel);
         auto house = ctx.load_mesh("models/house.glb");
         CHECK(ctx.asset_owner_name(ponko::asset_class::mesh, house.id) == "models/house.glb");
+        CHECK(!ctx.mesh_part(house, "no such part"));
+        ctx.add_asset_source(ponko::memory_source("materials")
+            .with("stone.json", std::string(R"({"format":"ponko-material","version":1,"roughness":0.3,"metalic":1})"))
+            .with("plain.json", std::string(R"({"format":"ponko-material","version":1})")));
+        auto stone = ctx.load_material("stone.json");
+        CHECK(ctx.is_live(stone) && ctx.load_material("stone.json").id == stone.id);
+        CHECK(ctx.material_problems("stone.json").find("metallic") != std::string::npos);
+        CHECK(ctx.is_live(ctx.load_sprite_material("plain.json")) && ctx.material_problems("plain.json").empty());
         CHECK(ctx.unload_mesh("models/house.glb") && !ctx.is_live(house));
         CHECK(!ctx.unload_mesh("models/house.glb"));
         throws([&] { ctx.asset_count(static_cast<ponko::asset_class>(99)); });
@@ -3937,6 +3945,7 @@ static void native_coverage() {
         CHECK(missing.value_or(ponko::texture{}).id == 0);
         CHECK(!ctx.try_load_font("no/such.ttf") && !ctx.try_load_sound("no/such.ogg"));
         CHECK(!ctx.try_load_stream("no/such.ogg") && !ctx.try_load_mesh("no/such.glb"));
+        CHECK(!ctx.try_load_material("no/such.json") && !ctx.try_load_sprite_material("no/such.json"));
         bool thrown = false;
         try { ctx.load_texture("no/such.png"); } catch (const ponko::error& e) {
             thrown = e.kind() == PONKO_ERROR_NOT_FOUND && e.path() == "no/such.png";
@@ -5131,6 +5140,43 @@ static void versioned_descriptors_retargeting_and_prediction() {
 // order, changes at the end of the tick that asks, a save and a load, a
 // timed state, and a system with a condition.
 enum class screen : std::uint32_t { title, playing, paused, fading };
+
+// What belongs to a state goes with it: entities with their children, the
+// work given to ctx.on_exit, and an asset group with what no other has.
+static void what_belongs_to_a_state() {
+    int menus = 0, stopped = 0;
+    ponko::game g("belongs", 1, 1);
+    g.state(screen::playing)
+        .on_enter(screen::playing, [&stopped](ponko::ctx& ctx) {
+            auto w = ctx.world();
+            const auto level = w.spawn(PonkoTransform2D{});
+            w.set_parent(w.spawn(PonkoTransform2D{}), level);
+            w.despawn_on_exit(level, screen::playing);
+            ctx.on_exit(screen::playing, [&stopped](ponko::ctx&) { stopped++; });
+        })
+        .on_enter(screen::paused, [](ponko::ctx& ctx) {
+            auto w = ctx.world();
+            w.despawn_on_exit(w.spawn(PonkoTransform2D{}), screen::paused);
+        })
+        .sim_system([&](ponko::ctx& ctx) {
+            switch (ctx.sim_tick()) {
+            case 1: ctx.push_state(screen::paused); break;
+            case 2: menus = static_cast<int>(ctx.world().size()); CHECK(stopped == 0); ctx.pop_state(); break;
+            case 3: CHECK(ctx.world().size() == 2); ctx.set_state(screen::title); break;
+            case 4: CHECK(ctx.world().size() == 0 && stopped == 1); break;
+            default: break;
+            }
+        });
+    g.run_headless(5);
+    CHECK(menus == 3);
+    ponko::game groups("groups", 1, 1);
+    groups.setup([](ponko::ctx& ctx) {
+        const auto id = ctx.start_asset_group(ponko::asset_group("cave"));
+        ctx.free_asset_group(id);
+        CHECK(ctx.asset_group_state(id) == ponko::group_state::freed && ctx.find_asset_group("cave") == 0);
+    });
+    groups.run_headless(1);
+}
 
 static void game_states() {
     struct entry {
@@ -6442,6 +6488,7 @@ int main() {
     key_labels();
     required_components();
     game_states();
+    what_belongs_to_a_state();
     draw_space_names_the_coordinates();
     localization();
     viewports();

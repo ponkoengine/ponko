@@ -205,46 +205,40 @@ impl Shape {
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Component)]
 #[component(requires(RigidBody = RigidBody::fixed()))]
+#[serde(default)]
 pub struct Collider {
     /// Circle, rectangle, capsule or convex polygon.
     pub shape: Shape,
     /// Mass per square pixel (mass = density × area). Default 1.
-    #[serde(default = "one")]
     #[field(range = 0.0..=10.0)]
     pub density: f32,
     /// 0 ice, 1 rubber. Default 0.5.
-    #[serde(default = "half")]
     #[field(range = 0.0..=1.0)]
     pub friction: f32,
     /// Bounciness: 0 none, 1 keeps all its speed. Default 0.
-    #[serde(default)]
     #[field(range = 0.0..=1.0)]
     pub restitution: f32,
     /// Detects overlaps (sends [`CollisionStarted`]) but doesn't push.
-    #[serde(default)]
     pub sensor: bool,
     /// Where the shape sits relative to the entity's position.
-    #[serde(default)]
     #[field(unit = "px", handle = "point")]
     pub offset: Vec2,
     /// What it is: the layer it is on. Which layers touch, the game says once
     /// with [`Game::collision_layers`](crate::game::Game::collision_layers).
     /// `"default"` if nothing says otherwise.
-    #[serde(default)]
     pub layer: CollisionLayer,
     /// Solid only from the side this direction points to, in the entity's
     /// own frame ([`one_way`](Self::one_way)); from anywhere else bodies
     /// pass through. `None` (the default): solid all round.
-    #[serde(default)]
     pub one_way: Option<Vec2>,
 }
 
-// Collider defaults for fields missing from JSON, as in `Collider::of`.
-fn one() -> f32 {
-    1.0
-}
-fn half() -> f32 {
-    0.5
+impl Default for Collider {
+    /// A solid rectangle as large as the built-in `shape:square`. Fields a
+    /// file leaves out are as here.
+    fn default() -> Self {
+        Self::rect(Vec2::splat(128.0))
+    }
 }
 
 impl Collider {
@@ -1055,17 +1049,35 @@ fn collider_of(c: Collider, groups: CollisionGroups, character: bool, e: Entity)
         .build()
 }
 
-/// Sets up `ctx.physics` for a game that uses physics, and makes its
-/// components visible to the inspector, saves and agents.
-pub(crate) fn start(ctx: &mut Ctx, gravity: Vec2) {
+/// Makes the components visible to the inspector, saves and agents, also in
+/// a game that doesn't turn physics on: its levels load all the same.
+pub(crate) fn reflect(world: &mut World) {
     use crate::reflect::WorldReflect;
+    world.reflect::<RigidBody>();
+    world.reflect::<Collider>();
+    world.reflect::<Velocity>();
+    world.reflect::<Character2D>();
+}
+
+/// Sets up `ctx.physics` for a game that uses physics.
+pub(crate) fn start(ctx: &mut Ctx, gravity: Vec2) {
     ctx.physics = Physics::new(gravity);
     ctx.physics.sync_layers(&ctx.world);
     Drawn2D::install(&mut ctx.world);
-    ctx.world.reflect::<RigidBody>();
-    ctx.world.reflect::<Collider>();
-    ctx.world.reflect::<Velocity>();
-    ctx.world.reflect::<Character2D>();
+}
+
+/// Says so, once, if the level just loaded from `path` has 2D bodies and nothing
+/// moves them: the game never called [`Game::physics`](crate::game::Game::physics).
+pub(crate) fn warn_if_off(ctx: &mut Ctx, path: &str) {
+    static SAID: std::sync::Once = std::sync::Once::new();
+    if ctx.world.get_resource::<Drawn2D>().is_none() && ctx.world.query::<&RigidBody>().iter().next().is_some() {
+        SAID.call_once(|| {
+            eprintln!(
+                "ponko: warning: {path} has 2D bodies, but the game doesn't turn physics on, so they stay where they \
+                 are: add `.physics(vec2(0.0, 980.0))` after `Game::new(..)`"
+            )
+        });
+    }
 }
 
 /// Steps the physics world one simulation tick: picks up new, changed and

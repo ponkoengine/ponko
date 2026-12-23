@@ -419,7 +419,7 @@ def build_index():
                 add(path, 'cookbook')
             elif name.startswith('guide'):
                 add(path, 'guide')
-            elif name.startswith(('tests', 'abi_baseline', 'capability_schema', 'dimensions')):
+            elif name.startswith(('tests', 'capability_schema', 'dimensions')):
                 add(path, 'test')
             else:
                 add(path, 'example')
