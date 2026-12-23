@@ -522,16 +522,13 @@ fn paint(ui: &Ui, rect: Rect, number: &Number, shown: f64, refused: Option<&Typi
     let plain = refused.is_none() && !number.mixed;
     let cut = plain && galley.size().x > room;
     if cut {
-        // Fewer digits after the point, smaller letters, and only then an
-        // ending that says there is more.
+        // Smaller letters, and only then fewer digits after the point: -4
+        // for -3.5 is another number.
         let places = whole.split_once('.').map_or(0, |(_, places)| places.len());
-        let mut tries: Vec<(String, f32)> = (0..places)
-            .rev()
-            .map(|n| (format!("{shown:.n$}"), size::BODY))
-            .collect();
-        tries.push((format!("{shown:.0}"), size::SMALL));
-        for (text, size) in tries {
-            galley = line(text, theme::regular(size), color);
+        let fewer = (0..places).rev().map(|n| format!("{shown:.n$}"));
+        let tries = std::iter::once(whole).chain(fewer);
+        for text in tries {
+            galley = line(text, theme::regular(size::SMALL), color);
             if galley.size().x <= room {
                 break;
             }
