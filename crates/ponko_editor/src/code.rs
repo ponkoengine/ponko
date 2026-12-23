@@ -69,12 +69,6 @@ pub fn with_engine_feature(manifest: &str, feature: &str) -> Result<String, Stri
     Ok(doc.to_string())
 }
 
-/// The line of `text` that names ponko, for showing it.
-pub fn engine_line(manifest: &str) -> Option<&str> {
-    let mut lines = manifest.lines().map(str::trim);
-    lines.find(|l| l.strip_prefix("ponko").is_some_and(|rest| rest.trim_start().starts_with('=')))
-}
-
 /// Every Rust file of the project, the crate roots first.
 pub fn sources(root: &Path) -> Vec<PathBuf> {
     let mut files = Vec::new();
@@ -197,6 +191,11 @@ pub fn with_game_call(source: &str, call: &str, after: &[&str]) -> Option<(Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn engine_line(manifest: &str) -> Option<&str> {
+        let mut lines = manifest.lines();
+        lines.find(|line| line.starts_with("ponko ="))
+    }
 
     #[test]
     fn a_feature_is_added_and_the_rest_of_the_manifest_stays() {

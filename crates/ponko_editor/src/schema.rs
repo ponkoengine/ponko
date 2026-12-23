@@ -187,6 +187,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_component_that_only_some_engines_have_names_its_feature() {
+        let list = crate::stage::components();
+        let names = list["components"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap());
+        let (some, all): (Vec<&str>, Vec<&str>) = names.partition(|name| ponko::reflect::feature_of(name).is_some());
+        println!("with a feature: {some:?}\nin every engine: {all:?}");
+        assert!(some.contains(&"Collider") && some.contains(&"Transform3D"));
+        let forgotten: Vec<&&str> = all.iter().filter(|name| name.ends_with("3D")).collect();
+        assert!(forgotten.is_empty(), "add these to FEATURE_COMPONENTS of the engine: {forgotten:?}");
+    }
+
+    #[test]
     fn the_engine_list_comes_first_and_the_games_goes_away() {
         let engine = json!({ "components": [{ "name": "Sprite", "schema": null, "default": null }] });
         let game = json!({ "components": [
