@@ -643,6 +643,12 @@ impl Ctx {
         Some(crate::error::Error::new(crate::error::ErrorKind::GpuLost, why))
     }
 
+    /// Whether frames are drawn: in a window, or without one
+    /// ([`Game::draw_offscreen`](crate::Game::draw_offscreen)).
+    pub(crate) fn draws_frames(&self) -> bool {
+        !self.headless || self.gfx.renderer.is_some()
+    }
+
     /// Engine side: draw everything queued this frame, then reset the queue.
     pub(crate) fn render_frame(&mut self) -> FrameStatus {
         crate::crash::note_frame(self);
@@ -1208,7 +1214,7 @@ impl Ctx {
         }
     }
 
-    /// The GPU a [`Game::bench_offscreen`](crate::Game::bench_offscreen) run
+    /// The GPU a [`Game::draw_offscreen`](crate::Game::draw_offscreen) run
     /// draws on (name and backend), or `None` without a renderer. Unstable
     /// (`bench-internals`).
     #[doc(hidden)]
