@@ -789,7 +789,9 @@ fn angle_delta(a: f32, b: f32) -> f32 {
 /// has no frames, so there (or to pose it at another point) set `manual` and
 /// call [`update`](Self::update) yourself, e.g. from a sim system.
 /// Buffers allocate on first use or skeleton changes, never in steady state.
-/// Interruptions freeze the last displayed mixed pose as the new fade source;
+/// Interruptions freeze the last mixed pose as the new fade source, before the
+/// layers and whatever the game changed after them, which stay at their own
+/// strength through the fade;
 /// ordinary fades continue advancing the outgoing state. Only the destination
 /// emits events and tests transitions. An event at the very point a state is
 /// entered fires with the first time that passes in it; the events a state
@@ -1307,9 +1309,13 @@ impl Animator {
             } else {
                 Some((self.state, self.time))
             };
-            let (_, _, snapshot) = self.buffers.as_mut().unwrap();
-            snapshot.pose.clone_from(&skeleton.pose);
-            snapshot.morphs.clone_from(&skeleton.morphs);
+            if source.is_none() {
+                // The last base pose, not the finished one: layers, and what
+                // the game does to the pose after them, are put on top of
+                // the fade again.
+                let (base, _, snapshot) = self.buffers.as_mut().unwrap();
+                std::mem::swap(base, snapshot);
+            }
             self.fade = if duration > 0. {
                 Some(Fade {
                     source,
@@ -1782,6 +1788,45 @@ mod tests {
         a.play(StateId(0), 0.);
         a.update(0., &mut s);
         near(s.pose[0].position.x, 0.);
+    }
+    #[test]
+    fn an_interrupted_crossfade_keeps_additive_layers_at_their_strength() {
+        let morphs = |clip: AnimationClip, w: f32| {
+            clip.with_morph_tracks(vec![crate::anim::MorphAnimation::new(
+                "smile",
+                AnimationTrack::new(vec![0.], vec![Vec4::new(w, 0., 0., 0.)], Interpolation::Step),
+            )])
+        };
+        let smile = |s: &Skeleton| {
+            let mut weights = crate::anim::MorphWeights::default();
+            let base = weights.clone();
+            s.morphs.write_base(&["smile".into()], &base, &mut weights);
+            weights.get(0)
+        };
+        let mut s = skeleton();
+        let states = [0., 1., 0.]
+            .map(|x| AnimationState::new(Motion::Clip(morphs(clip(&s, x), x))))
+            .to_vec();
+        let mut a = Animator::new(graph(vec![], states, vec![], 0));
+        let lean = AnimationState::new(Motion::Clip(morphs(clip(&s, 10.), 0.5)));
+        let mut layer = AnimationLayer::new(graph(vec![], vec![lean], vec![], 0));
+        layer.mode = LayerBlend::Additive;
+        layer.reference_pose = Some(vec![Transform3D::default()]);
+        a.add_layer(layer);
+        a.update(0.1, &mut s);
+        near(s.pose[0].position.x, 10.);
+        a.crossfade(StateId(1), 1., 0.);
+        a.update(0.5, &mut s);
+        near(s.pose[0].position.x, 10.5);
+        near(smile(&s), 1.);
+        // What the game adds after the update isn't part of the base either.
+        s.pose[0].position.x += 100.;
+        a.crossfade(StateId(2), 1., 0.);
+        a.update(0., &mut s);
+        near(s.pose[0].position.x, 10.5);
+        near(smile(&s), 1.);
+        a.update(0.5, &mut s);
+        near(s.pose[0].position.x, 10.25);
     }
     #[test]
     fn events_cross_loop_wrap_in_time_order_and_reuse_buffer() {
