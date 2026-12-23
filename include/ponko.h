@@ -3133,6 +3133,7 @@ typedef struct PonkoReplicationPeerStats {
   uint64_t deltas_sent;
   uint64_t destroys_sent;
   uint64_t deferred;
+  uint32_t rate;
 } PonkoReplicationPeerStats;
 
 typedef struct PonkoReplicationResendStats {
