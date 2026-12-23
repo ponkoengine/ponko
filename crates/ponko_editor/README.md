@@ -46,6 +46,7 @@ The rest of this page is for people who work on it.
 | `tools/transform.rs`, `gizmo.rs`, `handles.rs` | The tool that moves, turns and scales; the maths of its handles for 2D and 3D; how they are drawn and hit |
 | `tools/drag.rs`, `motion.rs`, `typed.rs`, `guides.rs` | A drag from start to end: how far, along what, in which steps, typed or as far as something else reaches |
 | `dots/`, `tools/dots.rs` | What of a component can be dragged in the view: a radius, the sides of a box, points, angles. `dots/table.rs` has a row per component of the engine, `dots/marks.rs` reads the marks of a game's own; `tools/dots.rs` draws them and takes the drag |
+| `order.rs`, `layers.rs`, `panels/layers.rs` | What is in front of what in 2D: finding a free `z`; the names of ranges of it, kept in the project file; the list from front to back |
 | `fit.rs` | Colliders as large as what is shown: the best shape, or one that was asked for |
 | `tools/arrange.rs`, `nudge.rs` | Lining up and spacing out; the arrow keys |
 | `entities.rs` | Adding, deleting, copying; names of copies and what they point at; the presets of the Add menu |

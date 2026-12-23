@@ -19,6 +19,7 @@ use crate::editor::Editor;
 use crate::folders::{self, Item};
 use crate::level::Level;
 use crate::level_view;
+use crate::order;
 use crate::schema::{Catalog, accepts};
 use crate::settings;
 use crate::stage::Place;
@@ -106,11 +107,14 @@ pub fn add_preset(level: &mut Level, catalog: &Catalog, preset: &Preset, place: 
 /// Adds `preset` to the level in front, at `place` or where the view looks,
 /// and has its name typed.
 pub fn add_from_menu(editor: &mut Editor, preset: &Preset, place: Option<Place>) {
-    let (Some(level), catalog) = editor.level_and_catalog() else {
+    let (Some(level), catalog, layers) = editor.level_and_layers() else {
         return;
     };
     let place = place.unwrap_or_else(|| level_view::middle(level));
+    let steps = level.doc.steps();
     let id = add_preset(level, catalog, preset, place);
+    order::settle(level, catalog, layers, id, place);
+    level.doc.join_since(steps);
     editor.renaming = Some(Item::Entity(id));
 }
 
