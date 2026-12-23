@@ -198,6 +198,18 @@ pub struct UiHeldInput {
     /// assert_eq!(ponko::ui::UiHeldInput::default().stick, glam::Vec2::ZERO);
     /// ```
     pub stick: Vec2,
+    /// The right stick as it stands (-1..1 per axis, y down): it scrolls the
+    /// scroll area or list the focus is on or in, faster the further it is
+    /// pushed.
+    /// ```
+    /// assert_eq!(ponko::ui::UiHeldInput::default().right_stick, glam::Vec2::ZERO);
+    /// ```
+    pub right_stick: Vec2,
+    /// Page Down (1) or Page Up (-1) is down.
+    /// ```
+    /// assert_eq!(ponko::ui::UiHeldInput::default().page, 0.0);
+    /// ```
+    pub page: f32,
     /// Backspace is down.
     /// ```
     /// assert!(!ponko::ui::UiHeldInput::default().backspace);
@@ -233,6 +245,26 @@ impl UiHeldInput {
         self.stick = stick;
         self
     }
+    /// The same with the [`right_stick`](Self::right_stick) there.
+    /// ```
+    /// use ponko::prelude::*;
+    /// let down = ponko::ui::UiHeldInput::default().with_right_stick(vec2(0.0, 1.0));
+    /// assert_eq!(down.right_stick.y, 1.0);
+    /// ```
+    #[must_use]
+    pub fn with_right_stick(mut self, stick: Vec2) -> Self {
+        self.right_stick = stick;
+        self
+    }
+    /// The same with Page Down (1) or Page Up (-1) held.
+    /// ```
+    /// assert_eq!(ponko::ui::UiHeldInput::default().with_page(-1.0).page, -1.0);
+    /// ```
+    #[must_use]
+    pub fn with_page(mut self, page: f32) -> Self {
+        self.page = page;
+        self
+    }
     /// The same with [`backspace`](Self::backspace) down or up.
     /// ```
     /// assert!(ponko::ui::UiHeldInput::default().with_backspace(true).backspace);
@@ -260,12 +292,15 @@ pub(super) struct KeySteps {
     pub direction: Vec2,
     pub backspace: bool,
     pub delete: bool,
+    /// Pages down (up when negative).
+    pub page: f32,
     /// Held, not pressed again.
     pub repeated: bool,
 }
 
-/// The keys that repeat, as signed amounts: right, down, Backspace, Delete.
-type Keys = [f32; 4];
+/// The keys that repeat, as signed amounts: right, down, Backspace, Delete,
+/// Page Down.
+type Keys = [f32; 5];
 
 /// What was held in the last frame and what repeats.
 #[derive(Debug, Default)]
@@ -298,18 +333,25 @@ impl KeyRepeat {
             down.direction
         };
         let key = |on: bool| f32::from(u8::from(on));
-        let held = [direction.x, direction.y, key(down.backspace), key(down.delete)];
+        let held = [
+            direction.x,
+            direction.y,
+            key(down.backspace),
+            key(down.delete),
+            down.page,
+        ];
         let pressed = [
             input.direction.x,
             input.direction.y,
             key(input.backspace),
             key(input.delete),
+            0.0,
         ];
         let before = std::mem::replace(&mut self.held, held);
         if std::mem::replace(&mut self.screen, screen) != screen {
             self.stop();
         }
-        let mut now = [0.0; 4];
+        let mut now = Keys::default();
         for i in 0..now.len() {
             if pressed[i] != 0.0 {
                 now[i] = pressed[i];
@@ -321,13 +363,13 @@ impl KeyRepeat {
             }
         }
         let mut repeated = false;
-        if now != [0.0; 4] {
+        if now != Keys::default() {
             // The newest key repeats, once it is held long enough.
             for i in 0..now.len() {
                 self.repeating[i] = if sign(now[i]) == sign(held[i]) { held[i] } else { 0.0 };
             }
             self.wait = nav.repeat_delay.max(0.0);
-        } else if self.repeating != [0.0; 4] && nav.repeat_rate > 0.0 {
+        } else if self.repeating != Keys::default() && nav.repeat_rate > 0.0 {
             self.wait -= dt;
             if self.wait <= 0.0 {
                 // A slow frame repeats once, and makes up for nothing.
@@ -340,6 +382,7 @@ impl KeyRepeat {
             direction: Vec2::new(now[0], now[1]),
             backspace: now[2] != 0.0,
             delete: now[3] != 0.0,
+            page: now[4],
             repeated,
         }
     }
@@ -363,7 +406,7 @@ impl KeyRepeat {
 
     /// Nothing repeats until a key goes down again.
     fn stop(&mut self) {
-        self.repeating = [0.0; 4];
+        self.repeating = Keys::default();
     }
 }
 
@@ -530,6 +573,10 @@ impl Ui {
                 return None;
             }
             let n = ui.node(id)?;
+            // The area the focus is in isn't a step away from it.
+            if n.widget == UiWidget::Scroll && ui.is_inside(focus, id) {
+                return None;
+            }
             // Scrolled out of an area the focus isn't in: not on screen.
             if ui.scroll_around(id).is_some_and(|a| !ui.is_inside(focus, a))
                 && intersect(n.rect, n.clip).size().cmple(Vec2::ZERO).any()
@@ -602,5 +649,159 @@ impl Ui {
             at = self.parent(a);
         }
         None
+    }
+}
+
+/// How far an arrow scrolls a focused scroll area, in UI units: about two
+/// lines of text.
+const SCROLL_STEP: f32 = 40.0;
+/// How much of what is seen Page Up and Page Down move by: the rest is seen
+/// before and after, to find the place again.
+const SCROLL_PAGE: f32 = 0.9;
+/// How fast the right stick scrolls, fully pushed, in UI units a second.
+const SCROLL_SPEED: f32 = 900.0;
+/// How far the right stick is pushed before it scrolls.
+const SCROLL_DEAD_ZONE: f32 = 0.2;
+
+/// Scroll areas without a pointer.
+impl Ui {
+    /// Whether scroll area `id` takes the keyboard and gamepad focus, so the
+    /// arrows and the d-pad scroll it. Unset, it does while nothing in it
+    /// can take the focus (credits, a licence, quest text); one with
+    /// controls in it scrolls as the focus moves through them. Either way
+    /// only while its content doesn't fit. Nothing for other nodes.
+    /// ```
+    /// use ponko::ui::Ui;
+    /// let mut ui = Ui::default();
+    /// let root = ui.root().id();
+    /// let log = ui.scroll_area(root).id();
+    /// ui.set_scroll_focus(log, false); // the arrows pass it by
+    /// ```
+    pub fn set_scroll_focus(&mut self, id: UiId, on: bool) {
+        if self.widget(id) == Some(UiWidget::Scroll)
+            && let Some(e) = self.extra_mut(id)
+        {
+            e.scroll_focus = Some(on);
+        }
+    }
+
+    /// Whether scroll area `n` takes the focus, scrolling or not.
+    pub(super) fn scroll_takes_focus(&self, n: &super::retained::Node) -> bool {
+        n.extra
+            .as_ref()
+            .and_then(|e| e.scroll_focus)
+            .unwrap_or_else(|| !n.children.iter().any(|&c| self.holds_focus(c)))
+    }
+
+    /// Whether `id` or something in it can take the focus, scroll areas
+    /// aside.
+    fn holds_focus(&self, id: UiId) -> bool {
+        let Some(n) = self.node(id).filter(|n| n.enabled) else {
+            return false;
+        };
+        let hidden = self
+            .tree
+            .style(n.layout)
+            .is_ok_and(|s| s.display == taffy::Display::None);
+        !hidden
+            && (n.widget != UiWidget::Scroll && self.takes_focus(n) || n.children.iter().any(|&c| self.holds_focus(c)))
+    }
+
+    /// The arrows on a focused scroll area: false at the end they point to,
+    /// for the focus to leave.
+    pub(super) fn scroll_direction(&mut self, id: UiId, steps: KeySteps) -> bool {
+        let Some(n) = self.node_mut(id) else { return false };
+        // The axes it scrolls along: the others move the focus.
+        let along = Vec2::select(n.max_scroll.cmpgt(Vec2::ZERO), steps.direction, Vec2::ZERO);
+        if along == Vec2::ZERO {
+            return false;
+        }
+        let to = (n.scroll + along * SCROLL_STEP).clamp(Vec2::ZERO, n.max_scroll);
+        let moved = to != n.scroll;
+        n.scroll = to;
+        // A held key stops at the end; the next press leaves.
+        moved || steps.repeated
+    }
+
+    /// Page Up, Page Down, Home, End and the right stick: they scroll the
+    /// area the focus is on or in, the keys else the one under the pointer.
+    /// On a list the keys move the choice.
+    pub(super) fn scroll_keys(&mut self, input: &UiInput, steps: KeySteps) {
+        let focused = self.focus.and_then(|id| Some((id, self.widget(id)?)));
+        let (mut home, mut end) = (input.home, input.end);
+        if let Some((_, UiWidget::TextInput)) = focused {
+            // The caret's.
+            (home, end) = (false, false);
+        }
+        let stick = input.keys_held.right_stick;
+        if stick.length() > SCROLL_DEAD_ZONE
+            && let Some(area) = self.scrolling_area(self.focus)
+            && let Some(n) = self.nodes[area.slot()].as_mut()
+        {
+            n.scroll += stick * SCROLL_SPEED * self.widgets.dt;
+            n.scroll = n.scroll.clamp(Vec2::ZERO, n.max_scroll);
+        }
+        if steps.page == 0.0 && !home && !end {
+            return;
+        }
+        if let Some((list, UiWidget::List)) = focused {
+            self.page_list(list, steps.page, home, end);
+            return;
+        }
+        let area = self
+            .scrolling_area(self.focus)
+            .or_else(|| self.scrolling_area(self.hovered));
+        let scale = self.scale;
+        if let Some(n) = area.and_then(|id| self.node_mut(id)) {
+            let page = n.rect.size().y / scale * SCROLL_PAGE;
+            let to = if home {
+                0.0
+            } else if end {
+                n.max_scroll.y
+            } else {
+                n.scroll.y + sign(steps.page) * page
+            };
+            n.scroll.y = to.clamp(0.0, n.max_scroll.y);
+        }
+    }
+
+    /// The nearest of `id` and the nodes around it with something to scroll.
+    fn scrolling_area(&self, id: Option<UiId>) -> Option<UiId> {
+        let mut at = id;
+        while let Some(id) = at {
+            let n = self.node(id)?;
+            if super::widgets::scrolls(n.widget) && n.max_scroll != Vec2::ZERO {
+                return Some(id);
+            }
+            at = n.parent;
+        }
+        None
+    }
+
+    /// Moves `list`'s choice by the rows seen at once, or to an end.
+    fn page_list(&mut self, list: UiId, page: f32, home: bool, end: bool) {
+        let Some((n, e)) = self.node(list).and_then(|n| Some((n, n.extra.as_ref()?))) else {
+            return;
+        };
+        let (len, columns, row) = (e.list.len, e.list.columns.max(1), e.list.row_height);
+        if len == 0 {
+            return;
+        }
+        let rows = (n.rect.size().y / self.scale / row.max(1.0)).floor().max(1.0) as usize;
+        let current = e.selected.unwrap_or(0);
+        // The same column, in the first or last row there is.
+        let column = current % columns;
+        let next = if home {
+            0
+        } else if end {
+            len - 1
+        } else if page < 0.0 {
+            current.checked_sub(rows * columns).unwrap_or(column)
+        } else {
+            let last = (len - 1 - column) / columns * columns + column;
+            (current + rows * columns).min(last.max(current))
+        };
+        self.choose(list, next);
+        self.scroll_to_item(list, next);
     }
 }

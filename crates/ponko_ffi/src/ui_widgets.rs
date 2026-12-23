@@ -1410,7 +1410,7 @@ pub unsafe extern "C" fn ponko_ctx_ui_set_theme_ex(
 // ---- input ----------------------------------------------------------------------
 
 /// The version of `PonkoUiInputEx` this header describes.
-pub const PONKO_UI_INPUT_EX_VERSION: u32 = 2;
+pub const PONKO_UI_INPUT_EX_VERSION: u32 = 3;
 
 /// One frame of input with everything the widget set reads, in a layout
 /// that can grow, for `ponko_ctx_ui_frame_ex`. Fill it with
@@ -1418,7 +1418,8 @@ pub const PONKO_UI_INPUT_EX_VERSION: u32 = 2;
 ///
 /// Version 1: `input`, `dt`, `secondary`, `menu`, `has_captured`,
 /// `captured`. Version 2 adds `held_direction`, `held_stick`,
-/// `held_backspace` and `held_delete`.
+/// `held_backspace` and `held_delete`. Version 3 adds `held_right_stick` and
+/// `held_page`.
 /// ```
 /// use ponko_ffi::*;
 /// let mut i: PonkoUiInputEx = unsafe { std::mem::zeroed() };
@@ -1458,6 +1459,11 @@ pub struct PonkoUiInputEx {
     pub held_backspace: bool,
     /// Delete is down (version 2).
     pub held_delete: bool,
+    /// The right stick as it stands (-1..1 per axis, y down): it scrolls the
+    /// area the focus is on or in (version 3).
+    pub held_right_stick: PonkoVec2,
+    /// Page Down (1) or Page Up (-1) is down (version 3).
+    pub held_page: f32,
 }
 const _: () = assert!(offset_of!(PonkoUiInputEx, struct_size) == 0 && offset_of!(PonkoUiInputEx, version) == 4);
 
@@ -1468,6 +1474,7 @@ impl Versioned for PonkoUiInputEx {
         match version {
             1 => Some(end_of!(Self, captured: PonkoActionBinding)),
             2 => Some(end_of!(Self, held_delete: bool)),
+            3 => Some(end_of!(Self, held_page: f32)),
             _ => None,
         }
     }
@@ -1495,6 +1502,8 @@ fn input_ex_default() -> PonkoUiInputEx {
         held_stick: PonkoVec2::default(),
         held_backspace: false,
         held_delete: false,
+        held_right_stick: PonkoVec2::default(),
+        held_page: 0.0,
     }
 }
 
@@ -1538,7 +1547,9 @@ pub unsafe extern "C" fn ponko_ctx_ui_frame_ex(
                         .with_direction(to_c(i.held_direction))
                         .with_stick(to_c(i.held_stick))
                         .with_backspace(i.held_backspace)
-                        .with_delete(i.held_delete),
+                        .with_delete(i.held_delete)
+                        .with_right_stick(to_c(i.held_right_stick))
+                        .with_page(i.held_page),
                     ..ui_input_from_c(&i.input)?
                 }
             }

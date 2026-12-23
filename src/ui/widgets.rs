@@ -112,6 +112,9 @@ pub(crate) struct Extra {
     /// Where the focus goes from it, by [`super::UiDirection`]
     /// ([`Ui::set_neighbor`]).
     pub neighbors: [Option<UiId>; 4],
+    /// Whether a scroll area takes the focus; unset: when nothing in it
+    /// does ([`Ui::set_scroll_focus`]).
+    pub scroll_focus: Option<bool>,
     pub axis: UiAxis,
     /// The role the node has instead of its widget's (a tab strip's bar and
     /// pages, a dropdown's options).
@@ -452,6 +455,7 @@ impl Ui {
             .as_ref()
             .is_some_and(|e| e.draggable || (e.drop_target && self.widgets.carrying.is_some()))
             || self.chart_takes_focus(n)
+            || (n.widget == UiWidget::Scroll && self.scroll_takes_focus(n))
     }
 
     // ---- building --------------------------------------------------------
@@ -976,7 +980,7 @@ impl Ui {
     }
 
     /// The player chose `index` on `id`: chooses it and queues `Changed`.
-    fn choose(&mut self, id: UiId, index: usize) {
+    pub(super) fn choose(&mut self, id: UiId, index: usize) {
         if self.select(id, Some(index)) {
             self.push_changed(id);
         }
@@ -1861,6 +1865,7 @@ impl Ui {
                 true
             }
             UiWidget::Chart => self.chart_direction(id, direction),
+            UiWidget::Scroll => self.scroll_direction(id, steps),
             _ => false,
         }
     }
