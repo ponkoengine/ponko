@@ -438,8 +438,9 @@ impl LightBakeScene {
         };
         let ambient = lighting.ambient_intensity.max(0.0);
         let towards = -lighting.sun_direction.normalize_or_zero();
-        let worked_out =
-            (sky.atmosphere || sky.kit.is_some()) && sky.shader.is_none() && !(sky.kit.is_some() && sky.authored_ambient);
+        let worked_out = (sky.atmosphere || sky.kit.is_some())
+            && sky.shader.is_none()
+            && !(sky.kit.is_some() && sky.authored_ambient);
         let sun_light = if (sky.atmosphere || sky.kit.is_some()) && sky.shader.is_none() {
             crate::three::SkyLight::new(lighting, sky).sun.max(Vec3::ZERO)
         } else {

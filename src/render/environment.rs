@@ -449,7 +449,11 @@ impl Environment {
         let authored_map = self.map.is_some();
         sky[3] = f32::from(authored_ambient && !authored_map);
         ground[3] = f32::from(authored_map);
-        let intensity = if authored_map { self.map_intensity } else { soft.intensity };
+        let intensity = if authored_map {
+            self.map_intensity
+        } else {
+            soft.intensity
+        };
         let [soften, strength] = SoftSky { intensity, ..soft }.settings();
         let settings = [
             [0.0, f32::from(atmosphere), strength[1], 0.0],
@@ -459,16 +463,23 @@ impl Environment {
             soften,
             strength,
         ];
-        self.settings_mirror
-            .upload(queue, Upload::Uniforms, &self.buffers[0], 0, bytemuck::cast_slice(&settings));
+        self.settings_mirror.upload(
+            queue,
+            Upload::Uniforms,
+            &self.buffers[0],
+            0,
+            bytemuck::cast_slice(&settings),
+        );
         if self.settings != settings {
             // The probes', which see the same sky behind their scene.
             self.settings = settings;
             for slot in 1..self.buffers.len() as u32 {
                 let own = self.probe_settings(slot, 0.0);
-                queue
-                    .uploading(Upload::Uniforms)
-                    .write_buffer(&self.buffers[slot as usize], 0, bytemuck::cast_slice(&own));
+                queue.uploading(Upload::Uniforms).write_buffer(
+                    &self.buffers[slot as usize],
+                    0,
+                    bytemuck::cast_slice(&own),
+                );
                 if let Some(Some(staging)) = self.staging.get(slot as usize - 1) {
                     let own = self.probe_settings(slot, 128.0 + slot as f32 * 256.0);
                     queue

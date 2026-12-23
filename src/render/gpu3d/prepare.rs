@@ -875,14 +875,22 @@ impl Renderer3D {
     /// How the light the sky gives differs from the sky as it is seen. What
     /// is worked out from the sun is softened; colors somebody chose (a flat
     /// sky, a sky shader, an environment map, the night) are not.
-    fn soft_sky(&self, lighting: &crate::three::Lighting, sky: &crate::three::Sky) -> crate::render::environment::SoftSky {
+    fn soft_sky(
+        &self,
+        lighting: &crate::three::Lighting,
+        sky: &crate::three::Sky,
+    ) -> crate::render::environment::SoftSky {
         let worked_out = self.atmosphere && self.sky_shader.is_none();
         let [r, g, b, _] = linear(sky.night_light);
         crate::render::environment::SoftSky {
             intensity: lighting.ambient_intensity.max(0.0),
             saturation: if worked_out { lighting.ambient_saturation() } else { 1.0 },
             // Half of it is in the sky as it is drawn (`fs_lut`).
-            night: if worked_out { [r * 0.5, g * 0.5, b * 0.5] } else { [0.0; 3] },
+            night: if worked_out {
+                [r * 0.5, g * 0.5, b * 0.5]
+            } else {
+                [0.0; 3]
+            },
         }
     }
 
@@ -1764,7 +1772,9 @@ impl Renderer3D {
             // (`Lighting::shadow_strength`).
             sun_color: light.sun.extend(lighting.shadow_strength()).to_array(),
             // w: its strength, which is already in it.
-            sky: (light.sky * lighting.ambient_intensity).extend(lighting.ambient_intensity).to_array(),
+            sky: (light.sky * lighting.ambient_intensity)
+                .extend(lighting.ambient_intensity)
+                .to_array(),
             ground: (light.ground * lighting.ambient_intensity).extend(0.0).to_array(),
             // The shadow lookup moves out along the normal by 1.5 texels,
             // against acne on surfaces facing away from the sun (by the
