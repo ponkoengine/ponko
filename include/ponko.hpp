@@ -13090,6 +13090,8 @@ struct third_person_camera : PonkoThirdPersonCamera {
     vec3 flat_right() const { vec3 v{}; detail::check(ponko_third_person_camera_flat_right(this, &v)); return v; }
     /// Keeps a copy of this rig in the world for the engine to update every frame toward the entity
     /// marked with ctx::set_camera_target (Rust: the rig as a resource), replacing the one kept before.
+    /// Walls, floors and doors stop it; characters, dynamic bodies and what hangs on the entity don't:
+    /// `walls` and `stopped_by_bodies` say what does.
     void keep(ctx& c) const { detail::check(ponko_ctx_set_third_person_camera_rig(c.raw(), this)); }
     /// The rig the engine keeps, as it last updated it, if one is kept.
     static std::optional<third_person_camera> kept(ctx& c) {

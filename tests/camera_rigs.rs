@@ -458,4 +458,73 @@ mod three {
             "in front of the wall: {at}"
         );
     }
+
+    #[cfg(feature = "physics3d")]
+    use ponko::d3::{Character, Collider, RigidBody, Transform};
+
+    /// Where the fed camera ends up behind a hero with `behind` spawned
+    /// between them, 2 units back.
+    #[cfg(feature = "physics3d")]
+    fn chase_with(rig: ThirdPersonCamera, behind: impl FnOnce(&mut Ctx, Entity, Transform) + 'static) -> f32 {
+        let seen = Rc::new(RefCell::new(None));
+        let out = seen.clone();
+        Game::new("chase", 800, 600)
+            .collision_layers(CollisionLayers::new(["leaves"]))
+            .physics3d(Vec3::ZERO)
+            .headless_frames(true)
+            .add(Phase::Late, move |ctx: &mut Ctx| {
+                *out.borrow_mut() = Some(ctx.scene3d.camera.position.z)
+            })
+            .run_headless_with(5, move |ctx| {
+                ctx.world.insert_resource(rig);
+                let hero = ctx
+                    .world
+                    .spawn((Transform::default(), Character::new(1.8, 0.35), CameraTarget));
+                behind(ctx, hero, Transform::at(vec3(0.0, 1.5, 2.0)));
+            });
+        seen.borrow().unwrap()
+    }
+
+    #[cfg(feature = "physics3d")]
+    #[test]
+    fn only_walls_move_a_fed_third_person_camera_and_the_rig_says_what_they_are() {
+        let mut rig = ThirdPersonCamera::default();
+        rig.pitch = 0.0;
+        let far = |z: f32| (z - 5.0).abs() < 1e-3;
+        let near = |z: f32| z < 2.0;
+        let solid = || Collider::cuboid(vec3(4.0, 4.0, 0.4));
+
+        let enemy = |ctx: &mut Ctx, _: Entity, at: Transform| {
+            let at = Transform::at(at.position - Vec3::Y * 0.9);
+            ctx.world.spawn((at, Character::new(1.8, 0.35)));
+        };
+        let barrel = move |ctx: &mut Ctx, _: Entity, at: Transform| {
+            ctx.world.spawn((at, RigidBody::dynamic(), solid()));
+        };
+        let door = move |ctx: &mut Ctx, _: Entity, at: Transform| {
+            ctx.world.spawn((at, RigidBody::kinematic(), solid()));
+        };
+        let sword = move |ctx: &mut Ctx, hero: Entity, at: Transform| {
+            let sword = ctx.world.spawn((at, RigidBody::kinematic(), solid()));
+            ctx.world.set_parent(sword, hero).unwrap();
+        };
+        let leaves = move |ctx: &mut Ctx, _: Entity, at: Transform| {
+            ctx.world.spawn((at, RigidBody::fixed(), solid().layer("leaves")));
+        };
+        assert!(far(chase_with(rig, enemy)), "an enemy");
+        assert!(far(chase_with(rig, barrel)), "a barrel");
+        assert!(far(chase_with(rig, sword)), "the hero's sword");
+        assert!(near(chase_with(rig, door)), "a door");
+        assert!(near(chase_with(rig, leaves)), "every layer counts at first");
+
+        let mut through = rig;
+        through.walls = ["default"].into();
+        assert!(far(chase_with(through, leaves)), "not that layer");
+        assert!(near(chase_with(through, door)));
+
+        rig.stopped_by_bodies = true;
+        assert!(near(chase_with(rig, enemy)));
+        assert!(near(chase_with(rig, barrel)));
+        assert!(far(chase_with(rig, sword)), "never the hero's own");
+    }
 }

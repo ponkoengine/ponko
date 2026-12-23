@@ -476,8 +476,12 @@ impl FirstPersonCamera {
 ///
 /// Kept as a resource while an entity has a
 /// [`CameraTarget`](crate::camera::CameraTarget), it is updated by the
-/// engine every frame, after everything moved: it follows the entity, kept out of the 3D physics' walls (feature `physics3d`). Otherwise call
-/// [`update`](Self::update) yourself.
+/// engine every frame, after everything moved: it follows the entity, kept
+/// out of the 3D physics' walls (feature `physics3d`): whatever is fixed or
+/// moved by the game, such as floors and doors. Characters, dynamic bodies
+/// and what hangs on the entity itself or on one of those pass behind it
+/// without moving it; `walls` and `stopped_by_bodies` change that.
+/// Otherwise call [`update`](Self::update) yourself.
 ///
 /// ```
 /// use ponko::prelude::*;
@@ -524,6 +528,17 @@ pub struct ThirdPersonCamera {
     /// Half-life of moving back out once a wall is gone, in seconds (it
     /// comes in at once). Default 0.2.
     pub recover_smoothing: f32,
+    /// The collision layers that stop the camera while the engine updates
+    /// it (see [`CameraTarget`](crate::camera::CameraTarget)): all of them
+    /// by default. Name them to let it through the others, such as leaves
+    /// and glass: `rig.walls = ["wall", "ground"].into()`.
+    #[cfg(feature = "physics3d")]
+    pub walls: crate::collision::SeenLayers,
+    /// Whether characters and dynamic bodies on those layers stop it as
+    /// well, while the engine updates it. Default false: an enemy running
+    /// past behind the hero doesn't move the picture.
+    #[cfg(feature = "physics3d")]
+    pub stopped_by_bodies: bool,
     /// State: the pivot the camera turns around now.
     pub current_pivot: Vec3,
     /// State: how far from the pivot the camera is now (less than
@@ -549,6 +564,10 @@ impl Default for ThirdPersonCamera {
             follow_smoothing: 0.05,
             collision_radius: 0.2,
             recover_smoothing: 0.2,
+            #[cfg(feature = "physics3d")]
+            walls: crate::collision::SeenLayers::ALL,
+            #[cfg(feature = "physics3d")]
+            stopped_by_bodies: false,
             current_pivot: Vec3::ZERO,
             current_distance: 0.0,
             last_pivot: Vec3::ZERO,
@@ -722,7 +741,10 @@ impl ThirdPersonCamera {
     /// colliders: a sphere of [`collision_radius`](Self::collision_radius)
     /// cast from the pivot. Give the character's entity in `filter` (with
     /// [`QueryFilter::exclude`](crate::d3::QueryFilter::exclude)) so its
-    /// own collider doesn't count.
+    /// own collider doesn't count. The filter alone says what counts here;
+    /// [`walls`](Self::walls) and
+    /// [`stopped_by_bodies`](Self::stopped_by_bodies) are for a rig the
+    /// engine updates.
     ///
     /// ```
     /// use ponko::prelude::*;
