@@ -400,6 +400,7 @@ impl Ctx {
             ui.navigation = self.ui.navigation;
             ui.events.clock = Some(self.events.clock());
             ui.frame_with_text(viewport, &input, &mut self.gfx.text);
+            self.input.take_used(ui.used());
             // On one of its widgets, or a press or drag on it held. (A
             // panel's modal screen doesn't take a pointer that is elsewhere.)
             over_panel |= if pointer.is_some() {
