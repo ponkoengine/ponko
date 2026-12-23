@@ -185,6 +185,8 @@ pub struct Graphics {
     pub(crate) packed_tilesets: std::collections::HashMap<(assets::Origin, crate::tilemap::TilePacking), Texture>,
     /// Aseprite atlases and timelines shared by the game and hot reload.
     pub(crate) aseprite: std::collections::HashMap<(String, bool), crate::aseprite::Aseprite>,
+    /// The textures that changed size since they were made.
+    pub(crate) resized: crate::texture::Resized,
     /// Fonts loaded from files, by where they came from.
     pub(crate) loaded_fonts: AssetCache<Font>,
     /// Texture file names for scene saves, shared with the world's copy.
@@ -303,6 +305,7 @@ impl Graphics {
     pub fn draw(&mut self, texture: Texture, pos: Vec2) {
         push_sprite(
             &mut self.draw_list,
+            &self.resized,
             texture,
             pos,
             Vec2::ONE,
@@ -337,6 +340,7 @@ impl Graphics {
             } else {
                 &mut self.draw_list
             },
+            &self.resized,
             texture,
             pos,
             params.scale,
@@ -605,6 +609,7 @@ impl Graphics {
                 texture
             }
         };
+        let texture = self.resized.now(texture);
         self.texture_names.add(texture.id, path, texture);
         Ok(texture)
     }
@@ -842,8 +847,32 @@ impl Graphics {
         texture
     }
 
-    /// Replaces every pixel of `texture` with `rgba` (same size as it was
-    /// created with, 4 bytes per pixel). For images that change while the
+    /// The size of `texture`'s image now, in pixels. An image loaded from a
+    /// file and saved at another size while the game runs
+    /// ([hot reload](crate::game::Game::hot_reload)) has a new one, while
+    /// [`Texture::size`] of the handles the game holds stays what it was when
+    /// they were made. Drawing asks for the size now by itself; ask for it
+    /// where the game works with an image's pixels.
+    ///
+    /// A [`SpriteSheet`](crate::sheet::SpriteSheet) keeps the frames it was
+    /// cut into. Load the file again to cut the image as it is now: the
+    /// handle [`load_texture`](Self::load_texture) returns is the same one,
+    /// with the new size.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     let stripe = ctx.gfx.create_texture(2, 1, &[255; 8]);
+    ///     assert_eq!(ctx.gfx.texture_size(stripe), vec2(2.0, 1.0));
+    /// });
+    /// ```
+    #[must_use]
+    pub fn texture_size(&self, texture: Texture) -> Vec2 {
+        self.resized.now(texture).size()
+    }
+
+    /// Replaces every pixel of `texture` with `rgba` (as many as the handle's
+    /// [`size`](Texture::size), 4 bytes per pixel). For images that change while the
     /// game runs: a minimap, a heat map, a simulated field. Cheap enough to
     /// do every frame for textures up to a few megapixels.
     ///
@@ -1038,7 +1067,8 @@ impl Graphics {
         rgba: &[u8],
     ) -> Result<(), crate::error::Error> {
         let invalid = |message: String| Err(crate::error::Error::new(crate::error::ErrorKind::Invalid, message));
-        let (w, h) = (texture.width(), texture.height());
+        let now = self.resized.now(texture);
+        let (w, h) = (now.width(), now.height());
         if width == 0
             || height == 0
             || x.checked_add(width).is_none_or(|r| r > w)
@@ -1568,6 +1598,7 @@ impl Graphics {
             loaded_textures: AssetCache::default(),
             packed_tilesets: Default::default(),
             aseprite: Default::default(),
+            resized: Default::default(),
             loaded_fonts: AssetCache::default(),
             texture_names,
             #[cfg(feature = "3d")]
@@ -1796,37 +1827,93 @@ impl Graphics {
         Ok(self.create_texture(image.width, image.height, &image.rgba))
     }
 
-    /// Hot reload of texture file `file` (asset `name`) into `texture` when
-    /// it is a KTX2 or DDS file; `None` for any other file. The size must
-    /// stay the same.
-    #[cfg(feature = "compressed-textures")]
-    pub(crate) fn reload_compressed_texture(
+    /// Hot reload of texture file `file` (asset `name`) into `texture`, at
+    /// the size the image has now: that is what this returns. On an error
+    /// the old image stays.
+    pub(crate) fn reload_texture(
         &mut self,
         texture: Texture,
         file: &std::path::Path,
         name: &str,
-    ) -> Option<Result<(), String>> {
+    ) -> Result<Texture, String> {
+        #[cfg(feature = "compressed-textures")]
+        if let Some(reloaded) = self.reload_compressed_texture(texture, file, name) {
+            return reloaded;
+        }
+        let image = assets::load_image_at(file, name).map_err(|e| format!("could not reload {name}: {e}"))?;
+        self.reload_pixels(texture, (image.width, image.height), &image.rgba, name)
+    }
+
+    /// Puts the `width` x `height` pixels of image `name` into `texture`.
+    fn reload_pixels(
+        &mut self,
+        texture: Texture,
+        (width, height): (u32, u32),
+        rgba: &[u8],
+        name: &str,
+    ) -> Result<Texture, String> {
+        self.fits_gpu(width, height, name)?;
+        let was = self.resized.now(texture);
+        let texture = Texture::new(texture.id, width, height);
+        self.put_pixels(was, texture, rgba);
+        #[cfg(feature = "3d")]
+        if let Some(sources) = self.assets3d.bake_sources.as_mut() {
+            sources.texture_made(texture.id, width, height, rgba);
+        }
+        Ok(texture)
+    }
+
+    /// An error if the GPU has no textures of `width` x `height`.
+    fn fits_gpu(&self, width: u32, height: u32, name: &str) -> Result<(), String> {
+        let Some(max) = self.renderer.as_ref().map(Renderer::max_texture_size) else {
+            return Ok(());
+        };
+        if width <= max && height <= max {
+            return Ok(());
+        }
+        Err(format!(
+            "{name} is now {width} x {height}, larger than this GPU's maximum texture size ({max}); \
+             the old image stays"
+        ))
+    }
+
+    /// Notes that game texture `texture.id` has `texture`'s size from now
+    /// on, wherever its size is kept.
+    fn texture_resized(&mut self, texture: Texture) {
+        self.resized.set(texture);
+        self.texture_names.replace(|t| t.id == texture.id, texture);
+        self.streaming.texture_resized(texture);
+    }
+
+    /// [`reload_texture`](Self::reload_texture) for a KTX2 or DDS file;
+    /// `None` for any other file.
+    #[cfg(feature = "compressed-textures")]
+    fn reload_compressed_texture(
+        &mut self,
+        texture: Texture,
+        file: &std::path::Path,
+        name: &str,
+    ) -> Option<Result<Texture, String>> {
         let bytes = assets::read(file).ok()?;
         let decoded = crate::compressed::decode(&bytes, name, &format!("\"{name}\""), self.compressed_formats())?;
         let decoded = match decoded {
             Ok(decoded) => decoded,
             Err(e) => return Some(Err(format!("could not reload {name}: {e}"))),
         };
-        let (w, h) = match &decoded {
-            crate::compressed::Decoded::Rgba(image) => (image.width, image.height),
-            crate::compressed::Decoded::Blocks(image) => (image.width, image.height),
-        };
-        if (w, h) != (texture.width(), texture.height()) {
-            return Some(Err(format!(
-                "{name} is now {w} x {h} (was {} x {}); restart the game to use the new size",
-                texture.width(),
-                texture.height()
-            )));
-        }
-        match decoded {
-            crate::compressed::Decoded::Rgba(image) => self.update_texture(texture, &image.rgba),
+        Some(match decoded {
+            crate::compressed::Decoded::Rgba(image) => {
+                self.reload_pixels(texture, (image.width, image.height), &image.rgba, name)
+            }
             crate::compressed::Decoded::Blocks(image) => {
+                if let Err(e) = self.fits_gpu(image.width, image.height, name) {
+                    return Some(Err(e));
+                }
+                let was = self.resized.now(texture);
+                let texture = Texture::new(texture.id, image.width, image.height);
                 if self.textures_live.contains(texture.id) {
+                    if was.size() != texture.size() {
+                        self.texture_resized(texture);
+                    }
                     self.asset_ledger.textures.insert(texture.id, image.bytes());
                     self.compressed.insert(texture.id, image.normal);
                     if !self.headless {
@@ -1834,9 +1921,9 @@ impl Graphics {
                     }
                     self.streamed_texture_restored(texture.id);
                 }
+                Ok(texture)
             }
-        }
-        Some(Ok(()))
+        })
     }
 
     /// The block-compressed formats textures can upload in: the GPU's, or
@@ -1966,6 +2053,7 @@ impl Graphics {
         self.watcher
             .forget(|a| matches!(a, Asset::Texture(t) | Asset::PackedTileset(t, _) if t.id == id));
         self.texture_names.remove(id);
+        self.resized.forget(id);
         self.lights2d
             .normal_maps
             .retain(|&texture, map| texture != id && map.id != id);
@@ -2004,6 +2092,12 @@ impl Graphics {
 
     /// Writes checked pixels into `texture` (see [`update_texture`](Self::update_texture)).
     fn write_texture_pixels(&mut self, texture: Texture, rgba: &[u8]) {
+        self.put_pixels(self.resized.now(texture), texture, rgba);
+    }
+
+    /// Writes `rgba` into `texture`, which had `was`'s size until now and
+    /// has its own from now on.
+    pub(crate) fn put_pixels(&mut self, was: Texture, texture: Texture, rgba: &[u8]) {
         let (w, h) = (texture.width(), texture.height());
         // A freed texture (or `Texture::NONE`) has no pixels of its own.
         if !self.textures_live.contains(texture.id) {
@@ -2016,8 +2110,13 @@ impl Graphics {
                 .textures
                 .insert(texture.id, crate::inventory::rgba8_bytes(w, h));
         }
-        // A streamed texture at less than full resolution: back to full.
-        if self.streaming.reduced_size(texture.id).is_some() {
+        // A new size, or a streamed texture at less than full resolution
+        // (back to full): a new image on the GPU.
+        let resized = was.size() != texture.size();
+        if resized {
+            self.texture_resized(texture);
+        }
+        if resized || self.streaming.reduced_size(texture.id).is_some() {
             self.asset_ledger
                 .textures
                 .insert(texture.id, crate::inventory::rgba8_bytes(w, h));
@@ -2241,6 +2340,7 @@ fn circle_rgba() -> Vec<u8> {
 #[inline]
 fn push_sprite(
     draw_list: &mut DrawList,
+    resized: &crate::texture::Resized,
     texture: Texture,
     pos: Vec2,
     scale: Vec2,
@@ -2251,7 +2351,7 @@ fn push_sprite(
     region_px: Option<Rect>,
     style: u32,
 ) {
-    let (size, uv) = region(texture, region_px);
+    let (size, uv) = region(resized, texture, region_px);
     draw_list.push_styled(
         texture.id,
         style,

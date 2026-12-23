@@ -384,6 +384,7 @@ impl Ctx {
     pub(crate) fn draw_ui_tree(&mut self, ui: &mut crate::ui::Ui, viewport: Vec2) {
         // Mutations made by game systems (including screen pushes) show now.
         ui.pixels = self.gfx.scale_factor;
+        ui.rich_assets.follow(&self.gfx.resized);
         ui.layout_with_text(viewport, &mut self.gfx.text);
         let frame = FrameKey {
             viewport,
@@ -393,6 +394,7 @@ impl Ctx {
             fonts: self.gfx.text.revision(),
             atlas: self.gfx.text.atlas_resets(),
             headless: self.gfx.headless,
+            images: self.gfx.resized.changes(),
         };
         let cache = &mut ui.draw_cache;
         if cache.frame != Some(frame) {
@@ -1006,7 +1008,7 @@ impl Ctx {
         color: Color,
         z: f32,
     ) {
-        let source = texture.size();
+        let source = self.gfx.texture_size(texture);
         let src = source_border.min(source.x * 0.5).min(source.y * 0.5).max(0.0);
         let bx = border.min(rect.size().x * 0.5).max(0.0);
         let by = border.min(rect.size().y * 0.5).max(0.0);
@@ -1076,6 +1078,8 @@ struct FrameKey {
     atlas: u64,
     /// Headless, text draws no glyphs.
     headless: bool,
+    /// The sizes of the images ([`crate::texture::Resized::changes`]).
+    images: u64,
 }
 
 /// What one node's drawing depends on besides its text and the

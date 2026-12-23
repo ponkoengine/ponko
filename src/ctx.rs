@@ -18,7 +18,7 @@ use crate::render::batch::{FULL_UV, uv_region};
 use crate::render::{FrameStatus, Renderer, Screenshot};
 use crate::spatial::SpatialGrid;
 use crate::text::Font;
-use crate::texture::Texture;
+use crate::texture::{Resized, Texture, inside};
 use crate::time::{FrameTiming, Time};
 use crate::ui::UiState;
 use serde_json::Value;
@@ -1082,7 +1082,7 @@ impl Ctx {
         use crate::hierarchy::Hidden;
         use crate::sprite_material::{BlendMode, SpriteMaterial};
         use ponko_ecs::Without;
-        let draw_list = &mut self.gfx.draw_list;
+        let (draw_list, resized) = (&mut self.gfx.draw_list, &self.gfx.resized);
         // Plain sprites first, on the same path as before blend modes and
         // materials existed; then the (usually few) sprites with either.
         let mut query = self.world.query::<(&Transform2D, &Sprite)>().filter::<(
@@ -1093,13 +1093,15 @@ impl Ctx {
         )>();
         let n = query.count();
         if n < SPRITES_PARALLEL_MIN {
-            query.for_each(|(t, s)| draw_list.push(s.texture.id, s.z, sprite_instance(t, s)));
+            query.for_each(|(t, s)| draw_list.push(s.texture.id, s.z, sprite_instance(resized, t, s)));
         } else {
             // SAFETY: `par_for_each_indexed` visits each of the query's `n`
             // entities exactly once, with indices `0..n`.
             unsafe {
                 draw_list.extend(n, |slots| {
-                    query.par_for_each_indexed(|i, (t, s)| slots.write(i, s.texture.id, s.z, sprite_instance(t, s)));
+                    query.par_for_each_indexed(|i, (t, s)| {
+                        slots.write(i, s.texture.id, s.z, sprite_instance(resized, t, s))
+                    });
                 });
             }
         }
@@ -1113,7 +1115,7 @@ impl Ctx {
     #[inline(never)]
     fn draw_layered_sprites(&mut self) {
         use crate::sprite_material::{BlendMode, SpriteMaterial, style_key};
-        let draw_list = &mut self.gfx.draw_list;
+        let (draw_list, resized) = (&mut self.gfx.draw_list, &self.gfx.resized);
         let mut layered = self
             .world
             .query::<(
@@ -1131,7 +1133,7 @@ impl Ctx {
         layered.for_each(|(t, s, l, b, m)| {
             draw_list.set_layers(l.0);
             let style = style_key(b.copied().unwrap_or_default(), m.copied());
-            draw_list.push_styled(s.texture.id, style, s.z, sprite_instance(t, s));
+            draw_list.push_styled(s.texture.id, style, s.z, sprite_instance(resized, t, s));
         });
         draw_list.set_layers(before);
     }
@@ -1143,7 +1145,7 @@ impl Ctx {
     fn draw_styled_sprites(&mut self) {
         use crate::sprite_material::{BlendMode, SpriteMaterial, style_key};
         use ponko_ecs::{Or, With, Without};
-        let draw_list = &mut self.gfx.draw_list;
+        let (draw_list, resized) = (&mut self.gfx.draw_list, &self.gfx.resized);
         let mut styled = self
             .world
             .query::<(&Transform2D, &Sprite, Option<&BlendMode>, Option<&SpriteMaterial>)>()
@@ -1161,14 +1163,15 @@ impl Ctx {
         let style =
             |b: Option<&BlendMode>, m: Option<&SpriteMaterial>| style_key(b.copied().unwrap_or_default(), m.copied());
         if n < SPRITES_PARALLEL_MIN {
-            styled
-                .for_each(|(t, s, b, m)| draw_list.push_styled(s.texture.id, style(b, m), s.z, sprite_instance(t, s)));
+            styled.for_each(|(t, s, b, m)| {
+                draw_list.push_styled(s.texture.id, style(b, m), s.z, sprite_instance(resized, t, s))
+            });
         } else {
             // SAFETY: as in `draw_world_sprites`.
             unsafe {
                 draw_list.extend(n, |slots| {
                     styled.par_for_each_indexed(|i, (t, s, b, m)| {
-                        slots.write_styled(i, s.texture.id, style(b, m), s.z, sprite_instance(t, s));
+                        slots.write_styled(i, s.texture.id, style(b, m), s.z, sprite_instance(resized, t, s));
                     });
                 });
             }
@@ -1311,7 +1314,7 @@ impl Ctx {
     }
 
     /// Reloads textures, fonts, sounds and data files that changed (checked a few times a second).
-    fn reload_changed_assets(&mut self, now: web_time::Instant) {
+    pub(crate) fn reload_changed_assets(&mut self, now: web_time::Instant) {
         self.assets.reloaded_textures.clear();
         self.assets.reloaded_files.clear();
         if !self.assets.watcher.on() {
@@ -1321,6 +1324,9 @@ impl Ctx {
         self.assets.watcher.changed(now, &mut changed);
         #[cfg(feature = "3d")]
         self.reload_models(&mut changed);
+        // Images first: a level or a prefab saved with one is cut by its new size.
+        changed.sort_by_key(|(asset, ..)| !matches!(asset, Asset::Texture(_) | Asset::PackedTileset(..)));
+        let mut resized = Vec::new();
         for (asset, file, name) in changed.drain(..) {
             let texture = match asset {
                 Asset::Texture(t) => t,
@@ -1415,39 +1421,30 @@ impl Ctx {
                     continue;
                 }
             };
-            #[cfg(feature = "compressed-textures")]
-            match self.gfx.reload_compressed_texture(texture, &file, &name) {
-                Some(Ok(())) => {
-                    self.assets.reloaded_textures.push(texture);
-                    self.assets.reloaded_files.push(name.clone());
-                    eprintln!("ponko: reloaded {name}");
-                    continue;
+            let was = self.gfx.resized.now(texture);
+            match self.gfx.reload_texture(texture, &file, &name) {
+                Ok(now) => {
+                    if now.size() == was.size() {
+                        eprintln!("ponko: reloaded {name}");
+                    } else {
+                        eprintln!(
+                            "ponko: reloaded {name}, now {} x {} (was {} x {})",
+                            now.width(),
+                            now.height(),
+                            was.width(),
+                            was.height()
+                        );
+                        self.image_resized(&name, was, now);
+                        resized.push(now);
+                    }
+                    self.assets.reloaded_textures.push(now);
+                    self.assets.reloaded_files.push(name);
                 }
                 // Often a file caught halfway through saving; the next save reloads it.
-                Some(Err(e)) => {
-                    eprintln!("ponko: {e}");
-                    continue;
-                }
-                None => {}
-            }
-            match assets::load_image_at(&file, &name) {
-                Ok(image) if (image.width, image.height) == (texture.width(), texture.height()) => {
-                    self.gfx.update_texture(texture, &image.rgba);
-                    self.assets.reloaded_textures.push(texture);
-                    self.assets.reloaded_files.push(name.clone());
-                    eprintln!("ponko: reloaded {name}");
-                }
-                Ok(image) => eprintln!(
-                    "ponko: {name} is now {} x {} (was {} x {}); restart the game to use the new size",
-                    image.width,
-                    image.height,
-                    texture.width(),
-                    texture.height()
-                ),
-                // Often a file caught halfway through saving; the next save reloads it.
-                Err(e) => eprintln!("ponko: could not reload {name}: {e}"),
+                Err(e) => eprintln!("ponko: {e}"),
             }
         }
+        self.check_normal_map_sizes(&resized);
         self.assets.reload_pending = changed;
     }
 
@@ -1687,8 +1684,8 @@ const SPRITES_PARALLEL_MIN: usize = if cfg!(miri) { 48 } else { 20_000 };
 
 /// What the renderer draws for a sprite entity.
 #[inline]
-pub(crate) fn sprite_instance(t: &Transform2D, s: &Sprite) -> SpriteInstance {
-    let (size, uv) = region(s.texture, s.region);
+pub(crate) fn sprite_instance(resized: &Resized, t: &Transform2D, s: &Sprite) -> SpriteInstance {
+    let (size, uv) = region(resized, s.texture, s.region);
     let (size, pivot) = flipped(size * t.scale, s.pivot, s.flip_x, s.flip_y);
     SpriteInstance::new(
         t.position.into(),
@@ -1721,9 +1718,15 @@ fn flipped(mut size: Vec2, mut pivot: Vec2, flip_x: bool, flip_y: bool) -> (Vec2
     (size, pivot)
 }
 
-/// The drawn size (texture pixels) and UV of `region` of `texture`.
+/// The drawn size (texture pixels) and UV of `region` of `texture`. What a
+/// texture that got smaller no longer has is cut off.
 #[inline]
-pub(crate) fn region(texture: Texture, region: Option<Rect>) -> (Vec2, [u16; 4]) {
+pub(crate) fn region(resized: &Resized, texture: Texture, region: Option<Rect>) -> (Vec2, [u16; 4]) {
+    let now = resized.get(texture);
+    let (texture, region) = match now {
+        None => (texture, region),
+        Some(now) => (now, region.map(|r| inside(r, now))),
+    };
     match region {
         None => (texture.size(), FULL_UV),
         Some(r) => {
@@ -2027,13 +2030,13 @@ mod tests {
             .with_region(Rect::new(16.0, 0.0, 16.0, 16.0))
             .with_pivot(glam::vec2(0.25, 1.0));
         let t = Transform2D::at(glam::vec2(100.0, 50.0)).scaled(glam::vec2(2.0, 3.0));
-        let plain = sprite_instance(&t, &base);
+        let plain = sprite_instance(&Resized::default(), &t, &base);
         let (u0, u1, v0, v1) = (0.25, 0.5, 0.0, 0.5);
         // The quad: x from 100 - 0.25 * 32 = 92 to 124, y from 50 - 48 = 2 to 50.
         let (left, right, top, bottom) = (92.0, 124.0, 2.0, 50.0);
         let near = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).abs() < 1e-4 && (a[1] - b[1]).abs() < 1e-4;
         let check = |s: &Sprite, want: [[f32; 2]; 2]| {
-            let i = sprite_instance(&t, s);
+            let i = sprite_instance(&Resized::default(), &t, s);
             let tl = shown_at(&i, [left, top]);
             let br = shown_at(&i, [right, bottom]);
             assert!(
@@ -2047,7 +2050,7 @@ mod tests {
         check(&base.with_flip_y(true), [[u0, v1], [u1, v0]]);
         check(&base.with_flip_x(true).with_flip_y(true), [[u1, v1], [u0, v0]]);
         // The region's UV rectangle itself is unchanged: only its direction.
-        let flipped = sprite_instance(&t, &base.with_flip_x(true));
+        let flipped = sprite_instance(&Resized::default(), &t, &base.with_flip_x(true));
         assert_eq!(flipped.uv, plain.uv);
         assert_ne!(flipped, plain, "the flip changes the instance");
     }

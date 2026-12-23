@@ -173,6 +173,9 @@ are, so a typo shows where it was made instead of as a `None` later (C++:
 borders, font, line height, text color, wrapping and horizontal alignment
 (`align`, a `text::TextAlign`:
 `Start`, `Center` or `End` of the line, following its writing direction).
+Controls show hover, press and focus. A panel, a label or a picture keeps
+its background, unless you give it a `hover` or `pressed` color of its own,
+as for a card that can be clicked.
 Controls (buttons, checkboxes, text fields, ...) draw their text in the
 middle of their height, at least ¾ of the theme's `spacing` in from their
 sides; buttons centre it across too (`align` is `Center` in their default

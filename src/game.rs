@@ -756,6 +756,7 @@ impl crate::net::Runner for RollbackRunner<'_> {
         let again = tick < self.present;
         ctx.net.resimulating = again;
         ctx.audio.replaying = again;
+        ctx.ui.mute_toasts(again);
         // The presses since the last tick are the present tick's.
         ctx.set_in_sim(true);
         #[cfg(feature = "3d")]
@@ -773,6 +774,7 @@ impl crate::net::Runner for RollbackRunner<'_> {
         }
         ctx.net.resimulating = false;
         ctx.audio.replaying = false;
+        ctx.ui.mute_toasts(false);
         ctx.advance_tick();
     }
 }
@@ -2727,8 +2729,8 @@ impl Game {
     /// release builds; `PONKO_HOT_RELOAD=1` or `0` overrides both.
     ///
     /// A file is checked a few times a second (one `stat` per loaded
-    /// texture). An image that changed size isn't reloaded (sprites store
-    /// their texture's size): restart the game for that.
+    /// texture). An image saved at another size shows at that size
+    /// ([`Graphics::texture_size`](crate::gfx::Graphics::texture_size)).
     /// [`Assets::reloaded_textures`](crate::assets::Assets::reloaded_textures) lists what was reloaded this frame.
     ///
     /// ```no_run

@@ -158,6 +158,30 @@ pub unsafe extern "C" fn ponko_ctx_set_texture_filter(
     })
 }
 
+/// The size of `texture`'s image now, in pixels: an image file saved at
+/// another size while the game runs (hot reload) has a new one, while the
+/// handle keeps the size it was made with.
+/// ```
+/// let t = ponko_ffi::PonkoTexture { id: 0, width: 1, height: 1 };
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_texture_size(std::ptr::null_mut(), t, std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` must be null or live; `out_size` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_texture_size(
+    ctx: *mut PonkoCtx,
+    texture: PonkoTexture,
+    out_size: *mut PonkoVec2,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let size = c.gfx.texture_size(texture_from_c(texture));
+            out(out_size, PonkoVec2 { x: size.x, y: size.y })
+        })
+    })
+}
+
 // ---- tilemaps -------------------------------------------------------------------
 
 /// A tilemap on an entity, as `ponko_tilemap_get` sees it. The entity's

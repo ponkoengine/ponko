@@ -783,6 +783,19 @@ using sound_started = PonkoSoundStarted;
 using sound_ended = PonkoSoundEnded;
 /// Someone used something (Rust `Used`), from ctx::used: who (`by`) and what (`thing`).
 using used_event = PonkoUsed;
+/// More about a message of ctx::toast (Rust `ToastBuilder`): its kind, how long it stays, a picture, and a
+/// name: a message takes the place of the one with the same name.
+struct toast_options : PonkoToast {
+    toast_options() : PonkoToast(ponko_toast_defaults()) {}
+    /// PONKO_TOAST_INFO, _SUCCESS, _WARNING or _ERROR: the color at its side.
+    toast_options& with_kind(PonkoToastKind k) { kind = static_cast<std::uint32_t>(k); return *this; }
+    /// Stays this long; 2.5 seconds without it.
+    toast_options& with_seconds(float s) { seconds = s; return *this; }
+    /// A picture before the text.
+    toast_options& with_icon(texture t) { icon = t; has_icon = true; return *this; }
+    /// Takes the place of the message with the same name, if that is still there.
+    toast_options& replacing(const char* n) { name = n; return *this; }
+};
 /// What became of a sound (Rust `SoundState`): ended, playing, virtual or waiting for a browser's first click.
 using sound_state = PonkoSoundState;
 /// A voice's low-pass filter and reverb send (Rust `AudioEffects`). Start from audio_effects_defaults().
@@ -11194,6 +11207,14 @@ public:
     }
     /// Saves this frame as a PNG at `path` once it is drawn. Does nothing in headless runs.
     void save_screenshot(const char* path) { detail::check(ponko_ctx_save_screenshot(raw_, path)); }
+    /// The size of `t`'s image now, in pixels (Rust `Graphics::texture_size`):
+    /// an image file saved at another size while the game runs has a new one,
+    /// while the handle's width and height stay what they were.
+    vec2 texture_size(texture t) const {
+        vec2 size{};
+        detail::check(ponko_ctx_texture_size(raw_, t, &size));
+        return size;
+    }
     /// texture_filter::nearest keeps pixel art square.
     void set_texture_filter(texture t, texture_filter f) {
         detail::check(ponko_ctx_set_texture_filter(raw_, t, f == texture_filter::nearest));
@@ -11610,6 +11631,24 @@ public:
     /// system, once per system.
     used_view used() {
         used_view v; detail::check(ponko_ctx_used(raw_, &v.data, &v.size)); return v;
+    }
+    /// Shows a short message over everything, in the theme's look: `ctx.toast("Saved")` (Rust `ctx.ui.toast`).
+    void toast(const std::string& text, const toast_options& options = {}) {
+        detail::check(ponko_ctx_ui_toast(raw_, text.c_str(), &options));
+    }
+    /// The same with a text of the string tables: `ctx.toast_key("shop.no_money", {ponko::arg("price", 40)})`.
+    void toast_key(const char* key, const std::vector<string_arg>& args = {}, const toast_options& options = {}) {
+        detail::check(ponko_ctx_ui_toast_key(raw_, key, args.data(), args.size(), &options));
+    }
+    /// Where messages stand, and how many are up at once; the rest waits.
+    void set_toasts(PonkoToastPlace place, std::uint32_t at_once) {
+        detail::check(ponko_ctx_ui_set_toasts(raw_, static_cast<std::uint32_t>(place), at_once));
+    }
+    /// Takes all messages away at once.
+    void clear_toasts() { detail::check(ponko_ctx_ui_clear_toasts(raw_)); }
+    /// How many messages are up or wait, for a test.
+    std::size_t toast_count() {
+        std::size_t n = 0; detail::check(ponko_ctx_ui_toast_count(raw_, &n)); return n;
     }
     /// The sounds that ended, valid until the system returns (ponko_ctx_sounds_ended).
     struct sounds_ended_view {

@@ -16,6 +16,7 @@ use crate::color::Color;
 use crate::ctx::Ctx;
 use crate::ecs::Transform2D;
 use crate::render::batch::{DrawList, MESH, SpriteInstance};
+use crate::texture::Resized;
 
 /// The quad corners in the order sprites draw them (two triangles).
 const CORNERS: [Vec2; 6] = [
@@ -212,7 +213,7 @@ pub(crate) fn draw_skeletons_with(ctx: &mut Ctx, spread: Spread) {
     }
     // Taken out for the frame (moving the vectors allocates nothing).
     let mut d = std::mem::take(ctx.world.resource_mut::<DrawChunks>());
-    let list = &mut ctx.gfx.draw_list;
+    let (list, resized) = (&mut ctx.gfx.draw_list, &ctx.gfx.resized);
     if let Some(per) = per {
         d.items.clear();
         let items = &mut d.items;
@@ -248,7 +249,7 @@ pub(crate) fn draw_skeletons_with(ctx: &mut Ctx, spread: Spread) {
                     let mut scratch = std::mem::take(&mut chunk.scratch);
                     for (e, t, style) in items {
                         if let Some(s) = world.get::<Skeleton>(*e) {
-                            draw(chunk, &mut scratch, t, s, *style);
+                            draw(chunk, &mut scratch, resized, t, s, *style);
                         }
                     }
                     chunk.scratch = scratch;
@@ -260,7 +261,7 @@ pub(crate) fn draw_skeletons_with(ctx: &mut Ctx, spread: Spread) {
         ctx.world
             .query::<(&Transform2D, &Skeleton, Option<&BlendMode>, Option<&SpriteMaterial>)>()
             .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>()
-            .for_each(|(t, s, b, m)| draw(list, scratch, t, s, style(s, b, m)));
+            .for_each(|(t, s, b, m)| draw(list, scratch, resized, t, s, style(s, b, m)));
     }
     *ctx.world.resource_mut::<DrawChunks>() = d;
 }
@@ -317,7 +318,14 @@ fn skin(s: &Skeleton, named: &Named, deform: Option<&[Vec2]>, v: usize) -> Vec2 
 }
 
 /// Queues skeleton `s` at transform `t` with look `style` into `out`.
-pub(crate) fn draw(out: &mut impl Sink, scratch: &mut Scratch, t: &Transform2D, s: &Skeleton, style: u32) {
+pub(crate) fn draw(
+    out: &mut impl Sink,
+    scratch: &mut Scratch,
+    resized: &Resized,
+    t: &Transform2D,
+    s: &Skeleton,
+    style: u32,
+) {
     let entity = Affine2::from_scale_angle_translation(t.scale, t.rotation, t.position);
     let data = s.data();
     let z = s.z;
@@ -339,7 +347,7 @@ pub(crate) fn draw(out: &mut impl Sink, scratch: &mut Scratch, t: &Transform2D, 
                 Attachment::Sprite(p) => {
                     let m = entity * s.bone_matrix(bone) * p.offset.matrix();
                     let color = tint(base, p.color).to_rgba8();
-                    let size = p.texture.size().max(Vec2::ONE);
+                    let size = resized.now(p.texture).size().max(Vec2::ONE);
                     let (uv0, uvs) = p
                         .region
                         .map_or((Vec2::ZERO, Vec2::ONE), |r| (r.min / size, r.size() / size));
@@ -593,6 +601,7 @@ mod tests {
         draw(
             &mut list,
             &mut Scratch::default(),
+            &Resized::default(),
             &Transform2D::at(vec2(100.0, 0.0)),
             &s,
             0,
@@ -612,6 +621,7 @@ mod tests {
         draw(
             &mut list,
             &mut Scratch::default(),
+            &Resized::default(),
             &Transform2D::at(vec2(100.0, 0.0)),
             &s,
             0,
@@ -627,7 +637,14 @@ mod tests {
     fn mesh_vertices_carry_their_uv_and_local_position_and_no_size() {
         let s = rig();
         let mut list = DrawList::default();
-        draw(&mut list, &mut Scratch::default(), &Transform2D::default(), &s, 0);
+        draw(
+            &mut list,
+            &mut Scratch::default(),
+            &Resized::default(),
+            &Transform2D::default(),
+            &s,
+            0,
+        );
         let (v, batches) = list.finish();
         assert_eq!(v[2].size, [0.0, 0.0], "size 0 marks a mesh vertex");
         assert_eq!(
@@ -660,7 +677,14 @@ mod tests {
         let mut list = DrawList::default();
         let sprite = SpriteInstance::new([0.0; 2], [1.0; 2], [0.5; 2], 0.0, [255; 4]);
         list.push(7, 2.0, sprite);
-        draw(&mut list, &mut Scratch::default(), &Transform2D::default(), &s, 0);
+        draw(
+            &mut list,
+            &mut Scratch::default(),
+            &Resized::default(),
+            &Transform2D::default(),
+            &s,
+            0,
+        );
         list.push(7, 0.0, sprite);
         let (v, batches) = list.finish();
         let kinds: Vec<(bool, u32)> = batches.iter().map(|b| (b.mesh, b.end - b.start)).collect();
@@ -669,7 +693,14 @@ mod tests {
         // Hiding a slot draws nothing for it; reordering swaps the parts.
         s.set_attachment(0, Some(None));
         list.clear();
-        draw(&mut list, &mut Scratch::default(), &Transform2D::default(), &s, 0);
+        draw(
+            &mut list,
+            &mut Scratch::default(),
+            &Resized::default(),
+            &Transform2D::default(),
+            &s,
+            0,
+        );
         assert_eq!(list.finish().0.len(), 6);
     }
 
@@ -725,7 +756,14 @@ mod tests {
         let mut s = masked(&[vec2(5.0, 0.0), vec2(15.0, 0.0), vec2(15.0, 10.0), vec2(5.0, 10.0)]);
         s.set_attachment(1, Some(None));
         let mut list = DrawList::default();
-        draw(&mut list, &mut Scratch::default(), &Transform2D::default(), &s, 0);
+        draw(
+            &mut list,
+            &mut Scratch::default(),
+            &Resized::default(),
+            &Transform2D::default(),
+            &s,
+            0,
+        );
         let (v, _) = list.finish();
         // The last slot's whole quad comes after the clipped part.
         let clipped = v.len() - 6;
@@ -763,7 +801,14 @@ mod tests {
             let mut s = masked(&mask);
             s.set_attachment(1, Some(None));
             let mut list = DrawList::default();
-            draw(&mut list, &mut Scratch::default(), &Transform2D::default(), &s, 0);
+            draw(
+                &mut list,
+                &mut Scratch::default(),
+                &Resized::default(),
+                &Transform2D::default(),
+                &s,
+                0,
+            );
             let (v, _) = list.finish();
             let clipped = v.len() - 6;
             let (area, _, _) = area_and_bounds(&v[..clipped]);
@@ -784,7 +829,14 @@ mod tests {
         s.set_attachment(2, Some(None));
         s.set_attachment(3, Some(None));
         let mut list = DrawList::default();
-        draw(&mut list, &mut Scratch::default(), &Transform2D::default(), &s, 0);
+        draw(
+            &mut list,
+            &mut Scratch::default(),
+            &Resized::default(),
+            &Transform2D::default(),
+            &s,
+            0,
+        );
         let (v, _) = list.finish();
         let (area, _, max) = area_and_bounds(v);
         assert!((area - 20.0).abs() < 1e-3, "{area}");
@@ -793,7 +845,14 @@ mod tests {
         s.set_attachment(0, Some(None));
         s.update(0.0);
         list.clear();
-        draw(&mut list, &mut Scratch::default(), &Transform2D::default(), &s, 0);
+        draw(
+            &mut list,
+            &mut Scratch::default(),
+            &Resized::default(),
+            &Transform2D::default(),
+            &s,
+            0,
+        );
         let (v, _) = list.finish();
         assert_eq!(v.len(), 3);
     }
@@ -853,7 +912,14 @@ mod tests {
     fn styles_apply_to_every_part_and_keep_the_mesh_flag_apart() {
         let s = rig();
         let mut list = DrawList::default();
-        draw(&mut list, &mut Scratch::default(), &Transform2D::default(), &s, 5);
+        draw(
+            &mut list,
+            &mut Scratch::default(),
+            &Resized::default(),
+            &Transform2D::default(),
+            &s,
+            5,
+        );
         let (_, batches) = list.finish();
         assert!(batches.iter().all(|b| b.material == 5 && b.mesh));
     }
