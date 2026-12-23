@@ -292,9 +292,9 @@ fn a_slot_left_in_both_formats_loads_the_one_the_game_writes() {
     let mut world = World::new();
     world.reflect::<Health>();
     world.spawn((Health(10),));
-    let json = world.save();
+    let json = world.save().unwrap();
     world.spawn((Health(20),));
-    let binary = world.save();
+    let binary = world.save().unwrap();
     // What a save cut off between writing the new file and removing the
     // old one leaves.
     let mut files = Storage::in_folder(&dir);
@@ -320,7 +320,7 @@ fn a_damaged_binary_slot_is_refused_and_leaves_the_world_as_it_was() {
     let mut world = World::new();
     world.reflect::<Health>();
     world.spawn((Health(5),));
-    let mut bytes = SaveFormat::Binary.encode(&world.save());
+    let mut bytes = SaveFormat::Binary.encode(&world.save().unwrap());
     let middle = bytes.len() / 2;
     bytes[middle] ^= 0x55;
     Storage::in_folder(&dir).write("saves/bad.save", &bytes).unwrap();

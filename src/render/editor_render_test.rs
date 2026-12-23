@@ -476,7 +476,7 @@ fn the_shortcuts_window_and_the_play_bar_draw_over_the_editor() {
         if n == 0 {
             fixture_assets(panels, None);
             panels.toggle_shortcuts();
-            ctx.edit(|ed, ctx| ed.play(ctx));
+            ctx.edit(|ed, ctx| ed.play(ctx)).unwrap();
         } else {
             // Running (the first frame paused it, starting edit mode).
             ctx.time.resume();

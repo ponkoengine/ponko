@@ -411,7 +411,7 @@ pub fn run(b: &mut Bench) {
             if n >= 10_000 { 10 } else { 30 },
             || Arena::new(n),
             |arena| {
-                std::hint::black_box(arena.world.save());
+                std::hint::black_box(arena.world.save().unwrap());
             },
         );
         b.steady(
@@ -419,7 +419,7 @@ pub fn run(b: &mut Bench) {
             if n >= 10_000 { 10 } else { 30 },
             || {
                 let arena = Arena::new(n);
-                let save = arena.world.save();
+                let save = arena.world.save().unwrap();
                 (arena, save)
             },
             |(arena, save)| arena.world.load(save).expect("loads"),

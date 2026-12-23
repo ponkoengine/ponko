@@ -912,7 +912,7 @@ mod tests {
         let heights = data.world_heights();
         assert!(heights[32 * 65 + 32] > heights[0] + 0.5);
         // Loading the scene again (Stop, undo) keeps the live tile.
-        let save = crate::reflect::WorldReflect::save(&fresh.ctx.world);
+        let save = crate::reflect::WorldReflect::save(&fresh.ctx.world).unwrap();
         fresh.ctx.replace_world(&save).unwrap();
         assert_eq!(scene_tiles(&mut fresh, &f.path)[0].2, Some(tile), "not made again");
     }

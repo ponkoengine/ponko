@@ -2966,7 +2966,8 @@ public:
         valid();
         detail::check(ponko_resource_set_json(raw_, detail::type_name<T>().c_str(), json.c_str()));
     }
-    /// Every entity with reflected components as JSON, with its id.
+    /// Every entity with reflected components as JSON, with its id. Throws ponko::error (kind
+    /// PONKO_ERROR_JSON), naming the component and entity, if a value can't be written.
     std::string save() const {
         valid(); std::size_t len = 0;
         detail::check(ponko_world_save(raw_, nullptr, 0, &len));

@@ -31,7 +31,7 @@ fn write_fixture(build: impl FnOnce(&mut Ctx) + 'static) {
     );
     Game::new("fixture", 1, 1).run_headless(0, move |ctx| {
         build(ctx);
-        let text = serde_json::to_string_pretty(&ctx.world.save()).unwrap() + "\n";
+        let text = serde_json::to_string_pretty(&ctx.world.save().unwrap()).unwrap() + "\n";
         std::fs::write(&out, text).unwrap();
     });
 }
@@ -117,7 +117,7 @@ fn old_2d_scene_files_load_their_texture_handles() {
 fn old_2d_scene_files_save_their_handles_as_they_were_written() {
     let old: Value = serde_json::from_str(&fixture_text("handles_v1.json")).unwrap();
     load_scene_fixture("handles_v1.json", move |ctx| {
-        let new = serde_json::to_value(ctx.world.save()).unwrap();
+        let new = serde_json::to_value(ctx.world.save().unwrap()).unwrap();
         for component in ["Sprite", "Animation", "ParticleEmitter2D"] {
             let (was, is) = (saved(&old, component), saved(&new, component));
             assert!(!was.is_empty(), "the fixture has a {component}");
@@ -180,7 +180,7 @@ mod three {
     fn old_3d_scene_files_save_their_handles_as_they_were_written() {
         let old: Value = serde_json::from_str(&fixture_text("handles3d_v1.json")).unwrap();
         load_scene_fixture("handles3d_v1.json", move |ctx| {
-            let new = serde_json::to_value(ctx.world.save()).unwrap();
+            let new = serde_json::to_value(ctx.world.save().unwrap()).unwrap();
             for component in ["Model", "ShadowMesh", "ModelMaterial"] {
                 let (was, is) = (saved(&old, component), saved(&new, component));
                 assert!(!was.is_empty(), "the fixture has a {component}");

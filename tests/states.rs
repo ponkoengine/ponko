@@ -510,7 +510,11 @@ fn the_scheduler_on_or_off_gives_the_same_world_with_conditions() {
             }
         });
         let tick = world.change_tick();
-        (world.save(), tick, world.query::<&Pos>().iter().next().unwrap().0)
+        (
+            world.save().unwrap(),
+            tick,
+            world.query::<&Pos>().iter().next().unwrap().0,
+        )
     };
     let off = run("off");
     assert!(off.2 > 0.0 && off.2 < 40.0, "drift ran only while playing: {}", off.2);
@@ -595,7 +599,7 @@ fn lockstep(tweak: fn(&mut Ctx)) -> Vec<(ponko::reflect::json::Value, Option<pon
                 let desync = world
                     .remove_resource::<Option<ponko::net::Desync>>()
                     .expect("ran every tick");
-                (world.save(), desync)
+                (world.save().unwrap(), desync)
             })
         })
         .collect();

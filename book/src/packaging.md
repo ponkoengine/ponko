@@ -66,6 +66,19 @@ folder. The files under `assets/` ship as one asset pack, `assets.pack`
 ([below](#assets-in-one-pack-ponko-pack)); `--no-pack` ships them as loose
 files in `assets/` instead, [cooked](#cooking-assets-ponko-cook) all the same.
 
+The program doesn't tell players whose computer it was built on. Rust keeps
+the source path of every library in it, for panic messages, and those start
+with your home folder. `ponko package` builds with short names instead
+(rustc's `--remap-path-prefix`): `/cargo/registry/src/.../wgpu-30.0.0/src/lib.rs`,
+`/rust` for the toolchain, `/<crate>` for the project and local crates such
+as an engine checkout, `~` for the rest of the home folder. Panics and
+[crash reports](crash-reports.md) still name the file and line. The flags are
+added to the ones in `RUSTFLAGS` or your `.cargo/config.toml`, and because
+they differ from `cargo build --release`'s, the first package builds the
+dependencies again. `--no-build` can't change a program that is already built.
+The command prints a note when a program still names your home folder, for
+example through `env!("CARGO_MANIFEST_DIR")` in your code.
+
 ### What goes in: `[package.metadata.ponko]`
 
 The game's `Cargo.toml` says what to ship. Projects from `ponko new` have the

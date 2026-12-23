@@ -569,7 +569,7 @@ mod tests {
             };
             // The scene has one entity at index 0, without a sound source.
             let e = ctx.world.spawn((Transform3D::default(),));
-            let save = ctx.world.save();
+            let save = ctx.world.save().unwrap();
             ctx.world.insert(e, AudioSource3D::new(sound, looping));
             update_audio3d(ctx);
             assert_eq!(ctx.audio.backend.spatial.voices.len(), 1);

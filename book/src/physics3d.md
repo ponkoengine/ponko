@@ -278,7 +278,8 @@ let debris = ponko::d3::CollisionGroups::new(DEBRIS, GROUND);
 ```
 
 Collisions send `CollisionStarted` and `CollisionStopped` events, the same
-ones as in 2D (C++: `ctx.collisions_started()`).
+ones as in 2D (C++: `ctx.collisions_started()`). As there, an entity in a stop
+event may be [gone already](physics.md#collisions).
 
 ## A walking character
 
