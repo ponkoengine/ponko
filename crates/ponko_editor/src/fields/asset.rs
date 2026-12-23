@@ -63,6 +63,11 @@ fn kind(field: &Field) -> Option<AssetKind> {
     }
 }
 
+/// Whether it comes with the engine instead of being a file.
+fn is_built_in(name: &str) -> bool {
+    name.starts_with("shape:") || name.starts_with("look:")
+}
+
 /// The names a field of `kind` can take.
 fn names(project: Option<&Project>, kind: AssetKind) -> Vec<String> {
     let Some(project) = project else { return Vec::new() };
@@ -74,7 +79,7 @@ fn names(project: Option<&Project>, kind: AssetKind) -> Vec<String> {
 }
 
 fn is_missing(project: Option<&Project>, name: &str) -> bool {
-    !name.is_empty() && !name.starts_with("shape:") && project.is_some_and(|p| p.assets.iter().all(|a| a.name != name))
+    !name.is_empty() && !is_built_in(name) && project.is_some_and(|p| p.assets.iter().all(|a| a.name != name))
 }
 
 fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
@@ -84,7 +89,7 @@ fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     let mixed = field.mixed();
     let now = value.as_str().filter(|_| !mixed).unwrap_or("").to_string();
     let missing = is_missing(field.env.project, &now);
-    let find = now.starts_with("shape:") || now.is_empty();
+    let find = is_built_in(&now) || now.is_empty();
     let hear = kind == AssetKind::Sound && !find && !missing;
     let buttons = if find { 0.0 } else { 28.0 } + if hear { 28.0 } else { 0.0 };
     let width = ui.available_width() - buttons;
@@ -135,6 +140,9 @@ fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     let own_empty = value.as_str().unwrap_or("").is_empty();
     let may_be_empty = optional(field.schema).is_some() || field.base.is_some_and(|b| b == "") || own_empty;
     let mut list = names(field.env.project, kind);
+    if kind == AssetKind::Look {
+        list.splice(0..0, ponko::look::LevelLook::ready().map(str::to_string));
+    }
     if may_be_empty {
         list.insert(0, String::new());
     }
@@ -154,7 +162,7 @@ fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
             },
             about: &|i| match list[i].rsplit_once('/') {
                 Some((folder, _)) => folder.to_string(),
-                None if list[i].starts_with("shape:") => "built in".into(),
+                None if is_built_in(&list[i]) => "built in".into(),
                 None => String::new(),
             },
             icon: Some(&mut |ui, i, at| {
@@ -229,8 +237,8 @@ fn moved(names: &[String], name: &str) -> Option<String> {
 
 /// A file's name without its folder.
 pub fn title(name: &str) -> String {
-    if let Some(shape) = name.strip_prefix("shape:") {
-        return words(shape);
+    if let Some((_, own)) = name.split_once(':').filter(|_| is_built_in(name)) {
+        return words(own);
     }
     name.rsplit('/').next().unwrap_or(name).to_string()
 }

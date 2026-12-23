@@ -1,8 +1,12 @@
 //! What the editor's Play asks of the game it starts, in environment
 //! variables: which level to begin in, the levels that aren't saved yet,
-//! where the windows of several players go, and keys that work while the
-//! game has the keyboard. Only builds that open the control endpoint for
+//! where the windows of several players go, keys that work while the game has
+//! the keyboard, and that it ends when the editor is gone. Only builds that open the control endpoint for
 //! `PONKO_CONTROL` listen to them, so a shipped game never does.
+
+use std::sync::Once;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use crate::control::ENV_CONTROL_HONORED;
 use crate::window::{Monitor, WindowMode, WindowSettings};
@@ -16,6 +20,40 @@ pub(crate) const EDITS: &str = "PONKO_EDITS";
 const PLACE: &str = "PONKO_WINDOW_PLACE";
 /// `1`: F8 ends the game, F7 pauses it, F10 goes one tick on.
 const KEYS: &str = "PONKO_PLAY_KEYS";
+/// `1`: the game ends once its standard input does. Whoever started it holds
+/// the other end, and the system closes that when they are gone, killed too.
+const ENDS_WITH_INPUT: &str = "PONKO_END_WITH_STDIN";
+
+/// How long a game may take to end once nobody is there any more. One that
+/// hangs would go on for good, where nobody sees it.
+const PATIENCE: Duration = Duration::from_secs(3);
+
+static ALONE: AtomicBool = AtomicBool::new(false);
+
+/// Whether whoever started the game is gone, and asked that it goes too.
+pub(crate) fn alone() -> bool {
+    ALONE.load(Ordering::Relaxed)
+}
+
+/// Watches for the end of standard input, if that was asked for.
+pub(crate) fn end_with_input() {
+    static ONCE: Once = Once::new();
+    if asked(ENDS_WITH_INPUT).is_none() {
+        return;
+    }
+    ONCE.call_once(|| {
+        let watch = || {
+            let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
+            ALONE.store(true, Ordering::Relaxed);
+            std::thread::sleep(PATIENCE);
+            std::process::exit(0);
+        };
+        let started = std::thread::Builder::new().name("ponko-played".into()).spawn(watch);
+        if let Err(e) = started {
+            eprintln!("ponko: the game won't end with its standard input: {e}");
+        }
+    });
+}
 
 pub(crate) fn asked(name: &str) -> Option<String> {
     let value = if ENV_CONTROL_HONORED {

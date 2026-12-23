@@ -509,11 +509,7 @@ impl Ctx {
         self.gfx.ui_list.set_clip(Some(n.motion.shown_clip));
         let look = ui.shown_look(id).unwrap_or(super::anim::StateLook::plain(&n.paint));
         let (fill, ink) = (look.fill, look.ink);
-        let (width, line) = if ui.focus == Some(id) || ui.is_capturing(id) {
-            (n.paint.border_width.max(2.0), n.paint.accent)
-        } else {
-            (n.paint.border_width, n.paint.border)
-        };
+        let (width, line) = ui.edge(n);
         let width = width * scale;
         let radius = ui.corners(id);
         if width > 0.0 && fill.a >= 0.999 {
@@ -525,9 +521,9 @@ impl Ctx {
         let rect = n.rect.expand(-width);
         self.gfx
             .ui_fill_rounded(rect, fill, z + 0.1, radius.map(|r| (r - width).max(0.0)));
-        if let Some(texture) = n.paint.texture {
+        if let Some(texture) = ui.backdrop(n) {
             let mut tint = n.paint.color;
-            if n.texture_state_tint {
+            if n.texture_state_tint || ui.styles.look(n.look).tint {
                 tint = Color::rgba(tint.r * fill.r, tint.g * fill.g, tint.b * fill.b, tint.a * fill.a);
             }
             self.retained_image(texture, rect, n.paint.slice * scale, n.paint.slice, tint, z + 0.2);
@@ -1101,6 +1097,9 @@ pub(super) struct DrawKey {
     look: Option<super::anim::StateLook>,
     /// What it marks is fainter when it can't be used, at once.
     enabled: bool,
+    /// Its edge and its picture, as its style has them in its state.
+    edge: (f32, Color),
+    backdrop: Option<crate::texture::Texture>,
     focused: bool,
     capturing: bool,
     paint: crate::ui::UiPaint,
@@ -1143,10 +1142,12 @@ impl DrawKey {
             modal: ui.modal_root(id) || ui.exiting_modal(id),
             look: ui.shown_look(id),
             enabled: n.enabled,
+            edge: ui.edge(n),
+            backdrop: ui.backdrop(n),
             focused: ui.focus == Some(id),
             capturing: ui.is_capturing(id),
             paint: n.paint,
-            texture_state_tint: n.texture_state_tint,
+            texture_state_tint: n.texture_state_tint || ui.styles.look(n.look).tint,
             label_fit: n.label_fit,
             label_vertical_center: n.label_vertical_center,
             italic: n.italic,

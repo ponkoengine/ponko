@@ -81,7 +81,7 @@ fn spawn_solid(
     // The terrain makes it again after a load: not part of a save.
     owned.changed(&mut ctx.world);
     ctx.world
-        .spawn((Transform3D::at(at), solid, crate::reflect::NotSaved, owned.mark()))
+        .spawn_derived((Transform3D::at(at), solid, crate::reflect::NotSaved, owned.mark()))
 }
 
 /// A focus on the ground: where (world x, z), how near tiles come in and

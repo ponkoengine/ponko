@@ -31,16 +31,12 @@ cd lantern_yard
 cargo run
 ```
 
-A window opens with a spinning cube. This tutorial needs Ponko 0.2. For
-the engine's `main` branch instead, add
+A window opens with a spinning cube, a pillar and a ball. This tutorial
+needs Ponko 0.2. For the engine's `main` branch instead, add
 `--git https://github.com/ponkoengine/ponko` to `ponko new`.
 
-The game uses 3D physics, which includes 3D. In `Cargo.toml`:
-
-```toml
-[dependencies]
-ponko = { version = "0.2", features = ["physics3d"] }
-```
+The game uses 3D physics, which the template has already turned on in
+`Cargo.toml`: `features = ["3d", "physics3d"]`.
 
 **The yard.** Copy
 [`assets/tutorial_3d/yard.glb`](../../assets/tutorial_3d)
@@ -66,8 +62,16 @@ mkdir -p assets/shard_grove
 curl -L -o assets/shard_grove/warden.glb https://raw.githubusercontent.com/ponkoengine/ponko/main/assets/shard_grove/warden.glb
 ```
 
-**Start from a clean `src/lib.rs`.** Delete the template's cube code and
-`assets/settings.json`, and start `src/lib.rs` with:
+**Start from a clean project.** The template's own game isn't used here.
+Delete its level, its numbers and the tests about its cube (step 6 writes
+new ones):
+
+```sh
+rm -r assets/levels assets/settings.json tests/game.rs
+```
+
+Coding agents read `AGENTS.md`: take the lines about the level and
+`settings.json` out of it too. Then empty `src/lib.rs` and start it with:
 
 ```rust
 {{#include ../../examples/tutorial_3d/game.rs:use_yard}}
@@ -243,9 +247,8 @@ Add `.plugin(Hud)`. Light every lantern to see the panel.
 Like the 2D game, this one runs without a window or GPU in `cargo test`
 ([Headless runs and testing](headless.md)): `headless_frames(true)` runs the
 frame systems and the UI, and an [input scenario](actions.md#input-scenarios)
-holds keys and clicks buttons on given ticks. Replace `tests/game.rs` (the
-template's tests are about the cube, which is gone) with tests like these;
-it starts with `use lantern_yard::*;` and:
+holds keys and clicks buttons on given ticks. Make a new `tests/game.rs`
+with tests like these; it starts with `use lantern_yard::*;` and:
 
 ```rust
 {{#include ../../tests/tutorial_3d.rs:uses}}

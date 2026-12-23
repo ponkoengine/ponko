@@ -7,7 +7,8 @@
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-use eframe::egui::{Popup, RichText, TextEdit, Ui, Vec2};
+use eframe::egui::{self, Popup, RichText, TextEdit, Ui};
+use ponko::prelude::{Vec2, Vec3};
 use serde_json::{Map, Value, json};
 
 use super::sections::{self, Part, body, chips, hint, note};
@@ -23,8 +24,8 @@ use crate::project::AssetKind;
 use crate::schema::fill;
 use crate::sun::{self, Sun};
 use crate::theme::{self, size, space, theme};
-use crate::view::Kind;
-use crate::{entities, icons, index, start_camera, widgets};
+use crate::view::{Camera, Kind};
+use crate::{dots, entities, icons, index, widgets};
 
 /// What a level has for itself, whatever look it shares.
 const PLACES: [&str; 2] = ["camera", "camera_2d"];
@@ -329,7 +330,7 @@ impl LightAndSky {
             ui.add_space(space::L);
             ui.label(RichText::new(icons::SUN).size(size::ICON).color(t.kind_light));
             ui.label(RichText::new(title).font(theme::medium(size::BODY)));
-            let right = eframe::egui::Layout::right_to_left(eframe::egui::Align::Center);
+            let right = egui::Layout::right_to_left(egui::Align::Center);
             ui.with_layout(right, |ui| {
                 ui.add_space(space::S);
                 widgets::icon_button(ui, icons::DOTS_THREE, false, "Copy, reset, save as a look")
@@ -449,15 +450,15 @@ impl LightAndSky {
             let edit = TextEdit::singleline(name)
                 .hint_text("Name of the look")
                 .desired_width(width)
-                .min_size(Vec2::new(0.0, space::ROW + 2.0))
-                .align(eframe::egui::Align2::LEFT_CENTER);
+                .min_size(egui::vec2(0.0, space::ROW + 2.0))
+                .align(egui::Align2::LEFT_CENTER);
             let edit = ui.add(edit);
-            let first = eframe::egui::Id::unique("look name asked");
+            let first = egui::Id::unique("look name asked");
             if ui.data(|d| d.get_temp::<bool>(first)).is_none() {
                 ui.data_mut(|d| d.insert_temp(first, true));
                 widgets::go_to(ui, &edit, name);
             }
-            save = edit.lost_focus() && ui.input(|i| i.key_pressed(eframe::egui::Key::Enter));
+            save = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             close = fields::escaped(ui, &edit);
             save |= widgets::small_button(ui, "Save").clicked();
             close |= widgets::small_button(ui, "Cancel").clicked();
@@ -465,7 +466,7 @@ impl LightAndSky {
         let stem = name.trim().to_lowercase().replace([' ', '_', '/', '\\', ':'], "-");
         if close || (save && !stem.is_empty()) {
             self.naming = None;
-            ui.data_mut(|d| d.remove::<bool>(eframe::egui::Id::unique("look name asked")));
+            ui.data_mut(|d| d.remove::<bool>(egui::Id::unique("look name asked")));
         }
         if !save || stem.is_empty() {
             return None;
@@ -613,7 +614,7 @@ fn part_ui(
         let window = editor.project.as_ref().and_then(|p| p.window);
         match part {
             "sun" => change = sun_ui(ui, page).or(change.take()),
-            "camera" | "camera_2d" => change = camera_ui(ui, level, page, part).or(change.take()),
+            "camera" | "camera_2d" => camera_ui(ui, editor, level, page, part),
             _ => {}
         }
         let mut names = page.names(part);
@@ -693,7 +694,7 @@ fn sun_ui(ui: &mut Ui, page: &Page) -> Option<Change> {
                 );
                 let help = "Drag the sun: in the middle it is straight above, outside of the ring it is night. \
                             The Sun tool does it in the view.";
-                ui.add(eframe::egui::Label::new(RichText::new(help).size(size::SMALL).color(t.text_faint)).wrap());
+                ui.add(egui::Label::new(RichText::new(help).size(size::SMALL).color(t.text_faint)).wrap());
             });
             to
         })
@@ -710,7 +711,7 @@ fn sun_ui(ui: &mut Ui, page: &Page) -> Option<Change> {
 }
 
 /// Takes the camera from the view, or the view to the camera.
-fn camera_ui(ui: &mut Ui, level: &mut Level, page: &Page, part: &str) -> Option<Change> {
+fn camera_ui(ui: &mut Ui, editor: &mut Editor, level: &mut Level, page: &Page, part: &str) {
     let solid = part == "camera";
     let set = !page.get(part, if solid { "position" } else { "center" }).is_null();
     if !set {
@@ -721,7 +722,6 @@ fn camera_ui(ui: &mut Ui, level: &mut Level, page: &Page, part: &str) -> Option<
         };
         hint(ui, text);
     }
-    let mut change = None;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = space::S;
         ui.add_space(14.0);
@@ -730,23 +730,55 @@ fn camera_ui(ui: &mut Ui, level: &mut Level, page: &Page, part: &str) -> Option<
             .on_hover_text("The game starts with what you see in the view now")
             .clicked()
         {
-            let mut look = page.said.clone();
-            for (name, value) in start_camera::taken(&level.camera).as_object().into_iter().flatten() {
-                look = mood::with(&look, &page.base, part, name, value);
-            }
-            change = Some(Change::new("Start with This View", look));
+            editor.request(Request::Command("view.start_here"));
         }
         let go = ui.add_enabled_ui(set, |ui| widgets::small_button(ui, "Go there")).inner;
         if go.on_hover_text("Has the view look from there").clicked() {
-            start_camera::go_there(&mut level.camera, &page.whole);
+            go_there(&mut level.camera, &page.whole);
         }
     });
-    change
+}
+
+/// Puts the editor's camera where the game's starts.
+fn go_there(view: &mut Camera, look: &Value) {
+    match view.kind {
+        Kind::Flat => {
+            if let Some((center, _)) = dots::start_2d(look, Vec2::ZERO) {
+                view.center = center;
+            }
+        }
+        Kind::Solid => {
+            let Some((at, turn, _)) = dots::start_3d(look) else {
+                return;
+            };
+            let way = turn * Vec3::NEG_Z;
+            view.position = at;
+            view.pitch = way.y.clamp(-1.0, 1.0).asin().clamp(-1.55, 1.55);
+            view.yaw = (-way.x).atan2(-way.z);
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_view_goes_where_the_game_starts() {
+        let mut view = Camera {
+            kind: Kind::Solid,
+            ..Camera::default()
+        };
+        go_there(
+            &mut view,
+            &json!({ "camera": { "position": [3, 1, 2], "look_at": [3, 1, -5] } }),
+        );
+        assert_eq!(view.position, Vec3::new(3.0, 1.0, 2.0));
+        assert!((view.forward() - Vec3::NEG_Z).length() < 1e-3);
+        view.kind = Kind::Flat;
+        go_there(&mut view, &json!({ "camera_2d": { "center": [100, 50] } }));
+        assert_eq!(view.center, Vec2::new(100.0, 50.0));
+    }
 
     #[test]
     fn a_look_file_names_others_from_where_it_is() {

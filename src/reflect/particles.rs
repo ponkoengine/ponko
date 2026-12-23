@@ -37,8 +37,8 @@ pub(super) enum ShapeJson {
     },
     /// Anywhere in a rectangle.
     Rect {
-        /// From the middle to the sides.
-        #[field(range = 0.0..=1000.0, unit = "px")]
+        /// Its width and height.
+        #[field(range = 0.0..=1000.0, unit = "px", handle = "box")]
         size: Vec2,
     },
 }

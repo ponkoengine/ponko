@@ -246,12 +246,6 @@ pub struct Tally {
     pub wins: u32,
 }
 
-/// The way the camera looks, around the warden (0 looks along -Z).
-#[derive(Debug, Clone, Copy, Default)]
-pub struct View {
-    pub yaw: f32,
-}
-
 // ---- components ------------------------------------------------------------------
 
 /// The player's character. Its position is its `Transform`, its motion its
@@ -564,7 +558,7 @@ impl Plugin for Rules {
         ctx.world.insert_resource(Run::default());
         ctx.world.insert_resource(SaveStatus::default());
         ctx.world.insert_resource(Tally::default());
-        ctx.world.insert_resource(View::default());
+        ctx.world.insert_resource(chase_camera());
         ctx.world.insert_resource(Screen::Title);
     }
 }
@@ -807,7 +801,7 @@ pub fn start_run(ctx: &mut Ctx, run: Run, at: Vec3) {
             RunEntity,
         ));
     }
-    *ctx.world.resource_mut::<View>() = View::default();
+    ctx.world.resource_mut::<ThirdPersonCamera>().face(0.0); // along -Z
     *ctx.world.resource_mut::<Run>() = run;
     set_screen(ctx, Screen::Playing);
 }
@@ -846,15 +840,11 @@ fn play(ctx: &mut Ctx, dt: f32) {
         return;
     };
     ctx.world.resource_mut::<Run>().time += dt;
-    let yaw = {
-        let view = ctx.world.resource_mut::<View>();
-        view.yaw -= ctx.input.action_axis(act.turn) * TURN_SPEED * dt;
-        view.yaw
-    };
 
-    // Moving, relative to the view.
+    // Turning the view, and moving relative to it.
+    let turn = ctx.input.action_axis(act.turn) * TURN_SPEED;
     let chase = ctx.world.resource_mut::<ThirdPersonCamera>();
-    chase.yaw = yaw;
+    chase.look_rate(vec2(turn, 0.0), dt);
     let wish = chase.walk_direction(ctx.input.action_axis2(act.movement));
     let mut state = ctx.world.get::<Warden>(hero).expect("the warden").clone();
     let knocked = !state.knocked.ready(&ctx.time);
@@ -1178,20 +1168,20 @@ impl Plugin for Presentation {
         lighting.ambient_intensity = 0.35;
         ctx.scene3d.camera.position = vec3(0.0, 20.0, 34.0);
         ctx.scene3d.camera.look_at(Vec3::ZERO);
-        // The engine moves this rig behind the warden (its `CameraTarget`)
-        // every frame, in front of the walls between them.
-        ctx.world.insert_resource(chase_camera());
         ctx.world.insert_resource(TitleCamera::default());
     }
 }
 
-/// The camera behind the warden: a resource the engine updates.
+/// The camera behind the warden: a resource the engine updates every frame.
+/// It stays in front of the walls between them, and comes round behind the
+/// warden (its `CameraTarget`) some time after the player last turned it.
 pub fn chase_camera() -> ThirdPersonCamera {
     let mut chase = ThirdPersonCamera::default();
     chase.height = 1.4;
     chase.distance = 7.3;
     chase.pitch = -0.28; // looking down a little
     chase.follow_smoothing = 0.07;
+    chase.behind = Some(Behind::default());
     chase
 }
 
@@ -1214,13 +1204,10 @@ pub fn present(ctx: &mut Ctx) {
     let screen = *ctx.world.resource::<Screen>();
     let time = ctx.time.elapsed() as f32;
     let dt = ctx.time.dt();
-    let view = *ctx.world.resource::<View>();
 
-    // The camera: the engine keeps it behind the warden, looking the
-    // view's way; with no warden (the title) it circles the grove.
-    if warden(&mut ctx.world).is_some() {
-        ctx.world.resource_mut::<ThirdPersonCamera>().yaw = view.yaw;
-    } else {
+    // The camera: the engine keeps it behind the warden; with no warden
+    // (the title) it circles the grove.
+    if warden(&mut ctx.world).is_none() {
         let title = &mut ctx.world.resource_mut::<TitleCamera>().0;
         title.yaw = time * 0.05;
         title.update(&mut ctx.scene3d.camera, dt);
@@ -1296,6 +1283,7 @@ impl Plugin for Screens {
         // The sign: retained UI drawn on a panel above the gate.
         let (mut panel, model) = ctx.gfx.create_ui_panel(480, 120, vec2(3.6, 0.9));
         let ui = &mut panel.ui;
+        ui.load_theme(THEME);
         let root = ui.root().layout(UiLayout::fill().padding(12.0)).id();
         let text = ui.title(root, "").layout(UiLayout::fill()).name("gate.sign").id();
         ui.push_modeless(root);
@@ -1309,45 +1297,30 @@ const MENU_IN: UiScreenTransition = UiScreenTransition::fade(0.18).with_offset(V
 /// How a menu goes off.
 const MENU_OUT: UiScreenTransition = UiScreenTransition::fade(0.12);
 
+/// The look of every menu, the HUD and the sign. Save it while the game runs.
+const THEME: &str = "shard_grove/ui/grove.theme.json";
+
 fn build_screens(ctx: &mut Ctx) -> ScreenUi {
     let ui = &mut ctx.ui;
+    ui.load_theme(THEME);
     let menu = |ui: &mut Ui, name: &str, title: &str, height: f32| {
         let root = ui
             .root()
             .layout(UiLayout::centered(440.0, height).padding(24.0).gap(10.0))
             .name(name)
             .id();
-        ui.title(root, title).layout(UiLayout::row(44.0));
+        ui.title(root, title);
         // Menus fade and rise in, and fade out under the next one.
         ui.set_screen_transition(root, MENU_IN, MENU_OUT);
         root
     };
     let title = menu(ui, "title", TITLE, 420.0);
     ui.label(title, "Find the six shards, wake the shrines, and leave by the gate.")
-        .layout(UiLayout::row(44.0))
         .wrap();
-    let new_game = ui
-        .button(title, "New game")
-        .primary()
-        .layout(UiLayout::row(44.0))
-        .name("title.new")
-        .focused()
-        .id();
-    let continue_game = ui
-        .button(title, "Continue")
-        .layout(UiLayout::row(44.0))
-        .name("title.continue")
-        .id();
-    let title_settings = ui
-        .button(title, "Settings")
-        .layout(UiLayout::row(44.0))
-        .name("title.settings")
-        .id();
-    let quit = ui
-        .button(title, "Quit")
-        .layout(UiLayout::row(44.0))
-        .name("title.quit")
-        .id();
+    let new_game = ui.button(title, "New game").primary().name("title.new").focused().id();
+    let continue_game = ui.button(title, "Continue").name("title.continue").id();
+    let title_settings = ui.button(title, "Settings").name("title.settings").id();
+    let quit = ui.button(title, "Quit").name("title.quit").id();
     if cfg!(target_arch = "wasm32") {
         ui.set_layout(quit, UiLayout::row(44.0).hidden()); // a page can't close itself
     }
@@ -1358,88 +1331,38 @@ fn build_screens(ctx: &mut Ctx) -> ScreenUi {
         .id();
 
     let pause = menu(ui, "pause", "Paused", 280.0);
-    let resume = ui
-        .button(pause, "Resume")
-        .primary()
-        .layout(UiLayout::row(44.0))
-        .name("pause.resume")
-        .focused()
-        .id();
-    let pause_settings = ui
-        .button(pause, "Settings")
-        .layout(UiLayout::row(44.0))
-        .name("pause.settings")
-        .id();
-    let to_title = ui
-        .button(pause, "Quit to title")
-        .layout(UiLayout::row(44.0))
-        .name("pause.title")
-        .id();
+    let resume = ui.button(pause, "Resume").primary().name("pause.resume").focused().id();
+    let pause_settings = ui.button(pause, "Settings").name("pause.settings").id();
+    let to_title = ui.button(pause, "Quit to title").name("pause.title").id();
 
     let settings = menu(ui, "settings", "Settings", 280.0);
-    let quality = ui
-        .button(settings, "")
-        .layout(UiLayout::row(44.0))
-        .name("settings.quality")
-        .focused()
-        .id();
-    let volume = ui
-        .button(settings, "")
-        .layout(UiLayout::row(44.0))
-        .name("settings.volume")
-        .id();
-    let settings_back = ui
-        .button(settings, "Back")
-        .layout(UiLayout::row(44.0))
-        .name("settings.back")
-        .id();
+    let quality = ui.button(settings, "").name("settings.quality").focused().id();
+    let volume = ui.button(settings, "").name("settings.volume").id();
+    let settings_back = ui.button(settings, "Back").name("settings.back").id();
 
     let won = menu(ui, "won", "Out of the grove!", 220.0);
     let won_text = ui.label(won, "").layout(UiLayout::row(28.0)).name("won.text").id();
     let won_ok = ui
         .button(won, "Back to the title")
         .primary()
-        .layout(UiLayout::row(44.0))
         .name("won.ok")
         .focused()
         .id();
 
     let lost = menu(ui, "lost", "The crawlers got you", 220.0);
-    let try_again = ui
-        .button(lost, "Try again")
-        .primary()
-        .layout(UiLayout::row(44.0))
-        .name("lost.again")
-        .focused()
-        .id();
-    let lost_title = ui
-        .button(lost, "Quit to title")
-        .layout(UiLayout::row(44.0))
-        .name("lost.title")
-        .id();
+    let try_again = ui.button(lost, "Try again").primary().name("lost.again").focused().id();
+    let lost_title = ui.button(lost, "Quit to title").name("lost.title").id();
 
     // The HUD lies over the view: no panel behind its lines.
     let hud = ui
         .root()
         .layout(UiLayout::fill().padding(16.0).gap(4.0))
-        .background(Color::rgba(0.0, 0.0, 0.0, 0.0))
+        .style("overlay")
         .name("hud")
         .id();
-    let health = ui
-        .label(hud, "")
-        .layout(UiLayout::fixed(360.0, 28.0))
-        .name("hud.health")
-        .id();
-    let shards = ui
-        .label(hud, "")
-        .layout(UiLayout::fixed(360.0, 28.0))
-        .name("hud.shards")
-        .id();
-    let pulse = ui
-        .label(hud, "")
-        .layout(UiLayout::fixed(360.0, 28.0))
-        .name("hud.pulse")
-        .id();
+    let health = ui.label(hud, "").style("hud").name("hud.health").id();
+    let shards = ui.label(hud, "").style("hud").name("hud.shards").id();
+    let pulse = ui.label(hud, "").style("hud").name("hud.pulse").id();
     ScreenUi {
         title,
         new_game,

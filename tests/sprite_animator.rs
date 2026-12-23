@@ -177,6 +177,38 @@ fn a_level_keeps_the_clip_and_how_far_it_is() {
 }
 
 #[test]
+fn a_level_opens_with_prefabs_that_play_clips_and_have_skeletons() {
+    const BONE: &str = r#"{ "format": "ponko-skeleton2d", "version": 1, "bones": [{ "name": "root" }] }"#;
+    const TOAD: &str = r#"{ "format": "ponko-prefab", "version": 2, "entities": [
+        { "entity": 0, "components": { "Transform2D": {} } },
+        { "entity": 1, "components": {
+            "Transform2D": {},
+            "Attached": { "to": 0, "offset": [0.0, -4.0], "rotation": 0.0 },
+            "SpriteAnimator": { "file": "a/hero.png", "clip": "go" } } },
+        { "entity": 2, "components": { "Transform2D": {}, "Skeleton2D": { "skeleton": "a/bone.json" } } } ] }"#;
+    const LEVEL: &str = r#"{ "format": "ponko-world", "version": 1, "entities": [
+        { "entity": 0, "prefab": "a/toad.json" } ] }"#;
+    Game::new("clips", 1, 1).run_headless_with(0, |ctx| {
+        add_files(ctx);
+        ctx.assets.add_source(
+            MemorySource::new("level")
+                .with("a/bone.json", BONE)
+                .with("a/toad.json", TOAD)
+                .with("a/level.json", LEVEL),
+        );
+        ctx.load_scene("a/level.json").unwrap();
+        let clips: Vec<String> = ctx
+            .world
+            .query::<&SpriteAnimator>()
+            .iter()
+            .map(|a| a.clip().to_string())
+            .collect();
+        assert_eq!(clips, ["go"]);
+        assert_eq!(ctx.world.query::<&ponko::skeleton2d::Skeleton>().iter().count(), 1);
+    });
+}
+
+#[test]
 fn edits_of_the_file_show_while_the_game_runs() {
     let folder = std::env::temp_dir().join(format!("ponko-clips-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();

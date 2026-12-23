@@ -21,8 +21,9 @@ an AI agent as it is:
 cargo install ponko_cli
 ponko new my_game        # a 2D game; --3d for a 3D game, --headless for a simulation
 cd my_game
-cargo test               # headless tests: no window, no GPU
+ponko editor             # edit the level, and play it
 cargo run                # the game, in a window
+cargo test               # headless tests: no window, no GPU
 ponko package            # the download for players: release build, assets, licenses, archive
 ponko textures           # GPU-compressed .ktx2 textures from your images (see Drawing)
 ponko cook               # runtime-ready assets under the same names (package does it for you)
@@ -42,8 +43,8 @@ change on the same machine. If the build or the window fails, see
 
 | Template | Engine features | What's in it |
 |---|---|---|
-| `--2d` (the default) | the defaults: window, sound, gamepads, inspector | a square moved with the arrow keys, kept inside the window |
-| `--3d` | the defaults plus `3d` | a spinning cube on a ground plane, a camera and a sun |
+| `--2d` (the default) | the defaults: window, sound, gamepads, inspector, and `physics` | a level with a square to move and six coins to collect, and a score |
+| `--3d` | the defaults plus `3d` and `physics3d` | a level with a spinning cube, a pillar and a ball on a ground, in sunlight |
 | `--headless` | none (`default-features = false`): no window, GPU or sound | a thousand walkers bouncing around a square, and a summary |
 
 Each project has:
@@ -55,8 +56,11 @@ Each project has:
 - `src/lib.rs` with the rules as sim systems, `src/main.rs` that starts the
   game (`HEADLESS=1 cargo run` runs it without a window), and headless tests
   in `tests/` ([Headless runs and testing](headless.md));
-- `assets/` with a `settings.json` of numbers to tune, which a debug build
-  reloads when you save it ([Data files](data-files.md));
+- `assets/levels/main.json` in the two games: the level the game starts with.
+  `ponko editor` opens it, and it is the file to change first: move the coins,
+  add more, press Play ([The new editor](new-editor.md));
+- `assets/settings.json`, numbers to tune, which a debug build reloads when
+  you save it ([Data files](data-files.md));
 - `.mcp.json`, which registers [`ponko-mcp`](agents.md) for your coding agent
   (`cargo install ponko_mcp` once), and `AGENTS.md` (`CLAUDE.md` points at it)
   with the commands, the layout and a pointer to [the agents chapter](agents.md).
@@ -203,7 +207,8 @@ the engine instead of your line, lists the folders without the reasons and
 the hint, and on macOS follows the message with a second panic ("panic in a
 function that cannot unwind"), a backtrace and an abort: the first message
 is the one that says what is wrong. A project from `ponko new` (above) needs
-no picture: its square is drawn in code.
+no picture: the sprites of its level show the built-in `shape:square` and
+`shape:circle`.
 
 `setup` runs once and returns a closure that runs every frame. In C++, the
 per-frame code is a frame `system` and the state lives in variables it
