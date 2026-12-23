@@ -316,3 +316,88 @@ fn joints_that_come_and_go_leave_the_others_holding() {
         .run_headless_with(61, |_| {});
     assert!(checked.get());
 }
+
+/// A joint from something fixed to a body that was disabled: with nearly
+/// everything else awake the solver was given it, and panicked.
+#[test]
+fn a_joint_rests_while_a_body_it_holds_is_disabled() {
+    let mut ids = None;
+    let world = Game::new("test", 1, 1)
+        .physics3d(Vec3::NEG_Y * 9.81)
+        .fixed_hz(60)
+        .sim_system(|ctx: &mut Ctx| {
+            let (hook, lamp) = *ctx.world.resource::<(Entity, Entity)>();
+            match ctx.time.sim_tick() {
+                5 => assert!(ctx.world.set_disabled(lamp, true)),
+                10 => {
+                    let mut rope = Joint3D::fixed(hook, lamp);
+                    rope.frame_b.position = Vec3::Y * 2.0;
+                    ctx.world.spawn((rope,));
+                }
+                30 => {
+                    assert_eq!(ctx.physics3d.joint_count(), 0, "out of the step with its body");
+                    ctx.world.set_disabled(lamp, false);
+                }
+                _ => {}
+            }
+        })
+        .run_headless_with(120, |ctx| {
+            let hook = body(ctx, Vec3::ZERO, true);
+            let lamp = body(ctx, Vec3::NEG_Y * 2.0, false);
+            for i in 0..4 {
+                body(ctx, vec3(10.0 + 3.0 * i as f32, 0.0, 0.0), false);
+            }
+            ctx.world.insert_resource((hook, lamp));
+            ids = Some(lamp);
+        });
+    let at = world.get::<Transform3D>(ids.unwrap()).unwrap().position;
+    assert!((at - Vec3::NEG_Y * 2.0).length() < 0.05, "it hangs again: {at}");
+}
+
+/// A rollback restores the physics and looks at every entity again. Bodies
+/// that come in the same tick come in in the same order all the same, or
+/// where they touch is solved in another way than without it.
+#[test]
+fn bodies_come_in_in_one_order_after_a_restored_state() {
+    let run = |restore: bool| {
+        let places = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let log = places.clone();
+        let mut state = ponko::d3::PhysicsState::default();
+        let mut old = None;
+        Game::new("test", 1, 1)
+            .physics3d(Vec3::NEG_Y * 9.81)
+            .add(Phase::BeforePhysics, move |ctx: &mut Ctx| {
+                match ctx.time.sim_tick() {
+                    1 => old = Some(body(ctx, vec3(20.0, 0.0, 0.0), false)),
+                    // The first new one takes the place of this one: its id
+                    // is newer, and it still stands before the others.
+                    3 => {
+                        ctx.world.despawn(old.take().unwrap());
+                    }
+                    5 => {
+                        for i in 0..5 {
+                            let x = i as f32;
+                            body(ctx, vec3(0.7 * x, 0.6 + 0.4 * x, 0.2 * x), false);
+                        }
+                    }
+                    _ => {}
+                }
+                if restore {
+                    ctx.physics3d.save_state(&mut state);
+                    ctx.physics3d.restore_state(&state);
+                }
+                let mut now = Vec::new();
+                let mut bodies = ctx.world.query::<(Entity, &Transform3D)>();
+                bodies.for_each(|(e, t)| now.push((e, t.position, t.rotation)));
+                now.sort_by_key(|b| b.0);
+                log.borrow_mut().push(now);
+            })
+            .run_headless_with(90, |ctx| {
+                body(ctx, vec3(0.0, -0.5, 0.0), true);
+            });
+        places.take()
+    };
+    let (plain, restored) = (run(false), run(true));
+    let first = plain.iter().zip(&restored).position(|(a, b)| a != b);
+    assert_eq!(first, None, "the first tick that isn't the same");
+}

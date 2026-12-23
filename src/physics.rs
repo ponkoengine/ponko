@@ -978,6 +978,13 @@ impl Physics {
         // Their ids mean nothing now: nobody hears of the collisions they were in.
         self.dropped.clear();
         self.dropping.clear();
+        // Emptied sets remember who was in them, in the ids and the order of
+        // what comes next: a save would go on in another way after each load.
+        self.world = rp::PhysicsWorld {
+            gravity: self.world.gravity,
+            integration_parameters: self.world.integration_parameters,
+            ..rp::PhysicsWorld::new()
+        };
     }
 }
 

@@ -1461,14 +1461,7 @@ fn attached2d(world: &ponko_ecs::World, child: Entity, parent: Entity) -> Option
     use crate::d2::Transform as T2;
     let c = world.get::<T2>(child)?;
     let p = world.get::<T2>(parent)?;
-    let divide = |a: f32, b: f32| if b == 0.0 { a } else { a / b };
-    let local = Vec2::from_angle(-p.rotation).rotate(c.position - p.position);
-    let offset = Vec2::new(divide(local.x, p.scale.x), divide(local.y, p.scale.y));
-    Some(
-        crate::attach::Attached::to(parent)
-            .offset(offset)
-            .rotated(c.rotation - p.rotation),
-    )
+    Some(crate::attach::Attached::at(parent, p, c))
 }
 
 /// Gives `e` the 2D world transform `t`. If it's attached, its offset
