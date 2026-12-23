@@ -342,7 +342,13 @@ named are deleted after it. A crash part way therefore leaves the slot as
 it was last saved. `load_world`, `world_slots` and `delete_world` treat
 the folder like any other slot; saving the slot with `save_world` or
 `save_world_in_background` replaces the folder with one file, and the
-other way round.
+other way round. If the game dies in the middle of such a switch, the slot
+has both, and `load_world` takes the newer one, or the other if the newer
+one can't be read.
+
+A region slot has no backup: only the files of its last save are kept, and
+`read_backup` can't bring back the save before it. A game that wants one
+alternates between two slots.
 
 **State outside the world.** A game that keeps large state in its own
 structures (a terrain grid, a pathfinding graph) adds a `SaveSection` for
