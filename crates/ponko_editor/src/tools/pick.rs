@@ -6,11 +6,12 @@ use std::collections::HashSet;
 use ponko::prelude::*;
 
 use super::View;
-use super::gizmo3d::{Ray, ray_sphere};
-use crate::document::Id;
+use super::gizmo::{self, Ray};
+use super::guides::Area;
+use crate::document::{Document, Id};
 use crate::marks::{Mark, RADIUS};
-use crate::places::Spot;
-use crate::stage::Place;
+use crate::places::{Spot, bounds};
+use crate::stage::{Place, Stage};
 
 /// How far from its icon a click still means an entity, in points.
 const NEAR: f32 = RADIUS + 2.0;
@@ -50,7 +51,7 @@ pub fn under_that(view: &View, at: Vec2, may: impl Fn(Id) -> bool) -> Vec<Id> {
         for (i, id, spot) in all(view) {
             let Some(body) = &spot.body else { continue };
             // The sphere around it first: it costs next to nothing.
-            if ray_sphere(&ray, body.center, body.radius).is_some()
+            if ray.sphere(body.center, body.radius).is_some()
                 && may(id)
                 && let Some(hit) = body.shape.hit(&body.at, ray.from, ray.dir)
             {
@@ -90,21 +91,112 @@ pub fn under_that(view: &View, at: Vec2, may: impl Fn(Id) -> bool) -> Vec<Id> {
     ids.filter(|id| seen.insert(*id)).collect()
 }
 
-/// The first surface that `ray` meets, and which way it faces; `skip`
-/// leaves out what is being moved.
-pub fn surface(view: &View, ray: &Ray, skip: impl Fn(Id) -> bool) -> Option<(Vec3, Vec3)> {
+/// The first surface of what `may` be that `ray` meets, and which way it
+/// faces.
+pub fn surface(doc: &Document, stage: &Stage, ray: &Ray, may: impl Fn(Id) -> bool) -> Option<(Vec3, Vec3)> {
     let mut best: Option<crate::shapes::Hit> = None;
-    for (_, id, spot) in all(view) {
-        let Some(body) = &spot.body else { continue };
-        if ray_sphere(ray, body.center, body.radius).is_some_and(|near| best.is_none_or(|b| near < b.distance))
-            && !skip(id)
-            && let Some(hit) = body.shape.hit(&body.at, ray.from, ray.dir)
-            && best.is_none_or(|b| hit.distance < b.distance)
-        {
-            best = Some(hit);
+    for &id in doc.ids() {
+        for body in stage.shown([id]).filter_map(|spot| spot.body.as_ref()) {
+            let near = ray.sphere(body.center, body.radius);
+            if near.is_some_and(|near| best.is_none_or(|b| near < b.distance))
+                && may(id)
+                && let Some(hit) = body.shape.hit(&body.at, ray.from, ray.dir)
+                && best.is_none_or(|b| hit.distance < b.distance)
+            {
+                best = Some(hit);
+            }
         }
     }
     best.map(|hit| (ray.at(hit.distance), hit.normal))
+}
+
+/// A model with more corners than this counts as its box.
+const CORNERS: usize = 50_000;
+
+fn corners_of(spot: &Spot, solid: bool) -> Vec<Vec3> {
+    match (&spot.body, &spot.quad) {
+        (Some(body), _) if solid && body.shape.corner_count() > CORNERS => body.shape.box_corners(&body.at).to_vec(),
+        (Some(body), _) if solid => body.shape.corners(&body.at).collect(),
+        (_, Some(quad)) if !solid => quad.corners.iter().map(|p| p.extend(0.0)).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The corner nearest to point `at` of the view, at most `reach` points
+/// away, of what `may` be. Of several there, the one in front.
+pub fn corner(view: &View, at: Vec2, reach: f32, may: impl Fn(Id) -> bool) -> Option<Vec3> {
+    let solid = view.is_solid();
+    let eye = view.camera.eye();
+    let mut best: Option<((f32, f32), Vec3)> = None;
+    for (_, id, spot) in all(view) {
+        if !may(id) {
+            continue;
+        }
+        if let (true, Some(body)) = (solid && reach.is_finite(), &spot.body) {
+            // Far beside the pointer: most of a level.
+            let around = body.radius / gizmo::point_size(&view.lens, body.center);
+            let middle = view.project_point(body.center);
+            if middle.is_some_and(|middle| middle.distance(at) > around * 1.5 + reach) {
+                continue;
+            }
+        }
+        for corner in corners_of(spot, solid) {
+            let Some(there) = view.project_point(corner) else {
+                continue;
+            };
+            let distance = there.distance(at);
+            // Within two points of each other, it is the depth that counts.
+            let order = (
+                (distance / 2.0).floor(),
+                if solid { corner.distance(eye) } else { distance },
+            );
+            if distance <= reach && best.is_none_or(|(b, _)| order < b) {
+                best = Some((order, corner));
+            }
+        }
+    }
+    best.map(|(_, corner)| corner)
+}
+
+/// How low what is seen of `ids` in 3D reaches.
+pub fn lowest(stage: &Stage, ids: &HashSet<Id>) -> Option<f32> {
+    let corners = stage.shown(ids.iter().copied()).flat_map(|spot| corners_of(spot, true));
+    corners.map(|corner| corner.y).reduce(f32::min)
+}
+
+/// The box around what is seen of `ids` in 2D.
+pub fn area(stage: &Stage, ids: impl IntoIterator<Item = Id>) -> Option<Area> {
+    let quads = stage.shown(ids).filter_map(|spot| spot.quad.as_ref());
+    let corners: Vec<Vec2> = quads.flat_map(|quad| quad.corners).collect();
+    let [min, max] = bounds(&corners);
+    (!corners.is_empty()).then_some(Area { min, max })
+}
+
+/// The boxes around what `may` be and is in sight in 2D.
+pub fn areas(view: &View, may: impl Fn(Id) -> bool) -> Vec<Area> {
+    let [min, max] = bounds(&[view.world_2d(Vec2::ZERO), view.world_2d(view.size())]);
+    let ids = view.doc.ids().iter().copied().filter(|&id| may(id));
+    let areas = ids.filter_map(|id| area(view.stage, [id]));
+    areas
+        .filter(|a| a.min.cmplt(max).all() && a.max.cmpgt(min).all())
+        .collect()
+}
+
+/// Whether `id` is most of what is seen in 3D, as a ground is.
+pub fn fills(view: &View, id: Id) -> bool {
+    let size = view.size();
+    view.stage
+        .shown([id])
+        .filter_map(|spot| spot.body.as_ref())
+        .any(|body| {
+            let corners = body.shape.box_corners(&body.at).map(|p| view.project_point(p));
+            // A corner behind the camera: one stands on it, or in it.
+            let Some(corners) = corners.into_iter().collect::<Option<Vec<Vec2>>>() else {
+                return true;
+            };
+            let [min, max] = bounds(&corners);
+            (max - min).cmpgt(size * 0.6).any()
+        })
 }
 
 /// The entities in the rectangle from `a` to `b` of the view: those that
@@ -127,7 +219,7 @@ pub fn in_rect(view: &View, a: Vec2, b: Vec2, touching: bool) -> Vec<Id> {
         } else if let (Some(body), true) = (&spot.body, view.is_solid()) {
             // Far beside the rectangle: most of a level.
             let far = project(body.center).is_some_and(|at| {
-                let reach = body.radius / super::gizmo3d::pixel_size(&view.lens, body.center);
+                let reach = body.radius / gizmo::point_size(&view.lens, body.center);
                 let nearest = at.clamp(rect[0], rect[1]);
                 nearest.distance(at) > reach * 1.5 + 8.0
             });

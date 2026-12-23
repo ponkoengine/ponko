@@ -14,8 +14,9 @@ use crate::{Error, ObjRef, Project, UnityMesh};
 /// A model file, loaded once for every mesh taken from it.
 pub(crate) struct ModelFile {
     scene: ufbx::SceneRoot,
-    /// Mesh sub-asset ids (`fileID`s that `MeshFilter`s use) to names.
-    names: HashMap<i64, String>,
+    /// Mesh sub-asset ids (`fileID`s that `MeshFilter`s use) to names, and
+    /// how many objects with a mesh come before by the same name.
+    names: HashMap<i64, (String, usize)>,
     /// Unity's import scale for it: units to meters times `globalScale`.
     scale: f32,
     /// Rows of the map from the file's space to Unity's (a signed axis
@@ -76,17 +77,23 @@ impl ModelFile {
         } else {
             MIRROR_X
         };
-        let mut names = sub_asset_names(&meta, 43);
+        let mut names = HashMap::new();
+        let mut count: HashMap<String, usize> = HashMap::new();
+        for (id, name) in sub_asset_names(&meta, 43) {
+            let k = count.entry(name.clone()).or_default();
+            names.insert(id, (name, *k));
+            *k += 1;
+        }
         // Unity 2019.3+ leaves the table empty and derives ids from names:
         // xxHash64 of "Type:Mesh->" + name + how many came before by that name.
         let mut count: HashMap<String, usize> = HashMap::new();
         for node in scene.nodes.iter().filter(|n| n.mesh.is_some()) {
             let name = node.element.name.to_string();
             let k = count.entry(name.clone()).or_default();
-            names.entry(hashed_id("Mesh", &name, *k)).or_insert(name);
+            names.entry(hashed_id("Mesh", &name, *k)).or_insert((name, *k));
             *k += 1;
         }
-        let mut material_names = sub_asset_names(&meta, 21);
+        let mut material_names: HashMap<_, _> = sub_asset_names(&meta, 21).into_iter().collect();
         let mut count: HashMap<String, usize> = HashMap::new();
         for material in &scene.materials {
             let name = material.element.name.to_string();
@@ -137,28 +144,154 @@ impl ModelFile {
         ))))
     }
 
-    /// The mesh with sub-asset id `file_id`, in Unity's space.
-    pub(crate) fn mesh(&self, file_id: i64) -> Result<UnityMesh, Error> {
-        let name = self
+    /// The object and mesh with sub-asset id `file_id`.
+    fn find(&self, file_id: i64) -> Result<(&str, Option<&ufbx::Node>, &ufbx::Mesh), Error> {
+        let (name, index) = self
             .names
             .get(&file_id)
             .ok_or_else(|| Error::invalid(format!("no mesh {file_id} in the model's .meta")))?;
-        let node = self
-            .scene
-            .nodes
-            .iter()
-            .find(|n| n.element.name == name.as_str() && n.mesh.is_some());
-        let (mesh, to_node) = match node {
-            Some(n) => (n.mesh.as_ref().expect("checked"), Some(n.geometry_to_node)),
-            None => (
-                self.scene
-                    .meshes
+        let nodes = self.scene.nodes.iter().filter(|n| n.element.name == name.as_str());
+        if let Some((node, mesh)) = nodes.filter_map(|n| Some((n, n.mesh.as_ref()?))).nth(*index) {
+            return Ok((name, Some(node), mesh));
+        }
+        let mut meshes = self.scene.meshes.iter().filter(|m| m.element.name == name.as_str());
+        let mesh = meshes
+            .nth(*index)
+            .ok_or_else(|| Error::invalid(format!("no mesh \"{name}\" in the model")))?;
+        Ok((name, None, mesh))
+    }
+
+    /// The clips the `.meta` cuts the takes into (without a list, each take
+    /// whole), and the times to read each at.
+    fn samples(&self) -> Vec<Sampled<'_>> {
+        let fps = self.scene.settings.frames_per_second;
+        let fps = if fps.is_finite() && fps > 0.0 { fps } else { 30.0 };
+        let mut out = Vec::new();
+        for take in &self.scene.anim_stacks {
+            let ranges = if self.clips.is_empty() {
+                vec![Clip {
+                    name: take.element.name.to_string(),
+                    take: None,
+                    first: take.time_begin * fps,
+                    last: take.time_end * fps,
+                    looping: false,
+                }]
+            } else {
+                self.clips
                     .iter()
-                    .find(|m| m.element.name == name.as_str())
-                    .ok_or_else(|| Error::invalid(format!("no mesh \"{name}\" in the model")))?,
-                None,
-            ),
+                    .filter(|c| c.take.as_deref().is_none_or(|n| n == take.element.name.as_ref()))
+                    .cloned()
+                    .collect()
+            };
+            for clip in ranges {
+                let begin = (clip.first / fps).max(take.time_begin);
+                let end = (clip.last / fps).min(take.time_end);
+                if end < begin {
+                    continue;
+                }
+                let count = ((end - begin) * fps).ceil() as usize;
+                let mut times: Vec<f32> = (0..=count)
+                    .map(|i| ((i as f64 / fps).min(end - begin)) as f32)
+                    .collect();
+                // Include source discontinuities as well as regular frame samples.
+                for layer in &take.layers {
+                    for value in &layer.anim_values {
+                        for curve in value.curves.iter().flatten() {
+                            times.extend(
+                                curve
+                                    .keyframes
+                                    .iter()
+                                    .filter(|k| k.time >= begin && k.time <= end)
+                                    .map(|k| (k.time - begin) as f32),
+                            );
+                        }
+                    }
+                }
+                times.sort_by(f32::total_cmp);
+                times.dedup();
+                out.push(Sampled {
+                    clip,
+                    take,
+                    begin,
+                    times,
+                });
+            }
+        }
+        out
+    }
+
+    /// What the file's takes animate that doesn't come along with mesh
+    /// `file_id`, for the import report.
+    pub(crate) fn left_out(&self, file_id: i64) -> Vec<String> {
+        let Ok((_, node, mesh)) = self.find(file_id) else {
+            return Vec::new();
         };
+        // The mesh's object and the ones above it, which would move it.
+        let mut above = Vec::new();
+        let mut at = node;
+        while let Some(n) = at {
+            above.push(n.element.element_id);
+            at = n.parent.as_deref();
+        }
+        let mut moved = false;
+        let mut other = std::collections::BTreeSet::new();
+        for layer in self.scene.anim_stacks.iter().flat_map(|take| take.layers.iter()) {
+            for p in &layer.anim_props {
+                // Exporters write keys for much that never changes.
+                let changes = p.anim_value.curves.iter().flatten().any(|c| {
+                    let first = c.keyframes.first().map(|k| k.value);
+                    c.keyframes.iter().any(|k| Some(k.value) != first)
+                });
+                if !changes {
+                    continue;
+                }
+                match p.prop_name.as_ref() {
+                    name if LOCAL.contains(&name) => {
+                        moved |= mesh.skin_deformers.is_empty() && above.contains(&p.element.element_id);
+                    }
+                    BLEND_WEIGHT => {}
+                    // Blender writes each shape key a second time, as a
+                    // property of the mesh by the key's name.
+                    name if self.scene.blend_channels.iter().any(|c| c.element.name == name) => {}
+                    name => {
+                        other.insert(name.to_owned());
+                    }
+                }
+            }
+        }
+        let mut out = Vec::new();
+        if moved {
+            out.push(
+                "a model file's animation that moves a whole object (only skinned meshes and blend shapes)".into(),
+            );
+        }
+        if !other.is_empty() {
+            let mut names: Vec<_> = other.iter().take(3).cloned().collect();
+            if other.len() > names.len() {
+                names.push(format!("{} more", other.len() - names.len()));
+            }
+            out.push(format!("a model file's animation of {}", names.join(", ")));
+        }
+        out
+    }
+
+    /// The turn Unity gives the root of a model whose file isn't Y-up, so
+    /// that it stands: none for a Y-up file, or with `bakeAxisConversion`,
+    /// which turns the vertices instead.
+    fn upright(&self) -> glam::Mat4 {
+        if self.to_unity != MIRROR_X {
+            return glam::Mat4::IDENTITY;
+        }
+        let [right, up, back] = baked_axes(&self.scene.settings.axes);
+        let standing = [right.map(|c| -c), up, back.map(|c| -c)];
+        let rows = |m: [[f64; 3]; 3]| glam::DMat3::from_cols_array_2d(&m).transpose();
+        glam::Mat4::from_mat3((rows(standing) * rows(MIRROR_X).inverse()).as_mat3())
+    }
+
+    /// The mesh with sub-asset id `file_id`, in Unity's space.
+    pub(crate) fn mesh(&self, file_id: i64) -> Result<UnityMesh, Error> {
+        let (name, node, mesh) = self.find(file_id)?;
+        let to_node = node.map(|n| n.geometry_to_node);
         let m = self.to_unity;
         let to_unity = |v: ufbx::Vec3| m.map(|r| r[0] * v.x + r[1] * v.y + r[2] * v.z);
         let place = |p: ufbx::Vec3| {
@@ -174,7 +307,7 @@ impl ModelFile {
         let mirrored = glam::DMat3::from_cols_array_2d(&m).determinant() < 0.0;
         let order = if mirrored { [0, 2, 1] } else { [0, 1, 2] };
         let mut out = UnityMesh {
-            name: name.clone(),
+            name: name.to_owned(),
             ..Default::default()
         };
         let skin = mesh.skin_deformers.first();
@@ -202,8 +335,11 @@ impl ModelFile {
                     matrix: convert_matrix_relative(n, mesh_world, &convert),
                 })
                 .collect();
+            let to_model =
+                self.upright() * convert(&node.map_or(self.scene.root_node.node_to_world, |n| n.node_to_world));
             let mut data = MeshSkin {
                 nodes,
+                to_model: Some(to_model.to_cols_array()),
                 ..Default::default()
             };
             for cluster in &skin.clusters {
@@ -215,110 +351,61 @@ impl ModelFile {
                 data.inverse_binds
                     .push(convert(&cluster.mesh_node_to_bone).to_cols_array());
             }
-            let fps = self.scene.settings.frames_per_second;
-            let fps = if fps.is_finite() && fps > 0.0 { fps } else { 30.0 };
-            for take in &self.scene.anim_stacks {
-                let ranges = if self.clips.is_empty() {
-                    vec![Clip {
-                        name: take.element.name.to_string(),
-                        take: None,
-                        first: take.time_begin * fps,
-                        last: take.time_end * fps,
-                        looping: false,
-                    }]
-                } else {
-                    self.clips
-                        .iter()
-                        .filter(|c| c.take.as_deref().is_none_or(|n| n == take.element.name.as_ref()))
-                        .cloned()
-                        .collect()
-                };
-                for clip in ranges {
-                    let begin = (clip.first / fps).max(take.time_begin);
-                    let end = (clip.last / fps).min(take.time_end);
-                    if end < begin {
-                        continue;
-                    }
-                    let count = ((end - begin) * fps).ceil() as usize;
-                    let mut times: Vec<f32> = (0..=count)
-                        .map(|i| ((i as f64 / fps).min(end - begin)) as f32)
-                        .collect();
-                    // Include source discontinuities as well as regular frame samples.
-                    for layer in &take.layers {
-                        for value in &layer.anim_values {
-                            for curve in value.curves.iter().flatten() {
-                                times.extend(
-                                    curve
-                                        .keyframes
-                                        .iter()
-                                        .filter(|k| k.time >= begin && k.time <= end)
-                                        .map(|k| (k.time - begin) as f32),
-                                );
-                            }
-                        }
-                    }
-                    times.sort_by(f32::total_cmp);
-                    times.dedup();
-                    let step = self
-                        .scene
-                        .nodes
-                        .iter()
-                        .map(|n| {
-                            ["Lcl Translation", "Lcl Rotation", "Lcl Scaling"].map(|property| {
-                                let props: Vec<_> = take
-                                    .layers
-                                    .iter()
-                                    .flat_map(|l| l.anim_props.iter())
-                                    .filter(|p| p.element.element_id == n.element.element_id && p.prop_name == property)
-                                    .collect();
-                                !props.is_empty()
-                                    && props.iter().all(|p| {
-                                        p.anim_value.curves.iter().flatten().all(|c| {
-                                            c.keyframes
-                                                .iter()
-                                                .all(|k| k.interpolation == ufbx::Interpolation::ConstantPrev)
-                                        })
-                                    })
+            for sampled in self.samples() {
+                let Sampled {
+                    clip,
+                    take,
+                    begin,
+                    times,
+                } = &sampled;
+                let step = self
+                    .scene
+                    .nodes
+                    .iter()
+                    .map(|n| {
+                        LOCAL.map(|property| {
+                            sampled
+                                .curves(&n.element, property)
+                                .is_some_and(|curves| holds(&curves))
+                        })
+                    })
+                    .collect();
+                let nodes = self
+                    .scene
+                    .nodes
+                    .iter()
+                    .map(|n| {
+                        times
+                            .iter()
+                            .map(|&t| {
+                                let local = ufbx::transform_to_matrix(&ufbx::evaluate_transform(
+                                    &take.anim,
+                                    n,
+                                    begin + f64::from(t),
+                                ));
+                                let matrix = convert(&local);
+                                if n.parent.is_none() {
+                                    // The same renderer-relative root used by the rest pose.
+                                    let rest_local = convert(&n.node_to_parent);
+                                    glam::Mat4::from_cols_array(&data.nodes[n.element.typed_id as usize].matrix)
+                                        * rest_local.inverse()
+                                        * matrix
+                                } else {
+                                    matrix
+                                }
                             })
-                        })
-                        .collect();
-                    let nodes = self
-                        .scene
-                        .nodes
-                        .iter()
-                        .map(|n| {
-                            times
-                                .iter()
-                                .map(|&t| {
-                                    let local = ufbx::transform_to_matrix(&ufbx::evaluate_transform(
-                                        &take.anim,
-                                        n,
-                                        begin + t as f64,
-                                    ));
-                                    let matrix = convert(&local);
-                                    if n.parent.is_none() {
-                                        // The same renderer-relative root used by the rest pose.
-                                        let rest_local = convert(&n.node_to_parent);
-                                        glam::Mat4::from_cols_array(&data.nodes[n.element.typed_id as usize].matrix)
-                                            * rest_local.inverse()
-                                            * matrix
-                                    } else {
-                                        matrix
-                                    }
-                                })
-                                .map(|m| m.to_cols_array())
-                                .collect()
-                        })
-                        .collect();
-                    data.animations.push(crate::mesh::SkinAnimation {
-                        morphs: Vec::new(),
-                        name: clip.name,
-                        looping: clip.looping,
-                        step,
-                        times,
-                        nodes,
-                    });
-                }
+                            .map(|m| m.to_cols_array())
+                            .collect()
+                    })
+                    .collect();
+                data.animations.push(crate::mesh::SkinAnimation {
+                    morphs: sampled.weights(mesh),
+                    name: clip.name.clone(),
+                    looping: clip.looping,
+                    step,
+                    nodes,
+                    times: sampled.times,
+                });
             }
             out.skin = Some(data);
         }
@@ -464,6 +551,28 @@ impl ModelFile {
             }
             out.submeshes.push(indices);
         }
+        // A face that moves without bones: one joint that stays carries it.
+        if skin.is_none() && !out.blend_shapes.is_empty() {
+            let animations: Vec<_> = self
+                .samples()
+                .into_iter()
+                .map(|sampled| crate::mesh::SkinAnimation {
+                    morphs: sampled.weights(mesh),
+                    name: sampled.clip.name,
+                    looping: sampled.clip.looping,
+                    step: vec![[false; 3]],
+                    nodes: vec![Vec::new()],
+                    times: sampled.times,
+                })
+                .filter(|a| !a.morphs.is_empty())
+                .collect();
+            if !animations.is_empty() {
+                out.skin = Some(MeshSkin {
+                    animations,
+                    ..MeshSkin::one_joint(out.positions.len())
+                });
+            }
+        }
         if !mesh.vertex_uv.exists {
             out.uvs[0].clear();
         }
@@ -472,6 +581,60 @@ impl ModelFile {
         }
         Ok(out)
     }
+}
+
+/// What a node's movement is called in a take.
+const LOCAL: [&str; 3] = ["Lcl Translation", "Lcl Rotation", "Lcl Scaling"];
+/// What a blend shape channel's weight is called in a take.
+const BLEND_WEIGHT: &str = "DeformPercent";
+
+/// A clip of a take, and the times to read it at, from `begin` in the take.
+struct Sampled<'a> {
+    clip: Clip,
+    take: &'a ufbx::AnimStack,
+    begin: f64,
+    times: Vec<f32>,
+}
+
+impl Sampled<'_> {
+    /// The take's curves for `property` of `element`; `None` if it doesn't
+    /// animate it.
+    fn curves(&self, element: &ufbx::Element, property: &str) -> Option<Vec<&ufbx::AnimCurve>> {
+        let mut props = self
+            .take
+            .layers
+            .iter()
+            .flat_map(|l| l.anim_props.iter())
+            .filter(|p| p.element.element_id == element.element_id && p.prop_name == property)
+            .peekable();
+        props.peek()?;
+        Some(
+            props
+                .flat_map(|p| p.anim_value.curves.iter().flatten())
+                .map(|c| &**c)
+                .collect(),
+        )
+    }
+
+    /// The weights of `mesh`'s blend shapes that the take animates.
+    fn weights(&self, mesh: &ufbx::Mesh) -> Vec<(String, Vec<f32>, bool)> {
+        let channels = mesh.blend_deformers.iter().flat_map(|b| b.channels.iter());
+        channels
+            .filter_map(|channel| {
+                let curves = self.curves(&channel.element, BLEND_WEIGHT)?;
+                let at =
+                    |&t: &f32| ufbx::evaluate_blend_weight(&self.take.anim, channel, self.begin + f64::from(t)) as f32;
+                let values = self.times.iter().map(at).collect();
+                Some((channel.element.name.to_string(), values, holds(&curves)))
+            })
+            .collect()
+    }
+}
+
+/// Whether every key's value holds until the next.
+fn holds(curves: &[&ufbx::AnimCurve]) -> bool {
+    let mut keys = curves.iter().flat_map(|c| c.keyframes.iter());
+    keys.all(|k| k.interpolation == ufbx::Interpolation::ConstantPrev)
 }
 
 /// A blend shape's position and normal offsets, by the file's vertex.
@@ -771,11 +934,11 @@ fn hashed_id(type_name: &str, name: &str, index: usize) -> i64 {
 /// Sub-asset ids of class `class` (43 meshes, 21 materials) to names from
 /// a model's `.meta`: Unity 2019.3+ `internalIDToNameTable` (`first: {43:
 /// id}`, `second: name`), or the older `fileIDToRecycleName` (`4300002:
-/// name`, ids from the class times 100000).
-fn sub_asset_names(meta: &str, class: i64) -> HashMap<i64, String> {
+/// name`, ids from the class times 100000). In the file's order.
+fn sub_asset_names(meta: &str, class: i64) -> Vec<(i64, String)> {
     let ids = class * 100_000..(class + 1) * 100_000;
     let key = format!("{class}: ");
-    let mut names = HashMap::new();
+    let mut names = Vec::new();
     let mut pending: Option<i64> = None;
     let mut recycle = false;
     for line in meta.lines() {
@@ -790,7 +953,7 @@ fn sub_asset_names(meta: &str, class: i64) -> HashMap<i64, String> {
                     if let Ok(id) = id.parse::<i64>()
                         && ids.contains(&id)
                     {
-                        names.insert(id, name.to_string());
+                        names.push((id, name.to_string()));
                     }
                     continue;
                 }
@@ -802,7 +965,7 @@ fn sub_asset_names(meta: &str, class: i64) -> HashMap<i64, String> {
         } else if let Some(name) = t.strip_prefix("second: ")
             && let Some(id) = pending.take()
         {
-            names.insert(id, name.to_string());
+            names.push((id, name.to_string()));
         } else if t.starts_with("- first:") || t.starts_with("first:") {
             pending = None;
         }
@@ -916,6 +1079,46 @@ mod tests {
         assert_eq!(clips[1].first, 24.5);
     }
 
+    /// Two objects named Wheel, each under its own parent, one a triangle
+    /// and one twice its size: by the ids Unity makes from their names, and
+    /// by a `.meta` that lists them.
+    #[test]
+    fn objects_of_one_name_have_their_own_meshes() {
+        let object = |n: i64, parent: i64, size: i64| {
+            let objects = format!(
+                "Geometry: {n}1, \"Geometry::Wheel\", \"Mesh\" {{\n Vertices: *9 {{\n a: 0,0,0,{size},0,0,0,{size},0\n }}\n \
+                 PolygonVertexIndex: *3 {{\n a: 0,1,-3\n }}\n GeometryVersion: 124\n}}\n\
+                 Model: {n}2, \"Model::Wheel\", \"Mesh\" {{\n Version: 232\n}}\n\
+                 Model: {n}3, \"Model::Axle{n}\", \"Null\" {{\n Version: 232\n}}\n"
+            );
+            let links = format!("C: \"OO\",{n}3,{parent}\nC: \"OO\",{n}2,{n}3\nC: \"OO\",{n}1,{n}2\n");
+            (objects, links)
+        };
+        let (a, b) = (object(1, 0, 1), object(2, 0, 2));
+        let fbx = format!(
+            "; FBX 7.4.0 project file\nFBXHeaderExtension:  {{\n FBXVersion: 7400\n}}\n\
+             Objects:  {{\n{}{}}}\nConnections:  {{\n{}{}}}\n",
+            a.0, b.0, a.1, b.1
+        );
+        let dir = std::env::temp_dir().join(format!("ponko-unity-wheels-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("car.fbx");
+        std::fs::write(&path, fbx).unwrap();
+        let sizes = |ids: [i64; 2]| {
+            let model = ModelFile::open(&path).unwrap();
+            ids.map(|id| {
+                let mesh = model.mesh(id).unwrap();
+                let far = mesh.positions.iter().map(|p| p[1]).fold(0.0, f32::max);
+                far / model.scale
+            })
+        };
+        assert_eq!(sizes([0, 1].map(|k| hashed_id("Mesh", "Wheel", k))), [1.0, 2.0]);
+        let meta = "ModelImporter:\n  fileIDToRecycleName:\n    4300000: Wheel\n    4300002: Wheel\n";
+        std::fs::write(dir.join("car.fbx.meta"), meta).unwrap();
+        assert_eq!(sizes([4_300_000, 4_300_002]), [1.0, 2.0]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn hashed_ids_match_unitys() {
         // The id Unity 6 gave a model's mesh named Body (checked in an
@@ -939,12 +1142,12 @@ mod tests {
     #[test]
     fn mesh_names_come_from_either_meta_table() {
         let new = "ModelImporter:\n  internalIDToNameTable:\n  - first:\n      1: 100000\n    second: //RootNode\n  - first:\n      43: -2153578634513813181\n    second: Birch_1\n  - first:\n      43: 4300002\n    second: Birch_2\n";
-        let names = sub_asset_names(new, 43);
+        let names: HashMap<_, _> = sub_asset_names(new, 43).into_iter().collect();
         assert_eq!(names[&-2153578634513813181], "Birch_1");
         assert_eq!(names[&4300002], "Birch_2");
         assert_eq!(names.len(), 2);
         let old = "ModelImporter:\n  fileIDToRecycleName:\n    100000: //RootNode\n    4300000: Rock\n    4300002: Rock_LOD1\n  externalObjects: {}\n";
-        let names = sub_asset_names(old, 43);
+        let names: HashMap<_, _> = sub_asset_names(old, 43).into_iter().collect();
         assert_eq!(
             (names[&4300000].as_str(), names[&4300002].as_str()),
             ("Rock", "Rock_LOD1")

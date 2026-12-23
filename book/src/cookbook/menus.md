@@ -112,7 +112,7 @@ Labels that are built once and shown with `show_hud` (always on screen, never ta
 </div>
 </div>
 
-Three are up at once, the newest nearest the edge; the others wait their turn, sixteen at most. `ctx.ui.set_toasts(ToastPlace::TopRight, 5)` puts them elsewhere. The same text said again while it is up starts its time anew and counts ("Coin ×3"). They take no clicks and no focus, a screen reader reads each one once, and they run on the UI's clock, so "Saved" also goes while the game is paused. A text by [key](../localization.md) (`toast_key`) follows the language. In a test ask `ctx.ui.toasts()` for what was said; `ctx.ui.clear_toasts()` takes them all away.
+Three are up at once, the newest nearest the edge; the others wait their turn, sixteen at most. `ctx.ui.set_toasts(ToastPlace::TopRight, 5)` puts them elsewhere. The same text said again while it is up starts its time anew and counts ("Coin ×3"); so does the same key with the same values. They take no clicks and no focus, a screen reader reads each one once, and they run on the UI's clock, so "Saved" also goes while the game is paused. A text by [key](../localization.md) (`toast_key`) follows the language. In a test ask `ctx.ui.toasts()` for what was said; `ctx.ui.clear_toasts()` takes them all away.
 
 ## A volume slider
 

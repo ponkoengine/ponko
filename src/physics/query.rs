@@ -6,7 +6,8 @@
 use rapier2d::parry::query::ShapeCastOptions;
 use rapier2d::prelude as rp;
 
-use super::{CollisionGroups, MAX_POLYGON_POINTS, Physics, Shape, from_rp, to_rp};
+use super::{MAX_POLYGON_POINTS, Physics, Shape, from_rp, groups_to_rp, to_rp};
+use crate::collision::SeenLayers;
 use glam::Vec2;
 use ponko_ecs::Entity;
 
@@ -16,8 +17,7 @@ use ponko_ecs::Entity;
 /// ```
 /// use ponko::prelude::*;
 /// # let player = Entity::from_bits(1);
-/// const TERRAIN: u32 = 1 << 2;
-/// let ground_only = ponko::d2::QueryFilter::default().groups(ponko::d2::CollisionGroups::new(u32::MAX, TERRAIN));
+/// let ground_only = ponko::d2::QueryFilter::default().layers(["wall", "platform"]);
 /// let not_me = ponko::d2::QueryFilter::default().exclude(player);
 /// let triggers_too = ponko::d2::QueryFilter::default().with_sensors();
 /// assert!(triggers_too.sensors && !not_me.sensors);
@@ -27,9 +27,8 @@ use ponko_ecs::Entity;
 pub struct QueryFilter {
     /// An entity to look through (the one asking, usually).
     pub exclude: Option<Entity>,
-    /// The query touches colliders as a collider with these groups would
-    /// ([`CollisionGroups::touches`]). Every group by default.
-    pub groups: CollisionGroups,
+    /// The layers it sees: all of them by default.
+    pub layers: SeenLayers,
     /// Sees sensors as well.
     pub sensors: bool,
 }
@@ -43,10 +42,24 @@ impl QueryFilter {
             ..self
         }
     }
-    /// Seeing only what these groups touch.
+    /// Seeing only colliders on the layers with these names. Takes
+    /// [`CollisionGroups`](crate::collision::CollisionGroups) as well: what
+    /// a collider with them would touch.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// /// Whether nothing stands between two points.
+    /// fn sees(ctx: &Ctx, from: Vec2, to: Vec2) -> bool {
+    ///     let walls = ponko::d2::QueryFilter::default().layers(["wall", "door"]);
+    ///     ctx.physics.cast_ray(from, to - from, from.distance(to), walls).is_none()
+    /// }
+    /// ```
     #[must_use]
-    pub fn groups(self, groups: CollisionGroups) -> Self {
-        Self { groups, ..self }
+    pub fn layers(self, layers: impl Into<SeenLayers>) -> Self {
+        Self {
+            layers: layers.into(),
+            ..self
+        }
     }
     /// Seeing sensors too.
     #[must_use]
@@ -137,7 +150,7 @@ pub(super) fn with_shape<R>(shape: &Shape, f: impl FnOnce(&dyn rp::Shape) -> R) 
 
 impl Physics {
     fn query_filter(&self, filter: QueryFilter) -> rp::QueryFilter<'static> {
-        let mut result = rp::QueryFilter::default().groups(filter.groups.to_rp());
+        let mut result = rp::QueryFilter::default().groups(groups_to_rp(self.layers.seen(filter.layers)));
         if !filter.sensors {
             result = result.exclude_sensors();
         }

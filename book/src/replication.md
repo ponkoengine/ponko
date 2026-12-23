@@ -251,7 +251,8 @@ call on the server: [Levels in multiplayer](shared-levels.md).
   prefab's own and those of `on_spawn` are).
   The level's own entities are never touched by the server. The same holds
   after `world.reset()`, `world.clear()` or a new `World`.
-- **On the server** the new world decides: mark its doors and monsters
+- **On the server** a [save](shared-levels.md#go-on-from-a-save) brings back who
+  owns what. With any other scene the new world decides: mark its doors and monsters
   `Replicated`, and spawn the players again. The old copies leave the
   clients.
 

@@ -38,7 +38,7 @@ pub const PONKO_COLLIDER_EX_VERSION: u32 = 1;
 /// ```c
 /// PonkoColliderEx c = {.struct_size = sizeof c, .version = PONKO_COLLIDER_EX_VERSION};
 /// ponko_collider_ex_from(ponko_collider_circle(2), &c);
-/// c.groups = (PonkoCollisionGroups){DEBRIS, ~DEBRIS};
+/// c.groups = ponko_collision_layer("debris");
 /// ponko_set_collider_ex(world, entity, &c);
 /// ```
 ///
@@ -61,8 +61,8 @@ pub struct PonkoColliderEx {
     /// `PONKO_SHAPE_POLYGON` with its corners in `points`; its `size` is
     /// ignored when set and the corners' bounds when read.
     pub collider: PonkoCollider,
-    /// Which colliders it touches and which queries see it. Every group by
-    /// default.
+    /// Its layer (`ponko_collision_layer("wall")`), or groups by hand: which
+    /// colliders it touches and which queries see it. `"default"` by default.
     pub groups: PonkoCollisionGroups,
     /// How many of `points` a polygon uses, 3 to 8; 0 for other shapes.
     pub point_count: u32,
@@ -261,8 +261,8 @@ pub struct PonkoQueryFilterEx {
     pub exclude: bool,
     /// The entity to look through, with `exclude`.
     pub exclude_entity: u64,
-    /// The query touches colliders as a collider with these groups would.
-    /// Every group by default.
+    /// The layers it sees (`ponko_collision_layers`), or groups by hand: it
+    /// touches colliders as one with these groups would. All by default.
     pub groups: PonkoCollisionGroups,
     /// Sees sensors as well.
     pub sensors: bool,

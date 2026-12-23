@@ -510,7 +510,9 @@ impl Editor {
         for event in self.runner.poll() {
             self.take(event);
         }
-        if self.kept.elapsed().as_secs_f64() > recovery::EVERY {
+        // Not in the middle of a drag, which it would hold up.
+        let dragging = self.ctx.input(|i| i.pointer.any_down());
+        if self.kept.elapsed().as_secs_f64() > recovery::EVERY && !dragging {
             self.kept = Instant::now();
             for level in &mut self.levels {
                 level.keep_for_recovery();

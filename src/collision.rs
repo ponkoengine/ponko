@@ -28,6 +28,11 @@ use ponko_ecs::{Component, DespawnWatch, Entity, World};
 
 use crate::ctx::Ctx;
 
+mod layers;
+mod why;
+pub use layers::{CollisionGroups, CollisionLayer, CollisionLayers, SeenLayers};
+pub(crate) use why::{Pair, Side};
+
 /// How a body moves.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]

@@ -21,8 +21,8 @@ use crate::panels::files::DraggedFile;
 use crate::project::{AssetKind, Project};
 use crate::stage::Place;
 use crate::theme::{self, size, space};
-use crate::tools::gizmo2d::snap;
-use crate::tools::gizmo3d::{Ray, ground_point};
+use crate::tools::gizmo::Ray;
+use crate::tools::motion::round_to;
 use crate::tools::{View, pick};
 use crate::{entities, transform};
 
@@ -340,13 +340,11 @@ impl Held {
         self.id = Some(id);
         let given = |name: &str| view.doc.given(id).and_then(|given| given.get(name)).cloned();
         if !view.is_solid() {
-            let snapping = view.snap();
             let at = view.world_2d(pointer);
             let mut place = given("Transform2D").map_or_else(d2::Transform::default, |v| transform::read_2d(&v));
-            place.position = if snapping.on {
-                vec2(snap(at.x, snapping.step), snap(at.y, snapping.step))
-            } else {
-                at.round()
+            place.position = match view.steps() {
+                Some(steps) => at.map(|v| round_to(v, steps.length)),
+                None => at.round(),
             };
             place.rotation += self.turn;
             let value = transform::write_2d(&place);
@@ -366,6 +364,9 @@ impl Held {
             self.turn
         };
         place.rotation = Quat::from_rotation_y(turn) * place.rotation;
+        if view.options.lean && !picture && thing.kind != AssetKind::Terrain && normal.y > 0.0 {
+            place.rotation = Quat::from_rotation_arc(Vec3::Y, normal) * place.rotation;
+        }
         place.position += point - thing.middle;
         if let Some(corners) = corners(view, id) {
             place.position += out_of(&corners, normal);
@@ -394,8 +395,8 @@ impl Held {
         self.wheel += by;
         let notches = self.wheel.trunc();
         self.wheel -= notches;
-        let angle = view.snap().angle;
-        self.turn += notches * if angle > 0.0 { angle } else { 15f32.to_radians() };
+        let angle = view.options.angle;
+        self.turn += notches * if angle > 0.0 { angle } else { 15.0 }.to_radians();
     }
 }
 
@@ -403,21 +404,20 @@ impl Held {
 /// does it.
 fn surface(view: &View, pointer: Vec2, ground: bool, own: Id) -> On {
     let ray = view.ray(pointer);
-    let hit = pick::surface(view, &ray, |id| id == own).filter(|_| !ground);
-    let (mut point, mut normal) = hit.unwrap_or_else(|| (ground_point(&ray, 0.0, view.camera.distance), Vec3::Y));
+    let hit = pick::surface(view.doc, view.stage, &ray, |id| id != own).filter(|_| !ground);
+    let (mut point, mut normal) = hit.unwrap_or_else(|| (ray.ground(0.0, view.camera.distance), Vec3::Y));
     if normal.dot(ray.dir) > 0.0 {
         normal = -normal;
     }
-    let snapping = view.snap();
-    if !snapping.on {
+    let Some(steps) = view.steps() else {
         return (point, normal);
-    }
-    let whole = Vec3::from_array(point.to_array().map(|v| snap(v, snapping.step)));
+    };
+    let whole = point.map(|v| round_to(v, steps.length));
     if normal.y > 0.5 {
         (point.x, point.z) = (whole.x, whole.z);
         // It may be higher or lower there.
         let down = Ray::new(point + Vec3::Y * STEP_DOWN, Vec3::NEG_Y);
-        let there = pick::surface(view, &down, |id| id == own).filter(|_| hit.is_some());
+        let there = pick::surface(view.doc, view.stage, &down, |id| id != own).filter(|_| hit.is_some());
         if let Some((there, _)) = there.filter(|(p, _)| (p.y - point.y).abs() <= STEP_DOWN) {
             point.y = there.y;
         }

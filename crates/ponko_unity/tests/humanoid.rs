@@ -247,6 +247,55 @@ fn body_position_and_rotation_move_the_hips() {
     assert!(hips.dot(Quat::from_rotation_y(std::f32::consts::FRAC_PI_2)).abs() > 0.9999);
 }
 
+/// Blender turns and scales a character's mesh object and armature in the
+/// FBX files it writes, and a file from elsewhere can turn them any way: the
+/// skin's nodes are then in that object's space.
+#[test]
+fn a_turned_and_scaled_mesh_object_gives_the_same_pose() {
+    let clip = with_t_pose(&[
+        ("Left Arm Down-Up", &[(0.0, 0.4), (1.0, 1.0)]),
+        ("Head Nod Down-Up", &[(0.0, 0.0), (1.0, 1.0)]),
+        ("Neck Nod Down-Up", &[(0.0, 0.0), (1.0, 1.0)]),
+        ("RootT.y", &[(0.0, 1.0), (1.0, 0.9)]),
+        ("RootT.z", &[(0.0, 0.0), (1.0, 2.0)]),
+    ]);
+    let mut plain = unity_names();
+    let avatar = HumanoidAvatar::detect(&plain);
+    assert!(clip.append_to_skin_with_avatar(&mut plain, 0, &avatar).is_empty());
+    let blender = Mat4::from_scale_rotation_translation(
+        Vec3::splat(100.0),
+        Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2),
+        Vec3::ZERO,
+    );
+    let odd = Mat4::from_scale_rotation_translation(
+        Vec3::splat(0.5),
+        Quat::from_axis_angle(Vec3::new(1.0, 2.0, -0.5).normalize(), 2.0),
+        Vec3::new(3.0, -1.0, 0.5),
+    );
+    for object in [blender, odd] {
+        let mut turned = unity_names();
+        let armature = Mat4::from_cols_array(&turned.nodes[0].matrix);
+        turned.nodes[0].matrix = (object.inverse() * armature).to_cols_array();
+        turned.to_model = Some(object.to_cols_array());
+        assert!(clip.append_to_skin_with_avatar(&mut turned, 0, &avatar).is_empty());
+        for k in 0..3 {
+            let (a, b) = (model_at(&plain, k), model_at(&turned, k));
+            for ((node, a), b) in plain.nodes.iter().zip(a).zip(b) {
+                let b = object * b;
+                assert!(a.abs_diff_eq(b, 1e-3), "{} at {k}: {a} and {b}", node.name);
+            }
+        }
+        // The hips without a parent, and the reference pose of an avatar.
+        let mut lone = unity_names();
+        lone.nodes[1].parent = None;
+        lone.nodes[1].matrix = (object.inverse() * Mat4::from_translation(Vec3::Y)).to_cols_array();
+        lone.to_model = Some(object.to_cols_array());
+        assert!(clip.append_to_skin_with_avatar(&mut lone, 1, &avatar).is_empty());
+        let hips = object.transform_point3(place(&lone, 2, "Hips"));
+        assert!(hips.abs_diff_eq(Vec3::new(0.0, 0.9, 2.0), 1e-3), "{hips}");
+    }
+}
+
 #[test]
 fn an_avatar_from_a_meta_maps_other_names_and_changed_limits() {
     let names = |human: &str| format!("bone_{}", human.to_lowercase());

@@ -451,6 +451,14 @@ impl Document {
         self.set_aside.clear();
     }
 
+    /// Has the next edits with the `merge` key join the last step: what was
+    /// just copied is dragged on in the same step.
+    pub fn reopen(&mut self, merge: u64) {
+        if let Some(step) = self.undo.last_mut() {
+            step.merge = Some(merge);
+        }
+    }
+
     fn record<R>(&mut self, label: String, merge: Option<u64>, change: impl FnOnce(&mut Tx) -> R) -> R {
         let mut tx = Tx {
             order: self.order.clone(),

@@ -149,11 +149,10 @@ same keys, without the prefix, in one object under the key `ponko`
 | Key | Value | Makes |
 |---|---|---|
 | `ponko:<Component>` | the component's JSON: an object, or text holding JSON | that [reflected](reflection.md) component, as a scene file would write it (`ponko:Health` = `{"hp": 5}`) |
-| `ponko:collider` | `box`, `sphere`, `capsule`, `hull`, `trimesh` | a `Collider` fitted to the node's mesh (with the `physics3d` feature): the box around it, the ball around that box, an upright capsule filling it, its convex hull, or its triangles. The node's scale is in the shape |
+| `ponko:collider` | `box`, `sphere`, `capsule`, `hull`, `trimesh`, `children` | a `Collider` fitted to the node's mesh (with the `physics3d` feature): the box around it, the ball around that box, an upright capsule filling it, its convex hull, or its triangles. The node's scale is in the shape. `children` makes one collider of the shapes under the node ([a table](#a-table-one-collider-of-several-shapes)) |
 | `ponko:body` | `fixed` (default), `dynamic`, `kinematic` | the collider's `RigidBody`. Moving bodies aren't attached to their parent: the physics moves them |
 | `ponko:sensor` | true / false | a sensor collider: reports overlaps, blocks nothing |
-| `ponko:collision_layers` | a layer 0–31, or a list of them | the collider's `CollisionGroups` memberships |
-| `ponko:collides_with` | a layer 0–31, or a list of them | the groups it touches (default: all) |
+| `ponko:collision_layer` | the name of a layer | what the collider is ([collision layers](physics.md#collision-layers)); the add-on offers the game's names |
 | `ponko:layers` | a layer 0–31, or a list of them | `RenderLayers` for its model ([several cameras](viewports.md)) |
 | `ponko:hidden` | true / false | no `Model`: a collision or navigation stand-in |
 | `ponko:spawn` | a name, or true for the object's name | a `SpawnPoint` there instead of a model |
@@ -242,6 +241,39 @@ the names there are. A clip belongs to the objects it moves:
 A name no clip has is an error at the spawn when a property asks for it, and
 a line with the closest names when code does.
 
+## A table: one collider of several shapes
+
+A hull closes every hollow: a table with `hull` is a block nothing rolls
+under, and triangles only work for what never moves. Give the table simple
+shapes instead, as objects under it:
+
+| Object | Custom properties |
+|---|---|
+| Table | `ponko:body` = `dynamic`, `ponko:collider` = `children` |
+| ├ Top_col | `ponko:collider` = `box` |
+| ├ Leg1_col ... Leg4_col | `ponko:collider` = `box` |
+
+![A table and, beside it, the five boxes it collides with: one for the top and one for each leg](images/table-collider.svg)
+
+The five boxes are one collider of the table: it stands on its legs, a ball
+rolls through under it, and pushed over it falls as one thing. The shapes
+only collide. They aren't drawn and get no entity, so their looks don't
+matter; the table is drawn from its own mesh, or from objects under it
+without a shape.
+
+- **Which objects count:** all under the table, at any depth, with a
+  `ponko:collider`. One with a `ponko:body` of its own (a drawer that slides
+  out) is a body of its own, with everything under it.
+- **Names instead of properties**, as other engines have them: `UCX_Leg` is
+  a hull, `UBX_Leg` a box, `USP_Leg` a sphere and `UCP_Leg` a capsule;
+  `Leg-convcolonly` is a hull and `Leg-colonly` triangles (a hull under a
+  `dynamic` body). They count only under a node with `children`.
+- **Turned, scaled and mirrored** shapes fit where you see them in Blender.
+- **Weight** comes from all shapes together. `ponko:sensor` and the layers go
+  on the table; a shape takes only `ponko:collider`.
+- **`trimesh`** as one of the shapes works for a body that isn't `dynamic`;
+  all of them become triangles then.
+
 ## Mistakes are errors with suggestions
 
 A misspelt key, a component that isn't reflected, or a value of the wrong
@@ -250,7 +282,7 @@ closest names the engine knows, and spawns nothing:
 
 ```text
 ponko: levels/courtyard.glb: node "Crate": "ponko:colider": no property is called "colider"; did you mean "ponko:collider"?
-ponko: levels/courtyard.glb: node "Crate": "ponko:collider" is "cube"; it takes one of box, sphere, capsule, hull, trimesh
+ponko: levels/courtyard.glb: node "Crate": "ponko:collider" is "cube"; it takes one of box, sphere, capsule, hull, trimesh, children
 ponko: levels/courtyard.glb: node "Crate": "ponko:Helth": no reflected component is called "Helth"; did you mean "ponko:Health"?
 ```
 
@@ -341,7 +373,9 @@ spawned from it, a moment after the file changes:
 - a node whose **path stays** (same name, same parents) keeps its entity,
   and whatever the game added to it. Its transform, mesh, materials,
   light and what its properties make come from the new file; components a
-  removed property had put on it are taken off;
+  removed property had put on it are taken off. A `dynamic` or `kinematic`
+  body stays where the game has it, at its speed, unless its place in the
+  file changed;
 - new nodes are spawned, nodes gone from the file are despawned;
 - a file that doesn't load, or breaks the convention, keeps the old scene
   and prints why.

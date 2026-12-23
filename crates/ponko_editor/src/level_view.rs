@@ -5,8 +5,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use eframe::egui::{
-    self, Align2, Color32, CursorIcon, Event, Key, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, Rect,
-    Response, RichText, Sense, Stroke, StrokeKind, Ui,
+    self, Align2, Color32, CursorIcon, Event, EventFilter, Key, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2,
+    Rect, Response, RichText, Sense, Stroke, StrokeKind, Ui,
 };
 use ponko::prelude::*;
 
@@ -16,9 +16,10 @@ use crate::import::Target;
 use crate::level::{Level, Parts};
 use crate::stage::{self, Look, Place};
 use crate::theme::{self, size, theme};
-use crate::tools::{self, Tool, View, gizmo3d, pick};
+use crate::tools::gizmo::Ray;
+use crate::tools::{self, Tool, View, nudge, pick, transform};
 use crate::view::{Camera, Kind};
-use crate::{icons, marks, overlay, placing};
+use crate::{entities, icons, marks, overlay, placing};
 
 thread_local! {
     /// The tools with their state, made when they are first needed. Only
@@ -49,8 +50,8 @@ pub fn middle(level: &Level) -> Place {
         Kind::Flat => Place::Flat(camera.center.round()),
         Kind::Solid => {
             // The ground in front, unless that is far away.
-            let ray = gizmo3d::Ray::new(camera.position, camera.forward());
-            let ground = gizmo3d::ground_point(&ray, 0.0, camera.distance);
+            let ray = Ray::new(camera.position, camera.forward());
+            let ground = ray.ground(0.0, camera.distance);
             let near = ground.distance(camera.position) < camera.distance * 3.0;
             let at = if near { ground } else { camera.pivot() };
             Place::Solid((at * 2.0).round() / 2.0)
@@ -104,6 +105,14 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
         editor.set_active(&level.name);
         response.request_focus();
     }
+    // The arrows move what is selected, not the focus.
+    let own = EventFilter {
+        horizontal_arrows: true,
+        vertical_arrows: true,
+        escape: true,
+        ..EventFilter::default()
+    };
+    ui.memory_mut(|memory| memory.set_focus_lock_filter(response.id, own));
     level.seen = ui.ctx().cumulative_frame_nr();
     let size = vec2(rect.width(), rect.height());
     let pixels = [(size.x * scale).round() as u32, (size.y * scale).round() as u32];
@@ -131,7 +140,14 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
     let active = editor.level_is_active(&level.name);
     let name = level.name.clone();
     let placing = editor.placer.is_busy(&name);
-    let flying = steer(ui, &response, &mut level.camera, rect, !placing);
+    let taken = if placing {
+        Taken::All
+    } else if editor.tool_busy || with_tool(editor.tool, |tool| tool.has_handle()).unwrap_or(false) {
+        Taken::Left
+    } else {
+        Taken::Nothing
+    };
+    let flying = steer(ui, &response, &mut level.camera, rect, taken);
     if !editor.tool_busy {
         level.go_along();
     }
@@ -177,6 +193,8 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
         locked,
         hover,
         caught,
+        copied,
+        again,
         ..
     } = parts;
     let mut view = View {
@@ -189,6 +207,8 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
         locked,
         hover,
         caught,
+        copied,
+        again,
         camera,
         lens,
         options,
@@ -224,6 +244,13 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
         view.ui.ctx().request_repaint();
     }
     level.marks = icons;
+    if with_tool(editor.tool, |tool| tool.wants_copy()).unwrap_or(false) {
+        // The drag that goes on with the copies is part of the same step.
+        let before = level.selection.ids().to_vec();
+        entities::duplicate(level, &editor.catalog);
+        level.doc.reopen(transform::DRAG);
+        level.copied = Some(before);
+    }
     if let Some(listed) = listed {
         level.listed = listed;
     }
@@ -247,7 +274,14 @@ fn pick_for_field(view: &mut View, what: &str) {
 
 /// Gives the tool the pointer, and Escape.
 fn use_tool(view: &mut View, editor: &mut Editor, flying: bool, active: bool) {
-    let looking = flying || view.ui.input(|i| i.modifiers.alt || i.key_down(Key::Space));
+    let solid = view.is_solid();
+    let handle = with_tool(editor.tool, |tool| tool.has_handle()).unwrap_or(false);
+    // Alt turns the camera, but on a handle it drags a copy.
+    let looking = flying
+        || view.ui.input(|i| {
+            let turning = solid && i.modifiers.alt && i.pointer.primary_down() && !handle;
+            turning || i.key_down(Key::Space)
+        });
     let quiet = !editor.is_covered()
         && !editor.panel_has_keys()
         && !editor.drawer
@@ -272,6 +306,9 @@ fn use_tool(view: &mut View, editor: &mut Editor, flying: bool, active: bool) {
     });
     let (busy, cancelled) = busy.unwrap_or_default();
     editor.tool_busy = busy;
+    if quiet && !busy && !flying && view.response.has_focus() {
+        nudge::nudge(view);
+    }
     if escape && !cancelled {
         let basic = tools::all().iter().any(|d| d.id == editor.tool && d.basic);
         if !basic {
@@ -326,13 +363,22 @@ fn padlock(view: &mut View) {
     view.ui.ctx().request_repaint();
 }
 
+/// What of the mouse the camera must leave alone.
+#[derive(Clone, Copy, PartialEq)]
+enum Taken {
+    Nothing,
+    Left,
+    /// The left button and the wheel.
+    All,
+}
+
 /// Moves the camera with the mouse and the keys; whether it is flying. The
-/// left button and the wheel are for something else unless it is `free`.
-fn steer(ui: &Ui, response: &Response, camera: &mut Camera, rect: Rect, free: bool) -> bool {
+/// left button and the wheel are the tool's while that has them `taken`.
+fn steer(ui: &Ui, response: &Response, camera: &mut Camera, rect: Rect, taken: Taken) -> bool {
     let (delta, keys, dt) = ui.input(|i| (i.pointer.delta(), i.modifiers, i.stable_dt.min(0.05)));
     let delta = vec2(delta.x, delta.y);
     let space_held = ui.input(|i| i.key_down(Key::Space)) && !ui.ctx().text_edit_focused();
-    let left = free && response.dragged_by(PointerButton::Primary);
+    let left = response.dragged_by(PointerButton::Primary) && taken == Taken::Nothing;
     let right = response.dragged_by(PointerButton::Secondary);
     let pan = response.dragged_by(PointerButton::Middle) || (left && space_held);
     let solid = camera.kind == Kind::Solid;
@@ -383,7 +429,7 @@ fn steer(ui: &Ui, response: &Response, camera: &mut Camera, rect: Rect, free: bo
         };
         i.events.iter().filter_map(wheel).collect()
     });
-    for (fingers, by) in wheel.into_iter().filter(|_| free || flying) {
+    for (fingers, by) in wheel.into_iter().filter(|_| taken != Taken::All || flying) {
         if flying {
             // How fast.
             let notches = if fingers { by.y / 20.0 } else { by.y };
@@ -615,7 +661,7 @@ mod tests {
             let (camera, flying) = (&mut self.camera, &mut self.flying);
             let mut output = self.ctx.run_ui(input, |ui| {
                 let response = ui.interact(whole, egui::Id::unique("view"), Sense::click_and_drag());
-                *flying = steer(ui, &response, camera, whole, true);
+                *flying = steer(ui, &response, camera, whole, Taken::Nothing);
             });
             output.textures_delta.clear();
             self.camera

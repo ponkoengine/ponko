@@ -51,7 +51,8 @@ pub struct Workspace {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LevelView {
-    pub camera: Camera,
+    /// `None` when it wasn't looked at yet: a tab in the background.
+    pub camera: Option<Camera>,
     /// Entities that aren't shown in the view.
     pub hidden: BTreeSet<Id>,
     /// Entities a click in the view goes through.

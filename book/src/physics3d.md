@@ -97,18 +97,17 @@ is what you see:
 | `d3::Collider::scaled_mesh(m, scale)` | `ponko::scaled_mesh_collider(m, scale)` | that mesh scaled where it is used; a negative component mirrors it |
 | `.density(d)`, `.friction(f)`, `.restitution(r)` | fields of the same name | kg/m³ (default 1000), 0 ice..1 rubber, bounciness |
 | `.sensor()` | `.sensor = true` | reports overlaps, doesn't push |
-| `.offset(v)`, `.groups(g)` | `.offset`, `.groups` | shape moved from the entity; who it touches |
+| `.offset(v)`, `.layer("wall")` | `.offset`, `.groups = ponko::collision_layer("wall")` | shape moved from the entity; [what it is](physics.md#collision-layers) |
 | `d3::RigidBody::dynamic().mass(kg)` | `ponko::with_mass(body, kg)` | a mass of its own instead of density × volume |
 | `.center_of_mass(v)` | `ponko::with_center_of_mass(body, v)` | center of mass in the body's frame (low for cars) |
 
-In Rust, use `d3::CollisionMeshData::compound` to build one fixed collider
+A model from Blender says its shapes itself ([a table](blender.md#a-table-one-collider-of-several-shapes)). In Rust, use `d3::CollisionMeshData::compound` to build one fixed collider
 from several spheres, boxes or capsules. Give each piece a local offset,
 rotation and shape. Register the data with `ctx.physics3d.add_mesh` and
 attach it with `d3::Collider::mesh`. The pieces share the collider's
-surface settings and groups. Give the primitives their final dimensions
+surface settings and layer. Give the primitives their final dimensions
 when creating the compound. Its runtime handle must be recreated when
-loading a world. The collider debug overlay currently draws individual
-primitive colliders and regular meshes.
+loading a world. The collider debug overlay draws every piece.
 
 Collision meshes are made once and shared by any number of colliders:
 
@@ -160,7 +159,7 @@ cost what they did.
 A negative Y scale takes the size only: the ground still faces up.
 
 A saved world keeps the tile's `d3::Transform`, mirror included, and its
-`TerrainCollider`'s surface (`friction`, `restitution`, `groups`), but not
+`TerrainCollider`'s surface (`friction`, `restitution`, `layer`), but not
 the heightfield: it was made in code and has no file to name. Tell physics
 once, in setup, how to make a tile's ground again, and every load
 (`ctx.load_world`, `ctx.load_scene`) makes it solid where it is drawn,
@@ -207,7 +206,7 @@ new `ponko_collision_mesh_data_heightfield`, which the engine frees, or
 NULL. Despawning the tile removes it; to
 edit the ground (a crater), make a new heightfield, put it in the
 component's `mesh` and free the old one: the collider changes at the next
-step. Its `friction`, `restitution` and `groups` work as on a `d3::Collider`.
+step. Its `friction`, `restitution` and `layer` work as on a `d3::Collider`.
 
 **A glTF file, solid in one call:** `ctx.load_collision_mesh(path)` makes
 a triangle mesh of every mesh in the file, for a fixed body, so what the
@@ -265,17 +264,9 @@ body teleports there. Every body's `d3::Velocity` component reads and sets
 its speed (in C++ a plain struct and a query column). Physics ignores a
 transform's scale: size the collider instead.
 
-**Collision groups** decide who touches whom. A collider is in the groups
-of its `memberships` bits and touches colliders whose memberships share a
-bit with its `filter`; both sides must agree. `CollisionGroups::ALL` (the
-default) touches everything:
-
-```rust
-const GROUND: u32 = 1;
-const DEBRIS: u32 = 2;
-// Debris lands on the ground but passes through other debris.
-let debris = ponko::d3::CollisionGroups::new(DEBRIS, GROUND);
-```
+**[Collision layers](physics.md#collision-layers)** decide who touches whom, by
+name: `d3::Collider::sphere(0.1).layer("bullet")`. The game's table is one for
+2D and 3D.
 
 `ctx.touched_by::<Coin>(player)` and `ctx.touches::<Bullet, Enemy>()` tell what
 began to touch, as [in 2D](physics.md#collisions), and so do the
@@ -320,7 +311,7 @@ and read `grounded`; the step adds gravity while it's in the air:
 | `snap_distance` | 0.3 m | how far down it follows the ground |
 | `push_mass` | 80 kg | 0: doesn't push |
 | `gravity_scale` | 1 | 0: floats |
-| `groups` | all | what it walks on and bumps into |
+| `layer` | `"default"` | what it is: [its layer](physics.md#collision-layers) decides what it walks on and bumps into |
 
 For client prediction in a networked game, `ctx.physics3d.move_character(entity,
 &mut character, feet, dt)` (Rust-only) runs one tick of that walk from any
@@ -454,7 +445,8 @@ moves or goes away.
 
 The wheels are rays, so a car can't tunnel through the ground however
 fast it goes (a test drives one over a heightfield at 30 m/s), and they
-see only what `d3::Vehicle::groups` touches. The road is pushed back too:
+see only what the [layer](physics.md#collision-layers) in `d3::Vehicle::layer`
+touches. The road is pushed back too:
 a car on a dynamic raft pushes the raft. C++ sees the component as
 `ponko::vehicle3d`, a plain struct (and a query column): the wheels are
 `wheels[0..wheel_count]`.
@@ -510,9 +502,9 @@ Try it: `cargo run --release --example vehicle --features physics3d`.
   which nothing pushes.
 
 Every query takes a `d3::QueryFilter` (C++ `ponko::filter3d`):
-`.exclude(e)` looks through one entity (the one asking), `.groups(g)` sees
-what a collider in those groups would touch, and `.with_sensors()` sees
-sensors too (they're skipped by default). Lists go into a `Vec` you keep,
+`.exclude(e)` looks through one entity (the one asking), `.layers(["wall"])`
+sees only what is on these [layers](physics.md#collision-layers), and
+`.with_sensors()` sees sensors too (they're skipped by default). Lists go into a `Vec` you keep,
 so queries don't allocate.
 
 The 2D and 3D queries follow the same rules:
@@ -646,8 +638,8 @@ Cutting rapier's share needs a change upstream, so it is a known cost: it
 grows with the number of characters, not with the world.
 
 A thousand is about the limit of a 50 Hz step. Characters also sweep
-against each other; if a crowd doesn't need to, give them a group that
-leaves itself out of its filter (`groups = CollisionGroups::new(CROWD, !CROWD)`),
+against each other; if a crowd doesn't need to, give them a layer that
+ignores itself (`CollisionLayers::new(["crowd"]).ignore("crowd", "crowd")`),
 and each sweep only meets the level.
 For bigger crowds, move them yourself, with a ray down to find the ground.
 Level geometry as a triangle mesh is somewhat cheaper than a heightfield.
