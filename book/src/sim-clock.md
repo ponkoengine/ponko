@@ -221,7 +221,9 @@ works in `par_for_each` (C++: `each_par`).
 
 ## Smooth motion between ticks
 
-If the sim rate is lower than the frame rate, `ctx.time.fixed_alpha()` (0..1)
+Physics bodies are drawn between their last two steps by themselves, in
+[2D](physics.md#smooth-on-every-display) and in 3D. For what your own systems
+move: if the sim rate is lower than the frame rate, `ctx.time.fixed_alpha()` (0..1)
 tells a frame system how far it is between the last tick and the next, for
 interpolating positions when drawing.
 

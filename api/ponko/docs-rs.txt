@@ -5182,6 +5182,7 @@ pub const ponko::game::Systems::DRAW_PARTICLES: ponko::game::SystemId
 pub const ponko::game::Systems::DRAW_SPRITES: ponko::game::SystemId
 pub const ponko::game::Systems::DRAW_TILEMAPS: ponko::game::SystemId
 pub const ponko::game::Systems::FOLLOW_ATTACHMENTS: ponko::game::SystemId
+pub const ponko::game::Systems::INTERPOLATE_PHYSICS: ponko::game::SystemId
 pub const ponko::game::Systems::INTERPOLATE_PHYSICS3D: ponko::game::SystemId
 pub const ponko::game::Systems::PHYSICS: ponko::game::SystemId
 pub const ponko::game::Systems::PHYSICS3D: ponko::game::SystemId
@@ -12254,8 +12255,10 @@ pub fn ponko::prelude::systems::draw_particles(&mut ponko::prelude::Ctx)
 pub fn ponko::prelude::systems::draw_sprites(&mut ponko::prelude::Ctx)
 pub fn ponko::prelude::systems::draw_tilemaps(&mut ponko::prelude::Ctx)
 pub fn ponko::prelude::systems::follow_attachments(&mut ponko::prelude::Ctx)
+pub fn ponko::prelude::systems::interpolate_physics(&mut ponko::prelude::Ctx)
 pub fn ponko::prelude::systems::interpolate_physics3d(&mut ponko::prelude::Ctx)
 pub fn ponko::prelude::systems::interpolate_physics3d_access() -> ponko::access::SystemAccess
+pub fn ponko::prelude::systems::interpolate_physics_access() -> ponko::access::SystemAccess
 pub fn ponko::prelude::systems::rebuild_spatial_grid(&mut ponko::prelude::Ctx)
 pub fn ponko::prelude::systems::step_navmesh3d(&mut ponko::prelude::Ctx)
 pub fn ponko::prelude::systems::step_navmesh3d_access() -> ponko::access::SystemAccess
@@ -13482,6 +13485,7 @@ pub const ponko::game::Systems::DRAW_PARTICLES: ponko::game::SystemId
 pub const ponko::game::Systems::DRAW_SPRITES: ponko::game::SystemId
 pub const ponko::game::Systems::DRAW_TILEMAPS: ponko::game::SystemId
 pub const ponko::game::Systems::FOLLOW_ATTACHMENTS: ponko::game::SystemId
+pub const ponko::game::Systems::INTERPOLATE_PHYSICS: ponko::game::SystemId
 pub const ponko::game::Systems::INTERPOLATE_PHYSICS3D: ponko::game::SystemId
 pub const ponko::game::Systems::PHYSICS: ponko::game::SystemId
 pub const ponko::game::Systems::PHYSICS3D: ponko::game::SystemId
@@ -18623,8 +18627,10 @@ pub fn ponko::systems::draw_particles(&mut ponko::prelude::Ctx)
 pub fn ponko::systems::draw_sprites(&mut ponko::prelude::Ctx)
 pub fn ponko::systems::draw_tilemaps(&mut ponko::prelude::Ctx)
 pub fn ponko::systems::follow_attachments(&mut ponko::prelude::Ctx)
+pub fn ponko::systems::interpolate_physics(&mut ponko::prelude::Ctx)
 pub fn ponko::systems::interpolate_physics3d(&mut ponko::prelude::Ctx)
 pub fn ponko::systems::interpolate_physics3d_access() -> ponko::access::SystemAccess
+pub fn ponko::systems::interpolate_physics_access() -> ponko::access::SystemAccess
 pub fn ponko::systems::rebuild_spatial_grid(&mut ponko::prelude::Ctx)
 pub fn ponko::systems::step_navmesh3d(&mut ponko::prelude::Ctx)
 pub fn ponko::systems::step_navmesh3d_access() -> ponko::access::SystemAccess

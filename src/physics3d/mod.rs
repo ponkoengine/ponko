@@ -705,7 +705,7 @@ pub struct Physics3D {
     settled: Vec<Entity>,
     /// What hangs off bodies and was drawn with their blend: the next step
     /// or blend first puts it back.
-    drawn: Vec<crate::hierarchy::Drawn3D>,
+    drawn: Vec<crate::hierarchy::Drawn<Transform3D>>,
     /// The world's change tick when the last step looked at the bodies'
     /// components: the next step visits only what changed since (see
     /// `sync_into`). `None`: visit every entity (the first step, after a

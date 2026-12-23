@@ -98,8 +98,9 @@ collision detection, so bullets don't pass through thin walls).
 **`d2::Transform` stays the source of truth.** After each step, dynamic bodies
 write their new position and rotation into it, so sprites, attachments, the
 spatial grid and everything else just follow. Set a transform yourself and
-the body teleports there. Change a `RigidBody` or `Collider` and the body is
-rebuilt; despawn the entity (or remove either component) and it's gone.
+the body teleports there. Change a `RigidBody` or `Collider` and the body takes
+the new values where it is; despawn the entity (or remove either component) and
+it's gone.
 
 Every body has a `Velocity` component (the body requires one): read it for
 the body's speed after every step, or set it (a jump, a thrown crate, a
@@ -113,6 +114,28 @@ ctx.world.insert(player, ponko::d2::Velocity::linear(vec2(0.0, -400.0))); // jum
 In C++, `ponko::velocity` is a plain struct, so it also works as a query
 column. Bodies and colliders need converting, so like sprites they're read
 and written with `get`/`set`, not queried.
+
+## Smooth on every display
+
+Physics steps at a fixed rate (60 a second), and a display may show 144
+frames. So in a window, moving bodies are drawn between their last two steps:
+`Game::physics` adds the frame system `systems::interpolate_physics`, which
+blends the `d2::Transform` of each moving body, and of what is
+[attached](attachments.md) to it, for the frame. Sprites, a
+[follow camera](camera-ui.md#camera-rigs) and your own frame systems all see
+that pose, so a followed body stays still on the screen.
+
+- **Simulation systems never see it.** Before each tick every transform is
+  back at its exact step, and a world save has the exact steps too, also one
+  made in a frame system. Headless runs never blend.
+- **Move the camera in a frame system** (`.system(f)`) or with a rig, not in a
+  `sim_system`: one that moves only at ticks shows the body swaying.
+- **A teleport isn't blended.** A body whose transform you set is drawn there
+  at once. Move a kinematic platform by its `Velocity`, not its transform, to
+  have it drawn smoothly.
+- To draw bodies at their last step, take it out:
+  `.remove(Systems::INTERPOLATE_PHYSICS)` (C++:
+  `game.remove(ponko::systems::interpolate_physics)`).
 
 ## Collisions
 
