@@ -239,7 +239,8 @@ mod tests {
                     continue;
                 }
                 self.free_at = self.free_at.max(now) + bytes as f64 / carries;
-                self.flying.push_back((self.free_at + 2.0 * self.delay, self.tick, bytes));
+                self.flying
+                    .push_back((self.free_at + 2.0 * self.delay, self.tick, bytes));
             }
             (worst, arrived / seconds)
         }

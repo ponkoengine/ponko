@@ -2268,17 +2268,26 @@ struct Now(u32);
 fn a_slow_client_sees_a_young_world_and_the_others_the_whole_of_it() {
     // 300 things move all the time: 64 KB/s for everyone, but the line to
     // client 1 carries 30, and keeps the rest in a queue.
-    let mut s = Session::scripted(2, || declarations().component::<Now>(), |n| {
-        n.delay = 1;
-        n.narrow.insert(addr(1), (30_000.0 / HZ, 0.0));
-    });
+    let mut s = Session::scripted(
+        2,
+        || declarations().component::<Now>(),
+        |n| {
+            n.delay = 1;
+            n.narrow.insert(addr(1), (30_000.0 / HZ, 0.0));
+        },
+    );
     s.join(200);
     for i in 0..300 {
-        s.sides[0]
-            .world
-            .spawn((Pos { at: vec2(i as f32, 0.0) }, Replicated::new()));
+        s.sides[0].world.spawn((
+            Pos {
+                at: vec2(i as f32, 0.0),
+            },
+            Replicated::new(),
+        ));
     }
-    s.sides[0].world.spawn((Now(0), Replicated::new().with_priority(1000.0)));
+    s.sides[0]
+        .world
+        .spawn((Now(0), Replicated::new().with_priority(1000.0)));
     let (slow, fast) = (s.me(1), s.me(2));
     let mut oldest = [0; 3];
     for tick in 0..60 * 35u32 {
