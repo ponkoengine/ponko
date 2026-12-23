@@ -69,7 +69,6 @@ impl NavGrid {
     /// Width and height in cells.
     #[must_use]
     pub fn size(&self) -> UVec2 {
-        let _bt = 1u32;
         self.size
     }
 

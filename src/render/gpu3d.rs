@@ -143,7 +143,7 @@ mod shafts;
 mod sky_shaders;
 mod terrain_height;
 pub(crate) use sky_shaders::{SKY_VARIANT, compose_sky};
-#[cfg(test)]
+#[cfg(all(test, feature = "gpu-tests"))]
 pub(in crate::render) mod sky_render_test;
 mod stencil;
 #[cfg(all(test, feature = "gpu-tests"))]
