@@ -207,6 +207,7 @@ pub(crate) struct DrawList {
 
     // Scratch space for the sorted path.
     order: Vec<(u32, u32)>,
+    spare_order: Vec<(u32, u32)>,
     sorted: Vec<SpriteInstance>,
     batches: Vec<Batch>,
 
@@ -352,6 +353,46 @@ fn shifted(z: f32, dz: f32) -> f32 {
 fn z_key(z: f32) -> u32 {
     let bits = z.to_bits();
     if bits >> 31 == 1 { !bits } else { bits | 0x8000_0000 }
+}
+
+/// From this many sprites on, counting beats comparing.
+const COUNT_FROM: usize = 512;
+
+/// Sorts `(z key, submission index)` pairs, given in submission order, by
+/// depth; at the same depth they stay in that order. Goes over the pairs
+/// once per byte of the keys that isn't the same in all of them: sprites on
+/// a few whole-number layers differ in two bytes. `spare` is scratch space.
+fn sort_by_depth(order: &mut Vec<(u32, u32)>, spare: &mut Vec<(u32, u32)>) {
+    if order.len() < COUNT_FROM {
+        // The pairs are unique, so an unstable sort is deterministic.
+        order.sort_unstable();
+        return;
+    }
+    let mut counts = [[0u32; 256]; 4];
+    for &(key, _) in order.iter() {
+        for (byte, count) in key.to_le_bytes().into_iter().zip(&mut counts) {
+            count[usize::from(byte)] += 1;
+        }
+    }
+    let all = order.len() as u32;
+    spare.clear();
+    spare.resize(order.len(), (0, 0));
+    for (place, starts) in counts.iter_mut().enumerate() {
+        if starts.contains(&all) {
+            continue;
+        }
+        // How many pairs have a byte, to where the first of them goes.
+        let mut next = 0;
+        for start in starts.iter_mut() {
+            next += std::mem::replace(start, next);
+        }
+        for &pair in order.iter() {
+            let to = &mut starts[usize::from(pair.0.to_le_bytes()[place])];
+            spare[*to as usize] = pair;
+            *to += 1;
+        }
+        std::mem::swap(order, spare);
+    }
 }
 
 impl DrawList {
@@ -717,12 +758,10 @@ impl DrawList {
             return (&self.instances, &self.batches);
         }
 
-        // (z, submission index) is unique, so an unstable sort is deterministic
-        // and doesn't allocate.
         self.order.clear();
         self.order
             .extend(self.zs.iter().enumerate().map(|(i, &z)| (z_key(z), i as u32)));
-        self.order.sort_unstable();
+        sort_by_depth(&mut self.order, &mut self.spare_order);
 
         self.sorted.clear();
         self.sorted
@@ -1371,6 +1410,26 @@ mod tests {
         let (_, batches) = list.finish();
         let looks: Vec<_> = batches.iter().map(|b| (b.material, b.start, b.end)).collect();
         assert_eq!(looks, [(0, 0, n as u32 / 2), (9, n as u32 / 2, n as u32)]);
+    }
+
+    #[test]
+    fn many_sprites_sort_by_depth_like_few() {
+        // Layers, y-sorting and depths of both signs, at sizes around the
+        // switch from comparing to counting.
+        let depths: [fn(usize) -> f32; 3] = [
+            |i| (i * 7 % 8) as f32,
+            |i| (i * 7919 % 10_007) as f32 * 0.137 - 600.0,
+            |i| if i.is_multiple_of(3) { -0.0 } else { (i % 2) as f32 },
+        ];
+        for depth in depths {
+            for n in [COUNT_FROM - 1, COUNT_FROM, 5000] {
+                let given: Vec<(u32, u32)> = (0..n).map(|i| (z_key(depth(i)), i as u32)).collect();
+                let (mut order, mut expected) = (given.clone(), given);
+                expected.sort_unstable();
+                sort_by_depth(&mut order, &mut Vec::new());
+                assert_eq!(order, expected, "{n} sprites");
+            }
+        }
     }
 
     #[test]
