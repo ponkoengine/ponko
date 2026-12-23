@@ -159,3 +159,19 @@ fn a_text_by_key_counts_with_the_same_values_and_not_with_others() {
     pass(&mut ui, 2.0);
     assert!(ui.toasts().any(|t| t == "shop.no_money"), "its time began anew");
 }
+
+/// A message as wide as its text keeps its last word on the line.
+#[test]
+fn a_short_message_has_room_for_its_last_word() {
+    let texts = ["Ember shard", "Autosaved", "Potion", "Key found", "Not enough gold"];
+    Game::new("toasts", 800, 600).run_headless_with(0, move |ctx| {
+        for text in texts {
+            let mut ui = Ui::default();
+            ui.toast(text);
+            pass(&mut ui, 1.0);
+            let room = up(&ui, &[text])[0].1.size().x;
+            let needs = ctx.gfx.measure_text(text, ui.theme().text_size).x;
+            assert!(room >= needs, "{text}: {room} for {needs}");
+        }
+    });
+}
