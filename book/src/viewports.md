@@ -72,7 +72,7 @@ compute passes, target cameras, global illumination and the shadow maps.
 The sun's cascades are fitted around every view, so the farther apart the
 cameras are, the coarser the shadows get; keep `Lighting::shadow_distance`
 close to what the players need. Point and spot light shadows go to the
-shadowed lights nearest any of the cameras (up to
+shadowed lights in any camera's view, nearest first (up to
 `Lighting::light_shadow_views` of them), in one shadow atlas drawn once a
 frame; each light's shadow is as sharp as the camera nearest it needs.
 
