@@ -1623,7 +1623,7 @@ impl Game {
             states: Vec::new(),
             ext: plugin::Extensions::default(),
             console_registry: crate::console::Console::default(),
-            console_key: crate::input::Key::Backquote,
+            console_key: crate::console::DEFAULT_KEY,
             gamepad_backend: None,
             crash: crate::crash::CrashReports::default(),
         };
@@ -2241,7 +2241,9 @@ impl Game {
         self
     }
 
-    /// Sets the physical key that opens and closes the console. Defaults to Backquote.
+    /// Sets the physical key that opens and closes the console. Defaults to F8.
+    /// Backquote opens the [inspector](Self::inspector) while that is on, so
+    /// the console can have it only in a game that turns the inspector off.
     pub fn console_key(mut self, key: crate::input::Key) -> Self {
         self.console_key = key;
         self

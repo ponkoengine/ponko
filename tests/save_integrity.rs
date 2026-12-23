@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use ponko::d2::Transform as Transform2D;
 use ponko::prelude::*;
 use ponko::reflect::{NotSaved, SaveFormat};
+use ponko::state::State;
 use serde::{Deserialize, Serialize};
 
 /// Explored tiles by position: JSON has no such keys.
@@ -183,4 +184,49 @@ fn a_scene_that_cannot_be_written_leaves_the_old_file_and_nothing_beside_it() {
         ctx.assets.save_scene(&ctx.world, &name("scene.json")).unwrap();
     });
     let _ = std::fs::remove_dir_all(folder);
+}
+
+/// The same enum before and after it moved to another module.
+mod screens {
+    #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+    pub enum Screen {
+        #[default]
+        Title,
+        Playing,
+    }
+}
+mod ui {
+    pub mod screens {
+        #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+        pub enum Screen {
+            #[default]
+            Title,
+            Playing,
+        }
+    }
+}
+
+#[test]
+fn a_state_enum_that_moved_to_another_module_still_loads() {
+    let mut before = World::new();
+    before.reflect_resource::<State<screens::Screen>>();
+    before.insert_resource(State::new(screens::Screen::Playing));
+    let save = before.save().unwrap();
+    // As saved up to 0.2, with the path.
+    let mut old = save.clone();
+    let value = old["resources"]
+        .as_object_mut()
+        .unwrap()
+        .remove("State<Screen>")
+        .unwrap();
+    old["resources"]["State<my_game::screens::Screen>"] = value;
+    for save in [save, old] {
+        let mut after = World::new();
+        after.reflect_resource::<State<ui::screens::Screen>>();
+        after.load(&save).unwrap();
+        assert_eq!(
+            after.resource::<State<ui::screens::Screen>>().get(),
+            &ui::screens::Screen::Playing
+        );
+    }
 }

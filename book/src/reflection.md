@@ -97,8 +97,11 @@ under its type name with namespaces (`game::Score`); C names it in
 ## Names
 
 A component's name is its type name without the module path:
-`my_game::units::Health` is `"Health"`. Reflecting two different types with
-the same short name panics and names both, so a name always means one type.
+`my_game::units::Health` is `"Health"`, and
+`State<my_game::screens::Screen>` is `"State<Screen>"`, so moving a type to
+another module keeps its saves. Names with the paths inside, as saves had them
+before, still load. Reflecting two different types with the same short name
+panics and names both, so a name always means one type.
 
 `Transform2D`, `Sprite`, `Animation`, `ParticleEmitter2D` and `Attached` are
 reflected in every game already. A sprite's texture is written as the name
