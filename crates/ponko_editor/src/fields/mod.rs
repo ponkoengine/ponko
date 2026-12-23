@@ -12,9 +12,9 @@
 //! of what was changed, reset, copy, paste and the search are the same for
 //! all of them, and are here.
 
-mod asset;
+pub mod asset;
 mod choice;
-mod color;
+pub mod color;
 mod entity;
 mod keys;
 mod layers;
@@ -23,6 +23,7 @@ pub mod number;
 mod object;
 pub mod pick;
 mod plain;
+mod spread;
 pub mod sums;
 mod text;
 mod transform;
@@ -31,9 +32,11 @@ mod vector;
 pub use choice::fit;
 pub use entity::{picked, picking};
 pub use object::rows;
-pub use text::{KEYS, escaped, switch};
+pub use text::{KEYS, escaped, tick};
+pub use transform::{turn_path, turned, turns_apart};
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
+use std::ops::Bound;
 
 use eframe::egui::{
     self, Align, Color32, CornerRadius, CursorIcon, Id, Key, Layout, Modifiers, Popup, Rect, Response, RichText, Sense,
@@ -43,6 +46,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::document::{Document, words};
+use crate::many::{self, How, Mixed};
 use crate::project::Project;
 use crate::schema::accepts;
 use crate::theme::{self, size, space, theme};
@@ -80,7 +84,12 @@ pub enum Ask {
     Code(String),
     /// Say something in the corner.
     Say(String),
+    /// Copy the picked fields.
+    Copy,
 }
+
+/// What a field shows for values that aren't the same.
+pub const DIFFER: &str = "—";
 
 /// What all fields of a panel share.
 pub struct Env<'e> {
@@ -95,8 +104,25 @@ pub struct Env<'e> {
     /// these.
     pub size: [f32; 3],
     pub model: Option<String>,
-    /// The paths at which the selected entities differ.
-    pub mixed: BTreeSet<String>,
+    /// How many entities a change goes to.
+    pub many: usize,
+    /// Where they differ.
+    pub mixed: Mixed,
+    /// What a change means for the others, by path, where it is more than a
+    /// new value. Filled by the fields.
+    pub how: BTreeMap<String, How>,
+    /// Set by a field that says itself for which parts of it a change is.
+    pub fine: bool,
+    /// Whether what a value is by itself is said by a prefab.
+    pub prefab: bool,
+    /// The path at which a change was refused, and why.
+    pub refused: Option<(String, String)>,
+    /// The same component of what another inspector shows, and where that
+    /// is different.
+    pub other: Option<Value>,
+    pub apart: Mixed,
+    /// The fields picked to be copied together: component and path.
+    pub picked: Vec<(String, String)>,
     /// The sound that is playing.
     pub heard: Option<String>,
     /// Whether the code of the component can be opened.
@@ -124,7 +150,15 @@ impl<'e> Env<'e> {
             search: Vec::new(),
             size: [1.0; 3],
             model: None,
-            mixed: BTreeSet::new(),
+            many: 1,
+            mixed: Mixed::default(),
+            how: BTreeMap::new(),
+            fine: false,
+            prefab: false,
+            refused: None,
+            other: None,
+            apart: Mixed::default(),
+            picked: Vec::new(),
             heard: None,
             code: false,
             cancel: false,
@@ -182,21 +216,27 @@ impl<'a, 'e> Field<'a, 'e> {
         self.label.clone().unwrap_or_else(|| words(self.name()))
     }
 
-    /// Whether the selected entities differ here, or in number `i` of a
-    /// vector.
-    pub fn mixed(&self, i: Option<usize>) -> bool {
-        let mixed = &self.env.mixed;
-        !mixed.is_empty()
-            && (mixed.contains(&self.path) || i.is_some_and(|i| mixed.contains(&format!("{}.{i}", self.path))))
+    /// Whether the selected entities differ here or somewhere inside.
+    pub fn mixed(&self) -> bool {
+        self.env.many > 1 && self.env.mixed.within(&self.path)
+    }
+
+    /// Whether their values here are of different kinds: a circle and a
+    /// box, something and nothing.
+    pub fn kinds(&self) -> bool {
+        self.env.many > 1 && self.env.mixed.kinds(&self.path)
+    }
+
+    /// Says what a change here means for each of the selected.
+    pub fn each(&mut self, how: How) {
+        if self.env.many > 1 {
+            self.env.how.insert(self.path.clone(), how);
+        }
     }
 
     /// The field called `name` inside this one.
     pub fn part<'b>(&'b mut self, name: &str, schema: &'b Value) -> Field<'b, 'e> {
-        let path = if self.path.is_empty() {
-            name.to_string()
-        } else {
-            format!("{}.{name}", self.path)
-        };
+        let path = many::join(&self.path, name);
         let base = self.base.and_then(|base| match base {
             Value::Object(map) => map.get(name),
             // Rows of a list can be moved: none has a value of its own.
@@ -233,6 +273,23 @@ impl<'a, 'e> Field<'a, 'e> {
     /// Whether `value` isn't what it would be by itself.
     pub fn changed(&self, value: &Value) -> bool {
         self.base.is_some_and(|base| differs(base, value))
+    }
+
+    fn is_picked(&self) -> bool {
+        let picked = &self.env.picked;
+        !picked.is_empty()
+            && picked
+                .iter()
+                .any(|(of, path)| of == self.component && *path == self.path)
+    }
+
+    /// Picks it to be copied with others, or not any more.
+    fn pick(&mut self) {
+        let this = (self.component.to_string(), self.path.clone());
+        match self.env.picked.iter().position(|p| *p == this) {
+            Some(at) => drop(self.env.picked.remove(at)),
+            None => self.env.picked.push(this),
+        }
     }
 
     /// Where the memory of its being open is.
@@ -329,7 +386,12 @@ pub fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
 
 /// Shows the value of `field` alone, without its name.
 pub fn show_value(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
-    find(field, value).is_some_and(|def| (def.show)(ui, field, value))
+    field.env.fine = false;
+    let changed = find(field, value).is_some_and(|def| (def.show)(ui, field, value));
+    if changed && !field.env.fine && field.mixed() && !said(field) {
+        field.each(How::Set);
+    }
+    changed
 }
 
 /// Whether `field` takes more than the line behind its name.
@@ -389,7 +451,9 @@ struct Copied(Value);
 pub fn line(ui: &mut Ui, field: &mut Field, value: &mut Value, open: Option<bool>, show: Show) -> Line {
     let id = ui.scope_id().with("line");
     let mut out = Line::default();
-    let changed_before = field.changed(value);
+    // Of several that differ, one at least isn't as it would be.
+    let changed_before = field.changed(value) || (field.mixed() && field.base.is_some());
+    let behind = ui.painter().add(egui::Shape::Noop);
     // The menu by keyboard, while something in this row has the focus.
     let focused = Id::unique("focused line");
     let mut by_key = false;
@@ -401,9 +465,13 @@ pub fn line(ui: &mut Ui, field: &mut Field, value: &mut Value, open: Option<bool
         let start = ui.cursor().left().max(field.env.left + GUTTER);
         ui.add_space(start - ui.cursor().left());
         let names = (field.env.column - start - space::S).max(36.0);
-        let sense = if open.is_some() { Sense::click() } else { Sense::hover() };
+        let sense = if open.is_some() { Sense::click() } else { Sense::CLICK };
         let (rect, name) = ui.allocate_exact_size(Vec2::new(names, space::ROW), sense);
         out.toggled = title(ui, field, rect, &name, open, changed_before);
+        if name.clicked() && ui.input(|i| i.modifiers.command) {
+            out.toggled = false;
+            field.pick();
+        }
         help(ui, field, &name);
         ui.add_space(space::S);
         let rest = ui.available_width().max(40.0);
@@ -412,17 +480,32 @@ pub fn line(ui: &mut Ui, field: &mut Field, value: &mut Value, open: Option<bool
             if field.fixed {
                 ui.disable();
             }
+            field.env.fine = false;
             out.changed = show(ui, field, value);
         });
     });
+    let fine = std::mem::take(&mut field.env.fine);
     let rect = row.response.rect;
     let full = Rect::from_min_max(pos2(field.env.left, rect.top()), rect.max);
     if changed_before && !field.fixed {
         let mark = Rect::from_min_size(full.min, Vec2::new(GUTTER, space::ROW));
-        if reset_mark(ui, mark, id, ui.rect_contains_pointer(full)) {
+        if reset_mark(ui, mark, id, ui.rect_contains_pointer(full), field.env.prefab) {
             reset(field, value);
+            field.each(How::Reset);
             out.changed = true;
         }
+    }
+    let t = theme(ui);
+    let picked = field.is_picked();
+    if picked || field.env.apart.within(&field.path) {
+        let fill = if picked {
+            t.selected
+        } else {
+            t.accent.gamma_multiply(0.14)
+        };
+        let around = full.expand2(Vec2::new(2.0, 1.0));
+        let shape = egui::Shape::rect_filled(around, CornerRadius::same(space::ROUND), fill);
+        ui.painter().set(behind, shape);
     }
     let focus = ui.memory(|m| m.focused());
     if focus
@@ -441,11 +524,30 @@ pub fn line(ui: &mut Ui, field: &mut Field, value: &mut Value, open: Option<bool
         popup.open_memory(None)
     };
     let popup = if clicked { popup.at_pointer_fixed() } else { popup };
-    popup.show(|ui| out.changed |= menu(ui, field, value));
+    popup.show(|ui| {
+        if menu(ui, field, value) {
+            out.changed = true;
+            // Unless it said something else, it is for all of them.
+            if !said(field) {
+                field.each(How::Set);
+            }
+        }
+    });
+    if out.changed && !fine && field.mixed() && !said(field) {
+        field.each(How::Set);
+    }
     if out.toggled {
         field.set_open(open != Some(true));
     }
     out
+}
+
+/// Whether what a change at `field` or inside it means was said.
+fn said(field: &Field) -> bool {
+    let path = field.path.as_str();
+    let from = field.env.how.range::<str, _>((Bound::Included(path), Bound::Unbounded));
+    from.map_while(|(at, _)| at.strip_prefix(path))
+        .any(|rest| path.is_empty() || rest.is_empty() || rest.starts_with('.'))
 }
 
 /// The name in a row; whether it was clicked.
@@ -511,10 +613,27 @@ fn help(ui: &Ui, field: &Field, name: &Response) {
                 Value::Number(n) => say(n.as_f64().unwrap_or(0.0)),
                 other => other.as_str().map_or_else(|| other.to_string(), str::to_string),
             };
-            facts.push(format!("{base} by default"));
+            let whose = if field.env.prefab {
+                "in the prefab"
+            } else {
+                "by default"
+            };
+            facts.push(format!("{base} {whose}"));
+        }
+        if let Some(many::Ends { least, most }) = field.env.mixed.ends(&field.path).filter(|_| field.env.many > 1) {
+            facts.push(format!("{} to {} among the selected", say(least), say(most)));
         }
         if !facts.is_empty() {
             ui.label(faint(facts.join("  ·  ")));
+        }
+        if field.env.apart.within(&field.path)
+            && let Some(other) = field.env.other.as_ref().and_then(|o| many::get(o, &field.path))
+        {
+            let text = match other {
+                Value::Number(n) => say(n.as_f64().unwrap_or(0.0)),
+                other => list::summary(field.env, field.schema, other),
+            };
+            ui.label(faint(format!("In the other inspector: {text}")));
         }
         if field.fixed {
             ui.label(faint("The game works this out; it can't be set.".into()));
@@ -556,7 +675,7 @@ fn code_path(field: &Field) -> String {
 }
 
 /// The mark beside a changed value; an arrow back under the pointer.
-fn reset_mark(ui: &Ui, rect: Rect, id: Id, hot: bool) -> bool {
+fn reset_mark(ui: &Ui, rect: Rect, id: Id, hot: bool, prefab: bool) -> bool {
     let t = theme(ui);
     if !hot {
         ui.painter().circle_filled(rect.center(), 2.5, t.accent);
@@ -565,14 +684,19 @@ fn reset_mark(ui: &Ui, rect: Rect, id: Id, hot: bool) -> bool {
     let response = ui.interact(rect, id.with("reset"), Sense::CLICK);
     let color = if response.hovered() { t.accent } else { t.text_dim };
     ui.painter().text(
-        rect.center(),
+        rect.center() - Vec2::new(1.0, 0.0),
         egui::Align2::CENTER_CENTER,
         icons::ARROW_COUNTER_CLOCKWISE,
-        theme::regular(size::BODY),
+        theme::regular(size::SMALL),
         color,
     );
     let response = response.on_hover_cursor(CursorIcon::PointingHand);
-    response.on_hover_text("Back to the default").clicked()
+    let hint = if prefab {
+        "As in the prefab"
+    } else {
+        "Back to the default"
+    };
+    response.on_hover_text(hint).clicked()
 }
 
 fn reset(field: &Field, value: &mut Value) {
@@ -585,6 +709,7 @@ fn reset(field: &Field, value: &mut Value) {
 fn menu(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     let copied = Id::unique("copied value");
     let mut changed = false;
+    let picked = field.env.picked.len();
     let item = |ui: &mut Ui, icon: &str, name: &str, on: bool| {
         let clicked = widgets::menu_item(ui, icon, name, None, on).clicked();
         if clicked {
@@ -598,18 +723,30 @@ fn menu(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
         ui.ctx().copy_text(text.trim_end().to_string());
         ui.data_mut(|d| d.insert_temp(copied, Copied(value.clone())));
     }
+    if picked > 0 && item(ui, icons::COPY_SIMPLE, &format!("Copy {picked} Picked Fields"), true) {
+        field.env.asks.push(Ask::Copy);
+    }
     let clip = ui.data(|d| d.get_temp::<Copied>(copied));
     let clip = clip.filter(|clip| !field.fixed && accepts(field.schema, &clip.0));
     if item(ui, icons::CLIPBOARD, "Paste Value", clip.is_some())
         && let Some(clip) = clip
     {
-        changed = *value != clip.0;
+        changed = *value != clip.0 || field.mixed();
         *value = clip.0;
     }
-    let differs = field.changed(value) && !field.fixed;
-    if item(ui, icons::ARROW_COUNTER_CLOCKWISE, "Reset to Default", differs) {
+    let back = if field.env.prefab {
+        "Reset to the Prefab"
+    } else {
+        "Reset to Default"
+    };
+    let differs = (field.changed(value) || (field.mixed() && field.base.is_some())) && !field.fixed;
+    if item(ui, icons::ARROW_COUNTER_CLOCKWISE, back, differs) {
         reset(field, value);
+        field.each(How::Reset);
         changed = true;
+    }
+    if field.env.many > 1 && !field.fixed {
+        changed |= spread::menu(ui, field, value);
     }
     ui.separator();
     // Rows of a list have no name to be found by later.

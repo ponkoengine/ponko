@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use eframe::egui::{self, Id, RichText, Ui, WidgetText};
 use egui_dock::tab_viewer::OnCloseResponse;
-use egui_dock::{DockState, NodeIndex, TabViewer};
+use egui_dock::{DockState, Node, NodeIndex, Split, TabViewer};
 use serde::{Deserialize, Serialize};
 
 use crate::editor::{Editor, Leaving, Request};
@@ -98,6 +98,18 @@ pub fn show(dock: &mut DockState<Tab>, tab: Tab) {
     dock.push_to_first_leaf(tab);
 }
 
+/// Opens one more panel `id`, below the first.
+pub fn another(dock: &mut DockState<Tab>, id: &str) {
+    let first = Tab::Panel(id.to_string());
+    let Some(at) = dock.find_tab(&first) else {
+        return show(dock, first);
+    };
+    let free = (2..).map(|n| Tab::Panel(format!("{id}#{n}")));
+    if let Some(tab) = free.into_iter().find(|tab| dock.find_tab(tab).is_none()) {
+        dock.split(at.node_path(), Split::Below, 0.5, Node::leaf(tab));
+    }
+}
+
 /// Gives the tabs of asset `from`, or of all in folder `from`, their new
 /// names.
 pub fn rename(dock: &mut DockState<Tab>, open: &mut Open, from: &str, to: &str) {
@@ -160,7 +172,8 @@ impl TabViewer for Tabs<'_> {
     fn title(&mut self, tab: &mut Tab) -> WidgetText {
         let (icon, name, changed) = match tab {
             Tab::Panel(id) => panels::find(id).map_or((icons::QUESTION, id.clone(), false), |p| {
-                (p.icon, p.title.to_string(), false)
+                let number = panels::number(id).map_or(String::new(), |n| format!(" {n}"));
+                (p.icon, format!("{}{number}", p.title), false)
             }),
             Tab::Level(name) => {
                 let level = self.editor.level_named(name);
@@ -231,13 +244,22 @@ impl TabViewer for Tabs<'_> {
         match tab {
             Tab::Level(name) => self.editor.leave(Leaving::Level(name.clone())),
             Tab::Asset(name) => self.open.closed.push(name.clone()),
-            Tab::Panel(_) | Tab::Welcome => {}
+            Tab::Panel(id) => {
+                self.open.panels.remove(id.as_str());
+                return OnCloseResponse::Close;
+            }
+            Tab::Welcome => {}
         }
         OnCloseResponse::Ignore
     }
 
     fn is_closeable(&self, tab: &Tab) -> bool {
-        matches!(tab, Tab::Level(_) | Tab::Asset(_))
+        // The first of each kind stays; one that was opened besides can go.
+        match tab {
+            Tab::Panel(id) => panels::number(id).is_some(),
+            Tab::Level(_) | Tab::Asset(_) => true,
+            Tab::Welcome => false,
+        }
     }
 
     fn scroll_bars(&self, _: &Tab) -> [bool; 2] {

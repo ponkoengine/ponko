@@ -57,9 +57,11 @@ pub fn write_3d(t: &d3::Transform) -> Value {
 
 /// Component `name` of an entity as it is: for a link to a prefab, what
 /// that gives with what is different here.
-fn whole<'d>(doc: &'d Document, id: Id, name: &str) -> Option<Cow<'d, Value>> {
-    let own = doc.component(id, name);
-    match (own, doc.given(id).and_then(|given| given.get(name))) {
+pub fn whole<'d>(doc: &'d Document, id: Id, name: &str) -> Option<Cow<'d, Value>> {
+    let entity = doc.entity(id)?;
+    let own = entity.get(name);
+    let given = doc.given(id).and_then(|given| given.get(name));
+    match (own, given.filter(|_| !entity.is_removed(name))) {
         (Some(own), Some(given)) => Some(Cow::Owned(prefabs::with_changes(given, own))),
         (own, given) => own.or(given).map(Cow::Borrowed),
     }
@@ -311,7 +313,7 @@ pub fn can_hang(doc: &Document, child: Id, parent: Id) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::document::Entity;
+    use crate::document::{Entity, Given};
 
     #[test]
     fn moving_a_child_moves_its_attachment_and_unparenting_leaves_it_in_place() {
@@ -354,7 +356,11 @@ mod tests {
             // Not read yet: nothing is made up for it.
             doc.edit("Set", |tx| set(tx, palm, kind, of_link(tx.doc(), palm, kind).unwrap()));
             assert_eq!(doc.component(palm, kind), Some(&own[kind]));
-            doc.give(&file, json!({ kind: turned }).as_object().cloned());
+            let given = Given {
+                root: json!({ kind: turned }).as_object().unwrap().clone(),
+                ..Given::default()
+            };
+            doc.give(&file, Some(given));
             assert!(can_hang(&doc, palm, base));
             let before = of_link(&doc, palm, kind).unwrap();
             assert_eq!(before["scale"], turned["scale"]);
@@ -373,7 +379,11 @@ mod tests {
         crab.extra.insert("prefab".into(), "crab.json".into());
         let crab = doc.edit("Add", |tx| tx.spawn(crab));
         let given = json!({ "Transform2D": { "scale": [2.0, 2.0] }, "Crab": {} });
-        doc.give("crab.json", given.as_object().cloned());
+        let given = Given {
+            root: given.as_object().unwrap().clone(),
+            ..Given::default()
+        };
+        doc.give("crab.json", Some(given));
         let mut at = world_2d(&doc, crab).unwrap();
         assert_eq!((at.position, at.scale), (Vec2::new(3.0, 4.0), Vec2::splat(2.0)));
         at.position.x = 5.0;

@@ -192,7 +192,11 @@ fn curve(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     let mut keys = read_curve(value);
     let (rect, response) = button(ui, "Curve");
     let (low, high) = low_high(&keys);
-    draw_line(ui, rect.shrink2(Vec2::new(6.0, 5.0)), &keys, low, high, t.accent);
+    if field.mixed() {
+        color::dash(ui, rect, Stroke::NONE);
+    } else {
+        draw_line(ui, rect.shrink2(Vec2::new(6.0, 5.0)), &keys, low, high, t.accent);
+    }
     let mut changed = false;
     popup(&response, |ui| changed = curve_editor(ui, field, &mut keys));
     if changed {
@@ -426,7 +430,11 @@ fn bar(ui: &Ui, rect: Rect, keys: &Gradient) {
 fn gradient(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     let mut keys = read_gradient(value);
     let (rect, response) = button(ui, "Gradient");
-    bar(ui, rect.shrink(3.0), &keys);
+    if field.mixed() {
+        color::dash(ui, rect, Stroke::NONE);
+    } else {
+        bar(ui, rect.shrink(3.0), &keys);
+    }
     let mut changed = false;
     popup(&response, |ui| changed = gradient_editor(ui, field, &mut keys));
     if changed {
