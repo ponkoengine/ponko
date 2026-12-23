@@ -288,6 +288,7 @@ pub(crate) const SPRITE_VARIANT: &str = "sprite";
 /// What a sprite shader file that doesn't compile draws with until fixed.
 const SPRITE_STAND_IN: &str = "fn fragment(p: SpritePixel) -> vec4<f32> { return p.color; }";
 
+/// # Sprite shaders and materials
 impl Graphics {
     /// Loads a sprite shader (WGSL with a `fragment` hook, see
     /// [`SpriteShader`]) from an [added asset

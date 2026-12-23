@@ -506,6 +506,7 @@ fn kept(plane: Vec4, p: Vec3) -> bool {
     plane.xyz().dot(p) + plane.w >= 0.0
 }
 
+/// # Making render targets
 impl Graphics {
     /// A [`RenderTarget`] of `width` x `height` pixels that a [`TargetCamera`] in
     /// [`RenderPasses::target_cameras`](crate::render::RenderPasses::target_cameras) draws the 3D world into (feature `3d`).

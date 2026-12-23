@@ -161,6 +161,7 @@ impl TargetEffect {
     }
 }
 
+/// # Fullscreen effects
 impl Graphics {
     /// Loads a screen effect shader (WGSL) from an [added asset
     /// source](crate::assets::Assets::add_source) or `assets/`. It defines

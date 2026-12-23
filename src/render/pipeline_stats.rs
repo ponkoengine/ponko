@@ -234,6 +234,7 @@ impl PipelineStats {
     }
 }
 
+/// # Budgets and diagnostics: render pipelines
 impl Graphics {
     /// What the render pipeline cache did since the game started: shaders
     /// and pipelines alive, hits and misses, how long building them took,
