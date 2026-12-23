@@ -131,3 +131,31 @@ fn the_same_message_counts_and_takes_no_input() {
     ui.clear_toasts();
     assert_eq!(ui.toasts().count(), 0);
 }
+
+#[test]
+fn a_text_by_key_counts_with_the_same_values_and_not_with_others() {
+    let mut ui = Ui::default();
+    let costs = |ui: &mut Ui, price: i64| {
+        ui.toast_key("shop.costs").arg("price", price).kind(ToastKind::Warning);
+    };
+    for _ in 0..10 {
+        ui.toast_key("shop.no_money");
+    }
+    assert_eq!(ui.toasts().count(), 1);
+    // Also once it is up, and while others wait: nothing loses its place.
+    pass(&mut ui, 1.0);
+    ui.toast("Saved");
+    for _ in 0..20 {
+        ui.toast_key("shop.no_money");
+        costs(&mut ui, 40);
+        costs(&mut ui, 60);
+    }
+    let said: Vec<_> = ui.toasts().collect();
+    assert_eq!(said, ["shop.no_money", "Saved", "shop.costs", "shop.costs"]);
+    pass(&mut ui, 0.1);
+    let tree = ui.accessibility_tree();
+    let counts = |text: &str| tree.nodes().iter().filter(|n| n.name == text).count();
+    assert_eq!((counts("×30"), counts("×20")), (1, 1), "the prices are two messages");
+    pass(&mut ui, 2.0);
+    assert!(ui.toasts().any(|t| t == "shop.no_money"), "its time began anew");
+}
