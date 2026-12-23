@@ -152,6 +152,16 @@ fn errors_say_what_went_wrong() {
     assert_eq!(w.set_json(e, "Team", json!(1)), Err(ReflectError::NoSuchEntity(e)));
 }
 
+#[cfg(not(feature = "physics"))]
+#[test]
+fn a_component_of_a_feature_that_is_off_names_the_feature() {
+    let mut w = world();
+    let message = w.spawn_json(json!({ "Collider": {} })).unwrap_err().to_string();
+    assert!(message.contains("`Collider` needs the `physics` feature of ponko"), "{message}");
+    let message = w.spawn_json(json!({ "Colider": {} })).unwrap_err().to_string();
+    assert!(!message.contains("feature of ponko"), "{message}");
+}
+
 #[test]
 fn remove_json_removes_and_reports() {
     let mut w = world();

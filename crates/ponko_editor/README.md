@@ -43,6 +43,8 @@ The rest of this page is for people who work on it.
 | `entities.rs` | Adding, deleting, copying, grouping; the presets of the Add menu |
 | `schema.rs` | `Catalog`: which components there are, their JSON Schemas and defaults |
 | `project.rs` | The open project, its assets, new projects from templates |
+| `physics.rs` | What bodies need: a collider that fits, the engine's feature, the call in the game |
+| `code.rs` | Reads and changes lines of the project's `Cargo.toml` and sources |
 | `runner.rs` | Builds and runs the game, and talks to it |
 | `dock.rs`, `settings.rs`, `recovery.rs` | Tabs and layout; what is remembered; unsaved work after a crash |
 | `logo.rs` | The logo, from `assets/branding`, unchanged |
@@ -145,6 +147,11 @@ after each build.
 
 A component gets there by deriving `Component`, `Serialize` and
 `Deserialize`. With a `Default` it can be added with one click.
+
+The engine's own components are those of the editor's engine, which is built
+with everything. What a project's engine lacks is found out from the features
+in its `Cargo.toml` (`ponko::reflect::feature_of`), and adding such a
+component switches its feature on.
 
 Until the project has been built once, its components are shown by their
 values alone (`schema::guess`).

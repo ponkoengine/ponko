@@ -12,13 +12,13 @@ use ponko::prelude::*;
 use ponko::reflect::feature_of;
 use serde_json::{Value, json};
 
-use crate::document::{Id, words};
+use crate::document::{Document, Id, words};
 use crate::editor::{Editor, Request};
 use crate::level::Level;
 use crate::log::Level as Weight;
 use crate::stage::Stage;
 use crate::theme::theme;
-use crate::{code, icons, settings, transform, widgets};
+use crate::{code, icons, settings, widgets};
 
 /// What a game lacks for something in its levels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
