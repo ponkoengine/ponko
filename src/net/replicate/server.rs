@@ -11,6 +11,7 @@ use ponko_ecs::{ChunkQuery, ComponentId, Entity, Tick, World};
 use super::bits::{BitReader, BitWriter};
 use super::inputs::InputStream;
 use super::kinds::Kind;
+use super::pace::Pace;
 use super::wire::{self, HISTORY, MAX_PACKET, Meta, View};
 use super::{PeerStats, Replicated, ResendStats};
 use crate::net::{
@@ -158,6 +159,8 @@ struct PacketRecord {
     /// Acknowledgements of later packets skipped it: what it carried went
     /// again (an acknowledgement may still come, if it was only late).
     lost: bool,
+    /// Its size.
+    bytes: usize,
     entries: Vec<Entry>,
     words: Vec<u32>,
     destroys: Vec<(u32, u32)>,
@@ -187,6 +190,8 @@ pub(crate) struct Conn {
     /// The number and tick of packets forgotten without an acknowledgement.
     forgotten: VecDeque<(u64, u64)>,
     tokens: f64,
+    /// How much of the budget its connection takes.
+    pace: Pace,
     pub(crate) stats: PeerStats,
     /// The pieces of a large event that came so far.
     pub(crate) pieces: Vec<u8>,
@@ -235,6 +240,7 @@ impl Conn {
             spare: Vec::new(),
             forgotten: VecDeque::new(),
             tokens: 0.0,
+            pace: Pace::default(),
             stats: PeerStats::default(),
             pieces: Vec::new(),
             resends: ResendStats::default(),
@@ -288,6 +294,7 @@ impl Conn {
             records,
             views,
             newest_acked,
+            pace,
             ..
         } = self;
         for record in records.iter_mut() {
@@ -295,6 +302,7 @@ impl Conn {
                 continue;
             }
             record.lost = true;
+            pace.lost(record.bytes);
             for entry in &record.entries {
                 let Some(view) = views.get_mut(entry.slot as usize) else {
                     continue;
@@ -1065,12 +1073,33 @@ impl Server {
         }
         candidates.sort_by(|a, b| b.forced.cmp(&a.forced).then(b.acc.total_cmp(&a.acc)));
 
-        // The budget: a token bucket refilled every tick, allowed to save
-        // up a few ticks' worth for bursts (spawning many at once).
-        let per_tick = f64::from(settings.budget) / settings.hz.max(1.0);
-        conn.tokens = (conn.tokens + per_tick).min(per_tick * 4.0 + MAX_PACKET as f64);
-
         conn.forget_packets(settings.tick, settings.hz);
+        // The budget, or what the connection carries: a token bucket
+        // refilled every tick, allowed to save up a few ticks' worth for
+        // bursts (spawning many at once).
+        let hz = settings.hz.max(1.0);
+        let budget = f64::from(settings.budget);
+        let round_trip = conn.rtt.map_or(0.0, |(srtt, _)| srtt);
+        let overdue = conn
+            .records
+            .front()
+            .is_some_and(|r| r.live && !r.acked && settings.tick - r.tick > u64::from(conn.timeout_ticks(hz)));
+        let rate = conn.pace.update(settings.tick, hz, budget, round_trip, overdue);
+        conn.stats.rate = rate as u32;
+        let per_tick = rate / hz;
+        conn.tokens = (conn.tokens + per_tick).min(per_tick * 4.0 + MAX_PACKET as f64);
+        // Its own things always go, but not into a queue: on a connection
+        // that carries less than the budget they wait for their turn, a
+        // fifth of a second at most.
+        conn.tokens = conn.tokens.max(-rate / 5.0);
+        let too_soon = rate < budget && conn.tokens < 0.0;
+        // What waits in front of the connection already is older than what
+        // would go now.
+        if too_soon || !endpoint.has_room(peer) {
+            conn.pace.held_back();
+            conn.stats.deferred += candidates.len() as u64;
+            return;
+        }
         let mut next = 0usize;
         while conn.records.len() < MAX_REMEMBERED {
             let number = conn.next_seq;
@@ -1187,6 +1216,7 @@ impl Server {
             writer.write_bool(false);
             let bytes = writer.finish();
             let sent = bytes.len();
+            record.bytes = sent;
             if endpoint.send_internal(peer, false, bytes.to_vec()).is_err() {
                 record_unsent(&mut record, &mut conn.views);
                 conn.records.push_back(record);
@@ -1201,6 +1231,9 @@ impl Server {
             if !more || records == 0 || (conn.tokens <= 0.0 && !candidates[next].forced) {
                 break;
             }
+        }
+        if next < candidates.len() {
+            conn.pace.held_back();
         }
         conn.stats.deferred += (candidates.len() - next) as u64;
         if timed_out && rules.backoff {
@@ -1272,6 +1305,7 @@ fn acknowledge(
         return;
     };
     let (number, sent, lost) = (record.seq, record.tick, record.lost);
+    conn.pace.acked(record.bytes, tick.saturating_sub(sent));
     conn.sample_rtt(tick.saturating_sub(sent) as f32);
     // The client is reachable: resends wait the plain timeout again.
     conn.backoff = 0;

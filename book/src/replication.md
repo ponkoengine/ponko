@@ -821,6 +821,13 @@ a later tick, and each waiting entity gains its priority every tick (scaled
 by its interest ring), so the most important go first and nothing waits
 forever. A client's own entities are always sent.
 
+A player on a slow line gets less than the budget by itself. When more is sent
+than the line carries, the rest queues on the way, and everything arrives later
+and later. The server notices from the acknowledgements, sends what the line
+takes, and tries a little more from time to time: such a player sees far things
+move less often, but sees them where they are now. `peer_stats(peer)`'s `rate`
+says what each client gets.
+
 **Each change goes once.** Packets of state are unreliable, so the server
 keeps what each client acknowledged as that client's baseline, and sends
 changes against it. A change goes out once; while the acknowledgement is
