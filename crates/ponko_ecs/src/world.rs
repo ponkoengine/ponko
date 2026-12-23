@@ -727,6 +727,13 @@ impl World {
         self.entities.get(e).is_some()
     }
 
+    /// Engine side: tells later which entities were despawned from here on,
+    /// without borrowing the world, for iterators whose loop bodies change it.
+    #[doc(hidden)]
+    pub fn watch_despawns(&mut self) -> crate::DespawnWatch {
+        self.entities.watch_despawns()
+    }
+
     /// Number of live entities.
     ///
     /// ```

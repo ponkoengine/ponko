@@ -64,10 +64,8 @@ fn build_level(ctx: &mut Ctx) {
 
 // ANCHOR: collisions
 fn ring_the_bell(ctx: &mut Ctx) {
-    let mut rang = false;
-    for c in ctx.events.read::<CollisionStarted>() {
-        rang |= c.sensor && [c.a, c.b].iter().any(|&e| ctx.world.has::<Bell>(e));
-    }
+    // Did a bell and a body begin to touch?
+    let rang = ctx.touches::<Bell, RigidBody>().next().is_some();
     let dt = ctx.time.dt();
     for bell in ctx.world.query::<&mut Bell>().iter() {
         bell.rang = if rang { 1.0 } else { (bell.rang - dt * 2.0).max(0.0) };

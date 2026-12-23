@@ -9,7 +9,7 @@ Damage on contact, a knockback, line of sight, clicking a body and a platformer'
 
 ## Damage on contact
 
-Physics sends `CollisionStarted` once when two colliders begin to touch. Look at both orders of the pair, because you do not know which one is the hazard.
+`ctx.touches::<Hazard, Health>()` gives every pair that began to touch, once, with the hazard first. C++ has the events underneath: look at both orders of the pair, because you do not know which one is the hazard.
 
 <div class="lang-pair">
 <div>

@@ -185,10 +185,9 @@ when the crab touches one:
   brings a fixed `RigidBody` (it requires one). Because it looks
   for objects without one, it also covers a level that was just spawned
   again.
-- The physics step sends a **`CollisionStarted` event** when two colliders
-  start touching ([Collisions](physics.md#collisions)). `touch` runs after
-  the step (`sim_system`), reads the new events, and keeps the ones between
-  the crab and a sensor.
+- `touch` runs after the physics step (`sim_system`) and asks which level
+  objects the crab began to touch: `ctx.touched_by::<LevelObject>(crab)`
+  ([Collisions](physics.md#collisions)).
 - A coin is despawned and counted, and `ctx.audio.play` plays its sound,
   loaded once at startup with `ctx.audio.load_sound` ([Sound](audio.md)).
 - The flag sends a `LevelDone` event of our own
