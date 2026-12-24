@@ -563,8 +563,8 @@ impl SkyKit {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::Sky;
+    use super::*;
 
     #[test]
     fn a_full_moon_rises_as_the_sun_sets_and_a_new_moon_stays_with_the_sun() {

@@ -3,7 +3,7 @@
 //! `::inventory::submit! { Part::File(..) }`, so reflection names none of
 //! them.
 
-use ponko_ecs::{ComponentId, Entity, World, WorldCopy};
+use ponko_ecs::{Entity, World, WorldCopy};
 use serde_json::Value;
 
 /// One thing a part of the engine adds.
@@ -26,8 +26,8 @@ pub(crate) enum Part {
     /// A component that isn't saved because the one beside it makes it again.
     #[cfg(feature = "3d")]
     MadeAgain {
-        component: fn(&World) -> Option<ComponentId>,
-        by: fn(&World) -> Option<ComponentId>,
+        component: fn(&World) -> Option<ponko_ecs::ComponentId>,
+        by: fn(&World) -> Option<ponko_ecs::ComponentId>,
     },
 }
 

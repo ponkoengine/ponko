@@ -18,8 +18,7 @@ use crate::{
 use glam::{DVec2, IVec2, UVec2, Vec2};
 use serde::{Deserialize, Serialize};
 
-#[cfg(feature = "window")]
-pub use crate::render::refresh_range::RefreshRange;
+pub use crate::render::report::RefreshRange;
 
 /// A display mode in physical pixels and millihertz.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
