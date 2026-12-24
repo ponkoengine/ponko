@@ -608,3 +608,56 @@ fn check(kind: ShaderKind, name: &str, source: &str) -> Result<(), Box<ShaderDia
     };
     crate::render::diagnose(name, kind, variant, &composed)
 }
+
+impl crate::ctx::Ctx {
+    /// Reads the shader of file `path` again for all that use it: material
+    /// and sprite shaders, screen effects and skies. A running game does so
+    /// by itself when a file changes; this is for a tool that changed it
+    /// just now, or has it in memory. Whether one of that file is loaded.
+    ///
+    /// ```no_run
+    /// # fn f(ctx: &mut ponko::Ctx, better: &str) -> Result<(), Box<dyn std::error::Error>> {
+    /// std::fs::write("assets/shaders/water.wgsl", better)?;
+    /// ctx.reload_shader("shaders/water.wgsl")?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// If the file can't be read, or the shader doesn't compile
+    /// ([`ErrorKind::Shader`](crate::error::ErrorKind::Shader)): then what
+    /// was loaded stays as it is.
+    pub fn reload_shader(&mut self, path: &str) -> Result<bool, crate::error::Error> {
+        let gfx = &mut self.gfx;
+        let found = match gfx.asset_sources.lookup(path, |_| None::<()>)? {
+            crate::assets::Lookup::Found(found) => found,
+            crate::assets::Lookup::Cached(..) => return Ok(false),
+        };
+        let origin = found.origin.clone();
+        let source = found.into_text(path)?;
+        let mut done = Vec::new();
+        if let Some(shader) = gfx.sprites.loaded_shader(&origin) {
+            done.push(gfx.reload_sprite_shader(shader.id, path, &source));
+        }
+        if let Some(effect) = gfx.effects2d.loaded(&origin) {
+            done.push(gfx.reload_effect2d(effect.id, path, &source));
+        }
+        #[cfg(feature = "3d")]
+        {
+            if let Some(shader) = gfx.files3d.loaded_shaders.get(&origin).copied() {
+                done.push(gfx.reload_shader(shader.id, path, &source));
+            }
+            if let Some(effect) = gfx.files3d.loaded_effects.get(&origin).copied() {
+                done.push(gfx.reload_effect(effect.id, path, &source));
+            }
+            if let Some(sky) = gfx.files3d.loaded_sky_shaders.get(&origin).copied() {
+                done.push(gfx.reload_sky_shader(sky.id, path, &source));
+            }
+        }
+        let any = !done.is_empty();
+        let all: Result<(), String> = done.into_iter().collect();
+        all.map_err(|e| crate::error::Error::new(crate::error::ErrorKind::Shader, e).with_path(path))?;
+        Ok(any)
+    }
+}

@@ -77,6 +77,7 @@ mod runner;
 mod running;
 mod schema;
 mod settings;
+mod shaders;
 mod shapes;
 mod sheet;
 mod shot;

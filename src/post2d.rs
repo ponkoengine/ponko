@@ -233,6 +233,13 @@ pub(crate) struct EffectAssets {
     loaded: std::collections::HashMap<crate::assets::Origin, Effect2D>,
 }
 
+impl EffectAssets {
+    /// The effect that was loaded from a file.
+    pub(crate) fn loaded(&self, origin: &crate::assets::Origin) -> Option<Effect2D> {
+        self.loaded.get(origin).copied()
+    }
+}
+
 /// The variant name in 2D effects' diagnostics.
 pub(crate) const VARIANT: &str = "2d effect";
 

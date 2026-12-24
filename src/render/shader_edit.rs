@@ -372,11 +372,11 @@ pub(crate) fn shown(
             &source[place..]
         );
         let Some(source) = wrapped(&with, kind, &body) else {
-            return Err("There is nothing in it that colours a pixel".into());
+            return Err("There is nothing in it that colors a pixel".into());
         };
         if check(&source) {
             return Ok(ShownValue { source, name, about });
         }
     }
-    Err(format!("{name} can't be shown as a colour"))
+    Err(format!("{name} can't be shown as a color"))
 }

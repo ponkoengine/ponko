@@ -136,6 +136,22 @@ pub fn variant(editor: &mut Editor, of: &str) {
     }
 }
 
+/// Makes a material that has shader `shader`, and `keys`.
+pub fn with_shader(editor: &mut Editor, shader: &str, keys: Value) {
+    let Some(project) = &editor.project else { return };
+    let stem = title(shader).trim_end_matches(".wgsl");
+    let name = free(project, folder(shader), stem);
+    let mut material = json!({ "format": "ponko-material", "version": 1 });
+    material["shader"] = index::path_beside(&name, shader).into();
+    if let (Some(map), Value::Object(keys)) = (material.as_object_mut(), keys) {
+        map.extend(keys);
+    }
+    if make(editor, &[(name.clone(), text::write(&material).into_bytes())]) {
+        editor.toast(Weight::Info, format!("Made {name}. Drag it onto something in a level"));
+        open(editor, &name);
+    }
+}
+
 /// The materials of model `name` as files that say the same.
 fn read(editor: &Editor, name: &str) -> Result<Vec<from_model::Made>, String> {
     let project = editor.project.as_ref().ok_or("No project is open")?;

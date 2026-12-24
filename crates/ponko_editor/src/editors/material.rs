@@ -9,6 +9,7 @@ use eframe::egui::{
 };
 use ponko::assets::MaterialFile;
 use ponko::look::LevelLook;
+use ponko::render::ShaderValues;
 use serde_json::{Map, Value, json};
 
 use super::{AssetEditor, EditorDef};
@@ -296,6 +297,9 @@ struct Page {
     shown: u64,
     /// How often the images and models were.
     drawn: u64,
+    shaders: u64,
+    /// How often shaders were, and what the material's declares.
+    declared: Option<(u64, String, ShaderValues)>,
 }
 
 /// A change that was made in the page.
@@ -314,6 +318,8 @@ impl Page {
             light: 0,
             shown: 0,
             drawn: 0,
+            shaders: 0,
+            declared: None,
         }
     }
 
@@ -387,6 +393,9 @@ impl Page {
         }
         let t = theme(ui);
         if let Some(Ok(table)) = &mut self.table {
+            if std::mem::replace(&mut self.shaders, editor.shaders.0) != editor.shaders.0 {
+                table.stage.shader_changed(&editor.shaders.1);
+            }
             if self.shown != editor.materials {
                 self.shown = editor.materials;
                 table.stage.material_changed(&self.name);
@@ -567,6 +576,22 @@ impl Page {
     fn settings(&mut self, ui: &mut Ui, editor: &mut Editor, values: &Values) -> Option<Change> {
         let schema = editor.catalog.file(OF).cloned()?;
         let mut change = None;
+        let shader = values.whole["shader"].as_str().unwrap_or("");
+        let as_before =
+            |(count, of, _): &(u64, String, ShaderValues)| (*count, of.as_str()) == (editor.shaders.0, shader);
+        if !self.declared.as_ref().is_some_and(as_before) {
+            let new = if shader.is_empty() {
+                ShaderValues::default()
+            } else {
+                crate::shaders::declared(editor, shader)
+            };
+            self.declared = Some((editor.shaders.0, shader.to_string(), new));
+        }
+        let declared = self
+            .declared
+            .as_ref()
+            .map(|(.., values)| values.clone())
+            .unwrap_or_default();
         let problems = match &mut self.table {
             Some(Ok(table)) => table.stage.engine().material_problems(&self.name).to_vec(),
             _ => Vec::new(),
@@ -603,7 +628,7 @@ impl Page {
                 title,
                 about: "",
                 reset: (!own.is_empty()).then_some(back.as_str()),
-                open: open || sprite,
+                open: open || sprite || key == "shader" && values.has("shader"),
             };
             let head = sections::head(ui, &mut kept.open, &head);
             if head.reset {
@@ -626,7 +651,21 @@ impl Page {
                     return;
                 }
                 let mut env = Env::new(None, editor.project.as_ref(), &mut editor.thumbnails, &mut kept);
+                // One with values of its own shows those instead of a list.
+                let named = key == "shader" && !declared.is_empty();
+                let names = if named { &["shader"] } else { names };
                 change = rows(ui, &mut env, &schema, values, names).or(change.take());
+                if named {
+                    let (params, images) = (&values.whole["params"], &values.whole["shader_textures"]);
+                    let new = crate::shaders::material::rows(ui, &mut env, &declared, params, images);
+                    change = new
+                        .map(|new| Change {
+                            label: new.label,
+                            joins: new.joins,
+                            said: with(&values.said, &values.base, "", new.key, &new.value),
+                        })
+                        .or(change.take());
+                }
                 cancel |= env.cancel;
                 asks.append(&mut env.asks);
                 if key == "bumps" && !values.has("normal_texture") {

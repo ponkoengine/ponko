@@ -282,6 +282,11 @@ impl SpriteAssets {
             .map(|id| SpriteMaterial { id })
             .collect()
     }
+
+    /// The shader that was loaded from a file.
+    pub(crate) fn loaded_shader(&self, origin: &crate::assets::Origin) -> Option<SpriteShader> {
+        self.loaded_shaders.get(origin).copied()
+    }
 }
 
 /// The game's WGSL between the engine's code: what is compiled.
