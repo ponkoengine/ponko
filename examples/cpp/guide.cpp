@@ -6033,11 +6033,7 @@ static void camera_rigs_guide() {
         ponko::rect art = pixels.screen_rect(ctx); // bars go around this
         // ANCHOR_END: pixel_perfect
         // ANCHOR: camera_shake
-        ponko::camera_shake shake;
-        shake.add_trauma(0.5f); // a hit
-        // Every frame, after the camera is placed:
-        shake.update(ctx.dt());
-        shake.apply2d(ctx); // or apply3d
+        ctx.shake_camera(0.5f); // a hit
         // ANCHOR_END: camera_shake
         // ANCHOR: screen_world
         ponko::vec2 label = ctx.world_to_screen(hero);

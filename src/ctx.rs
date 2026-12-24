@@ -262,6 +262,8 @@ pub struct Ctx {
     pub(crate) exit_works: crate::state::ExitWorks,
     /// The fade or wipe between two screens that runs.
     pub(crate) wipes: crate::wipe::Wipes,
+    /// The shake that is laid over the cameras until the next frame.
+    pub(crate) shaken: Option<crate::camera::shake::Shaken>,
     /// The screens of [`Game::state_screen`](crate::Game::state_screen) that are up.
     pub(crate) screens_up: crate::state::ScreensUp,
     /// Where the control endpoint listens, if it's on.
@@ -649,6 +651,7 @@ impl Ctx {
             placed_maps: Default::default(),
             exit_works: Default::default(),
             wipes: Default::default(),
+            shaken: None,
             screens_up: Default::default(),
             control_addr: None,
             extensions: crate::control::GameExtensions::default(),
@@ -988,6 +991,7 @@ impl Ctx {
     /// never update the UI.
     #[inline]
     pub(crate) fn frame_begin_services(&mut self) {
+        crate::camera::shake::take_off(self);
         self.update_retained_ui();
         self.follow_menus();
         // What a system feeds from now on reaches the UI between systems.

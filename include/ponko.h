@@ -12710,6 +12710,8 @@ enum PonkoStatus ponko_ctx_held_item(struct PonkoCtx *ctx,
 
 enum PonkoStatus ponko_ctx_set_camera_target(struct PonkoCtx *ctx, uint64_t entity, bool on);
 
+enum PonkoStatus ponko_ctx_shake_camera(struct PonkoCtx *ctx, float trauma);
+
 enum PonkoStatus ponko_ctx_camera_target(struct PonkoCtx *ctx,
                                          uint64_t *out_entity,
                                          bool *out_found);

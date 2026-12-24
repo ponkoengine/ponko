@@ -10197,6 +10197,9 @@ public:
     /// mark off: the engine moves each rig kept with its keep() to it every frame. Throws ponko::error
     /// for a dead entity.
     void set_camera_target(entity e, bool on = true) { detail::check(ponko_ctx_set_camera_target(raw_, e, on)); }
+    /// Shakes the main camera, 2D and 3D: 0.2 for a bump, 0.5 for a hit, 1 for an explosion. It adds up and
+    /// wears off by itself, and the camera stays where the game or a rig puts it.
+    void shake_camera(float trauma) { detail::check(ponko_ctx_shake_camera(raw_, trauma)); }
     /// The entity the kept rigs follow (the first marked one), if any.
     std::optional<entity> camera_target() const {
         entity e = 0; bool found = false;
