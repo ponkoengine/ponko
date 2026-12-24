@@ -346,7 +346,6 @@ pub(crate) fn draw_smoothly(world: &mut World, e: Entity) {
 
 /// Whether physics draws `e` smoothly.
 fn is_body(world: &World, e: Entity) -> bool {
-    let _ = (world, e);
     #[cfg(feature = "physics")]
     if world.has::<crate::d2::RigidBody>(e) {
         return true;
@@ -355,6 +354,7 @@ fn is_body(world: &World, e: Entity) -> bool {
     if world.has::<crate::d3::RigidBody>(e) {
         return true;
     }
+    let _ = (world, e);
     false
 }
 

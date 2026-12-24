@@ -104,7 +104,6 @@ pub enum PrecipitationKind {
 /// `mut` value. Non-finite numbers count as the default's, and negative
 /// sizes, speeds and times as 0.
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub struct Precipitation {
     /// Rain or snow: how particles are drawn, and which of
     /// [`Weather::wetness`] and [`Weather::snow_cover`] builds up.

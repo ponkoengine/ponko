@@ -122,11 +122,13 @@ impl Plugin for Walker {
 
         // The camera rig: behind the walker and above, looking at its head,
         // in front of any wall between them. The engine moves it.
-        let mut chase = ThirdPersonCamera::default();
-        chase.distance = 6.7;
-        chase.pitch = -0.23; // looking down a little
-        // It comes round behind the walker by itself, so one stick is enough.
-        chase.behind = Some(Behind::default());
+        let chase = ThirdPersonCamera {
+            distance: 6.7,
+            pitch: -0.23, // looking down a little
+            // It comes round behind the walker by itself, so one stick is enough.
+            behind: Some(Behind::default()),
+            ..default()
+        };
         ctx.world.insert_resource(chase);
     }
 }

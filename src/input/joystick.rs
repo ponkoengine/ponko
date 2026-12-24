@@ -363,7 +363,6 @@ impl JoystickInfo {
 /// assert!(ponko::input::Vibration::default().is_off());
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-#[non_exhaustive]
 pub struct Vibration {
     /// How strong, `0..=1`.
     pub strength: f32,
@@ -408,7 +407,6 @@ impl Vibration {
 /// assert_eq!(kerb.gain, Some(0.5));
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-#[non_exhaustive]
 pub struct ForceFeedback {
     /// A steady push, `-1..=1`: left (or forward) to right (or back). A car
     /// sliding, the wind.

@@ -259,6 +259,41 @@ engine's tiles directly (`set`, `get`, `tiles()` for bulk writes), with no copy:
 
 `cargo run --release --example tiles`, or `MAP=4000` for 16 million tiles.
 
+### Isometric maps and hexagons
+
+`with_shape` gives the cells of a map another shape: diamonds
+(`TileShape::Isometric`, or `TileShape::staggered()` for rows that are moved by
+half a cell), or hexagons (`TileShape::hexagon(true)` stand on a corner,
+`TileShape::hexagon(false)` lie on a side). `tile_size` is the box around one
+cell, and `image_rect` is for pictures higher than that:
+
+```rust
+{{#include ../../examples/tactics.rs:island}}
+```
+
+Mountains, trees and units cover each other by where they stand, as their `z`
+is [sorted by y](drawing.md#what-covers-what). The map does the maths of the
+cells, the same for squares and every other shape:
+
+- `map.tile_at(origin, mouse)` is the cell under a point, and
+  `map.tile_center(origin, cell)` the middle of a cell. `origin` is the
+  position of the map's `d2::Transform`.
+- `map.neighbours(cell)` are the cells around: 8 on squares, 6 on hexagons.
+- `map.cells_within(cell, 3)` are those up to three steps away, for a range.
+- `TileShape` has the same for cells without a map, with `distance` and
+  `outline`.
+
+For ways there is [`NavGrid::of_map`](pathfinding.md#the-map), which walks from
+cell to cell of the map's shape:
+
+```rust
+{{#include ../../examples/tactics.rs:ways}}
+```
+
+`cargo run --release --example tactics` is a small game with this: it shows
+where a unit can go, the way there, and whom it can hit. Shapes are Rust only
+so far; in C and C++ a level from Tiled has them.
+
 ### Animated, flipped and parallax tiles
 
 A map can animate a tile: every cell showing it cycles through frames, each
@@ -368,6 +403,8 @@ one call:
   are stacked by `z`, bottom to top; LDtk's auto-layers and IntGrid tiles
   too. Image layers become one-tile maps, and repeat if "Repeat X" or
   "Repeat Y" is ticked in Tiled.
+  Tiled's isometric, staggered and hexagonal maps come as they are there,
+  [in their shape](#isometric-maps-and-hexagons), with their objects.
 - every object (Tiled) or entity (LDtk) as an entity with a `d2::Transform` at
   its center and a `LevelObject`: its name, class, layer, size, rotation,
   shape (rectangle, ellipse, point, polygon, polyline), tile and custom
@@ -554,6 +591,8 @@ LDtk has no layer properties: name its layers, IntGrid values or tags with
 `LevelOptions::collision_layer`. A name that the level doesn't have is printed
 once. Tiles side by side on one collision layer
 become one collider, so nothing catches on the edges between them.
+On isometric maps, staggered ones and hexagons a solid tile is as large as its
+cell, whatever its picture shows.
 
 ### LDtk worlds and reflected entity fields
 
@@ -711,8 +750,7 @@ tileset or template it uses) spawns it again in place; a file that doesn't
 load keeps the old level and prints why. Things your game spawned on top
 (the player) stay.
 
-Not supported yet: isometric, staggered and hexagonal maps, and Tiled's
-zstd compression. The editors' own painting rules (Tiled's Wang sets,
+Not supported yet: Tiled's zstd compression. The editors' own painting rules (Tiled's Wang sets,
 LDtk's auto-layer rules) don't run in the engine: the tiles they painted,
 which the editors save, are spawned.
 

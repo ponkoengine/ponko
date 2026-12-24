@@ -67,7 +67,6 @@ impl UiSortDirection {
 /// assert!(name.sortable && name.resizable);
 /// ```
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub struct UiColumn {
     /// The header's text; [`Ui::table_header`] gives the header node, to
     /// give it a string table key instead.
@@ -221,7 +220,6 @@ impl Room {
 /// assert!(options.zebra && options.multi_select);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct UiTableOptions {
     /// Each row's height, in UI units. Default 24.
     pub row_height: f32,

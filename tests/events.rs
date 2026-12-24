@@ -129,7 +129,7 @@ fn events_can_be_sent_from_inside_a_query() {
 fn old_events_are_dropped() {
     let world = Game::new("events", 320, 240)
         .sim_system(send_ping)
-        .sim_system(|ctx| {
+        .sim_system(|ctx: &mut Ctx| {
             let kept = ctx.events.peek::<Ping>().len();
             ctx.world.resource_mut::<Seen>().0.push(("kept", 0, kept as u64));
         })

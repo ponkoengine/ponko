@@ -4,6 +4,8 @@
 use glam::{IVec2, ivec2};
 use image::RgbaImage;
 
+use ponko::tilemap::TileShape;
+
 use super::sets::fits;
 
 /// How a picture is cut into tiles, in pixels.
@@ -146,6 +148,51 @@ pub fn cuts(image: &RgbaImage, name: &str) -> Cuts {
     Cuts::square(clear.map(|(side, _)| *side).or_else(usual).unwrap_or(16))
 }
 
+/// How the cells probably lie that the tiles of `image` are made for: by what
+/// it is called, or because each of them is a diamond.
+pub fn shape(image: &RgbaImage, by: Cuts, name: &str) -> TileShape {
+    let name = name.rsplit('/').next().unwrap_or(name).to_ascii_lowercase();
+    let mut words = name.split(|c: char| !c.is_ascii_alphabetic());
+    let called = |starts: &str| words.clone().any(|word| word.starts_with(starts));
+    let size = ivec2(image.width() as i32, image.height() as i32);
+    let count = fits(size, by.tile, by.margin, by.spacing);
+    let corners = (0..count.x * count.y).map(|i| ivec2(i % count.x, i / count.x) * (by.tile + by.spacing) + by.margin);
+    // How many of the tiles that show anything have a pixel at each of these
+    // places, in parts of their size.
+    let part = |places: [(f32, f32); 3]| {
+        let there = |corner: glam::IVec2, (x, y): (f32, f32)| {
+            let at = (by.tile.as_vec2() * glam::vec2(x, y)).as_ivec2().min(by.tile - 1) + corner;
+            image.get_pixel(at.x as u32, at.y as u32).0[3] > 127
+        };
+        let middle = (0.5, 1.0 - 0.25 * by.tile.x as f32 / by.tile.y as f32);
+        let shown: Vec<_> = corners.clone().filter(|corner| there(*corner, middle)).collect();
+        let of = |place| {
+            let on = shown.iter().filter(|corner| there(**corner, place)).count();
+            on as f32 / shown.len().max(1) as f32
+        };
+        places.map(of)
+    };
+    if called("hex") {
+        // Standing on a side, its lowest row is wide.
+        let [low, ..] = part([(0.36, 1.0); 3]);
+        return TileShape::hexagon(low < 0.5);
+    }
+    if words.any(|word| word == "iso" || word.starts_with("isometric")) {
+        return TileShape::Isometric;
+    }
+    if by.tile.x < 8 || by.tile.x != by.tile.y * 2 {
+        return TileShape::Square;
+    }
+    let [a, b, _] = part([(0.12, 1.0), (0.88, 1.0), (0.0, 0.0)]);
+    let [c, d, _] = part([(0.12, 0.0), (0.88, 0.0), (0.0, 0.0)]);
+    let [left, right, _] = part([(0.06, 0.5), (0.94, 0.5), (0.0, 0.0)]);
+    if a.max(b).max(c).max(d) < 0.1 && left.min(right) > 0.9 {
+        TileShape::Isometric
+    } else {
+        TileShape::Square
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -169,6 +216,32 @@ mod tests {
             let [r, g, b] = color.map(|c| c.wrapping_add(noise));
             Rgba([r, g, b, 255])
         })
+    }
+
+    #[test]
+    fn diamonds_are_told_from_squares() {
+        let by = |tile| Cuts {
+            tile,
+            ..Cuts::square(1)
+        };
+        let made = |shape: TileShape, tile: IVec2| {
+            RgbaImage::from_fn(tile.x as u32 * 3, tile.y as u32, |x, y| {
+                let at = glam::vec2((x as i32 % tile.x) as f32 + 0.5, y as f32 + 0.5);
+                let on = shape.cell_at(at, tile.as_vec2()) == IVec2::ZERO;
+                image::Rgba([90, 160, 70, if on { 255 } else { 0 }])
+            })
+        };
+        let tile = ivec2(32, 16);
+        let seen = |of, tile, name| shape(&made(of, tile), by(tile), name);
+        assert_eq!(seen(TileShape::Isometric, tile, "ground.png"), TileShape::Isometric);
+        assert_eq!(seen(TileShape::Square, tile, "planks.png"), TileShape::Square);
+        let tile = ivec2(40, 40);
+        for pointy in [true, false] {
+            let hexagons = TileShape::hexagon(pointy);
+            assert_eq!(seen(hexagons, tile, "tiles/hexagons.png"), hexagons);
+        }
+        assert_eq!(seen(TileShape::Square, tile, "iso_town.png"), TileShape::Isometric);
+        assert_eq!(seen(TileShape::Square, tile, "isolated.png"), TileShape::Square);
     }
 
     #[test]

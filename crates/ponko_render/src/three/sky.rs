@@ -64,7 +64,6 @@ use super::linear;
 /// looks at the sky (background, fog color, reflections, ambient light and
 /// what reflection probes capture).
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct Sky {
     /// Which kind of sky: on, a physical sky lit by the sun that lights the
     /// scene too; off, a flat sky (the clear color behind the world, the

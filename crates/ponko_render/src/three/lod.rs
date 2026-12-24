@@ -212,7 +212,6 @@ impl LodLevel {
 /// longer, and while a crossfade runs both levels are drawn, each with a
 /// dither pattern. Turning `crossfade` off draws one level at a time.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct LodSettings {
     /// Multiplies every group's screen height before it is compared with
     /// the levels' thresholds, so 2 keeps detailed levels up to twice as

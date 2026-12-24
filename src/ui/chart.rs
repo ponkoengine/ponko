@@ -63,7 +63,6 @@ pub enum UiChartKind {
 /// assert!(area.fill && area.axes && area.legend);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct UiChartOptions {
     /// Lines or bars. Default [`UiChartKind::Line`].
     pub kind: UiChartKind,
