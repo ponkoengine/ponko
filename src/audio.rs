@@ -498,6 +498,8 @@ mod backend {
         stopping: bool,
         /// Held where it is, silent (its entity is disabled).
         held: bool,
+        /// Held as well, by the game's pause.
+        waits: bool,
         /// Music: what the mixer was asked to do on the beat or over a
         /// time (come in, go out, move to its layer's new volume from the
         /// one given), kept until done so that a voice whose bus is
@@ -526,6 +528,7 @@ mod backend {
                 position: 0.0,
                 stopping: false,
                 held: false,
+                waits: false,
                 start: None,
                 end: None,
                 level: None,
@@ -1425,6 +1428,28 @@ mod backend {
                 self.virtualize(id);
             }
         }
+        /// The game is paused: the voices up to `newest` wait where they are,
+        /// but those of `kept` and those on the bus `music`. Or it goes on,
+        /// and they do.
+        pub(super) fn wait(&mut self, paused: bool, newest: u64, kept: &[Playing], music: Option<AudioBus>) {
+            let mut held = Vec::new();
+            for (&id, v) in &mut self.playing {
+                let goes_on = v.exempt
+                    || kept.contains(&Playing(id))
+                    || music.is_some_and(|music| self.buses.descends(v.bus, music));
+                let waits = paused && id <= newest && !goes_on;
+                if std::mem::replace(&mut v.waits, waits) != waits && waits {
+                    held.push(id);
+                }
+            }
+            for id in held {
+                self.virtualize(id);
+            }
+        }
+        /// The last voice that was started.
+        pub(super) fn newest(&self) -> u64 {
+            self.next
+        }
         pub fn stop(&mut self, id: u64) {
             if let Some(v) = self.end(id, true)
                 && let Some(real) = v.real
@@ -1669,6 +1694,8 @@ mod backend {
         fade_out: Option<f32>,
         /// Held where it is (its entity is disabled).
         held: bool,
+        /// Held as well, by the game's pause.
+        waits: bool,
     }
     /// Nothing is decoded without the `audio` feature.
     /// A sound decoded on a worker: nothing without the `audio` feature.
@@ -1711,6 +1738,7 @@ mod backend {
                 bus,
                 fade_out: None,
                 held: false,
+                waits: false,
             };
             self.playing.insert(self.next, voice);
             self.next
@@ -1852,6 +1880,21 @@ mod backend {
                 v.held = held;
             }
         }
+        /// The game is paused: the voices up to `newest` wait where they are,
+        /// but those of `kept` and those on the bus `music`. Or it goes on,
+        /// and they do.
+        pub(super) fn wait(&mut self, paused: bool, newest: u64, kept: &[Playing], music: Option<AudioBus>) {
+            for (&id, v) in &mut self.playing {
+                let goes_on = self.layers.contains(&id)
+                    || kept.contains(&Playing(id))
+                    || music.is_some_and(|music| self.buses.descends(v.bus, music));
+                v.waits = paused && id <= newest && !goes_on;
+            }
+        }
+        /// The last voice that was started.
+        pub(super) fn newest(&self) -> u64 {
+            self.next
+        }
         pub fn stop(&mut self, id: u64) {
             self.end(id, true);
         }
@@ -1876,7 +1919,7 @@ mod backend {
         pub fn update(&mut self, dt: f32) {
             let mut over = Vec::new();
             for (&id, v) in &mut self.playing {
-                if v.held || self.buses.paused(v.bus) {
+                if v.held || v.waits || self.buses.paused(v.bus) {
                     continue;
                 }
                 if let Some(left) = &mut v.fade_out {
@@ -2024,6 +2067,8 @@ pub struct Audio {
     pub(crate) imports: crate::import::Imports,
     /// Hot reload: which files sounds came from.
     pub(crate) watcher: crate::hot_reload::SharedWatcher,
+    /// The game's pause, as the sounds follow it.
+    pub(crate) game_pause: pause::GamePause,
     /// No window: nothing is played.
     pub(crate) headless: bool,
     /// How many handles were given out for sounds that are dropped.

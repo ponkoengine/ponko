@@ -37,6 +37,7 @@ impl LevelData {
     }
 }
 use crate::hot_reload::Asset;
+use crate::time::{Passed, RealTime};
 use crate::{assets, ctx::Ctx};
 use ponko_ecs::World;
 
@@ -3301,25 +3302,28 @@ impl Ctx {
 
     /// Advances visual particle pools after frame systems.
     pub(crate) fn update_particles(&mut self) {
-        let dt = self.time.dt();
+        let passed = self.time.passed();
         let scene = &mut self.scene3d;
-        scene.weather.advance(scene.precipitation.as_ref(), dt);
-        let any = self.advance_particles3d(dt) || self.world.query::<&super::Line3D>().count() > 0;
+        scene.weather.advance(scene.precipitation.as_ref(), passed.game);
+        let any = self.advance_particles3d(passed) || self.world.query::<&super::Line3D>().count() > 0;
         if any && !self.headless && self.gfx.renderer.is_some() {
             self.gfx.default_material(); // also initializes a particle-only 3D renderer
         }
     }
 
-    /// Plays every 3D emitter and trail for `dt` seconds; whether there is one.
-    pub(crate) fn advance_particles3d(&mut self, dt: f32) -> bool {
+    /// Plays every 3D emitter and trail for the time that passed; whether
+    /// there is one.
+    pub(crate) fn advance_particles3d(&mut self, passed: Passed) -> bool {
         let mut emitters = self
             .world
-            .query::<(&mut super::ParticleEmitter3D, &super::Transform3D)>();
+            .query::<(&mut super::ParticleEmitter3D, &super::Transform3D, Option<&RealTime>)>();
         let mut any = emitters.count() > 0;
-        emitters.par_for_each(|(emitter, transform)| emitter.update(dt, transform));
-        let mut trails = self.world.query::<(&mut super::Trail3D, &super::Transform3D)>();
+        emitters.par_for_each(|(emitter, transform, real)| emitter.update(passed.of(real), transform));
+        let mut trails = self
+            .world
+            .query::<(&mut super::Trail3D, &super::Transform3D, Option<&RealTime>)>();
         any |= trails.count() > 0;
-        trails.for_each(|(trail, transform)| trail.update(dt, transform.position));
+        trails.for_each(|(trail, transform, real)| trail.update(passed.of(real), transform.position));
         any
     }
 
@@ -3339,7 +3343,7 @@ impl Ctx {
         live
     }
 
-    /// Advances every animator not in manual mode by this frame's time. The
+    /// Advances every animator not in manual mode by the game's clock. The
     /// game runs it after the frame systems, so draw systems (and the
     /// renderer) see this frame's pose.
     pub(crate) fn update_animators(&mut self) {
@@ -3354,15 +3358,15 @@ impl Ctx {
                     "ponko: {e:?} has an Animator and a CharacterAnimator, and both pose its skeleton: remove the Animator to play clips by name, or the CharacterAnimator to use the graph"
                 ));
             });
-        self.advance_animators(self.time.dt());
+        self.advance_animators(self.time.passed());
         super::gltf_motion::frame(self);
         self.gfx.write_animated_morphs(&mut self.world);
     }
 
     /// Plays every [`Animator`](super::Animator) that isn't manual and every
-    /// [`CharacterAnimator`](super::CharacterAnimator) for `dt` seconds and
-    /// poses their skeletons.
-    pub(crate) fn advance_animators(&mut self, dt: f32) {
+    /// [`CharacterAnimator`](super::CharacterAnimator) for the time that
+    /// passed and poses their skeletons.
+    pub(crate) fn advance_animators(&mut self, passed: Passed) {
         self.load_characters();
         #[cfg(feature = "physics3d")]
         let mut finished: Vec<ponko_ecs::Entity> = Vec::new();
@@ -3377,8 +3381,10 @@ impl Ctx {
                     &mut super::Animator,
                     &mut Skeleton,
                     &mut crate::d3::Ragdoll,
+                    Option<&RealTime>,
                 )>()
-                .for_each(|(e, animator, skeleton, ragdoll)| {
+                .for_each(|(e, animator, skeleton, ragdoll, real)| {
+                    let dt = passed.of(real);
                     if ragdoll.is_blending() {
                         if !animator.manual {
                             animator.update(dt, skeleton);
@@ -3394,9 +3400,11 @@ impl Ctx {
                     Option<&mut super::CharacterAnimator>,
                     &mut Skeleton,
                     &mut crate::d3::Ragdoll,
+                    Option<&RealTime>,
                 )>()
                 .filter::<ponko_ecs::Without<super::Animator>>()
-                .for_each(|(e, animator, skeleton, ragdoll)| {
+                .for_each(|(e, animator, skeleton, ragdoll, real)| {
+                    let dt = passed.of(real);
                     if ragdoll.is_blending() {
                         if let Some(animator) = animator {
                             animator.update(dt, skeleton);
@@ -3411,16 +3419,19 @@ impl Ctx {
             }
         }
         #[allow(unused_mut)]
-        let mut animated = self
-            .world
-            .query::<(&mut super::Animator, &mut Skeleton, Option<&mut super::Transform3D>)>();
+        let mut animated = self.world.query::<(
+            &mut super::Animator,
+            &mut Skeleton,
+            Option<&mut super::Transform3D>,
+            Option<&RealTime>,
+        )>();
         #[cfg(feature = "physics3d")]
         let mut animated = animated.filter::<ponko_ecs::Without<crate::d3::Ragdoll>>();
-        animated.for_each(|(animator, skeleton, transform)| {
+        animated.for_each(|(animator, skeleton, transform, real)| {
             if animator.manual {
                 return;
             }
-            animator.update(dt, skeleton);
+            animator.update(passed.of(real), skeleton);
             if let (true, Some(t)) = (animator.apply_root_motion, transform) {
                 animator.root_motion().apply(t);
             }
@@ -3430,11 +3441,12 @@ impl Ctx {
             &mut super::CharacterAnimator,
             &mut Skeleton,
             Option<&mut super::Transform3D>,
+            Option<&RealTime>,
         )>();
         #[cfg(feature = "physics3d")]
         let mut characters = characters.filter::<ponko_ecs::Without<crate::d3::Ragdoll>>();
-        characters.for_each(|(animator, skeleton, transform)| {
-            animator.update(dt, skeleton);
+        characters.for_each(|(animator, skeleton, transform, real)| {
+            animator.update(passed.of(real), skeleton);
             if let (true, Some(t)) = (animator.moves(), transform) {
                 animator.root_motion().apply(t);
             }
@@ -3561,7 +3573,7 @@ impl Ctx {
             return;
         }
         self.gfx.apply_animated_materials(&mut self.world);
-        let time = (self.time.elapsed(), self.time.dt());
+        let time = (self.time.game_time(), self.time.game_dt());
         self.gfx.assets3d.decals_supported = self.gfx.supports_decals();
         self.gfx.assets3d.gi_supported = self.gfx.renderer.as_ref().is_some_and(|r| r.supports_gi());
         if self.gfx.assets3d.baked_upload.is_some() {

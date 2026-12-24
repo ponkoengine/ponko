@@ -117,6 +117,7 @@ impl Game {
             seconds: fixed_dt,
             fixed_steps: 1,
             alpha: 0.0,
+            game: fixed_dt,
         };
         let reports = !config.report_every.is_zero();
         let expected = (config.report_every.as_secs_f64() * f64::from(hz)).ceil() as usize + 1;

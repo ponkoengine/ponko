@@ -2157,7 +2157,7 @@ pub(crate) struct Scene3D<'a> {
     pub light: SkyLight,
     pub camera: Vec3,
     pub post: &'a Post,
-    /// Seconds since the game started, and since the last frame.
+    /// Seconds on the game's clock, and how many since the last frame.
     pub time: (f64, f32),
     /// Whether to make the depth grid occlusion culling reads.
     pub occlusion: bool,

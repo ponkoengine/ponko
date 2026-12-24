@@ -981,7 +981,16 @@ pub(crate) fn before_tick(ctx: &mut Ctx) {
     let physics = &ctx.physics3d;
     #[cfg(feature = "physics3d")]
     if physics.is_paused() {
-        return; // the moving bodies would be left behind
+        // The moving bodies would be left behind. Nothing moved in this
+        // tick: frames draw what is there, not a way to it.
+        ctx.world.resource_mut::<Ticking>().offsets.clear();
+        ctx.world.query::<&mut GltfSkinPose>().for_each(|pose| {
+            if let Some(now) = pose.now.as_mut().filter(|now| now.step != 0.0) {
+                now.step = 0.0;
+                pose.stale = true;
+            }
+        });
+        return;
     }
     #[cfg(feature = "physics3d")]
     let center = |e: Entity| physics.center_of_mass(e);

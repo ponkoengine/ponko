@@ -611,6 +611,13 @@ ctx.audio.set_music_speed(1.1, 4.0); // faster as the timer runs out
 
 ## Pausing sound with the game
 
+`ctx.time.pause()` holds the sounds that play, until `ctx.time.resume()`. Music
+goes on, and so do sounds started during the pause or in the frame it began: a
+menu is heard. A 3D sound goes on if its entity has `RealTime`. There is nothing
+to set up for it ([what a pause stops](sim-clock.md#what-a-pause-stops)).
+
+A pause menu that is a [game state](states.md) and doesn't pause the clock pauses
+buses instead.
 `pause_bus(bus, true)` holds every sound on a bus, and on the buses under
 it, where it is; `pause_bus(bus, false)` carries on from there, and sounds
 started meanwhile wait. Put the world's sounds on one bus and the menu's on

@@ -368,6 +368,7 @@ mod tests {
             "PointLight2D",
             "PrefabInstance",
             "PrefabParts",
+            "RealTime",
             "RenderLayers",
             "SaveRegion",
             "Shared",

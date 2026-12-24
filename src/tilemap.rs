@@ -56,6 +56,7 @@ use crate::ecs::Transform2D;
 use crate::render::batch::{SpriteInstance, uv_region};
 use crate::sheet::SpriteSheet;
 use crate::texture::{Texture, inside};
+use crate::time::RealTime;
 use ponko_ecs::Component;
 
 /// A grid of tiles, each a frame of `sheet` or empty. Put it on an entity
@@ -260,10 +261,11 @@ impl Parallax {
 
 /// Shows the current frame of every [`AnimatedTile`].
 pub(crate) fn animate_tile_objects(ctx: &mut Ctx) {
-    let time = ctx.time.elapsed();
+    let (time, real) = (ctx.time.game_time(), ctx.time.elapsed());
     ctx.world
-        .query::<(&AnimatedTile, &mut crate::ecs::Sprite)>()
-        .for_each(|(tile, sprite)| {
+        .query::<(&AnimatedTile, &mut crate::ecs::Sprite, Option<&RealTime>)>()
+        .for_each(|(tile, sprite, always)| {
+            let time = if always.is_some() { real } else { time };
             let frame = tile.sheet.frame(u32::from(tile.animation.frame_at(time)));
             if sprite.region != Some(frame) {
                 sprite.region = Some(frame);
@@ -489,7 +491,7 @@ pub(crate) fn draw_tilemaps(ctx: &mut Ctx) {
 /// Draws the tiles inside `view`, what a camera sees.
 fn draw_tilemaps_in(ctx: &mut Ctx, view: Rect) {
     let center = (view.min + view.max) * 0.5;
-    let time = ctx.time.elapsed();
+    let time = ctx.time.game_time();
     let (list, resized) = (&mut ctx.gfx.draw_list, &ctx.gfx.resized);
     ctx.world
         .query::<(&Transform2D, &TileMap)>()
