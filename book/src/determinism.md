@@ -46,8 +46,59 @@ fn wander(ctx: &mut Ctx) {
   order, so it's safe in `par_for_each`.
 - `random.stream(n)` is for numbers that don't belong to an entity (where to
   spawn food, which event fires).
-- Both give an `Rng` with `f32()`, `range(lo, hi)`, `below(n)`,
-  `chance(p)`, `angle()`, `unit_vec2()` and `u64()`.
+- Both give an `Rng`, which has the calls below.
+
+A loot table, a shuffled deck and a shotgun are a line each:
+
+<div class="lang-pair">
+<div>
+
+```rust
+# #[derive(Clone, Copy)]
+# enum Loot { Gold, Gem, Sword }
+# fn f(ctx: &mut Ctx, e: Entity, deck: &mut [u32], aim: Vec3) {
+let mut rng = ctx.random().of(e);
+let loot = rng.weighted(&[(Loot::Gold, 60.0), (Loot::Gem, 9.0), (Loot::Sword, 1.0)]);
+rng.shuffle(deck);
+let pellets: [Vec3; 8] = std::array::from_fn(|_| rng.in_cone(aim, 0.08));
+# let _ = (loot, pellets);
+# }
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:random_helpers}}
+```
+
+</div>
+</div>
+
+| Call | Gives |
+|---|---|
+| `f32()` | 0 to 1, without 1 |
+| `range(low, high)` | a number from `low` to `high`, without `high` |
+| `around(1.0, 0.1)` | 0.9 to 1.1: a pitch, a size, some damage |
+| `normal(mean, deviation)` | a bell curve: two of three are within `deviation` |
+| `below(n)` | a whole number from 0 to `n - 1` |
+| `int(1..=6)` | a whole number, both ends as written; `int_between(1, 6)` in C++ |
+| `chance(p)` | `true` in a share `p` of the calls |
+| `shuffle(&mut items)` | puts them in a random order |
+| `pick(&items)` | one of them; `None` (null in C++) if there are none |
+| `pick_many(&items, n)` | `n` of them, none twice; all if there are fewer |
+| `weighted(&[(item, weight), ..])` | one of them, a weight of 6 six times as often as 1 |
+| `angle()` | 0 to 2π |
+| `unit_vec2()`, `unit_vec3()` | a direction |
+| `in_circle(radius)`, `in_sphere(radius)` | a point around zero, even over the area or the volume |
+| `in_rect(rect)` | a point in it |
+| `in_cone(direction, half_angle)` | a direction not further off than that, in radians |
+| `color_near(color, 0.05)` | the color with red, green and blue a little off |
+| `u64()` | 64 random bits |
+
+A weight of 0, below 0 or that is no number never comes, and `weighted` gives
+`None` if nothing is left. Every call that gives a single value, except
+`unit_vec2`, uses the same count of random numbers each time.
 
 For setup code and tests, `Rng::new(seed)` makes a generator directly.
 
@@ -91,8 +142,7 @@ Things that break determinism, and what to do instead:
 
 Floating point is deterministic on one machine and build. Across CPU
 architectures, transcendental functions (`sin`, `exp`) can differ in the
-last bit. `Rng::unit_vec2()` uses none: it picks a point in a disk with
-integers and divides by its length, so it gives the same bits everywhere
+last bit. `Rng` uses none, so all its calls give the same bits everywhere
 (Rust and the C++ header alike). `angle()` is a plain number in
 `0..TAU`; turning it into a direction with `sin` and `cos` is where
 platforms can differ.

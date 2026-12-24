@@ -38,7 +38,7 @@ fn tileset(ctx: &mut Ctx) -> SpriteSheet {
     for _y in 0..h {
         for x in 0..w {
             let c = colors[(x / TILE) as usize];
-            let shade = 0.88 + rng.f32() * 0.24;
+            let shade = rng.around(1.0, 0.12);
             rgba.extend(c.iter().map(|&v| (v as f32 * shade).min(255.0) as u8));
             rgba.push(255);
         }
@@ -103,7 +103,7 @@ fn setup(ctx: &mut Ctx, side: u32) {
     let mut rng = Rng::new(7);
     let world = (side * TILE) as f32;
     ctx.world.spawn_batch((0..20_000).map(|_| {
-        let at = vec2(rng.range(0.0, world), rng.range(0.0, world));
+        let at = rng.in_rect(Rect::new(0.0, 0.0, world, world));
         let mut walk = Animation::new(blob, 0..8, rng.range(6.0, 12.0));
         walk.time = rng.f32(); // out of step with each other
         (

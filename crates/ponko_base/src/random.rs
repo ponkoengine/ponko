@@ -1,7 +1,12 @@
 //! Random numbers that keep simulations reproducible, even on all cores.
 
-use glam::Vec2;
+use std::ops::{Bound, RangeBounds};
+
+use glam::{Vec2, Vec3};
 use ponko_ecs::Entity;
+
+use crate::color::Color;
+use crate::rect::Rect;
 
 /// The seed games use unless `Game::seed` sets one, so
 /// runs are reproducible by default.
@@ -178,6 +183,284 @@ impl Rng {
             }
         }
     }
+
+    /// A whole number in `range`, both ends as they are written: `1..=6` is a
+    /// die, `0..10` a digit. An empty range gives its start, and a line in
+    /// the log.
+    ///
+    /// ```
+    /// # use ponko_base as ponko;
+    /// # use ponko::prelude::*;
+    /// let roll = Rng::new(7).int(1..=6);
+    /// assert!((1..=6).contains(&roll));
+    /// ```
+    pub fn int(&mut self, range: impl RangeBounds<i32>) -> i32 {
+        let low = match range.start_bound() {
+            Bound::Included(&n) => i64::from(n),
+            Bound::Excluded(&n) => i64::from(n) + 1,
+            Bound::Unbounded => i64::from(i32::MIN),
+        };
+        let end = match range.end_bound() {
+            Bound::Included(&n) => i64::from(n) + 1,
+            Bound::Excluded(&n) => i64::from(n),
+            Bound::Unbounded => i64::from(i32::MAX) + 1,
+        };
+        let bits = self.u64() >> 32;
+        if end <= low {
+            static TOLD: std::sync::Once = std::sync::Once::new();
+            TOLD.call_once(|| eprintln!("ponko: Rng::int: no number is in {low}..{end}, so it is {low}"));
+            return low.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+        }
+        // As in `below`, for up to 2^32 numbers.
+        (low + ((bits * (end - low) as u64) >> 32) as i64) as i32
+    }
+
+    /// A number at most `spread` away from `center`: for a pitch, a size or
+    /// some damage that isn't the same every time.
+    ///
+    /// ```
+    /// # use ponko_base as ponko;
+    /// # use ponko::prelude::*;
+    /// let pitch = Rng::new(7).around(1.0, 0.1);
+    /// assert!((0.9..=1.1).contains(&pitch));
+    /// ```
+    #[inline]
+    pub fn around(&mut self, center: f32, spread: f32) -> f32 {
+        self.range(center - spread, center + spread)
+    }
+
+    /// A number from a bell curve: two of three are within `deviation` of
+    /// `mean`, and 95 of 100 within twice that. None is further away than six
+    /// times.
+    ///
+    /// ```
+    /// # use ponko_base as ponko;
+    /// # use ponko::prelude::*;
+    /// let height = Rng::new(7).normal(1.75, 0.07); // a crowd of all sizes
+    /// assert!((1.3..2.2).contains(&height));
+    /// ```
+    pub fn normal(&mut self, mean: f32, deviation: f32) -> f32 {
+        // The sum of twelve has a deviation of 1, and needs no logarithm,
+        // which differs between platforms.
+        let sum: f32 = (0..12).map(|_| self.f32()).sum();
+        mean + deviation * (sum - 6.0)
+    }
+
+    /// Puts `items` in a random order, every order equally likely.
+    ///
+    /// ```
+    /// # use ponko_base as ponko;
+    /// # use ponko::prelude::*;
+    /// let mut deck: Vec<u32> = (0..52).collect();
+    /// Rng::new(7).shuffle(&mut deck);
+    /// assert_eq!(deck.len(), 52);
+    /// ```
+    pub fn shuffle<T>(&mut self, items: &mut [T]) {
+        for i in (1..items.len()).rev() {
+            let other = self.below(i as u32 + 1) as usize;
+            items.swap(i, other);
+        }
+    }
+
+    /// One of `items`, each equally likely; `None` if there are none.
+    ///
+    /// ```
+    /// # use ponko_base as ponko;
+    /// # use ponko::prelude::*;
+    /// let greeting = Rng::new(7).pick(&["Hey!", "Hello.", "What now?"]);
+    /// assert!(greeting.is_some());
+    /// ```
+    pub fn pick<'a, T>(&mut self, items: &'a [T]) -> Option<&'a T> {
+        items.get(self.below(items.len() as u32) as usize)
+    }
+
+    /// `count` of `items`, none of them twice, in random order. All of them
+    /// if there are fewer.
+    ///
+    /// ```
+    /// # use ponko_base as ponko;
+    /// # use ponko::prelude::*;
+    /// let deck = ["fire", "ice", "wind", "stone"];
+    /// let hand = Rng::new(7).pick_many(&deck, 2);
+    /// assert!(hand.len() == 2 && hand[0] != hand[1]);
+    /// ```
+    pub fn pick_many<'a, T>(&mut self, items: &'a [T], count: usize) -> Vec<&'a T> {
+        let mut all: Vec<&T> = items.iter().collect();
+        let count = count.min(all.len());
+        for i in 0..count {
+            let other = i + self.below((all.len() - i) as u32) as usize;
+            all.swap(i, other);
+        }
+        all.truncate(count);
+        all
+    }
+
+    /// One of `items` by its weight: what weighs 6 comes six times as often
+    /// as what weighs 1. The weights needn't add up to anything. What weighs
+    /// nothing never comes, and neither does a weight below 0 or one that is
+    /// no number; `None` if nothing is left.
+    ///
+    /// ```
+    /// # use ponko_base as ponko;
+    /// # use ponko::prelude::*;
+    /// let loot = [("gold", 60.0), ("gem", 9.0), ("sword", 1.0), ("air", 0.0)];
+    /// let drop = Rng::new(7).weighted(&loot);
+    /// assert!(drop.is_some_and(|&d| d != "air"));
+    /// ```
+    pub fn weighted<'a, T>(&mut self, items: &'a [(T, f32)]) -> Option<&'a T> {
+        let weight = |w: f32| if w.is_finite() { f64::from(w.max(0.0)) } else { 0.0 };
+        let total: f64 = items.iter().map(|i| weight(i.1)).sum();
+        // Taken also when there is nothing to pick: the numbers after it
+        // don't depend on the table.
+        let mut at = f64::from(self.f32()) * total;
+        let some = items.iter().filter(|i| weight(i.1) > 0.0);
+        let mut last = None;
+        for (item, w) in some {
+            last = Some(item);
+            at -= weight(*w);
+            if at < 0.0 {
+                break;
+            }
+        }
+        last
+    }
+
+    /// A direction in space, every one equally likely. The same bits on every
+    /// platform, as from [`unit_vec2`](Self::unit_vec2).
+    ///
+    /// ```
+    /// # use ponko_base as ponko;
+    /// # use ponko::prelude::*;
+    /// assert!((Rng::new(7).unit_vec3().length() - 1.0).abs() < 1e-6);
+    /// ```
+    pub fn unit_vec3(&mut self) -> Vec3 {
+        self.cap(-1.0)
+    }
+
+    /// A direction whose z is `lowest` at least, even over the sphere.
+    fn cap(&mut self, lowest: f32) -> Vec3 {
+        // The same height has the same area anywhere on a sphere.
+        let z = self.range(lowest, 1.0);
+        let around = self.direction() * (1.0 - z * z).max(0.0).sqrt();
+        Vec3::new(around.x, around.y, z)
+    }
+
+    /// A direction from one number: `unit_vec2` takes as many as it needs,
+    /// and what is drawn after it would differ from one seed to the next.
+    fn direction(&mut self) -> Vec2 {
+        let quarters = f64::from(self.f32()) * 4.0;
+        let whole = quarters.floor();
+        let angle = (quarters - whole) * std::f64::consts::FRAC_PI_2;
+        let (cos, sin) = (cos(angle) as f32, sin(angle) as f32);
+        match whole as u32 {
+            0 => Vec2::new(cos, sin),
+            1 => Vec2::new(-sin, cos),
+            2 => Vec2::new(-cos, -sin),
+            _ => Vec2::new(sin, -cos),
+        }
+    }
+
+    /// A point in a circle around zero, even over its area: they don't crowd
+    /// in the middle.
+    ///
+    /// ```
+    /// # use ponko_base as ponko;
+    /// # use ponko::prelude::*;
+    /// let nest = vec2(400.0, 300.0);
+    /// let egg = nest + Rng::new(7).in_circle(40.0);
+    /// assert!(egg.distance(nest) <= 40.0);
+    /// ```
+    pub fn in_circle(&mut self, radius: f32) -> Vec2 {
+        let distance = self.f32().sqrt() * radius;
+        self.direction() * distance
+    }
+
+    /// A point in `rect`.
+    ///
+    /// ```
+    /// # use ponko_base as ponko;
+    /// # use ponko::prelude::*;
+    /// let field = Rect::new(100.0, 100.0, 300.0, 200.0);
+    /// assert!(field.contains(Rng::new(7).in_rect(field)));
+    /// ```
+    pub fn in_rect(&mut self, rect: Rect) -> Vec2 {
+        let x = self.range(rect.min.x, rect.max.x);
+        Vec2::new(x, self.range(rect.min.y, rect.max.y))
+    }
+
+    /// A point in a ball around zero, even over its volume.
+    ///
+    /// ```
+    /// # use ponko_base as ponko;
+    /// # use ponko::prelude::*;
+    /// assert!(Rng::new(7).in_sphere(3.0).length() <= 3.0);
+    /// ```
+    pub fn in_sphere(&mut self, radius: f32) -> Vec3 {
+        // The furthest of three is spread as the cube root of one is, which
+        // platforms round differently.
+        let distance = self.f32().max(self.f32()).max(self.f32());
+        self.unit_vec3() * (distance * radius)
+    }
+
+    /// A direction at most `half_angle` radians off `direction`, even over
+    /// the cap: the spread of a shotgun. `direction` can have any length;
+    /// zero is any direction.
+    ///
+    /// ```
+    /// # use ponko_base as ponko;
+    /// # use ponko::prelude::*;
+    /// let pellet = Rng::new(7).in_cone(Vec3::NEG_Z, 0.1);
+    /// assert!(pellet.angle_between(Vec3::NEG_Z) <= 0.1 + 1e-4);
+    /// ```
+    pub fn in_cone(&mut self, direction: Vec3, half_angle: f32) -> Vec3 {
+        let axis = direction.try_normalize();
+        let lowest = if axis.is_some() {
+            cos(f64::from(half_angle)) as f32
+        } else {
+            -1.0
+        };
+        let local = self.cap(lowest);
+        let axis = axis.unwrap_or(Vec3::Z);
+        // Two axes across it, without a branch that jumps (Duff et al.).
+        let sign = 1f32.copysign(axis.z);
+        let a = -1.0 / (sign + axis.z);
+        let b = axis.x * axis.y * a;
+        let right = Vec3::new(1.0 + sign * axis.x * axis.x * a, sign * b, -sign * axis.x);
+        let up = Vec3::new(b, sign + axis.y * axis.y * a, -axis.y);
+        right * local.x + up * local.y + axis * local.z
+    }
+
+    /// `color` with red, green and blue each at most `spread` away, and the
+    /// same alpha: grass that isn't all of one green.
+    ///
+    /// ```
+    /// # use ponko_base as ponko;
+    /// # use ponko::prelude::*;
+    /// let blade = Rng::new(7).color_near(Color::rgb(0.2, 0.7, 0.3), 0.05);
+    /// assert!((blade.g - 0.7).abs() <= 0.05);
+    /// ```
+    pub fn color_near(&mut self, color: Color, spread: f32) -> Color {
+        let mut near = |c: f32| self.around(c, spread).clamp(0.0, 1.0);
+        Color::rgba(near(color.r), near(color.g), near(color.b), color.a)
+    }
+}
+
+/// The sine of an angle from 0 to a right one, the same bits on every
+/// platform: its series, exact to an f32.
+fn sin(x: f64) -> f64 {
+    let square = x * x;
+    let (mut term, mut sin) = (x, x);
+    for n in [2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0] {
+        term *= -square / (n * (n + 1.0));
+        sin += term;
+    }
+    sin
+}
+
+/// The cosine of an angle from 0 to π, as [`sin`].
+fn cos(angle: f64) -> f64 {
+    let half = sin(angle.clamp(0.0, std::f64::consts::PI) * 0.5);
+    1.0 - 2.0 * half * half
 }
 
 /// Where a system's random numbers come from this tick: from
@@ -328,6 +611,97 @@ mod tests {
                 [0x3f2e9265, 0xbf3b3eb5],
                 [0xbf70cf38, 0x3eadbea9],
                 [0xbd82aa6b, 0xbf7f7a7a]
+            ]
+        );
+    }
+
+    #[test]
+    fn a_shuffle_prefers_no_order_and_weights_are_kept() {
+        let mut rng = Rng::new(5);
+        let mut orders = std::collections::HashMap::<[u8; 3], u32>::new();
+        for _ in 0..60_000 {
+            let mut cards = [0, 1, 2];
+            rng.shuffle(&mut cards);
+            *orders.entry(cards).or_default() += 1;
+        }
+        assert!(
+            orders.len() == 6 && orders.values().all(|n| (9_600..10_400).contains(n)),
+            "{orders:?}"
+        );
+        let table = [
+            ("a", 3.0),
+            ("never", -1.0),
+            ("nor", f32::NAN),
+            ("b", 1.0),
+            ("last", 0.0),
+        ];
+        let mut a = 0;
+        for _ in 0..40_000 {
+            match *rng.weighted(&table).unwrap() {
+                "a" => a += 1,
+                "b" => {}
+                other => panic!("{other}"),
+            }
+        }
+        assert!((29_500..30_500).contains(&a), "{a}");
+        assert_eq!(rng.weighted(&[("a", 0.0)]), None);
+        assert_eq!(rng.pick::<u8>(&[]), None);
+        let mut all = rng.pick_many(&[1, 2, 3], 9);
+        all.sort();
+        assert_eq!(all, [&1, &2, &3]);
+        assert_eq!((rng.int(5..5), rng.int(i32::MIN..=i32::MIN)), (5, i32::MIN));
+    }
+
+    #[test]
+    fn points_are_even_over_the_circle_the_ball_and_the_cone() {
+        let mut rng = Rng::new(9);
+        // Half of the circle's area is within 0.707 of its radius, half of
+        // the ball within 0.794, and half of a cap below half its height.
+        let share = |inside: &mut dyn FnMut() -> bool| (0..40_000).filter(|_| inside()).count() as f32 / 40_000.0;
+        let circle = share(&mut || rng.in_circle(2.0).length() < 2.0 * 0.5f32.sqrt());
+        let ball = share(&mut || rng.in_sphere(2.0).length() < 2.0 * 0.5f32.cbrt());
+        let axis = Vec3::new(0.0, 3.0, -4.0);
+        let half = (1.0 + 0.5f32.cos()) / 2.0;
+        let cone = share(&mut || {
+            let v = rng.in_cone(axis, 0.5);
+            assert!(v.is_normalized() && v.angle_between(axis) <= 0.5 + 1e-3, "{v}");
+            v.dot(axis.normalize()) > half
+        });
+        for part in [circle, ball, cone] {
+            assert!((part - 0.5).abs() < 0.01, "{circle} {ball} {cone}");
+        }
+        assert!((0..=31).all(|i| (cos(f64::from(i) * 0.1) - (f64::from(i) * 0.1).cos()).abs() < 1e-9));
+    }
+
+    /// The numbers `examples/cpp/tests.cpp` has for the C++ header's `rng`,
+    /// to the last bit.
+    #[test]
+    fn helpers_give_what_the_cpp_header_gives() {
+        let mut rng = Rng::new(42);
+        let mut deck = [0, 1, 2, 3, 4, 5, 6, 7];
+        rng.shuffle(&mut deck);
+        let hand: Vec<i32> = rng.pick_many(&deck, 3).into_iter().copied().collect();
+        let picked = *rng.pick(&deck).unwrap();
+        let loot = *rng.weighted(&[(10, 6.0), (20, 3.0), (30, 1.0)]).unwrap();
+        assert_eq!(
+            (deck, hand, picked, loot, rng.int(1..=6)),
+            ([4, 7, 5, 1, 3, 0, 2, 6], vec![5, 6, 7], 7, 10, 1)
+        );
+        let mut numbers = vec![rng.range(-3.1, 7.7), rng.around(1.0, 0.1), rng.normal(1.75, 0.07)];
+        numbers.extend(rng.unit_vec3().to_array());
+        numbers.extend(rng.in_circle(40.0).to_array());
+        numbers.extend(rng.in_rect(Rect::new(10.0, 20.0, 33.3, 44.4)).to_array());
+        numbers.extend(rng.in_sphere(3.0).to_array());
+        numbers.extend(rng.in_cone(Vec3::new(1.0, 2.0, -3.0), 0.3).to_array());
+        let near = rng.color_near(Color::rgb(0.2, 0.7, 0.3), 0.05);
+        numbers.extend([near.r, near.g, near.b]);
+        let bits: Vec<u32> = numbers.into_iter().map(f32::to_bits).collect();
+        assert_eq!(
+            bits,
+            [
+                0x4085058d, 0x3f863388, 0x3fde8dd7, 0x3e42b598, 0x3e9e53a6, 0xbf6e895a, 0x4144d56b, 0x41e1ba19,
+                0x4216fd12, 0x41acc28b, 0xbfa476b6, 0xc01e5e59, 0x3f0e1dd4, 0x3ebc91de, 0x3f176234, 0xbf37a7d1,
+                0x3e545fbd, 0x3f2a8867, 0x3ea00083
             ]
         );
     }

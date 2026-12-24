@@ -159,8 +159,8 @@ fn make_map(size: UVec2, seed: u64) -> (NavGrid, [Vec2; 2]) {
     let scale = size.as_vec2() / MAP.as_vec2();
     let area = scale.x * scale.y;
     let mut blob = |nav: &mut NavGrid, cost: u8, radius: f32| {
-        let c = vec2(rng.range(0.0, size.x as f32), rng.range(0.0, size.y as f32));
-        let r = radius * rng.range(0.6, 1.4);
+        let c = rng.in_rect(Rect::new(0.0, 0.0, size.x as f32, size.y as f32));
+        let r = radius * rng.around(1.0, 0.4);
         for y in (c.y - r).max(0.0) as u32..((c.y + r) as u32).min(size.y) {
             for x in (c.x - r).max(0.0) as u32..((c.x + r) as u32).min(size.x) {
                 if vec2(x as f32, y as f32).distance(c) < r {
@@ -283,7 +283,7 @@ fn fight() -> impl FnMut(&mut Ctx) {
                 let mut want = match nearest {
                     Some((d2, target, _)) if d2 < REACH * REACH => {
                         if unit.cooldown <= 0.0 {
-                            unit.cooldown = COOLDOWN * rng.range(0.8, 1.2);
+                            unit.cooldown = COOLDOWN * rng.around(1.0, 0.2);
                             unit.hit = Some(Hit::Unit(target));
                         }
                         Vec2::ZERO
@@ -396,12 +396,7 @@ fn reinforce(ctx: &mut Ctx) {
     });
     for (team, at, n) in spawns {
         for _ in 0..n {
-            spawn_unit(
-                &mut ctx.commands,
-                sprite,
-                team,
-                at + rng.unit_vec2() * rng.range(0.0, BASE_RADIUS),
-            );
+            spawn_unit(&mut ctx.commands, sprite, team, at + rng.in_circle(BASE_RADIUS));
         }
     }
 }
@@ -489,7 +484,7 @@ fn start_round(ctx: &mut Ctx) {
     for team in [Team::Red, Team::Blue] {
         let spread = (cap as f32).sqrt() * 2.2;
         while spots.len() < cap * (team.index() + 1) {
-            let p = bases[team.index()] + rng.unit_vec2() * rng.range(0.0, 1.0).sqrt() * spread;
+            let p = bases[team.index()] + rng.in_circle(spread);
             if nav.walkable(p) {
                 spots.push((team, p));
             }

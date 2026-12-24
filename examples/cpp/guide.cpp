@@ -418,18 +418,18 @@ static void controls(ponko::ctx& ctx) {
 
 // ANCHOR: physics_pause
 [[maybe_unused]] static void pause_menu(ponko::ctx& ctx) {
-    if (ctx.key_pressed(PONKO_KEY_ESCAPE))
-        if (ctx.is_physics_paused()) ctx.resume_physics();
-        else ctx.pause_physics(); // the step only
+    if (!ctx.key_pressed(PONKO_KEY_ESCAPE)) return;
+    if (ctx.is_physics_paused()) ctx.resume_physics();
+    else ctx.pause_physics(); // the step only
 }
 // ponko::game("Platformer", 1280, 720).physics({0, 980}).sim_system(pause_menu);
 // ANCHOR_END: physics_pause
 
 // ANCHOR: physics3d_pause
 [[maybe_unused]] static void pause_menu3d(ponko::ctx& ctx) {
-    if (ctx.key_pressed(PONKO_KEY_ESCAPE))
-        if (ctx.is_physics3d_paused()) ctx.resume_physics3d();
-        else ctx.pause_physics3d(); // the 3D step only
+    if (!ctx.key_pressed(PONKO_KEY_ESCAPE)) return;
+    if (ctx.is_physics3d_paused()) ctx.resume_physics3d();
+    else ctx.pause_physics3d(); // the 3D step only
 }
 // ponko::game("Explorer", 1280, 720).physics3d({0, -9.81f, 0}).sim_system(pause_menu3d);
 // ANCHOR_END: physics3d_pause
@@ -1662,6 +1662,20 @@ static void wander(ponko::ctx& ctx) {
     });
 }
 // ANCHOR_END: random
+
+enum class Loot { Gold, Gem, Sword };
+
+[[maybe_unused]] static void random_helpers(ponko::ctx& ctx, ponko::entity e, std::vector<int>& deck, ponko::vec3 aim) {
+    // ANCHOR: random_helpers
+    ponko::rng rng = ctx.random().of(e);
+    const std::vector<std::pair<Loot, float>> table{{Loot::Gold, 60.0f}, {Loot::Gem, 9.0f}, {Loot::Sword, 1.0f}};
+    const Loot* loot = rng.weighted(table); // points into the table
+    rng.shuffle(deck);
+    std::array<ponko::vec3, 8> pellets;
+    for (ponko::vec3& p : pellets) p = rng.in_cone(aim, 0.08f);
+    // ANCHOR_END: random_helpers
+    (void)loot;
+}
 
 // ---- Pathfinding with flow fields --------------------------------------------------
 // ANCHOR: flow_map
