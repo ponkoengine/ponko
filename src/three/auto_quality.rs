@@ -404,7 +404,7 @@ mod tests {
 
     #[test]
     fn the_level_reaches_the_settings_until_somebody_chooses() {
-        crate::Game::new("auto", 64, 64).run_headless_with(0, |ctx| {
+        crate::prelude::Game::new("auto", 64, 64).run_headless_with(0, |ctx| {
             ctx.follow_auto_quality();
             assert_eq!(ctx.scene3d.quality(), Some(Q::High), "headless: nothing moves");
 

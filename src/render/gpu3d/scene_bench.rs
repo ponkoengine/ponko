@@ -2509,6 +2509,17 @@ mod render_test {
     fn allocations_per_frame(
         kind: SceneKind,
         scale: f32,
+        tweak: impl FnOnce(&mut SceneBench) + Send,
+    ) -> Option<(String, Vec<usize>)> {
+        // On one thread, so what recording a frame allocates is counted
+        // whether or not it would be shared out over several cores.
+        let alone = rayon::ThreadPoolBuilder::new().num_threads(1).build().expect("a thread");
+        alone.install(|| counted_allocations(kind, scale, tweak))
+    }
+
+    fn counted_allocations(
+        kind: SceneKind,
+        scale: f32,
         tweak: impl FnOnce(&mut SceneBench),
     ) -> Option<(String, Vec<usize>)> {
         let (warmup, frames) = (32, 24);
@@ -2535,10 +2546,10 @@ mod render_test {
     }
 
     /// A steady frame's allocations on the drawing thread stay within what
-    /// they were when measured on Apple's GPUs (2026-11-26, wgpu's Metal
-    /// backend, the median of 24 frames after 32): 524 for `single-material`,
-    /// 956 for `game-like`, in the High preset, which leaves thin objects in
-    /// screen reflections off (with them on, 552 and 984). Nearly all of them are wgpu's, recording passes (each
+    /// they were when measured on Apple's GPUs (2026-12-24, wgpu's Metal
+    /// backend, the median of 24 frames after 32): 303 for `single-material`,
+    /// 720 for `game-like`, in the High preset, which leaves thin objects in
+    /// screen reflections off (with them on, 747 for `game-like`). Nearly all of them are wgpu's, recording passes (each
     /// pass allocates in wgpu), so a new pass, or a new allocation of the
     /// engine's own each frame, shows here: the budget leaves a few for
     /// wgpu's bookkeeping to move by. Other backends allocate differently in
@@ -2546,7 +2557,7 @@ mod render_test {
     /// passes of the thin objects' trace on, a frame allocates more.
     #[test]
     fn a_steady_frame_stays_within_its_allocation_budget() {
-        for (kind, budget) in [(SceneKind::SingleMaterial, 534), (SceneKind::GameLike, 972)] {
+        for (kind, budget) in [(SceneKind::SingleMaterial, 313), (SceneKind::GameLike, 736)] {
             let Some((adapter, mut counts)) = allocations_per_frame(kind, 0.004, |_| {}) else {
                 return;
             };
@@ -2561,30 +2572,32 @@ mod render_test {
                 );
             }
         }
-        // The control needs screen-space reflections, which a device on
-        // `PONKO_GPU_TIER=webgl2`'s limits doesn't draw: there the thin
+        // The control needs screen-space reflections, so a scene with
+        // something smooth in it. A device on
+        // `PONKO_GPU_TIER=webgl2`'s limits doesn't draw them: there the thin
         // objects' passes never run and both counts are the same.
-        let reflects = std::cell::Cell::new(true);
+        let reflects = std::sync::atomic::AtomicBool::new(true);
         let thin = |on: bool| {
             let tweak = |bench: &mut SceneBench| {
-                reflects.set(
+                reflects.store(
                     bench
                         .capabilities
                         .available(crate::render::GpuFeature::ScreenSpaceReflections),
+                    std::sync::atomic::Ordering::Relaxed,
                 );
                 bench.ctx.scene3d.post.ssr_thin_objects = on;
             };
             let (_, mut counts) =
-                allocations_per_frame(SceneKind::SingleMaterial, 0.004, tweak).expect("the GPU that drew the first");
+                allocations_per_frame(SceneKind::GameLike, 0.004, tweak).expect("the GPU that drew the first");
             median(&mut counts)
         };
         let on = thin(true);
-        if !reflects.get() {
+        if !reflects.load(std::sync::atomic::Ordering::Relaxed) {
             support::skip("the control needs ScreenSpaceReflections, which this device lacks");
             return;
         }
         let off = thin(false);
-        eprintln!("single-material: {on} allocations a frame with thin objects in reflections, {off} without");
+        eprintln!("game-like: {on} allocations a frame with thin objects in reflections, {off} without");
         assert!(
             off < on,
             "the two passes of the thin objects' trace allocate in wgpu ({off} vs {on})"

@@ -2079,6 +2079,9 @@ impl Renderer3D {
             let size = crate::render::gi::VIEW_SIZE as f32;
             theirs.screen = [size, size, 1.0 / size, 1.0 / size];
             theirs.shadow = [1.0, 1.0 / GI_SHADOW_SIZE as f32, uniform.shadow[2], f32::MAX];
+            // Contact-hardening edges reach a share of the shadow distance,
+            // endless here: plain ones, which 16 pixels can't tell apart.
+            theirs.sun_dir[3] = 0.0;
             theirs.sun_view_proj[0] = g.sun_view_proj.to_cols_array_2d();
             theirs.cascade_texel[0] = g.sun_texel;
             theirs.sky_kit[5][0] = 0.0;
