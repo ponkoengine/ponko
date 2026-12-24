@@ -12772,6 +12772,8 @@ enum PonkoStatus ponko_ctx_screen_to_world_at(struct PonkoCtx *ctx,
 
 enum PonkoStatus ponko_ctx_set_draw_layers(struct PonkoCtx *ctx, uint32_t layers);
 
+enum PonkoStatus ponko_ctx_set_y_sort(struct PonkoCtx *ctx, float z, bool on);
+
 enum PonkoStatus ponko_world_set_render_layers(struct PonkoWorld *world,
                                                uint64_t entity,
                                                uint32_t layers);

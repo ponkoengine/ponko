@@ -11899,6 +11899,9 @@ public:
     /// Puts what this frame draws in the world from now on on render layers `layers` (each frame starts on
     /// render_layers_default).
     void set_draw_layers(std::uint32_t layers) { detail::check(ponko_ctx_set_draw_layers(raw_, layers)); }
+    /// Sorts what is at depth `z` by where it stands, what is lower on the screen in front, until turned off again
+    /// (Rust `ctx.gfx.set_y_sort`): for games seen from above.
+    void set_y_sort(float z, bool on = true) { detail::check(ponko_ctx_set_y_sort(raw_, z, on)); }
     /// The main 3D camera as a view: the camera, its rectangle and layers.
     view3d camera3d_view() const { view3d v; detail::check(ponko_ctx_camera3d_view(raw_, &v)); return v; }
     /// Sets the main 3D camera, its rectangle and layers (its clear and post are the game's).
