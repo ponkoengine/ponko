@@ -43,6 +43,7 @@ pub(crate) mod ime;
 pub(crate) mod joystick;
 pub(crate) mod key_labels;
 pub(crate) mod look;
+mod mute;
 mod player;
 pub(crate) mod since;
 pub use backend::{DeviceKey, FakeGamepads, GamepadBackend, GamepadEvents};
@@ -529,6 +530,12 @@ impl<const N: usize> ButtonStates<N> {
         self.taken[i] &= is_down;
     }
 
+    /// Button `i` is down, as before: not pressed.
+    fn hold(&mut self, i: usize) {
+        self.down[i] = true;
+        self.down_at_tick[i] = true;
+    }
+
     /// Whether button `i` is down for `reader`.
     #[inline]
     pub(super) fn down_for(&self, i: usize, reader: Reader) -> bool {
@@ -651,6 +658,8 @@ pub struct Input {
     pub(crate) touch: touch::TouchState,
     /// What the retained UI took of this frame's input.
     ui_seen: ui_seen::UiSeen,
+    /// Input doesn't reach the game now: what is held once it does again.
+    muted: Option<Vec<crate::actions::InputEvent>>,
     /// What each key is labelled on the player's layout.
     key_labels: key_labels::KeyLabelState,
 }
@@ -700,6 +709,7 @@ impl Input {
             joysticks: Default::default(),
             touch: Default::default(),
             ui_seen: Default::default(),
+            muted: None,
             key_labels: Default::default(),
         }
     }
@@ -707,7 +717,11 @@ impl Input {
     // --- event recording (engine side) ---
 
     pub(crate) fn set_key(&mut self, key: Key, is_down: bool) {
-        self.record(crate::actions::InputEvent::Key(key, is_down));
+        let event = crate::actions::InputEvent::Key(key, is_down);
+        self.record(event);
+        if self.mutes(&event) {
+            return;
+        }
         if is_down && !self.keys.down[key as usize] {
             self.controllers.used(InputDevice::KeyboardMouse);
         }
@@ -723,7 +737,11 @@ impl Input {
         {
             return;
         }
-        self.record(crate::actions::InputEvent::Mouse(button, is_down));
+        let event = crate::actions::InputEvent::Mouse(button, is_down);
+        self.record(event);
+        if self.mutes(&event) {
+            return;
+        }
         if is_down {
             self.controllers.used(InputDevice::KeyboardMouse);
         }
@@ -747,6 +765,9 @@ impl Input {
     }
 
     pub(crate) fn add_text(&mut self, text: &str) {
+        if self.muted.is_some() {
+            return;
+        }
         self.typed_text.both(|typed| typed.push_str(text));
     }
 
@@ -767,7 +788,11 @@ impl Input {
     }
 
     pub(crate) fn add_mouse_wheel(&mut self, delta: Vec2) {
-        self.record(crate::actions::InputEvent::MouseWheel(delta));
+        let event = crate::actions::InputEvent::MouseWheel(delta);
+        self.record(event);
+        if self.mutes(&event) {
+            return;
+        }
         if delta != Vec2::ZERO {
             self.controllers.used(InputDevice::KeyboardMouse);
         }
@@ -780,6 +805,9 @@ impl Input {
     /// A trackpad scrolled, or a wheel that counts in pixels.
     pub(crate) fn add_fine_wheel(&mut self, delta: Vec2) {
         self.add_mouse_wheel(delta);
+        if self.muted.is_some() {
+            return;
+        }
         self.moved.both(|m| m.steps -= delta.y * (1.0 - FINE_WHEEL));
     }
 
@@ -805,7 +833,11 @@ impl Input {
     }
 
     pub(crate) fn add_mouse_motion(&mut self, delta: Vec2) {
-        self.record(crate::actions::InputEvent::MouseMotion(delta));
+        let event = crate::actions::InputEvent::MouseMotion(delta);
+        self.record(event);
+        if self.mutes(&event) {
+            return;
+        }
         if delta.length_squared() >= MOUSE_USE_DISTANCE * MOUSE_USE_DISTANCE {
             self.controllers.used(InputDevice::KeyboardMouse);
         }
@@ -824,7 +856,9 @@ impl Input {
 
     /// A pad was unplugged: its held buttons count as released this frame.
     pub(crate) fn disconnect_gamepad(&mut self, pad: Gamepad) {
-        self.record(crate::actions::InputEvent::GamepadDisconnected(pad));
+        let event = crate::actions::InputEvent::GamepadDisconnected(pad);
+        self.record(event);
+        self.mutes(&event);
         if self.connected.contains(&pad) {
             self.controllers.disconnected(pad);
         }
@@ -837,7 +871,11 @@ impl Input {
     }
 
     pub(crate) fn set_gamepad_button(&mut self, pad: Gamepad, button: GamepadButton, is_down: bool) {
-        self.record(crate::actions::InputEvent::GamepadButton(pad, button, is_down));
+        let event = crate::actions::InputEvent::GamepadButton(pad, button, is_down);
+        self.record(event);
+        if self.mutes(&event) {
+            return;
+        }
         if is_down && !self.pads[pad.slot()].buttons.down[button as usize] {
             self.controllers.used(InputDevice::Gamepad(pad));
         }
@@ -846,7 +884,11 @@ impl Input {
     }
 
     pub(crate) fn set_gamepad_axis(&mut self, pad: Gamepad, axis: GamepadAxis, value: f32) {
-        self.record(crate::actions::InputEvent::GamepadAxis(pad, axis, value));
+        let event = crate::actions::InputEvent::GamepadAxis(pad, axis, value);
+        self.record(event);
+        if self.mutes(&event) {
+            return;
+        }
         if controller::axis_crossed(self.axis_before(pad, axis), value) {
             self.controllers.used(InputDevice::Gamepad(pad));
         }
@@ -864,6 +906,7 @@ impl Input {
     /// key-up events, so treat everything as released to avoid stuck keys.
     pub(crate) fn release_all(&mut self) {
         self.record(crate::actions::InputEvent::FocusLost);
+        self.mutes(&crate::actions::InputEvent::FocusLost);
         self.dropped_all = true;
         self.keys.release_all();
         self.mouse.release_all();

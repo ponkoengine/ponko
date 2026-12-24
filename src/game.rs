@@ -856,6 +856,7 @@ fn frame_timing(clock: &mut Clock, ctx: &mut Ctx, frame_dt: f64) -> FrameTiming 
 
 /// Before the systems of tick `tick`: platforms go on along their way.
 fn before_tick(ctx: &mut Ctx, tick: u64) {
+    ctx.wipe_before_tick();
     let dt = ctx.time.dt();
     let time = ctx.net.replication.level_time();
     let time = time.unwrap_or_else(|| tick as f64 * f64::from(dt));
@@ -3089,6 +3090,7 @@ impl Game {
         }
         ctx.assets.watcher.set_on(crate::hot_reload::enabled(self.hot_reload));
         ctx.level_classes = self.level_classes.clone();
+        ctx.wipes.timed = !headless || self.headless_frames;
         if let Some(limits) = self.image_limits {
             ctx.assets.set_image_limits(limits);
         }
