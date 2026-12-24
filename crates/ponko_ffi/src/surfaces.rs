@@ -69,8 +69,10 @@ pub unsafe extern "C" fn ponko_surface_id(name: *const c_char) -> u32 {
     id
 }
 
-/// The name of surface `id` as UTF-8, `""` for 0 and unknown numbers. It
-/// stays as long as the program runs.
+/// The name of surface `id` as UTF-8, `""` for 0 and unknown numbers.
+///
+/// Ownership: the returned string is borrowed and stays valid as long as the
+/// program runs.
 /// ```
 /// use ponko_ffi::*;
 /// let wood = unsafe { ponko_surface_id(c"wood".as_ptr()) };
