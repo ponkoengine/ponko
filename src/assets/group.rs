@@ -1642,7 +1642,9 @@ impl Ctx {
                 Some(_) => Missing::StandsIn,
                 None => Missing::Fails,
             };
-            let found = self.load_need(need, &serde_json::Value::Null, missing).map_err(|e| path_of(e, &path))?;
+            let found = self
+                .load_need(need, &serde_json::Value::Null, missing)
+                .map_err(|e| path_of(e, &path))?;
             self.add_found(index, found);
             let item = &mut self.assets.groups.list[index].items[i];
             item.read.store(0, Ordering::Relaxed);

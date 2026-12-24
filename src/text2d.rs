@@ -16,7 +16,7 @@ use crate::ecs::Transform2D;
 use crate::gfx::GlyphQuad;
 use crate::hierarchy::Hidden;
 use crate::render::BlendMode;
-use crate::render::batch::{ALL_VIEWS, SpriteInstance};
+use crate::render::batch::{ALL_VIEWS, SpriteInstance, uv_region};
 use crate::sprite_material::style_key;
 use crate::text::{Font, TextAlign, TextOutline, TextParams, TextShadow};
 use crate::tilemap::Parallax;
@@ -277,15 +277,18 @@ impl Ctx {
                 self.gfx.draw_list.tag(entity);
                 let style = style_key(self.world.get::<BlendMode>(entity).copied().unwrap_or_default(), None);
                 // On whole pixels, or every letter would be smeared over two.
-                if at.rotation == 0.0
+                let on_pixels = at.rotation == 0.0
                     && laid.made_for == zoom * at.scale.x.abs()
-                    && at.scale.x.abs() == at.scale.y.abs()
-                {
+                    && at.scale.x.abs() == at.scale.y.abs();
+                if on_pixels {
                     let corner = laid.size * at.scale.signum() * 0.5;
                     let on_screen = (at.position - seen.min) * zoom - corner;
                     at.position = seen.min + (on_screen.round() + corner) / zoom;
                 }
-                self.gfx.push_world_glyphs(laid, text, &at, z, style);
+                // Turned or stretched, half of the empty pixel around a letter
+                // is drawn too: its edge fades out there instead of being cut.
+                let rim = if on_pixels { 0.0 } else { 0.5 };
+                self.gfx.push_world_glyphs(laid, text, &at, (z, style), rim);
             }
             let resized = &self.gfx.resized;
             self.gfx
@@ -370,8 +373,9 @@ impl Laid {
 }
 
 impl crate::gfx::Graphics {
-    /// Draws the letters `laid` out for `text` at `at`.
-    fn push_world_glyphs(&mut self, laid: &Laid, text: &Text2D, at: &Transform2D, z: f32, style: u32) {
+    /// Draws the letters `laid` out for `text` at `at`, each with `rim`
+    /// pixels of the atlas around it.
+    fn push_world_glyphs(&mut self, laid: &Laid, text: &Text2D, at: &Transform2D, (z, style): (f32, u32), rim: f32) {
         let scale = self.scale_factor;
         let params = text.params(laid.font, laid.made_for / scale);
         let under = if params.has_edges() {
@@ -394,14 +398,19 @@ impl crate::gfx::Graphics {
                 continue;
             };
             let (color, offset) = layers[usize::from(q.layer)];
+            let (pixels, mut uv) = (Vec2::from(q.size) * scale + 2.0 * rim, q.uv);
+            if rim > 0.0 {
+                let side = self.text.page_side(q.page.into()) as f32;
+                uv = uv_region(((Vec2::from(q.at) - rim) / side).into(), (pixels / side).into());
+            }
             let instance = SpriteInstance::new(
-                (at.position + turn.rotate((q.pos + offset) * to_world)).into(),
-                (Vec2::from(q.size) * scale * to_world).into(),
+                (at.position + turn.rotate((q.pos - rim + offset) * to_world)).into(),
+                (pixels * to_world).into(),
                 [0.0; 2],
                 at.rotation,
                 color,
             )
-            .with_uv(q.uv);
+            .with_uv(uv);
             self.draw_list.push_styled(page.id, style, z, instance);
         }
     }

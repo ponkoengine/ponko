@@ -2754,7 +2754,7 @@ pub(crate) struct GlyphQuad {
     /// The atlas page it is on.
     pub(crate) page: u16,
     /// Where on it, in pixels.
-    at: [f32; 2],
+    pub(crate) at: [f32; 2],
     /// 0: a letter; 1 and 2: a shape under one, in the order of
     /// [`TextParams::under`].
     pub(crate) layer: u8,

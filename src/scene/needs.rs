@@ -226,8 +226,8 @@ impl Ctx {
     }
 
     /// Loads `need` of `json` (null if that isn't at hand), unless it is
-    /// loaded; what `missing` says if that fails. Gives the files it needs in turn, which only a loading screen loads
-    /// ahead.
+    /// loaded; what `missing` says if that fails. Gives the files it needs in
+    /// turn, which only a loading screen loads ahead.
     pub(crate) fn load_need(&mut self, need: &Need, json: &Value, missing: Missing) -> Result<Vec<Found>, Error> {
         let mut found = Vec::new();
         match need {
