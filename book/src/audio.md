@@ -474,6 +474,9 @@ let theme = ctx.audio.load_stream("theme.ogg"); // or load_sound
 ctx.audio.play_ex(theme, SoundParams::default().with_looping(true));
 ```
 
+A file without points gets them from the [`import.json`](import.md#sounds)
+beside it, with its volume and the ends to cut off.
+
 `load_sound` and `load_stream` read the points as whole samples:
 
 | File | Where the points are |

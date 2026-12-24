@@ -948,7 +948,7 @@ impl Graphics {
     /// Game::new("t", 1, 1).run_headless_with(0, |ctx| assert!(wall(ctx).is_err()));
     /// ```
     pub fn try_load_mesh_data(&self, path: &str) -> Result<MeshData, crate::error::Error> {
-        self.read_mesh_data(path).map(|(data, ..)| data)
+        self.read_gltf(path).map(|(loaded, _)| loaded.data)
     }
 
     /// The parts of the model in `path`: which of the indices of its
@@ -980,16 +980,6 @@ impl Graphics {
             .collect())
     }
 
-    /// [`try_load_mesh_data`](Self::try_load_mesh_data), where the file was
-    /// found, and the files its buffers came from.
-    pub(crate) fn read_mesh_data(
-        &self,
-        path: &str,
-    ) -> Result<(MeshData, assets::Origin, Vec<String>), crate::error::Error> {
-        let (loaded, origin) = self.read_gltf(path)?;
-        Ok((loaded.data, origin, loaded.files))
-    }
-
     /// [`try_load_mesh_data`](Self::try_load_mesh_data) of a skinned model
     /// with its corners and normals where `skeleton`'s pose puts them, in
     /// the entity's own space: to find what a click hits on a figure as it
@@ -1016,25 +1006,33 @@ impl Graphics {
         let (loaded, _) = self.read_gltf(path)?;
         let mut data = loaded.data;
         if let Some(skin) = &loaded.skin {
-            let there = skeleton.joints().len();
-            let slot = |(joint, bind): (&u16, &glam::Mat4)| match usize::from(*joint) {
-                joint if joint < there => skeleton.joint_matrix(joint) * *bind,
-                _ => glam::Mat4::IDENTITY, // no such joint: as modelled
-            };
-            let slots: Vec<glam::Mat4> = skin.slots.iter().zip(&skin.inverse_binds).map(slot).collect();
-            for (i, (joints, weights)) in data.joints.iter().zip(&data.weights).enumerate() {
-                let by = super::skin::blend(&slots, *joints, super::skin::normalized(*weights));
-                if let Some(at) = data.positions.get_mut(i) {
-                    *at = by.transform_point3(*at);
-                }
-                if let Some(normal) = data.normals.get_mut(i) {
-                    *normal = by.transform_vector3(*normal).normalize_or(*normal);
-                }
-            }
-            data.joints.clear();
-            data.weights.clear();
+            pose(&mut data, skin, skeleton);
         }
         Ok(data)
+    }
+
+    /// The shape of a model for physics, a figure as it stands at rest: its
+    /// corners as they are stored may be in any space. With where the file
+    /// was found and the files its buffers came from.
+    #[cfg(feature = "physics3d")]
+    pub(crate) fn read_solid_data(
+        &self,
+        path: &str,
+    ) -> Result<(MeshData, assets::Origin, Vec<String>), crate::error::Error> {
+        let (loaded, origin) = self.read_gltf(path)?;
+        let mut data = loaded.data;
+        if let Some(skin) = &loaded.skin {
+            pose(&mut data, skin, &Skeleton::from_shared(skin.joints.clone()));
+        }
+        Ok((data, origin, loaded.files))
+    }
+
+    /// What is said of the model `path`.
+    pub(crate) fn model_settings(
+        &self,
+        path: &str,
+    ) -> Result<std::sync::Arc<crate::import::ModelSettings>, crate::error::Error> {
+        self.imports.model(&self.asset_sources, &self.watcher, path)
     }
 
     /// Reads and checks a glTF file, making nothing of it on the GPU.
@@ -1042,11 +1040,14 @@ impl Graphics {
         let found = self.asset_sources.find(path)?;
         let origin = found.origin.clone();
         let bytes = found.into_bytes().map_err(|e| e.with_path(path))?;
+        let settings = self.model_settings(path)?;
         let sources = &self.asset_sources;
         let loaded = sources
             .image_limits()
             .scope(&origin, || {
-                gltf::load(path, &bytes, &mut |name| sources.read(name), &|_| true)
+                let mut read = |name: &str| sources.read(name);
+                let gpu = gltf::GpuFormats::default();
+                gltf::load_for(path, &bytes, &mut read, &|_| true, gpu, &settings)
             })
             .map_err(|e| crate::error::Error::decode(path, e))?;
         Ok((loaded, origin))
@@ -2476,6 +2477,7 @@ impl Graphics {
                 .clone()
         };
         let gpu = self.model_formats();
+        let settings = self.model_settings(path)?;
         // The model's pictures follow the image limits of the source it came from.
         let in_source = |f: &mut dyn FnMut() -> Result<gltf::Loaded, String>| match sources.locate(path) {
             Some(origin) => sources.image_limits().scope(&origin, f),
@@ -2488,6 +2490,7 @@ impl Graphics {
                 &mut |name| sources.read(name),
                 &|source| key_of(source).is_some_and(|key| self.shared_image(&key, refresh).is_some()),
                 gpu,
+                &settings,
             )
         })
         .map_err(|e| crate::error::Error::decode(path, e))?;
@@ -2525,6 +2528,7 @@ impl Graphics {
             assets::Origin::Source { .. } => None,
         };
         let bytes = found.into_bytes().map_err(|e| e.with_path(path))?;
+        let settings = self.model_settings(path)?;
         let reuse = reuse.filter(|meshes| !refresh && meshes.iter().flatten().all(|&m| self.is_live(m)));
         let sources = &self.asset_sources;
         // Every mesh is there and the file is as it was read: nothing to parse.
@@ -2533,7 +2537,7 @@ impl Graphics {
         };
         if let (Some(meshes), Some(read)) = (reuse, read)
             && fits(meshes, &read.nodes)
-            && read.unchanged(&bytes, &mut |name| sources.read(name))
+            && read.unchanged(&bytes, &mut |name| sources.read(name), &settings)
         {
             return Ok((std::sync::Arc::clone(read), meshes.to_vec(), on_disk));
         }
@@ -2552,13 +2556,14 @@ impl Graphics {
                                 .is_some_and(|key| self.shared_image(&key, refresh).is_some())
                     },
                     gpu,
+                    &settings,
                 )
             })
             .map_err(|e| crate::error::Error::decode(path, e))?;
         if let Some(meshes) = reuse
             && fits(meshes, &loaded.nodes)
         {
-            let read = gltf::ReadNodes::keep(loaded, &bytes);
+            let read = gltf::ReadNodes::keep(loaded, &bytes, settings);
             return Ok((std::sync::Arc::new(read), meshes.to_vec(), on_disk));
         }
         if reuse.is_some() {
@@ -2595,7 +2600,7 @@ impl Graphics {
             };
             meshes.push(mesh);
         }
-        let read = gltf::ReadNodes::keep(loaded, &bytes);
+        let read = gltf::ReadNodes::keep(loaded, &bytes, settings);
         Ok((std::sync::Arc::new(read), meshes, on_disk))
     }
 
@@ -3114,6 +3119,28 @@ impl Graphics {
             renderer.free_mesh(mesh.slot());
         }
     }
+}
+
+/// Puts the corners and normals of a skinned model where `skeleton`'s pose
+/// has them, in the entity's own space.
+fn pose(data: &mut MeshData, skin: &gltf::LoadedSkin, skeleton: &Skeleton) {
+    let there = skeleton.joints().len();
+    let slot = |(joint, bind): (&u16, &glam::Mat4)| match usize::from(*joint) {
+        joint if joint < there => skeleton.joint_matrix(joint) * *bind,
+        _ => glam::Mat4::IDENTITY, // no such joint: as modelled
+    };
+    let slots: Vec<glam::Mat4> = skin.slots.iter().zip(&skin.inverse_binds).map(slot).collect();
+    for (i, (joints, weights)) in data.joints.iter().zip(&data.weights).enumerate() {
+        let by = super::skin::blend(&slots, *joints, super::skin::normalized(*weights));
+        if let Some(at) = data.positions.get_mut(i) {
+            *at = by.transform_point3(*at);
+        }
+        if let Some(normal) = data.normals.get_mut(i) {
+            *normal = by.transform_vector3(*normal).normalize_or(*normal);
+        }
+    }
+    data.joints.clear();
+    data.weights.clear();
 }
 
 impl Ctx {
