@@ -379,6 +379,8 @@ mod physics;
 mod physics3d_impl;
 #[cfg(any(feature = "physics", feature = "physics3d"))]
 mod physics_links;
+#[cfg(any(feature = "physics", feature = "physics3d"))]
+mod physics_walls;
 mod platform;
 // Windows beside each other and a folder of edits: not in a browser.
 mod backdrop;

@@ -1,5 +1,7 @@
 //! Positional playback without custom DSP: Kira applies the gain, pan and rate.
+use super::rooms::{Between, Placed, SoundHeard, muffle};
 use super::spatial2d::mix;
+use super::walls::Muffle;
 use super::{Audio, AudioBus, AudioEffects, Playing, Sound, SoundParams};
 use crate::ctx::Ctx;
 use crate::d3::Transform as Transform3D;
@@ -60,6 +62,10 @@ pub struct AudioSettings3D {
     /// in between a mix of both. For an engine or ambience that moves
     /// between outside and inside; it can change while the sound plays.
     pub spatial_blend: f32,
+    /// How much walls and shut doors muffle it, and how much it echoes: 1
+    /// (default) like everything else, 0 not at all, for a voice in the
+    /// player's head or on the radio.
+    pub walls: f32,
 }
 
 impl AudioSettings3D {
@@ -118,6 +124,13 @@ impl AudioSettings3D {
         self.spatial_blend = spatial_blend;
         self
     }
+
+    /// The same, with [`walls`](Self::walls) set to `walls`.
+    #[must_use]
+    pub const fn with_walls(mut self, walls: f32) -> Self {
+        self.walls = walls;
+        self
+    }
 }
 impl Default for AudioSettings3D {
     fn default() -> Self {
@@ -130,6 +143,7 @@ impl Default for AudioSettings3D {
             rolloff: AudioRolloff::default(),
             doppler: 1.0,
             spatial_blend: 1.0,
+            walls: 1.0,
         }
     }
 }
@@ -232,6 +246,10 @@ struct Voice {
     held: bool,
     /// The priority the backend has for it, so a change is sent once.
     priority: u8,
+    /// What walls leave of it.
+    muffle: Muffle,
+    /// Its volume and pan at the last update.
+    heard: (f32, f32),
 }
 #[derive(Default)]
 pub(crate) struct SpatialState {
@@ -249,6 +267,11 @@ pub(crate) struct SpatialState {
 impl SpatialState {
     pub(super) fn remove(&mut self, id: Playing) {
         self.voices.retain(|voice| voice.id != id);
+    }
+
+    pub(super) fn heard(&self, id: Playing) -> Option<SoundHeard> {
+        let voice = self.voices.iter().find(|voice| voice.id == id)?;
+        Some(voice.muffle.heard(voice.heard))
     }
 
     /// Where each positional voice was at the last update, for tests of
@@ -368,7 +391,10 @@ impl Audio {
         let offset = position - listener.position;
         let mut params = settings.sound;
         params.volume *= mix(1.0, gain(offset.length(), settings), blend(&settings));
+        // Behind a wall it must not begin as if there were none.
+        self.backend.begins_later = self.around.solid.is_some();
         let id = self.play_on(sound, params, settings.bus, settings.effects);
+        self.backend.begins_later = false;
         self.backend.spatialize(
             id.0,
             params.volume,
@@ -384,6 +410,8 @@ impl Audio {
             settings,
             held: false,
             priority: crate::audio::DEFAULT_PRIORITY,
+            muffle: Muffle::default(),
+            heard: (params.volume, pan(offset, listener.rotation)),
         });
         id
     }
@@ -462,6 +490,26 @@ pub(crate) fn update_audio3d(ctx: &mut Ctx) {
         .map_or(Vec3::ZERO, |old| listener.position - old.position);
     let velocity = spatial.motion.advance(moved, dt, step);
     spatial.listener = Some(listener);
+    let turn = ctx.audio.around.turn(dt, true);
+    let mut walls = ctx.audio.around.solid.take();
+    #[allow(unused_mut)]
+    let mut between: Option<&mut dyn Between> = None;
+    #[cfg(feature = "physics3d")]
+    let mut within;
+    #[cfg(feature = "physics3d")]
+    if crate::audio::walls::Space::fixed_changes(&ctx.physics3d) > 0 {
+        let walls = walls.get_or_insert_with(|| Box::new(crate::audio::walls::Walls::new::<crate::d3::Physics>()));
+        walls.advance(&ctx.physics3d, listener.position, dt);
+        within = crate::audio::rooms::In {
+            walls,
+            space: &ctx.physics3d,
+        };
+        between = Some(&mut within);
+    }
+    let measured = between.as_deref().map(Between::room);
+    crate::audio::rooms::follow_room(&mut ctx.audio, &ctx.world, listener.position, measured, true, dt);
+    let room = ctx.audio.around.echo();
+    let walls_do = ctx.audio.around.walls;
     // Split fields rather than gathering the query into an allocated buffer.
     for (entity, transform, source) in ctx.world.query::<(Entity, &Transform3D, &mut AudioSource3D)>().iter() {
         if source.playing.is_none() && ctx.audio.sounds_live.contains(source.sound.id) {
@@ -469,9 +517,11 @@ pub(crate) fn update_audio3d(ctx: &mut Ctx) {
             let mut params = source.settings.sound;
             let blend = blend(&source.settings);
             params.volume *= mix(1.0, gain(offset.length(), source.settings), blend);
+            ctx.audio.backend.begins_later = between.is_some();
             let id = ctx
                 .audio
                 .play_on(source.sound, params, source.settings.bus, source.settings.effects);
+            ctx.audio.backend.begins_later = false;
             if source.priority != crate::audio::DEFAULT_PRIORITY {
                 ctx.audio.backend.set_priority(id.0, source.priority);
             }
@@ -484,12 +534,15 @@ pub(crate) fn update_audio3d(ctx: &mut Ctx) {
                 settings: source.settings,
                 held: false,
                 priority: source.priority,
+                muffle: Muffle::default(),
+                heard: (params.volume, 0.0),
             });
         }
     }
     // Ambient emitters are placed in absolute coordinates: the ears too.
     let ears = ctx.gfx.world_origin().to_absolute(listener.position);
-    ctx.audio.update_ambient(ears, listener.rotation, velocity, (dt, step));
+    ctx.audio
+        .update_ambient(ears, listener, velocity, (turn, step), &mut between);
     let mut i = 0;
     while i < ctx.audio.backend.spatial.voices.len() {
         let voice = &mut ctx.audio.backend.spatial.voices[i];
@@ -543,11 +596,23 @@ pub(crate) fn update_audio3d(ctx: &mut Ctx) {
         let shift = doppler(offset.normalize_or_zero(), emitter_velocity, velocity, settings.doppler);
         let speed = settings.sound.speed.max(0.01) * mix(1.0, shift, blend);
         voice.position = position;
+        let loud = |distance: f32| gain(distance, settings);
+        let own_walls = blend * settings.walls.clamp(0.0, 1.0);
+        let placed = Placed {
+            index: i,
+            at: position,
+            ear: listener.position,
+            walls: own_walls * walls_do,
+            loud: &loud,
+        };
+        muffle(&mut voice.muffle, &mut between, turn, &placed);
+        let through = voice.muffle.now;
         let (id, volume, panning) = (
             voice.id,
-            settings.sound.volume * mix(1.0, gain(offset.length(), settings), blend),
-            pan(offset, listener.rotation),
+            settings.sound.volume * through.gain * mix(1.0, loud(offset.length()), blend),
+            pan(through.toward, listener.rotation),
         );
+        voice.heard = (volume, panning);
         // The mixer knows when a sound ends, whatever speed it was given.
         let finished = ctx.audio.backend.is_virtual(id.0).is_none();
         if let Some(effects) = changed_effects {
@@ -559,12 +624,16 @@ pub(crate) fn update_audio3d(ctx: &mut Ctx) {
             ctx.audio.backend.set_priority(id.0, priority);
         }
         ctx.audio.backend.spatialize(id.0, volume, panning, speed, blend);
+        let echo = room.sent(through.gain * loud(offset.length())) * own_walls;
+        ctx.audio.backend.surround(id.0, through.low_pass_hz, echo);
+        ctx.audio.backend.begin(id.0);
         if finished {
             ctx.audio.backend.spatial.voices.swap_remove(i);
         } else {
             i += 1;
         }
     }
+    ctx.audio.around.solid = walls;
 }
 
 #[cfg(test)]
