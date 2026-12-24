@@ -776,7 +776,6 @@ bound nor listed here:
 | `Ui::desk`, `Ui::window`, `UiWindowLayout` | [Floating windows](ui-widgets.md#floating-windows) | Not bound yet: modeless screens of panels that the game places itself |
 | `Ui::color_picker`, `Ui::color_button` | [Colour picker](ui-widgets.md#colour-picker) | Not bound yet: a picker built from sliders and a text field |
 | `GltfScene::nav_sources` | [From Blender to the game](blender.md#navigation-meshes) | Read the nodes and their places with `ponko_ctx_load_gltf_scene`, and bake from mesh data of your own (`ponko_nav_sources_add_mesh`, `ponko_ctx_bake_navmesh_ex`) |
-| `Graphics::set_camera_relative` | [Camera-relative rendering](3d.md#camera-relative-rendering) | Not bound yet: C and C++ games draw from zero; shift the origin (`ponko_ctx_keep_origin_near`) to stay precise |
 | `WaterGlint::low_sun` | [Water](water.md#a-low-sun) | Not bound yet: C and C++ glints are the same at every sun height (the default) |
 | `Lighting::toon`, `Post::outline`, `Post::retro`, `Material::toon`, `Material::outlined` | [Drawn and retro styles](styles.md) | Not bound yet: the `style` of a level's look switches them on in native games too, and a material file can leave its material without lines (`outlined`) |
 | `TargetCamera::cull_rect` | [3D](3d.md#what-a-target-camera-has-of-its-own) | Not bound yet: C and C++ target cameras cull with their whole view (the default) |

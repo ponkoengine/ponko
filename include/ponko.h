@@ -9706,6 +9706,10 @@ enum PonkoStatus ponko_ctx_keep_origin_near(struct PonkoCtx *ctx,
                                             float radius,
                                             struct PonkoVec3 *out_shift);
 
+enum PonkoStatus ponko_ctx_set_camera_relative(struct PonkoCtx *ctx, bool on);
+
+enum PonkoStatus ponko_ctx_camera_relative(struct PonkoCtx *ctx, bool *out_on);
+
 enum PonkoStatus ponko_ctx_set_clickable(struct PonkoCtx *ctx,
                                          uint64_t entity,
                                          const struct PonkoClickable *clickable);
