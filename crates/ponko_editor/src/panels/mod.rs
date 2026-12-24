@@ -10,6 +10,7 @@ pub mod hierarchy;
 mod inspector;
 mod layers;
 mod level_look;
+pub mod live;
 mod log;
 pub mod sections;
 mod settings;

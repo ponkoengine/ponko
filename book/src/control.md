@@ -58,7 +58,7 @@ the game it starts. Your own tools can use the same variables:
 |---|---|
 | `PONKO_LEVEL=levels/cave.json` | The game's first `load_scene` loads this level instead |
 | `PONKO_EDITS=<folder>` | This folder is searched before `assets/`: levels that aren't saved yet |
-| `PONKO_PLAY_KEYS=1` | F8 ends the game, F7 pauses it, F10 goes one tick on; with Shift the keys are the game's |
+| `PONKO_PLAY_KEYS=1` | F8 ends the game, F7 pauses it, F10 goes one tick on; with Shift the keys are the game's. Alt and a click picks what is there, for `live.look`, and pauses |
 | `PONKO_END_WITH_STDIN=1` | The game ends when its standard input does: give it a pipe, and it doesn't outlive the tool that started it, even one that was killed |
 | `PONKO_WINDOW_PLACE=2/3` | The second of three windows side by side |
 
@@ -219,6 +219,7 @@ headless game waits for requests and runs only the ticks you step.
 | `prefab.save` | `entity`, `path` | saves an entity, with its parts and attachments, as a prefab in `assets/` |
 | `prefab.despawn` | `entity` | despawns a prefab's root and its parts; how many entities went |
 | `editor.*` | see [below](#editing-from-an-agent) | editing the running world: picking, moving, parenting, placing assets, undo and redo, saving |
+| `live.look` | `rows?` `{first, count, open, search}`, `entity?`, `watch?`, `pick?`, `pick_at?` | what a tool shows of a running game, in one cheap answer ([below](#looking-into-a-running-game)) |
 | `sim.pause` / `sim.resume` | | |
 | `sim.step` | `ticks?` (1) | ticks queued |
 | `sim.speed` | `speed` | |
@@ -247,6 +248,33 @@ Component values use [reflection](reflection.md): a component that derives
 serde's traits is readable and writable; call `world.reflect_resource::<R>()`
 to make a resource so.
 Entity ids are the numbers from `Entity::to_bits`.
+
+## Looking into a running game
+
+`live.look` is what the editor's [Running page](new-editor.md#looking-into-the-running-game)
+asks ten times a second. It writes out only what is asked for, so it stays
+cheap with thousands of entities:
+
+- Always: `tick`, `paused`, `speed`, `fps` (`null` without a window), `level`
+  (the scene file loaded last) and `loads` (how many were), and `network`:
+  `"lockstep"`, `"client"` or `null`.
+- `rows`: `count` (at most 500) lines of the hierarchy from line `first` on, and
+  `total`. First come the entities of the level, then `{made: n}` and what the
+  game made, where several of one name are one line, `{group, count}`. What is
+  below an entity or in a group is listed if its id or name is in `open`. With
+  `search`, it is a plain list of the entities whose names have those words.
+- `entity`: whether it is `alive`, its `name`, its `components`, those `closed`
+  to reflection, whether it is `replicated`, and `from`: the `level`, or the
+  `prefab` with the `part` of it and its `root`.
+- `watch`: a list of `[entity, component, path]`, like
+  `[4, "Transform2D", "position.0"]`. `watched` has those numbers in the same
+  order, `null` for what isn't there.
+- `pick: true` lets the next click in the game's window pick an entity instead of
+  reaching the game; `pick_at: [x, y]` picks at once. Both pause the game. `picks`
+  counts them, and `picked` is the last one or `null`.
+
+Which entities are from the level is known only in builds that listen to
+`PONKO_CONTROL`; in others they count as made by the game.
 
 ## Editing from an agent
 

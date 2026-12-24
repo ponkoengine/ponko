@@ -260,6 +260,11 @@ pub struct Ctx {
     /// `load_scene`, the editor or the control endpoint), where the editor
     /// saves back to.
     pub(crate) scene_file: Option<String>,
+    /// What was there right after that scene was loaded, in order: what else
+    /// there is, the game made. For tools, and empty in shipped games.
+    pub(crate) loaded: Vec<ponko_ecs::Entity>,
+    /// What a tool asked of the window.
+    pub(crate) live: crate::control::live::Live,
     /// The reflected resources right after that scene was loaded.
     pub(crate) scene_resources: serde_json::Map<String, serde_json::Value>,
     /// From `Game::from_project`.
@@ -598,6 +603,8 @@ impl Ctx {
             in_setup: false,
             scene_loads: 0,
             scene_file: None,
+            loaded: Vec::new(),
+            live: Default::default(),
             scene_resources: serde_json::Map::new(),
             project: None,
             look: Default::default(),
