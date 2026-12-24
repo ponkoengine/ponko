@@ -832,6 +832,7 @@ mod tests {
     fn a_level_never_shown_is_framed_when_it_is() {
         let mut level = Level::open(&file("never_shown"), "main.json").unwrap();
         level.lock(&level.doc.ids().to_vec(), true);
+        level.hide(&level.doc.ids().to_vec(), true);
         let seen = level.view();
         level.set_view(&seen);
         assert_eq!(
@@ -846,6 +847,8 @@ mod tests {
         again.set_view(&seen);
         assert_eq!((again.framing, again.camera), (None, level.camera));
         assert_eq!(again.locked, level.locked);
+        assert!(!again.hidden.is_empty(), "what the eye hid stays hidden");
+        assert_eq!(again.hidden, level.hidden);
     }
 
     /// A level file with one entity, in a folder of its own.

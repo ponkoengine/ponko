@@ -2088,9 +2088,12 @@ impl Game {
 
     /// The lobby server that gives games a code to join with
     /// ([`HostOptions::code`](crate::net::HostOptions::code),
-    /// [`ctx.net.join`](crate::net::Networking::join)): its address, or a
-    /// `ws://` or `wss://` URL for a game that also runs in browsers. The
-    /// environment variable `PONKO_LOBBY` names another one, for a test on
+    /// [`ctx.net.join`](crate::net::Networking::join)): its address. A browser
+    /// can't use that port, so there the same game asks the one after it
+    /// (`ws://play.example.com:7701`), and from a page on `https`
+    /// `wss://play.example.com`, where a proxy stands in front of the server.
+    /// Give a `ws://` or `wss://` URL if yours is somewhere else. The
+    /// environment variable `PONKO_LOBBY` names another server, for a test on
     /// your own machine. Needs the `lobby` feature.
     ///
     /// ```
@@ -2545,6 +2548,13 @@ impl Game {
             ctx.net.replication = replication;
             ctx.net.replication.prepare(&mut ctx.world);
         }
+        #[cfg(feature = "physics")]
+        let bodies = self.gravity.is_some();
+        #[cfg(not(feature = "physics"))]
+        let bodies = false;
+        #[cfg(feature = "physics3d")]
+        let bodies = bodies || self.gravity3d.is_some();
+        ctx.net.lockstep.start_over_for_joins(bodies);
         ctx.net.lockstep.begin(ctx.seed, &crate::net::EngineWorld);
         ctx.net.lockstep.pace(self.fixed_hz);
     }
@@ -4040,6 +4050,9 @@ impl Game {
         ctx.dress_replicas();
         // Also what replication moved: a predicted player.
         crate::smooth::end_tick(&mut ctx.world);
+        if ctx.net.lockstep.starts_over() {
+            ctx.start_physics_over();
+        }
         ctx.net.lockstep.end_tick(&ctx.world, tick);
         if !ticked {
             ctx.advance_tick();
@@ -4167,6 +4180,9 @@ impl Game {
         show_level(ctx);
         ctx.net.replication_end_tick(&mut ctx.world);
         ctx.dress_replicas();
+        if ctx.net.lockstep.starts_over() {
+            ctx.start_physics_over();
+        }
         ctx.net.lockstep.end_tick(&ctx.world, tick);
         if !ticked {
             ctx.advance_tick();

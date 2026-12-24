@@ -152,18 +152,36 @@ pub fn with_shader(editor: &mut Editor, shader: &str, keys: Value) {
     }
 }
 
+/// More new files than this get a folder of their own.
+const LOOSE: usize = 3;
+
+/// `title` in the folder of file `name`.
+fn beside(name: &str, title: &str) -> String {
+    match folder(name) {
+        "" => title.to_string(),
+        folder => format!("{folder}/{title}"),
+    }
+}
+
 /// The materials of model `name` as files that say the same.
 fn read(editor: &Editor, name: &str) -> Result<Vec<from_model::Made>, String> {
     let project = editor.project.as_ref().ok_or("No project is open")?;
     let read = |of: &str| std::fs::read(project.file(of)).ok();
-    let free = |stem: &str, ending: &str| {
-        if ending == ".json" {
-            free(project, folder(name), stem)
-        } else {
-            project.free_name(folder(name), stem, ending)
-        }
+    let made_in = |folder: &str| {
+        let free = |stem: &str, ending: &str| {
+            if ending == ".json" {
+                free(project, folder, stem)
+            } else {
+                project.free_name(folder, stem, ending)
+            }
+        };
+        from_model::materials(name, &read, &free)
     };
-    let made = from_model::materials(name, &read, &free)?;
+    let mut made = made_in(folder(name))?;
+    if made.iter().map(|m| 1 + m.images.len()).sum::<usize>() > LOOSE {
+        let stem = title(name).rsplit_once('.').map_or(title(name), |(stem, _)| stem);
+        made = made_in(&beside(name, &format!("{stem}-materials")))?;
+    }
     if made.is_empty() {
         return Err("it has no materials".into());
     }

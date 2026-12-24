@@ -24,6 +24,7 @@ use crate::{icons, live, materials};
 inventory::submit! {
     NewFile {
         name: "Shader",
+        kind: Some(AssetKind::Shader),
         icon: icons::SPARKLE,
         order: 23,
         file: "shader",

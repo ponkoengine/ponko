@@ -1,0 +1,10 @@
+{
+  "format": "ponko-prefab",
+  "version": 2,
+  "entities": [
+    { "entity": 0, "components": {
+      "Transform3D": {"position": [0.0, 0.0, 0.0], "scale": [7.0, 7.0, 7.0]},
+      "Model": {"mesh": "models/waterplant_B.glb"}
+    } }
+  ]
+}

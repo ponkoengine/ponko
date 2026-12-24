@@ -1,0 +1,14 @@
+{
+  "format": "ponko-prefab",
+  "version": 2,
+  "entities": [
+    { "entity": 0, "components": {
+      "Transform3D": {"position": [0.0, 0.0, 0.0], "scale": [1.5, 1.5, 1.5]},
+      "Captain": {"calls": "prefabs/skeleton.json"},
+      "Enemy": {"health": 16, "coins": 0, "pushed": 0.0, "size": 1.1},
+      "CharacterAnimator": {"file": "models/warrior.glb", "play": "idle"},
+      "Model": {"mesh": "models/warrior.glb"},
+      "NavAgent3D": {"speed": 2.6, "radius": 0.6, "acceleration": 14.0, "avoidance": true}
+    } }
+  ]
+}

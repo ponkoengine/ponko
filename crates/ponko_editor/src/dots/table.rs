@@ -51,7 +51,7 @@ type Row = (&'static str, fn(&Asked) -> Option<Vec<Form>>);
 
 /// Components whose marks don't say it all, and those that are as large
 /// whatever the scale of their entity is.
-pub const ROWS: [Row; 20] = [
+pub const ROWS: [Row; 21] = [
     ("Collider", |a| {
         let place = a.place()?;
         collider(a.value, place.frame, place.scale, false).filter(|_| !a.solid)
@@ -77,6 +77,7 @@ pub const ROWS: [Row; 20] = [
     ("ParticleEmitter3D", emitter),
     ("Decal3D", decal),
     ("ReflectionProbe3D", probe),
+    ("Joint2D", joint),
     ("Joint3D", joint),
     ("Vehicle3D", vehicle),
     ("MovingPlatform", platform),
@@ -604,50 +605,80 @@ pub fn path(value: &Value, field: &str, scale: Vec3, solid: bool) -> Vec<Dot> {
     (0..super::points(value, field)).filter_map(dot).collect()
 }
 
-/// How large the angles of a joint are drawn, in meters.
-const JOINT: f32 = 0.6;
+/// How large the angles of a joint are drawn, in pixels and in meters.
+const JOINT: [f32; 2] = [40.0, 0.6];
 
 fn joint(a: &Asked) -> Option<Vec<Form>> {
+    let large = JOINT[usize::from(a.solid)];
     // It lies in the bodies, whatever their scale is.
     let body = |field: &str| {
         let id = a.value.get(field)?.as_u64()?;
-        Some(place(a.doc, id, true)?.frame)
+        Some(place(a.doc, id, a.solid)?.frame)
     };
-    let place = |field: &str| vector(a.value, &format!("/{field}/position")).unwrap_or_default();
+    // A frame on a body that says where it is.
+    let inner = |field: &str| {
+        let frame = a.value.get(field).filter(|frame| !frame.is_null())?;
+        let turn = match frame.get("rotation") {
+            Some(Value::Array(list)) => {
+                let list: Vec<f32> = list.iter().filter_map(|v| Some(v.as_f64()? as f32)).collect();
+                list.try_into().ok().map(|list| Quat::from_array(list).normalize())
+            }
+            Some(turn) => turn.as_f64().map(|turn| Quat::from_rotation_z(turn as f32)),
+            None => None,
+        };
+        Some((
+            vector(frame, "/position").unwrap_or_default(),
+            turn.unwrap_or(Quat::IDENTITY),
+        ))
+    };
+    let (on_a, on_b) = (body("body_a")?, body("body_b"));
+    let at = |on: Frame, (at, turn): (Vec3, Quat)| Frame {
+        origin: on.put(at),
+        turn: on.turn * turn,
+    };
+    let rope = a.value.get("distance").is_some_and(|way| way != "Free");
+    // Where the game will find it: see `Joint3D`.
+    let mut middle = match (inner("frame_a"), inner("frame_b"), on_b) {
+        (Some(frame), ..) => at(on_a, frame),
+        (None, Some(frame), Some(on_b)) => at(on_b, frame),
+        _ if rope => on_a,
+        (None, _, on_b) => a.place().map(|own| own.frame).or(on_b)?,
+    };
     let mut forms = Vec::new();
-    let ends = [
-        ("body_a", "frame_a", "Anchor in A"),
-        ("body_b", "frame_b", "Anchor in B"),
-    ];
-    for (of, field, name) in ends {
-        let Some(frame) = body(of) else { continue };
-        let at = place(field);
+    let ends = [(Some(on_a), "frame_a", "Anchor in A"), (on_b, "frame_b", "Anchor in B")];
+    for (on, field, name) in ends {
+        let Some(frame) = on else { continue };
+        let (to, dots) = match inner(field) {
+            Some((at, _)) => {
+                let field = format!("/{field}/position");
+                (at, vec![point(&field, name, at, Vec3::ONE, a.solid)])
+            }
+            None => (frame.back(middle.origin), Vec::new()),
+        };
         forms.push(Form {
             frame,
-            lines: vec![open(vec![Vec3::ZERO, at], true)],
-            dots: vec![point(&format!("/{field}/position"), name, at, Vec3::ONE, true)],
+            lines: vec![open(vec![Vec3::ZERO, to], true)],
+            dots,
             ring: false,
         });
     }
-    let on = body("body_a")?;
-    let turn = a.value.pointer("/frame_a/rotation").and_then(Value::as_array);
-    let turn = turn.and_then(|list| {
-        let list: Vec<f32> = list.iter().filter_map(|v| Some(v.as_f64()? as f32)).collect();
-        Some(Quat::from_array(list.try_into().ok()?).normalize())
-    });
+    let axis = vector(a.value, "/axis").unwrap_or(Vec3::X).normalize_or(Vec3::X);
+    middle.turn *= Quat::from_rotation_arc(Vec3::X, axis);
     let mut limits = Form {
-        frame: Frame {
-            origin: on.put(place("frame_a")),
-            turn: on.turn * turn.unwrap_or(Quat::IDENTITY),
-        },
+        frame: middle,
         lines: Vec::new(),
         dots: Vec::new(),
         ring: false,
     };
     let axes = [Vec3::X, Vec3::Y, Vec3::Z];
     let cone_wide = number(a.value, "/swing_cone");
-    for i in 0..6 {
-        let ends = [0, 1].map(|end| format!("/axes/{i}/Limited/{end}"));
+    // In 2D there are X, Y and turning around Z.
+    let ways: &[usize] = if a.solid { &[0, 1, 2, 3, 4, 5] } else { &[0, 1, 5] };
+    for (place, &i) in ways.iter().enumerate() {
+        if rope && i < 3 {
+            continue;
+        }
+        let ends = [0, 1].map(|end| format!("/axes/{place}/Limited/{end}"));
         let [Some(low), Some(high)] = [0, 1].map(|end: usize| number(a.value, &ends[end])) else {
             continue;
         };
@@ -671,23 +702,23 @@ fn joint(a: &Asked) -> Option<Vec<Form>> {
             }
         } else if i == 3 || cone_wide.is_none() {
             let ways = [axes[(i + 1) % 3], axes[(i + 2) % 3]];
-            let mut edge = arc(Vec3::ZERO, ways[0] * JOINT, ways[1] * JOINT, [low, high]);
+            let mut edge = arc(Vec3::ZERO, ways[0] * large, ways[1] * large, [low, high]);
             edge.insert(0, Vec3::ZERO);
             limits.lines.push(closed(edge));
             let pi = std::f32::consts::PI;
             let ends = [(&ends[0], [-pi, high], low), (&ends[1], [low, pi], high)];
             for (name, (field, most, now)) in names.into_iter().zip(ends) {
-                limits.dots.push(angle(field, name, ways, most, JOINT, now));
+                limits.dots.push(angle(field, name, ways, most, large, now));
             }
         }
     }
     if let Some(wide) = cone_wide {
         limits
             .lines
-            .extend(cone(Vec3::X, [Vec3::Y, Vec3::Z], JOINT, wide, false));
+            .extend(cone(Vec3::X, [Vec3::Y, Vec3::Z], large, wide, false));
         let ways = [Vec3::X, Vec3::Y];
         let most = [0.0, std::f32::consts::PI];
-        limits.dots.push(angle("/swing_cone", "Swing", ways, most, JOINT, wide));
+        limits.dots.push(angle("/swing_cone", "Swing", ways, most, large, wide));
     }
     forms.push(limits);
     Some(forms)

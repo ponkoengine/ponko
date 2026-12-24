@@ -1,0 +1,22 @@
+{
+  "format": "ponko-prefab",
+  "version": 2,
+  "entities": [
+    { "entity": 0, "components": {
+      "Transform3D": {"position": [0.0, 0.0, 0.0]},
+      "Pickup": {"kind": "Key"}
+    } },
+    { "entity": 1, "components": {
+      "EntityName": "Picture",
+      "Transform3D": {},
+      "Attached3D": {"to": 0, "offset": {"position": [-0.35, 1.0, 0.0], "scale": [1.5, 1.5, 1.5]}},
+      "Model": {"mesh": "models/key.glb"}
+    } },
+    { "entity": 2, "components": {
+      "EntityName": "Glow",
+      "Transform3D": {},
+      "Attached3D": {"to": 0, "offset": {"position": [0.0, 1.0, 0.0]}},
+      "PointLight3D": {"color": {"r": 1.0, "g": 0.827, "b": 0.353, "a": 1.0}, "intensity": 6.0, "range": 5.0}
+    } }
+  ]
+}

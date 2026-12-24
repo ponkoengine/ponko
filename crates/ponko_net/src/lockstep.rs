@@ -74,6 +74,10 @@ pub(super) const CHALLENGE: u8 = 20;
 /// The length an input is sent with when its slot has no player at that
 /// tick (inputs are at most [`MAX_INPUT_BYTES`]).
 const VACANT: u16 = u16::MAX;
+/// Set in the length of the host's input for a tick after which every peer
+/// [starts over](Lockstep::starts_over) what a join doesn't carry.
+const START_OVER: u16 = 1 << 15;
+const _: () = assert!(MAX_INPUT_BYTES < START_OVER as usize);
 /// How far past the first missing tick a stream takes inputs: peers are
 /// never more than `input_delay + 1` ticks apart, far less than this.
 const RING: usize = 256;
@@ -309,6 +313,10 @@ pub struct Lockstep {
     /// A state that arrived and waits for the game loop to load it.
     pub(super) arrival: Option<join::Arrival>,
     pub(super) join_stats: Option<join::JoinStats>,
+    /// The game has bodies: see [`starts_over`](Self::starts_over).
+    pub(super) start_over_for_joins: bool,
+    /// The tick that ran last is one to start over after.
+    pub(super) starting_over: bool,
     /// Waits in a row, to back off from yielding to sleeping.
     pub(super) waits: u32,
     /// Keep resending on drop until peers have our inputs (see `Drop`). Off
@@ -340,6 +348,8 @@ impl Default for Lockstep {
             join_state: None,
             arrival: None,
             join_stats: None,
+            start_over_for_joins: false,
+            starting_over: false,
             waits: 0,
             linger: true,
         }
@@ -1205,6 +1215,15 @@ impl Lockstep {
             }
             if st.have == due {
                 st.push(due, Some(&self.pending));
+                if self.start_over_for_joins
+                    && matches!(s.role, Role::Host)
+                    && s.start_over_at.is_none()
+                    && s.capturing.is_none()
+                    && (s.capture_wanted || s.resync_due(due + 1))
+                {
+                    s.streams[me].mark_start_over(due);
+                    s.start_over_at = Some(due);
+                }
                 self.pending.clear();
             }
         } else {
@@ -1265,6 +1284,7 @@ impl Lockstep {
             }
         }
         self.present = present;
+        self.starting_over = s.streams.first().is_some_and(|st| st.starts_over(tick));
         s.next_tick = tick + 1;
         s.trim(tick + 1, me);
         true
@@ -1373,6 +1393,22 @@ impl Lockstep {
         }
     }
 
+    /// The game keeps something the state a joiner gets doesn't have: the
+    /// bodies in a physics world. Set on the host before the first tick.
+    #[doc(hidden)]
+    pub fn start_over_for_joins(&mut self, on: bool) {
+        self.start_over_for_joins = on;
+    }
+
+    /// After tick ran: whether every peer makes again now, from the world's
+    /// components, what a joiner's state doesn't have. The host says so in
+    /// its input for the tick before a joiner's first, so all do it at the
+    /// same time and are alike from then on.
+    #[doc(hidden)]
+    pub fn starts_over(&self) -> bool {
+        self.starting_over
+    }
+
     /// After a tick ran: compares worlds when it's time, and captures the
     /// state for players joining (or resyncing) before the next tick.
     #[doc(hidden)]
@@ -1396,7 +1432,10 @@ impl Lockstep {
         // The ticks before the input delay have no inputs that could be sent:
         // a joiner starts after them, or everyone would wait for it for ever.
         let begun = tick + 1 >= u64::from(self.delay);
-        if begun && (s.capture_wanted || s.resync_due(tick + 1)) && s.capturing.is_none() {
+        // With bodies, only once everybody makes them again.
+        let agreed = !self.start_over_for_joins || s.start_over_at == Some(tick);
+        s.start_over_at = s.start_over_at.filter(|&at| at > tick);
+        if begun && agreed && (s.capture_wanted || s.resync_due(tick + 1)) && s.capturing.is_none() {
             s.capture_wanted = false;
             s.joins += 1;
             let game_only = self.sections.game_only;
@@ -1586,6 +1625,8 @@ struct Entry {
     /// `u64::MAX` until it arrived.
     tick: u64,
     vacant: bool,
+    /// Every peer starts over after this tick.
+    start_over: bool,
     data: Vec<u8>,
 }
 
@@ -1627,6 +1668,7 @@ impl Stream {
             let mut e = self.spare.pop().unwrap_or(Entry {
                 tick: u64::MAX,
                 vacant: false,
+                start_over: false,
                 data: Vec::new(),
             });
             e.tick = u64::MAX;
@@ -1638,6 +1680,7 @@ impl Stream {
         }
         e.tick = tick;
         e.vacant = data.is_none();
+        e.start_over = false;
         e.data.clear();
         e.data.extend_from_slice(data.unwrap_or(&[]));
         while self
@@ -1659,6 +1702,19 @@ impl Stream {
             Some(e) if e.tick == tick => (!e.vacant).then_some(&e.data[..]),
             _ => Some(&[]),
         }
+    }
+    /// Marks `tick`, which arrived.
+    fn mark_start_over(&mut self, tick: u64) {
+        let at = tick
+            .checked_sub(self.base)
+            .and_then(|i| self.entries.get_mut(i as usize));
+        if let Some(e) = at.filter(|e| e.tick == tick) {
+            e.start_over = true;
+        }
+    }
+    fn starts_over(&self, tick: u64) -> bool {
+        let at = tick.checked_sub(self.base).and_then(|i| self.entries.get(i as usize));
+        at.is_some_and(|e| e.tick == tick && e.start_over)
     }
     /// Forgets the ticks before `floor` (never one not received yet).
     fn trim(&mut self, floor: u64) {
@@ -1784,6 +1840,9 @@ pub(super) struct Session {
     joins: u32,
     /// Host: a joiner waits for a capture at the end of the next tick.
     capture_wanted: bool,
+    /// Host: the tick after which every peer starts over and the state is
+    /// captured.
+    start_over_at: Option<u64>,
     /// Host: the capture being encoded.
     capturing: Option<join::Capture>,
     /// Client: this player's token, and the one to rejoin with.
@@ -1851,6 +1910,7 @@ impl Session {
             tokens: [0; MAX_PLAYERS],
             joins: 0,
             capture_wanted: false,
+            start_over_at: None,
             capturing: None,
             token: 0,
             rejoin: 0,
@@ -2540,10 +2600,13 @@ impl Session {
             }
             for t in 0..u64::from(ticks) {
                 let Some(len) = r.u16() else { return };
+                let start_over = len != VACANT && len & START_OVER != 0;
                 let data = if len == VACANT {
                     None
                 } else {
-                    let Some(data) = r.take(len as usize) else { return };
+                    let Some(data) = r.take(usize::from(len & !START_OVER)) else {
+                        return;
+                    };
                     Some(data)
                 };
                 // Ticks past u64::MAX: a forged packet.
@@ -2551,6 +2614,10 @@ impl Session {
                 // Only the host decides that a slot is vacant.
                 if allowed && (data.is_some() || matches!(self.role, Role::Client(_))) {
                     self.streams[stream].push(tick, data);
+                    // The host's own word, and only the host's.
+                    if start_over && stream == 0 && matches!(self.role, Role::Client(_)) {
+                        self.streams[stream].mark_start_over(tick);
+                    }
                 }
             }
         }
@@ -2628,7 +2695,8 @@ impl Session {
                         }
                         match data {
                             Some(data) => {
-                                self.out.extend_from_slice(&(data.len() as u16).to_le_bytes());
+                                let mark = if st.starts_over(t) { START_OVER } else { 0 };
+                                self.out.extend_from_slice(&(data.len() as u16 | mark).to_le_bytes());
                                 self.out.extend_from_slice(data);
                             }
                             None => self.out.extend_from_slice(&VACANT.to_le_bytes()),

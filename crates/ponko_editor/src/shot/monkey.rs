@@ -3,7 +3,10 @@
 //! must open as the same level, and undoing everything must give the file.
 //!
 //! `monkey:17,500` does 500 things with seed 17. Give it a copy of a project,
-//! since it renames, deletes and rewrites files. Each thing it does is
+//! since it renames, deletes and rewrites files. With `monkey:17,500,alone`
+//! no other program does anything to them: a file that changed under a level
+//! can't be reached by undoing, so only then every level is held to it. Each
+//! thing it does is
 //! written to the standard error, so that the last lines say what broke it.
 
 use std::collections::BTreeMap;
@@ -110,14 +113,18 @@ struct Known {
 
 pub fn run(studio: &mut Studio, with: &str) -> Result<(), String> {
     let (seed, steps) = with.split_once(',').ok_or("monkey:seed,steps")?;
+    let (steps, alone) = steps
+        .split_once(',')
+        .map_or((steps, false), |(steps, how)| (steps, how.trim() == "alone"));
     let number = |text: &str| text.trim().parse::<u64>().map_err(|e| format!("{text}: {e}"));
     let (seed, steps) = (number(seed)?, number(steps)?);
     let mut dice = Dice(seed);
     let mut known = BTreeMap::new();
     studio.app.editor.runner.extra_env.push(("HEADLESS".into(), "1".into()));
-    look(studio, &mut known, false, None)?;
+    look(studio, &mut known, alone, false, None)?;
+    let mut there = files(studio);
     for i in 0..steps {
-        let what = step(studio, &mut dice)?;
+        let what = step(studio, &mut dice, alone)?;
         eprintln!("monkey {seed} {i}: {what}");
         studio.app.editor.runner.stop_build();
         studio.app.editor.runner.stop();
@@ -127,7 +134,12 @@ pub fn run(studio: &mut Studio, with: &str) -> Result<(), String> {
             studio.settle()?;
         }
         let touched = what.starts_with("outside").then_some(what.as_str());
-        look(studio, &mut known, touched.is_some() || what.contains("F2"), touched)?;
+        // Names in the levels follow a file that got another one, and undoing
+        // in a level isn't the way back from that.
+        let now = files(studio);
+        let moved = there.iter().any(|name| now.binary_search(name).is_err());
+        there = now;
+        look(studio, &mut known, alone, touched.is_some() || moved, touched)?;
     }
     // Nothing in the middle any more, and everything back.
     studio.modifiers = Modifiers::NONE;
@@ -153,6 +165,7 @@ pub fn run(studio: &mut Studio, with: &str) -> Result<(), String> {
 fn look(
     studio: &mut Studio,
     known: &mut BTreeMap<String, Known>,
+    alone: bool,
     outside: bool,
     touched: Option<&str>,
 ) -> Result<(), String> {
@@ -174,7 +187,9 @@ fn look(
         let again = Document::parse(&text).map_err(|e| format!("{}: what it would save is broken: {e}", level.name))?;
         same(&format!("{}: saved and opened", level.name), &text, &again.text())?;
         // What counts as saved is what the file has.
-        if !level.doc.is_dirty() && level.outside.is_none() && !known.moved && !known.touched {
+        // One that something else moved has none, until it is followed.
+        let there = alone || level.path.exists();
+        if there && !level.doc.is_dirty() && level.outside.is_none() && !known.moved && !known.touched {
             let file = std::fs::read_to_string(&level.path).map_err(|e| format!("{}: {e}", level.name))?;
             let file = Document::parse(&file).map_err(|e| format!("{}: its file is broken: {e}", level.name))?;
             same(&format!("{}: called saved, the file", level.name), &text, &file.text())?;
@@ -196,7 +211,7 @@ fn same(what: &str, wanted: &str, got: &str) -> Result<(), String> {
 }
 
 /// Does one thing, and says which.
-fn step(studio: &mut Studio, dice: &mut Dice) -> Result<String, String> {
+fn step(studio: &mut Studio, dice: &mut Dice, alone: bool) -> Result<String, String> {
     let size = Vec2::new(studio.size[0] as f32, studio.size[1] as f32) / studio.scale;
     let mut place = || Pos2::new(dice.below(size.x as usize) as f32, dice.below(size.y as usize) as f32);
     let (at, to) = (place(), place());
@@ -317,6 +332,7 @@ fn step(studio: &mut Studio, dice: &mut Dice) -> Result<String, String> {
             level.selection.set(some.iter().copied());
             format!("select {some:?}")
         }
+        _ if alone => "nothing".into(),
         _ => outside(studio, dice),
     };
     studio.modifiers = Modifiers::NONE;

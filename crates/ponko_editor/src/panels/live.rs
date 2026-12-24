@@ -42,6 +42,7 @@ pub fn page(ui: &mut Ui, editor: &mut Editor) -> bool {
         return false;
     }
     let area = ui.max_rect();
+    clicked_in(ui, editor, area);
     tabs(ui, editor, live);
     if !editor.running.shown {
         return false;
@@ -61,6 +62,15 @@ pub fn page(ui: &mut Ui, editor: &mut Editor) -> bool {
     ui.set_clip_rect(area.expand(2.0));
     frame(&ui, live);
     true
+}
+
+/// Notes whether the last click was on the running game's lists or anywhere
+/// else.
+fn clicked_in(ui: &Ui, editor: &mut Editor, area: egui::Rect) {
+    let pressed = ui.input(|i| i.pointer.any_pressed());
+    if pressed && ui.rect_contains_pointer(area) {
+        editor.running.keys = true;
+    }
 }
 
 fn tabs(ui: &mut Ui, editor: &mut Editor, live: bool) {
@@ -305,6 +315,7 @@ pub fn inspect(ui: &mut Ui, editor: &mut Editor) -> bool {
     }
     let live = editor.running.is_live();
     let area = ui.max_rect();
+    clicked_in(ui, editor, area);
     if editor.running.entity.is_some() {
         thing(ui, editor, live);
     } else {
@@ -514,7 +525,8 @@ fn closed(ui: &mut Ui, names: &Value) {
     let t = theme(ui);
     ui.add_space(space::M);
     let which = names.join(", ");
-    let text = format!("Not to be read: {which}. A component is with Serialize and Deserialize derived.");
+    let text =
+        format!("Can't be shown: {which}. Of your own components, those with Serialize and Deserialize derived can.");
     note(ui, icons::LOCK, t.text_dim, &text);
 }
 

@@ -577,6 +577,11 @@ impl Session {
                 "Playing with a code needs a lobby server: name it with Game::lobby(\"host:port\").",
             ));
         };
+        #[cfg(target_arch = "wasm32")]
+        let addr = {
+            let page = web_sys::window().and_then(|w| w.location().protocol().ok());
+            internal::lobby_in_a_browser(&addr, page.as_deref() == Some("https:"))
+        };
         let lobby = if addr.starts_with("ws://") || addr.starts_with("wss://") {
             LobbyClient::join_web(&addr)
         } else {

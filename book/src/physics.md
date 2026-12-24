@@ -513,6 +513,85 @@ on the server only and replicate its transform.
 For curves, drawn in the editor, and for things that turn on their way, have a
 kinematic body [follow a path](paths.md).
 
+## Joints
+
+A `d2::Joint` holds two bodies together. Put it on an entity of its own:
+
+| | Holds | For |
+|---|---|---|
+| `Joint::hinge(a, b)` | One point; both turn around it | Doors, wheels, chains, seesaws |
+| `Joint::slider(a, b)` | Moves along one way, without turning | Lifts, pistons, drawers |
+| `Joint::fixed(a, b)` | Everything, as if glued | A shield on an arm |
+| `Joint::distance(a, b)` | How far apart they are | A rod between two carts |
+| `Joint::rope(a, b, length)` | At most this far apart | Ropes, leashes, swings |
+
+You don't work out where it holds. When the joint starts, it takes the bodies as
+they are: a hinge holds at the `d2::Transform` of its own entity, or in the
+middle of the second body if it has none. So this is a cart with driven wheels:
+
+<div class="lang-pair">
+<div>
+
+```rust
+{{#include ../../examples/joints2d.rs:cart}}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:joints2d}}
+```
+
+</div>
+</div>
+
+Three more words make most of the rest, on any joint:
+
+- **`.limits(min, max)`**: how far it goes from where it started, in radians for
+  a hinge (clockwise is positive), in pixels for a slider. For a rod or a rope,
+  the least and most distance.
+- **`.motor(speed)`**: turns it by itself, with all the force it takes; 0 is a
+  brake. Change it whenever you like.
+- **`.spring(stiffness, damping)`**: pulls it back to where it started. A
+  stiffness of 100 swings back in about half a second; a damping of twice its
+  root stops without swinging over.
+
+A flap that opens both ways and falls shut, and a lift on a spring:
+
+```rust
+{{#include ../../examples/joints2d.rs:door}}
+```
+
+```rust
+{{#include ../../examples/joints2d.rs:lift}}
+```
+
+A rope bridge is planks, each hinged to the one before it:
+
+```rust
+{{#include ../../examples/joints2d.rs:bridge}}
+```
+
+A rope between two points on the bodies has its places said with
+`.anchors(on_a, on_b)`, each in its body's own space (pixels, whatever the
+body's scale). `joint.ends(&ctx.world)` tells where they are now, to draw it.
+
+- **It ends** when its entity or one of the bodies is despawned. That's how you
+  cut a rope: despawn the joint.
+- **Joined bodies pass through each other** unless `contacts_enabled` is on.
+- **In a level file** it is a `Joint2D` with `body_a`, `body_b` and what differs
+  from a hinge, like `"axes": ["Locked", "Locked", { "Limited": [-1, 1] }]`. The
+  editor shows where it holds, and its limits as handles.
+- **A long chain with something heavy at its end** stretches. Make the links
+  heavier or the load lighter (`RigidBody::mass`), up to about ten times.
+- **For less force than it takes**, or a motor on an axis of your choice:
+  `.drive(d2::JointAxis::Angular, d2::JointDrive::velocity(5.0, 100.0).max_force(f))`.
+
+`ctx.physics.joint_count()` counts the joints that hold.
+
+`cargo run --release --example joints2d --features physics` has all of them.
+
 ## Rays, overlaps and pushes
 
 `ctx.physics` answers questions about the world as of the last step, and

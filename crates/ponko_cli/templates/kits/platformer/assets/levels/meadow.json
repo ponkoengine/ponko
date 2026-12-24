@@ -5,7 +5,7 @@
     "LevelLook": {"background": "#4a8a6c", "light_2d": "#ffffff", "camera_2d": {"bounds": {"min": [0, 0], "max": [2176, 320]}}}
   },
   "entities": [
-    {"entity": 0, "components": {"EntityName": "Level", "Level": {"title": "The meadow", "music": "music/meadow.ogg"}}},
+    {"entity": 0, "components": {"EntityName": "Level", "Level": {"title": "The meadow", "music": "music/forest.ogg"}}},
     {"entity": 1, "components": {"EntityName": "Map", "Transform2D": {"position": [0, 0]}, "TileMapFile": {"path": "maps/meadow.tmj", "z": 0.0}}},
     {"entity": 2, "prefab": "prefabs/player.json", "components": {"EntityName": "Player", "Transform2D": {"position": [56, 232]}}},
     {"entity": 3, "prefab": "prefabs/hint.json", "components": {"EntityName": "Hint 1", "Transform2D": {"position": [88, 232]}, "Hint": {"text": "[action=move] to run, [action=jump] to jump. Hold it to jump higher."}}},

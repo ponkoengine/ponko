@@ -1,4 +1,4 @@
-# {{project-name}}
+# {{title}}
 
 A platformer made with [Ponko](https://ponko.dev/), from its platformer kit:
 three levels, a boss, and everything round them. It is yours: change it into

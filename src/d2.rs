@@ -92,6 +92,8 @@ pub use crate::camera::map::MapCamera2D as MapCamera;
 pub use crate::camera::views::View2D as View;
 #[doc(inline)]
 pub use crate::camera2d::Camera2D as Camera;
+#[cfg(feature = "physics")]
+pub use crate::collision::{JointDrive, JointMotion};
 #[doc(inline)]
 pub use crate::ecs::{Sprite, Transform2D as Transform};
 #[doc(inline)]
@@ -110,8 +112,8 @@ pub use crate::particles2d::{
 #[cfg(feature = "physics")]
 #[doc(inline)]
 pub use crate::physics::{
-    Character2D as Character, Collider, Penetration, Physics, PhysicsState, PointHit, QueryFilter, RayHit as Hit,
-    RigidBody, Shape, Velocity,
+    Character2D as Character, Collider, Joint2D as Joint, JointAxis2D as JointAxis, Penetration, Physics, PhysicsState,
+    PointHit, QueryFilter, RayHit as Hit, RigidBody, Shape, Velocity,
 };
 pub use crate::post2d::{Crt, Effect2D as Effect, Post2D as Post, ScreenEffect2D as ScreenEffect};
 pub use crate::sprite_mask::{MaskedBy, SpriteMask};

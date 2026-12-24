@@ -74,6 +74,7 @@ mod rearrange;
 mod recovery;
 mod references;
 mod remote;
+mod rooms;
 mod router;
 mod runner;
 mod running;
