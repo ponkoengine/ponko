@@ -49,7 +49,8 @@ impl Rig {
     fn new() -> Option<Self> {
         let gpu = gpu()?;
         let device = &gpu.device;
-        let shader = device.create_shader_module(wgpu::include_wgsl!("sprite.wgsl"));
+        let shader =
+            device.create_shader_module(wgpu::include_wgsl!("../../crates/ponko_render/src/render/sprite.wgsl"));
         let camera_layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
             entries: &[wgpu::BindGroupLayoutEntry {

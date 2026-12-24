@@ -2,7 +2,7 @@
 
 What turning a prepared 3D frame's passes into GPU command buffers costs
 (`Renderer3D::draw`), before and after the frame's passes were described by
-step, resource use and frame features (`src/render/gpu3d/passes.rs`).
+step, resource use and frame features (`crates/ponko_render/src/render/gpu3d/passes.rs`).
 
 The description is checked in debug builds only: the frame's order and
 features, the steps each part records, texture formats and sample counts, and

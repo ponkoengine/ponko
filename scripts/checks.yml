@@ -396,6 +396,9 @@ jobs:
           - name: hot patching
             scope: -p ponko
             args: --features hotpatch
+          - name: renderer with 3D and no window
+            scope: -p ponko_render
+            args: --features 3d
           - name: ECS with serde
             scope: -p ponko_ecs
             args: --features serde
@@ -576,6 +579,11 @@ jobs:
           else
             cargo test --workspace --features ponko/gpu-tests --no-fail-fast --lib --bins --tests
           fi
+      # The renderer's doc examples are games: they compile with the engine,
+      # which the renderer's own doctests can't use.
+      - name: Tests, the renderer's doc examples
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: python3 scripts/check-render-docs.py
       - name: Build examples
         if: ${{ !cancelled() && runner.os != 'Windows' }}
         run: cargo build --workspace --examples
@@ -629,12 +637,12 @@ jobs:
           # keep its cache separate from the full-workspace jobs.
           shared-key: windows-unit-engine
       - uses: ./.github/actions/nextest
-      # Compile only the engine test binary. Other library suites run with
+      # Compile only the engine's and the renderer's unit tests. Other library suites run with
       # the examples, which already need the engine's non-test library.
       # These features match the workspace test union from FFI and benchmarks.
       # Shards reuse these binaries and runtime DLLs without recompiling.
       - name: Archive unit and render tests
-        run: cargo nextest archive -p ponko --lib --features physics,physics3d,navmesh,text-shaping,gpu-tests --archive-file target/windows-unit.tar.zst
+        run: cargo nextest archive -p ponko -p ponko_render --lib --features ponko/physics,ponko/physics3d,ponko/navmesh,ponko/text-shaping,ponko/gpu-tests --archive-file target/windows-unit.tar.zst
       - uses: actions/upload-artifact@v7
         with:
           name: windows-unit-tests
@@ -995,7 +1003,7 @@ jobs:
       # without DLSS answer "not available" without crashing.
       - name: Tests, experimental DLSS
         if: ${{ !cancelled() && runner.os != 'Windows' }}
-        run: cargo test -p ponko --no-fail-fast --features dlss,gpu-tests --lib -- dlss capabilities
+        run: cargo test -p ponko -p ponko_render --no-fail-fast --features dlss,gpu-tests --lib -- dlss capabilities
       # The code that reaches wgpu's Metal objects through `as_hal` (MetalFX
       # upscaling and frame generation, paced presentation, HDR metadata, the
       # video memory figures), in a debug build on a Mac's GPU: only a debug
@@ -1008,7 +1016,7 @@ jobs:
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         env:
           PONKO_REQUIRE_GPU: 1
-        run: cargo test -p ponko --no-fail-fast --features gpu-tests --lib -- metalfx upscale_render_test paced_present hdr_metadata gpu_memory_render_test
+        run: cargo test -p ponko -p ponko_render --no-fail-fast --features gpu-tests --lib -- metalfx upscale_render_test paced_present hdr_metadata gpu_memory_render_test
       # The screen-reader adapters (opt-in). Every OS: the UI's semantics as
       # AccessKit data, the adapter's own logic, and that the feature builds.
       # macOS: an `NSView` is asked what a screen reader asks, on the main
@@ -1070,7 +1078,7 @@ jobs:
       - name: Docs with every public feature
         run: |
           cargo doc -p ponko --no-deps --features physics,physics3d,physics-determinism,steam,3d,navmesh,accessibility,control-env,profiling,video,lobby,webrtc,mods-wasm,mesh-simplify,embed
-          cargo doc -p ponko_ecs -p ponko_anim -p ponko_net -p ponko_ffi --no-deps --all-features
+          cargo doc -p ponko_ecs -p ponko_anim -p ponko_net -p ponko_render -p ponko_ffi --no-deps --all-features
       # Every published crate as docs.rs builds it: the features of its
       # [package.metadata.docs.rs] table, warnings denied, one crate at a
       # time, so a broken intra-doc link in any of them fails here and not

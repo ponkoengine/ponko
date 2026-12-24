@@ -64,11 +64,11 @@ impl Rig {
         let (layout, white, textures) = white_textures(&device, &queue);
         let output = target(&device, size, wgpu::TextureFormat::Rgba8UnormSrgb);
         let mut ctx = Ctx::new(1.0 / 60.0, Vec2::new(size.0 as f32, size.1 as f32));
-        let matte = MaterialDesc {
+        let matte = literal!(MaterialDesc {
             color: Color::WHITE,
             roughness: 1.0,
             ..Default::default()
-        };
+        });
         let material = ctx.gfx.create_material(matte);
         let mut renderer = Renderer3D::new(&device, &layout, output.format(), 0, &white, 4, true);
         renderer.create_material(&device, &GpuMaterialDesc::new(&matte), &textures);

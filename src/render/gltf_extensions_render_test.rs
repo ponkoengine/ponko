@@ -222,11 +222,11 @@ fn hdr_environment_lights_diffuse_and_metal_and_can_be_removed() {
     for (x, metallic) in [(-1.0, 0.0), (1.0, 1.0)] {
         let mesh = stage.mesh(
             &cube,
-            MaterialDesc {
+            literal!(MaterialDesc {
                 metallic,
                 roughness: 0.48,
                 ..Default::default()
-            },
+            }),
         );
         stage.block(mesh, vec3(x - 0.5, 0.0, -0.5), vec3(x + 0.5, 1.0, 0.5));
     }

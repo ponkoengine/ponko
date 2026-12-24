@@ -4,7 +4,7 @@ reviewer needs when a change touches them.
 
 The references live in tests/fixtures/render: a small PNG and its metadata
 (<name>.json) per image, written only by a test run with
-PONKO_UPDATE_REFERENCES=1 (see src/render/render_test_support.rs and the
+PONKO_UPDATE_REFERENCES=1 (see crates/ponko_render/src/render/render_test_support.rs and the
 book's "GPU regression tests").
 
     check-reference-images.py
