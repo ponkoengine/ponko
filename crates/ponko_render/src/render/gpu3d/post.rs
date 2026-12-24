@@ -123,6 +123,9 @@ pub struct PostChain {
     dof_on: bool,
     /// Whether motion blur runs this frame.
     blur_on: bool,
+    /// Whether a view model draws held items this frame: they go along with
+    /// the camera, so motion blur leaves them sharp.
+    pub(super) held: bool,
     /// Counts the frames prepared: film grain's seed.
     grain_frame: u32,
     /// This frame's antialiasing, and SMAA's passes while it is the mode.
@@ -598,6 +601,7 @@ impl PostChain {
             bloom_on: false,
             dof_on: false,
             blur_on: false,
+            held: false,
             grain_frame: 0,
             aa: AntiAliasing::None,
             smaa: None,
@@ -639,13 +643,16 @@ impl PostChain {
     ) {
         let jump = self.prepare_auto_exposure(device, post, size, reset);
         self.grain_frame = self.grain_frame.wrapping_add(1);
-        let post_uniform = PostUniform::new(post, lut.map(|(_, n)| n))
+        let mut post_uniform = PostUniform::new(post, lut.map(|(_, n)| n))
             .scaled(post, size, window)
             .camera(camera.0, camera.1)
             .hdr(self.hdr_headroom)
             .background([self.background.r, self.background.g, self.background.b])
             .adapt(post, dt, jump)
             .motion(post, current, previous, self.grain_frame);
+        if self.held {
+            post_uniform.blur[2] = 1.0 - super::view_model::VIEW_MODEL_DEPTH;
+        }
         let post_uniform = bytemuck::bytes_of(&post_uniform);
         self.mirror
             .upload(queue, Upload::Uniforms, &self.buffer, 0, post_uniform);
