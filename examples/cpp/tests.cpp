@@ -1429,7 +1429,7 @@ static void events() {
 }
 
 static void rng_matches_rust() {
-    // The same numbers as Rust's Rng (pinned in src/random.rs).
+    // The same numbers as Rust's Rng (pinned in crates/ponko_base/src/random.rs).
     ponko::rng r(42);
     CHECK(r.u64() == 0xc757960b442b0ac3ull);
     CHECK(r.u64() == 0x4bb22a7f77ff8c6cull);
@@ -1437,7 +1437,7 @@ static void rng_matches_rust() {
     CHECK(ponko::random(7).stream(3).u64() == 0x6045c0e00af2e148ull);
     ponko::rng f(1);
     for (int i = 0; i < 1000; ++i) { float x = f.f32(); CHECK(x >= 0 && x < 1); CHECK(f.below(10) < 10); }
-    // unit_vec2: the same bits as Rust's (pinned in src/random.rs), no sin or cos involved.
+    // unit_vec2: the same bits as Rust's (pinned in crates/ponko_base/src/random.rs), no sin or cos involved.
     ponko::rng d(42);
     const std::uint32_t expected[4][2] = {
         {0xbf7ffc9fu, 0xbc266865u}, {0x3f2e9265u, 0xbf3b3eb5u}, {0xbf70cf38u, 0x3eadbea9u}, {0xbd82aa6bu, 0xbf7f7a7au}};
@@ -5984,11 +5984,16 @@ static void controllers() {
         CHECK(ctx.player_connected(0) && ctx.player_device(0) == ponko::input_device::of(*pad));
         CHECK(!ctx.join_pressed(PONKO_GAMEPAD_START));
         ctx.set_action("start", ponko::action::button({ponko::action_binding::button(ponko::any_gamepad, PONKO_GAMEPAD_START)}));
-        ctx.set_action("start.p1", ctx.actions().get("start")->for_pad(ponko::player_gamepad(0)));
-        CHECK(ctx.action_down("start") && ctx.action_down("start.p1"));
+        CHECK(ctx.action_down("start") && ctx.player(0).action_down("start"));
+        CHECK(!ctx.player(1).action_down("start") && !ctx.player(1).connected());
+        CHECK(ctx.player(0).action_glyphs("start").size() == 1);
+        ctx.set_player_action(0, "start", ponko::action::button({ponko::action_binding::button(ponko::any_gamepad, PONKO_GAMEPAD_SELECT)}));
+        CHECK(ctx.action_down("start") && !ctx.player(0).action_down("start"));
+        ctx.assign_player(1, ponko::input_device::keyboard_right());
+        CHECK(ctx.player_device(1) == ponko::input_device::keyboard_right());
+        ctx.unassign_player(1);
         ctx.unassign_player(0);
         CHECK(!ctx.player_device(0));
-        CHECK(ctx.action_down("start") && !ctx.action_down("start.p1"));
 
         ponko::glyph_atlas atlas(32);
         std::uint32_t w = 0, h = 0;

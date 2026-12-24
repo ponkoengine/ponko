@@ -73,19 +73,7 @@ impl Page {
     fn schema_of(&self, part: &str, name: &str) -> Value {
         let schema = self.fields(part)[name].clone();
         let open = PLACES.contains(&part) || part.is_empty() || matches!(name, "around" | "colors");
-        let Some(inner) = fields::optional(&schema).filter(|_| !open) else {
-            return schema;
-        };
-        let mut out = inner.clone();
-        for (key, value) in schema
-            .as_object()
-            .into_iter()
-            .flatten()
-            .filter(|(key, _)| *key != "anyOf")
-        {
-            out[key.as_str()] = value.clone();
-        }
-        out
+        if open { schema } else { crate::schema::always(&schema) }
     }
 
     fn part(&self, part: &str) -> &Value {

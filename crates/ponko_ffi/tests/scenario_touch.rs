@@ -99,7 +99,7 @@ fn a_tapped_scenario_presses_the_action_bound_to_taps() {
         let s = ponko_input_scenario_new();
         assert_eq!(ponko_input_scenario_tap(s, 2, at(40.0, 50.0)), PONKO_OK);
         assert_eq!(
-            ponko_input_scenario_expect_action(s, 2, c"fire".as_ptr(), 1, -1, -1),
+            ponko_input_scenario_expect_action(s, 2, c"fire".as_ptr(), u32::MAX, 1, -1, -1),
             PONKO_OK,
             "{}",
             last_error()

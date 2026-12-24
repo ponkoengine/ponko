@@ -129,7 +129,7 @@ fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     };
     let left = if mixed { rect.left() + 8.0 } else { tile.right() + 6.0 };
     let inside = Rect::from_min_max(pos2(left, rect.top()), rect.max - Vec2::new(20.0, 0.0));
-    field_text(ui, inside, &shown, color);
+    field_text(ui, inside, &fitting(ui, &shown, inside.width()), color);
     pick::caret(ui, rect);
     if let Some(file) = response.dnd_release_payload::<DraggedFile>().filter(|f| fits(f)) {
         *value = json!(file.0);
@@ -233,6 +233,35 @@ fn moved(names: &[String], name: &str) -> Option<String> {
     let same = names.iter().find(|n| file(n) == file(name));
     same.or_else(|| names.iter().find(|n| stem(n).is_some() && stem(n) == stem(name)))
         .cloned()
+}
+
+/// `text`, with dots in the middle if there is less room: the end of a
+/// file's name says as much as its start.
+fn fitting(ui: &Ui, text: &str, room: f32) -> String {
+    let font = crate::theme::regular(size::BODY);
+    let wide = |text: &str| {
+        ui.painter()
+            .layout_no_wrap(text.to_string(), font.clone(), egui::Color32::WHITE)
+            .size()
+            .x
+    };
+    let all = wide(text);
+    if all <= room {
+        return text.to_string();
+    }
+    let letters: Vec<char> = text.chars().collect();
+    let mut keep = (letters.len() as f32 * room / all) as usize;
+    while keep > 6 {
+        let end = keep * 3 / 5;
+        let start: String = letters[..keep - end].iter().collect();
+        let end: String = letters[letters.len() - end..].iter().collect();
+        let short = format!("{start}…{end}");
+        if wide(&short) <= room {
+            return short;
+        }
+        keep -= 1;
+    }
+    text.to_string()
 }
 
 /// A file's name without its folder.

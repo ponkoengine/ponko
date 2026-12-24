@@ -10,14 +10,13 @@
 //! asset pack ([`pack`]); `ponko textures` compresses a folder's images
 //! into KTX2 textures ([`textures`], feature `textures`); `ponko cook`
 //! turns source assets into runtime-ready ones ([`cook`]); `ponko editor`
-//! starts the editor ([`editor_app`]; [`editor`] is the one before it). Arguments are parsed by hand.
+//! starts the editor ([`editor`]). Arguments are parsed by hand.
 
 #![deny(missing_docs)]
 
 mod blender;
 mod cook;
 mod editor;
-mod editor_app;
 mod image_diff;
 mod pack;
 mod package;
@@ -118,18 +117,7 @@ fn run(args: &[String]) -> Result<String, String> {
         }
         "editor" => {
             let dir = std::env::current_dir().map_err(|e| format!("can't read the current folder: {e}"))?;
-            let Some(("--old", rest)) = rest.split_first().map(|(first, rest)| (first.as_str(), rest)) else {
-                return editor_app::run(rest, &dir);
-            };
-            if rest
-                .iter()
-                .take_while(|a| *a != "--")
-                .any(|a| a == "-h" || a == "--help")
-            {
-                return Ok(editor::USAGE.to_string());
-            }
-            let options = editor::Options::parse(rest)?;
-            editor::editor_command(&options, &dir, editor::settings_path().as_deref())
+            editor::run(rest, &dir)
         }
         "pack" => {
             if rest.iter().any(|a| a == "-h" || a == "--help") {
@@ -180,7 +168,7 @@ fn run(args: &[String]) -> Result<String, String> {
             None => Ok(USAGE.to_string()),
             Some("image-diff") => Ok(image_diff::USAGE.to_string()),
             Some("new") => Ok(new::USAGE.to_string()),
-            Some("editor") => Ok(editor_app::USAGE.to_string()),
+            Some("editor") => Ok(editor::USAGE.to_string()),
             Some("package") => Ok(package::USAGE.to_string()),
             Some("notices") => Ok(package::NOTICES_USAGE.to_string()),
             Some("pack") => Ok(pack::USAGE.to_string()),
@@ -253,13 +241,11 @@ mod tests {
     }
 
     #[test]
-    fn help_for_editor_is_about_the_new_one_unless_asked_for_the_old() {
+    fn help_for_editor_lists_its_options() {
         for args in [&["help", "editor"][..], &["editor", "--help"]] {
             let out = run_str(args).unwrap();
-            assert!(out.contains("--open <file>") && out.contains("--old"), "{out}");
+            assert!(out.contains("--open <file>"), "{out}");
         }
-        let old = run_str(&["editor", "--old", "--help"]).unwrap();
-        assert!(old.contains("PONKO_EDITOR"), "{old}");
         assert!(run_str(&[]).unwrap().contains("ponko editor"));
     }
 

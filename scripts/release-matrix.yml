@@ -200,15 +200,6 @@ jobs:
         run: |
           cargo test -p ponko --no-fail-fast --features 3d,system-fonts --test text_shaping
           cargo test -p ponko --no-fail-fast --features 3d,system-fonts --lib text
-      # The editor as an app: documents, undo, saving scenes and prefabs,
-      # cooking and play mode, all without a window; then its panels (the
-      # inspector's modules with the editor on: file picker, path field,
-      # keys after a dialog, asset panel).
-      - name: "test-features / Tests, editor"
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' && env.LINUX_FEATURES == 'true' }}
-        run: |
-          cargo test -p ponko --no-fail-fast --features editor --lib editor
-          cargo test -p ponko --no-fail-fast --features editor --lib inspector
       # A game drawn into its host's texture (skipped without a GPU).
       - name: "test-features / Tests, embed"
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && env.LINUX_FEATURES == 'true' }}
@@ -235,12 +226,12 @@ jobs:
           cargo test -p ponko --no-fail-fast --features lobby,webrtc --lib net::rtc
           cargo test -p ponko_lobby --no-fail-fast --features webrtc --test webrtc
           cargo test -p ponko_ffi --no-fail-fast --features webrtc --test rtc
-      # The C library's optional features: the editor, system fonts,
+      # The C library's optional features: system fonts,
       # accessibility and Basis Universal (their C functions fail with an
       # error naming the feature without them).
       - name: "test-features / Tests, C library with optional features"
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && env.LINUX_FEATURES == 'true' }}
-        run: cargo test -p ponko_ffi --no-fail-fast --features editor,system-fonts,accessibility,basis-universal --test text_shaping --test ui_access --test access --test compressed_textures
+        run: cargo test -p ponko_ffi --no-fail-fast --features system-fonts,accessibility,basis-universal --test text_shaping --test ui_access --test access --test compressed_textures
       # Code mods from C: looking up and calling a mod's function, the
       # entities and prefabs a mod may reach (without the feature the calls
       # say code mods are not compiled in, which the default run covers).

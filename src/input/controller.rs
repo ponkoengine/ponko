@@ -10,7 +10,7 @@ use glam::{Vec2, Vec3};
 
 use super::gamepad_extras::{GamepadOutput, GamepadTouchpadFinger};
 use super::since::Since;
-use super::{Gamepad, GamepadAxis, GamepadButton, Input, MAX_GAMEPADS};
+use super::{Gamepad, GamepadAxis, GamepadButton, Input, KeyboardHalf, MAX_GAMEPADS};
 use crate::actions::PRESS_THRESHOLD;
 
 /// The button-label family of a controller, for prompts: which name and
@@ -440,6 +440,10 @@ pub enum InputDevice {
     KeyboardMouse,
     /// One gamepad, by slot.
     Gamepad(Gamepad),
+    /// Half of the keyboard, for two players on one. Only
+    /// [`Input::assign_player`] takes it: [`Input::last_device`] is
+    /// `KeyboardMouse` for every key.
+    KeyboardHalf(KeyboardHalf),
 }
 
 impl InputDevice {
@@ -453,6 +457,15 @@ impl InputDevice {
         match self {
             InputDevice::Gamepad(pad) => Some(pad),
             _ => None,
+        }
+    }
+
+    /// Whether both have a key or button in common: the whole keyboard and
+    /// half of it.
+    fn overlaps(self, other: Self) -> bool {
+        match (self, other) {
+            (Self::KeyboardMouse, Self::KeyboardHalf(_)) | (Self::KeyboardHalf(_), Self::KeyboardMouse) => true,
+            _ => self == other,
         }
     }
 }
@@ -749,6 +762,9 @@ impl Input {
     /// player number out of range. A pad keeps its player while unplugged
     /// and when it reconnects into its old slot.
     ///
+    /// Two can share a keyboard with a [half](KeyboardHalf) each. Someone
+    /// who had the whole keyboard keeps the other half.
+    ///
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::input::{Gamepad, InputDevice};
@@ -766,9 +782,13 @@ impl Input {
             return false;
         }
         for p in &mut self.controllers.players {
-            if *p == Some(device) {
-                *p = None;
-            }
+            *p = match (*p, device) {
+                (Some(InputDevice::KeyboardMouse), InputDevice::KeyboardHalf(half)) => {
+                    Some(InputDevice::KeyboardHalf(half.other()))
+                }
+                (Some(had), _) if had.overlaps(device) => None,
+                (had, _) => had,
+            };
         }
         self.controllers.players[player] = Some(device);
         self.refresh_actions_for(true);
@@ -805,7 +825,8 @@ impl Input {
         self.controllers.players.get(player).copied().flatten()
     }
 
-    /// The player that holds `device`, if any.
+    /// The player that holds `device`, if any. Half a keyboard is held by
+    /// whoever has all of it too, and the keyboard by the first with a half.
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -815,7 +836,10 @@ impl Input {
     /// ```
     #[must_use]
     pub fn player_of(&self, device: InputDevice) -> Option<usize> {
-        self.controllers.players.iter().position(|&p| p == Some(device))
+        self.controllers
+            .players
+            .iter()
+            .position(|p| p.is_some_and(|had| had.overlaps(device)))
     }
 
     /// Whether `player` holds a device that is there now: the keyboard and

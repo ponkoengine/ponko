@@ -1,20 +1,20 @@
-# The new editor
+# The editor
 
 > **Maturity: [experimental](maturity.md).** Game: none. Tests: the unit tests
 > of `crates/ponko_editor`, without a window. Platforms: no
 > recorded run. Graphics: no recorded run. Missing: a game built with it, and
 > recorded runs on Linux, macOS and Windows.
 
-The new editor is a program of its own that is still being built: it opens,
-edits and plays 2D and 3D levels. What it can't do yet, the
-[editor before it](editor.md) can, with `ponko editor --old`.
+The editor is a program of its own that opens, edits and plays 2D and 3D
+levels. It is still being built: terrain, tile maps, particles, materials and
+animation graphs are written as files or in code for now.
 
 ```sh
 ponko editor                 # the start page: new projects and recent ones
 ponko editor games/yard      # the project in that folder
 ```
 
-![A level in the new editor](images/new-editor.jpg)
+![A level in the editor](images/new-editor.jpg)
 
 The level is in the middle, its entities are on the left, the components of
 the selected ones on the right, and the project's files and the game's output
@@ -252,6 +252,25 @@ on it takes that back.
 In 2D it is the background, the light, where the camera starts, and the edges
 it never shows past. [Light and sky of a level](looks.md) has what is written
 in the file.
+
+## Materials
+
+A [material](materials.md) says what a surface looks like. Open one from the
+**Files** panel: the picture shows it on a ball, a box or a model of your game,
+and the settings beside it change it there and in the level at once. It is
+saved by itself, and **Undo** takes a change back.
+
+- **From images**: select those of a downloaded set, or one of them, and choose
+  **Make a Material** in their menu. Each image goes where its name says: color,
+  bumps, roughness. Images dropped on the picture do the same.
+- **From a model**: **Make Materials of It** in its menu writes the ones the
+  model came with as files. **Entity > Make Its Own Materials** also puts them on
+  the selected thing. The model's file stays as it is.
+- **New Material Based on It** makes a variant, such as wet stone: it is like the
+  other one but for what you change, which has a dot.
+
+Drag a material onto something in the view to put it there; with **Shift**, onto
+all its parts.
 
 ## Files
 

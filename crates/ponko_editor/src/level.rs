@@ -397,6 +397,13 @@ impl Level {
         }
     }
 
+    /// Material `name` changed: whatever has it shows it so.
+    pub fn material_changed(&mut self, name: &str) {
+        if let Some(stage) = &mut self.stage {
+            stage.material_changed(name);
+        }
+    }
+
     /// The stage, made on first use and brought up to date.
     pub fn stage(&mut self, gpu: &Gpu, assets: Option<&Path>) -> Option<&mut Stage> {
         if self.stale {

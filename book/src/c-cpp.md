@@ -764,8 +764,6 @@ binding arrives:
 | `RtcConfig::turn`, `RtcConfig::relay_only`, `RtcConfig::turn_servers` | [Peer to peer over WebRTC](webrtc.md#stun-turn-and-nats) | Not bound yet: C and C++ WebRTC endpoints take STUN servers only (`stun_urls`) |
 | `Lockstep::host_relay`, `Lockstep::join_relay`, `Lockstep::relay_lobby`, `NetMessages::host_relay`, `NetMessages::join_relay`, `NetMessages::relay_lobby` | [Lobbies, matchmaking and relays](lobby.md#game-sessions-through-the-relay) | Not bound yet; C and C++ games relay their own packets with `ponko_lobby_relay` |
 | `NetMessages::web_peer`, `WebPeer` | [Lobbies, matchmaking and relays](lobby.md#behind-a-proxy) | For game servers behind a TLS proxy, which are Rust; C and C++ hosts take UDP players only |
-| `Assets::browser_saves`, `Assets::revert_browser_save` | [Saving in a browser](editor.md#saving-in-a-browser) | A C or C++ web game keeps no files in a browser yet |
-| `Assets::browser_saves`, `Assets::revert_browser_save`, `Assets::browser_saves_persistent` | [Saving in a browser](editor.md#saving-in-a-browser) | A C or C++ web game keeps no files in a browser yet |
 | `SkeletonData::add_bone`, `SpineAtlas` | [2D skeletons](skeleton2d.md#from-c-and-c) | Skeletons come from files (Ponko's format or a Spine export and its atlas) through the assets; a memory source holds files kept in memory |
 | `Plugin::dependencies` | [Plugins for other crates](plugins.md#from-c-and-c) | C plugins (`ponko_game_plugin`) have no names or dependencies and are never duplicates |
 | `Ctx::project` | [The project file](project.md#code-has-the-last-word) | Not bound yet: a tool reads the same from the control endpoint's `capabilities` |

@@ -141,7 +141,6 @@ not measured again.
 | `online.md` | — | | | | |
 | `cli.md` | — | | | | |
 | `inspector.md` | — | | | | |
-| `editor.md` | — | | | | |
 | `new-editor.md` | — | | | | |
 | `debug-draw.md` | — | | | | |
 | `hot-patching.md` | — | | | | |

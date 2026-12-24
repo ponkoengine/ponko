@@ -1,294 +1,104 @@
-//! `ponko editor --old`: opens a game in edit mode. The editor is the game's own
-//! binary, built with the engine's `editor` feature and started with
-//! `PONKO_EDITOR` set: only the game's build knows its components, systems,
-//! assets and rendering, so the editor runs inside it rather than attaching
-//! to it from outside. This command is the `cargo run` that does that.
+//! `ponko editor`: starts the editor (`crates/ponko_editor`). It is a
+//! program of its own: the one installed beside this one, else the one of
+//! an engine checkout, which is built first.
 
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub(crate) const USAGE: &str = "\
-ponko editor --old: open a game in the editor
+ponko editor: make and edit games
 
-Usage: ponko editor --old [<project> | --last] [--open <file>] [--bin <name> | --example <name>]
-                    [-p <package>] [--features <list>] [--release] [--print]
-                    [-- <game arguments>]
-       ponko editor --old --recent
+Usage: ponko editor [<project>] [--open <file>]
 
-Builds the game with the engine's `editor` feature and runs it in edit mode
-(PONKO_EDITOR): its setup runs, time is paused, and its window becomes the
-editor (hierarchy, inspector, viewport with gizmos, undo, save). The game's
-dependency on the engine must be named `ponko`; inside the engine's own
-repository its examples are run with `--features editor`.
+Opens the editor: its start screen, or a project. In a project's folder
+`ponko editor` opens that project.
 
 Arguments:
-  <project>                  The game's folder (default: the current one)
+  <project>       The game's folder
 
 Options:
-  --open <file>              A scene or prefab file in assets/ to open
-                             (default: the world the game's setup makes)
-  --bin <name>               Run this binary of the package
-  --example <name>           Run this example instead
-  -p, --package <name>       The package to run, in a workspace
-  --features <list>          More Cargo features to build with
-  --release                  An optimized build
-  --print                    Print the command instead of running it
-  --last                     The project opened last, at the file opened last
-  --recent                   List the recent projects and their files
+  --open <file>   A level or another file of its assets folder to open
 
-The editor remembers its layout, recent projects and files, and rebound
-shortcuts in editor.json: in $PONKO_CONFIG_DIR if set, else %APPDATA%\\ponko
-(Windows), ~/Library/Application Support/ponko (macOS), or
-$XDG_CONFIG_HOME/ponko or ~/.config/ponko.
+From a checkout of the engine the editor is built the first time, which
+takes some minutes; after that it opens at once.
 
-Guide: https://ponko.dev/guide/editor.html";
+Guide: https://ponko.dev/guide/new-editor.html";
 
-/// What `ponko editor --old` was asked for.
-#[derive(Debug, Default, Clone, PartialEq)]
-pub(crate) struct Options {
-    /// The game's folder.
-    pub project: Option<PathBuf>,
-    /// The scene or prefab to open, relative to the game's assets.
-    pub open: Option<String>,
-    /// Cargo's target selection and the like, passed to `cargo run`.
-    pub cargo_args: Vec<String>,
-    /// Features asked for with `--features`, joined to the editor's.
-    pub features: Vec<String>,
-    pub print: bool,
-    /// Open the project (and file) opened last.
-    pub last: bool,
-    /// List the recent projects instead of running.
-    pub recent: bool,
-    /// Arguments after `--`, for the game.
-    pub game_args: Vec<String>,
+/// What the editor's program is called.
+const PROGRAM: &str = "ponko_editor";
+
+/// The checkout `from` is in: the closest folder around it that has the
+/// editor's crate.
+fn checkout(from: &Path) -> Option<PathBuf> {
+    from.ancestors()
+        .find(|folder| folder.join("crates").join(PROGRAM).join("Cargo.toml").is_file())
+        .map(Path::to_path_buf)
 }
 
-impl Options {
-    pub(crate) fn parse(args: &[String]) -> Result<Self, String> {
-        let mut o = Options::default();
-        let mut it = args.iter();
-        while let Some(arg) = it.next() {
-            let mut value = |name: &str| {
-                it.next()
-                    .cloned()
-                    .ok_or_else(|| format!("{name} needs a value\n\n{USAGE}"))
-            };
-            match arg.as_str() {
-                "--" => {
-                    o.game_args = it.by_ref().cloned().collect();
-                }
-                "--open" => o.open = Some(value(arg)?),
-                "--features" | "-F" => o.features.push(value(arg)?),
-                "--bin" | "--example" | "-p" | "--package" => {
-                    let v = value(arg)?;
-                    o.cargo_args.push(arg.clone());
-                    o.cargo_args.push(v);
-                }
-                "--release" => o.cargo_args.push(arg.clone()),
-                "--print" => o.print = true,
-                "--last" => o.last = true,
-                "--recent" => o.recent = true,
-                other if other.starts_with('-') => {
-                    return Err(format!("unknown option `{other}`\n\n{USAGE}"));
-                }
-                path if o.project.is_none() => o.project = Some(PathBuf::from(path)),
-                extra => {
-                    return Err(format!(
-                        "one project only (`{extra}` too); open a file with `--open <file>`\n\n{USAGE}"
-                    ));
-                }
+/// The command that starts the editor with `args`: the program in `beside`,
+/// else the first of `places` that is in a checkout.
+fn command(args: &[String], beside: Option<&Path>, places: &[&Path]) -> Result<Command, String> {
+    let program = format!("{PROGRAM}{}", std::env::consts::EXE_SUFFIX);
+    if let Some(program) = beside.map(|folder| folder.join(program)).filter(|p| p.is_file()) {
+        let mut command = Command::new(program);
+        command.args(args);
+        return Ok(command);
+    }
+    let Some(root) = places.iter().find_map(|place| checkout(place)) else {
+        return Err(
+            "the editor isn't installed beside this program. Get it from a checkout of the engine:\n  \
+                    git clone https://github.com/ponkoengine/ponko\n  \
+                    cargo install --path ponko/crates/ponko_editor"
+                .into(),
+        );
+    };
+    let mut command = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+    // Optimized: large levels are worth the longer first build.
+    command
+        .args(["run", "--quiet", "--release", "-p", PROGRAM, "--manifest-path"])
+        .arg(root.join("Cargo.toml"))
+        .arg("--")
+        .args(args);
+    Ok(command)
+}
+
+/// Runs `ponko editor` with `args`; returns what to print.
+pub(crate) fn run(args: &[String], cwd: &Path) -> Result<String, String> {
+    if args.iter().any(|a| a == "-h" || a == "--help") {
+        return Ok(USAGE.to_string());
+    }
+    let mut args = args.to_vec();
+    let mut project = false;
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "--open" => {
+                rest.next().ok_or_else(|| format!("--open needs a value\n\n{USAGE}"))?;
             }
-        }
-        if o.last && o.project.is_some() {
-            return Err(format!("--last or a project, not both\n\n{USAGE}"));
-        }
-        Ok(o)
-    }
-}
-
-/// The editor's settings file (the engine's `inspector_settings.rs` writes
-/// it; the CLI only reads its recent projects).
-pub(crate) fn settings_path() -> Option<PathBuf> {
-    let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
-    let dir = if let Some(dir) = var("PONKO_CONFIG_DIR") {
-        Some(dir)
-    } else if cfg!(windows) {
-        var("APPDATA").map(|d| d.join("ponko"))
-    } else if cfg!(target_os = "macos") {
-        var("HOME").map(|h| h.join("Library/Application Support/ponko"))
-    } else {
-        var("XDG_CONFIG_HOME")
-            .or_else(|| var("HOME").map(|h| h.join(".config")))
-            .map(|d| d.join("ponko"))
-    };
-    dir.map(|d| d.join("editor.json"))
-}
-
-/// A recent project: its folder and its recent files, most recent first.
-#[derive(Debug, PartialEq)]
-pub(crate) struct Recent {
-    pub path: String,
-    pub files: Vec<String>,
-}
-
-/// The recent projects in settings file `path`, most recent first; none if
-/// it doesn't exist.
-pub(crate) fn recent(path: Option<&Path>) -> Result<Vec<Recent>, String> {
-    let Some(path) = path else { return Ok(Vec::new()) };
-    let text = match std::fs::read_to_string(path) {
-        Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(format!("{}: {e}", path.display())),
-    };
-    let file: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
-    let list = file.get("projects").and_then(|p| p.as_array());
-    Ok(list
-        .into_iter()
-        .flatten()
-        .filter_map(|p| {
-            Some(Recent {
-                path: p.get("path")?.as_str()?.to_string(),
-                files: p
-                    .get("files")
-                    .and_then(|f| f.as_array())
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|f| f.as_str().map(String::from))
-                    .collect(),
-            })
-        })
-        .collect())
-}
-
-/// `--recent`'s list.
-fn list_recent(projects: &[Recent]) -> String {
-    if projects.is_empty() {
-        return "no recent projects: `ponko editor --old <project>` opens one".into();
-    }
-    let mut out = String::new();
-    for p in projects {
-        out.push_str(&p.path);
-        out.push('\n');
-        for f in &p.files {
-            out.push_str(&format!("    {f}\n"));
+            other if other.starts_with('-') => return Err(format!("unknown option `{other}`\n\n{USAGE}")),
+            path if !project && cwd.join(path).join("Cargo.toml").is_file() => project = true,
+            path if !project => return Err(format!("{path} has no Cargo.toml: it isn't a project")),
+            _ => return Err(format!("one project only\n\n{USAGE}")),
         }
     }
-    out.trim_end().to_string()
-}
-
-fn cargo() -> OsString {
-    std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into())
-}
-
-/// Whether the manifest is the engine's own: its `[package]` is named
-/// `ponko`, so the feature is `editor` rather than `ponko/editor`.
-fn is_the_engine(manifest: &str) -> bool {
-    let mut in_package = false;
-    for line in manifest.lines() {
-        let line = line.trim();
-        if line.starts_with('[') {
-            in_package = line == "[package]";
-        } else if in_package
-            && let Some((key, value)) = line.split_once('=')
-            && key.trim() == "name"
-        {
-            return value.trim().trim_matches('"') == "ponko";
-        }
+    // The project one stands in; the engine's own checkout isn't one.
+    if !project && cwd.join("Cargo.toml").is_file() && checkout(cwd).as_deref() != Some(cwd) {
+        args.insert(0, ".".into());
     }
-    false
-}
-
-/// The `cargo run` that opens the game in the editor; `manifest` is the
-/// text of the project's Cargo.toml.
-pub(crate) fn command(options: &Options, project: &Path, manifest: &str) -> Command {
-    let editor = if is_the_engine(manifest) {
-        "editor"
-    } else {
-        "ponko/editor"
-    };
-    let features = std::iter::once(editor.to_string())
-        .chain(options.features.iter().cloned())
-        .collect::<Vec<_>>()
-        .join(",");
-    let mut cmd = Command::new(cargo());
-    cmd.current_dir(project)
-        .arg("run")
-        .args(&options.cargo_args)
-        .args(["--features", &features])
-        .env("PONKO_EDITOR", options.open.as_deref().unwrap_or("1"))
-        // An editor run never quits by itself or takes screenshots.
-        .env_remove("PONKO_SMOKE")
-        .env_remove("PONKO_SHOT");
-    if !options.game_args.is_empty() {
-        cmd.arg("--").args(&options.game_args);
+    let own = std::env::current_exe().ok();
+    let beside = own.as_deref().and_then(Path::parent);
+    let mut command = command(&args, beside, &[cwd, Path::new(env!("CARGO_MANIFEST_DIR"))])?;
+    if command.get_args().any(|a| a == "--manifest-path") {
+        eprintln!("Starting the editor (the first time it is built, which takes some minutes)...");
     }
-    cmd
-}
-
-/// The command as a shell line, for `--print`.
-fn describe(cmd: &Command) -> String {
-    let mut line = String::new();
-    for (key, value) in cmd.get_envs() {
-        if let Some(value) = value {
-            line.push_str(&format!("{}={} ", key.to_string_lossy(), value.to_string_lossy()));
-        }
-    }
-    line.push_str(&cmd.get_program().to_string_lossy());
-    for arg in cmd.get_args() {
-        line.push(' ');
-        line.push_str(&arg.to_string_lossy());
-    }
-    if let Some(dir) = cmd.get_current_dir() {
-        line = format!("(cd {} && {line})", dir.display());
-    }
-    line
-}
-
-/// Runs `ponko editor --old`; returns what to print.
-/// `settings` is the editor's settings file (see [`settings_path`]).
-pub(crate) fn editor_command(options: &Options, cwd: &Path, settings: Option<&Path>) -> Result<String, String> {
-    if options.recent {
-        return Ok(list_recent(&recent(settings)?));
-    }
-    let mut options = options.clone();
-    let project = match &options.project {
-        Some(p) => cwd.join(p),
-        None if options.last => {
-            let projects = recent(settings)?;
-            let last = projects
-                .first()
-                .ok_or("no recent projects: `ponko editor --old <project>` opens one")?;
-            if options.open.is_none() {
-                options.open = last.files.first().cloned();
-            }
-            PathBuf::from(&last.path)
-        }
-        None => cwd.to_path_buf(),
-    };
-    let manifest_path = project.join("Cargo.toml");
-    let manifest = std::fs::read_to_string(&manifest_path).map_err(|e| {
-        format!(
-            "{} has no Cargo.toml ({e}): `ponko editor --old` runs a Cargo project; a native game sets PONKO_EDITOR itself",
-            project.display()
-        )
-    })?;
-    if let Some(open) = &options.open
-        && (Path::new(open).is_absolute() || open.split(['/', '\\']).any(|part| part == ".."))
-    {
-        return Err(format!(
-            "--open takes a path relative to the game's assets/, not `{open}`"
-        ));
-    }
-    let mut cmd = command(&options, &project, &manifest);
-    if options.print {
-        return Ok(describe(&cmd));
-    }
-    let status = cmd.status().map_err(|e| format!("can't run cargo: {e}"))?;
+    let status = command
+        .current_dir(cwd)
+        .status()
+        .map_err(|e| format!("can't start the editor: {e}"))?;
     if status.success() {
         Ok(String::new())
     } else {
-        Err(format!("the editor exited with {status}"))
+        Err(format!("the editor ended with {status}"))
     }
 }
 
@@ -296,143 +106,32 @@ pub(crate) fn editor_command(options: &Options, cwd: &Path, settings: Option<&Pa
 mod tests {
     use super::*;
 
-    fn parse(args: &[&str]) -> Result<Options, String> {
-        Options::parse(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>())
-    }
-
-    fn args(cmd: &Command) -> Vec<String> {
-        cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect()
-    }
-
-    fn env(cmd: &Command, key: &str) -> Option<Option<String>> {
-        cmd.get_envs()
-            .find(|(k, _)| *k == key)
-            .map(|(_, v)| v.map(|v| v.to_string_lossy().into_owned()))
-    }
-
-    const GAME: &str = "[package]\nname = \"crab-yard\"\n\n[dependencies]\nponko = \"0.1\"\n";
-    const ENGINE: &str = "[workspace]\nmembers = [\"crates/*\"]\n\n[package]\nname = \"ponko\"\n";
-
-    #[test]
-    fn options_take_a_project_a_file_cargo_selection_and_game_arguments() {
-        let o = parse(&[
-            "games/yard",
-            "--open",
-            "levels/one.json",
-            "--example",
-            "yard",
-            "--features",
-            "3d",
-            "--release",
-            "--",
-            "--fast",
-        ])
-        .unwrap();
-        assert_eq!(o.project, Some(PathBuf::from("games/yard")));
-        assert_eq!(o.open.as_deref(), Some("levels/one.json"));
-        assert_eq!(o.cargo_args, ["--example", "yard", "--release"]);
-        assert_eq!(o.features, ["3d"]);
-        assert_eq!(o.game_args, ["--fast"]);
-        assert!(parse(&["--open"]).unwrap_err().contains("--open needs a value"));
-        assert!(parse(&["--window"]).unwrap_err().contains("unknown option `--window`"));
-        assert!(parse(&["a", "b"]).unwrap_err().contains("one project only"));
+    fn words(command: &Command) -> String {
+        let words = command.get_args().map(|a| a.to_string_lossy().into_owned());
+        words.collect::<Vec<_>>().join(" ")
     }
 
     #[test]
-    fn a_game_gets_the_engines_editor_feature_and_the_file_to_open() {
-        let o = parse(&["--open", "a.json", "--bin", "game", "--features", "3d", "--", "x"]).unwrap();
-        let cmd = command(&o, Path::new("/tmp/game"), GAME);
-        assert_eq!(
-            args(&cmd),
-            ["run", "--bin", "game", "--features", "ponko/editor,3d", "--", "x"]
-        );
-        assert_eq!(env(&cmd, "PONKO_EDITOR"), Some(Some("a.json".into())));
-        assert_eq!(env(&cmd, "PONKO_SMOKE"), Some(None), "removed");
-        assert_eq!(cmd.get_current_dir(), Some(Path::new("/tmp/game")));
+    fn a_checkout_builds_and_runs_its_editor() {
+        let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let args = ["my-game".to_string(), "--open".into(), "levels/main.json".into()];
+        let command = command(&args, None, &[Path::new("/"), here]).unwrap();
+        let words = words(&command);
+        assert!(words.starts_with("run --quiet --release -p ponko_editor"), "{words}");
+        assert!(words.ends_with("-- my-game --open levels/main.json"), "{words}");
     }
 
     #[test]
-    fn the_engines_own_examples_get_its_editor_feature() {
-        let o = parse(&["--example", "editor"]).unwrap();
-        let cmd = command(&o, Path::new("."), ENGINE);
-        assert_eq!(args(&cmd), ["run", "--example", "editor", "--features", "editor"]);
-        assert_eq!(
-            env(&cmd, "PONKO_EDITOR"),
-            Some(Some("1".into())),
-            "no file: the setup's world"
-        );
-        assert!(!is_the_engine("[package]\nname = \"ponko_cli\"\n"));
-        assert!(!is_the_engine("[dependencies]\nname = \"ponko\"\n"));
+    fn without_an_editor_the_error_says_how_to_get_one() {
+        let error = command(&[], None, &[Path::new("/")]).unwrap_err();
+        assert!(error.contains("cargo install --path"), "{error}");
     }
 
     #[test]
-    fn print_shows_the_command_without_running_it() {
-        let dir = std::env::temp_dir().join(format!("ponko-editor-print-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("Cargo.toml"), GAME).unwrap();
-        let o = parse(&["--open", "levels/one.json", "--print"]).unwrap();
-        let line = editor_command(&o, &dir, None);
-        let missing = editor_command(&parse(&["--print", "nowhere"]).unwrap(), &dir, None);
-        let escape = editor_command(&parse(&["--print", "--open", "../x.json"]).unwrap(), &dir, None);
-        let _ = std::fs::remove_dir_all(&dir);
-        let line = line.unwrap();
-        assert!(
-            line.contains("PONKO_EDITOR=levels/one.json") && line.ends_with("run --features ponko/editor)"),
-            "{line}"
-        );
-        assert!(missing.unwrap_err().contains("no Cargo.toml"));
-        assert!(escape.unwrap_err().contains("relative to the game's assets"));
-    }
-
-    /// The engine's settings tests read the same fixture.
-    fn fixture() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/editor-settings.json")
-    }
-
-    #[test]
-    fn recent_lists_the_projects_the_editor_remembered() {
-        let projects = recent(Some(&fixture())).unwrap();
-        assert_eq!(
-            projects,
-            [
-                Recent {
-                    path: "/home/me/games/space".into(),
-                    files: vec!["levels/one.json".into(), "prefabs/ship.json".into()],
-                },
-                Recent {
-                    path: "/home/me/games/farm".into(),
-                    files: vec![],
-                },
-            ]
-        );
-        let o = parse(&["--recent"]).unwrap();
-        let listed = editor_command(&o, Path::new("."), Some(&fixture())).unwrap();
-        assert_eq!(
-            listed,
-            "/home/me/games/space\n    levels/one.json\n    prefabs/ship.json\n/home/me/games/farm"
-        );
-        let none = editor_command(&o, Path::new("."), Some(Path::new("/nowhere/editor.json"))).unwrap();
-        assert!(none.starts_with("no recent projects"), "{none}");
-    }
-
-    #[test]
-    fn last_opens_the_last_project_at_its_last_file() {
-        let o = parse(&["--last", "--print"]).unwrap();
-        // The fixture's project has no Cargo.toml here: the error names it.
-        let err = editor_command(&o, Path::new("."), Some(&fixture())).unwrap_err();
-        assert!(err.contains("/home/me/games/space"), "{err}");
-        assert!(parse(&["--last", "games/a"]).unwrap_err().contains("not both"));
-
-        let dir = std::env::temp_dir().join(format!("ponko-editor-last-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("Cargo.toml"), GAME).unwrap();
-        let settings = dir.join("editor.json");
-        let json =
-            serde_json::json!({ "projects": [{ "path": dir.display().to_string(), "files": ["levels/two.json"] }] });
-        std::fs::write(&settings, json.to_string()).unwrap();
-        let line = editor_command(&o, Path::new("/"), Some(&settings));
-        let _ = std::fs::remove_dir_all(&dir);
-        let line = line.unwrap();
-        assert!(line.contains("PONKO_EDITOR=levels/two.json"), "{line}");
+    fn a_folder_without_a_project_is_an_error() {
+        let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let error = run(&["no-such-game".into()], here).unwrap_err();
+        assert!(error.contains("no Cargo.toml"), "{error}");
+        assert!(run(&["--fast".into()], here).unwrap_err().contains("unknown option"));
     }
 }
