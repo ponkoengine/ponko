@@ -4145,7 +4145,11 @@ dependencies = [
 name = "ponko_base"
 version = "0.2.0"
 dependencies = [
+ "glam 0.34.2",
+ "ponko_ecs",
+ "serde",
  "serde_json",
+ "web-time",
 ]
 
 [[package]]

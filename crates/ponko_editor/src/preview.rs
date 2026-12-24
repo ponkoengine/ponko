@@ -6,10 +6,10 @@ use std::path::Path;
 use std::sync::mpsc::{Receiver, channel};
 
 use eframe::egui::{
-    self, Align, Align2, Color32, ColorImage, CornerRadius, Frame, Id, Key, Layout, Margin, Modifiers, Order,
-    PointerButton, Pos2, Rect, RichText, ScrollArea, Sense, Stroke, TextureHandle, TextureOptions, Ui, UiBuilder, Vec2,
+    self, Align, Align2, Color32, ColorImage, CornerRadius, Frame, Id, Key, Layout, Margin, Modifiers, Order, Pos2,
+    Rect, RichText, ScrollArea, Sense, Stroke, TextureHandle, TextureOptions, Ui, UiBuilder, Vec2,
 };
-use ponko::prelude::{Color, Vec2 as Point};
+use ponko::prelude::Color;
 use serde_json::json;
 
 use crate::document::Document;
@@ -20,7 +20,7 @@ use crate::pieces::Contents;
 use crate::project::{AssetKind, Project};
 use crate::stage::{Look, Stage};
 use crate::theme::{self, size, space};
-use crate::view::{Camera, Kind};
+use crate::turntable::Turntable;
 use crate::{files, icons, studio, thumbnails, widgets};
 
 /// The most of a text that is shown.
@@ -56,12 +56,7 @@ enum Read {
 
 /// A file on a stage, to be looked at from all sides.
 pub struct Scene {
-    pub stage: Stage,
-    pub doc: Document,
-    pub camera: Camera,
-    map: Option<Point>,
-    /// Whether the camera looks at it already.
-    pub framed: bool,
+    pub table: Turntable,
     clips: Vec<String>,
     /// The clip that plays.
     pub clip: Option<String>,
@@ -92,7 +87,7 @@ impl Preview {
     pub fn is_busy(&self) -> bool {
         match &self.show {
             Show::Reading(_) => true,
-            Show::Scene(scene) => scene.stage.is_busy() || !scene.framed,
+            Show::Scene(scene) => scene.table.is_busy(),
             _ => false,
         }
     }
@@ -279,11 +274,14 @@ impl Scene {
             Vec::new()
         };
         let mut scene = Self {
-            stage,
-            camera: studio::camera(studio::is_solid(&doc), kind == AssetKind::Terrain),
-            doc,
-            map: map.map(|(_, size)| size),
-            framed: false,
+            table: Turntable {
+                stage,
+                camera: studio::camera(studio::is_solid(&doc), kind == AssetKind::Terrain),
+                doc,
+                map: map.map(|(_, size)| size),
+                away: 1.0,
+                framed: false,
+            },
             clips,
             clip: None,
             plays: true,
@@ -299,8 +297,9 @@ impl Scene {
 
     /// Plays `clip` of model `name`, or has it stand still.
     pub fn play(&mut self, name: &str, clip: Option<String>) {
-        let Some(&id) = self.doc.ids().first() else { return };
-        self.doc.edit("Play", |tx| match &clip {
+        let doc = &mut self.table.doc;
+        let Some(&id) = doc.ids().first() else { return };
+        doc.edit("Play", |tx| match &clip {
             Some(clip) => tx.set(id, "CharacterAnimator", json!({ "file": name, "play": clip })),
             None => tx.remove(id, "CharacterAnimator"),
         });
@@ -310,25 +309,26 @@ impl Scene {
 
     /// Has the clip that plays go on from `time`.
     pub fn seek(&mut self, name: &str, time: f32) {
-        let (Some(&id), Some(clip)) = (self.doc.ids().first(), self.clip.clone()) else {
+        let (Some(&id), Some(clip)) = (self.table.doc.ids().first(), self.clip.clone()) else {
             return;
         };
         // The same time once more would be no change.
         self.again = !self.again;
         let time = if self.again { time + 1e-5 } else { time };
         let value = json!({ "file": name, "play": clip, "time": time, "fade": 0.0 });
-        self.doc.amend(id, |entity| {
+        self.table.doc.amend(id, |entity| {
             entity.components.insert("CharacterAnimator".into(), value);
         });
-        self.stage.go_on(0.0);
+        self.table.stage.go_on(0.0);
     }
 
     /// Goes on loading; whether all of it is there.
     pub fn is_loaded(&mut self) -> bool {
-        self.stage.sync(&mut self.doc, &std::collections::HashSet::new());
+        let table = &mut self.table;
+        table.stage.sync(&mut table.doc, &std::collections::HashSet::new());
         let look = look(Color32::BLACK);
-        self.stage.draw(&self.camera, [8, 8], 1.0, &look, Vec::new());
-        self.stage.progress().is_none()
+        table.stage.draw(&table.camera, [8, 8], 1.0, &look, Vec::new());
+        table.stage.progress().is_none()
     }
 
     fn ui(&mut self, ui: &mut Ui, name: &str, back: Color32) -> Result<(), String> {
@@ -340,71 +340,13 @@ impl Scene {
 
     /// Draws it over the rest of `ui`, and lets it be turned.
     pub fn view(&mut self, ui: &mut Ui, look: &Look) -> Result<(), String> {
-        let t = theme::theme(ui);
-        let rect = ui.available_rect_before_wrap();
-        let scale = ui.ctx().pixels_per_point();
-        let pixels = [(rect.width() * scale) as u32, (rect.height() * scale) as u32];
-        if pixels[0] < 8 || pixels[1] < 8 {
-            return Ok(());
-        }
-        let size = Point::new(rect.width(), rect.height());
-        let response = ui.allocate_rect(rect, Sense::click_and_drag());
-        self.steer(ui, &response, rect);
-        self.stage.sync(&mut self.doc, &std::collections::HashSet::new());
-        if !self.framed && self.stage.progress().is_none() {
-            self.framed = true;
-            let seen = match self.map {
-                Some(map) => {
-                    studio::fit_flat(&mut self.camera, Point::ZERO, map, size);
-                    true
-                }
-                None => studio::fit(&mut self.camera, &self.stage, self.doc.ids(), size),
-            };
-            if !seen {
-                let why = self.stage.problems().next().map(|(_, _, why)| why.to_string());
-                return Err(why.unwrap_or_else(|| "Nothing in it can be seen".into()));
-            }
-            // One small sprite isn't blown up to the whole window.
-            self.camera.zoom = self.camera.zoom.min(12.0);
-        }
-        if self.clip.is_some() && self.plays && self.framed {
-            self.stage.go_on(ui.input(|i| i.stable_dt).min(0.05));
-            ui.ctx().request_repaint();
-        }
-        let picture = self.stage.draw(&self.camera, pixels, scale, look, Vec::new());
-        if self.stage.is_busy() {
-            ui.ctx().request_repaint();
-        }
-        if self.framed {
-            if let Some(picture) = picture {
-                let whole = Rect::from_min_max(Pos2::ZERO, egui::pos2(1.0, 1.0));
-                ui.painter().image(picture, rect, whole, Color32::WHITE);
-            }
+        let plays = self.clip.is_some() && self.plays;
+        let seconds = if plays {
+            ui.input(|i| i.stable_dt).min(0.05)
         } else {
-            let spin = Rect::from_center_size(rect.center(), Vec2::splat(22.0));
-            ui.put(spin, egui::Spinner::new().size(22.0).color(t.accent));
-        }
-        Ok(())
-    }
-
-    fn steer(&mut self, ui: &Ui, response: &egui::Response, rect: Rect) {
-        let by = ui.input(|i| i.pointer.delta());
-        let by = Point::new(by.x, by.y);
-        let solid = self.camera.kind == Kind::Solid;
-        if solid && response.dragged_by(PointerButton::Primary) {
-            self.camera.orbit(by);
-        } else if response.dragged() {
-            self.camera.pan(by, rect.height());
-        }
-        if response.hovered() {
-            let (scrolled, pinch) = ui.input(|i| (i.smooth_scroll_delta().y, i.zoom_delta()));
-            let factor = pinch * (scrolled * 0.004).exp();
-            if (factor - 1.0).abs() > 1e-4 {
-                let at = ui.input(|i| i.pointer.hover_pos()).unwrap_or(rect.center()) - rect.center();
-                self.camera.zoom_by(factor, Point::new(at.x, at.y));
-            }
-            ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
-        }
+            0.0
+        };
+        self.table.show(ui, look, seconds)
     }
 
     /// The bar with the clips.
@@ -440,7 +382,8 @@ impl Scene {
     }
 }
 
-fn look(back: Color32) -> Look {
+/// Only the file, on `back`.
+pub fn look(back: Color32) -> Look {
     Look {
         inset: None,
         background: color(back),

@@ -25,6 +25,7 @@ use crate::editor::{Editor, Request};
 use crate::editors::said;
 use crate::import::Target;
 use crate::pieces;
+use crate::project::AssetKind;
 use crate::theme::{size, space, theme};
 use crate::{files, icons, rearrange, widgets};
 
@@ -39,6 +40,17 @@ inventory::submit! {
         make: || Box::new(Files::default()),
     }
 }
+
+/// Something to do with files, in their menu: other modules add theirs.
+pub struct FileAction {
+    pub name: &'static str,
+    pub icon: &'static str,
+    /// Whether it is for files of these kinds together.
+    pub fits: fn(&[AssetKind]) -> bool,
+    pub run: fn(&mut Editor, &[String]),
+}
+
+inventory::collect!(FileAction);
 
 /// What is dragged out of the Files panel: the one under the pointer, all
 /// files, and all folders, which only fit into other folders.

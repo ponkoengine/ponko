@@ -668,6 +668,7 @@ impl Ctx {
     pub(crate) fn render_frame(&mut self) -> FrameStatus {
         crate::crash::note_frame(self);
         crate::interact::show_prompts(self);
+        crate::ui::follow_world(self, false);
         self.draw_retained_ui();
         let capture = !self.gfx.screenshots.is_empty();
         #[cfg(feature = "3d")]

@@ -9,6 +9,7 @@
 mod contents;
 mod font;
 mod image;
+mod material;
 mod model;
 pub mod said;
 mod sheet;

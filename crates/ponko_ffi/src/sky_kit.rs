@@ -319,6 +319,9 @@ pub struct PonkoDayNight {
     pub sun_intensity: f32,
     /// The night's light under a full moon; a new moon leaves a fifth.
     pub night_light: PonkoColor,
+    /// Whether exposure, sky light, haze and colors go with the hour, as in
+    /// the ready-made looks. Default on.
+    pub looks: bool,
 }
 
 impl Versioned for PonkoDayNight {
@@ -326,7 +329,7 @@ impl Versioned for PonkoDayNight {
     const VERSION: u32 = PONKO_DAY_NIGHT_VERSION;
     fn len_of(version: u32) -> Option<usize> {
         match version {
-            1 => Some(end_of!(Self, night_light: PonkoColor)),
+            1 => Some(end_of!(Self, looks: bool)),
             _ => None,
         }
     }
@@ -344,6 +347,7 @@ fn day_to_c(d: &DayNight) -> PonkoDayNight {
         sun_color: to_c(d.sun_color),
         sun_intensity: d.sun_intensity,
         night_light: to_c(d.night_light),
+        looks: d.looks,
     }
 }
 
@@ -357,6 +361,7 @@ fn day_from_c(c: &PonkoDayNight) -> DayNight {
     d.sun_color = to_c(c.sun_color);
     d.sun_intensity = c.sun_intensity;
     d.night_light = to_c(c.night_light);
+    d.looks = c.looks;
     d
 }
 

@@ -277,7 +277,7 @@ impl Model {
             if next.scene.is_loaded() {
                 self.arrive(next);
             } else {
-                next.scene.framed = false;
+                next.scene.table.framed = false;
                 self.next = Some(next);
             }
             ui.ctx().request_repaint();
@@ -286,8 +286,8 @@ impl Model {
 
     /// What was loading is shown from now on.
     fn arrive(&mut self, mut next: Shown) {
-        let id = next.scene.doc.ids().first().copied();
-        let spots = next.scene.stage.shown(id);
+        let id = next.scene.table.doc.ids().first().copied();
+        let spots = next.scene.table.stage.shown(id);
         let bodies = spots.filter_map(|spot| spot.body.as_ref());
         let corners: Vec<Vec3> = bodies
             .flat_map(|b| b.shape.corners(&b.at).collect::<Vec<_>>())
@@ -296,7 +296,13 @@ impl Model {
         let high = corners.iter().copied().reduce(Vec3::max);
         next.size = low.zip(high).map(|(low, high)| [low, high]);
         if next.size.is_none() {
-            let why = next.scene.stage.problems().next().map(|(_, _, why)| why.to_string());
+            let why = next
+                .scene
+                .table
+                .stage
+                .problems()
+                .next()
+                .map(|(_, _, why)| why.to_string());
             self.wrong = Some((next.said, why.unwrap_or_else(|| "Nothing in it can be seen".into())));
             return;
         }
@@ -307,9 +313,9 @@ impl Model {
         let same = self.shown.as_ref().filter(|s| places(&s.said) == places(&next.said));
         let framed = same.is_some_and(|s| s.size == next.size);
         if let Some(shown) = &self.shown {
-            next.scene.camera = shown.scene.camera;
+            next.scene.table.camera = shown.scene.table.camera;
         }
-        next.scene.framed = framed;
+        next.scene.table.framed = framed;
         self.shown = Some(next);
         self.clips.seek = true;
     }
@@ -325,9 +331,9 @@ impl Model {
                     shown.stand();
                 } else {
                     let ids = std::mem::take(&mut shown.person);
-                    shown.scene.doc.edit("Go", |tx| tx.despawn(&ids));
+                    shown.scene.table.doc.edit("Go", |tx| tx.despawn(&ids));
                 }
-                shown.scene.framed = false;
+                shown.scene.table.framed = false;
             }
             if said.contains_key("collider") {
                 let hint = "What bodies touch of it";
@@ -376,15 +382,15 @@ impl Shown {
 
     /// Looks at the model alone, as near as it goes.
     fn frame(&mut self, size: egui::Vec2) {
-        let id = self.scene.doc.ids().first().copied();
+        let id = self.scene.table.doc.ids().first().copied();
         let ids: Vec<Id> = id.into_iter().collect();
         studio::fit(
-            &mut self.scene.camera,
-            &self.scene.stage,
+            &mut self.scene.table.camera,
+            &self.scene.table.stage,
             &ids,
             Point::new(size.x, size.y),
         );
-        self.scene.framed = true;
+        self.scene.table.framed = true;
     }
 }
 
@@ -446,10 +452,10 @@ impl AssetEditor for Model {
         }
         // The size is written over the head.
         if let Some(&head) = shown.person.first()
-            && let Some(at) = shown.scene.doc.component(head, "Transform3D")
+            && let Some(at) = shown.scene.table.doc.component(head, "Transform3D")
         {
             let at = crate::transform::read_3d(at).position + Vec3::Y * 0.2;
-            if let Some(at) = view::project(shown.scene.stage.lens(), at) {
+            if let Some(at) = view::project(shown.scene.table.stage.lens(), at) {
                 let at = rect.min + vec2(at.x, at.y.max(16.0));
                 let painter = ui.painter().with_clip_rect(rect);
                 painter.text(

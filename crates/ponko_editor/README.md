@@ -46,6 +46,9 @@ The rest of this page is for people who work on it.
 | `mood.rs`, `panels/level_look.rs` | The light and sky of a level: what it says, what the engine fills in for the rest, shown in the stage; the page in the inspector |
 | `sun.rs`, `tools/sun.rs` | Where the sun stands and the dial to drag it; the tool |
 | `panels/sections.rs` | A page of settings: parts that open and close, with a reset; notes, hints and chips |
+| `sheet.rs` | Files that a page edits, with undo of their own: written when a drag ends, shown before that |
+| `editors/material.rs`, `turntable.rs` | The page of a material; something to turn and look at, there and in the large preview |
+| `materials.rs`, `texture_set.rs`, `from_model.rs` | New materials: of images, by what their names say; of what a model came with; based on another |
 | `tools/transform.rs`, `gizmo.rs`, `handles.rs` | The tool that moves, turns and scales; the maths of its handles for 2D and 3D; how they are drawn and hit |
 | `tools/drag.rs`, `motion.rs`, `typed.rs`, `guides.rs` | A drag from start to end: how far, along what, in which steps, typed or as far as something else reaches |
 | `dots/`, `tools/dots.rs` | What of a component can be dragged in the view: a radius, the sides of a box, points, angles. `dots/table.rs` has a row per component of the engine, `dots/marks.rs` reads the marks of a game's own; `tools/dots.rs` draws them and takes the drag |
@@ -75,6 +78,7 @@ The rest of this page is for people who work on it.
 | `remote.rs` | The connection to a running game |
 | `code.rs` | Where a type is written; opening a line in the person's code editor |
 | `new_component.rs`, `new_code.rs` | The form for a new component of the game; the code it writes |
+| `keys.rs`, `panels/settings.rs` | Which key does what: sets like in other editors, what a person changed, clashes; the page to change it. Ask `keys::of` or `Command::shortcut` for a key, never the one it starts with |
 | `dock.rs`, `settings.rs`, `recovery.rs` | Tabs and layout; what is remembered; unsaved work after a crash |
 | `about.rs` | One line of help for each of the engine's components, its group in the list to add, and what comes along with it |
 | `logo.rs` | The logo, from `assets/branding`, unchanged |

@@ -20,7 +20,7 @@ use crate::settings::Settings;
 use crate::stage::Gpu;
 use crate::theme::{self, size, space, theme};
 use crate::widgets::{self, icon, icon_button};
-use crate::{icons, import, logo, new_component, palette, panels, playing, preview, rearrange, sizes, start};
+use crate::{icons, import, keys, logo, new_component, palette, panels, playing, preview, rearrange, sizes, start};
 
 pub struct App {
     pub editor: Editor,
@@ -41,6 +41,7 @@ impl App {
     pub fn new(ctx: &egui::Context, gpu: Option<Gpu>, settings: Settings, size: Vec2) -> Self {
         theme::install_fonts(ctx);
         theme::apply(ctx, settings.theme);
+        keys::apply(&settings.keys);
         if settings.zoom > 0.0 {
             ctx.set_zoom_factor(settings.zoom);
         }
@@ -352,7 +353,7 @@ fn menus(ui: &mut Ui, editor: &mut Editor) {
             }
             if menu == Menu::View {
                 ui.separator();
-                for panel in panels::all() {
+                for panel in panels::all().into_iter().filter(|p| p.place != panels::Place::Middle) {
                     if widgets::menu_item(ui, panel.icon, panel.title, None, true).clicked() {
                         editor.request(Request::Panel(panel.id));
                         ui.close();
@@ -450,7 +451,7 @@ fn finder(ui: &mut Ui, editor: &mut Editor) {
         small.clone(),
         t.text_faint,
     );
-    if let Some(keys) = commands::find("palette.open").and_then(|c| c.keys) {
+    if let Some(keys) = keys::of("palette.open") {
         let text = commands::keys_text(ui.ctx(), &keys);
         ui.painter()
             .text(at(rect.right() - 8.0), Align2::RIGHT_CENTER, text, small, t.text_faint);
@@ -502,7 +503,9 @@ fn status_bar(ui: &mut Ui, editor: &mut Editor) {
                                     .on_hover_text("The size of all that is selected together");
                             }
                         }
-                        if let Some((done, all)) = level.stage_now().and_then(crate::stage::Stage::progress) {
+                        // It goes on once the level is looked at again.
+                        let loading = level.stage_now().and_then(crate::stage::Stage::progress);
+                        if let Some((done, all)) = loading.filter(|_| editor.sheets.front.is_none()) {
                             ui.label(small(format!("Loading {done} of {all} assets")));
                         }
                     }
@@ -594,8 +597,10 @@ fn toasts(ctx: &egui::Context, editor: &mut Editor) {
         .order(Order::Foreground)
         .anchor(Align2::RIGHT_BOTTOM, Vec2::new(-16.0, -36.0))
         .show(ctx, |ui| {
-            ui.with_layout(Layout::bottom_up(Align::Max), |ui| {
-                for (i, toast) in editor.toasts.iter().enumerate().rev().take(4) {
+            // From the top, so that one with several lines has room for them.
+            ui.with_layout(Layout::top_down(Align::Max), |ui| {
+                let first = editor.toasts.len().saturating_sub(4);
+                for (i, toast) in editor.toasts.iter().enumerate().skip(first) {
                     let (icon, color) = match toast.weight {
                         Weight::Info => (icons::CHECK_CIRCLE, t.ok),
                         Weight::Warn => (icons::WARNING, t.warn),

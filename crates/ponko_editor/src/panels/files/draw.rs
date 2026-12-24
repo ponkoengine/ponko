@@ -434,6 +434,25 @@ impl Files {
         if !real {
             return;
         }
+        let chosen = self.chosen();
+        let kinds: Vec<_> = editor
+            .project
+            .as_ref()
+            .map_or_else(Vec::new, |p| chosen.iter().map(|name| p.kind(name)).collect());
+        let mut made = false;
+        for action in inventory::iter::<super::FileAction>.into_iter() {
+            if !item.folder && !kinds.is_empty() && (action.fits)(&kinds) {
+                if !std::mem::replace(&mut made, true) {
+                    ui.separator();
+                }
+                if entry(ui, action.icon, action.name, None, false) {
+                    (action.run)(editor, &chosen);
+                }
+            }
+        }
+        if made {
+            ui.separator();
+        }
         let looks = &mut editor.workspace.files;
         let favourite = looks.favourites.contains(&item.name);
         let text = if favourite {
@@ -451,7 +470,6 @@ impl Files {
         if one {
             ui.separator();
         }
-        let chosen = self.chosen();
         if entry(ui, icons::COPY_SIMPLE, "Duplicate", Some(Key::D), true) {
             self.duplicate(editor, &chosen);
         }
