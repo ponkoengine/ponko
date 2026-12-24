@@ -1,0 +1,35 @@
+{
+  "format": "ponko-ui-theme",
+  "version": 1,
+  "base": "dark",
+  "colors": {
+    "panel": "#241d38f2",
+    "control": "#43365f",
+    "accent": "#f0a04a",
+    "title": "#ffd98a",
+    "danger": "#d8484f"
+  },
+  "radius": 8,
+  "styles": {
+    "panel": { "border": "#6a5590", "border_width": 2, "padding": 22 },
+    "button": {
+      "focused": { "background": "#5b4a80", "border": "accent" },
+      "pressed": { "scale": 0.96 }
+    },
+    "primary": {
+      "background": "accent",
+      "color": "#241d38",
+      "focused": { "background": "#ffc070", "border": "#fff6e0" }
+    },
+    "game_title": {
+      "text_size": 84,
+      "color": "#fff6e0",
+      "text_outline": "#241d38",
+      "text_outline_width": 5,
+      "text_shadow": "#241d38",
+      "text_shadow_offset": [0, 7]
+    },
+    "hud": { "text_size": 34, "color": "#fff6e0", "text_outline": "#241d38", "text_outline_width": 3 },
+    "hint": { "background": "#241d38d8", "radius": 10, "padding": [18, 10] }
+  }
+}
