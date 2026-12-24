@@ -14,9 +14,9 @@ use ponko::embed::Embedded;
 use ponko::input::{Key, MouseButton};
 use ponko::locale::{StringTable, Strings};
 use ponko::prelude::{Color, Game};
-use ponko::ui::{ScreenMode, UiDevice, UiDirection, UiFile, UiFlawKind, UiId, UiLimits, UiPose, UiVar};
+use ponko::ui::{ScreenMode, UiDevice, UiDirection, UiFile, UiFlawKind, UiId, UiLimits, UiPose, UiRow, UiVar};
 use ponko::window::SafeInsets;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use super::tree::{self, Path};
 use super::{file_from, kinds};
@@ -389,13 +389,7 @@ impl Preview {
             }
         }
         for (name, rows) in &values.lists {
-            ui.fill(screen, name, rows, |values, row| {
-                for (name, value) in values {
-                    if let Some(value) = var(value) {
-                        row.set(name, value);
-                    }
-                }
-            });
+            ui.fill(screen, name, rows, give);
         }
         self.problems = ui.file_problems(&file).to_vec();
     }
@@ -838,8 +832,20 @@ fn var(value: &Value) -> Option<UiVar<'static>> {
     })
 }
 
+/// Gives a row of a list its values, those of a list in it too.
+fn give(values: &Row, row: &mut UiRow) {
+    for (name, value) in values {
+        if let Value::Array(rows) = value {
+            let rows = rows.iter().filter_map(Value::as_object);
+            row.fill(name, rows, |values, row| give(values, row));
+        } else if let Some(value) = var(value) {
+            row.set(name, value);
+        }
+    }
+}
+
 /// The values of one row, by name.
-type Row = BTreeMap<String, Value>;
+type Row = Map<String, Value>;
 
 /// The values a menu is shown with: those under `examples` in its files, and
 /// guesses for the rest.
@@ -901,7 +907,7 @@ impl Values {
                         return;
                     };
                     let row = file_from(file, row);
-                    let rows = rows(read, &row, &examples[name], amount);
+                    let rows = rows(read, &row, &examples[name], amount, deep);
                     self.files.extend(files(read, &row, 0));
                     self.lists.insert(format!("{prefix}{name}"), rows);
                 }
@@ -940,12 +946,22 @@ fn files(read: &dyn Fn(&str) -> Value, file: &str, deep: u32) -> Vec<String> {
     all
 }
 
+/// How many rows a list in a row of another one has at most.
+const MOST_INSIDE: usize = 20;
+
 /// The rows a list is shown with: those that the menu gives as examples, or
 /// a few with those of the file of a row.
-fn rows(read: &dyn Fn(&str) -> Value, row: &str, given: &Value, amount: Amount) -> Vec<Row> {
+fn rows(read: &dyn Fn(&str) -> Value, row: &str, given: &Value, amount: Amount, deep: u32) -> Vec<Row> {
     let mut inner = Values::default();
-    inner.add(read, row, "", amount, 1);
-    let own = inner.set;
+    // Lists in lists in lists would be very many rows.
+    if deep <= 2 {
+        inner.add(read, row, "", amount, deep + 1);
+    }
+    let mut own: Row = inner.set.into_iter().collect();
+    for (name, rows) in inner.lists {
+        let rows = rows.into_iter().take(MOST_INSIDE).map(Value::Object);
+        own.insert(name, rows.collect());
+    }
     let with = |more: &Value| {
         let mut row = own.clone();
         for (name, value) in more.as_object().into_iter().flatten() {
@@ -1066,7 +1082,7 @@ mod tests {
     fn files(name: &str) -> Value {
         match name {
             "ui/shop.json" => {
-                json!({ "format": "ponko-ui", "version": 1, "examples": { "coins": 60, "goods": [{ "title": "Rope" }, {}] }, "root": {
+                json!({ "format": "ponko-ui", "version": 1, "examples": { "coins": 60, "goods": [{ "title": "Rope", "sizes": [{ "size": "S" }] }, {}] }, "root": {
                 "kind": "column", "children": [
                     { "kind": "label", "text": "{coins} coins, {who}", "shown": "{open}" },
                     { "kind": "part", "file": "./price.json", "set": { "price": 3 } },
@@ -1076,7 +1092,9 @@ mod tests {
             "ui/price.json" => json!({ "format": "ponko-ui", "version": 1, "examples": { "price": 9 },
                 "root": { "kind": "button", "action": "buy", "text": "{price}", "enabled": "{can}" } }),
             "ui/card.json" => json!({ "examples": { "title": "A thing", "n": 2 },
-                "root": { "kind": "label", "text": "{title} {n}" } }),
+                "root": { "kind": "column", "children": [
+                    { "kind": "label", "text": "{title} {n}" }, { "kind": "list", "name": "sizes", "row": "./size.json" } ] } }),
+            "ui/size.json" => json!({ "root": { "kind": "label", "text": "{size}" } }),
             _ => Value::Null,
         }
     }
@@ -1110,7 +1128,9 @@ mod tests {
             (&goods[0]["title"], &goods[1]["title"]),
             (&json!("Rope"), &json!("A thing"))
         );
-        assert_eq!(values.files.len(), 3);
+        assert_eq!(goods[0]["sizes"], json!([{ "size": "S" }]));
+        assert_eq!(goods[1]["sizes"][4], json!({ "size": "size" }), "five as a guess");
+        assert_eq!(values.files.len(), 4);
     }
 
     #[test]
