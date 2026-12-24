@@ -826,6 +826,7 @@ static void rooms(ponko::game& game) {
 static void first_room(ponko::ctx& ctx) {
     ctx.world().reflect<Hero>({}); // what is reflected is remembered and saved
     ctx.world().reflect<Crate>({ponko::field("open", &Crate::open)});
+    ctx.world().reflect<Coin>({}); // so a coin dropped in a room is one when the hero is back
     ctx.world().reflect_resource<Room>({ponko::entity_field("root", &Room::root)});
     ctx.world().spawn(Hero{}, ponko::transform_at({48, 96}));
     go_to(ctx, "rooms/hall.tmx");
