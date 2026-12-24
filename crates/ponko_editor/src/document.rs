@@ -529,6 +529,13 @@ impl Document {
         self.changed();
     }
 
+    /// Forgets what the prefabs give that `changed` says so of, whether or not
+    /// something links to them now: undoing can bring a link back.
+    pub fn forget_given_of(&mut self, changed: impl Fn(&str) -> bool) {
+        self.given.retain(|file, _| !changed(file));
+        self.changed();
+    }
+
     pub fn is_given(&self, file: &str) -> bool {
         self.given.contains_key(file)
     }
