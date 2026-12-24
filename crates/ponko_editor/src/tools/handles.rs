@@ -209,6 +209,9 @@ pub fn readout(view: &View, at: Vec2, text: &str, note: Option<&str>) {
         view.on_screen(at + vec2(18.0, 16.0)),
         size + eframe::egui::vec2(12.0, 6.0),
     );
+    // Beside the edge of the view it goes to the other side.
+    let over = (card.max - view.rect.max).max(eframe::egui::Vec2::ZERO);
+    let card = card.translate(-over);
     painter.rect_filled(card, CornerRadius::same(4), t.raised);
     let inner = card.min + eframe::egui::vec2(6.0, 3.0);
     let below = inner + eframe::egui::vec2(0.0, amount.size().y + 2.0);

@@ -189,7 +189,7 @@ The checks that go with a feature are in the same file:
 
 | What | Where in checks.yml |
 |---|---|
-| `editor`, `video`, `lobby`, `webrtc` and the others, linted and tested | `clippy` matrix; `test-features` steps "Tests, editor", "Tests, video", "Tests, lobby client and WebRTC endpoints" |
+| `video`, `lobby`, `webrtc` and the others, linted and tested | `clippy` matrix; `test-features` steps "Tests, video", "Tests, lobby client and WebRTC endpoints" |
 | The C and C++ test programs against a library with `webrtc` | `native`: `--features control-env,webrtc` with `-DPONKO_WEBRTC=ON` |
 | The ECS hooks and required components under Miri (Tree Borrows) | `miri`, "par_for_each, tree borrows" |
 | The engine's unsafe code under Miri (the `miri` tests of `scripts/unsafe-inventory.txt`) | `miri`, "engine unsafe code, tree borrows" |

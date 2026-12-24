@@ -185,6 +185,71 @@ pub fn corner(view: &View, at: Vec2, reach: f32, may: impl Fn(Id) -> bool) -> Op
     best.map(|(_, corner)| corner)
 }
 
+/// The nearest point to point `at` of the view on an edge of something, at
+/// most `reach` points away. Of those near it the one straight across from
+/// `from` comes first: that is how wide a gap is.
+pub fn edge(view: &View, at: Vec2, reach: f32, from: Option<Vec3>, may: impl Fn(Vec3) -> bool) -> Option<Vec3> {
+    let ray = view.ray(at);
+    let mut best: Option<(f32, Vec3)> = None;
+    let mut offer = |a: Vec3, b: Vec3| {
+        let near = on_line(&ray, view.is_solid(), a, b);
+        let across = from.map(|from| nearest_on(from, a, b)).filter(|_| {
+            // Not along the edge that is measured from.
+            from.is_some_and(|from| nearest_on(from, a, b).distance(from) > 1e-3)
+        });
+        for (point, more) in [(Some(near), 0.0), (across, reach / 2.0)] {
+            let Some(point) = point else { continue };
+            let Some(there) = view.project_point(point) else {
+                continue;
+            };
+            let distance = there.distance(at) - more;
+            if distance <= reach && best.is_none_or(|(b, _)| distance < b) && may(point) {
+                best = Some((distance, point));
+            }
+        }
+    };
+    for (.., spot) in all(view) {
+        match (&spot.body, &spot.quad) {
+            (Some(body), _) if view.is_solid() => {
+                let around = body.radius / gizmo::point_size(&view.lens, body.center);
+                let middle = view.project_point(body.center);
+                if middle.is_some_and(|middle| middle.distance(at) > around * 1.5 + reach) {
+                    continue;
+                }
+                if body.shape.edge_count() <= CORNERS {
+                    body.shape.creases(&body.at, &mut offer);
+                }
+            }
+            (_, Some(quad)) if !view.is_solid() => {
+                for i in 0..4 {
+                    offer(quad.corners[i].extend(0.0), quad.corners[(i + 1) % 4].extend(0.0));
+                }
+            }
+            _ => {}
+        }
+    }
+    best.map(|(_, point)| point)
+}
+
+/// The point between `a` and `b` nearest to `point`.
+fn nearest_on(point: Vec3, a: Vec3, b: Vec3) -> Vec3 {
+    let along = b - a;
+    let part = (point - a).dot(along) / along.length_squared().max(1e-12);
+    a + along * part.clamp(0.0, 1.0)
+}
+
+/// The point between `a` and `b` nearest to `ray`.
+fn on_line(ray: &Ray, solid: bool, a: Vec3, b: Vec3) -> Vec3 {
+    if !solid {
+        return nearest_on(ray.from.truncate().extend(0.0), a, b);
+    }
+    // Seen along the ray, both are flat.
+    let flat = |v: Vec3| v - ray.dir * v.dot(ray.dir);
+    let (from, to) = (flat(a - ray.from), flat(b - ray.from));
+    let part = -from.dot(to - from) / (to - from).length_squared().max(1e-12);
+    a + (b - a) * part.clamp(0.0, 1.0)
+}
+
 /// How low what is seen of `ids` in 3D reaches.
 pub fn lowest(stage: &Stage, ids: &HashSet<Id>) -> Option<f32> {
     let corners = stage.shown(ids.iter().copied()).flat_map(|spot| corners_of(spot, true));

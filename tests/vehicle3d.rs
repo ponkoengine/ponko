@@ -497,3 +497,69 @@ fn vehicles_save_and_load_as_json() {
     world.set_json(e, "Vehicle3D", json).unwrap();
     assert_eq!(world.get::<Vehicle3D>(e), Some(&v));
 }
+
+#[test]
+fn a_car_that_loses_its_wheels_falls_and_slides_like_any_body() {
+    // Parked and asleep, or while it drives.
+    for driven in [false, true] {
+        for change in [
+            (|ctx, car| drop(ctx.world.remove::<Vehicle3D>(car))) as fn(&mut Ctx, Entity),
+            |ctx, car| ctx.world.get_mut::<Vehicle3D>(car).unwrap().wheel_count = 0,
+        ] {
+            let run = parked(slope(0.0, 0.0), 700, move |ctx, tick, car, _| {
+                if tick < 400 {
+                    let vehicle = ctx.world.get_mut::<Vehicle3D>(car).unwrap();
+                    for wheel in vehicle.wheels_mut().iter_mut().filter(|_| driven) {
+                        (wheel.brake_torque, wheel.motor_torque) = (0.0, 20.0);
+                    }
+                }
+                if tick == 400 {
+                    assert_eq!(ctx.physics3d.is_body_sleeping(car), !driven);
+                    change(ctx, car);
+                }
+            });
+            let last = run.last().unwrap();
+            assert!((last.0.y - 0.3).abs() < 0.03, "driven {driven}: it lies at {}", last.0);
+            assert!(last.1, "driven {driven}: it comes to rest and sleeps");
+        }
+    }
+}
+
+#[test]
+fn the_wheels_of_a_car_that_the_network_moves_stand_on_the_ground_roll_and_steer() {
+    let mut world = Game::new("t", 1, 1)
+        .physics3d(GRAVITY)
+        .sim_system(|ctx: &mut Ctx| {
+            let z = -10.0 * ctx.time.sim_time() as f32;
+            ctx.world
+                .query::<(&mut Vehicle3D, &mut Transform3D)>()
+                .for_each(|(car, t)| {
+                    t.position.z = z;
+                    car.wheels_mut()[0].steer_angle = 0.3;
+                });
+        })
+        .run_headless_with(60, |ctx| {
+            ctx.world.spawn(floor());
+            let mut remote = car(vec3(0.0, REST_HEIGHT, 0.0));
+            remote.1 = RigidBody3D::kinematic();
+            ctx.world.spawn(remote);
+        });
+    let mut found = None;
+    world
+        .query::<(&Vehicle3D, &Transform3D)>()
+        .for_each(|(v, t)| found = Some((*v, *t)));
+    let (vehicle, t) = found.unwrap();
+    assert_eq!((t.position.x, t.position.y), (0.0, REST_HEIGHT), "nothing pushes it");
+    for (i, wheel) in vehicle.wheels().iter().enumerate() {
+        let steer = if i == 0 { 0.3f32 } else { 0.0 };
+        assert!(wheel.grounded, "wheel {i}");
+        let rolls = 10.0 * steer.cos() / 0.35;
+        assert!((wheel.angular_velocity - rolls).abs() < 0.1, "wheel {i}: {wheel:?}");
+        assert!((wheel.local_position.y - -0.45).abs() < 1e-3, "wheel {i}: {wheel:?}");
+        let turned = Quat::from_rotation_y(-steer) * Quat::from_rotation_x(-wheel.spin);
+        assert!(
+            wheel.local_rotation.angle_between(turned) < 1e-3,
+            "wheel {i}: {wheel:?}"
+        );
+    }
+}

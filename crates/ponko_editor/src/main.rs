@@ -68,6 +68,7 @@ mod shapes;
 mod sheet;
 mod shot;
 mod similar;
+mod sizes;
 mod stage;
 mod start;
 mod studio;

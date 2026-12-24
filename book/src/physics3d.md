@@ -380,7 +380,7 @@ system:
 
 ## Vehicles
 
-`d3::Vehicle` turns a dynamic body into a car (or a truck, a buggy, anything
+`d3::Vehicle` turns a body into a car (or a truck, a buggy, anything
 on up to 8 wheels) with **raycast wheels**, the classic wheel-collider
 model: each physics step, every wheel casts a ray down from its mount,
 pushes the chassis up with a spring and a damper, spins by the torques you
@@ -492,6 +492,12 @@ so a braked car stays put on a slope its tyres can hold. Parked on still
 ground, a car falls asleep like any body. It wakes when a wheel's motor
 torque, brake torque or steering changes, and when the ground under a wheel
 moves or goes away.
+
+**Another player's car** is a kinematic body that you put where the network says.
+Give it the same `d3::Vehicle` and set only `steer_angle`: its wheels stand on the
+ground under it, roll as fast as it goes and steer, and push nothing. Take the
+component off a car, or set `wheel_count` to 0, and it falls and slides like any
+other body.
 
 The wheels are rays, so a car can't tunnel through the ground however
 fast it goes (a test drives one over a heightfield at 30 m/s), and they
