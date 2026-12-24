@@ -650,7 +650,7 @@ struct GraphJson {
     transitions: Vec<TransitionJson>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     initial: Option<String>,
-    /// Where the editor's graph window draws each state's node (and "Any
+    /// Where a graph editor draws each state's node (and "Any
     /// state"), by name: `[x, y]` from the canvas's top-left corner. The
     /// runtime reads past it; states without one are laid out in rows.
     #[serde(default, skip_serializing)]

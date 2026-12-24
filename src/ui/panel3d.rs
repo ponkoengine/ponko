@@ -375,7 +375,7 @@ impl Ctx {
             let Some(mut ui) = self.take_panel_ui(e) else {
                 continue;
             };
-            super::load_ui_files(&mut self.gfx, &mut ui);
+            super::load_ui_files(&mut self.gfx, &mut self.audio, &mut ui);
             let pointer = nearest.filter(|n| n.0 == e).map(|n| n.2);
             let full = self.retained_input(&ui, String::new());
             let mut input = if active == Some(e) {
@@ -401,8 +401,12 @@ impl Ctx {
             panel.pointer = pointer;
             ui.navigation = self.ui.navigation;
             ui.events.clock = Some(self.events.clock());
+            ui.sounds.lent = self.ui.sounds();
             ui.frame_with_text(viewport, &input, &mut self.gfx.text);
             self.input.take_used(ui.used());
+            if let Some(sound) = ui.sounds.now.take() {
+                sound.play(&mut self.audio);
+            }
             // On one of its widgets, or a press or drag on it held. (A
             // panel's modal screen doesn't take a pointer that is elsewhere.)
             over_panel |= if pointer.is_some() {
@@ -457,7 +461,7 @@ impl Ctx {
             draw.size = [texture.width(), texture.height()];
             draw.list.clear();
             std::mem::swap(&mut self.gfx.ui_list, &mut draw.list);
-            super::load_ui_files(&mut self.gfx, &mut ui);
+            super::load_ui_files(&mut self.gfx, &mut self.audio, &mut ui);
             self.draw_ui_tree(&mut ui, Vec2::new(texture.width() as f32, texture.height() as f32));
             std::mem::swap(&mut self.gfx.ui_list, &mut draw.list);
             self.ui_state.panels.draws[used] = draw;

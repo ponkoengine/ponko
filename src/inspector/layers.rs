@@ -15,15 +15,12 @@ const CELL: f32 = 18.0;
 
 /// Draws the section into `ui` and applies what was ticked in it.
 pub(super) fn panel(ui: &mut Ui, ctx: &mut Ctx) {
-    let Some(layers) = ctx.world.get_resource::<CollisionLayers>() else {
+    let layers = ctx.world.get_resource::<CollisionLayers>();
+    let Some(layers) = layers.filter(|layers| layers.names().count() > 1) else {
+        ui.label(RichText::new("none: Game::collision_layers names them").weak());
         return;
     };
     let names: Vec<&str> = layers.names().collect();
-    let count = names.len();
-    if count == 1 {
-        ui.label(RichText::new("none: Game::collision_layers names them").weak());
-        return;
-    }
     let font = TextStyle::Body.resolve(ui.style());
     let color = ui.visuals().text_color();
     let headings: Vec<_> = names

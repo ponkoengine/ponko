@@ -168,7 +168,8 @@ with `product_id`, `rumble` and `trigger_rumble`; without it a generic pad),
 `gamepad_disconnected`, `gamepad_motion` (`gyro` and
 `accel`, `[x, y, z]` each), `mouse_move` (`position`, window pixels as `[x, y]`)
 `mouse_wheel` (`delta`, in notches)
-and `mouse_motion` (`delta`, in raw mouse units, for looking around); check steps are `expect_action`, `expect_resource`
+and `mouse_motion` (`delta`, in raw mouse units, for looking around); check steps are `expect_action`
+(with `"player": 1` for one player's share), `expect_resource`
 and `expect_count`. Steps may come in any order, and a step's number in a
 failure report is its position in the file. Unknown fields, a `version` this
 engine doesn't read, more than 100,000 steps and steps past `duration` are

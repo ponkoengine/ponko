@@ -1,6 +1,5 @@
-//! Terrain files (`"format": "ponko-terrain"`, as the editor's terrain
-//! window saves them) spawned as tiles. See `TerrainTile::spawn_from_file`
-//! in Rust and the guide's editor chapter.
+//! Terrain files (`"format": "ponko-terrain"`) spawned as tiles. See
+//! `TerrainTile::spawn_from_file` in Rust and the guide's 3D chapter.
 use std::ffi::c_char;
 
 use ponko::terrain::TerrainTile;
