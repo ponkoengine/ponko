@@ -66,6 +66,7 @@ pub struct Scene {
     /// The clip that plays.
     pub clip: Option<String>,
     pub plays: bool,
+    again: bool,
 }
 
 struct Sound {
@@ -286,6 +287,7 @@ impl Scene {
             clips,
             clip: None,
             plays: true,
+            again: false,
         };
         // Standing still says most of a figure.
         let idle = scene.clips.iter().find(|clip| clip.to_lowercase().contains("idle"));
@@ -311,9 +313,13 @@ impl Scene {
         let (Some(&id), Some(clip)) = (self.doc.ids().first(), self.clip.clone()) else {
             return;
         };
+        // The same time once more would be no change.
+        self.again = !self.again;
+        let time = if self.again { time + 1e-5 } else { time };
         let value = json!({ "file": name, "play": clip, "time": time, "fade": 0.0 });
-        self.doc
-            .edit("Play", |tx| tx.set(id, "CharacterAnimator", value));
+        self.doc.amend(id, |entity| {
+            entity.components.insert("CharacterAnimator".into(), value);
+        });
         self.stage.go_on(0.0);
     }
 
@@ -352,7 +358,7 @@ impl Scene {
                     studio::fit_flat(&mut self.camera, Point::ZERO, map, size);
                     true
                 }
-                None => studio::fit(&mut self.camera, &self.stage, &self.doc, size),
+                None => studio::fit(&mut self.camera, &self.stage, self.doc.ids(), size),
             };
             if !seen {
                 let why = self.stage.problems().next().map(|(_, _, why)| why.to_string());

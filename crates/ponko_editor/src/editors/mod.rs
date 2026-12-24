@@ -6,7 +6,9 @@
 //! and an `inventory::submit! { EditorDef { .. } }`, and name the file
 //! below.
 
+mod contents;
 mod image;
+mod model;
 pub mod said;
 mod sheet;
 mod sound;

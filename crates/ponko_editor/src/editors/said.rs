@@ -116,12 +116,6 @@ impl<'a> Rows<'a> {
         said::change(self.editor, of, self.names, label, &|_| vec![(path, value.clone())]);
     }
 
-    /// Sets some values as one step.
-    pub fn set_all(&mut self, sets: &[(&[&str], Option<Value>)], label: &str) {
-        let label = self.step(label);
-        said::change(self.editor, In::Use, self.names, label, &|_| sets.to_vec());
-    }
-
     /// "Size of crab.png".
     fn step(&self, label: &str) -> String {
         match self.names {
@@ -469,6 +463,9 @@ pub fn panel(ui: &mut Ui, editor: &mut Editor, names: &[String]) {
                     heading(ui, &count(*kind, names.len()));
                 }
                 ui.push_id(kind.name(), |ui| of_kind(ui, editor, *kind, names));
+            }
+            if let ([(AssetKind::Model, _)], [one]) = (groups.as_slice(), names) {
+                super::contents::ui(ui, editor, one);
             }
         });
     });

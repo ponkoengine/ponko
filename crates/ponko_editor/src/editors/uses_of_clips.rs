@@ -26,6 +26,25 @@ fn follow(name: &str, component: &mut Value, asset: &str, old: &str, new: &str) 
             any = true;
         }
     }
+    // What a character plays over it, how fast, and what is told then.
+    let list = |key: &str| component[key].as_array().map_or(0, Vec::len);
+    for (key, count, field) in [
+        ("once", list("once"), "play".into()),
+        ("speeds", list("speeds"), Value::from(0)),
+        ("events", list("events"), "clip".into()),
+    ] {
+        for i in 0..count {
+            let one = &mut component[key][i];
+            let place = match &field {
+                Value::String(field) => one.get_mut(field.as_str()),
+                _ => one.get_mut(0),
+            };
+            if let Some(place) = place.filter(|place| **place == old) {
+                *place = Value::from(new);
+                any = true;
+            }
+        }
+    }
     any
 }
 

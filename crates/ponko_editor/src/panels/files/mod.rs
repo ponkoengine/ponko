@@ -16,7 +16,7 @@ use eframe::egui::{
 };
 use serde::{Deserialize, Serialize};
 
-pub use self::draw::bytes;
+pub use self::draw::{bytes, ghost};
 use self::list::{Item, Query, Sort, State};
 pub use self::new::NewFile;
 use super::{Panel, PanelDef, Place};
@@ -24,6 +24,7 @@ use crate::commands::COMMAND_SHIFT;
 use crate::editor::{Editor, Request};
 use crate::editors::said;
 use crate::import::Target;
+use crate::pieces;
 use crate::theme::{size, space, theme};
 use crate::{files, icons, rearrange, widgets};
 
@@ -793,7 +794,8 @@ fn take_drop(ui: &Ui, editor: &mut Editor, response: &egui::Response, folder: &s
     let names = [over.2.as_slice(), over.1.as_slice()].concat();
     let project = editor.project.as_ref();
     let moves = |name: &String| {
-        let real = project.is_some_and(|p| p.asset(name).is_some());
+        // Not what is in a model.
+        let real = pieces::file(name) == name && project.is_some_and(|p| p.asset(name).is_some());
         real && parent(name) != folder && *name != folder
     };
     let names: Vec<String> = names.into_iter().filter(moves).collect();

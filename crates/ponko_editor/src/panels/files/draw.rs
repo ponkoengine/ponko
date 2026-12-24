@@ -77,7 +77,7 @@ impl Files {
                 .filter(|i| !matches!(i.state, State::Missing | State::Code));
             let all = there.filter(|i| self.picked.contains(&i.name) || i.name == item.name);
             let (folders, files): (Vec<_>, Vec<_>) = all.partition(|i| i.folder);
-            ghost(ui, item, folders.len() + files.len());
+            ghost(ui, item.kind.icon(), &item.title, folders.len() + files.len());
             let names = |items: Vec<&Item>| items.into_iter().map(|i| i.name.clone()).collect();
             response.dnd_set_drag_payload(DraggedFile(item.name.clone(), names(files), names(folders)));
             ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
@@ -782,7 +782,7 @@ fn when(changed: Option<std::time::SystemTime>) -> String {
 }
 
 /// The name of what is dragged, beside the pointer.
-fn ghost(ui: &Ui, item: &Item, count: usize) {
+pub fn ghost(ui: &Ui, icon: &str, title: &str, count: usize) {
     let t = theme(ui);
     let Some(at) = ui.input(|i| i.pointer.hover_pos()) else {
         return;
@@ -794,7 +794,7 @@ fn ghost(ui: &Ui, item: &Item, count: usize) {
     } else {
         String::new()
     };
-    let text = format!("{}  {}{more}", item.kind.icon(), item.title);
+    let text = format!("{icon}  {title}{more}");
     let galley = painter.layout_no_wrap(text, theme::regular(size::BODY), t.text);
     let card = Rect::from_min_size(at + Vec2::new(12.0, 8.0), galley.size() + Vec2::new(16.0, 8.0));
     let round = CornerRadius::same(space::ROUND);
