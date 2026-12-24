@@ -23,6 +23,8 @@ use crate::texture::Texture;
 pub(crate) struct MaterialFiles {
     /// What is wrong in each file that was loaded.
     problems: HashMap<String, Vec<String>>,
+    /// What each was read from: itself and the files it is based on.
+    made_of: HashMap<String, Vec<String>>,
     /// The squares of a missing image, by their two colours.
     squares: HashMap<[u32; 2], Texture>,
     /// Sprite materials whose file couldn't be read: it is tried again when
@@ -90,6 +92,42 @@ impl Ctx {
     #[must_use]
     pub fn material_problems(&self, path: &str) -> &[String] {
         self.gfx.material_files.problems.get(path).map_or(&[], Vec::as_slice)
+    }
+
+    /// Reads material file `path` again, and those based on it, for all that
+    /// use them. A running game does so by itself when a file changes; this
+    /// is for a tool that changed it just now, or has it in memory.
+    ///
+    /// # Errors
+    ///
+    /// As [`load_sprite_material`](Self::load_sprite_material); the materials
+    /// are then left as they were.
+    ///
+    /// ```no_run
+    /// # fn f(ctx: &mut ponko::Ctx, shinier: &str) -> Result<(), Box<dyn std::error::Error>> {
+    /// std::fs::write("assets/materials/stone.json", shinier)?;
+    /// ctx.reload_material("materials/stone.json")?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn reload_material(&mut self, path: &str) -> Result<(), Error> {
+        self.gfx.read_material(path)?;
+        let made = &self.gfx.material_files.made_of;
+        let of_it = made.iter().filter(|(_, files)| files.iter().any(|f| f == path));
+        let names: Vec<String> = of_it.map(|(name, _)| name.clone()).collect();
+        for name in &names {
+            if self.gfx.sprite_material_names.get(name).is_some() {
+                // Read a moment ago, or told when it was loaded.
+                let _ = self.gfx.reload_sprite_material(name);
+            }
+        }
+        #[cfg(feature = "3d")]
+        {
+            let made = |name: &String| self.gfx.has_file_material(name);
+            let files: Vec<_> = names.into_iter().filter(made).map(|n| (PathBuf::new(), n)).collect();
+            self.gfx.reload_materials(&files);
+        }
+        Ok(())
     }
 }
 
@@ -180,12 +218,14 @@ impl Graphics {
         }
         let watch = look.watch.iter().filter_map(|name| self.place_of(name)).collect();
         self.watcher.watch_files(path, watch, asset);
+        self.material_files.made_of.insert(path.to_string(), look.watch);
         self.material_files.problems.insert(path.to_string(), look.problems);
     }
 
     pub(crate) fn forget_look(&mut self, path: &str, asset: Asset) {
         self.watcher.forget_named(path, asset);
         self.material_files.problems.remove(path);
+        self.material_files.made_of.remove(path);
     }
 
     /// As [`assets::place_of`].

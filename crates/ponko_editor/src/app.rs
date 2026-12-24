@@ -497,7 +497,9 @@ fn status_bar(ui: &mut Ui, editor: &mut Editor) {
                         if level.selection.len() > 1 {
                             ui.label(small(format!("{} selected", level.selection.len())));
                         }
-                        if let Some((done, all)) = level.stage_now().and_then(crate::stage::Stage::progress) {
+                        // It goes on once the level is looked at again.
+                        let loading = level.stage_now().and_then(crate::stage::Stage::progress);
+                        if let Some((done, all)) = loading.filter(|_| editor.sheets.front.is_none()) {
                             ui.label(small(format!("Loading {done} of {all} assets")));
                         }
                     }

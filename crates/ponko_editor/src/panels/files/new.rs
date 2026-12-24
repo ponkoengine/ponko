@@ -83,7 +83,7 @@ inventory::submit! {
         order: 22,
         file: "material",
         ending: ".json",
-        opens: false,
+        opens: true,
         make: |_, _| {
             let mut material = ponko::assets::MaterialFile::default();
             material.base_color = Some(ponko::prelude::Color::rgb(0.8, 0.8, 0.8));
