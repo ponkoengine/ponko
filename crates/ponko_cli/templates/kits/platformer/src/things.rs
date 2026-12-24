@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::effects::{self, Sounds};
 use crate::player::{self, Numbers};
-use crate::{HEARTS, Player, Run, Screen, boss, enemies, level};
+use crate::{HEARTS, Player, Run, Screen, boss, enemies, level, saves};
 
 #[derive(Component, Clone, Serialize, Deserialize)]
 pub struct Coin {
@@ -168,7 +168,7 @@ fn checkpoint(ctx: &mut Ctx, player: Entity, flag: Entity, at: Vec2) {
     effects::sparkle(ctx, at, Color::hex(0xff8a4a), 14);
     let sound = ctx.world.resource::<Sounds>().checkpoint;
     ctx.audio.play(sound);
-    level::save(ctx);
+    saves::save(ctx);
     ctx.ui.toast("Saved");
 }
 

@@ -13,6 +13,7 @@ mod enemies;
 mod level;
 mod menus;
 mod player;
+mod saves;
 mod things;
 
 pub use level::Level;
@@ -80,6 +81,7 @@ pub fn game() -> Game {
         .state(Screen::Title)
         .plugin(level::Levels)
         .plugin(menus::Menus)
+        .plugin(saves::Saves)
         .plugin(player::Players)
         .plugin(enemies::Enemies)
         .plugin(boss::Bosses)

@@ -12,14 +12,15 @@
         "style": "game_title",
         "text_align": "center",
         "fit": 30,
-        "layout": { "width": "80%", "pin": "top", "offset": [0, 90] }
+        "layout": { "width": "80%", "pin": "top", "offset": [0, 80] }
       },
       {
         "kind": "column",
-        "layout": { "width": 260, "gap": 10, "pin": "bottom", "offset": [0, -70] },
+        "layout": { "width": 260, "gap": 10, "pin": "bottom", "offset": [0, -40] },
         "children": [
           { "kind": "button", "name": "continue", "text": "Continue", "action": "continue", "shown": "{saved}", "style": "primary" },
           { "kind": "button", "name": "new", "text": "New game", "action": "new" },
+          { "kind": "button", "name": "load", "text": "Load", "action": "load", "shown": "{saved}" },
           { "kind": "button", "name": "options", "text": "Options", "action": "options" },
           { "kind": "button", "name": "quit", "text": "Quit", "action": "quit", "shown": "{can_quit}" }
         ]

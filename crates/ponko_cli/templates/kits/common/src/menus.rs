@@ -5,7 +5,7 @@ use ponko::options::OptionsPage;
 use ponko::prelude::*;
 use ponko::ui::ScreenMode;
 
-use crate::{Run, Screen, level};
+use crate::{Run, Screen, level, saves};
 
 const TITLE: &str = "ui/title.json";
 const PAUSED: &str = "ui/paused.json";
@@ -58,6 +58,12 @@ fn buttons(ctx: &mut Ctx) {
         if ctx.ui.action(screen, "continue") {
             level::continue_run(ctx);
         }
+        if ctx.ui.action(screen, "last_save") {
+            level::last_save(ctx);
+        }
+        if ctx.ui.action(screen, "load") {
+            saves::open(ctx);
+        }
         if ctx.ui.action(screen, "options") {
             ctx.open_options(OptionsPage::default());
         }
@@ -73,7 +79,7 @@ fn buttons(ctx: &mut Ctx) {
 /// What the screens show: each `{name}` in their files gets its value here.
 fn values(ctx: &mut Ctx) {
     if let Some(title) = ctx.ui.file_screen(TITLE) {
-        let saved = level::has_save(ctx);
+        let saved = saves::is_there(ctx);
         ctx.ui.set(title, "saved", saved);
         // A page in a browser can't close itself.
         ctx.ui.set(title, "can_quit", cfg!(not(target_arch = "wasm32")));

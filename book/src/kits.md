@@ -30,9 +30,10 @@ with a player and coins. The plain templates are in
   them, and its Play button starts in the level that is open.
 - **The numbers of the player** are in `assets/player.json`. Save the file
   while the game runs and the next step uses them.
-- **`src/menus.rs` and `src/level.rs` are the same in every kit**: the title,
-  the pause, going to a level and saving. A menu's look is in `assets/ui`,
-  what its buttons do is in `menus.rs`.
+- **`src/menus.rs`, `src/level.rs` and `src/saves.rs` are the same in every
+  kit**: the title, the pause, going to a level, and saving. Each run has its
+  own save, and "Load" lists them with a [picture](storage.md#a-load-menu). A
+  menu's look is in `assets/ui`, what its buttons do is in `menus.rs`.
 - **The options page** is [the engine's](options-page.md), in the look of the
   kit's `ui/main.theme.json`; the keys are in `assets/input.json`.
 - **`Run`** in `src/lib.rs` is what the player has done so far. It is saved

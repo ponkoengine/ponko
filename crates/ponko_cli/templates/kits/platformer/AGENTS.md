@@ -21,7 +21,8 @@
 | `src/enemies.rs` | The slug and the bat |
 | `src/boss.rs` | The toad and its seeds |
 | `src/things.rs` | What the player touches: coins, hearts, springs, spikes, checkpoints, doors, signs |
-| `src/level.rs` | Going to a level, saving, loading |
+| `src/level.rs` | Going to a level, coming back to the last save |
+| `src/saves.rs` | The saved games and the list of them |
 | `src/menus.rs` | What the buttons do and what the HUD shows |
 | `src/effects.rs` | Particles, squashing, blinking, sounds |
 | `assets/levels`, `assets/prefabs`, `assets/ui` | Levels, prefabs, menus: JSON the editor opens |

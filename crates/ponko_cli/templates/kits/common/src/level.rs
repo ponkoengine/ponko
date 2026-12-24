@@ -1,16 +1,14 @@
-//! Levels: starting a run, going from one level to the next, saving and
-//! loading. A level is a file in `assets/levels`, made in the editor.
+//! Levels: starting a run, going from one level to the next and coming back
+//! to a save. A level is a file in `assets/levels`, made in the editor.
 
 use ponko::audio::{Quantize, Song};
 use ponko::prelude::*;
 use ponko::ui::ToastKind;
 use serde::{Deserialize, Serialize};
 
-use crate::{FIRST_LEVEL, Player, Run, Screen};
+use crate::{FIRST_LEVEL, Player, Run, Screen, saves};
 
 const TITLE_LEVEL: &str = "levels/title.json";
-/// The name of the saved run.
-const SLOT: &str = "run";
 
 /// Every level has one entity with this.
 #[derive(Component, Clone, Default, Serialize, Deserialize)]
@@ -40,6 +38,7 @@ impl Plugin for Levels {
 pub fn first_screen(ctx: &mut Ctx) -> Result<(), Error> {
     ctx.load_start_level()?;
     if player(ctx).is_some() {
+        saves::begin(ctx);
         ctx.set_state(Screen::Playing);
     }
     Ok(())
@@ -61,6 +60,7 @@ fn welcome(ctx: &mut Ctx) {
 /// Starts from the beginning.
 pub fn new_run(ctx: &mut Ctx) {
     ctx.world.insert_resource(Run::default());
+    saves::begin(ctx);
     enter(ctx, FIRST_LEVEL);
 }
 
@@ -70,14 +70,21 @@ pub fn enter(ctx: &mut Ctx, level: &str) {
     change(ctx, move |ctx| {
         ctx.load_scene(&level)?;
         ctx.set_state(Screen::Playing);
-        save(ctx);
+        saves::save(ctx);
         Ok(())
     });
 }
 
-/// Goes on where the run was saved. What was on the screen then comes back.
+/// Goes on with the run that was played last.
 pub fn continue_run(ctx: &mut Ctx) {
-    change(ctx, |ctx| ctx.load_world(SLOT));
+    if saves::pick_latest(ctx) {
+        last_save(ctx);
+    }
+}
+
+/// Goes on where this run was saved. What was on the screen then comes back.
+pub fn last_save(ctx: &mut Ctx) {
+    change(ctx, saves::load);
 }
 
 pub fn back_to_title(ctx: &mut Ctx) {
@@ -89,20 +96,8 @@ pub fn back_to_title(ctx: &mut Ctx) {
 
 /// The end: there is nothing to go on with.
 pub fn win(ctx: &mut Ctx) {
-    if let Err(e) = ctx.storage.delete_world(SLOT) {
-        problem(ctx, &e);
-    }
+    saves::delete(ctx);
     ctx.push_state(Screen::Won);
-}
-
-pub fn save(ctx: &mut Ctx) {
-    if let Err(e) = ctx.save_world(SLOT) {
-        problem(ctx, &e);
-    }
-}
-
-pub fn has_save(ctx: &Ctx) -> bool {
-    ctx.storage.world_slots().is_ok_and(|slots| slots.iter().any(|s| s == SLOT))
 }
 
 /// Does `work` behind a circle that closes and opens round the player.
@@ -126,7 +121,8 @@ fn player(ctx: &mut Ctx) -> Option<Entity> {
     ctx.world.query::<Entity>().filter::<With<Player>>().single().ok()
 }
 
-fn problem(ctx: &mut Ctx, e: &Error) {
+/// Tells the player that something didn't work.
+pub fn problem(ctx: &mut Ctx, e: &Error) {
     eprintln!("{e}");
     ctx.ui.toast(e.to_string()).kind(ToastKind::Error);
 }
