@@ -69,13 +69,21 @@ pub fn first_layout(size: egui::Vec2, solid: bool) -> DockState<Tab> {
     dock
 }
 
+/// Whether panel `id` is opened among the levels.
+fn in_middle(id: &str) -> bool {
+    panels::find(id).is_some_and(|p| p.place == Place::Middle)
+}
+
 /// Brings `tab` to the front, opening it in the middle if it isn't open.
 pub fn show(dock: &mut DockState<Tab>, tab: Tab) {
     if let Some(at) = dock.find_tab(&tab) {
         let _ = dock.set_active_tab(at);
         return;
     }
-    if let Tab::Panel(id) = &tab {
+    let middle = matches!(&tab, Tab::Panel(id) if in_middle(id));
+    if let Tab::Panel(id) = &tab
+        && !middle
+    {
         // Beside another panel of its place, if there is one.
         let place = panels::find(id).map(|p| p.place);
         let beside = panels::all()
@@ -88,7 +96,7 @@ pub fn show(dock: &mut DockState<Tab>, tab: Tab) {
             return;
         }
     } else {
-        if let Some((_, welcome)) = dock.iter_all_tabs_mut().find(|(_, open)| **open == Tab::Welcome) {
+        if !middle && let Some((_, welcome)) = dock.iter_all_tabs_mut().find(|(_, open)| **open == Tab::Welcome) {
             *welcome = tab;
             return;
         }
@@ -133,6 +141,8 @@ pub fn rename(dock: &mut DockState<Tab>, open: &mut Open, from: &str, to: &str) 
 pub fn open_asset(editor: &mut Editor, dock: &mut DockState<Tab>, name: &str) {
     editor.workspace.files.used(name);
     match kind(editor, name) {
+        // A shape that is built in has nothing to set.
+        _ if name.contains(':') => editor.request(Request::Preview(name.to_string())),
         AssetKind::Level | AssetKind::Prefab => match editor.load_level(name) {
             Ok(()) => {
                 editor.sheets.front = None;
@@ -257,6 +267,22 @@ impl TabViewer for Tabs<'_> {
     }
 
     fn ui(&mut self, ui: &mut Ui, tab: &mut Tab) {
+        if matches!(tab, Tab::Level(_)) || *tab == Tab::Panel("hierarchy".into()) {
+            // The inspector goes back from files to entities.
+            let at = ui.input(|i| i.pointer.primary_pressed().then(|| i.pointer.interact_pos()).flatten());
+            let inside = at.is_some_and(|at| ui.max_rect().contains(at));
+            if inside && at.and_then(|at| ui.ctx().layer_id_at(at)) == Some(ui.layer_id()) {
+                self.editor.chosen_files.clear();
+            }
+        }
+        if let Tab::Asset(name) = tab {
+            // Its settings are in the inspector.
+            let clicked = ui.input(|i| i.pointer.any_pressed().then(|| i.pointer.interact_pos()).flatten());
+            let inside = clicked.is_some_and(|at| ui.max_rect().contains(at));
+            if inside || !self.open.assets.contains_key(name) {
+                self.editor.chosen_files = vec![name.clone()];
+            }
+        }
         if ui.rect_contains_pointer(ui.max_rect()) && ui.input(|i| i.pointer.any_pressed()) {
             self.undo_is_for(tab);
         }
@@ -312,8 +338,13 @@ impl TabViewer for Tabs<'_> {
             return;
         }
         self.undo_is_for(tab);
-        if let Tab::Level(name) = tab {
-            self.editor.set_active(name);
+        match tab {
+            Tab::Level(name) => {
+                self.editor.set_active(name);
+                self.editor.chosen_files.clear();
+            }
+            Tab::Asset(name) => self.editor.chosen_files = vec![name.clone()],
+            Tab::Panel(_) | Tab::Welcome => {}
         }
     }
 
@@ -339,7 +370,7 @@ impl TabViewer for Tabs<'_> {
     fn is_closeable(&self, tab: &Tab) -> bool {
         // The first of each kind stays; one that was opened besides can go.
         match tab {
-            Tab::Panel(id) => panels::number(id).is_some(),
+            Tab::Panel(id) => panels::number(id).is_some() || in_middle(id),
             Tab::Level(_) | Tab::Asset(_) => true,
             Tab::Welcome => false,
         }

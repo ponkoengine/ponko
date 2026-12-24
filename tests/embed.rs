@@ -205,3 +205,47 @@ fn the_whole_ui_shows_at_any_scale_of_the_hosts_screen() {
         assert!(b > 200, "only the background in the other corner");
     }
 }
+
+#[test]
+fn a_game_drawn_without_a_window_shows_its_panels_and_particles() {
+    use ponko::d3::{ParticleEmitter, ParticleSettings, Transform};
+    if gpu().is_none() {
+        return;
+    }
+    let shot = |what: &'static str| {
+        let path = std::env::temp_dir().join(format!("ponko-offscreen-{}-{what}.png", std::process::id()));
+        let to = path.clone();
+        Game::new("Offscreen", 128, 128)
+            .draw_offscreen(true)
+            .system(move |ctx: &mut Ctx| {
+                if ctx.time.frame() == 20 {
+                    ctx.gfx.save_screenshot(&to);
+                }
+            })
+            .run_headless_with(30, |ctx| {
+                ctx.scene3d.sky.atmosphere = false;
+                ctx.gfx.clear(Color::BLACK);
+                ctx.scene3d.camera.position = vec3(0.0, 0.0, 3.0);
+                ctx.scene3d.camera.look_at(Vec3::ZERO);
+                if what == "panel" {
+                    let (mut panel, model) = ctx.gfx.create_ui_panel(300, 200, vec2(1.5, 1.0));
+                    let root = panel.ui.root().layout(UiLayout::fill()).id();
+                    panel.ui.button(root, "").layout(UiLayout::fill());
+                    panel.ui.push_modeless(root);
+                    ctx.world.spawn((Transform::default(), model, panel));
+                } else {
+                    let sparks = ParticleSettings::default()
+                        .with_burst(200)
+                        .with_lifetime(5.0, 5.0)
+                        .with_speed(0.1, 0.5)
+                        .with_size(0.3, 0.3);
+                    ctx.world.spawn((Transform::default(), ParticleEmitter::new(sparks)));
+                }
+            });
+        let picture = image::open(&path).expect("the picture").to_rgb8();
+        std::fs::remove_file(&path).ok();
+        picture.pixels().filter(|p| p.0.iter().any(|&c| c > 20)).count()
+    };
+    assert!(shot("panel") > 1000);
+    assert!(shot("particles") > 100);
+}

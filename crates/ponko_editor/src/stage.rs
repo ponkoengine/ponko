@@ -18,6 +18,7 @@ use ponko::{d2, d3};
 use serde_json::{Value, json};
 
 use crate::document::{self, Document, Id};
+use crate::ids::{ById, Ids};
 use crate::json::nums;
 use crate::live;
 use crate::manifest;
@@ -196,6 +197,16 @@ pub struct Around {
 /// The id the instances are kept under that are [`Around`]: no entity's.
 const AROUND: Id = Id::MAX;
 
+/// What became of an entity.
+#[derive(Clone, Copy, PartialEq)]
+enum Became {
+    /// It is where it was and shows what it did.
+    Same,
+    /// It shows what it did somewhere else.
+    Moved,
+    Other,
+}
+
 /// A link to a prefab, put together.
 struct Instance {
     /// The link as it was then.
@@ -212,10 +223,10 @@ pub struct Stage {
     /// What the engine knows how to hold.
     reflected: HashSet<String>,
     /// Each entity as last applied.
-    applied: HashMap<Id, Arc<document::Entity>>,
+    applied: ById<Arc<document::Entity>>,
     loading: BTreeMap<(AssetKind, String), Loading>,
     /// Entities with a component whose asset is still loading.
-    waiting: HashSet<Id>,
+    waiting: Ids,
     /// What couldn't be shown: per entity and component, why.
     problems: BTreeMap<(Id, String), String>,
     /// The project's assets folder.
@@ -228,13 +239,13 @@ pub struct Stage {
     reading: usize,
     outlines: Outlines,
     prefabs: Prefabs,
-    instances: HashMap<Id, Instance>,
+    instances: ById<Instance>,
     /// The link each entity is a part of that isn't in the level itself.
-    owners: HashMap<Id, Id>,
+    owners: ById<Id>,
     /// Where to look for a free id for the next part.
     next_part: u32,
     /// Where every entity is.
-    spots: HashMap<Id, Spot>,
+    spots: ById<Spot>,
     /// Entities whose image or model is missing, with its name.
     missing: BTreeMap<Id, String>,
     texture: Option<egui::TextureId>,
@@ -243,6 +254,9 @@ pub struct Stage {
     frames: u32,
     /// Seconds that pass with the next frame drawn; in a level, none.
     passing: f32,
+    /// The font that is shown, and what is written with it.
+    written: Option<(String, Font)>,
+    words: Vec<Words>,
     /// The triangles and names of the parts of models, once asked for.
     parts: HashMap<String, Vec<(std::ops::Range<u32>, String)>>,
     /// The sound that plays, and its file.
@@ -277,9 +291,9 @@ impl Stage {
             game,
             gpu: gpu.clone(),
             reflected,
-            applied: HashMap::new(),
+            applied: ById::default(),
             loading: BTreeMap::new(),
-            waiting: HashSet::new(),
+            waiting: Ids::default(),
             problems: BTreeMap::new(),
             assets: assets.map(Path::to_path_buf),
             shapes: HashMap::new(),
@@ -289,15 +303,17 @@ impl Stage {
             reading: 0,
             outlines: Outlines::default(),
             prefabs: Prefabs::default(),
-            instances: HashMap::new(),
-            owners: HashMap::new(),
+            instances: ById::default(),
+            owners: ById::default(),
             next_part: 0,
-            spots: HashMap::new(),
+            spots: ById::default(),
             missing: BTreeMap::new(),
             texture: None,
             drawn: None,
             frames: 0,
             passing: 0.0,
+            written: None,
+            words: Vec::new(),
             parts: HashMap::new(),
             heard: None,
             around: None,
@@ -360,7 +376,7 @@ impl Stage {
     /// what is wrong with it. To compare two stages.
     #[cfg(test)]
     pub fn contents(&mut self, doc: &Document) -> BTreeMap<String, Value> {
-        let mut names: HashMap<Id, String> = doc.ids().iter().map(|id| (*id, id.to_string())).collect();
+        let mut names: ById<String> = doc.ids().iter().map(|id| (*id, id.to_string())).collect();
         for (link, instance) in &self.instances {
             let parts = instance.ids.iter().enumerate();
             names.extend(parts.map(|(i, id)| (*id, format!("{link} part {}", i + 1))));
@@ -441,7 +457,7 @@ impl Stage {
     }
 
     /// Brings the world up to date with `doc`, leaving out `hidden`.
-    pub fn sync(&mut self, doc: &mut Document, hidden: &HashSet<Id>) {
+    pub fn sync(&mut self, doc: &mut Document, hidden: &Ids) {
         self.take_pictures();
         let look = self.around.as_ref().and_then(|around| around.look.as_ref());
         if self.mood.want(doc.resources().get(LOOK).or(look)) {
@@ -484,6 +500,8 @@ impl Stage {
                 self.problems.insert((id, "EntityName".into()), why);
             }
         }
+        // Those that may show something else than before.
+        let mut other = Ids::default();
         ids.retain(|&id| {
             let entity = doc.entity(id).cloned();
             if let Some(path) = entity.as_ref().and_then(|e| e.prefab()) {
@@ -491,16 +509,22 @@ impl Stage {
                 self.read_given(doc, path);
             }
             match entity.filter(|_| !hidden.contains(&id)) {
-                Some(link) if link.prefab().is_some() => self.put_together(doc, id, &link),
+                Some(link) if link.prefab().is_some() => {
+                    self.put_together(doc, id, &link);
+                    other.insert(id);
+                }
                 entity => {
                     self.take_apart(id);
-                    let stays = self.apply(id, entity.as_ref());
-                    let Some(spot) = self.spots.get(&id).filter(|_| stays) else {
-                        return true;
-                    };
-                    let (flat, solid) = (spot.flat, spot.solid);
-                    self.stand(id, flat, solid);
-                    return false;
+                    let became = self.apply(id, entity.as_ref());
+                    match self.spots.get(&id) {
+                        Some(spot) if became == Became::Same => {
+                            let (flat, solid) = (spot.flat, spot.solid);
+                            self.stand(id, flat, solid);
+                            return false;
+                        }
+                        Some(_) if became == Became::Moved => {}
+                        _ => drop(other.insert(id)),
+                    }
                 }
             }
             true
@@ -508,7 +532,7 @@ impl Stage {
         self.game.ctx().world.update_hierarchy();
         // What hangs off them moved along.
         let tree = doc.tree();
-        let mut seen: HashSet<Id> = ids.iter().copied().collect();
+        let mut seen: Ids = ids.iter().copied().collect();
         let mut at = 0;
         while at < ids.len() {
             let children = tree.children(ids[at]).iter().copied();
@@ -523,7 +547,9 @@ impl Stage {
             let spot = Spot::new(doc, id);
             let (flat, solid) = (spot.flat, spot.solid);
             self.stand(id, flat, solid);
-            self.place(id, spot);
+            if other.contains(&id) || !self.shift(id, &spot) {
+                self.place(id, spot);
+            }
             self.place_parts(id, flat, solid);
         }
     }
@@ -761,6 +787,30 @@ impl Stage {
         }
     }
 
+    /// Notes that `id`, which shows what it did, is at `spot` now. Whether
+    /// that is all there is to it.
+    fn shift(&mut self, id: Id, to: &Spot) -> bool {
+        let (Some(entity), Some(spot)) = (self.applied.get(&id), self.spots.get_mut(&id)) else {
+            return false;
+        };
+        if spot.flat.is_some() != to.flat.is_some() || spot.solid.is_some() != to.solid.is_some() {
+            return false;
+        }
+        if let (Some(at), Some(quad)) = (&to.flat, &mut spot.quad) {
+            quad.shift(at);
+        }
+        if let (Some(at), Some(body)) = (&to.solid, &mut spot.body) {
+            let at = if entity.has("TerrainFile") {
+                d3::Transform::at(at.position)
+            } else {
+                *at
+            };
+            *body = Body::new(at, body.shape.clone());
+        }
+        (spot.flat, spot.solid) = (to.flat, to.solid);
+        true
+    }
+
     /// Notes that `id` is at `spot` now, and what it shows there.
     fn place(&mut self, id: Id, mut spot: Spot) {
         let Some(entity) = self.applied.get(&id).cloned() else {
@@ -768,17 +818,25 @@ impl Stage {
             self.spots.insert(id, spot);
             return;
         };
-        if let (Some(at), Some(sprite)) = (&spot.flat, entity.get("Sprite")) {
-            let stand_in = json!({ "texture": STAND_IN });
+        if let Some(at) = &spot.flat
+            && let Some((sprite, image)) = self.sprite(id, &entity)
+        {
+            let ctx = self.game.ctx();
             let lost = self.missing.contains_key(&id);
-            if let Some(region) = self.region(if lost { &stand_in } else { sprite }) {
-                let mut quad = places::quad(sprite, at, region);
-                if lost {
-                    quad.image = STAND_IN.to_string();
-                }
+            let slice = ctx.world.get::<d2::SpriteSlice>(Entity::from_bits(id)).copied();
+            let slice = slice.filter(|_| !lost);
+            let covers = ctx.gfx.sprite_box(&sprite, slice.as_ref());
+            let region = sprite.region.unwrap_or(Rect {
+                min: Vec2::ZERO,
+                max: sprite.texture.size(),
+            });
+            let mut quad = places::quad(at, covers, sprite.z, region, image);
+            // The parts of a slice aren't where they are in the image: it
+            // counts as a whole box.
+            if slice.is_none() {
                 quad.picture = self.picture(&quad.image);
-                spot.quad = Some(quad);
             }
+            spot.quad = Some(quad);
         }
         if let (Some(at), Some(model)) = (&spot.solid, entity.get("Model")) {
             let shape = if self.missing.contains_key(&id) {
@@ -873,15 +931,35 @@ impl Stage {
 
     /// Makes entity `id` of the world what `now` says. A removed or hidden
     /// one stays without components: its id must be free to come back.
-    /// Returns whether it is where it was and shows what it did.
-    fn apply(&mut self, id: Id, now: Option<&Arc<document::Entity>>) -> bool {
+    fn apply(&mut self, id: Id, now: Option<&Arc<document::Entity>>) -> Became {
         let entity = Entity::from_bits(id);
+        if let Some(now) = now
+            && self.problems.is_empty()
+            && self.missing.is_empty()
+            && let Some(before) = self.applied.get_mut(&id)
+            && let Some(places) = new_places(before, now)
+            && self.game.ctx().world.is_alive(entity)
+        {
+            let world = &mut self.game.ctx().world;
+            let [flat, solid] = places;
+            if let Some(value) = flat {
+                world.insert(entity, transform::read_2d(value));
+            }
+            if let Some(value) = solid {
+                world.insert(entity, transform::read_3d(value));
+            }
+            *before = now.clone();
+            let moved = flat.is_some() || solid.is_some();
+            return if moved { Became::Moved } else { Became::Same };
+        }
         let before = self.applied.remove(&id);
-        let mut stays = before.is_some() && now.is_some();
+        let (mut stays, mut moved) = (before.is_some() && now.is_some(), false);
         let before = before.unwrap_or_default();
-        let seen = |name: &String| {
-            PLACES.contains(&name.as_str()) || matches!(name.as_str(), "Sprite" | "Model" | "TerrainFile")
+        let is_place = |name: &String| PLACES.contains(&name.as_str());
+        let shows = |name: &String| {
+            ["Sprite", "SpriteSlice", "SpriteAnimator", "Model", "TerrainFile"].contains(&name.as_str())
         };
+        let seen = |name: &String| is_place(name) || shows(name);
         let empty = Arc::default();
         let after = now.unwrap_or(&empty);
         // What failed is tried again.
@@ -898,7 +976,7 @@ impl Stage {
         stays &= self.missing.remove(&id).is_none();
         let ctx = self.game.ctx();
         if !ctx.world.is_alive(entity) {
-            return false;
+            return Became::Other;
         }
         for name in before.components.keys() {
             stays &= after.has(name) || !seen(name);
@@ -918,11 +996,15 @@ impl Stage {
         for (name, value) in &after.components {
             let again = failed.contains(name) || (played && name == "Sprite");
             let same = before.get(name) == Some(value) && !again;
-            stays &= same || !seen(name);
-            if !self.reflected.contains(name) || NOT_DRAWN.contains(&name.as_str()) {
+            if same {
                 continue;
             }
-            if same {
+            if is_place(name) && before.has(name) {
+                moved = true;
+            } else {
+                stays &= !seen(name);
+            }
+            if !self.reflected.contains(name) || NOT_DRAWN.contains(&name.as_str()) {
                 continue;
             }
             // One that names no file yet: loading nothing would only fail.
@@ -1020,7 +1102,11 @@ impl Stage {
             }
             self.applied.insert(id, applied);
         }
-        stays && !self.missing.contains_key(&id)
+        match stays && !self.missing.contains_key(&id) {
+            true if moved => Became::Moved,
+            true => Became::Same,
+            false => Became::Other,
+        }
     }
 
     /// Whether `component` must wait for an asset; starts loading it.
@@ -1174,6 +1260,21 @@ impl Stage {
             }
             None => {}
         }
+        if let Some((_, font)) = &self.written {
+            let font = *font;
+            for words in &self.words {
+                let params = TextParams::default()
+                    .with_font(font)
+                    .with_size(words.size)
+                    .with_halo(false)
+                    .with_color(words.color);
+                let mut at = words.at;
+                if words.from_right {
+                    at.x -= ctx.gfx.measure_text_ex(&words.text, font, words.size).x;
+                }
+                ctx.gfx.draw_text_ex(&words.text, at, params);
+            }
+        }
         self.game.frame(std::mem::take(&mut self.passing));
         Mood::after(self.game.ctx(), usual);
         let view = self.game.view()?;
@@ -1186,8 +1287,28 @@ impl Stage {
         self.texture
     }
 
+    /// Has all pictures from now on show `words` in font `name`.
+    pub fn write(&mut self, name: &str, words: Vec<Words>) -> Result<(), String> {
+        if self.written.as_ref().is_none_or(|(now, _)| now != name) {
+            let font = self.game.ctx().gfx.try_load_font(name).map_err(|e| e.to_string())?;
+            self.written = Some((name.to_string(), font));
+            self.words.clear();
+        }
+        if self.words != words {
+            self.words = words;
+            // Letters that are new may come a frame later.
+            self.frames = self.frames.max(2);
+        }
+        Ok(())
+    }
+
     /// Plays the sound of file `name`, or stops it if it is what plays.
     pub fn hear(&mut self, name: &str) -> Result<(), String> {
+        self.hear_as(name, false)
+    }
+
+    /// The same, around and around between its loop points if it `loops`.
+    pub fn hear_as(&mut self, name: &str, loops: bool) -> Result<(), String> {
         let ctx = self.game.ctx();
         if let Some((before, sound, playing)) = self.heard.take() {
             let on = ctx.audio.is_playing(playing);
@@ -1201,7 +1322,8 @@ impl Stage {
         self.game.open_audio();
         let audio = &mut self.game.ctx().audio;
         let sound = audio.try_load_stream(name).map_err(|e| e.to_string())?;
-        let playing = audio.play(sound);
+        let params = SoundParams::default().with_looping(loops);
+        let playing = audio.play_ex(sound, params);
         self.heard = Some((name.to_string(), sound, playing));
         Ok(())
     }
@@ -1311,18 +1433,32 @@ impl Stage {
         self.outlines.of(quad)
     }
 
-    /// The part of its image a sprite shows, once that is loaded.
-    fn region(&mut self, sprite: &Value) -> Option<[Vec2; 2]> {
-        let name = sprite.get("texture")?.as_str()?;
+    /// The sprite `id` shows and the name of its image, once that is loaded:
+    /// of clips, the first frame.
+    fn sprite(&mut self, id: Id, entity: &document::Entity) -> Option<(Sprite, String)> {
+        let word = |component: &str, field: &str| entity.get(component)?.get(field)?.as_str();
+        let ctx = self.game.ctx();
+        let own = ctx.world.get::<Sprite>(Entity::from_bits(id)).copied();
+        if let Some(file) = word("SpriteAnimator", "file")
+            && !self.missing.contains_key(&id)
+            && let Ok(clips) = ctx.gfx.try_load_sprite_clips(file)
+        {
+            let first = clips.names().into_iter().next();
+            let clip = word("SpriteAnimator", "clip").map(str::to_string).or(first)?;
+            let now = clips.sprite_at(&clip, 0.0)?;
+            let (texture, region) = (now.texture, now.region);
+            let sprite = Sprite {
+                texture,
+                region,
+                ..own.unwrap_or(now)
+            };
+            return Some((sprite, file.to_string()));
+        }
+        let name = word("Sprite", "texture")?;
+        let name = if self.missing.contains_key(&id) { STAND_IN } else { name };
         let key = (AssetKind::Texture, name.to_string());
-        if name != STAND_IN && !matches!(self.loading.get(&key), Some(Loading::Done)) {
-            return None;
-        }
-        if let Some(region) = places::region(sprite) {
-            return Some(region);
-        }
-        let texture = self.game.ctx().gfx.try_load_texture(name).ok()?;
-        Some([Vec2::ZERO, vec2(texture.width() as f32, texture.height() as f32)])
+        let there = name == STAND_IN || matches!(self.loading.get(&key), Some(Loading::Done));
+        Some((own.filter(|_| there)?, name.to_string()))
     }
 
     /// The shape of terrain file `name`.
@@ -1445,6 +1581,18 @@ pub struct Look {
     pub axes: [Color; 3],
 }
 
+/// A line of text in the picture.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Words {
+    pub text: String,
+    /// Its top, and where it begins, in points.
+    pub at: Vec2,
+    pub size: f32,
+    pub color: Color,
+    /// It ends at `at` instead: what is read from the right.
+    pub from_right: bool,
+}
+
 /// The size of a square of the ground grid: the step things move by, or
 /// ten times that and so on from further away.
 pub fn grid_step(camera: &Camera, options: &Options) -> f32 {
@@ -1505,6 +1653,25 @@ const PLACES: [&str; 5] = ["Transform2D", "Transform3D", "Attached", "Attached3D
 /// What ties a part to others by the names of its prefab. The stage puts it
 /// where it is itself.
 const TIES: [&str; 4] = ["Attached", "Attached3D", "SkinOf", "AttachToJoint"];
+
+/// The transforms of an entity that are other ones now, in 2D and in 3D, if
+/// nothing else about it is: most of the time, when many are moved.
+fn new_places<'e>(before: &document::Entity, now: &'e document::Entity) -> Option<[Option<&'e Value>; 2]> {
+    if before.components.len() != now.components.len() {
+        return None;
+    }
+    let mut places = [None; 2];
+    for ((was, before), (name, value)) in before.components.iter().zip(&now.components) {
+        if was != name {
+            return None;
+        }
+        if before != value {
+            let at = ["Transform2D", "Transform3D"].iter().position(|place| place == name)?;
+            places[at] = Some(value);
+        }
+    }
+    Some(places)
+}
 
 /// Whether a link is as it was but for where it is.
 fn moved_only(before: &Arc<document::Entity>, now: &Arc<document::Entity>) -> bool {

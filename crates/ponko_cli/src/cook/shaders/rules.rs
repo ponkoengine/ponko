@@ -124,7 +124,11 @@ pub(crate) fn check(kind: &str, user: &str) -> Option<(Range<usize>, String)> {
             .iter()
             .skip(i + 2)
             .take_while(|t| t.0 != "{")
-            .map(|t| t.0)
+            .flat_map(|t| match long_name(t.0) {
+                [] => std::slice::from_ref(&t.0),
+                long => long,
+            })
+            .copied()
             .collect();
         if !signature_is(&signature, hook) {
             return Some((span.clone(), hook.wrong.into()));
@@ -151,6 +155,15 @@ fn signature_is(signature: &[&str], hook: &Hook) -> bool {
     };
     let rest = rest.strip_prefix(&[","][..]).unwrap_or(rest);
     rest.strip_prefix(&[")", "->"][..]) == Some(hook.ret)
+}
+
+/// WGSL's short names of the types hooks have: `vec4f` is `vec4<f32>`.
+fn long_name(token: &str) -> &[&str] {
+    match token {
+        "vec3f" => VEC3,
+        "vec4f" => VEC4,
+        _ => &[],
+    }
 }
 
 /// WGSL tokens with byte spans, without line and (nested) block comments.

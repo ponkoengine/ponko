@@ -43,7 +43,7 @@ use crate::control::{self, Control};
 use crate::ctx::Ctx;
 use crate::perf::SystemTiming;
 use crate::systems::{animate_sprites, draw_particles, draw_sprites, draw_tilemaps, rebuild_spatial_grid};
-use crate::time::{Clock, DEFAULT_FIXED_HZ, FrameTiming, run_due};
+use crate::time::{Clock, DEFAULT_FIXED_HZ, FrameTiming, Passed, run_due};
 
 /// Trackpads report scrolling in pixels; this many logical pixels count as one
 /// wheel "notch" so `mouse_wheel()` means roughly the same on every device.
@@ -286,6 +286,16 @@ impl Systems {
     /// Despawns entities whose [`Lifetime`](crate::timers::Lifetime) is over.
     /// Stays at the end of [`Phase::SimLast`].
     pub const EXPIRE_LIFETIMES: SystemId = SystemId(17);
+    /// Moves on the [tweens](crate::tween). Stays at the end of
+    /// [`Phase::BeforePhysics`].
+    pub const PLAY_TWEENS: SystemId = SystemId(18);
+    /// The same for the tweens of entities with a
+    /// [`RealTime`](crate::time::RealTime). Stays at the end of
+    /// [`Phase::Animate`], before the animators.
+    pub const PLAY_REAL_TIME_TWEENS: SystemId = SystemId(19);
+    /// Moves on the [sequences](crate::sequence). Stays at the end of
+    /// [`Phase::BeforePhysics`], before the tweens.
+    pub const PLAY_SEQUENCES: SystemId = SystemId(20);
 }
 
 impl SystemId {
@@ -331,6 +341,9 @@ fn builtin_id(name: &str) -> Option<(SystemId, &'static str)> {
         (builtin!(draw_particles), Systems::DRAW_PARTICLES),
         (builtin!(update_particles), Systems::UPDATE_PARTICLES),
         (builtin!(expire_lifetimes), Systems::EXPIRE_LIFETIMES),
+        (builtin!(play_tweens), Systems::PLAY_TWEENS),
+        (builtin!(play_sequences), Systems::PLAY_SEQUENCES),
+        (builtin!(play_real_time_tweens), Systems::PLAY_REAL_TIME_TWEENS),
         (builtin!(update_skeletons2d), Systems::UPDATE_SKELETONS2D),
         (builtin!(update_camera_rigs), Systems::UPDATE_CAMERA_RIGS),
         (builtin!(spatial::rebuild_spatial_grid), Systems::REBUILD_SPATIAL_GRID),
@@ -437,6 +450,8 @@ pub struct Game {
     /// attachments, navigation agents.
     #[cfg(debug_assertions)]
     said_unmoved: (bool, bool),
+    #[cfg(debug_assertions)]
+    astray: crate::hierarchy::Astray,
     max_sim_time: Duration,
     /// `fixed_hz` was called: `physics3d` keeps that rate.
     fixed_hz_set: bool,
@@ -652,18 +667,18 @@ impl Played {
         }
         #[cfg(feature = "3d")]
         if self.animators {
-            ctx.advance_animators(dt);
+            ctx.advance_animators(Passed::all(dt));
         }
         if self.skeletons2d {
-            ctx.advance_skeletons2d(dt);
+            ctx.advance_skeletons2d(Passed::all(dt));
         }
         if self.particles {
-            ctx.update_particles2d(dt);
+            ctx.update_particles2d(Passed::all(dt));
             #[cfg(feature = "3d")]
-            ctx.advance_particles3d(dt);
+            ctx.advance_particles3d(Passed::all(dt));
         }
         if self.sprites {
-            crate::sheet::advance_sprites(ctx, dt);
+            crate::sheet::advance_sprites(ctx, Passed::all(dt));
         }
     }
 }
@@ -775,6 +790,8 @@ impl crate::net::Runner for RollbackRunner<'_> {
         before_tick(ctx, tick);
         #[cfg(feature = "3d")]
         crate::three::gltf_motion::before_tick(ctx);
+        #[cfg(feature = "physics3d")]
+        crate::physics3d_impl::of_models::solid_models(ctx);
         crate::interact::choose(ctx);
         self.exec.run_list(self.systems, 0, ctx, 0, Some(tick));
         #[cfg(feature = "3d")]
@@ -824,6 +841,7 @@ fn frame_timing(clock: &mut Clock, ctx: &mut Ctx, frame_dt: f64) -> FrameTiming 
     let asked = ctx.take_pending_steps();
     if ctx.input.scenarios.run.is_none() {
         timing.fixed_steps += asked;
+        timing.game += f64::from(asked) * ctx.time.fixed_step();
         ctx.time.set_asked_steps(asked);
         return timing;
     }
@@ -837,11 +855,13 @@ fn frame_timing(clock: &mut Clock, ctx: &mut Ctx, frame_dt: f64) -> FrameTiming 
         timing.fixed_steps = 1;
         ctx.time.queue_steps(u64::from(asked - 1));
     }
+    timing.game = f64::from(timing.fixed_steps) * ctx.time.fixed_step();
     timing
 }
 
 /// Before the systems of tick `tick`: platforms go on along their way.
 fn before_tick(ctx: &mut Ctx, tick: u64) {
+    ctx.wipe_before_tick();
     let dt = ctx.time.dt();
     let time = ctx.net.replication.level_time();
     let time = time.unwrap_or_else(|| tick as f64 * f64::from(dt));
@@ -866,6 +886,10 @@ fn end_timings(ctx: &mut Ctx) {
     }
 }
 
+fn in_lockstep(ctx: &Ctx) -> bool {
+    ctx.net.lockstep.state() != crate::net::LockstepState::Offline
+}
+
 /// Drops the removals of tracked components that every one of `systems` has
 /// already been shown (those logged before the oldest of their last runs),
 /// and replication's server has read, so the logs don't grow. A system that hasn't run in this world yet keeps
@@ -873,10 +897,10 @@ fn end_timings(ctx: &mut Ctx) {
 /// removal logs of tracked components grow with every removal.
 fn forget_seen_removals<'a>(ctx: &mut Ctx, systems: impl Iterator<Item = &'a System>) {
     // Also once per frame or tick: slots set aside for deferred spawns
-    // that no buffer took go back to the world. A rollback session does it
-    // after every tick it runs instead, so the ids commands get don't
-    // depend on how many ticks a frame ran.
-    if ctx.net.rollback.is_none() {
+    // that no buffer took go back to the world. A lockstep or rollback
+    // session does it after every tick it runs instead, so the ids commands
+    // get don't depend on how many ticks a frame ran.
+    if ctx.net.rollback.is_none() && !in_lockstep(ctx) {
         ctx.world.return_idle_ids();
     }
     let systems = systems.map(|s| s.changes_seen.in_world(&ctx.world)).min();
@@ -1129,6 +1153,8 @@ impl Game {
             fixed_hz: DEFAULT_FIXED_HZ,
             #[cfg(debug_assertions)]
             said_unmoved: (false, false),
+            #[cfg(debug_assertions)]
+            astray: Default::default(),
             max_sim_time: crate::time::MAX_SIM_TIME_PER_FRAME,
             fixed_hz_set: false,
             seed: crate::random::DEFAULT_SEED,
@@ -1193,7 +1219,10 @@ impl Game {
             project: None,
             own_settings: None,
         };
+        game.insert_system(Phase::BeforePhysics, System::last(crate::systems::play_sequences));
+        game.insert_system(Phase::BeforePhysics, System::last(crate::systems::play_tweens));
         game.insert_system(Phase::SimLast, System::last(crate::systems::expire_lifetimes));
+        game.insert_system(Phase::Animate, System::last(crate::systems::play_real_time_tweens));
         #[cfg(feature = "3d")]
         game.insert_system(Phase::Animate, System::last(crate::systems::update_animators));
         game.insert_system(Phase::Animate, System::last(crate::systems::update_skeletons2d));
@@ -2334,7 +2363,7 @@ impl Game {
             ctx.net.replication = replication;
             ctx.net.replication.prepare(&mut ctx.world);
         }
-        ctx.net.lockstep.begin(ctx.seed);
+        ctx.net.lockstep.begin(ctx.seed, &crate::net::EngineWorld);
         ctx.net.lockstep.pace(self.fixed_hz);
     }
 
@@ -2860,9 +2889,10 @@ impl Game {
     /// - The main 2D camera shows every art pixel as a whole number of the
     ///   display's pixels, the most that fit, so all are the same size, on
     ///   scaled displays and in browsers too. A world unit is an art pixel.
-    /// - It is drawn from whole art pixels, so nothing shimmers while it
-    ///   follows the player ([`d2::FollowCamera`](crate::d2::FollowCamera)
-    ///   included). `ctx.camera.position` keeps where the game put it.
+    /// - It is drawn from whole pixels of the display, so the art stays even
+    ///   while it moves, and the player it follows
+    ///   ([`d2::FollowCamera`](crate::d2::FollowCamera)) stands still on the
+    ///   screen. `ctx.camera.position` keeps where the game put it.
     ///
     /// A window that isn't an exact multiple shows a little more of the
     /// world around the edges. The engine keeps `ctx.camera.zoom` right when
@@ -2880,7 +2910,9 @@ impl Game {
     ///     });
     /// ```
     pub fn pixel_art(mut self, width: u32, height: u32) -> Self {
-        self.pixel_art = Some(crate::d2::PixelPerfect::new(width as f32, height as f32));
+        let mut pixels = crate::d2::PixelPerfect::new(width as f32, height as f32);
+        pixels.snap = false;
+        self.pixel_art = Some(pixels);
         self.default_filter = crate::texture::TextureFilter::Nearest;
         self
     }
@@ -3101,6 +3133,7 @@ impl Game {
         }
         ctx.assets.watcher.set_on(crate::hot_reload::enabled(self.hot_reload));
         ctx.level_classes = self.level_classes.clone();
+        ctx.wipes.timed = !headless || self.headless_frames;
         if let Some(limits) = self.image_limits {
             ctx.assets.set_image_limits(limits);
         }
@@ -3609,7 +3642,7 @@ impl Game {
         };
         if !self.said_unmoved.0
             && !runs(Systems::FOLLOW_ATTACHMENTS)
-            && let Some(e) = crate::hierarchy::left_behind(&ctx.world)
+            && let Some(e) = crate::hierarchy::left_behind(&ctx.world, &mut self.astray)
         {
             self.said_unmoved.0 = true;
             eprintln!(
@@ -3669,11 +3702,16 @@ impl Game {
             before_tick(ctx, tick);
             #[cfg(feature = "3d")]
             crate::three::gltf_motion::before_tick(ctx);
+            #[cfg(feature = "physics3d")]
+            crate::physics3d_impl::of_models::solid_models(ctx);
             crate::interact::choose(ctx);
             self.exec.run_list(&mut self.sim_systems, 0, ctx, 0, Some(tick));
             #[cfg(feature = "3d")]
             crate::three::gltf_motion::after_tick(ctx);
             ctx.set_sim_steps(1);
+            if in_lockstep(ctx) {
+                ctx.world.return_idle_ids();
+            }
             return false;
         };
         ctx.events.hold_ticks = session.hold_ticks();
@@ -4158,6 +4196,7 @@ impl Game {
             seconds: frame_seconds,
             fixed_steps: 1,
             alpha: 0.0,
+            game: frame_seconds,
         };
         if warmup.is_some() {
             ctx.perf.state.collector = crate::perf_report::Collector::new(crate::perf_report::HEADLESS_HISTORY);
@@ -4187,6 +4226,7 @@ impl Game {
                         // A picture of the world as it stands: a frame without a tick.
                         ctx.begin_frame(FrameTiming {
                             fixed_steps: 0,
+                            game: 0.0,
                             ..timing
                         });
                         ctx.frame_prepare_services(frame_clock.unwrap_or_else(Instant::now));
@@ -4216,8 +4256,16 @@ impl Game {
             }
             if self.headless_frames {
                 self.run_headless_frame(&mut ctx);
-                // As before a drawn frame, so a test finds them in the UI.
-                crate::interact::show_prompts(&mut ctx);
+                // As before a drawn frame, so a test finds them in the UI; one
+                // that is drawn does it itself.
+                #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+                let drawn = self.draw_offscreen;
+                #[cfg(not(all(feature = "window", not(target_arch = "wasm32"))))]
+                let drawn = false;
+                if !drawn {
+                    crate::interact::show_prompts(&mut ctx);
+                    crate::ui::follow_world(&mut ctx, true);
+                }
             } else {
                 self.begin_timings(&mut ctx);
                 ctx.set_in_sim(true);
@@ -4834,6 +4882,8 @@ mod tests {
             .remove(Systems::DRAW_TILEMAPS)
             .remove(Systems::DRAW_SPRITES)
             .remove(Systems::DRAW_PARTICLES)
+            .remove(Systems::PLAY_SEQUENCES)
+            .remove(Systems::PLAY_TWEENS)
             .remove(Systems::EXPIRE_LIFETIMES);
         assert!(game.sim_systems.is_empty());
         // Only positional audio (feature `3d`) is left in `Draw`.
@@ -5027,6 +5077,8 @@ mod barrier_tests;
 mod batch_tests;
 #[cfg(test)]
 mod input_edge_tests;
+#[cfg(test)]
+mod pause_tests;
 #[cfg(test)]
 mod phase_order_tests;
 #[cfg(test)]

@@ -185,6 +185,7 @@ mod layout;
 mod navigation;
 #[cfg(feature = "3d")]
 pub(crate) mod panel3d;
+mod pin;
 #[cfg(test)]
 mod pixel_snap_tests;
 mod player;
@@ -196,6 +197,7 @@ mod retained_locale;
 mod rich;
 mod same_frame;
 mod sounds;
+mod still;
 mod table;
 mod text_input;
 mod theme_file;
@@ -221,6 +223,8 @@ pub(crate) use file_tree::{UiFilesHome, load_ui_files};
 pub use immediate::{UiImmediate, UiImmediateFrame};
 pub use layout::{UiAlign, UiCorners, UiPin, UiSpread};
 pub use navigation::{UiDirection, UiHeldInput, UiNavigation};
+pub(crate) use pin::follow_world;
+pub use pin::{BehindWalls, PinEach, PinOffset, UiWorldPin};
 pub(crate) use retained::UiUsed;
 pub use retained::{ScreenMode, Ui, UiEvent, UiId, UiInput, UiPaint, UiWidget};
 pub use sounds::UiSounds;

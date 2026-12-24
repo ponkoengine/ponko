@@ -135,7 +135,7 @@ if ctx.ui.action(page, "volume")
     && let Some(slider) = ctx.ui.find_in(page, "volume")
 {
     let volume = ctx.ui.value(slider);
-    # let _ = volume;
+#     let _ = volume;
 }
 ```
 
@@ -320,7 +320,7 @@ word or a name, the menu follows when the theme changes.
 | `background`, `hover`, `pressed`, `disabled` | The box, and the box in each state. |
 | `border`, `border_width`, `radius` | Its edge, and how round its corners are: one number, or four clockwise from the top left. |
 | `accent` | What a slider, a bar or a toggle fills, and the ring of the focus. |
-| `texture`, `slice` | A picture as the background, and how many pixels of its edge keep their size when it is stretched. |
+| `texture`, `slice`, `tiled` | A picture as the background, how many pixels of its edge keep their size when it is stretched, and whether the rest repeats instead. |
 | `color`, `text_size`, `font`, `text_align`, `wrap`, `fit`, `italic`, `rich` | The text. `fit` makes one that is too long smaller, down to this size; `rich` reads [marks in it](ui.md#rich-text). |
 | `turn`, `clip`, `pointer_events` | Drawn turned, in degrees; what sticks out is cut off; `false` lets the pointer through. |
 | `sound`, `silent` | What is heard when it is used instead of [the sound of all](ui-themes.md#sounds), or `true` for none. |

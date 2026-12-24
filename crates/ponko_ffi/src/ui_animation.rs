@@ -6,7 +6,7 @@
 //! on the UI clock: the frame time, which goes on while the simulation is
 //! paused.
 use ponko::prelude::{Color, Vec2};
-use ponko::skeleton2d::Bezier;
+use ponko::tween::{Bezier, Ease};
 use ponko::ui::{Ui, UiRepeat, UiScreenTransition, UiTimeline, UiTransition, UiTween, UiValue};
 
 use crate::ctx::out;
@@ -14,9 +14,10 @@ use crate::types::{PonkoColor, PonkoRect, PonkoVec2, to_c};
 use crate::ui_retained::{existing, with_ui};
 use crate::{Failure, PonkoCtx, PonkoStatus, boundary, invalid};
 
-/// An easing curve (Rust `Bezier`): a CSS-style cubic bezier from (0, 0) to
-/// (1, 1) through (`x1`, `y1`) and (`x2`, `y2`). `x1` and `x2` are 0 to 1;
-/// `y` outside 0 to 1 overshoots. `ponko_ui_ease` gives the named ones.
+/// An easing curve (Rust `Ease`): the named one that `name` says, or with
+/// `name` 0 a CSS-style cubic bezier from (0, 0) to (1, 1) through (`x1`,
+/// `y1`) and (`x2`, `y2`). `x1` and `x2` are 0 to 1; `y` outside 0 to 1
+/// overshoots. `ponko_ui_ease` gives the named ones.
 /// ```
 /// let e = ponko_ffi::ponko_ui_ease(ponko_ffi::PonkoUiEaseName::PONKO_UI_EASE_IN_OUT as u32);
 /// assert_eq!((e.x1, e.y1, e.x2, e.y2), (0.42, 0.0, 0.58, 1.0));
@@ -32,18 +33,22 @@ pub struct PonkoUiEase {
     pub x2: f32,
     /// The second handle's value.
     pub y2: f32,
+    /// A `PonkoUiEaseName`; `PONKO_UI_EASE_BEZIER` (0) reads the handles.
+    pub name: u32,
 }
 
 /// The named easing curves (`ponko_ui_ease`).
 /// ```
-/// assert_eq!(ponko_ffi::PonkoUiEaseName::PONKO_UI_EASE_BACK_OUT as u32, 5);
+/// assert_eq!(ponko_ffi::PonkoUiEaseName::PONKO_UI_EASE_LINEAR as u32, 1);
 /// ```
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[allow(non_camel_case_types)]
 pub enum PonkoUiEaseName {
-    /// A straight line.
+    /// Your own, from its handles.
     #[default]
+    PONKO_UI_EASE_BEZIER,
+    /// The same speed all the way.
     PONKO_UI_EASE_LINEAR,
     /// CSS `ease`: a quick start that settles slowly.
     PONKO_UI_EASE_EASE,
@@ -53,8 +58,36 @@ pub enum PonkoUiEaseName {
     PONKO_UI_EASE_OUT,
     /// CSS `ease-in-out`: slow at both ends.
     PONKO_UI_EASE_IN_OUT,
-    /// Overshoots a little, then settles: a pop.
+    /// Cubic: a stronger one, at the start.
+    PONKO_UI_EASE_CUBIC_IN,
+    /// Cubic: a stronger one, at the end.
+    PONKO_UI_EASE_CUBIC_OUT,
+    /// Cubic: a stronger one, at both ends.
+    PONKO_UI_EASE_CUBIC_IN_OUT,
+    /// Expo: the strongest, at the start.
+    PONKO_UI_EASE_EXPO_IN,
+    /// Expo: the strongest, at the end.
+    PONKO_UI_EASE_EXPO_OUT,
+    /// Expo: the strongest, at both ends.
+    PONKO_UI_EASE_EXPO_IN_OUT,
+    /// Back: goes a little too far, at the start.
+    PONKO_UI_EASE_BACK_IN,
+    /// Back: goes a little too far, at the end.
     PONKO_UI_EASE_BACK_OUT,
+    /// Back: goes a little too far, at both ends.
+    PONKO_UI_EASE_BACK_IN_OUT,
+    /// Elastic: on a spring, at the start.
+    PONKO_UI_EASE_ELASTIC_IN,
+    /// Elastic: on a spring, at the end.
+    PONKO_UI_EASE_ELASTIC_OUT,
+    /// Elastic: on a spring, at both ends.
+    PONKO_UI_EASE_ELASTIC_IN_OUT,
+    /// Bounce: hops like a ball, at the start.
+    PONKO_UI_EASE_BOUNCE_IN,
+    /// Bounce: hops like a ball, at the end.
+    PONKO_UI_EASE_BOUNCE_OUT,
+    /// Bounce: hops like a ball, at both ends.
+    PONKO_UI_EASE_BOUNCE_IN_OUT,
 }
 
 /// How long a change takes and how it eases (Rust `UiTransition`). Zero
@@ -233,23 +266,30 @@ impl Default for PonkoUiDrawn {
     }
 }
 
-fn ease_to_c(b: Bezier) -> PonkoUiEase {
+fn ease_to_c(ease: Ease) -> PonkoUiEase {
+    let name = Ease::NAMED.iter().position(|(_, e)| *e == ease);
+    let handles = ease.handles().unwrap_or(Bezier::LINEAR);
     PonkoUiEase {
-        x1: b.x1,
-        y1: b.y1,
-        x2: b.x2,
-        y2: b.y2,
+        x1: handles.x1,
+        y1: handles.y1,
+        x2: handles.x2,
+        y2: handles.y2,
+        name: name.map_or(0, |i| i as u32 + 1),
     }
 }
 
-fn ease_from_c(e: &PonkoUiEase) -> Result<Bezier, Failure> {
-    let ok = (0.0..=1.0).contains(&e.x1) && (0.0..=1.0).contains(&e.x2) && e.y1.is_finite() && e.y2.is_finite();
-    if !ok {
+fn ease_from_c(e: &PonkoUiEase) -> Result<Ease, Failure> {
+    if e.name != 0 {
+        let named = Ease::NAMED.get(e.name as usize - 1);
+        return named.map(|(_, e)| *e).ok_or_else(|| invalid("unknown PonkoUiEaseName"));
+    }
+    let own = Bezier::new(e.x1, e.y1, e.x2, e.y2);
+    if !own.is_valid() {
         return Err(invalid(
             "an easing curve's x1 and x2 must be 0 to 1, its y1 and y2 finite",
         ));
     }
-    Ok(Bezier::new(e.x1, e.y1, e.x2, e.y2))
+    Ok(own.into())
 }
 
 pub(crate) fn transition_to_c(t: UiTransition) -> PonkoUiTransition {
@@ -311,26 +351,20 @@ fn tween_from_c(t: &PonkoUiTween) -> Result<(f32, UiTween), Failure> {
         6 => (UiTween::height(t.to.number), t.from.number.into()),
         _ => return Err(invalid("unknown UI property")),
     };
-    let tween = tween.seconds(t.seconds).with_ease(ease_from_c(&t.ease)?);
+    let tween = tween.seconds(t.seconds).ease(ease_from_c(&t.ease)?);
     Ok((t.start, if t.has_from { tween.from(from) } else { tween }))
 }
 
 /// A named easing curve, `name` a `PonkoUiEaseName` (Rust
-/// `Bezier::EASE_OUT`, ...); an unknown name is linear.
+/// `Ease::OUT`, ...); an unknown name is linear.
 /// ```
 /// let e = ponko_ffi::ponko_ui_ease(ponko_ffi::PonkoUiEaseName::PONKO_UI_EASE_OUT as u32);
 /// assert_eq!(e.x2, 0.58);
 /// ```
 #[unsafe(no_mangle)]
 pub extern "C" fn ponko_ui_ease(name: u32) -> PonkoUiEase {
-    ease_to_c(match name {
-        1 => Bezier::EASE,
-        2 => Bezier::EASE_IN,
-        3 => Bezier::EASE_OUT,
-        4 => Bezier::EASE_IN_OUT,
-        5 => Bezier::BACK_OUT,
-        _ => Bezier::LINEAR,
-    })
+    let named = (name as usize).checked_sub(1).and_then(|i| Ease::NAMED.get(i));
+    ease_to_c(named.map_or(Ease::LINEAR, |(_, e)| *e))
 }
 
 /// A transition of `seconds`, eased out (Rust `UiTransition::new`).
@@ -411,7 +445,7 @@ pub extern "C" fn ponko_ui_tween_defaults(property: u32) -> PonkoUiTween {
         property,
         start: 0.0,
         seconds: 0.25,
-        ease: ease_to_c(Bezier::EASE_OUT),
+        ease: ease_to_c(Ease::OUT),
         has_from: false,
         from: PonkoUiValue::default(),
         to: PonkoUiValue::default(),

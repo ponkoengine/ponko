@@ -59,6 +59,7 @@ pub use extraction_bench::{ExtractionBench, ExtractionSample};
 pub(crate) mod gi;
 pub(crate) mod gltf;
 mod gltf_ext;
+mod gltf_import;
 pub(crate) mod gltf_levels;
 pub(crate) mod gltf_motion;
 mod gltf_parts;
@@ -837,6 +838,18 @@ pub struct MaterialDesc {
     /// Independent transforms and coordinate sets for the built-in shader's maps.
     /// Up to four distinct transforms are drawn. Further maps fall back to the first.
     pub texture_transform_overrides: TextureTransformOverrides,
+    /// How large one repeat of the images is in the world, in metres: every
+    /// side of every box shows stones of the same size, however the box is
+    /// scaled, and boxes side by side go on with each other's image. The
+    /// images are laid on from the side each triangle faces most, along the
+    /// model's own axes, instead of by the mesh's texture coordinates; the
+    /// [`texture_transform`](Self::texture_transform) then moves, turns and
+    /// scales them. Default 0: off.
+    pub tile_size: f32,
+    /// With a [`tile_size`](Self::tile_size): the images are measured from
+    /// the model's middle instead of the world's, so they stay on something
+    /// that moves (a door, a crate, a lift). Default false.
+    pub tile_follows_model: bool,
     /// Which packed ORM channels came from glTF texture references.
     pub(crate) orm_maps: OrmMaps,
     /// The alpha below which a [`Blend::Cutout`] material's pixels are cut
@@ -964,6 +977,8 @@ impl Default for MaterialDesc {
             layers: MaterialLayers::NONE,
             texture_transform: TextureTransform::IDENTITY,
             texture_transform_overrides: TextureTransformOverrides::default(),
+            tile_size: 0.0,
+            tile_follows_model: false,
             orm_maps: OrmMaps::Both,
             alpha_cutoff: 0.5,
             weathering: 0.0,
@@ -1047,6 +1062,12 @@ impl MaterialDesc {
         /// Sets [`texture_transform`](Self::texture_transform): how the
         /// texture coordinates are moved, turned and scaled.
         texture_transform: TextureTransform => with_texture_transform;
+        /// Sets [`tile_size`](Self::tile_size): how large one repeat of the
+        /// images is in the world, in metres.
+        tile_size: f32 => with_tile_size;
+        /// Sets [`tile_follows_model`](Self::tile_follows_model), for things
+        /// that move.
+        tile_follows_model: bool => with_tile_follows_model;
         /// Sets [`alpha_cutoff`](Self::alpha_cutoff): where a cut-out
         /// material's alpha cuts.
         alpha_cutoff: f32 => with_alpha_cutoff;
@@ -2156,7 +2177,7 @@ pub(crate) struct Scene3D<'a> {
     pub light: SkyLight,
     pub camera: Vec3,
     pub post: &'a Post,
-    /// Seconds since the game started, and since the last frame.
+    /// Seconds on the game's clock, and how many since the last frame.
     pub time: (f64, f32),
     /// Whether to make the depth grid occlusion culling reads.
     pub occlusion: bool,
@@ -2824,6 +2845,9 @@ mod c_api_mirror {
             // C: version 5 of `PonkoMaterialDescEx`.
             texture_transform: _,
             texture_transform_overrides: _,
+            // Not bound in C yet (material files have them).
+            tile_size: _,
+            tile_follows_model: _,
             orm_maps: _,     // glTF import bookkeeping, not an authored setting.
             alpha_cutoff: _, // glTF only in C.
             weathering: _,   // Not bound in C yet.

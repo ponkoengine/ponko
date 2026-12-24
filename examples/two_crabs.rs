@@ -134,6 +134,7 @@ fn main() {
     let join = std::env::args().skip_while(|a| a != "join").nth(1);
     game()
         .setup(move |ctx: &mut Ctx| {
+            ctx.camera.look_at(Vec2::ZERO); // the middle of the beach
             // What goes wrong is shown by `show`.
             let _ = match &join {
                 Some(address) => ctx.net.join(address, ""),

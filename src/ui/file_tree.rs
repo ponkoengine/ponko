@@ -639,8 +639,8 @@ impl Ui {
         }
     }
 
-    /// The node named `name` in a screen from a file. `None` if there is
-    /// none, which is told once with the names there are.
+    /// The node named `name` in a screen from a file. `None` if you removed
+    /// it, or if there is none, which is told once with the names there are.
     /// ```no_run
     /// # fn f(ui: &mut ponko::ui::Ui, shop: ponko::ui::UiId) {
     /// if let Some(list) = ui.find_in(shop, "goods") {
@@ -649,10 +649,11 @@ impl Ui {
     /// # }
     /// ```
     pub fn find_in(&mut self, screen: UiId, name: &str) -> Option<UiId> {
-        let file = self.files.open.iter_mut().find(|f| f.root == screen)?;
-        if let Some(b) = file.named(name) {
-            return Some(b.id);
+        let at = self.files.open.iter().position(|f| f.root == screen)?;
+        if let Some(b) = self.files.open[at].named(name) {
+            return self.node(b.id).map(|_| b.id);
         }
+        let file = &mut self.files.open[at];
         if !file.told.iter().any(|t| t == name) {
             file.told.push(name.to_string());
             // One in a part with no name has none for code.
@@ -672,6 +673,7 @@ impl Ui {
         let mut found = None;
         for file in self.files.open.iter().filter(|f| f.row.is_none()) {
             if let Some(b) = file.named(name)
+                && self.node(b.id).is_some()
                 && (found.is_none() || self.is_shown(b.id))
             {
                 found = Some(b.id);
@@ -1093,6 +1095,7 @@ impl Ui {
         if node.keys.contains_key("texture") {
             p.texture = texture;
             p.slice = node.number("slice").unwrap_or(0.0);
+            p.tiled = node.flag("tiled").unwrap_or(false);
             if kind == Kind::Button {
                 // The picture is the button: its colours are the states'.
                 p.background = Color::WHITE;
@@ -1554,7 +1557,7 @@ impl Ui {
     /// The node `name` of a screen, without a word if there is none.
     pub(super) fn named_in(&self, screen: UiId, name: &str) -> Option<UiId> {
         let file = self.files.open.iter().find(|f| f.root == screen)?;
-        Some(file.named(name)?.id)
+        Some(file.named(name)?.id).filter(|&id| self.node(id).is_some())
     }
 
     /// The file that draws the rows of list `name`.
@@ -1822,8 +1825,8 @@ impl Ui {
                     file.never_set();
                 }
                 let set = file.up == 2;
-                let tables = file.built.iter().any(|b| b.node.keys.contains_key("text_key"));
-                if !file.untold.is_empty() && (!tables || file.up >= SET_BY) {
+                let tables = || file.built.iter().any(|b| b.node.keys.contains_key("text_key"));
+                if !file.untold.is_empty() && (file.up >= SET_BY || !tables()) {
                     for name in std::mem::take(&mut file.untold) {
                         file.unused(name);
                     }
@@ -1837,7 +1840,7 @@ impl Ui {
                 {
                     self.tab_focus(false);
                 }
-            } else if file.goes && file.up > 0 {
+            } else if file.goes {
                 file.gone += 1;
                 let read = file.gone > KEEP_CLOSED
                     && !self.exiting(root)
@@ -1937,7 +1940,9 @@ impl Ui {
             let mut at = 0;
             while at < self.files.open.len() {
                 let file = &self.files.open[at];
-                if file.path == name && file.row.is_some() == row {
+                // One the game removed is forgotten when the frame starts.
+                let there = self.node(file.root).is_some();
+                if there && file.path == name && file.row.is_some() == row {
                     self.show_file(at, &read);
                 }
                 at += 1;
@@ -2039,7 +2044,7 @@ pub(crate) fn load_ui_files(gfx: &mut Graphics, audio: &mut Audio, ui: &mut Ui) 
         }
         (loaded, why)
     };
-    let styles = std::mem::take(&mut ui.styles.wanted);
+    let styles = std::mem::take(&mut ui.styles.quiet().wanted);
     for (path, kind) in &styles {
         let owner = ui.theme_naming(path);
         let (loaded, why) = load(path, *kind, owner.as_deref());

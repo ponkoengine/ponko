@@ -8,9 +8,6 @@ use std::time::SystemTime;
 
 use crate::settings;
 
-/// How often changed levels are written, in seconds.
-pub const EVERY: f64 = 15.0;
-
 /// Work of an earlier run that was never saved.
 #[derive(Debug)]
 pub struct Offer {

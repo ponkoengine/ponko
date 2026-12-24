@@ -596,7 +596,7 @@ impl Ui {
         // HUDs are under every screen: readable, never interactive, and
         // hidden like the screens below a modal one.
         if modal.is_none() {
-            for &hud in &self.huds {
+            for &hud in self.huds.iter() {
                 self.walk_access_node(visit, hud, None, 0, true, false, false);
             }
         }
@@ -627,7 +627,7 @@ impl Ui {
         modal: bool,
     ) {
         let Some(n) = self.node(id) else { return };
-        if self.tree.style(n.layout).is_ok_and(|s| s.display == Display::None) {
+        if self.tree.style(n.layout).is_ok_and(|s| s.display == Display::None) || !self.tells_pin(id) {
             return;
         }
         let disabled = disabled || !n.enabled;

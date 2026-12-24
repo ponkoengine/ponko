@@ -42,6 +42,7 @@ pub use files::CollisionMeshOptions;
 pub(crate) use files::collect as collider_files;
 mod joints;
 pub(crate) mod level;
+pub(crate) mod of_models;
 pub use joints::{Joint3D, JointAxis3D, JointDrive3D, JointMotion3D};
 mod query;
 mod ragdoll;
@@ -737,6 +738,8 @@ impl rp::EventHandler for Collector {
 ///   body spawned or moved this tick is seen after the next step.
 pub struct Physics3D {
     world: rp::PhysicsWorld,
+    /// The colliders models have by their settings.
+    pub(crate) models: of_models::ModelColliders,
     joints: Vec<joints::Link>,
     /// Where each joint's entity is in `joints`, by entity index: made anew
     /// by the steps that need it, kept for its memory.
@@ -923,6 +926,7 @@ impl Physics3D {
     pub fn new(gravity: Vec3) -> Self {
         Self {
             world: rp::PhysicsWorld::new(),
+            models: Default::default(),
             joints: Vec::new(),
             joint_slots: Default::default(),
             links: LinkTable::default(),
@@ -2730,6 +2734,7 @@ mod tests {
             seconds: 0.01,
             fixed_steps: 0,
             alpha,
+            game: 0.01,
         });
         Drawn3D::undraw(&mut ctx.world);
         interpolate_physics3d(ctx);

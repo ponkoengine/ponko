@@ -23,7 +23,7 @@ use crate::{PonkoCtx, PonkoGame, PonkoStatus, PonkoSystemFn, PonkoWorld, access,
 /// ```
 pub type PonkoConditionFn = Option<unsafe extern "C" fn(ctx: *mut PonkoCtx, user: *mut c_void) -> bool>;
 
-fn no_state() -> crate::Failure {
+pub(crate) fn no_state() -> crate::Failure {
     invalid("the game has no state machine: call ponko_game_state first")
 }
 
@@ -510,10 +510,10 @@ pub unsafe extern "C" fn ponko_despawn_on_exit(world: *mut PonkoWorld, entity: u
 }
 
 /// What `ponko_ctx_on_exit` was given; frees `user` when dropped.
-struct ExitCall {
-    run: unsafe extern "C" fn(*mut PonkoCtx, *mut c_void),
-    user: *mut c_void,
-    free_user: crate::PonkoFreeUserFn,
+pub(crate) struct ExitCall {
+    pub(crate) run: unsafe extern "C" fn(*mut PonkoCtx, *mut c_void),
+    pub(crate) user: *mut c_void,
+    pub(crate) free_user: crate::PonkoFreeUserFn,
 }
 
 impl Drop for ExitCall {

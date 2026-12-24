@@ -90,7 +90,7 @@ Spawn on a timer. `due` says how many times it is time, so a slow tick loses not
 
 ## Slide something with easing
 
-Progress from 0 to 1 over a time, bent by an easing curve, then a linear blend between the two places. Swap `ease_out_cubic` for any function from 0..1 to 0..1.
+One line starts it, and the engine moves it on. [Tweens](../tweens.md) also turn, scale, tint and fade things, move any number of yours, repeat, and say when they are done.
 
 <div class="lang-pair">
 <div>
@@ -108,6 +108,14 @@ Progress from 0 to 1 over a time, bent by an easing curve, then a linear blend b
 
 </div>
 </div>
+
+## A cutscene
+
+A [sequence](../sequences.md) is a scene, step by step: the hero walks to the gate, the camera moves over, the gate opens with a sound, a line of text waits for a key. What the camera looks at is an entity of its own, so a tween can lead it. `skip` does the rest of the steps at once, so the gate is open and the controls are back whenever the player presses Escape.
+
+```rust
+{{#include ../../../tests/cookbook_time.rs:cutscene}}
+```
 
 ## A day and a night
 
@@ -132,7 +140,7 @@ A cosine of the simulation clock gives the amount of light, 0 at midnight and 1 
 
 ## Slow motion
 
-Hold a key and the simulation runs at a quarter speed. Each tick is as long as ever, only fewer of them run each second, so the game plays out exactly as it would at full speed, later.
+Hold a key and the simulation runs at a quarter speed. Each tick is as long as ever, only fewer of them run each second, so the game plays out exactly as it would at full speed, later. Animations and particles slow down with it ([what follows the clock](../sim-clock.md#what-a-pause-stops)).
 
 <div class="lang-pair">
 <div>

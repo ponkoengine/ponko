@@ -1168,7 +1168,7 @@ fn with_instance_custom(source: String) -> String {
     let mut source = source
         .replacen(
             "    // INSTANCE_CUSTOM_VARYING\n",
-            "    @location(10) @interpolate(flat) custom: vec4<f32>,\n",
+            "    @location(11) @interpolate(flat) custom: vec4<f32>,\n",
             1,
         )
         .replace(

@@ -91,16 +91,19 @@ fn build(ctx: &mut Ctx) {
     }
     let at = ctx.mouse_world();
     let rule = wall_rule();
-    let mut bodies = Vec::new();
+    let mut bodies = None;
     ctx.world
         .query::<(&Transform, &mut TileMap, &Walls)>()
         .for_each(|(t, map, _)| {
             if let Some(cell) = map.tile_at(t.position, at) {
                 map.paint_autotile(&rule, cell.x, cell.y, left);
                 // New colliders for the walls, merged into few rectangles.
-                bodies = map.colliders(t.position, |tile| rule.owns(tile));
+                bodies = Some(map.colliders(t.position, |tile| rule.owns(tile)));
             }
         });
+    let Some(bodies) = bodies else {
+        return; // beside the map: nothing was built
+    };
     let old: Vec<Entity> = ctx
         .world
         .query::<(Entity, &WallBody)>()

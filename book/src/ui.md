@@ -270,7 +270,10 @@ Controls (buttons, checkboxes, text fields, ...) draw their text in the
 middle of their height, at least ¾ of the theme's `spacing` in from their
 sides; buttons centre it across too (`align` is `Center` in their default
 paint, `Start` for the rest). Set `texture` for an image or textured panel, and `slice` to the source border
-size in texture pixels for nine-slice backgrounds. `UiWidget::Toggle` uses
+size in texture pixels for nine-slice backgrounds; with `tiled` the edges and the
+middle repeat instead of being stretched. `mask` shows the node, and everything in
+it, only inside a picture laid over it: a round portrait, a minimap in a frame.
+`UiWidget::Toggle` uses
 zero/one values; `Slider` uses normalized 0..1 values. Read them with `value`
 after a `Changed` event. Changes made with setters do not emit user events.
 
@@ -1062,12 +1065,32 @@ same way: it keeps a wrapped label's height for the last four ranges of
 widths it was offered, so a label in a row whose sibling resizes back and
 forth is measured once for each.
 
+And while nothing happens at all, no node is looked at. The UI counts what
+is changed in it. When nothing was since the last frame, nothing is animated
+and the player does nothing, its frame ends at once, no layout is asked for,
+and the sprites of the whole tree are copied into the frame as they were. The
+pointer may rest on a button. Writing what is already there, as a system does
+that sets its HUD's text or a bar's value in every frame, is no change either.
+A spinner on screen has its nodes drawn in every frame, and a toast or an
+animation that plays keeps the frames of the UI going until it ends.
+
+A screen that isn't shown costs nothing, however many nodes it has, whether
+the rest of the UI is still or not. Build a game's menus when it starts and
+push them when they are needed. The `ui/nodes-...` benchmarks of
+`ponko_bench` time rows of a panel with four short labels at 1920 × 1080 (the
+UI's frame, its draw list, ordering and batching; an Apple M4 Max; milliseconds):
+
+| Nodes | Nothing changes | One label changes | Hidden |
+|---|---|---|---|
+| 1,000 | 0.001 | 0.09 | 0.002 |
+| 10,000 | 0.002 | 1.9 | 0.002 |
+
 The `ui/draw-...` benchmarks of `ponko_bench` time the UI's frame and draw
 list for the same HUD and settings screen, with every glyph pushed as with
 a GPU. A frame of the settings screen fading went from about 0.20 ms to
 0.030 ms with this, one where 40 labels pulse in color from 0.047 ms to
 0.027 ms, and one where a HUD slot is added or removed from 0.21 ms to
-0.027 ms; a still frame costs about 0.024 ms. A frame with the settings
+0.027 ms; a still frame costs about 0.001 ms. A frame with the settings
 screen's list scrolling a fraction of a pixel went from about 0.074 ms to
 0.028 ms once moved text kept its glyphs. In `ui/draw-resize`, a panel in a
 row of the settings screen switches between two widths each frame, moving a
@@ -1079,7 +1102,8 @@ its glyphs for each width.
 Those before-and-after figures were taken in turns on a busy machine. On
 an idle Apple M4 Max (2026-11-22, revision `9235ea05`, load average 2.2,
 `cargo run --release -p ponko_bench -- ui/draw`, medians of three runs
-within 10% of each other) a frame costs 0.022 ms still, 0.028 ms fading,
+within 10% of each other) a frame cost 0.022 ms still (before still frames
+were left out), 0.028 ms fading,
 0.025 ms pulsing, 0.024 ms adding a slot, 0.026 ms scrolling, 0.021 ms
 with a tooltip and 0.026 ms resizing.
 
@@ -1123,6 +1147,8 @@ ponko_bench -- ui/dense`, medians of 300 frames, the median of three runs):
 | A frame where one label changes | 0.92 ms | 0.27 ms |
 
 A still frame allocates nothing and uploads nothing.
+Since a UI in which nothing changed is left out as a whole, one costs 0.027 ms
+(0.37 ms without that, on the same busy machine).
 A frame where one label changes lays out that label and the containers
 around it, draws that label alone again and uploads about 40 bytes; Taffy's
 layout allocates a few scratch vectors for each container it lays out
@@ -1366,6 +1392,82 @@ operates the menu", not "tested with NVDA and Orca".
 
 What each of these read and heard is in
 [Screen reader records](ui-accessibility.md).
+
+## Names and bars over things
+
+`pin_to` keeps a node of the UI over an entity: a name, a health bar, a price,
+the marker of a goal. Give it `ui.world_layer()` as its parent, which lies under
+the HUD and takes no clicks.
+
+<div class="lang-pair">
+<div>
+
+```rust
+# use ponko::prelude::*;
+# fn f(ctx: &mut Ctx, player: Entity) {
+let ui = &mut ctx.ui;
+ui.label(ui.world_layer(), "Mia").pin_to(player, vec3(0.0, 2.1, 0.0));
+# }
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:pin_to}}
+```
+
+</div>
+</div>
+
+The offset is in the world's units from the entity's position: up is +y in 3D
+and -y in 2D, where a `Vec2` does. The tag is placed after the cameras have
+moved, so it doesn't trail behind. It isn't shown while the entity is off the
+screen, hidden or, in 3D, more than 40 units away, and it is removed with the
+entity.
+
+One bar for each enemy, in setup:
+
+```rust
+# use ponko::prelude::*;
+# use ponko::ui::UiLayout;
+# #[derive(Component)] struct Health(f32);
+# fn setup(ctx: &mut Ctx) {
+ctx.ui
+    .pin_each::<Health>(|ui, enemy, health| {
+        let bar = ui.progress_bar(ui.world_layer()).value(health.0);
+        bar.layout(UiLayout::fixed(48.0, 6.0)).pin_to(enemy, vec2(0.0, -24.0))
+    })
+    .on_change(|ui, bar, health| ui.set_value(bar, health.0));
+# }
+```
+
+Every entity that gets a `Health` gets a bar, and the bar goes with the entity
+or its `Health`.
+
+Say more after `pin_to`:
+
+| Want to | Call |
+|---|---|
+| lead to a goal off the screen | `.at_edges(24.0)`: it stays on the screen, 24 inside its edge |
+| point at it from there | `ui.set_pin_arrow(tag, arrow)`: `arrow`, drawn pointing right, turns to it and shows only at the edge |
+| hide it behind walls (3D physics) | `.behind_walls(BehindWalls::Hide)`, or `Fade` |
+| change how far away it shows (3D) | `.max_distance(100.0)` |
+| make it smaller far away (3D) | `.scale_with_distance()` |
+| keep names from covering each other | `.keep_apart()` |
+| show a damage number | `.for_seconds(0.8)`: it fades and goes, also when the enemy is gone first |
+| leave an empty bar for a moment | `.keep(0.5)`: so many seconds after the entity |
+| center it on the spot | `.pin_anchor(vec2(0.5, 0.5))` |
+| show it in the second player's view | `.in_view(1)` |
+
+A tag is in one view: on a split screen, pin one for each view that should show
+it. `ui.set_world_pin(tag, pin)` sets all of this at once, on any node; one with
+another parent leaves that parent's layout.
+Screen readers are told about a tag only when it has an `accessible_name`.
+
+In C++ it is `ui.pin_to(tag, pin)` with a `ui::world_pin`, whose fields are these
+options. `pin_each` is Rust's for now: in C++ pin a bar where you spawn the
+enemy, and set its value where the health changes.
 
 ## UI on surfaces in the world
 

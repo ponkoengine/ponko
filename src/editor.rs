@@ -1191,7 +1191,11 @@ impl Link {
 
 /// The entity `e` hangs off, and how. `owners` maps prefab parts to their
 /// prefab's root (see [`part_owners`]).
-fn parent_of(world: &ponko_ecs::World, e: Entity, owners: &HashMap<Entity, Entity>) -> Option<(Entity, Link)> {
+pub(crate) fn parent_of(
+    world: &ponko_ecs::World,
+    e: Entity,
+    owners: &HashMap<Entity, Entity>,
+) -> Option<(Entity, Link)> {
     if let Some(a) = world.get::<crate::attach::Attached>(e) {
         return Some((a.to, Link::Attached));
     }

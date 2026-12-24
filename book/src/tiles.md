@@ -44,7 +44,8 @@ A sprite never takes color from the frames around its own, at any zoom, so
 a sheet needs no border between frames.
 
 For pixel art, turn smoothing off for the whole game with
-[`Game::pixel_art`](camera-ui.md#pixel-art), or for one texture:
+[`Game::pixel_art`](camera-ui.md#pixel-art), for some images in [a file beside
+them](import.md#images), or for one texture:
 
 <div class="lang-pair">
 <div>
@@ -298,6 +299,38 @@ map.set_flipped(3, 2, Some(7), TileMap::FLIP_X);   // a mirrored tile
 - Maps without animations or flips draw exactly as before; the others cost a
   little more per visible tile.
 
+A single sprite can do both too, with a component each. Levels put them on
+their objects; from code:
+
+<div class="lang-pair">
+<div>
+
+```rust
+# use ponko::tilemap::{AnimatedTile, Parallax, TileAnimation};
+# let cloud = ctx.gfx.load_texture("cloud.png");
+# let tiles = SpriteSheet::new(ctx.gfx.load_texture("levels/meadow.png"), 16, 16);
+// Follows a third of the camera's movement: far away.
+let far = Parallax { factor: vec2(0.3, 1.0), origin: Vec2::ZERO };
+ctx.world.spawn((ponko::d2::Transform::at(vec2(80.0, 40.0)), Sprite::new(cloud), far));
+// Three frames of a tileset, in step with every other torch.
+let torch = TileAnimation { tile: 8, frames: vec![(8, 0.1), (9, 0.1), (10, 0.2)] };
+ctx.world.spawn((
+    ponko::d2::Transform::at(vec2(40.0, 40.0)),
+    tiles.sprite(8),
+    AnimatedTile::new(tiles, torch),
+));
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:sprite_layers}}
+```
+
+</div>
+</div>
+
 ## Levels from Tiled and LDtk
 
 Levels made in [Tiled](https://www.mapeditor.org/) (`.tmx`, `.tmj`, with
@@ -341,7 +374,7 @@ one call:
   alignment of the tileset; if the tile is animated, an `AnimatedTile` plays
   it in step with the painted ones. LDtk entities show their whole picture,
   also one of several tiles, as their tile render mode says; "Repeat" and
-  "Nine-slice" pictures are stretched.
+  "Nine-slice" pictures get a [`SpriteSlice`](drawing.md#sprites-of-any-size).
 - with the `physics` feature, fixed colliders for the
   [solid tiles and ledges](#solid-tiles-and-ledges), merged into few
   rectangles, and for the collision shapes drawn on tiles.
@@ -598,6 +631,52 @@ there either way. Prefab objects are added to the layer's `z`, so what they
 draw is above the layers below; they are drawn on hidden layers too, and they
 stay in the world on a layer with parallax (which is printed
 once).
+
+### Tiles that change while the game runs
+
+The level `spawn_level` returned can be dug into and built on. Cells are
+counted as in Tiled, from the map's corner, and the colliders follow by
+themselves before the next frame; what stands on a part that didn't change
+stays on it.
+
+```rust
+# use ponko::prelude::*;
+use ponko::tilemap::LevelTile;
+
+# fn dig(ctx: &mut Ctx, level: Entity) {
+let ground = ctx.level_layer(level, "Ground").expect("a layer called Ground");
+let at = ctx.mouse_world();
+if let Some(cell) = ctx.level_cell_at(level, ground, at) {
+    if ctx.level_tile(level, ground, cell).is_some() {
+        ctx.set_level_tile(level, ground, cell, None); // dug out
+    } else {
+        ctx.set_level_tile(level, ground, cell, Some(LevelTile::new(0, 12))); // tile 12 of the first tileset
+    }
+}
+# }
+```
+
+`set_level_tiles` changes many cells at once. `level_tile_info` gives the
+class and properties of a tile, for how hard it is to dig, say. The file
+stays as it is, so a saved game has to remember the changes itself.
+
+### A map in a level file
+
+A level made in the editor holds a map as a component, `TileMapFile`. The
+engine spawns what is in the file when the entity comes and takes it away
+with the entity; the component's entity gets the `LevelRoot`, so all of the
+above works with it. Code can use it too:
+
+```rust
+# use ponko::prelude::*;
+# use ponko::tilemap::TileMapFile;
+# fn f(ctx: &mut Ctx) {
+ctx.world.spawn((d2::Transform::at(vec2(0.0, 0.0)), TileMapFile::new("maps/meadow.tmj")));
+# }
+```
+
+A world save holds only that entity, not the tiles. Neither of the two is in
+the C API yet.
 
 ## Autotiling and colliders for maps built in code
 

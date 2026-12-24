@@ -43,7 +43,7 @@ in this table; `python3 scripts/check-fuzz-list.py` fails when one is missing.
 
 The network targets reach the packet parsers behind a connected session
 through `ponko::__fuzz`, which only exists in builds with `--cfg fuzzing`
-(as `cargo fuzz` builds); the unit tests in `src/net/fuzz.rs` run the same
+(as `cargo fuzz` builds); the unit tests in `crates/ponko_net/src/fuzz.rs` and `src/net/fuzz.rs` run the same
 entry points on every `cargo test`. Their input is a list of datagrams,
 each `[flags][length: u16 LE][bytes]`; the flags pick the receiving peer,
 the sender or channel, and whether to write a valid header first (see that

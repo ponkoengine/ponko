@@ -65,7 +65,7 @@ pub fn command_button(ui: &mut Ui, editor: &mut Editor, id: &str, on: bool) -> R
 
 /// A command's name and its shortcut.
 pub fn hint(ctx: &egui::Context, command: &Command) -> String {
-    match &command.keys {
+    match &command.shortcut() {
         Some(keys) => format!("{}   {}", command.name, commands::keys_text(ctx, keys)),
         None => command.name.to_string(),
     }
@@ -75,7 +75,8 @@ pub fn hint(ctx: &egui::Context, command: &Command) -> String {
 pub fn command_item(ui: &mut Ui, editor: &mut Editor, id: &str) {
     let Some(command) = commands::find(id) else { return };
     let enabled = (command.enabled)(editor);
-    if menu_item(ui, command.icon, command.name, command.keys.as_ref(), enabled).clicked() {
+    let name = commands::says(editor, command);
+    if menu_item(ui, command.icon, &name, command.shortcut().as_ref(), enabled).clicked() {
         editor.request(Request::Command(command.id));
         ui.close();
     }
@@ -115,23 +116,15 @@ pub fn menu_item(
             theme::regular(size::ICON),
             dim,
         );
-        painter.text(
-            at(rect.left() + 30.0),
-            Align2::LEFT_CENTER,
-            name,
-            theme::regular(size::BODY),
-            color,
-        );
+        let mut end = rect.right() - 8.0;
         if let Some(keys) = keys {
             let text = commands::keys_text(ui.ctx(), keys);
-            painter.text(
-                at(rect.right() - 8.0),
-                Align2::RIGHT_CENTER,
-                text,
-                theme::regular(size::SMALL),
-                t.text_faint,
-            );
+            let font = theme::regular(size::SMALL);
+            let keys = painter.text(at(end), Align2::RIGHT_CENTER, text, font, t.text_faint);
+            end = keys.left() - 10.0;
         }
+        let words = egui::Rect::from_x_y_ranges(rect.left() + 30.0..=end, rect.y_range());
+        crate::fields::field_text(ui, words, name, color);
         response
     })
     .inner

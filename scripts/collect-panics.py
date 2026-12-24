@@ -64,11 +64,11 @@ def production(text):
 
 
 def collect(include_tests=False):
-    for base in ("src", "crates/ponko_base/src", "crates/ponko_ecs/src"):
+    for base in ("src", "crates/ponko_base/src", "crates/ponko_net/src", "crates/ponko_ecs/src"):
         for path in sorted((ROOT / base).rglob("*.rs")):
             text = path.read_text(encoding='utf-8')
             if not include_tests:
-                if re.search(r"(?:_test|_tests|/tests|_conformance|_bench|/fuzz|/scripted|render_test_support|regression_stage)\.rs$", path.as_posix()):
+                if re.search(r"(?:_test|_tests|/tests|(?:_|/)conformance|_bench|/fuzz|/scripted|render_test_support|regression_stage)\.rs$", path.as_posix()):
                     continue
                 text = production(text)
             code = code_only(text)

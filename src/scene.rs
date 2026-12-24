@@ -250,6 +250,9 @@ impl Ctx {
             .map_err(in_scene)?;
         // Attached entities have no place of their own in a level.
         crate::hierarchy::settle(&mut self.world);
+        if crate::control::ENV_CONTROL_HONORED {
+            self.loaded = crate::control::live::all(&self.world);
+        }
         self.scene_resources = crate::reflect::resources_json(&self.world)?;
         self.report_missing(path, level.missing);
         Ok(())
@@ -300,7 +303,7 @@ impl Ctx {
         )
     }
 
-    fn session_active(&self) -> bool {
+    pub(crate) fn session_active(&self) -> bool {
         matches!(
             self.net.lockstep.state(),
             crate::net::LockstepState::Connecting | crate::net::LockstepState::Running
@@ -363,6 +366,8 @@ impl Ctx {
         // a hand right after.
         #[cfg(feature = "3d")]
         self.load_characters();
+        crate::tilemap::forget_maps(self);
+        crate::tilemap::follow_maps(self);
         // Terrain tiles, from the files their entities name.
         #[cfg(feature = "3d")]
         crate::three::restore_terrain_tiles(self, terrain)?;

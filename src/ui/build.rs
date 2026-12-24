@@ -1260,6 +1260,28 @@ impl UiBuilder<'_> {
             p.slice = slice;
         })
     }
+    /// Shows the node, and everything in it, only inside `picture`, laid over
+    /// the whole node: a round portrait, a minimap in a frame.
+    /// ```
+    /// use ponko::prelude::*;
+    /// # fn f(ui: &mut ponko::ui::Ui, root: ponko::ui::UiId, face: Texture, circle: Texture) {
+    /// ui.image(root, face).mask(circle);
+    /// # }
+    /// ```
+    pub fn mask(self, picture: Texture) -> Self {
+        self.paint_with(|p| p.mask = Some(picture))
+    }
+    /// Its image repeats instead of being stretched: all of it, or with a
+    /// nine-slice border what is between the corners.
+    /// ```
+    /// use ponko::prelude::*;
+    /// # fn f(ui: &mut ponko::ui::Ui, root: ponko::ui::UiId, wood: Texture) {
+    /// ui.panel(root).texture(wood, 6.0).tiled();
+    /// # }
+    /// ```
+    pub fn tiled(self) -> Self {
+        self.paint_with(|p| p.tiled = true)
+    }
     /// Replace the whole paint; see [`Ui::set_paint`].
     /// ```
     /// use ponko::prelude::*;

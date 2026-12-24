@@ -8,9 +8,9 @@
 > Missing: a run on Linux and Windows recorded under `check-results/` for
 > this release (#500, #528); the level is tested until it lands (#474).
 
-Simulation systems run on their own clock, separate from the frame rate. The
-game can pause, step and fast-forward the sim while rendering and input keep
-running normally.
+Simulation systems run on the game's clock, separate from the frame rate. The
+game can pause, step, slow down and fast-forward it while drawing, menus and
+input keep running normally.
 
 <div class="lang-pair">
 <div>
@@ -50,6 +50,68 @@ systems, which see [each press in one tick](input.md#presses-in-simulation-syste
 the [control endpoint](control.md) is on, which waits for tools): every tick
 runs, so a test can play through a game that pauses behind its menus. To
 hold the world in a test too, hold only physics, as below.
+
+### What a pause stops
+
+One rule: **the world follows the game's clock, and the player's side of the
+screen doesn't.** `ctx.time.pause()` stops the first column, and
+`ctx.time.set_speed(0.25)` slows it down to a quarter.
+
+| Follows the game's clock | Goes on in real time |
+|---|---|
+| Simulation systems, physics, [timers](cookbook/time.md#which-timer-for-what) | Frame systems |
+| 3D characters, 2D skeletons, sprite and tile animations, clips of glTF scenes | Menus and all of the UI |
+| Particles, trails, rain and snow, in 2D and 3D | The [camera](camera-ui.md#camera-rigs), so the player can look around |
+| Water, clouds, shaders that read `frame.time`, instances on paths | The network |
+| The change to a level's [look](looks.md) | [Videos](video.md), and fades of the mixer |
+| Sounds that play when a pause begins are held until it ends | Music, and sounds started during the pause or in the frame it began |
+
+A pause menu's click is heard, then, and the rumble of the engine isn't.
+Slow motion leaves the pitch of sounds alone: `ctx.audio.set_speed` changes it.
+Music is what `play_music` plays, or whatever is on the bus `music`.
+
+**An entity that goes on** has the component `RealTime`: the character that
+waves in the pause menu, the glow around a level-up. Its animation, its
+particles, its trail and its 3D sound run in real time; its children need their
+own.
+
+<div class="lang-pair">
+<div>
+
+```rust
+# use ponko::prelude::*;
+# fn setup(ctx: &mut Ctx, crab: SpriteSheet) {
+use ponko::sheet::Animation;
+let wave = Animation::new(crab, 0..6, 10.0);
+ctx.world.spawn((d2::Transform::at(vec2(80.0, 60.0)), crab.sprite(0), wave, RealTime));
+# }
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:real_time}}
+```
+
+</div>
+</div>
+
+**Your own frame systems** choose: `ctx.time.game_dt()` is the frame's part of
+the game's clock, 0 during a pause and as smooth as the display, and
+`ctx.time.frame_dt()` is real time. `ctx.time.game_time()` adds the first one up.
+
+```rust
+# use ponko::prelude::*;
+# #[derive(Component)] struct Lamp { swing: f32 }
+fn swing(ctx: &mut Ctx) {
+    let dt = ctx.time.game_dt();
+    ctx.world.query::<(&mut Lamp, &mut d2::Transform)>().for_each(|(lamp, t)| {
+        lamp.swing += dt;
+        t.rotation = (lamp.swing * 2.0).sin() * 0.2;
+    });
+}
+```
 
 ### Pausing only physics
 
@@ -135,7 +197,8 @@ It holds the same things as the 2D one, and a few more that only 3D has:
 bodies keep their pose and velocity, a
 [character](physics3d.md#a-walking-character) keeps its `velocity` but
 doesn't move (a jump goes on where it stopped), vehicles, joints and
-ragdolls hold, no collision events arrive and no
+ragdolls hold, what floats stays as it is in the water, the moving parts of a
+[level from Blender](blender.md) stand still, no collision events arrive and no
 [contact hook](physics3d.md#contact-modification) runs. In a window, bodies
 are drawn at their last pose instead of being blended between two steps.
 Headless runs honour it, and as in 2D a save taken while paused holds the
@@ -341,9 +404,9 @@ frames that do the same on the GPU.
 **What loses precision: absolute time in an `f32`.** An `f32` holding
 seconds since the start steps in 3.9 ms after ten hours, 7.8 ms after a
 day, 31 ms after three days. That is what you get from
-`ctx.time.elapsed() as f32` in your own code, and what 3D material shaders
+`ctx.time.game_time() as f32` in your own code, and what 3D material shaders
 see as their legacy time (`frame.time.x`). For periodic Rust code, wrap
-the clock before converting it with `(ctx.time.elapsed() % period) as f32`.
+the clock before converting it with `(ctx.time.game_time() % period) as f32`.
 In 3D WGSL, use `ponko_elapsed_time_wrapped(4u)` for a four-second cycle.
 It reduces the whole seconds before adding the fractional second, so
 the phase still advances smoothly after days. The helper also uses the

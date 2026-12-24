@@ -30,6 +30,7 @@ impl Game {
         ctx.gfx.headless = false;
         ctx.perf.headless = false;
         ctx.headless = false;
+        ctx.wipes.timed = true;
         ctx.set_in_setup(true);
         let frame_fns = run_setups(std::mem::take(&mut self.setups), &mut ctx)?;
         frame_fns.into_iter().for_each(|f| self.add_setup_closure(f));
@@ -52,6 +53,8 @@ impl Game {
             // The host runs whole ticks: the picture is of the last one, not
             // of a moment before it.
             alpha: 1.0,
+            // Also without a tick: an editor shows a level's particles.
+            game: f64::from(dt) * ctx.effective_sim_speed(),
         });
         ctx.frame_prepare_services(start);
         #[cfg(feature = "3d")]

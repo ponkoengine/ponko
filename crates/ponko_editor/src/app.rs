@@ -20,7 +20,7 @@ use crate::settings::Settings;
 use crate::stage::Gpu;
 use crate::theme::{self, size, space, theme};
 use crate::widgets::{self, icon, icon_button};
-use crate::{icons, import, logo, new_component, palette, panels, playing, preview, rearrange, sizes, start};
+use crate::{icons, import, keys, logo, new_component, palette, panels, playing, preview, rearrange, sizes, start};
 
 pub struct App {
     pub editor: Editor,
@@ -41,6 +41,7 @@ impl App {
     pub fn new(ctx: &egui::Context, gpu: Option<Gpu>, settings: Settings, size: Vec2) -> Self {
         theme::install_fonts(ctx);
         theme::apply(ctx, settings.theme);
+        keys::apply(&settings.keys);
         if settings.zoom > 0.0 {
             ctx.set_zoom_factor(settings.zoom);
         }
@@ -96,6 +97,7 @@ impl App {
         rearrange::window(&ctx, &mut self.editor);
         new_component::ui(&ctx, &mut self.editor);
         playing::code_question(&ctx, &mut self.editor);
+        panels::live::left(&ctx, &mut self.editor);
         toasts(&ctx, &mut self.editor);
         self.do_requests();
         self.end_joined_edits(&ctx);
@@ -352,7 +354,7 @@ fn menus(ui: &mut Ui, editor: &mut Editor) {
             }
             if menu == Menu::View {
                 ui.separator();
-                for panel in panels::all() {
+                for panel in panels::all().into_iter().filter(|p| p.place != panels::Place::Middle) {
                     if widgets::menu_item(ui, panel.icon, panel.title, None, true).clicked() {
                         editor.request(Request::Panel(panel.id));
                         ui.close();
@@ -450,7 +452,7 @@ fn finder(ui: &mut Ui, editor: &mut Editor) {
         small.clone(),
         t.text_faint,
     );
-    if let Some(keys) = commands::find("palette.open").and_then(|c| c.keys) {
+    if let Some(keys) = keys::of("palette.open") {
         let text = commands::keys_text(ui.ctx(), &keys);
         ui.painter()
             .text(at(rect.right() - 8.0), Align2::RIGHT_CENTER, text, small, t.text_faint);

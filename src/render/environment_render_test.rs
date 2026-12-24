@@ -725,6 +725,7 @@ fn frame_time(rig: &mut Rig, dt: f32) {
         seconds: f64::from(dt),
         fixed_steps: 0,
         alpha: 0.0,
+        game: f64::from(dt),
     });
 }
 

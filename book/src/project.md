@@ -33,7 +33,7 @@ fn main() {
 }
 # );
 # fn walk(_: &mut Ctx) {}
-# fn main() { Game::from_project(ponko::project!("assets/coin_dash/project.json")).sim_system(walk).run(); }
+# fn main() { Game::from_project(ponko::project!("../../assets/coin_dash/project.json")).sim_system(walk).run(); }
 ```
 
 `ponko new` makes one. Everything in it is optional, and a game made with
@@ -73,7 +73,7 @@ What is called after `from_project` counts more than the file:
 # extern crate ponko;
 # use ponko::prelude::*;
 # fn main() {
-# let project = ponko::project!("assets/coin_dash/project.json");
+# let project = ponko::project!("../../assets/coin_dash/project.json");
 Game::from_project(project)
     .title("Crab Cove (demo)")
     .vsync(false)
@@ -135,10 +135,10 @@ and stops with a message if a setup forgot:
 fn setup(ctx: &mut Ctx) -> Result<(), ponko::error::Error> {
     ctx.load_start_level()?;
     ctx.world.query::<&mut Door>().for_each(|door| door.open = true);
-    ctx.world.spawn(Door { open: false });
+    ctx.world.spawn((Door { open: false },));
     Ok(())
 }
-# fn main() { Game::from_project(ponko::project!("assets/coin_dash/project.json")).try_setup(setup).run(); }
+# fn main() { Game::from_project(ponko::project!("../../assets/coin_dash/project.json")).try_setup(setup).run(); }
 ```
 
 The editor's Play starts in the level that is open there.

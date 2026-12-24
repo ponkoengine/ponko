@@ -37,6 +37,7 @@ mod capabilities;
 mod editor;
 mod game_methods;
 mod inspector;
+pub(crate) mod live;
 mod query;
 #[cfg(all(target_arch = "wasm32", feature = "web-control"))]
 pub(crate) mod web;
@@ -1352,6 +1353,10 @@ pub(crate) const METHODS: &[(&str, &str)] = &[
         "prefab.save",
         "save an entity's reflected components (without its position) as a prefab in assets/; params: entity, path (a .json file relative to assets/)",
     ),
+    (
+        "live.look",
+        "what a tool shows of a running game, cheap enough to ask ten times a second: tick, paused, speed, level (its scene file), loads (goes up with each), network (lockstep, client or null); params: rows? {first, count, open: [entity ids and group names], search} (a page of the hierarchy: what the level has first, then after {made: n} what the game made, equal names as one {group, count}; with `total`), entity? (its name, components, those `closed` to reflection, and `from`: the level or the prefab and part it was loaded from), watch? [[entity, component, path]] (`watched`: those numbers), pick? (bool: the next click in the window picks an entity and pauses, as Alt+click does with PONKO_PLAY_KEYS=1), pick_at? [x, y] (as such a click there). `picks` counts them, `picked` is the last",
+    ),
     ("sim.pause", "pause simulation systems"),
     ("sim.resume", "resume simulation systems"),
     ("sim.step", "run extra simulation ticks; params: ticks? (default 1)"),
@@ -1675,6 +1680,7 @@ pub(crate) fn shader_status_json(gfx: &crate::gfx::Graphics) -> Value {
                 ShaderKind::Material => "material",
                 ShaderKind::Effect => "effect",
                 ShaderKind::Sprite => "sprite",
+                ShaderKind::Effect2D => "effect2d",
                 ShaderKind::Sky => "sky",
                 _ => "compute",
             };
@@ -2057,6 +2063,7 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
         "editor.drag" => editor::drag(ctx, params)?,
         "editor.parent" => editor::parent(ctx, params)?,
         "editor.hierarchy" => editor::hierarchy(ctx),
+        "live.look" => live::look(ctx, params)?,
         "assets.image_limits" => ctx.assets.image_limits_json(),
         "editor.assets" => editor::assets(ctx),
         "editor.place" => editor::place(ctx, params)?,

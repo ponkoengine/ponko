@@ -77,6 +77,7 @@ use crate::reflect::WorldReflect;
 
 pub(crate) mod group;
 pub(crate) mod pack;
+pub(crate) mod parts;
 mod shapes;
 pub(crate) mod sniff;
 
@@ -487,8 +488,12 @@ impl Sources {
                 return Ok(Lookup::Cached(origin, value));
             }
         }
-        if shapes::is(name)
-            && let origin = shape_origin(name)
+        let made = if shapes::is(name) {
+            Some(shape_origin(name))
+        } else {
+            parts::split(name).map(|_| part_origin(name))
+        };
+        if let Some(origin) = made
             && let Some(value) = cached(&origin)
         {
             return Ok(Lookup::Cached(origin, value));
@@ -534,6 +539,7 @@ impl Sources {
                 name: name.to_string(),
             }),
             None if shapes::is(name) => Some(shape_origin(name)),
+            None if let Some((file, _)) = parts::split(name) => self.locate(file).map(|_| part_origin(name)),
             None => find_file(name).ok().map(Origin::File).or_else(|| {
                 self.packs()
                     .iter()
@@ -631,6 +637,14 @@ fn shape_origin(name: &str) -> Origin {
     }
 }
 
+/// Where `name`, an object of a model, is said to come from.
+fn part_origin(name: &str) -> Origin {
+    Origin::Source {
+        source: parts::SOURCE.to_string(),
+        name: name.to_string(),
+    }
+}
+
 /// Finds asset `name`: in `sources` in order, then the default source,
 /// then `packs`; `ids` lists the added sources for the message.
 fn search<'a>(
@@ -639,6 +653,14 @@ fn search<'a>(
     packs: &[PackSource],
     ids: &dyn Fn() -> Vec<String>,
 ) -> Result<Found, crate::error::Error> {
+    if let Some((file, _)) = parts::split(name) {
+        // What is read of it is picked from the whole file.
+        let found = search(file, sources, packs, ids)?;
+        return Ok(Found {
+            origin: part_origin(name),
+            bytes: Some(found.into_bytes()?),
+        });
+    }
     for source in sources {
         match source.read(name) {
             Ok(bytes) => {
@@ -951,6 +973,17 @@ pub(crate) fn resolve(name: &str) -> Result<PathBuf, String> {
     find_file(name).map_err(|wrong| missing_message(name, wrong.as_deref(), &[]))
 }
 
+/// `name` with its accents composed: `é`, not `e` and a mark. The two look the
+/// same and are other bytes: keyboards type the first, macOS programs give
+/// files the second. Packs, packages and the web's file list have the first.
+pub(crate) fn composed(name: &str) -> std::borrow::Cow<'_, str> {
+    use unicode_normalization::UnicodeNormalization;
+    if name.is_ascii() {
+        return name.into();
+    }
+    name.nfc().collect::<String>().into()
+}
+
 /// The file `name` (relative to `assets/`) in the first folder that has it.
 ///
 /// # Errors
@@ -958,7 +991,8 @@ pub(crate) fn resolve(name: &str) -> Result<PathBuf, String> {
 /// name that only this system takes for the same: in another case (macOS and
 /// Windows), with `\\` (Windows), or with `./` or `//` in it. A pack, a web
 /// server and most Linux disks compare names byte for byte, so a game must
-/// not get used to such a name.
+/// not get used to such a name. How its accents are written is no such
+/// slip, as nobody sees it: any way finds the file, here and there.
 #[cfg(not(target_arch = "wasm32"))]
 fn find_file(name: &str) -> Result<PathBuf, Option<String>> {
     let mut wrong = None;
@@ -969,9 +1003,28 @@ fn find_file(name: &str) -> Result<PathBuf, Option<String>> {
                 None => return Ok(candidate),
                 Some(real) => wrong = wrong.or(Some(real)),
             }
+        } else if !name.is_ascii()
+            && let Some(candidate) = other_accents(&root.path, name)
+        {
+            return Ok(candidate);
         }
     }
     Err(wrong)
+}
+
+/// The file `name` under `root` whose accents are written another way, on a
+/// disk that takes the two for different names (Linux).
+#[cfg(not(target_arch = "wasm32"))]
+fn other_accents(root: &Path, name: &str) -> Option<PathBuf> {
+    let mut path = root.to_path_buf();
+    for part in name.split('/') {
+        let real = spelled(&path, part);
+        if composed(&real) != composed(part) {
+            return None;
+        }
+        path.push(real);
+    }
+    path.is_file().then_some(path)
 }
 
 /// The name of the file at `root.join(name)` as it is spelled on the disk, if
@@ -1000,7 +1053,7 @@ fn real_name(root: &Path, name: &str) -> Option<String> {
         }
         real.push_str(&part);
     }
-    (real != name).then_some(real)
+    (composed(&real) != composed(name)).then_some(real)
 }
 
 /// How `name` in `folder` is spelled there. Folders are listed once and
@@ -1026,8 +1079,10 @@ fn spelled(folder: &Path, name: &str) -> String {
     let real = if names.contains(name) {
         None
     } else {
-        let lower = name.to_lowercase();
-        names.iter().filter(|n| n.to_lowercase() == lower).min().cloned()
+        let plain = |n: &str| composed(n).to_lowercase();
+        let alike = names.iter().filter(|n| plain(n) == plain(name));
+        // The same but for how the accents are written, else for the case.
+        alike.min_by_key(|n| (composed(n) != composed(name), *n)).cloned()
     };
     listed.insert(folder.to_path_buf(), names);
     real.unwrap_or_else(|| name.to_string())
@@ -1330,7 +1385,7 @@ pub(crate) fn web_manifest() -> Vec<String> {
 /// saved file, else the page's asset pack).
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn read_web_asset(name: &str) -> Option<Vec<u8>> {
-    if let Some(bytes) = web_files::with(|files| files.get(name).map(|b| b.to_vec())) {
+    if let Some(bytes) = web_files::with(|files| files.get(&*composed(name)).map(|b| b.to_vec())) {
         return Some(bytes);
     }
     let pack = pack::default_packs().iter().find(|p| p.contains(name))?;
@@ -1419,32 +1474,12 @@ mod web_files {
             files.get_or_insert_with(HashMap::new).insert(name, bytes.into());
         }
     }
-
-    pub(super) fn remove(name: &str) {
-        #[cfg(not(target_feature = "atomics"))]
-        FILES.with(|files| files.borrow_mut().remove(name));
-        #[cfg(target_feature = "atomics")]
-        {
-            use std::sync::TryLockError;
-            // As in `insert`: spins instead of waiting.
-            let mut files = loop {
-                match FILES.try_write() {
-                    Ok(files) => break files,
-                    Err(TryLockError::Poisoned(files)) => break files.into_inner(),
-                    Err(TryLockError::WouldBlock) => std::hint::spin_loop(),
-                }
-            };
-            if let Some(files) = files.as_mut() {
-                files.remove(name);
-            }
-        }
-    }
 }
 
 /// Stores a fetched asset for later loads (web builds).
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn insert_web_file(name: String, bytes: Vec<u8>) {
-    web_files::insert(name, bytes);
+    web_files::insert(composed(&name).into_owned(), bytes);
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -1456,8 +1491,9 @@ pub(crate) fn resolve(name: &str) -> Result<PathBuf, String> {
 /// Web builds: the fetched files, whose names are compared byte for byte.
 #[cfg(target_arch = "wasm32")]
 fn find_file(name: &str) -> Result<PathBuf, Option<String>> {
-    if web_files::with(|files| files.contains_key(name)) {
-        Ok(PathBuf::from(name))
+    let name = composed(name);
+    if web_files::with(|files| files.contains_key(&*name)) {
+        Ok(PathBuf::from(&*name))
     } else {
         Err(None)
     }
@@ -2625,6 +2661,13 @@ mod tests {
         std::fs::write(root.join("Props/new.png"), []).unwrap();
         assert_eq!(real_name(&root, "Props/new.png"), None);
         assert_eq!(real_name(&root, "../elsewhere.png"), None, "outside: left alone");
+        // An accent typed as one character and one written as a letter and a
+        // mark are the same to who reads them.
+        std::fs::write(root.join("Props/cafe\u{301}.png"), []).unwrap();
+        assert_eq!(real_name(&root, "Props/caf\u{e9}.png"), None);
+        assert_eq!(real_name(&root, "Props/cafe\u{301}.png"), None);
+        assert!(other_accents(&root, "Props/caf\u{e9}.png").is_some());
+        assert_eq!(other_accents(&root, "Props/cafe.png"), None);
         std::fs::remove_dir_all(root).unwrap();
     }
 

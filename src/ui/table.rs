@@ -15,13 +15,14 @@
 //! that column: the table queues [`UiEvent::Sorted`] and shows the arrow;
 //! the game sorts its rows and fills the cells again.
 //!
-//! The columns are laid out here, not by flex weights in each row: every
-//! row and the header get the same widths in units, so the cells line up
-//! under their headers whether or not the rows' scroll bar shows.
+//! The header and every row lay their columns out by the same widths and
+//! shares in the same room (the header leaves out what the rows' scroll bar
+//! takes), so the cells line up under their headers.
 
 use super::UiRole;
 use super::build::{UiBuilder, UiLayout};
 use super::retained::{Drag, Ui, UiEvent, UiId, UiInput, UiWidget};
+use super::still::Sought;
 use crate::color::Color;
 use crate::text::TextAlign;
 use std::sync::Arc;
@@ -174,15 +175,42 @@ impl UiColumn {
         self.resizable = resizable;
         self
     }
-    /// The width it gets in `room` units, of which `flex` is the flex
-    /// columns' total and `free` what the fixed columns leave.
-    fn shown_width(&self, flex: f32, free: f32) -> f32 {
+    fn room(&self) -> Room {
         let min = finite_or(self.min_width, 0.0).max(0.0);
-        if self.flex > 0.0 && flex > 0.0 {
-            (free * self.flex / flex).max(min)
-        } else {
-            finite_or(self.width, 100.0).max(min)
+        Room {
+            min,
+            width: finite_or(self.width, 100.0).max(min),
+            share: if self.flex.is_finite() { self.flex.max(0.0) } else { 0.0 },
         }
+    }
+}
+
+/// The room a column takes: its own width, or a share of what those leave.
+#[derive(Clone, Copy)]
+struct Room {
+    min: f32,
+    width: f32,
+    share: f32,
+}
+
+impl Room {
+    /// Gives it to the column's header or one of its cells. Never how wide
+    /// that was: a table that is as wide as its rows would creep from frame
+    /// to frame.
+    fn put(self, s: &mut Style) {
+        if self.share > 0.0 {
+            s.size.width = auto();
+            s.flex_basis = length(0.0);
+            // Shares that add up to less than one would leave room.
+            s.flex_grow = self.share * 1000.0;
+        } else {
+            s.size.width = length(self.width);
+            s.flex_basis = auto();
+            s.flex_grow = 0.0;
+        }
+        s.flex_shrink = 0.0;
+        s.min_size.width = length(self.min);
+        s.size.height = percent(1.0);
     }
 }
 
@@ -276,8 +304,6 @@ struct RowCells {
 #[derive(Default)]
 pub(crate) struct TableState {
     columns: Vec<UiColumn>,
-    /// Each column's width as laid out last, in UI units.
-    widths: Vec<f32>,
     options: UiTableOptions,
     /// The header row and its buttons, one per column.
     header: Option<UiId>,
@@ -298,7 +324,6 @@ impl std::fmt::Debug for TableState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("TableState")
             .field("columns", &self.columns)
-            .field("widths", &self.widths)
             .field("rows", &self.rows.len())
             .field("sort", &self.sort)
             .field("range", &self.range)
@@ -453,7 +478,6 @@ impl Ui {
         state.columns.extend(columns);
         let count = state.columns.len();
         state.makers.resize(count, None);
-        state.widths.resize(count, 0.0);
         if state.sort.is_some_and(|(c, _)| c >= count) {
             state.sort = None;
         }
@@ -518,7 +542,8 @@ impl Ui {
     /// assert_eq!(ui.table_column_width(table, 1), Some(60.0));
     /// ```
     pub fn table_column_width(&self, table: UiId, column: usize) -> Option<f32> {
-        self.table_state(table)?.widths.get(column).copied()
+        let header = *self.table_state(table)?.headers.get(column)?;
+        Some(self.rect(header)?.size().x / self.scale())
     }
 
     /// Set a table's options ([`UiTableOptions`]).
@@ -570,6 +595,9 @@ impl Ui {
     /// ```
     pub fn set_table_len(&mut self, table: UiId, len: usize) {
         let Some(body) = self.table_body(table) else { return };
+        if self.list_len(body) == Some(len) {
+            return;
+        }
         self.set_list_len(body, len);
         let Some(state) = self.table_state_mut(table) else {
             return;
@@ -874,7 +902,7 @@ impl Ui {
         } else {
             pointer.x >= r.max.x - edge
         };
-        near.then(|| Drag::Column(table, column, pointer.x, state.widths[column]))
+        near.then(|| Drag::Column(table, column, pointer.x, r.size().x / self.scale()))
     }
 
     /// The table and column of a header button.
@@ -905,19 +933,16 @@ impl Ui {
     /// (extended with Shift), and the events of the table's parts become
     /// the table's: a header's click sorts.
     pub(super) fn frame_tables(&mut self, input: &UiInput) {
-        for slot in 0..self.nodes.len() {
-            let table = match &self.nodes[slot] {
-                Some(n) if n.widget == UiWidget::Table => n.id,
-                _ => continue,
-            };
+        for i in 0..self.nodes.sought(Sought::Tables).len() {
+            let table = self.nodes.sought(Sought::Tables)[i];
             let Some(body) = self.table_body(table) else { continue };
             let now = self.selected(body);
+            if self.table_state(table).is_none_or(|s| s.cursor == now) {
+                continue;
+            }
             let Some(state) = self.table_state_mut(table) else {
                 continue;
             };
-            if state.cursor == now {
-                continue;
-            }
             state.cursor = now;
             match (now, state.anchor) {
                 (Some(i), Some(a)) if input.shift && state.options.multi_select => {
@@ -990,20 +1015,16 @@ impl Ui {
     /// moved, so layout runs again.
     pub(super) fn sync_tables(&mut self) -> bool {
         let mut moved = false;
-        for slot in 0..self.nodes.len() {
-            match &self.nodes[slot] {
-                Some(n) if n.widget == UiWidget::Table => {
-                    let table = n.id;
-                    moved |= self.sync_table(table);
-                }
-                _ => {}
-            }
+        // Making a table's cells may add tables.
+        let mut i = 0;
+        while let Some(&table) = self.nodes.sought(Sought::Tables).get(i) {
+            moved |= self.sync_table(table);
+            i += 1;
         }
         moved
     }
 
     fn sync_table(&mut self, table: UiId) -> bool {
-        let scale = self.scale();
         let rtl = self.locale.numbers.rtl;
         let theme = *self.theme();
         let Some(state) = self.table_state(table) else {
@@ -1016,6 +1037,10 @@ impl Ui {
         let mut moved = false;
         // The header on top, the rows filling the rest.
         moved |= self.restyle_data(table, |s| {
+            // Whatever layout it was given, its header is above its rows.
+            if s.display == Display::Grid {
+                s.display = Display::Flex;
+            }
             s.flex_direction = FlexDirection::Column;
             s.align_items = AlignItems::STRETCH;
             // Its siblings may squeeze it: the rows scroll.
@@ -1026,7 +1051,6 @@ impl Ui {
         let head = finite_or(options.header_height, 28.0).max(0.0);
         let Some(b) = self.node(body) else { return moved };
         let bar = if b.max_scroll.y > 0.0 { BAR } else { 0.0 };
-        let room = (b.rect.size().x / scale - bar).max(0.0);
         moved |= self.restyle_data(header, |s| {
             s.flex_direction = if rtl {
                 FlexDirection::RowReverse
@@ -1048,55 +1072,25 @@ impl Ui {
             s.flex_basis = length(0.0);
             s.min_size = Size::length(0.0);
         });
-        // The columns' widths: the fixed ones first, the flexible ones
-        // share what they leave.
-        let Some(state) = self.table_state_mut(table) else {
+        let Some(state) = self.table_state(table) else {
             return moved;
         };
-        let flex: f32 = state.columns.iter().map(|c| c.flex.max(0.0)).sum();
-        let fixed: f32 = state
-            .columns
-            .iter()
-            .filter(|c| c.flex <= 0.0 || flex <= 0.0)
-            .map(|c| c.shown_width(0.0, 0.0))
-            .sum();
-        let free = (room - fixed).max(0.0);
-        for (w, c) in state.widths.iter_mut().zip(&state.columns) {
-            *w = c.shown_width(flex, free);
-        }
         let count = state.columns.len();
         let sort = state.sort;
         // Headers: as wide as their columns, their text where the cells'
         // is. The sorted one's code goes in its value: drawn with an arrow.
         for c in 0..count {
             let Some(state) = self.table_state(table) else { break };
-            let (button, width, align) = (
-                state.headers[c],
-                state.widths[c],
-                cell_align(state.columns[c].align, rtl),
-            );
-            moved |= self.restyle_data(button, |s| {
-                s.size = Size {
-                    width: length(width),
-                    height: percent(1.0),
-                };
-                s.flex_shrink = 0.0;
-            });
-            if let Some(p) = self.paint_mut(button)
-                && p.align != align
-            {
-                p.align = align;
-            }
+            let (button, column) = (state.headers[c], &state.columns[c]);
+            let (room, align) = (column.room(), cell_align(column.align, rtl));
+            moved |= self.restyle_data(button, |s| room.put(s));
+            self.repaint(button, |p| p.align = align);
             let code = match sort {
                 Some((s, UiSortDirection::Ascending)) if s == c => 1.0,
                 Some((s, UiSortDirection::Descending)) if s == c => 2.0,
                 _ => 0.0,
             };
-            if let Some(n) = self.node_mut(button)
-                && n.value != code
-            {
-                n.value = code;
-            }
+            self.nodes.set(button, |n| &mut n.value, code);
         }
         // New row nodes from the list get their cells.
         let parts = self.extra(body).map_or(0, |e| e.parts.len());
@@ -1159,17 +1153,10 @@ impl Ui {
             });
             for c in 0..count {
                 let Some(state) = self.table_state(table) else { break };
-                let (cell, width, align) = (
-                    state.rows[r].cells[c],
-                    state.widths[c],
-                    cell_align(state.columns[c].align, rtl),
-                );
+                let (cell, column) = (state.rows[r].cells[c], &state.columns[c]);
+                let (room, align) = (column.room(), cell_align(column.align, rtl));
                 moved |= self.restyle_data(cell, |s| {
-                    s.size = Size {
-                        width: length(width),
-                        height: percent(1.0),
-                    };
-                    s.flex_shrink = 0.0;
+                    room.put(s);
                     s.padding = taffy::Rect {
                         left: length(padding),
                         right: length(padding),
@@ -1181,11 +1168,7 @@ impl Ui {
                         y: taffy::Overflow::Hidden,
                     };
                 });
-                if let Some(p) = self.paint_mut(cell)
-                    && p.align != align
-                {
-                    p.align = align;
-                }
+                self.repaint(cell, |p| p.align = align);
             }
             // The list tints the row last chosen; the others of a range
             // are tinted here.
@@ -1194,11 +1177,7 @@ impl Ui {
                 Some(i) if options.zebra && i % 2 == 1 => zebra,
                 _ => Color::TRANSPARENT,
             };
-            if let Some(p) = self.paint_mut(row)
-                && p.background != background
-            {
-                p.background = background;
-            }
+            self.repaint(row, |p| p.background = background);
         }
         moved
     }

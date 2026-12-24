@@ -126,7 +126,7 @@ enum Layer {
 /// | load a file | [`load_texture`](Self::load_texture), [`load_font`](Self::load_font), and with `3d` `load_mesh`, `load_clip`, `load_shader` |
 /// | make an asset in code | [`create_texture`](Self::create_texture), and with `3d` `create_mesh`, `create_material` |
 /// | show many copies of one mesh | `create_instance_batch`, `create_crowd` (`3d`) |
-/// | set up the screen | [`set_vsync`](Self::set_vsync), [`set_hdr_output`](Self::set_hdr_output) |
+/// | set up the screen | [`set_vsync`](Self::set_vsync), [`set_frame_limit`](Self::set_frame_limit), [`set_hdr_output`](Self::set_hdr_output) |
 /// | see what it costs | [`video_memory`](Self::video_memory), [`sprite_count`](Self::sprite_count), and with `3d` `mesh_costs` |
 ///
 /// Every `load_*` has a `try_load_*` twin that returns the error instead of
@@ -172,6 +172,12 @@ pub struct Graphics {
     pub(crate) default_filter: TextureFilter,
     /// The textures sampled with [`TextureFilter::Nearest`].
     nearest: std::collections::HashSet<u32>,
+    /// The textures whose filter `import.json` says.
+    pub(crate) filter_said: std::collections::HashSet<u32>,
+    /// Those it says go on past their edges with their other side.
+    repeating: std::collections::HashSet<u32>,
+    /// Those kept smaller on the GPU than their image.
+    pub(crate) limited: std::collections::HashSet<u32>,
     /// What the live assets cost (see `Ctx::asset_inventory`).
     pub(crate) asset_ledger: crate::inventory::Ledger,
     /// Shared with the other services that load files.
@@ -215,6 +221,14 @@ pub struct Graphics {
     pub(crate) stand_ins: crate::stand_in::StandIns,
     /// Sprite shaders and materials.
     pub(crate) sprites: crate::sprite_material::SpriteAssets,
+    /// Full-screen looks over the 2D world: bloom, a vignette, a color
+    /// table, an old television, and the game's own effects. Off by default.
+    pub post2d: crate::post2d::Post2D,
+    pub(crate) effects2d: crate::post2d::EffectAssets,
+    /// What masks this frame's draws.
+    pub(crate) masks: crate::sprite_mask::MaskTable,
+    /// Room for `follow_masks`.
+    pub(crate) masked: Vec<ponko_ecs::Entity>,
     /// 2D lighting: the ambient light, normal maps and this frame's lights.
     pub(crate) lights2d: crate::light2d::Lighting2D,
     /// The latest compile of each of the game's shaders (`Graphics::shader_status`).
@@ -278,8 +292,10 @@ pub struct Graphics {
     /// Whether vsync gives way to tearing for a late frame
     /// (`set_adaptive_vsync`).
     pub(crate) adaptive_vsync: bool,
-    /// The present rate asked for (`set_present_rate`).
-    pub(crate) present_rate: Option<f32>,
+    /// Frames a second at most (`set_frame_limit`), and while the window
+    /// isn't in focus (`set_background_frame_limit`).
+    pub(crate) frame_limit: Option<f32>,
+    background_frame_limit: Option<f32>,
 }
 
 /// Which presentation modes the window's surface offers
@@ -618,7 +634,11 @@ impl Graphics {
                 let origin = found.origin.clone();
                 let bytes = found.into_bytes().map_err(|e| e.with_path(path))?;
                 let limits = self.asset_sources.image_limits();
-                let texture = limits.scope(&origin, || self.texture_from_file(&bytes, path, &origin.describe(path)))?;
+                let settings = self.image_settings(path)?;
+                let texture = limits.scope(&origin, || {
+                    self.texture_from_file(&bytes, path, &origin.describe(path), settings.limit())
+                })?;
+                self.dress_texture(texture, &settings);
                 self.asset_ledger
                     .own(crate::inventory::AssetClass::Texture, texture.id, path);
                 self.loaded_textures.insert(origin.clone(), AssetKind::Texture, texture);
@@ -694,7 +714,7 @@ impl Graphics {
         limits: crate::assets::ImageLimits,
     ) -> Result<Texture, crate::error::Error> {
         let what = format!("\"{name}\"");
-        crate::assets::with_image_limits(limits, || self.texture_from_file(bytes, name, &what))
+        crate::assets::with_image_limits(limits, || self.texture_from_file(bytes, name, &what, None))
     }
 
     /// Loads a TrueType or OpenType font from the `assets/` folder.
@@ -907,6 +927,22 @@ impl Graphics {
         self.resized.now(texture).size()
     }
 
+    /// What `sprite` covers around the position of its entity, at a scale
+    /// of 1 and unturned: its part of the image in the size and at the point
+    /// that are [said of it](crate::import), or as much as the entity's
+    /// `slice` says. For what a click hits, or a box around it.
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx, at: Vec2, sprite: Sprite, mouse: Vec2) {
+    /// let over = ctx.gfx.sprite_box(&sprite, None).contains(mouse - at);
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn sprite_box(&self, sprite: &crate::ecs::Sprite, slice: Option<&crate::d2::SpriteSlice>) -> Rect {
+        crate::sprite_slice::sprite_box(&self.resized, sprite, slice)
+    }
+
     /// Replaces every pixel of `texture` with `rgba` (as many as the handle's
     /// [`size`](Texture::size), 4 bytes per pixel). For images that change while the
     /// game runs: a minimap, a heat map, a simulated field. Cheap enough to
@@ -1015,15 +1051,35 @@ impl Graphics {
         if !self.textures_live.contains(texture.id) {
             return;
         }
-        let nearest = filter == TextureFilter::Nearest;
-        if nearest {
+        if filter == TextureFilter::Nearest {
             self.nearest.insert(texture.id);
         } else {
             self.nearest.remove(&texture.id);
         }
-        if let Some(r) = self.renderer.as_mut() {
-            r.set_filter(texture.id, nearest);
+        self.send_sampling(texture.id);
+    }
+
+    /// Whether what is past an edge of `texture` is its other side.
+    pub(crate) fn set_texture_repeat(&mut self, texture: Texture, repeat: bool) {
+        let changed = if repeat {
+            self.textures_live.contains(texture.id) && self.repeating.insert(texture.id)
+        } else {
+            self.repeating.remove(&texture.id)
+        };
+        if changed {
+            self.send_sampling(texture.id);
         }
+    }
+
+    fn send_sampling(&mut self, id: u32) {
+        if let Some(r) = self.renderer.as_mut() {
+            r.set_sampling(id, self.nearest.contains(&id), self.repeating.contains(&id));
+        }
+    }
+
+    /// Whether texture `id` is smaller on the GPU than its image is.
+    fn is_reduced(&self, id: u32) -> bool {
+        self.limited.contains(&id) || self.streaming.reduced_size(id).is_some()
     }
 
     /// How `texture` is sampled: what
@@ -1133,9 +1189,9 @@ impl Graphics {
         let compressed = self.compressed.contains(&texture.id);
         #[cfg(not(feature = "compressed-textures"))]
         let compressed = false;
-        if compressed || self.streaming.reduced_size(texture.id).is_some() {
+        if compressed || self.is_reduced(texture.id) {
             return invalid(
-                "a block-compressed texture, or one streamed at less than full resolution, takes whole images: \
+                "a block-compressed texture, or one kept at less than full resolution, takes whole images: \
                  use update_texture"
                     .into(),
             );
@@ -1194,7 +1250,7 @@ impl Graphics {
     /// display with a variable refresh range (ProMotion, Adaptive-Sync),
     /// frames are presented paced instead
     /// (`presentDrawable:afterMinimumDuration:`), at the rate
-    /// [`set_present_rate`](Self::set_present_rate) asks for;
+    /// [`set_frame_limit`](Self::set_frame_limit) asks for;
     /// [`presented_intervals_ms`](Self::presented_intervals_ms) shows what
     /// the display did. Off by default.
     ///
@@ -1311,36 +1367,66 @@ impl Graphics {
         u32::from(self.anisotropy)
     }
 
-    /// The rate frames are presented at, at most, where the platform paces
-    /// presentation itself: macOS with adaptive vsync
+    /// Draws at most `rate` frames a second, the setting players look for
+    /// against fan noise and battery use; `None` (the default) doesn't limit.
+    /// It holds with vsync on and off. The simulation keeps its own rate, so
+    /// nothing in the game changes speed. The wait comes before the input is
+    /// read, so a limit adds no delay between a click and its picture.
+    ///
+    /// On macOS with adaptive vsync
     /// ([`set_adaptive_vsync`](Self::set_adaptive_vsync)) on a variable
-    /// refresh display in fullscreen, where each frame then stays on screen
-    /// at least `1 / rate` seconds, so frames that take a little less reach
-    /// the screen at an even pace instead of whenever each is done (the
-    /// display shows each frame at its own steps: a 120 Hz ProMotion panel
-    /// steps in 4.17 ms, so 240 divided by a whole number, such as 60, 48 or
-    /// 40, paces exactly, and other rates round down to the next of those).
-    /// `None` (the default) shows frames as they come. Elsewhere it does
-    /// nothing: hold the game's own frame rate there (a frame cap).
+    /// refresh display in fullscreen, each frame also stays on screen at
+    /// least `1 / rate` seconds, so frames that take a little less reach the
+    /// screen at an even pace (the display shows each at its own steps: a
+    /// 120 Hz ProMotion panel steps in 4.17 ms, so 240 divided by a whole
+    /// number, such as 60, 48 or 40, paces exactly). On the web the browser
+    /// calls for frames and those that come too early are left out, so a
+    /// rate the display's divides by is the most even one.
+    ///
+    /// A rate that isn't above 0 is no limit.
     ///
     /// ```
     /// # use ponko::prelude::*;
     /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
-    ///     ctx.gfx.set_present_rate(Some(48.0));
-    ///     assert_eq!(ctx.gfx.present_rate(), Some(48.0));
+    ///     ctx.gfx.set_frame_limit(Some(60.0));
+    ///     ctx.gfx.set_background_frame_limit(Some(15.0));
+    ///     assert_eq!(ctx.gfx.frame_limit(), Some(60.0));
     /// });
     /// ```
-    pub fn set_present_rate(&mut self, rate: Option<f32>) {
-        self.present_rate = rate;
+    pub fn set_frame_limit(&mut self, rate: Option<f32>) {
+        self.frame_limit = rate.filter(|hz| hz.is_finite() && *hz > 0.0);
         #[cfg(feature = "window")]
         if let Some(renderer) = &mut self.renderer {
-            renderer.set_present_rate(rate);
+            renderer.set_present_rate(self.frame_limit);
         }
     }
 
-    /// What [`set_present_rate`](Self::set_present_rate) set last.
-    pub fn present_rate(&self) -> Option<f32> {
-        self.present_rate
+    /// What [`set_frame_limit`](Self::set_frame_limit) set last.
+    pub fn frame_limit(&self) -> Option<f32> {
+        self.frame_limit
+    }
+
+    /// Draws at most `rate` frames a second while the window isn't in focus
+    /// (another program is in front); `None` (the default) leaves only
+    /// [`set_frame_limit`](Self::set_frame_limit). The lower of the two holds.
+    pub fn set_background_frame_limit(&mut self, rate: Option<f32>) {
+        self.background_frame_limit = rate.filter(|hz| hz.is_finite() && *hz > 0.0);
+    }
+
+    /// What [`set_background_frame_limit`](Self::set_background_frame_limit)
+    /// set last.
+    pub fn background_frame_limit(&self) -> Option<f32> {
+        self.background_frame_limit
+    }
+
+    /// The limit that holds now.
+    #[cfg(feature = "window")]
+    pub(crate) fn frame_limit_now(&self, in_focus: bool) -> Option<f32> {
+        let background = self.background_frame_limit.filter(|_| !in_focus);
+        match (self.frame_limit, background) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
     }
 
     /// Turns frame generation on or off: one generated frame is shown
@@ -1631,6 +1717,9 @@ impl Graphics {
             textures_live: Default::default(),
             default_filter: TextureFilter::default(),
             nearest: Default::default(),
+            filter_said: Default::default(),
+            repeating: Default::default(),
+            limited: Default::default(),
             asset_ledger: Default::default(),
             ui_files: crate::ui::UiFilesHome::new(asset_sources.clone(), watcher.clone()),
             asset_sources,
@@ -1654,6 +1743,10 @@ impl Graphics {
             material_files: Default::default(),
             stand_ins: Default::default(),
             sprites: Default::default(),
+            post2d: Default::default(),
+            effects2d: Default::default(),
+            masks: Default::default(),
+            masked: Vec::new(),
             lights2d: Default::default(),
             shader_statuses: Vec::new(),
             screenshots: Vec::new(),
@@ -1698,7 +1791,8 @@ impl Graphics {
             anisotropy: crate::render::DEFAULT_ANISOTROPY,
             vsync: true,
             adaptive_vsync: false,
-            present_rate: None,
+            frame_limit: None,
+            background_frame_limit: None,
         }
     }
 
@@ -1895,26 +1989,26 @@ impl Graphics {
 
     /// Decodes a texture file's bytes and makes a game texture of it: a
     /// block-compressed one for KTX2 and DDS files the GPU samples (feature
-    /// `compressed-textures`), RGBA8 otherwise.
+    /// `compressed-textures`), RGBA8 otherwise. It is kept with no side
+    /// above `limit`.
     pub(crate) fn texture_from_file(
         &mut self,
         bytes: &[u8],
         path: &str,
         what: &str,
+        limit: Option<u32>,
     ) -> Result<Texture, crate::error::Error> {
         #[cfg(feature = "compressed-textures")]
         if let Some(decoded) = crate::compressed::decode(bytes, path, what, self.compressed_formats()) {
             return Ok(match decoded? {
-                crate::compressed::Decoded::Rgba(image) => self.create_texture(image.width, image.height, &image.rgba),
-                crate::compressed::Decoded::Blocks(image) => {
-                    let texture = self.make_compressed_texture(&image);
-                    self.add_game_texture(texture);
-                    texture
+                crate::compressed::Decoded::Rgba(image) => {
+                    self.create_limited_texture((image.width, image.height), &image.rgba, limit)
                 }
+                crate::compressed::Decoded::Blocks(image) => self.create_limited_blocks(&image, limit),
             });
         }
         let image = assets::decode_image(bytes, path, what)?;
-        Ok(self.create_texture(image.width, image.height, &image.rgba))
+        Ok(self.create_limited_texture((image.width, image.height), &image.rgba, limit))
     }
 
     /// Hot reload of texture file `file` (asset `name`) into `texture`, at
@@ -1926,12 +2020,21 @@ impl Graphics {
         file: &std::path::Path,
         name: &str,
     ) -> Result<Texture, String> {
+        let settings = self.image_settings(name).map_err(String::from)?;
+        let limit = settings.limit();
         #[cfg(feature = "compressed-textures")]
-        if let Some(reloaded) = self.reload_compressed_texture(texture, file, name) {
-            return reloaded;
-        }
-        let image = assets::load_image_at(file, name).map_err(|e| format!("could not reload {name}: {e}"))?;
-        self.reload_pixels(texture, (image.width, image.height), &image.rgba, name)
+        let compressed = self.reload_compressed_texture(texture, file, name, limit);
+        #[cfg(not(feature = "compressed-textures"))]
+        let compressed: Option<Result<Texture, String>> = None;
+        let texture = match compressed {
+            Some(reloaded) => reloaded?,
+            None => {
+                let image = assets::load_image_at(file, name).map_err(|e| format!("could not reload {name}: {e}"))?;
+                self.reload_pixels(texture, (image.width, image.height), &image.rgba, name, limit)?
+            }
+        };
+        self.dress_texture(texture, &settings);
+        Ok(texture)
     }
 
     /// Puts the `width` x `height` pixels of image `name` into `texture`.
@@ -1941,11 +2044,18 @@ impl Graphics {
         (width, height): (u32, u32),
         rgba: &[u8],
         name: &str,
+        limit: Option<u32>,
     ) -> Result<Texture, String> {
-        self.fits_gpu(width, height, name)?;
+        let halvings = crate::import::halvings(width, height, limit);
+        self.fits_gpu(width >> halvings, height >> halvings, name)?;
         let was = self.resized.now(texture);
         let texture = Texture::new(texture.id, width, height);
-        self.put_pixels(was, texture, rgba);
+        if halvings > 0 {
+            let (w, h, small) = crate::mip_limit::reduce(width, height, rgba, halvings);
+            self.put_small_pixels(was, texture, (w, h), &small);
+        } else {
+            self.put_pixels(was, texture, rgba);
+        }
         #[cfg(feature = "3d")]
         if let Some(sources) = self.assets3d.bake_sources.as_mut() {
             sources.texture_made(texture.id, width, height, rgba);
@@ -1983,6 +2093,7 @@ impl Graphics {
         texture: Texture,
         file: &std::path::Path,
         name: &str,
+        limit: Option<u32>,
     ) -> Option<Result<Texture, String>> {
         let bytes = assets::read(file).ok()?;
         let decoded = crate::compressed::decode(&bytes, name, &format!("\"{name}\""), self.compressed_formats())?;
@@ -1992,20 +2103,29 @@ impl Graphics {
         };
         Some(match decoded {
             crate::compressed::Decoded::Rgba(image) => {
-                self.reload_pixels(texture, (image.width, image.height), &image.rgba, name)
+                self.reload_pixels(texture, (image.width, image.height), &image.rgba, name, limit)
             }
             crate::compressed::Decoded::Blocks(image) => {
+                let full = (image.width, image.height);
+                let small = image.first_within(limit).map(|level| image.starting_at_level(level));
+                let limited = small.is_some();
+                let image = small.unwrap_or(image);
                 if let Err(e) = self.fits_gpu(image.width, image.height, name) {
                     return Some(Err(e));
                 }
                 let was = self.resized.now(texture);
-                let texture = Texture::new(texture.id, image.width, image.height);
+                let texture = Texture::new(texture.id, full.0, full.1);
                 if self.textures_live.contains(texture.id) {
                     if was.size() != texture.size() {
                         self.texture_resized(texture);
                     }
                     self.asset_ledger.textures.insert(texture.id, image.bytes());
                     self.compressed.insert(texture.id);
+                    if limited {
+                        self.limited.insert(texture.id);
+                    } else {
+                        self.limited.remove(&texture.id);
+                    }
                     if !self.headless {
                         self.renderer().replace_compressed_texture(texture.id, &image);
                     }
@@ -2131,6 +2251,9 @@ impl Graphics {
             return;
         }
         self.nearest.remove(&id);
+        self.filter_said.remove(&id);
+        self.repeating.remove(&id);
+        self.limited.remove(&id);
         self.asset_ledger.textures.remove(&id);
         self.asset_ledger.freed(crate::inventory::AssetClass::Texture, id);
         #[cfg(feature = "compressed-textures")]
@@ -2206,7 +2329,8 @@ impl Graphics {
         if resized {
             self.texture_resized(texture);
         }
-        if resized || self.streaming.reduced_size(texture.id).is_some() {
+        if resized || self.is_reduced(texture.id) {
+            self.limited.remove(&texture.id);
             self.asset_ledger
                 .textures
                 .insert(texture.id, crate::inventory::rgba8_bytes(w, h));
@@ -2220,6 +2344,27 @@ impl Graphics {
             return;
         }
         self.renderer().update_texture(texture.id, w, h, rgba);
+    }
+
+    /// [`put_pixels`](Self::put_pixels) of an image that is kept smaller on
+    /// the GPU than `texture` says: at `w` x `h`.
+    fn put_small_pixels(&mut self, was: Texture, texture: Texture, (w, h): (u32, u32), rgba: &[u8]) {
+        if !self.textures_live.contains(texture.id) {
+            return;
+        }
+        #[cfg(feature = "compressed-textures")]
+        self.compressed.remove(&texture.id);
+        if was.size() != texture.size() {
+            self.texture_resized(texture);
+        }
+        self.limited.insert(texture.id);
+        self.asset_ledger
+            .textures
+            .insert(texture.id, crate::inventory::rgba8_bytes(w, h));
+        if !self.headless {
+            self.renderer().replace_texture(texture.id, w, h, rgba);
+        }
+        self.streamed_texture_restored(texture.id);
     }
 
     /// Whether a picture of the next frame was asked for.
@@ -2535,6 +2680,8 @@ fn push_sprite(
     style: u32,
 ) {
     let (size, uv) = region(resized, texture, region_px);
+    let size = size * resized.look(texture).scale;
+    let pivot = resized.pivot(texture, pivot);
     draw_list.push_styled(
         texture.id,
         style,

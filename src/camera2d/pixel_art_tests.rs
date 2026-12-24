@@ -6,6 +6,14 @@ use crate::d2::{FollowCamera, Transform};
 use crate::prelude::*;
 use crate::tilemap::TileMap;
 
+/// As `Game::pixel_art(320, 180)` has it.
+fn pixels_320() -> PixelPerfect2D {
+    PixelPerfect2D {
+        snap: false,
+        ..PixelPerfect2D::new(320.0, 180.0)
+    }
+}
+
 #[test]
 fn pixel_art_has_even_pixels_in_any_window_and_at_any_density() {
     let physical = [
@@ -20,7 +28,7 @@ fn pixel_art_has_even_pixels_in_any_window_and_at_any_density() {
         for density in [1.0, 1.25, 1.5, 2.0] {
             let pixels = Vec2::new(w as f32, h as f32);
             let mut c = Camera2D::new(Vec2::new(800.0, 600.0));
-            c.set_pixel_art(PixelPerfect2D::new(320.0, 180.0));
+            c.set_pixel_art(pixels_320());
             c.look_at(Vec2::new(100.37, -50.81));
             c.place(pixels / density, density);
             let what = format!("{w} x {h} at {density}");
@@ -49,7 +57,7 @@ fn pixel_art_has_even_pixels_in_any_window_and_at_any_density() {
 #[test]
 fn a_pixel_art_window_that_grows_keeps_the_middle_and_the_games_own_zoom() {
     let mut c = Camera2D::new(Vec2::new(640.0, 360.0));
-    c.set_pixel_art(PixelPerfect2D::new(320.0, 180.0));
+    c.set_pixel_art(pixels_320());
     assert_eq!((c.zoom, c.position), (2.0, Vec2::ZERO), "the art's first screen");
     c.place(Vec2::new(1280.0, 720.0), 1.0);
     assert_eq!((c.zoom, c.position), (4.0, Vec2::ZERO));
@@ -107,7 +115,46 @@ fn a_follow_camera_shows_the_art_at_its_size_and_the_hero_in_the_middle() {
         .run_headless(3);
     let shown = *world.resource::<Rect>();
     assert_eq!(shown.size(), vec2(320.0, 180.0));
-    assert_eq!(shown.center(), vec2(500.0, 81.0), "from whole art pixels");
+    assert_eq!(shown.center(), vec2(500.25, 80.75), "from whole window pixels");
+}
+
+/// Where the hero is on the screen in each frame, in window pixels, while
+/// it runs and the camera follows it.
+#[test]
+fn a_running_hero_stands_still_on_the_screen() {
+    #[derive(Default)]
+    struct Seen(Vec<f32>);
+    let world = Game::new("run", 1280, 720)
+        .pixel_art(320, 180)
+        .setup(|ctx| {
+            ctx.world.insert_resource(FollowCamera::default());
+            ctx.world.insert_resource(Seen::default());
+            ctx.world.spawn((Transform::at(vec2(500.3, 80.7)), CameraTarget));
+        })
+        .sim_system(|ctx: &mut Ctx| {
+            let mut heroes = ctx.world.query::<(&mut Transform, &CameraTarget)>();
+            heroes.for_each(|(t, _)| t.position.x += 0.78);
+        })
+        .add(Phase::Draw, |ctx: &mut Ctx| {
+            let x = ctx
+                .world
+                .query::<(&Transform, &CameraTarget)>()
+                .iter()
+                .next()
+                .unwrap()
+                .0
+                .position
+                .x;
+            let clip = ctx.camera.view_proj().project_point3(vec3(x, 0.0, 0.0));
+            ctx.world.resource_mut::<Seen>().0.push(clip.x * 640.0);
+        })
+        .headless_frames(true)
+        .run_headless(120);
+    let last = &world.resource::<Seen>().0[60..];
+    let (min, max) = last
+        .iter()
+        .fold((f32::MAX, f32::MIN), |(a, b), &x| (a.min(x), b.max(x)));
+    assert!(max - min <= 1.05, "it shakes by {} window pixels", max - min);
 }
 
 #[test]

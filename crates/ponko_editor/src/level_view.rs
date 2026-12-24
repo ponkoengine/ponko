@@ -15,13 +15,14 @@ use crate::editor::{Editor, Request};
 use crate::import::Target;
 use crate::level::{Level, Parts};
 use crate::log::Level as Weight;
+use crate::settings::Mouse;
 use crate::stage::{self, Eye, Inset, Look, Place};
 use crate::theme::{self, size, theme};
 use crate::tools::dots::Dots;
 use crate::tools::gizmo::Ray;
 use crate::tools::{self, Tool, View, nudge, pick, transform};
 use crate::view::{Camera, Kind};
-use crate::{dots, entities, icons, marks, overlay, placing};
+use crate::{dots, entities, icons, keys, marks, overlay, placing};
 
 thread_local! {
     /// The tools with their state, made when they are first needed. Only
@@ -99,10 +100,10 @@ pub fn ui(ui: &mut Ui, editor: &mut Editor, name: &str) {
 /// The letters of the tools.
 fn tool_keys(ui: &Ui, editor: &mut Editor, name: &str) {
     let quiet = !ui.ctx().text_edit_focused() && !editor.is_covered() && !editor.panel_has_keys() && !editor.tool_busy;
-    let steady = ui.input(|i| !i.pointer.secondary_down() && i.modifiers.is_none());
+    let steady = ui.input(|i| !i.pointer.secondary_down());
     if quiet && steady && editor.level_is_active(name) {
         for def in tools::all() {
-            if ui.input(|i| i.key_pressed(def.key)) {
+            if ui.input(|i| keys::is_pressed(i, &format!("tool.{}", def.id))) {
                 editor.tool = def.id;
             }
         }
@@ -171,7 +172,7 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
     } else {
         Taken::Nothing
     };
-    let flying = steer(ui, &response, &mut level.camera, rect, taken);
+    let flying = steer(ui, &response, &mut level.camera, rect, taken, editor.settings.mouse());
     if !editor.tool_busy {
         level.go_along();
     }
@@ -331,7 +332,7 @@ fn use_tool(view: &mut View, editor: &mut Editor, window: Vec2, flying: bool, ac
     let looking = flying
         || view.ui.input(|i| {
             let turning = solid && i.modifiers.alt && i.pointer.primary_down() && !handle;
-            turning || i.key_down(Key::Space)
+            turning || keys::is_down(i, "view.hand")
         });
     let quiet = !editor.is_covered()
         && !editor.panel_has_keys()
@@ -461,28 +462,36 @@ enum Taken {
 
 /// Moves the camera with the mouse and the keys; whether it is flying. The
 /// left button and the wheel are the tool's while that has them `taken`.
-fn steer(ui: &Ui, response: &Response, camera: &mut Camera, rect: Rect, taken: Taken) -> bool {
-    let (delta, keys, dt) = ui.input(|i| (i.pointer.delta(), i.modifiers, i.stable_dt.min(0.05)));
+fn steer(ui: &Ui, response: &Response, camera: &mut Camera, rect: Rect, taken: Taken, mouse: Mouse) -> bool {
+    let (delta, held, dt) = ui.input(|i| (i.pointer.delta(), i.modifiers, i.stable_dt.min(0.05)));
     let delta = vec2(delta.x, delta.y);
-    let space_held = ui.input(|i| i.key_down(Key::Space)) && !ui.ctx().text_edit_focused();
+    let space_held = ui.input(|i| keys::is_down(i, "view.hand")) && !ui.ctx().text_edit_focused();
     let left = response.dragged_by(PointerButton::Primary) && taken == Taken::Nothing;
     let right = response.dragged_by(PointerButton::Secondary);
-    let pan = response.dragged_by(PointerButton::Middle) || (left && space_held);
     let solid = camera.kind == Kind::Solid;
+    let middle = response.dragged_by(PointerButton::Middle);
+    // With Shift it does the other of the two.
+    let turns = middle && solid && mouse.middle_turns.unwrap_or(false) != held.shift;
+    let pan = (middle && !turns) || (left && space_held);
     let mut flying = false;
-    if pan || (!solid && right) || (solid && left && keys.alt && keys.shift) {
+    if pan || (!solid && right) || (solid && left && held.alt && held.shift) {
         camera.pan(delta, rect.height());
         ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
-    } else if solid && left && keys.alt {
+    } else if turns || (solid && left && held.alt) {
         camera.orbit(delta);
     } else if solid && (right || (response.is_pointer_button_down_on() && ui.input(|i| i.pointer.secondary_down()))) {
         flying = true;
         camera.turn(delta);
-        let held = |key| ui.input(|i| i.key_down(key));
-        let axis = |plus, minus| f32::from(u8::from(held(plus))) - f32::from(u8::from(held(minus)));
-        let step = vec3(axis(Key::D, Key::A), axis(Key::E, Key::Q), axis(Key::W, Key::S));
+        let down = |id| f32::from(u8::from(ui.input(|i| keys::is_down(i, id))));
+        let axis = |plus, minus| down(plus) - down(minus);
+        let step = vec3(
+            axis("fly.right", "fly.left"),
+            axis("fly.up", "fly.down"),
+            axis("fly.ahead", "fly.back"),
+        );
         if step != Vec3::ZERO {
-            let speed = camera.distance.clamp(2.0, 60.0) * camera.speed * if keys.shift { 3.0 } else { 0.9 };
+            let speed =
+                camera.distance.clamp(2.0, 60.0) * camera.speed * mouse.fly() * if held.shift { 3.0 } else { 0.9 };
             camera.fly(step.normalize() * speed * dt);
             ui.ctx().request_repaint();
         }
@@ -517,13 +526,15 @@ fn steer(ui: &Ui, response: &Response, camera: &mut Camera, rect: Rect, taken: T
         i.events.iter().filter_map(wheel).collect()
     });
     for (fingers, by) in wheel.into_iter().filter(|_| taken != Taken::All || flying) {
+        let turned = if fingers { mouse.fingers_back } else { mouse.wheel_back };
+        let by = if turned && !flying { -by } else { by };
         if flying {
             // How fast.
             let notches = if fingers { by.y / 20.0 } else { by.y };
             camera.speed = (camera.speed * 1.12f32.powf(notches.clamp(-3.0, 3.0))).clamp(0.05, 50.0);
         } else if !fingers {
             camera.zoom_by(1.12f32.powf(by.y), pointer);
-        } else if solid && !keys.shift {
+        } else if solid && !held.shift {
             camera.orbit(vec2(by.x, by.y));
         } else {
             camera.pan(vec2(by.x, by.y), rect.height());
@@ -554,6 +565,12 @@ fn around(level: &Level, t: &theme::Theme) -> Vec<(Id, Color32)> {
     };
     if let Some(id) = level.hover.filter(|id| !level.selection.contains(*id)) {
         add(id, t.text.gamma_multiply(0.5));
+    }
+    // What the step under the pointer in the History changed.
+    if level.lit.0 + 1 >= level.seen {
+        for &id in &level.lit.1 {
+            add(id, t.guide);
+        }
     }
     let primary = level.selection.primary();
     let others = level.selection.ids().iter().filter(|id| Some(**id) != primary);
@@ -719,6 +736,10 @@ fn outlines(view: &mut View, around: &[(Id, Color32)]) {
             // One by one: where a line turns back on itself, a joined one
             // would have a long thorn.
             let line = Stroke::new(1.5, color);
+            if !fine {
+                painter.add(egui::Shape::closed_line(points, line));
+                continue;
+            }
             for (i, &from) in points.iter().enumerate() {
                 painter.line_segment([from, points[(i + 1) % points.len()]], line);
             }
@@ -778,6 +799,7 @@ mod tests {
         camera: Camera,
         keys: Modifiers,
         flying: bool,
+        mouse: Mouse,
     }
 
     impl Hand {
@@ -791,6 +813,7 @@ mod tests {
                 camera,
                 keys: Modifiers::NONE,
                 flying: false,
+                mouse: Mouse::default(),
             };
             hand.does([Event::PointerMoved(MIDDLE)]);
             hand
@@ -804,10 +827,10 @@ mod tests {
                 events: events.into_iter().collect(),
                 ..Default::default()
             };
-            let (camera, flying) = (&mut self.camera, &mut self.flying);
+            let (camera, flying, mouse) = (&mut self.camera, &mut self.flying, self.mouse);
             let mut output = self.ctx.run_ui(input, |ui| {
                 let response = ui.interact(whole, egui::Id::unique("view"), Sense::click_and_drag());
-                *flying = steer(ui, &response, camera, whole, Taken::Nothing);
+                *flying = steer(ui, &response, camera, whole, Taken::Nothing, mouse);
             });
             output.textures_delta.clear();
             self.camera

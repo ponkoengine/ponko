@@ -10,6 +10,7 @@
 #include <future>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <optional>
 #include <string>
 #include <thread>
@@ -278,6 +279,7 @@ static void scenes_and_prefabs() {
         ctx.load_scene("test-cpp-scene.json", ponko::look_change::keep());
         CHECK(ctx.world().size() == 2);
         ctx.show_look(R"({"based_on": "look:evening", "light_2d": "#404040"})", 0.5f);
+        ctx.show_look(ponko::look::night);
         throws([&] { ctx.show_look(R"({"fogg": {}})"); });
     });
 }
@@ -1390,7 +1392,10 @@ static void grid_views_match_engine_queries() {
     std::vector<ponko::grid_item> engine;
     for (int q = 0; q < 300; ++q) {
         const ponko::vec2 c{r.range(-600, 600), r.range(-600, 600)};
-        const float radius = q % 50 == 0 ? 2000.0f : r.range(0, 40);
+        const float radius = q == 1 ? std::numeric_limits<float>::infinity()
+                           : q == 2 ? std::numeric_limits<float>::max()
+                           : q % 50 == 0 ? 2000.0f
+                                         : r.range(0, 40);
         g.radius(c, radius, engine);
         std::vector<std::uint32_t> a, b;
         for (auto& e : engine) a.push_back(e.data);
@@ -1428,7 +1433,7 @@ static void events() {
 }
 
 static void rng_matches_rust() {
-    // The same numbers as Rust's Rng (pinned in src/random.rs).
+    // The same numbers as Rust's Rng (pinned in crates/ponko_base/src/random.rs).
     ponko::rng r(42);
     CHECK(r.u64() == 0xc757960b442b0ac3ull);
     CHECK(r.u64() == 0x4bb22a7f77ff8c6cull);
@@ -1436,7 +1441,7 @@ static void rng_matches_rust() {
     CHECK(ponko::random(7).stream(3).u64() == 0x6045c0e00af2e148ull);
     ponko::rng f(1);
     for (int i = 0; i < 1000; ++i) { float x = f.f32(); CHECK(x >= 0 && x < 1); CHECK(f.below(10) < 10); }
-    // unit_vec2: the same bits as Rust's (pinned in src/random.rs), no sin or cos involved.
+    // unit_vec2: the same bits as Rust's (pinned in crates/ponko_base/src/random.rs), no sin or cos involved.
     ponko::rng d(42);
     const std::uint32_t expected[4][2] = {
         {0xbf7ffc9fu, 0xbc266865u}, {0x3f2e9265u, 0xbf3b3eb5u}, {0xbf70cf38u, 0x3eadbea9u}, {0xbd82aa6bu, 0xbf7f7a7au}};
@@ -4616,6 +4621,26 @@ static void brain_values_ripples_and_ui_area() {
         ctx.water_touch(lake, {500, 0}, 0.5f, 0.1f);   // outside the ripple area: dropped
         CHECK(ctx.water_waiting_contacts(lake) == 1 && ctx.water_started_contacts(lake) == 1);
     });
+
+    // A name pinned over an entity goes with it.
+    {
+        ponko::entity hero{};
+        ponko::ui::id name = ponko::ui::none;
+        ponko::game("c++ pins", 1, 1).run_headless(0, [&](ponko::ctx& ctx) {
+            hero = ctx.world().spawn(ponko::transform_at({10, 10}));
+            auto ui = ctx.ui_retained();
+            CHECK(ui.world_layer() == ui.world_layer());
+            name = ui.add_label(ui.world_layer(), "Mia");
+            ui.pin_to(name, hero, ponko::vec2{0, -24});
+            auto pin = ponko::ui::over(hero, {0, 2, 0});
+            pin.at_edges = 12;
+            pin.behind_walls = PONKO_UI_BEHIND_WALLS_HIDE;
+            ui.pin_to(name, pin);
+            pin.behind_walls = 9;
+            throws([&] { ui.pin_to(name, pin); });
+            throws([&] { ui.pin_to(ponko::ui::none, ponko::ui::over(hero, {0, 2, 0})); });
+        });
+    }
 
     // A panel's own safe area.
     ponko::game("c++ panel area", 1, 1).run_headless(0, [](ponko::ctx& ctx) {

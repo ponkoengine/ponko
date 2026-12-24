@@ -356,6 +356,9 @@ jobs:
           - name: WebRTC endpoints
             scope: -p ponko
             args: --features lobby,webrtc
+          - name: network protocols with every transport
+            scope: -p ponko_net
+            args: --features lobby,webrtc,steam
           # Systems called through subsecond's jump table.
           - name: hot patching
             scope: -p ponko
@@ -862,7 +865,7 @@ jobs:
       # A game drawn into its host's texture (skipped without a GPU).
       - name: Tests, embed
         if: ${{ !cancelled() }}
-        run: cargo test -p ponko --features embed,3d --test embed --test builtin_shapes --test level_pictures
+        run: cargo test -p ponko --features embed,3d --test embed --test builtin_shapes --test level_pictures --test sprite_slices --test post2d --test sprite_masks
       # `.aseprite` source files loaded without an export beside them.
       - name: Tests, aseprite-source
         if: ${{ !cancelled() }}
@@ -884,13 +887,14 @@ jobs:
           cargo test -p ponko --no-fail-fast --features video --lib video
           cargo test -p ponko_ffi --no-fail-fast --features video --test video
       # The lobby client with nothing else in the build, then WebRTC
-      # endpoints: the engine's own tests, the lobby server's (its relay
+      # endpoints: the protocols' own tests, the lobby server's (its relay
       # carries the signaling) and the C library's, on loopback.
       - name: Tests, lobby client and WebRTC endpoints
         if: ${{ !cancelled() }}
         run: |
-          cargo test -p ponko --no-fail-fast --no-default-features --features lobby --lib net::lobby
-          cargo test -p ponko --no-fail-fast --features lobby,webrtc --lib net::rtc
+          cargo test -p ponko_net --no-fail-fast --features lobby
+          cargo test -p ponko_net --no-fail-fast --features lobby,webrtc --lib
+          cargo test -p ponko --no-fail-fast --features lobby,webrtc --test net_messages
           cargo test -p ponko_lobby --no-fail-fast --features webrtc --test webrtc
           cargo test -p ponko_ffi --no-fail-fast --features webrtc --test rtc
       # The C library's optional features: system fonts,
@@ -944,7 +948,7 @@ jobs:
       - name: Tests, Steam transport and services
         if: ${{ !cancelled() }}
         run: |
-          cargo test -p ponko --no-fail-fast --features steam --lib net::steam
+          cargo test -p ponko_net --no-fail-fast --features steam --lib
           cargo test -p ponko --no-fail-fast --features steam --lib steam::tests
           cargo test -p ponko --no-fail-fast --features steam --test steam_services
           cargo test -p ponko_ffi --no-fail-fast --features steam --test steam_messages --test steam_services
@@ -1031,7 +1035,7 @@ jobs:
       - name: Docs with every public feature
         run: |
           cargo doc -p ponko --no-deps --features physics,physics3d,physics-determinism,steam,3d,navmesh,accessibility,control-env,profiling,video,lobby,webrtc,mods-wasm,mesh-simplify,embed
-          cargo doc -p ponko_ecs -p ponko_ffi --no-deps --all-features
+          cargo doc -p ponko_ecs -p ponko_net -p ponko_ffi --no-deps --all-features
       # Every published crate as docs.rs builds it: the features of its
       # [package.metadata.docs.rs] table, warnings denied, one crate at a
       # time, so a broken intra-doc link in any of them fails here and not
@@ -1203,7 +1207,7 @@ jobs:
       - name: Every release's saved worlds, scenes, prefabs and packs load
         run: cargo test -p ponko --test release_compat --test save_compat --test prefab_compat
       - name: Every release's hello is answered or refused by its protocol version
-        run: cargo test -p ponko --lib -- every_releases_
+        run: cargo test -p ponko_net --lib -- every_releases_
       - name: The semver rule from 1.0 on
         run: python3 scripts/semver-checks.py selftest
 

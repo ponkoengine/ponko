@@ -72,6 +72,7 @@ impl Editor {
         }
         if let Some(plan) = self.plan(from) {
             self.runner.program.clone_from(&self.workspace.play.program);
+            self.note_levels();
             self.runner.play(plan);
             self.log.crash = None;
         }
@@ -80,6 +81,7 @@ impl Editor {
     /// Starts the last version of the game that could be built.
     pub fn play_old(&mut self) {
         if let Some(plan) = self.plan(From::Level) {
+            self.note_levels();
             self.runner.play_old(plan);
         }
     }
@@ -167,10 +169,15 @@ impl Editor {
             Event::GameStarted => {
                 self.log.game_started();
                 self.log.page = Page::Game;
+                self.running_began();
             }
+            Event::Looked(player, answer) => self.take_look(player, answer),
+            Event::Times(player, times) => self.take_times(player, &times),
+            Event::Refused(why) => self.toast(Weight::Warn, why),
             Event::GameLine(player, line) => self.log.print(player, &line),
-            Event::Ended(None) => {}
+            Event::Ended(None) => self.running_ended(),
             Event::Ended(Some(crash)) => {
+                self.running_ended();
                 if self.log.crash.is_none() {
                     self.log.crash = Some(crash);
                 }

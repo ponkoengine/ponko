@@ -111,12 +111,17 @@ fn a_level_spawns_from_its_file_with_autotiled_ground_prefabs_and_sensors() {
     assert_eq!(world.query::<&Drip>().iter().count(), 3);
     assert_eq!(world.query::<&Checkpoint>().iter().count(), 1);
     // The way out is a prefab with children: the lantern and its embers.
-    let parts = world
-        .query::<(&Exit, &PrefabParts)>()
+    let exit = world
+        .query::<(&d2::Transform, &Exit, &PrefabParts)>()
         .iter()
-        .map(|(_, p)| p.0.len())
+        .map(|(t, _, p)| (t.position, p.0.clone()))
         .next();
-    assert_eq!(parts, Some(2));
+    let (post, parts) = exit.expect("a way out");
+    assert_eq!(parts.len(), 2);
+    for part in parts {
+        let at = world.get::<d2::Transform>(part).unwrap().position;
+        assert_eq!(at, post + vec2(6.0, -2.0), "on the arm of the post");
+    }
     // The ground is one rock tile in the file; autotiling picks the piece by
     // its neighbours (N 1, E 2, S 4, W 8). The start stands on open ground: the
     // cell under it has rock east, south and west but not north.
@@ -316,15 +321,13 @@ type Changes = std::rc::Rc<std::cell::RefCell<Vec<(&'static str, &'static str)>>
 /// returned list.
 fn logging_screen_changes(mut game: Game) -> (Game, Changes) {
     let changes = Changes::default();
-    let mut screens = vec![
+    let screens = [
         Screen::Title,
         Screen::Playing,
         Screen::Paused,
         Screen::Dying,
         Screen::Finished,
     ];
-    screens.push(Screen::Transition { to: None });
-    screens.extend((0..LEVELS.len()).map(|l| Screen::Transition { to: Some(l) }));
     for s in screens {
         let name = game::smoke::screen_name(s);
         let (enter, exit) = (changes.clone(), changes.clone());
@@ -529,41 +532,31 @@ fn a_lit_brazier_saves_the_run_and_a_loss_returns_there() {
 
 #[test]
 fn the_way_out_leads_to_the_next_level() {
-    let dir = data_dir("exit");
-    let mut world = scripted(&dir, |ctx, tick| {
-        if tick == 1 {
-            new_run(ctx);
-        }
-        if tick == 5 {
-            let exit = first::<Exit>(ctx).unwrap();
-            teleport(ctx, exit);
-        }
-    })
-    .run_headless(12);
-    assert!(matches!(screen(&world), Screen::Transition { to: Some(1), .. }));
-    // Halfway through the fade the next level is there.
-    let dir2 = data_dir("exit2");
-    let mut world2 = scripted(&dir2, |ctx, tick| {
-        if tick == 1 {
-            new_run(ctx);
-        }
-        if tick == 5 {
-            let exit = first::<Exit>(ctx).unwrap();
-            teleport(ctx, exit);
-        }
-    })
-    .run_headless(80);
-    assert_eq!(screen(&world2), Screen::Playing);
-    assert_eq!(world2.resource::<Run>().level, 1);
-    assert_eq!(world2.resource::<CurrentLevel>().title, "The Dripping Deep");
-    assert_eq!(world2.resource::<Tally>().levels_cleared, 1);
-    assert_eq!(
-        world2.query::<&LevelRoot>().iter().count(),
-        1,
-        "the first level is gone"
-    );
-    assert!(hero_in(&mut world2).is_some());
-    let _ = hero_in(&mut world);
+    // At once without frames; with them, when the wipe has closed.
+    for (frames, ticks) in [(false, 8), (true, 45)] {
+        let dir = data_dir(if frames { "exit_wipe" } else { "exit" });
+        let mut world = scripted(&dir, move |ctx, tick| {
+            if tick == 1 {
+                new_run(ctx);
+            }
+            if tick == 5 {
+                let exit = first::<Exit>(ctx).unwrap();
+                teleport(ctx, exit);
+            }
+            if frames && tick == 20 {
+                assert!(ctx.wipe_covers());
+                assert_eq!(ctx.world.resource::<Run>().level, 0, "not before it is covered");
+            }
+        })
+        .headless_frames(frames)
+        .run_headless(ticks);
+        assert_eq!(screen(&world), Screen::Playing);
+        assert_eq!(world.resource::<Run>().level, 1);
+        assert_eq!(world.resource::<CurrentLevel>().title, "The Dripping Deep");
+        assert_eq!(world.resource::<Tally>().levels_cleared, 1);
+        assert_eq!(world.query::<&LevelRoot>().iter().count(), 1, "the first level is gone");
+        assert!(hero_in(&mut world).is_some());
+    }
 }
 
 #[test]
@@ -926,18 +919,7 @@ fn the_autopilot_plays_the_whole_game() {
     assert_eq!(report.levels_cleared, 2);
     assert_eq!(
         report.screens,
-        [
-            "Title",
-            "Playing",
-            "Transition",
-            "Playing",
-            "Paused",
-            "Title",
-            "Playing",
-            "Transition",
-            "Finished",
-            "Title"
-        ]
+        ["Title", "Playing", "Paused", "Title", "Playing", "Finished", "Title"]
     );
     // On-enter work runs once per screen change, and nowhere else.
     // Continuing loads the run's save, which is on the playing screen: the
@@ -950,33 +932,14 @@ fn the_autopilot_plays_the_whole_game() {
         .collect();
     assert_eq!(
         entered,
-        [
-            "Title",
-            "Playing",
-            "Transition",
-            "Playing",
-            "Paused",
-            "Title",
-            "Transition",
-            "Finished",
-            "Title"
-        ],
+        ["Title", "Playing", "Playing", "Paused", "Title", "Finished", "Title"],
         "{:?}",
         changes.borrow()
     );
     let left: Vec<_> = changes.borrow().iter().filter(|c| c.0 == "exit").map(|c| c.1).collect();
     assert_eq!(
         left,
-        [
-            "Title",
-            "Playing",
-            "Transition",
-            "Paused",
-            "Playing",
-            "Playing",
-            "Transition",
-            "Finished"
-        ],
+        ["Title", "Playing", "Paused", "Playing", "Playing", "Finished"],
         "leaving the pause for the title leaves the play below it too"
     );
     assert!(report.loads >= 1, "continued the saved run");

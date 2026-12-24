@@ -29,6 +29,7 @@
 
 use super::build::{UiBuilder, UiLayout};
 use super::retained::{Node, Ui, UiId, UiInput, UiWidget};
+use super::still::Sought;
 use crate::camera::Rect;
 use crate::color::Color;
 use crate::text::{Font, TextParams};
@@ -953,7 +954,7 @@ impl Ui {
     /// their labels again.
     pub(super) fn numbers_changed(&mut self) {
         self.file_numbers_changed();
-        for n in self.nodes.iter_mut().flatten() {
+        for n in self.nodes.iter_mut() {
             if let Some(c) = n.extra.as_deref_mut().and_then(|e| e.chart.as_deref_mut()) {
                 c.dirty = true;
             }
@@ -1031,11 +1032,8 @@ impl Ui {
     pub(super) fn frame_data_widgets(&mut self, input: &UiInput) {
         self.frame_tables(input);
         let hovered = self.hovered;
-        for slot in 0..self.nodes.len() {
-            let chart = match &self.nodes[slot] {
-                Some(n) if n.widget == UiWidget::Chart => n.id,
-                _ => continue,
-            };
+        for i in 0..self.nodes.sought(Sought::Charts).len() {
+            let chart = self.nodes.sought(Sought::Charts)[i];
             let over = hovered.is_some_and(|mut h| {
                 loop {
                     if h == chart {
@@ -1053,6 +1051,10 @@ impl Ui {
                 None
             };
             let focused = self.focus() == Some(chart);
+            let same = |s: &ChartState| s.hover == point && (focused || s.inspect.is_none()) && !s.dirty;
+            if self.chart_state(chart).is_none_or(same) {
+                continue;
+            }
             let Some(state) = self.extra_mut(chart).and_then(|e| e.chart.as_deref_mut()) else {
                 continue;
             };
@@ -1074,11 +1076,8 @@ impl Ui {
     /// After layout: each chart whose data, options or rectangle changed
     /// works out its ticks, labels and lines again.
     pub(super) fn sync_charts(&mut self) {
-        for slot in 0..self.nodes.len() {
-            let chart = match &self.nodes[slot] {
-                Some(n) if n.widget == UiWidget::Chart => n.id,
-                _ => continue,
-            };
+        for i in 0..self.nodes.sought(Sought::Charts).len() {
+            let chart = self.nodes.sought(Sought::Charts)[i];
             self.sync_chart(chart, false);
         }
     }

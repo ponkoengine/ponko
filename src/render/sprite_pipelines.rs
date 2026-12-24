@@ -65,10 +65,16 @@ struct Key {
     format: wgpu::TextureFormat,
     /// Draws triangle-list vertices (`batch::MESH`), not instanced sprites.
     mesh: bool,
+    /// Shows only what its masks let through (group 3).
+    masked: bool,
 }
 
 struct Shader {
     module: crate::render::shader_code::ShaderCode,
+    name: String,
+    composed: String,
+    /// The same with masks, made when something masked draws with it.
+    masked: Option<crate::render::shader_code::ShaderCode>,
     /// Bumped by each reload, so old pipelines are never picked again.
     version: u32,
 }
@@ -87,12 +93,16 @@ pub(crate) struct SpritePipelines {
     builtin_layout: wgpu::PipelineLayout,
     custom_layout: wgpu::PipelineLayout,
     material_layout: wgpu::BindGroupLayout,
+    /// Of the camera and of the sprite's texture.
+    layouts: [wgpu::BindGroupLayout; 2],
     sampler: wgpu::Sampler,
     white: wgpu::Texture,
     shaders: Vec<Option<Shader>>,
     versions: u32,
     materials: Vec<Option<Material>>,
     pipelines: HashMap<Key, wgpu::RenderPipeline>,
+    /// Made when a frame has a mask for the first time.
+    masks: Option<super::sprite_masks::Masks>,
 }
 
 /// What a style key draws with: the pipeline key and the material's slot
@@ -179,12 +189,14 @@ impl SpritePipelines {
             builtin_layout: builtin_layout.clone(),
             custom_layout,
             material_layout,
+            layouts: [camera_layout.clone(), texture_layout.clone()],
             sampler,
             white,
             shaders: Vec::new(),
             versions: 0,
             materials: Vec::new(),
             pipelines: HashMap::new(),
+            masks: None,
         }
     }
 
@@ -208,6 +220,7 @@ impl SpritePipelines {
             blend: BlendMode::Alpha,
             format,
             mesh: false,
+            masked: false,
         };
         let pipeline = self.build(device, key, &module);
         if let Some(error) = end_scope(scope) {
@@ -224,6 +237,9 @@ impl SpritePipelines {
         }
         self.shaders[index] = Some(Shader {
             module,
+            name: name.to_owned(),
+            composed: composed.to_owned(),
+            masked: None,
             version: self.versions,
         });
         self.pipelines.retain(|k, _| k.shader.is_none_or(|(s, _)| s != id));
@@ -285,7 +301,7 @@ impl SpritePipelines {
 
     /// What style key `style` draws with into `format`, as sprites or as
     /// mesh vertices.
-    fn resolve(&self, style: u32, format: wgpu::TextureFormat, mesh: bool) -> Resolved {
+    fn resolve(&self, style: u32, format: wgpu::TextureFormat, (mesh, masked): (bool, bool)) -> Resolved {
         let (blend, material) = split_style(style);
         let custom = material.and_then(|m| {
             let index = m as usize;
@@ -300,6 +316,7 @@ impl SpritePipelines {
                 blend,
                 format,
                 mesh,
+                masked,
             },
             custom.map(|c| c.1),
         )
@@ -314,16 +331,19 @@ impl SpritePipelines {
         batches: &[Batch],
         format: wgpu::TextureFormat,
     ) {
-        let mut last = (0, false);
+        let mut last = (0, false, false);
         for batch in batches {
             // Plain sprites use the renderer's own pipeline.
-            let look = (batch.material, batch.mesh);
-            if look == (0, false) || look == last {
+            let masked = batch.mask != 0;
+            let look = (batch.material, batch.mesh, masked);
+            if look == (0, false, false) || look == last {
                 continue;
             }
             last = look;
-            let (key, material) = self.resolve(batch.material, format, batch.mesh);
-            if !self.pipelines.contains_key(&key) {
+            let (key, material) = self.resolve(batch.material, format, (batch.mesh, masked));
+            if !self.pipelines.contains_key(&key) && masked {
+                self.build_masked(device, key);
+            } else if !self.pipelines.contains_key(&key) {
                 let module = match key.shader {
                     Some((id, _)) => self.shaders[id as usize].as_ref().map(|s| s.module.clone()),
                     None => Some(self.builtin.clone()),
@@ -390,15 +410,82 @@ impl SpritePipelines {
         &self,
         style: u32,
         format: wgpu::TextureFormat,
-        mesh: bool,
+        (mesh, masked): (bool, bool),
     ) -> Option<(&wgpu::RenderPipeline, Option<&wgpu::BindGroup>)> {
-        let (key, material) = self.resolve(style, format, mesh);
+        let (key, material) = self.resolve(style, format, (mesh, masked));
         let pipeline = self.pipelines.get(&key)?;
         let bind_group = match material {
             Some(index) => Some(&self.materials[index].as_ref()?.bind_group.as_ref()?.0),
+            // The masked look of plain sprites reads an empty material.
+            None if masked => Some(self.masks.as_ref()?.plain()),
             None => None,
         };
         Some((pipeline, bind_group))
+    }
+
+    /// Uploads what masks this frame's draws; nothing without masks.
+    pub(crate) fn prepare_masks(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        textures: &dyn TextureTable,
+        table: &crate::sprite_mask::MaskTable,
+    ) {
+        if table.chains.is_empty() {
+            return;
+        }
+        let Self {
+            masks,
+            material_layout,
+            sampler,
+            white,
+            layouts,
+            ..
+        } = self;
+        masks
+            .get_or_insert_with(|| super::sprite_masks::Masks::new(device, layouts, material_layout, sampler, white))
+            .prepare(device, queue, textures, white, &table.chains);
+    }
+
+    /// The bind group (3) of mask `index` (`Batch::mask`) and where in it.
+    pub(crate) fn mask(&self, index: u32) -> Option<(&wgpu::BindGroup, u32)> {
+        self.masks.as_ref()?.get(index)
+    }
+
+    /// Makes the pipeline of a masked look.
+    fn build_masked(&mut self, device: &wgpu::Device, key: Key) {
+        let Some(masks) = &self.masks else { return };
+        let module = match key.shader {
+            Some((id, _)) => {
+                let Some(shader) = self.shaders[id as usize].as_mut() else {
+                    return;
+                };
+                let (name, composed) = (&shader.name, &shader.composed);
+                shader
+                    .masked
+                    .get_or_insert_with(|| super::sprite_masks::with_masks(device, name, composed))
+                    .clone()
+            }
+            None => masks.builtin(key.blend == BlendMode::Premultiplied).clone(),
+        };
+        let pipeline = super::gpu::sprite_pipeline_with(
+            device,
+            masks.layout(),
+            &module,
+            key.format,
+            blend_state(key.blend),
+            match key.blend {
+                BlendMode::Multiply => "fs_masked_multiply",
+                BlendMode::Premultiplied => "fs_masked_premultiplied",
+                BlendMode::Alpha | BlendMode::Additive => "fs_masked",
+            },
+            if key.mesh {
+                wgpu::VertexStepMode::Vertex
+            } else {
+                wgpu::VertexStepMode::Instance
+            },
+        );
+        self.pipelines.insert(key, pipeline);
     }
 
     fn build(&self, device: &wgpu::Device, key: Key, module: &wgpu::ShaderModule) -> wgpu::RenderPipeline {
@@ -430,7 +517,7 @@ const PARAMS_BYTES: u64 = 64;
 /// browser's WebGPU answers later, and its rare late rejections (the
 /// shader was checked against every supported GPU before) show in the
 /// browser's console.
-fn end_scope(scope: wgpu::ErrorScopeGuard) -> Option<String> {
+pub(super) fn end_scope(scope: wgpu::ErrorScopeGuard) -> Option<String> {
     use std::future::Future;
     use std::task::{Context, Poll, Waker};
     let mut future = std::pin::pin!(scope.pop());

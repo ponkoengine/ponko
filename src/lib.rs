@@ -291,12 +291,12 @@ pub mod inventory;
 pub mod locale;
 pub mod look;
 pub mod math;
-#[cfg(feature = "3d")]
+#[cfg_attr(not(feature = "3d"), allow(dead_code))] // the game's limit is for 3D textures
 mod mip_limit;
 pub mod mods;
 pub mod pointer;
 
-mod import;
+pub mod import;
 #[cfg(feature = "inspector")]
 mod inspector;
 mod light2d;
@@ -339,6 +339,7 @@ mod platform;
 // Windows beside each other and a folder of edits: not in a browser.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 mod played;
+mod post2d;
 mod profiler;
 pub mod project;
 #[cfg(any(all(target_arch = "wasm32", feature = "window"), test))]
@@ -352,11 +353,14 @@ mod scene;
 pub mod schedule;
 mod schema;
 mod scope;
+pub mod sequence;
 pub mod server;
 pub mod sheet;
 pub mod skeleton2d;
 pub mod spatial;
+mod sprite_mask;
 mod sprite_material;
+mod sprite_slice;
 mod stand_in;
 pub mod state;
 #[cfg(feature = "steam")]
@@ -371,6 +375,7 @@ pub mod texture;
 pub mod tilemap;
 mod time;
 pub mod timers;
+pub mod tween;
 pub mod ui;
 #[cfg(feature = "video")]
 pub mod video;
@@ -401,3 +406,4 @@ pub mod ecs_core {
 }
 
 pub mod window;
+pub mod wipe;

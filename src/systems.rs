@@ -24,7 +24,10 @@
 //! | `step_physics3d` (feature `physics3d`) | `PHYSICS3D` | `Game::physics3d` | `Physics` |
 //! | `interpolate_physics` (feature `physics`) | `INTERPOLATE_PHYSICS` | `Game::physics` | `Frame` |
 //! | `interpolate_physics3d` (feature `physics3d`) | `INTERPOLATE_PHYSICS3D` | `Game::physics3d` | `Frame` |
+//! | [`play_sequences`] | `PLAY_SEQUENCES` | always | end of `BeforePhysics` |
+//! | [`play_tweens`] | `PLAY_TWEENS` | always | end of `BeforePhysics` |
 //! | [`expire_lifetimes`] | `EXPIRE_LIFETIMES` | always | end of `SimLast` |
+//! | [`play_real_time_tweens`] | `PLAY_REAL_TIME_TWEENS` | always | end of `Animate` |
 //! | `update_animators` | `UPDATE_ANIMATORS` | always (`3d`) | end of `Animate` |
 //! | [`update_skeletons2d`] | `UPDATE_SKELETONS2D` | always | end of `Animate` |
 //! | [`update_particles`] | `UPDATE_PARTICLES` | always | end of `Animate` |
@@ -58,7 +61,7 @@ pub use crate::ecs::draw_sprites;
 #[cfg(feature = "navmesh")]
 pub use crate::nav3d::{step_navmesh3d, step_navmesh3d_access};
 #[cfg(feature = "3d")]
-pub use crate::net::snapshots::apply_net_poses;
+pub use crate::net::poses::apply_net_poses;
 #[cfg(feature = "physics")]
 pub use crate::physics::{interpolate_physics, interpolate_physics_access, step_physics, step_physics_access};
 #[cfg(feature = "physics3d")]
@@ -68,7 +71,7 @@ pub use crate::physics3d_impl::{
 
 /// Advances every [`CharacterAnimator`](crate::anim::CharacterAnimator) and
 /// every [`Animator`](crate::anim::Animator) that isn't in manual mode
-/// by this frame's time and poses its [`Skeleton`](crate::anim::Skeleton); with
+/// by the game's clock ([`Time::game_dt`](crate::time::Time::game_dt)) and poses its [`Skeleton`](crate::anim::Skeleton); with
 /// `physics3d`, ragdolls pose theirs first. The game runs it at the end of
 /// [`Phase::Animate`](crate::game::Phase::Animate)
 /// ([`Systems::UPDATE_ANIMATORS`](crate::game::Systems::UPDATE_ANIMATORS)), so late
@@ -79,7 +82,7 @@ pub fn update_animators(ctx: &mut Ctx) {
 }
 
 /// Advances every 2D [`Skeleton`](crate::skeleton2d::Skeleton) that isn't
-/// manual by this frame's time (after applying hot reloads of skeleton
+/// manual by the game's clock ([`Time::game_dt`](crate::time::Time::game_dt)) (after applying hot reloads of skeleton
 /// files) and poses it. The game runs it at the end of
 /// [`Phase::Animate`](crate::game::Phase::Animate)
 /// ([`Systems::UPDATE_SKELETONS2D`](crate::game::Systems::UPDATE_SKELETONS2D)),
@@ -103,15 +106,39 @@ pub fn expire_lifetimes(ctx: &mut Ctx) {
         .for_each(|a| a.tick_ran());
 }
 
+/// Moves on the [sequences](crate::sequence). The game runs it before the
+/// tweens and the physics step, after your systems there
+/// ([`Systems::PLAY_SEQUENCES`](crate::game::Systems::PLAY_SEQUENCES)): a
+/// sequence that walks somebody wins over the player's controls.
+pub fn play_sequences(ctx: &mut Ctx) {
+    crate::sequence::advance(ctx);
+}
+
+/// Moves on the [tweens](crate::tween) of a tick. The game runs it before
+/// the physics step, after your systems there
+/// ([`Systems::PLAY_TWEENS`](crate::game::Systems::PLAY_TWEENS)), so what
+/// stands on a tweened platform is carried in the same tick.
+pub fn play_tweens(ctx: &mut Ctx) {
+    crate::tween::advance_tick(ctx);
+}
+
+/// Moves on the [tweens](crate::tween) of the entities with a
+/// [`RealTime`](crate::time::RealTime), by the frame's time. The game runs it
+/// at the end of [`Phase::Animate`](crate::game::Phase::Animate)
+/// ([`Systems::PLAY_REAL_TIME_TWEENS`](crate::game::Systems::PLAY_REAL_TIME_TWEENS)).
+pub fn play_real_time_tweens(ctx: &mut Ctx) {
+    crate::tween::advance_frame(ctx);
+}
+
 /// Advances every 2D [`ParticleEmitter`](crate::d2::ParticleEmitter) and,
-/// with `3d`, every 3D particle emitter and trail by this frame's time.
+/// with `3d`, every 3D particle emitter and trail by the game's clock ([`Time::game_dt`](crate::time::Time::game_dt)).
 /// The game runs it at the end of [`Phase::Animate`](crate::game::Phase::Animate),
 /// after the animators
 /// ([`Systems::UPDATE_PARTICLES`](crate::game::Systems::UPDATE_PARTICLES)).
 pub fn update_particles(ctx: &mut Ctx) {
-    let dt = ctx.time.dt();
+    let passed = ctx.time.passed();
     crate::particles::move_effects(ctx);
-    ctx.update_particles2d(dt);
+    ctx.update_particles2d(passed);
     #[cfg(feature = "3d")]
     ctx.update_particles();
 }
@@ -185,13 +212,13 @@ pub fn animate_sprites(ctx: &mut Ctx) {
 /// Game::new("t", 800, 600)
 ///     .remove(Systems::ANIMATE_SPRITES)
 ///     .add(Phase::Animate, |ctx: &mut Ctx| {
-///         let dt = ctx.time.dt() * 0.5;
+///         let dt = ctx.time.game_dt() * 0.5;
 ///         ponko::systems::advance_sprites(ctx, dt);
 ///     })
 ///     .run();
 /// ```
 pub fn advance_sprites(ctx: &mut Ctx, dt: f32) {
-    crate::sheet::advance_sprites(ctx, dt);
+    crate::sheet::advance_sprites(ctx, crate::time::Passed::all(dt));
 }
 
 /// Built-in system: draws the visible tiles of every [`TileMap`](crate::tilemap::TileMap).

@@ -425,6 +425,15 @@ impl Ctx {
         (self.ui.layout_passes(), self.ui.node_redraws())
     }
 
+    /// `ponko_bench` and tests: how often a layout, a frame or a drawing went
+    /// through the screen's UI so far, instead of being left out because
+    /// nothing had changed. Unstable (`bench-internals`).
+    #[doc(hidden)]
+    #[cfg(feature = "bench-internals")]
+    pub fn bench_ui_walks(&self) -> u64 {
+        self.ui.still.walks
+    }
+
     pub(crate) fn draw_retained_ui(&mut self) {
         // The language may have changed in this frame's systems.
         self.localize_ui();
@@ -445,11 +454,12 @@ impl Ctx {
     /// drawing depends on nothing that changed since its last frame
     /// ([`DrawKey`]) pushes the sprites it pushed then, moved to its depth
     /// now (nodes added or removed before it in drawing order don't draw it
-    /// again); the others are drawn again, and kept.
+    /// again); the others are drawn again, and kept. When nothing changed
+    /// at all, what the whole tree pushed is pushed again.
     pub(crate) fn draw_ui_tree(&mut self, ui: &mut crate::ui::Ui, viewport: Vec2) {
         // Mutations made by game systems (including screen pushes) show now.
         ui.pixels = self.gfx.scale_factor;
-        ui.rich_assets.follow(&self.gfx.resized);
+        ui.follow_images(&self.gfx.resized);
         ui.layout_with_text(viewport, &mut self.gfx.text);
         let frame = FrameKey {
             viewport,
@@ -467,15 +477,41 @@ impl Ctx {
             cache.epoch += 1;
         }
         let (epoch, keep) = (cache.epoch, !cache.off);
+        // While neither the tree nor what it is drawn with changes, the
+        // whole of it is as it was: copied from the second time on, for a
+        // tree that changes in every frame isn't worth the copy.
+        let now = (ui.stamp(), epoch, self.gfx.ui_list.layers());
+        let again = keep && !ui.fading() && ui.draw_cache.whole_for == Some(now);
+        if again && ui.draw_cache.copied {
+            ui.check_drawings(epoch);
+            self.gfx.ui_list.append(&ui.draw_cache.whole);
+            self.draw_over_tree(ui, keep.then_some(epoch));
+            return;
+        }
+        ui.still.walks += 1;
+        let whole_from = self.gfx.ui_list.len();
+        // A spinner's dots go round with the clock.
+        let mut turning = false;
         let mut text = std::mem::take(&mut ui.draw_cache.text);
         // Groups fading as one image draw into layers of their own.
         let layered = self.begin_fade_layers(ui, viewport);
+        let mut masked = false;
         for order in 0..ui.visible.len() {
+            // A layer's own quad: what is drawn into it is masked already.
+            self.gfx.ui_list.set_mask(0);
             if layered {
                 self.enter_fade_layer(order);
             }
             let id = ui.visible[order];
             let Some(n) = ui.node(id) else { continue };
+            // What it is masked by, once a node has a mask: its parents come
+            // before it.
+            masked |= n.paint.mask.is_some();
+            if masked {
+                let chain = masks_of(ui, id, &self.gfx.resized);
+                let chain = self.gfx.masks.add(chain);
+                self.gfx.ui_list.set_mask(chain);
+            }
             // Scrolled out of its scroll area or its window, or inside a
             // collapsed one: every sprite it draws is clipped away (a modal
             // root's backdrop aside), so it pushes none. It keeps what it
@@ -485,7 +521,7 @@ impl Ctx {
             }
             let key = DrawKey::of(ui, n);
             shown_text(ui, n, &mut text);
-            // A spinner's dots go round with the clock.
+            turning |= n.widget == UiWidget::Spinner;
             let kept = keep && n.widget != UiWidget::Spinner && n.drawn.is_for(epoch, &key, &text);
             let z = node_z(order);
             if kept {
@@ -506,7 +542,7 @@ impl Ctx {
             }
             ui.draw_cache.redraws += 1;
             let glyphs = &mut self.ui_state.glyphs;
-            if keep && let Some(n) = ui.node_mut(id) {
+            if keep && let Some(n) = ui.node_quiet(id) {
                 self.gfx.ui_list.record_from(start, &mut n.drawn.sprites);
                 n.drawn.keep(epoch, key, &text, z);
                 if glyphs.fresh {
@@ -519,11 +555,24 @@ impl Ctx {
         if layered {
             self.end_fade_layers(ui);
         }
+        self.gfx.ui_list.set_mask(0);
         ui.draw_cache.text = text;
+        let still = !layered && !turning && !ui.fading();
+        let cache = &mut ui.draw_cache;
+        cache.whole_for = still.then_some(now);
+        cache.copied = still && again;
+        if cache.copied {
+            cache.whole.copy_from(&self.gfx.ui_list, whole_from);
+        }
+        self.draw_over_tree(ui, keep.then_some(epoch));
+    }
+
+    /// Draws what goes over the whole tree: a tooltip, what is dragged.
+    fn draw_over_tree(&mut self, ui: &mut crate::ui::Ui, epoch: Option<u64>) {
         self.gfx.ui_list.set_clip(None);
         let top = 100.0 + ui.visible.len() as f32 * 4.0 + 8.0;
         let mut overlays = std::mem::take(&mut ui.draw_cache.overlays);
-        self.draw_widget_overlays(ui, top, &mut overlays, keep.then_some(epoch));
+        self.draw_widget_overlays(ui, top, &mut overlays, epoch);
         ui.draw_cache.overlays = overlays;
     }
 
@@ -567,7 +616,12 @@ impl Ctx {
             if n.texture_state_tint || ui.styles.look(n.look).tint {
                 tint = Color::rgba(tint.r * fill.r, tint.g * fill.g, tint.b * fill.b, tint.a * fill.a);
             }
-            self.retained_image(texture, rect, n.paint.slice * scale, n.paint.slice, tint, z + 0.2);
+            // The corners it is given, else what its image says of them.
+            let slice = match n.paint.slice {
+                0.0 => self.gfx.resized.look(texture).corners,
+                slice => slice,
+            };
+            self.retained_image(texture, rect, slice, (scale, n.paint.tiled), tint, z + 0.2);
         }
         // Turned, it reaches past its own box.
         if n.turn == 0.0 {
@@ -1018,7 +1072,7 @@ impl Ctx {
                         max: self.gfx.snap_to_pixels(at + size),
                     },
                     0.0,
-                    0.0,
+                    (scale, false),
                     Color::WHITE,
                     z,
                 );
@@ -1058,42 +1112,36 @@ impl Ctx {
         let pixels = self.gfx.scale_factor;
         ((baseline * pixels).round() - (ascent * pixels).round()) / pixels
     }
+    /// Draws `texture` over `rect`, cut by a border of `slice` of its pixels
+    /// that is drawn `scale` times as wide; `tiled`: what is between the
+    /// borders repeats instead of being stretched.
     fn retained_image(
         &mut self,
         texture: crate::texture::Texture,
         rect: Rect,
-        border: f32,
-        source_border: f32,
+        slice: f32,
+        (scale, tiled): (f32, bool),
         color: Color,
         z: f32,
     ) {
+        use crate::sprite_slice::{may_repeat, pieces};
         let source = self.gfx.texture_size(texture);
-        let src = source_border.min(source.x * 0.5).min(source.y * 0.5).max(0.0);
-        let bx = border.min(rect.size().x * 0.5).max(0.0);
-        let by = border.min(rect.size().y * 0.5).max(0.0);
-        let xs = [0.0, bx, rect.size().x - bx, rect.size().x];
-        let ys = [0.0, by, rect.size().y - by, rect.size().y];
-        let us = [0.0, src / source.x, 1.0 - src / source.x, 1.0];
-        let vs = [0.0, src / source.y, 1.0 - src / source.y, 1.0];
-        for y in 0..3 {
-            for x in 0..3 {
-                let size = Vec2::new(xs[x + 1] - xs[x], ys[y + 1] - ys[y]);
-                if size.cmpgt(Vec2::ZERO).all() {
-                    self.gfx.ui_list.push(
-                        texture.id,
-                        z,
-                        SpriteInstance::new(
-                            (rect.min + Vec2::new(xs[x], ys[y])).into(),
-                            size.into(),
-                            [0.0, 0.0],
-                            0.0,
-                            color.to_rgba8(),
-                        )
-                        .with_uv(uv_region([us[x], vs[y]], [us[x + 1] - us[x], vs[y + 1] - vs[y]])),
-                    );
-                }
-            }
-        }
+        let size = rect.size();
+        // Repeats outside the clip aren't drawn.
+        let seen = intersect(self.gfx.ui_list.clip().unwrap_or(rect), rect);
+        let (lo, hi) = (seen.min - rect.min, seen.max - rect.min);
+        let tiled = tiled && may_repeat((source - Vec2::splat(2.0 * slice)) * scale, size, lo, hi);
+        let color = color.to_rgba8();
+        let list = &mut self.gfx.ui_list;
+        pieces(size.y, source.y, [slice; 2], scale, tiled, [lo.y, hi.y], |y| {
+            pieces(size.x, source.x, [slice; 2], scale, tiled, [lo.x, hi.x], |x| {
+                let at = rect.min + Vec2::new(x.from, y.from);
+                let end = rect.min + Vec2::new(x.to, y.to);
+                let uv = uv_region([x.at / source.x, y.at / source.y], [x.len / source.x, y.len / source.y]);
+                let quad = SpriteInstance::new(at.into(), (end - at).into(), [0.0, 0.0], 0.0, color);
+                list.push(texture.id, z, quad.with_uv(uv));
+            });
+        });
     }
 }
 
@@ -1515,12 +1563,32 @@ pub(super) struct DrawCache {
     epoch: u64,
     /// Nodes drawn, not taken from what they drew before.
     redraws: u64,
+    /// What the whole tree was last drawn from, when nothing in it moves by
+    /// itself: its stamp, the epoch and the render layers.
+    whole_for: Option<(super::still::Stamp, u64, u32)>,
+    /// What it pushed then, once it was drawn from the same twice.
+    whole: crate::render::batch::DrawList,
+    copied: bool,
     /// Scratch for a node's shown text.
     text: String,
     /// Tests: every node is drawn again and nothing is kept.
     off: bool,
     /// The tooltip's and a dragged item's text, laid out.
     overlays: super::widgets_draw::OverlayText,
+}
+
+/// The masks over node `id`: its own and its parents'.
+fn masks_of(ui: &crate::ui::Ui, id: UiId, resized: &crate::texture::Resized) -> crate::sprite_mask::Chain {
+    let mut chain = crate::sprite_mask::Chain::default();
+    let mut at = Some(id);
+    while let Some(n) = at.and_then(|id| ui.node(id)) {
+        if let Some(mask) = n.paint.mask {
+            let (texture, shape) = crate::sprite_mask::ui_mask(resized.now(mask), n.motion.xf.map_rect(n.rect), n.turn);
+            chain = chain.with(texture, shape);
+        }
+        at = n.parent;
+    }
+    chain
 }
 
 /// Whether everything node `n` (`id`) draws is clipped away: its sprites
@@ -1535,6 +1603,31 @@ fn clipped_away(ui: &crate::ui::Ui, id: UiId, n: &Node) -> bool {
 }
 
 impl crate::ui::Ui {
+    /// Rich text shows its images as large as they are now.
+    fn follow_images(&mut self, resized: &crate::texture::Resized) {
+        if self.rich_assets.quiet().follow(resized) {
+            self.rich_assets.mark();
+        }
+    }
+
+    /// Tests: every node on screen would be drawn from what its kept drawing
+    /// was drawn from.
+    fn check_drawings(&mut self, epoch: u64) {
+        if !super::still::CHECKED {
+            return;
+        }
+        let mut text = std::mem::take(&mut self.draw_cache.text);
+        for &id in &self.visible {
+            let Some(n) = self.node(id).filter(|n| !clipped_away(self, id, n)) else {
+                continue;
+            };
+            shown_text(self, n, &mut text);
+            let kept = n.drawn.is_for(epoch, &DrawKey::of(self, n), &text);
+            assert!(kept, "ponko: a node of a still UI is to be drawn again");
+        }
+        self.draw_cache.text = text;
+    }
+
     /// How many times a node was drawn rather than repeated from its last
     /// frame: a still screen adds none.
     #[cfg(any(test, feature = "bench-internals"))]

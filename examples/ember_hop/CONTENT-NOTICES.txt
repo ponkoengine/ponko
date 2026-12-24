@@ -69,7 +69,7 @@ assets/ember_hop/music/cave.ogg
 
 Settings
 --------
-ember_hop/project.json
+assets/ember_hop/project.json
     The game's project file, written for this example.
 
 Text and fonts

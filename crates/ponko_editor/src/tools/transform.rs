@@ -2,10 +2,9 @@
 //! can do. The maths is in `gizmo.rs`, `drag.rs`, `motion.rs`, `guides.rs`
 //! and `typed.rs`; how it looks in `handles.rs`.
 
-use std::collections::HashSet;
-
 use eframe::egui::{CursorIcon, Event, Key, PointerButton, Ui};
 use ponko::prelude::*;
+use serde_json::{Value, json};
 
 use super::drag::{Drag, Grab};
 use super::gizmo::{Frame, Grip, Handles, LENGTH, Mode, Ray, point_size};
@@ -15,8 +14,9 @@ use super::select::Select;
 use super::{Tool, ToolDef, View, handles, motion, pick, typed};
 use crate::document::Id;
 use crate::editor::Editor;
+use crate::ids::{ById, Ids};
 use crate::sizes::{self, Size};
-use crate::{entities, icons, overlay};
+use crate::{entities, icons, keys, overlay, places};
 
 macro_rules! tool {
     ($id:literal $name:literal $icon:ident $key:ident $order:literal $mode:ident) => {
@@ -72,12 +72,12 @@ struct Held {
     /// that hang off another one left out.
     starts: Vec<(Id, Pose)>,
     /// Everything that goes along.
-    along: HashSet<Id>,
+    along: Ids,
 }
 
 impl Held {
     fn learn(&mut self, view: &View) {
-        let of = Some((view.doc.outline(), view.locked.len(), view.is_solid()));
+        let of = Some((view.doc.placed(), view.locked.len(), view.is_solid()));
         if self.of == of && self.ids == view.selection.ids() {
             return;
         }
@@ -127,7 +127,7 @@ struct Going {
     /// What was selected before.
     before: Vec<Id>,
     copied: bool,
-    along: HashSet<Id>,
+    along: Ids,
     label: String,
     /// In 2D, around what moves, and around what it can line up with.
     area: Option<Area>,
@@ -139,6 +139,9 @@ struct Going {
     meets: Option<Vec3>,
     /// What the document has.
     written: Option<(Motion, Option<Motion>)>,
+    /// The scale and the slice of sprites of any size, as they were: the
+    /// scale tool changes how big the slice is.
+    slices: ById<(Vec2, Value)>,
 }
 
 impl Transform {
@@ -186,7 +189,7 @@ impl Transform {
     /// What a press at `at` takes hold of.
     fn grip(&self, view: &mut View, handles: Option<&Handles>, at: Vec2) -> Option<Grip> {
         if self.mode == Mode::Move
-            && view.ui.input(|i| i.key_down(Key::V))
+            && view.ui.input(|i| keys::is_down(i, "move.corner"))
             && let Some(corner) = pick::corner(view, at, f32::INFINITY, |id| self.held.along.contains(&id))
         {
             return Some(Grip::Corner(corner));
@@ -283,6 +286,13 @@ impl Transform {
             area = Some(Area { min, max });
             others = pick::areas(view, |id| !self.held.along.contains(&id));
         }
+        let slices = self.held.starts.iter().filter_map(|(id, start)| match start {
+            Pose::Flat(at) if mode == Mode::Scale => {
+                Some((*id, (at.scale, view.doc.component(*id, "SpriteSlice")?.clone())))
+            }
+            _ => None,
+        });
+        let slices = slices.collect();
         self.state = State::Drag(Box::new(Going {
             drag,
             at: from,
@@ -297,6 +307,7 @@ impl Transform {
             foot,
             meets: None,
             written: None,
+            slices,
         }));
     }
 
@@ -379,7 +390,9 @@ impl Going {
                     modifiers,
                     ..
                 } if !modifiers.command => {
-                    let axis = [Key::X, Key::Y, Key::Z].iter().position(|k| *k == key);
+                    let axis = ["drag.x", "drag.y", "drag.z"]
+                        .iter()
+                        .position(|id| keys::of(id).is_some_and(|k| k.logical_key == key));
                     match (axis, key) {
                         (Some(axis), _) if !repeat => self.drag.press_axis(axis, modifiers.shift),
                         (_, Key::Backspace) => drop(self.drag.typed.pop()),
@@ -413,7 +426,16 @@ impl Going {
         }
         self.written = Some(now);
         view.doc.edit_merged(self.label.clone(), DRAG, |tx| {
-            for (id, pose) in self.drag.poses() {
+            for (id, mut pose) in self.drag.poses() {
+                let slice = self.slices.get(&id);
+                if let (Pose::Flat(at), Some((scale, slice))) = (&mut pose, slice) {
+                    // Longer, not stretched: its corners stay as they are.
+                    let mut slice = slice.clone();
+                    let size = places::slice_size(&slice) * (at.scale / *scale).abs();
+                    slice["size"] = json!(size.round().max(Vec2::ONE).to_array());
+                    tx.set(id, "SpriteSlice", slice);
+                    at.scale = scale.abs().copysign(at.scale);
+                }
                 pose.put(tx, id);
             }
         });

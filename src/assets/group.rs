@@ -1522,6 +1522,14 @@ impl Ctx {
             self.assets.groups.list[index].items[i].step = Step::Known;
             return Ok(());
         }
+        // Only the header of one that is streamed is read, here and now.
+        if matches!(kind, Kind::Sound) && self.audio.settings(&path)?.stream == Some(true) {
+            let sound = self.audio.try_load_sound(&path)?;
+            let item = &mut self.assets.groups.list[index].items[i];
+            item.made = Some(Made::Sound(sound));
+            item.step = Step::Known;
+            return Ok(());
+        }
         let group = &mut self.assets.groups.list[index];
         let shared = Arc::clone(&group.shared);
         shared.read[i].store(u64::MAX, Ordering::Relaxed);
@@ -1664,7 +1672,7 @@ impl Ctx {
                 match done {
                     Done::Texture(origin, texture) => {
                         let started = crate::perf::Instant::now();
-                        let made = adopt_texture(&mut self.gfx, &path, origin, texture);
+                        let made = adopt_texture(&mut self.gfx, &path, origin, texture)?;
                         let secs = started.elapsed().as_secs_f64();
                         frame.spent += bytes;
                         frame.uploads += 1;
@@ -1677,7 +1685,7 @@ impl Ctx {
                         group.uploaded_bytes += bytes;
                     }
                     Done::Sound(origin, sound) => {
-                        if let Some(sound) = self.audio.adopt_decoded(&path, origin, sound) {
+                        if let Some(sound) = self.audio.adopt_decoded(&path, origin, sound)? {
                             self.assets.groups.list[index].items[i].made = Some(Made::Sound(sound));
                         }
                     }
@@ -1913,21 +1921,22 @@ fn adopt_texture(
     path: &str,
     origin: Origin,
     decoded: DecodedTexture,
-) -> Option<crate::texture::Texture> {
+) -> Result<Option<crate::texture::Texture>, Error> {
     use crate::asset_cache::AssetKind;
     let mut made = None;
     let texture = match gfx.loaded_textures.get(&origin, AssetKind::Texture) {
         Some(texture) => texture,
         None => {
+            let settings = gfx.image_settings(path)?;
+            let limit = settings.limit();
             let texture = match decoded {
-                DecodedTexture::Rgba(image) => gfx.create_texture(image.width, image.height, &image.rgba),
-                #[cfg(feature = "compressed-textures")]
-                DecodedTexture::Blocks(image) => {
-                    let texture = gfx.make_compressed_texture(&image);
-                    gfx.textures_live.insert(texture.id);
-                    texture
+                DecodedTexture::Rgba(image) => {
+                    gfx.create_limited_texture((image.width, image.height), &image.rgba, limit)
                 }
+                #[cfg(feature = "compressed-textures")]
+                DecodedTexture::Blocks(image) => gfx.create_limited_blocks(&image, limit),
             };
+            gfx.dress_texture(texture, &settings);
             gfx.asset_ledger
                 .own(crate::inventory::AssetClass::Texture, texture.id, path);
             gfx.loaded_textures.insert(origin.clone(), AssetKind::Texture, texture);
@@ -1941,7 +1950,7 @@ fn adopt_texture(
     };
     let texture = gfx.resized.now(texture);
     gfx.texture_names.add(texture.id, path, texture);
-    made
+    Ok(made)
 }
 
 impl crate::game::Game {
@@ -1998,13 +2007,15 @@ impl crate::game::Game {
         let (on_exit, check) = (started.clone(), started.clone());
         self.on_enter(loading.clone(), move |ctx: &mut Ctx| {
             let declared = group(ctx);
-            started.set(Some(ctx.assets.start_group(declared)));
+            let id = ctx.assets.start_group(declared);
+            ctx.wipes.loading_started(id);
+            started.set(Some(id));
         })
         .on_exit(loading.clone(), move |ctx: &mut Ctx| {
+            let Some(id) = on_exit.take() else { return };
+            ctx.wipes.loading_left(id);
             // Left early: nothing will use what it did load.
-            if let Some(id) = on_exit.take()
-                && ctx.assets.group_state(id) != GroupState::Ready
-            {
+            if ctx.assets.group_state(id) != GroupState::Ready {
                 ctx.assets.free_group(id);
             }
         })
