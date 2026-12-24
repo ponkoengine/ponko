@@ -211,12 +211,12 @@ fn a_hud_shows_values_and_takes_no_input() {
     );
     let mut ui = Ui::default();
     let hud = ui.open_hud(&path);
-    ui.set(hud, "seconds", 3.14159);
+    ui.set(hud, "seconds", 4.12345);
     ui.set(hud, "score", "9 {not a value}");
     still(&mut ui);
     let [score, time] = ["score", "time"].map(|n| ui.find_in(hud, n).unwrap());
     assert_eq!(ui.text(score), Some("9 {not a value}"));
-    assert_eq!(ui.text(time), Some("3.1 s"));
+    assert_eq!(ui.text(time), Some("4.1 s"));
     assert!(ui.is_hud(hud) && !ui.wants_keyboard());
     let corner = ui.rect(time).unwrap().max;
     assert!(corner.x > 750.0 && corner.y > 550.0, "{corner}");
