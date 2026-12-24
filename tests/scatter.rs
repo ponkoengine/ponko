@@ -281,6 +281,31 @@ fn what_is_wrong_with_a_file_is_said() {
 }
 
 #[test]
+fn a_forest_of_far_too_many_trees_shows_none_until_there_are_fewer() {
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let counts = seen.clone();
+    with_forest(move |ctx, e, tick| {
+        counts.borrow_mut().push(ctx.scatter_count(e));
+        let rules = |ctx: &mut Ctx, per_100_m2: f32, min_distance: f32| {
+            ctx.edit_scatter(e, |map| {
+                for (x, z) in (0..400).flat_map(|z| (0..400).map(move |x| (x, z))) {
+                    map.set_density(ivec2(x, z), 255);
+                }
+                (map.rules.per_100_m2, map.rules.min_distance) = (per_100_m2, min_distance);
+            });
+        };
+        match tick {
+            1 => rules(ctx, 1e9, 0.0),
+            // Many are asked for, but few have room.
+            3 => rules(ctx, 1e9, 4.0),
+            _ => {}
+        }
+    });
+    let seen = seen.borrow();
+    assert!(seen[0] > 50 && seen[1] == 0 && seen[3] > 50, "{seen:?}");
+}
+
+#[test]
 fn a_map_written_to_files_and_read_again_is_the_same() {
     let mut map = forest().with_every(0.5);
     map.rules.scale = [0.7, 1.3];
