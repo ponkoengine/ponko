@@ -63,7 +63,6 @@ pub use crate::hierarchy::{CommandsHierarchy, WorldHierarchy};
 pub use crate::input::{
     Gamepad, GamepadAxis, GamepadButton, GamepadStick, Gesture, Key, MouseButton, MouseMotion, WheelAxis, WheelStep,
 };
-#[cfg(feature = "3d")]
 pub use crate::interact::{Usable, Used, Uses};
 pub use crate::level_memory::{BelongsToLevel, LevelMemory};
 pub use crate::look::{LevelLook, Look};

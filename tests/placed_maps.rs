@@ -4,7 +4,7 @@
 use ponko::assets::MemorySource;
 use ponko::d2::{Collider, QueryFilter, Transform};
 use ponko::prelude::*;
-use ponko::tilemap::{LevelRoot, LevelTile, TileMap, TileMapFile};
+use ponko::tilemap::{LevelOptions, LevelRoot, LevelTile, TileMap, TileMapFile};
 
 const TILES: &[u8] = include_bytes!("fixtures/tilemaps/tiles.png");
 
@@ -179,4 +179,71 @@ fn a_scene_that_names_a_map_has_it_when_it_is_loaded() {
             assert_eq!(z, [-3.0], "one map, below the hidden top layer");
         }
     });
+}
+
+/// A field to dig in is a map in a level of the editor. What was dug stays
+/// dug in a save, when the level is left, and when its map is saved again.
+#[test]
+fn a_level_remembers_the_tiles_of_the_maps_in_it() {
+    const FIELD: &str = r#"{ "format": "ponko-world", "version": 1, "entities": [
+        { "entity": 3, "components": { "Transform2D": {}, "TileMapFile": { "path": "m.tmj" } } } ] }"#;
+    fn map(ctx: &mut Ctx) -> Entity {
+        let maps = ctx.world.query::<Entity>().filter::<With<TileMapFile>>().single();
+        maps.expect("the level has one map")
+    }
+    fn dug(ctx: &mut Ctx) -> [bool; 2] {
+        let map = map(ctx);
+        let layer = ctx.level_layer(map, "Ground").expect("the map is there");
+        [0, 1].map(|x| ctx.level_tile(map, layer, ivec2(x, 3)).is_none())
+    }
+    fn dig(ctx: &mut Ctx, x: i32) {
+        let map = map(ctx);
+        assert!(ctx.set_level_tile(map, 0, ivec2(x, 3), None));
+    }
+    fn enter(ctx: &mut Ctx) {
+        ctx.enter_level("field.json", Vec2::ZERO, LevelOptions::default())
+            .unwrap();
+    }
+    let dir = std::env::temp_dir().join(format!("ponko-test-map-memory-{}", std::process::id()));
+    let mut n = 0;
+    Game::new("maps", 1, 1)
+        .data_dir(&dir)
+        .sim_system(move |ctx: &mut Ctx| {
+            match n {
+                1 => {
+                    assert_eq!(dug(ctx), [false, false]);
+                    dig(ctx, 0);
+                    ctx.save_world("one").unwrap();
+                    dig(ctx, 1);
+                    let level = ctx.entered_level("field.json").unwrap();
+                    ctx.leave_level(level);
+                    enter(ctx);
+                    // Saved before the map is there again.
+                    ctx.save_world("two").unwrap();
+                }
+                3 => {
+                    assert_eq!(dug(ctx), [true, true], "entered again");
+                    ctx.load_world("one").unwrap();
+                }
+                5 => {
+                    assert_eq!(dug(ctx), [true, false], "loaded");
+                    ctx.load_world("two").unwrap();
+                }
+                7 => {
+                    assert_eq!(dug(ctx), [true, true], "loaded");
+                    let level = ctx.entered_level("field.json").unwrap();
+                    ctx.leave_level(level);
+                    ctx.forget_levels();
+                    enter(ctx);
+                }
+                9 => assert_eq!(dug(ctx), [false, false], "a new game"),
+                _ => {}
+            }
+            n += 1;
+        })
+        .run_headless_with(10, |ctx| {
+            ctx.assets.add_source(files().with("field.json", FIELD));
+            enter(ctx);
+        });
+    let _ = std::fs::remove_dir_all(dir);
 }

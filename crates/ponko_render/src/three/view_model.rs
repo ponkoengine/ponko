@@ -179,6 +179,12 @@ pub fn collect_view_model(
     frame.motion.every = true;
     frame.motion.forget.extend_from_slice(forgotten);
     frame.collect(world, assets, skins, &eye, &lighting);
+    // Particles, ribbons and lines on what is held, measured from where the
+    // main view's are: the renderer draws both from there.
+    frame.particles.origin = main.particles.origin;
+    if settings.camera.particles {
+        frame.particles.collect(world, &eye);
+    }
 }
 
 #[cfg(test)]

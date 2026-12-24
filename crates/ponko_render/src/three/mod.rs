@@ -1453,6 +1453,12 @@ impl Camera3D {
         }
     }
 
+    /// Whether it draws what is on `layers` (without any: the default one).
+    #[doc(hidden)]
+    pub fn draws(&self, layers: Option<&crate::camera::RenderLayers>) -> bool {
+        self.layers.intersects(layers.copied().unwrap_or_default())
+    }
+
     /// Whether it draws `ctx.debug`'s 3D lines and labels (see
     /// [`debug_draw`](Self::debug_draw)); `target`: it is a target camera.
     #[doc(hidden)]

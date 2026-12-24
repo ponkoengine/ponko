@@ -872,27 +872,52 @@ impl DrawList {
         })
     }
 
-    /// Moves the sprites pushed from index `start` on: each position goes
-    /// to `pos * scale + shift` and each size is scaled by `scale` (an
-    /// animated UI node's offset and size), and their alpha is multiplied
-    /// by `alpha` (its opacity). Their clips are left as they were pushed.
-    pub fn transform_from(&mut self, start: usize, scale: f32, shift: [f32; 2], alpha: f32) {
+    /// Moves the sprites pushed from index `start` on by a map of the plane:
+    /// a place goes to `x * axes[0] + y * axes[1] + shift` (an animated UI
+    /// node's offset, size and turn), and their alpha is multiplied by
+    /// `alpha` (its opacity). A sprite stays a rectangle: one that is turned
+    /// inside something stretched is not slanted. Their clips are left as
+    /// they were pushed.
+    pub fn map_from(&mut self, start: usize, axes: [[f32; 2]; 2], shift: [f32; 2], alpha: f32) {
         let alpha = alpha.clamp(0.0, 1.0);
+        let [x, y] = axes;
+        let straight = x[1] == 0.0 && y[0] == 0.0;
         for s in self.instances.iter_mut().skip(start) {
-            s.pos = [s.pos[0] * scale + shift[0], s.pos[1] * scale + shift[1]];
-            s.size = [s.size[0] * scale, s.size[1] * scale];
             s.color[3] = (f32::from(s.color[3]) * alpha).round() as u8;
+            if straight && s.rotation == 0.0 {
+                s.pos = [s.pos[0] * x[0] + shift[0], s.pos[1] * y[1] + shift[1]];
+                s.size = [s.size[0] * x[0], s.size[1] * y[1]];
+                continue;
+            }
+            let map = |p: [f32; 2]| [p[0] * x[0] + p[1] * y[0], p[0] * x[1] + p[1] * y[1]];
+            let at = map(s.pos);
+            s.pos = [at[0] + shift[0], at[1] + shift[1]];
+            // Where its own two directions go, and how long they are then.
+            let (sin, cos) = s.rotation.sin_cos();
+            let (across, down) = (map([cos, sin]), map([-sin, cos]));
+            let (wide, high) = (across[0].hypot(across[1]), down[0].hypot(down[1]));
+            // The longer one says how it is turned: the other can be nothing.
+            s.rotation = if wide >= high {
+                across[1].atan2(across[0])
+            } else {
+                (-down[0]).atan2(down[1])
+            };
+            s.size = [s.size[0] * wide, s.size[1] * high];
         }
     }
 
-    /// Turns the sprites pushed from index `start` on about `center`, by
-    /// `angle` radians, clockwise on a screen whose y grows down.
-    pub fn turn_from(&mut self, start: usize, center: [f32; 2], angle: f32) {
-        let (sin, cos) = angle.sin_cos();
-        for s in self.instances.iter_mut().skip(start) {
-            let (x, y) = (s.pos[0] - center[0], s.pos[1] - center[1]);
-            s.pos = [center[0] + x * cos - y * sin, center[1] + x * sin + y * cos];
-            s.rotation += angle;
+    /// Takes the clip off the sprites pushed from index `start` on.
+    pub fn unclip_from(&mut self, start: usize) {
+        for i in start..self.states.len() {
+            let state = self.states[i];
+            if state & CLIPPED != 0 {
+                let (_, style, layers, views, mask) = self.clipped[(state & !CLIPPED) as usize];
+                self.states[i] = if (layers, views, mask) == (DEFAULT_LAYERS, ALL_VIEWS, 0) {
+                    style
+                } else {
+                    self.clipped_state((None, style, layers, views, mask))
+                };
+            }
         }
     }
 

@@ -524,9 +524,8 @@ impl Ui {
         let builder = self.build(parent, UiWidget::Tabs);
         let (ui, tabs) = (builder.ui, builder.id);
         let spacing = ui.theme.spacing;
-        let bar = ui.add_child(
+        let bar = ui.add_bare(
             tabs,
-            UiWidget::Panel,
             UiLayout::unstable_custom(Style {
                 flex_direction: FlexDirection::Row,
                 // More rows of tabs in a narrow window.
@@ -536,9 +535,6 @@ impl Ui {
                 ..Default::default()
             }),
         );
-        if let Some(p) = ui.paint_mut(bar) {
-            p.background = crate::color::Color::rgba(0.0, 0.0, 0.0, 0.0);
-        }
         ui.with_extra(bar, |e| e.role = Some(UiRole::TabList));
         UiBuilder { ui, id: tabs }
     }
@@ -1800,7 +1796,9 @@ impl Ui {
     /// The dragged `item` let go at `pointer`: dropped on the drop target
     /// under it, if any.
     pub(super) fn drop_at(&mut self, item: UiId, pointer: Vec2) {
-        self.drag = None;
+        if let Some(Drag::Item(_, start)) = self.drag.take() {
+            self.motion.quiet().let_go = Some((item, pointer - start));
+        }
         if let Some(target) = self.drop_target_at(item, pointer) {
             self.dropped(item, target);
         }

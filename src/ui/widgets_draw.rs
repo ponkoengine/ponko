@@ -92,7 +92,7 @@ impl Ui {
     }
 
     /// The picture behind node `n`, in the state it is in.
-    pub(super) fn backdrop(&self, n: &super::retained::Node) -> Option<crate::texture::Texture> {
+    pub(super) fn backdrop(&self, n: &super::retained::Node) -> Option<super::UiImage> {
         if self.clear_hud_backdrop(n) {
             return None;
         }
@@ -330,15 +330,6 @@ pub(crate) enum PaintState {
     Disabled,
 }
 
-/// An outline `width` thick just inside `rect`.
-pub(super) fn outline(gfx: &mut crate::gfx::Graphics, rect: Rect, width: f32, color: Color, z: f32) {
-    let (min, max, w) = (rect.min, rect.max, width);
-    gfx.ui_fill(Rect::new(min.x, min.y, rect.size().x, w), color, z);
-    gfx.ui_fill(Rect::new(min.x, max.y - w, rect.size().x, w), color, z);
-    gfx.ui_fill(Rect::new(min.x, min.y, w, rect.size().y), color, z);
-    gfx.ui_fill(Rect::new(max.x - w, min.y, w, rect.size().y), color, z);
-}
-
 impl Ctx {
     /// What node `id`'s widget draws inside its `content` box, under its
     /// text; `text` is narrowed to leave room for it.
@@ -498,77 +489,43 @@ impl Ctx {
         }
     }
 
-    /// What goes over the whole tree at `z`: the item being dragged (and
-    /// where it would land), the item carried with the keyboard, the tooltip.
+    /// A line around node `id` where it is drawn, turned and scaled with it
+    /// and with its corners.
+    fn draw_outline(&mut self, ui: &Ui, id: UiId, width: f32, color: Color, z: f32) {
+        let Some(n) = ui.node(id) else { return };
+        let (start, xf) = (self.gfx.ui_list.len(), n.motion.xf);
+        self.gfx.ui_ring(n.rect, color, z, ui.corners(id), width);
+        if !xf.is_identity() {
+            self.gfx
+                .ui_list
+                .map_from(start, xf.axes.to_cols_array_2d(), xf.shift.into(), 1.0);
+        }
+    }
+
+    /// What goes over the whole tree at `z`: where the item being dragged
+    /// would land, the item carried with the keyboard, the tooltip.
     ///
-    /// Their text is laid out once and kept in `kept` while it, its font and
-    /// size, and the draw cache's `epoch` (what every node's drawing depends
-    /// on) hold; `None`: laid out each time. A tooltip following the
-    /// pointer, or an item dragged, places its glyphs again without laying
-    /// its text out.
+    /// The tooltip's text is laid out once and kept in `kept` while it, its
+    /// font and size, and the draw cache's `epoch` (what every node's drawing
+    /// depends on) hold; `None`: laid out each time. One that follows the
+    /// pointer places its glyphs again without laying its text out.
     pub(super) fn draw_widget_overlays(&mut self, ui: &Ui, z: f32, kept: &mut OverlayText, epoch: Option<u64>) {
         let scale = ui.scale();
         let theme = *ui.theme();
         let ring = 2.0 * scale;
         if let Some(item) = ui.widgets.carrying {
             let there = ui.is_where_taken(item);
-            if let Some(r) = ui.rect(item).filter(|_| there) {
-                outline(&mut self.gfx, r, ring, theme.accent, z);
+            if there {
+                self.draw_outline(ui, item, ring, theme.accent, z);
             }
-            if let Some(target) = ui.focus().filter(|&t| (t != item || !there) && ui.is_drop_target(t))
-                && let Some(r) = ui.rect(target)
-            {
-                outline(&mut self.gfx, r, ring, theme.accent, z);
+            if let Some(target) = ui.focus().filter(|&t| (t != item || !there) && ui.is_drop_target(t)) {
+                self.draw_outline(ui, target, ring, theme.accent, z);
             }
         }
-        if let (Some(item), Some(Drag::Item(_, start))) = (ui.widgets.dragging, ui.drag)
-            && let Some(n) = ui.node(item)
+        if let (Some(item), Some(Drag::Item(..))) = (ui.widgets.dragging, ui.drag)
+            && let Some(target) = ui.drop_target_at(item, ui.pointer)
         {
-            let pointer = ui.pointer;
-            if let Some(target) = ui.drop_target_at(item, pointer)
-                && let Some(r) = ui.rect(target)
-            {
-                outline(&mut self.gfx, r, ring, theme.accent, z);
-            }
-            // The item follows the pointer, a little see-through.
-            let offset = pointer - start;
-            let ghost = Rect {
-                min: n.rect.min + offset,
-                max: n.rect.max + offset,
-            };
-            let mut fill = n.paint.background;
-            if fill.a < 0.1 {
-                fill = theme.control;
-            }
-            fill.a *= 0.8;
-            self.gfx.ui_fill_rounded(ghost, fill, z + 0.1, ui.corners(item));
-            if let Some(texture) = n.paint.texture {
-                self.gfx.ui_list.push(
-                    texture.id,
-                    z + 0.2,
-                    crate::render::batch::SpriteInstance::new(
-                        ghost.min.into(),
-                        ghost.size().into(),
-                        [0.0, 0.0],
-                        0.0,
-                        n.paint.color.to_rgba8(),
-                    ),
-                );
-            }
-            let params = TextParams {
-                font: n.paint.font,
-                size: n.paint.font_size * scale,
-                color: n.paint.color,
-                z: z + 0.3,
-                italic: false,
-                halo: false,
-                ..Default::default()
-            };
-            // Its text in the middle, as on the item.
-            let drag = kept.slot(epoch, |k| &mut k.drag);
-            let size = drag.lay_out(&mut self.gfx, epoch, &n.text, params);
-            self.gfx
-                .push_glyphs(&drag.quads, ghost.center() - size * 0.5, params, TextPart::All);
+            self.draw_outline(ui, target, ring, theme.accent, z);
         }
         if let Some((id, rect)) = ui.shown_tooltip()
             && let Some(text) = ui.tooltip(id)
@@ -605,7 +562,6 @@ impl Ctx {
 #[derive(Default)]
 pub(super) struct OverlayText {
     tooltip: KeptText,
-    drag: KeptText,
     /// Text laid out with nothing kept, leaving the others as they were.
     scratch: KeptText,
 }
