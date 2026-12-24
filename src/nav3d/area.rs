@@ -300,7 +300,7 @@ impl Filters {
     }
 
     /// Filter `index`, if the crowd doesn't have it yet.
-    pub(super) fn to_send(&mut self, index: usize) -> Option<detour::DefaultFilter> {
+    pub(super) fn unsent(&mut self, index: usize) -> Option<detour::DefaultFilter> {
         let sent = std::mem::replace(&mut self.sent[index], true);
         (!sent).then(|| self.known[index].1.clone())
     }

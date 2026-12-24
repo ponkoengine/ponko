@@ -2498,7 +2498,7 @@ fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
             p.separation_weight = a.avoidance_weight;
             p.off_mesh = crowd::OffMeshMode::External;
             let filter = nav.filters.index(&a.rules);
-            if let Some(new) = nav.filters.to_send(filter) {
+            if let Some(new) = nav.filters.unsent(filter) {
                 let _ = c.set_filter(filter, new);
             }
             p.query_filter_type = filter as _;
