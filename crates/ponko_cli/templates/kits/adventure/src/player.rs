@@ -77,6 +77,8 @@ impl Plugin for Players {
         ctx.world.track_changes::<Player>();
         let mut camera = ThirdPersonCamera::default();
         camera.pitch = -0.32;
+        // Keeps out of the leaves of trees too.
+        camera.collision_radius = 0.45;
         // Behind the player again, for who has only a stick or the keys.
         camera.behind = Some(Behind::default());
         ctx.world.insert_resource(camera);
