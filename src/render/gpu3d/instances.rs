@@ -3596,7 +3596,7 @@ impl Renderer3D {
         #[cfg(test)]
         let _batch_code = crate::three::lights::tests::marked();
         let mut state = BatchDraws::default();
-        if kind == Kind::Transparent {
+        if kind.see_through() {
             for (b, batch) in self.static_batches.iter().enumerate() {
                 // The main view draws a see-through batch far to near.
                 if view == 0
@@ -3631,16 +3631,18 @@ impl Renderer3D {
     /// far-to-near copy, all of level `level`, in the main view: a stretch
     /// of the see-through list (see `draw_order.rs`), with what the list's
     /// earlier batch draws left bound in `binds`. Returns what it recorded.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_see_through_stretch(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         binds: &mut BatchBinds,
+        kind: Kind,
         b: usize,
         level: usize,
         (start, count): (u32, u32),
     ) -> StateChanges {
         (binds.n, binds.lookups) = (StateChanges::default(), 0);
-        self.draw_batch_level(pass, binds, Kind::Transparent, 0, b, level, Some((start, count)));
+        self.draw_batch_level(pass, binds, kind, 0, b, level, Some((start, count)));
         self.shaders.cache.counters.looked_up(u64::from(binds.lookups));
         binds.n
     }
@@ -3677,7 +3679,7 @@ impl Renderer3D {
         // The CPU path's cells of one mesh and level are drawn together, by
         // the first one's draw (see `join_cell_runs`); the transparent pass
         // keeps each batch's own order.
-        let joined = if batch.shared_vertices.is_some() && sorted.is_none() && kind != Kind::Transparent {
+        let joined = if batch.shared_vertices.is_some() && sorted.is_none() && !kind.see_through() {
             match self.batching.joined_runs(slot, b, level) {
                 Some(runs) => Some(runs),
                 None => return,
