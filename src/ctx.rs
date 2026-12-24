@@ -7,7 +7,7 @@ use ponko_ecs::{Commands, Entity, World};
 use crate::assets;
 use crate::audio::Audio;
 use crate::camera::{Rect, RenderLayers};
-use crate::camera2d::Camera2D;
+use crate::camera2d::{Camera2D, Seen2D, View2D};
 use crate::color::Color;
 use crate::ecs::{Sprite, Transform2D};
 use crate::events::Events;
@@ -250,6 +250,8 @@ pub struct Ctx {
     pub(crate) level_classes: crate::tilemap::classes::LevelClasses,
     /// The maps of the entities that name one.
     pub(crate) placed_maps: crate::tilemap::PlacedMaps,
+    #[cfg(feature = "3d")]
+    pub(crate) block_maps: crate::blocks::BlockMaps,
     /// What [`on_exit`](Self::on_exit) runs when the game leaves a state.
     pub(crate) exit_works: crate::state::ExitWorks,
     /// The fade or wipe between two screens that runs.
@@ -526,6 +528,8 @@ impl Ctx {
             crate::reflect::WorldReflect::reflect::<crate::three::HeldItem>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::three::held_item::HeldLayers>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::three::TerrainFile>(&mut world);
+            crate::reflect::WorldReflect::reflect::<crate::blocks::BlockMap>(&mut world);
+            crate::reflect::WorldReflect::reflect_resource::<crate::roads::RoadNetwork>(&mut world);
         }
         #[cfg(feature = "3d")]
         {
@@ -564,6 +568,7 @@ impl Ctx {
         crate::reflect::reflect_skeleton2d(&mut world);
         crate::reflect::reflect_audio_source2d(&mut world);
         crate::reflect::reflect_text2d(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::d2::NavAgent>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::ai::Brain>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::ai::Blackboard>(&mut world);
         #[cfg(feature = "3d")]
@@ -653,6 +658,8 @@ impl Ctx {
             crash: None,
             level_classes: Default::default(),
             placed_maps: Default::default(),
+            #[cfg(feature = "3d")]
+            block_maps: Default::default(),
             exit_works: Default::default(),
             wipes: Default::default(),
             shaken: None,
@@ -771,6 +778,8 @@ impl Ctx {
         {
             // Spawned or moved since the frame began: drawn in place.
             crate::three::follow_terrain_files(self);
+            #[cfg(feature = "3d")]
+            crate::blocks::follow(self);
             self.prepare_3d();
         }
         if self.gfx.renderer.is_some() {
@@ -1332,32 +1341,58 @@ impl Ctx {
         self.perf.entities = self.world.len();
     }
 
-    /// Queues every `(Transform2D, Sprite)` entity for drawing.
+    /// Notes what the 2D cameras see now: the drawing systems leave out what
+    /// is outside all of it.
+    pub(crate) fn note_seen2d(&mut self) {
+        // A view the game added this frame doesn't know the window yet.
+        self.place_cameras();
+        let cameras = std::iter::once(&self.camera).chain(self.views2d.iter().map(|v| &v.camera));
+        self.gfx.seen2d.note(cameras);
+    }
+
+    /// The layers of sprites without any of their own: the default one, or
+    /// what the game left set ([`Graphics::set_layers`]).
+    fn plain_layers(&self) -> u32 {
+        self.gfx.draw_list.layers() | RenderLayers::DEFAULT.0
+    }
+
+    /// Queues every `(Transform2D, Sprite)` entity that a camera sees.
     pub(crate) fn draw_world_sprites(&mut self) {
         self.follow_masks();
+        self.note_seen2d();
+        let seen = (&self.gfx.seen2d, self.plain_layers());
         let (draw_list, resized) = (&mut self.gfx.draw_list, &self.gfx.resized);
         // Plain sprites first, on the same path as before blend modes and
         // materials existed; then the (usually few) sprites with either.
-        let mut query = self.world.query::<(&Transform2D, &Sprite)>().filter::<PlainSprite>();
+        let mut query = self
+            .world
+            .query::<(Entity, &Transform2D, &Sprite)>()
+            .filter::<PlainSprite>();
         let n = query.count();
         // The order in memory changes as others despawn, as the spatial grid
         // sorts and as components come and go; what covers what doesn't.
         draw_list.start_group();
         let first = draw_list.len();
         if n < SPRITES_PARALLEL_MIN {
-            query.for_each(|(t, s)| draw_list.push(s.texture.id, s.z, sprite_instance(resized, t, s)));
+            query.for_each(|(e, t, s)| {
+                if let Some(sprite) = seen_instance(resized, seen, t, s) {
+                    draw_list.push(s.texture.id, s.z, sprite);
+                    draw_list.one_each(&[e]);
+                }
+            });
         } else {
+            query.entity_runs(|run| draw_list.one_each(run));
             // SAFETY: `par_for_each_indexed` visits each of the query's `n`
             // entities exactly once, with indices `0..n`.
             unsafe {
                 draw_list.extend(n, |slots| {
-                    query.par_for_each_indexed(|i, (t, s)| {
-                        slots.write(i, s.texture.id, s.z, sprite_instance(resized, t, s))
+                    query.par_for_each_indexed(|i, (_, t, s)| match seen_instance(resized, seen, t, s) {
+                        Some(sprite) => slots.write(i, s.texture.id, s.z, sprite),
+                        None => slots.leave_out(i),
                     });
                 });
             }
         }
-        query.entity_runs(|run| draw_list.one_each(run));
         drop(query);
         self.stand_with_roots::<PlainSprite>(first);
         self.draw_styled_sprites();
@@ -1376,11 +1411,15 @@ impl Ctx {
         if !self.gfx.draw_list.sorts_any_y() {
             return;
         }
+        let seen = (&self.gfx.seen2d, self.plain_layers());
         let (world, resized) = (&self.world, &self.gfx.resized);
         let list = &mut self.gfx.draw_list;
         let mut at = first;
         let sprites = world.query_ref::<(Entity, &Transform2D, &Sprite)>().filter::<F>();
-        sprites.for_each(|(e, ..)| {
+        sprites.for_each(|(e, t, s)| {
+            if seen_instance(resized, seen, t, s).is_none() {
+                return;
+            }
             if world.parent(e).is_some() {
                 list.stand_at(at, 1, stands_at(world, resized, e));
             }
@@ -1393,7 +1432,7 @@ impl Ctx {
     #[inline(never)]
     fn draw_layered_sprites(&mut self) {
         use crate::sprite_material::{BlendMode, SpriteMaterial, style_key};
-        let (draw_list, resized) = (&mut self.gfx.draw_list, &self.gfx.resized);
+        let (draw_list, resized, seen) = (&mut self.gfx.draw_list, &self.gfx.resized, &self.gfx.seen2d);
         let mut layered = self
             .world
             .query::<(
@@ -1417,10 +1456,14 @@ impl Ctx {
         let before = draw_list.layers();
         draw_list.start_tags();
         layered.for_each(|(e, t, s, l, b, m)| {
+            let placed = placed(resized, t, s);
+            if !seen.sees_sprite(l.0, t.position, placed.size, placed.pivot) {
+                return;
+            }
             draw_list.tag(e);
             draw_list.set_layers(l.0);
             let style = style_key(b.copied().unwrap_or_default(), m.copied());
-            draw_list.push_styled(s.texture.id, style, s.z, sprite_instance(resized, t, s));
+            draw_list.push_styled(s.texture.id, style, s.z, placed.instance(t, s));
         });
         drop(layered);
         draw_list.end_tags(|e| Some(stands_at(&self.world, resized, e)));
@@ -1438,6 +1481,7 @@ impl Ctx {
         while let Some((views, camera)) = self.view2d(index) {
             index += 1;
             let center = camera.visible_rect().center();
+            let view = View2D::of(&camera);
             let (draw_list, resized) = (&mut self.gfx.draw_list, &self.gfx.resized);
             let mut query = self
                 .world
@@ -1462,14 +1506,19 @@ impl Ctx {
             draw_list.set_views(views);
             draw_list.start_tags();
             query.for_each(|(e, t, s, parallax, layers, blend, material)| {
-                draw_list.tag(e);
-                draw_list.set_layers(layers.map_or(before, |l| l.0));
-                let style = style_key(blend.copied().unwrap_or_default(), material.copied());
                 let shown = Transform2D {
                     position: t.position + parallax.shift(center),
                     ..*t
                 };
-                draw_list.push_styled(s.texture.id, style, s.z, sprite_instance(resized, &shown, s));
+                let layers = layers.map_or(before, |l| l.0);
+                let placed = placed(resized, &shown, s);
+                if !view.sees_sprite(layers, shown.position, placed.size, placed.pivot) {
+                    return;
+                }
+                draw_list.tag(e);
+                draw_list.set_layers(layers);
+                let style = style_key(blend.copied().unwrap_or_default(), material.copied());
+                draw_list.push_styled(s.texture.id, style, s.z, placed.instance(&shown, s));
             });
             drop(query);
             draw_list.end_tags(|e| Some(stands_at(&self.world, resized, e)));
@@ -1503,6 +1552,7 @@ impl Ctx {
                 grid: camera.pixel(),
                 time: self.time.game_time(),
             };
+            let camera = View2D::of(&camera);
             let (hide, in_place) = (self.gfx.backdrops.hidden, &self.gfx.backdrops.in_place);
             let (draw_list, resized) = (&mut self.gfx.draw_list, &self.gfx.resized);
             let mut query = self
@@ -1534,7 +1584,8 @@ impl Ctx {
                     if mask.is_some_and(|mask| !mask.shown) || (hide && scenery.is_some()) {
                         return;
                     }
-                    draw_list.set_layers(layers.map_or(before, |l| l.0));
+                    let layers = layers.map_or(before, |l| l.0);
+                    draw_list.set_layers(layers);
                     draw_list.set_mask(masked.map_or(0, |m| m.chain));
                     let style = style_key(blend.copied().unwrap_or_default(), material.copied());
                     if let Some(b) = scenery {
@@ -1550,7 +1601,12 @@ impl Ctx {
                     };
                     match slice {
                         Some(slice) => crate::sprite_slice::push(draw_list, resized, (&shown, s, slice), style, seen),
-                        None => draw_list.push_styled(s.texture.id, style, s.z, sprite_instance(resized, &shown, s)),
+                        None => {
+                            let placed = placed(resized, &shown, s);
+                            if camera.sees_sprite(layers, shown.position, placed.size, placed.pivot) {
+                                draw_list.push_styled(s.texture.id, style, s.z, placed.instance(&shown, s));
+                            }
+                        }
                     }
                 },
             );
@@ -1568,10 +1624,17 @@ impl Ctx {
     #[inline(never)]
     fn draw_styled_sprites(&mut self) {
         use crate::sprite_material::{BlendMode, SpriteMaterial, style_key};
+        let seen = (&self.gfx.seen2d, self.plain_layers());
         let (draw_list, resized) = (&mut self.gfx.draw_list, &self.gfx.resized);
         let mut styled = self
             .world
-            .query::<(&Transform2D, &Sprite, Option<&BlendMode>, Option<&SpriteMaterial>)>()
+            .query::<(
+                Entity,
+                &Transform2D,
+                &Sprite,
+                Option<&BlendMode>,
+                Option<&SpriteMaterial>,
+            )>()
             .filter::<StyledSprite>();
         let n = styled.count();
         if n == 0 {
@@ -1583,20 +1646,24 @@ impl Ctx {
         let style =
             |b: Option<&BlendMode>, m: Option<&SpriteMaterial>| style_key(b.copied().unwrap_or_default(), m.copied());
         if n < SPRITES_PARALLEL_MIN {
-            styled.for_each(|(t, s, b, m)| {
-                draw_list.push_styled(s.texture.id, style(b, m), s.z, sprite_instance(resized, t, s))
+            styled.for_each(|(e, t, s, b, m)| {
+                if let Some(sprite) = seen_instance(resized, seen, t, s) {
+                    draw_list.push_styled(s.texture.id, style(b, m), s.z, sprite);
+                    draw_list.one_each(&[e]);
+                }
             });
         } else {
+            styled.entity_runs(|run| draw_list.one_each(run));
             // SAFETY: as in `draw_world_sprites`.
             unsafe {
                 draw_list.extend(n, |slots| {
-                    styled.par_for_each_indexed(|i, (t, s, b, m)| {
-                        slots.write_styled(i, s.texture.id, style(b, m), s.z, sprite_instance(resized, t, s));
+                    styled.par_for_each_indexed(|i, (_, t, s, b, m)| match seen_instance(resized, seen, t, s) {
+                        Some(sprite) => slots.write_styled(i, s.texture.id, style(b, m), s.z, sprite),
+                        None => slots.leave_out(i),
                     });
                 });
             }
         }
-        styled.entity_runs(|run| draw_list.one_each(run));
         drop(styled);
         self.stand_with_roots::<StyledSprite>(first);
     }
@@ -2189,21 +2256,55 @@ pub(crate) fn stands_at(world: &World, resized: &Resized, e: Entity) -> f32 {
     crate::render::batch::base_of(&instance)
 }
 
-/// What the renderer draws for a sprite entity.
+/// How large a sprite entity is drawn, and what of its texture.
+struct Placed {
+    size: Vec2,
+    pivot: Vec2,
+    uv: [u16; 4],
+}
+
 #[inline]
-pub(crate) fn sprite_instance(resized: &Resized, t: &Transform2D, s: &Sprite) -> SpriteInstance {
+fn placed(resized: &Resized, t: &Transform2D, s: &Sprite) -> Placed {
     let (size, uv) = region(resized, s.texture, s.region);
     let size = size * resized.look(s.texture).scale;
     let pivot = resized.pivot(s.texture, s.pivot);
     let (size, pivot) = flipped(size * t.scale, pivot, s.flip_x, s.flip_y);
-    SpriteInstance::new(
-        t.position.into(),
-        size.into(),
-        pivot.into(),
-        t.rotation,
-        s.color.to_rgba8(),
-    )
-    .with_uv(uv)
+    Placed { size, pivot, uv }
+}
+
+impl Placed {
+    /// What the renderer draws for the sprite `s` at `t` that this is of.
+    #[inline]
+    fn instance(self, t: &Transform2D, s: &Sprite) -> SpriteInstance {
+        SpriteInstance::new(
+            t.position.into(),
+            self.size.into(),
+            self.pivot.into(),
+            t.rotation,
+            s.color.to_rgba8(),
+        )
+        .with_uv(self.uv)
+    }
+}
+
+/// What the renderer draws for a sprite entity.
+#[inline]
+pub(crate) fn sprite_instance(resized: &Resized, t: &Transform2D, s: &Sprite) -> SpriteInstance {
+    placed(resized, t, s).instance(t, s)
+}
+
+/// [`sprite_instance`], or nothing if no camera that draws one of the layers
+/// sees the sprite.
+#[inline]
+fn seen_instance(
+    resized: &Resized,
+    (seen, layers): (&Seen2D, u32),
+    t: &Transform2D,
+    s: &Sprite,
+) -> Option<SpriteInstance> {
+    let placed = placed(resized, t, s);
+    seen.sees_sprite(layers, t.position, placed.size, placed.pivot)
+        .then(|| placed.instance(t, s))
 }
 
 /// `size` and `pivot` of a sprite mirrored in place along x and/or y.
@@ -2477,11 +2578,21 @@ mod tests {
             let styled = Transform2D::at(Vec2::new(i as f32, 1.0));
             ctx.world.spawn((styled, sprite, BlendMode::Additive));
         }
+        // A camera that sees them all.
+        ctx.camera.zoom = 800.0 / n as f32;
         ctx.draw_world_sprites();
         let (instances, _) = ctx.gfx.draw_list.finish();
         assert_eq!(instances.len(), 2 * n);
-        let wrong = (0..2 * n).find(|&i| instances[i].pos != [(i / 2) as f32, (i % 2) as f32]);
+        let at = |i: usize| [(i / 2) as f32, (i % 2) as f32];
+        let wrong = (0..2 * n).find(|&i| instances[i].pos != at(i));
         assert_eq!(wrong, None, "each sprite once");
+        // One that sees the first few: the others leave no gap.
+        ctx.gfx.draw_list.clear();
+        ctx.camera.zoom = 80.0;
+        ctx.draw_world_sprites();
+        let (instances, _) = ctx.gfx.draw_list.finish();
+        assert!((20..40).contains(&instances.len()), "{} sprites", instances.len());
+        assert!((0..instances.len()).all(|i| instances[i].pos == at(i)));
     }
 
     #[test]

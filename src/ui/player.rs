@@ -23,6 +23,8 @@ impl Ui {
         players.retain(|&(screen, _)| screen != root && self.node(screen).is_some());
         players.extend(player.into().map(|player| (root, player)));
         self.screen_players = players;
+        // The actions in its texts are that player's.
+        self.rich_assets.revision += 1;
     }
 
     /// The player the screen `root` is for ([`set_screen_player`](Self::set_screen_player)).

@@ -1,0 +1,20 @@
+{
+  "bindings": {
+    "move": {
+      "Axis2": [
+        { "Keys": { "left": "A", "right": "D", "up": "W", "down": "S" } },
+        { "Gamepad": { "pad": "any", "stick": "Left", "deadzone": 0.15 } },
+        { "Buttons": { "pad": "any", "left": "DPadLeft", "right": "DPadRight", "up": "DPadUp", "down": "DPadDown" } }
+      ]
+    },
+    "aim": {
+      "Axis2": [
+        { "Keys": { "left": "Left", "right": "Right", "up": "Up", "down": "Down" } },
+        { "Gamepad": { "pad": "any", "stick": "Right", "deadzone": 0.15 } }
+      ]
+    },
+    "shoot": { "Button": [{ "Mouse": "Left" }, { "Gamepad": { "pad": "any", "button": "RightTrigger" } }] },
+    "dash": { "Button": [{ "Mouse": "Right" }, { "Key": "Space" }, { "Key": "LeftShift" }, { "Gamepad": { "pad": "any", "button": "South" } }, { "Gamepad": { "pad": "any", "button": "LeftTrigger" } }] },
+    "pause": { "Button": [{ "Key": "Escape" }, { "Key": "P" }, { "Gamepad": { "pad": "any", "button": "Start" } }] }
+  }
+}

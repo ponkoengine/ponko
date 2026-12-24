@@ -1,0 +1,10 @@
+{
+  "format": "ponko-prefab",
+  "version": 1,
+  "components": {
+    "Transform2D": {},
+    "Sprite": {"texture": "art/pillar.png", "region": {"min": [0, 0], "max": [16, 32]}, "z": 0.0, "pivot": [0.5, 0.97]},
+    "RigidBody": {"kind": "Fixed"},
+    "Collider": {"shape": {"Rect": {"size": [14, 10]}}, "sensor": false, "offset": [0, -4]}
+  }
+}

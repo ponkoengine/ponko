@@ -13,6 +13,7 @@
 //! all of them, and are here.
 
 pub mod asset;
+mod blocks;
 pub mod choice;
 pub mod color;
 mod entity;
@@ -410,6 +411,11 @@ const GUTTER: f32 = 14.0;
 
 /// Shows `field` with its name; whether `value` changed.
 pub fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
+    let told = field.schema["readOnly"] == true;
+    if told && !field.env.running {
+        // Only the running game knows it: a level has nothing to say of it.
+        return false;
+    }
     let search = field.env.search.clone();
     if !search.is_empty() {
         let own = named(field.name(), field.schema, &search);
@@ -423,7 +429,7 @@ pub fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     }
     let Some(def) = find(field, value) else { return false };
     let was = field.fixed;
-    field.fixed |= field.schema["readOnly"] == true;
+    field.fixed |= told;
     let id = field.path.clone();
     let changed = ui
         .push_id(id, |ui| {

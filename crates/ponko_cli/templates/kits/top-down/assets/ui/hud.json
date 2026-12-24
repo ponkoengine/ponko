@@ -1,0 +1,41 @@
+{
+  "format": "ponko-ui",
+  "version": 1,
+  "examples": {
+    "heart0": "art/heart.png", "heart1": "art/heart.png", "heart2": "art/heart.png", "heart3": "art/heart.png", "heart4": "art/heart_empty.png",
+    "gems": 7, "wave": "Wave 2 of 5", "boss": true, "boss_health": 0.6
+  },
+  "root": {
+    "kind": "column",
+    "layout": { "padding": 14 },
+    "children": [
+      {
+        "kind": "row",
+        "layout": { "pin": "top_left", "gap": 0 },
+        "children": [
+          { "kind": "image", "texture": "{heart0}", "layout": { "width": 48, "height": 48 } },
+          { "kind": "image", "texture": "{heart1}", "layout": { "width": 48, "height": 48 } },
+          { "kind": "image", "texture": "{heart2}", "layout": { "width": 48, "height": 48 } },
+          { "kind": "image", "texture": "{heart3}", "layout": { "width": 48, "height": 48 } },
+          { "kind": "image", "texture": "{heart4}", "layout": { "width": 48, "height": 48 } }
+        ]
+      },
+      {
+        "kind": "row",
+        "layout": { "pin": "top_left", "offset": [14, 66], "gap": 6, "align": "center" },
+        "children": [
+          { "kind": "image", "texture": "art/gem_icon.png", "layout": { "width": 48, "height": 48 } },
+          { "kind": "label", "text": "{gems}", "style": "hud" }
+        ]
+      },
+      { "kind": "label", "text": "{wave}", "style": "hud", "layout": { "pin": "top", "offset": [0, 14] } },
+      {
+        "kind": "column",
+        "layout": { "pin": "bottom", "gap": 10, "align": "center" },
+        "children": [
+          { "kind": "progress", "value": "{boss_health}", "accent": "danger", "shown": "{boss}", "layout": { "width": 420, "height": 18 } }
+        ]
+      }
+    ]
+  }
+}

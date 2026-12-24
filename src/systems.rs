@@ -27,6 +27,7 @@
 //! | `interpolate_physics3d` (feature `physics3d`) | `INTERPOLATE_PHYSICS3D` | `Game::physics3d` | `Frame` |
 //! | [`play_sequences`] | `PLAY_SEQUENCES` | always | end of `BeforePhysics` |
 //! | [`play_tweens`] | `PLAY_TWEENS` | always | end of `BeforePhysics` |
+//! | [`step_nav2d`] | `STEP_NAV2D` | always | end of `AfterPhysics` |
 //! | `step_navmesh3d` (feature `navmesh`) | `STEP_NAVMESH3D` | always | end of `AfterPhysics` |
 //! | [`follow_attachments`] | `FOLLOW_ATTACHMENTS` | always | end of `SimLast` |
 //! | [`expire_lifetimes`] | `EXPIRE_LIFETIMES` | always | end of `SimLast` |
@@ -60,6 +61,7 @@
 use crate::ctx::Ctx;
 
 pub use crate::ecs::draw_sprites;
+pub use crate::nav2d::step_nav2d;
 #[cfg(feature = "navmesh")]
 pub use crate::nav3d::{step_navmesh3d, step_navmesh3d_access};
 #[cfg(feature = "3d")]
@@ -176,7 +178,8 @@ pub fn update_camera_rigs(ctx: &mut Ctx) {
 /// Draws every 2D [`ParticleEmitter`](crate::d2::ParticleEmitter)'s
 /// particles as sprites, at the emitter's `z` with its blend mode and
 /// material. [`Game`](crate::game::Game) runs it every frame after
-/// [`draw_sprites`] ([`Systems::DRAW_PARTICLES`](crate::game::Systems::DRAW_PARTICLES)).
+/// [`draw_sprites`] ([`Systems::DRAW_PARTICLES`](crate::game::Systems::DRAW_PARTICLES)),
+/// and leaves out what no camera sees, as that does.
 pub fn draw_particles(ctx: &mut Ctx) {
     ctx.draw_particles2d();
 }

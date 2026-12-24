@@ -2869,6 +2869,45 @@ static void messages() {
     throws([] { ponko::net_messages::loopback(1); });
 }
 
+// A group sent to one spot: everybody gets a place, stands still, and nobody is on another's.
+static void group_orders() {
+    std::vector<ponko::entity> squad;
+    std::uint64_t order = 0;
+    int tick = 0;
+    bool done = false;
+    ponko::game("orders", 1, 1)
+        .fixed_hz(60)
+        .sim_system([&](ponko::ctx& ctx) {
+            if (++tick == 1) CHECK(!ctx.order_done(order));
+            if (tick < 600) return;
+            done = ctx.order_done(order);
+            for (auto a : squad)
+                for (auto b : squad) {
+                    if (a == b) continue;
+                    auto p = ctx.world().get<ponko::transform3d>(a).position;
+                    auto q = ctx.world().get<ponko::transform3d>(b).position;
+                    CHECK(std::hypot(p.x - q.x, p.z - q.z) > 0.5f);
+                }
+        })
+        .run_headless(600, [&](ponko::ctx& ctx) {
+            ponko::nav_sources sources;
+            sources.add_mesh(ponko::mesh_data::plane(20), ponko::transform3d_at({0, 0, 0}));
+            ctx.bake_navmesh(sources);
+            for (int i = 0; i < 6; ++i) {
+                squad.push_back(ctx.world().spawn(ponko::transform3d_at({-6, 0, i * 0.9f})));
+                ctx.set_nav_agent(squad.back());
+            }
+            CHECK(!ctx.order_move(squad, {200, 0, 0}));
+            ponko::arrangement line;
+            line.formation = PONKO_FORMATION_ROWS;
+            line.columns = 3;
+            line.facing = PonkoVec3{0, 0, 1};
+            line.at_one_speed = true;
+            order = ctx.order_move(squad, {4, 0, 2}, line).value();
+        });
+    CHECK(done);
+}
+
 static void navigation_carving() {
     ponko::entity box = 0;
     int tick = 0;
@@ -6686,6 +6725,7 @@ int main() {
     replication();
     navigation();
     navigation_carving();
+    group_orders();
     navigation_save_load();
     particles3d();
     particles2d();
