@@ -4721,6 +4721,8 @@ mod tests {
             .remove(Systems::UPDATE_AUDIO3D)
             .remove(Systems::EXPIRE_LIFETIMES)
             .remove(Systems::PLAY_TWEENS)
+            .remove(Systems::FOLLOW_ATTACHMENTS)
+            .remove(Systems::STEP_NAVMESH3D)
             .remove(Systems::PLAY_SEQUENCES)
             .remove(Systems::PLAY_REAL_TIME_TWEENS)
     }
