@@ -727,12 +727,21 @@ fn has(search: &[String], text: &str) -> bool {
 fn field(ui: &mut Ui, part: &str, key: &str, label: &str, on: &mut On) -> Option<Change> {
     let base = on.values.base(part, key);
     let schema = schema_of(on.schema, part, key);
-    let schema = if base.is_null() {
+    let is_color = (part, key) == ("window", "bars");
+    let schema = if is_color {
+        // As text, `#rrggbb`: so people write it in this file.
+        let text = json!({ "type": "string", "format": "color" });
+        json!({ "description": schema["description"], "anyOf": [text, { "type": "null" }] })
+    } else if base.is_null() {
         schema.clone()
     } else {
         schema::always(schema)
     };
     let mut value = on.values.get(part, key, &schema);
+    let said = on.values.said(part, key);
+    if is_color && said.is_object() {
+        value = fields::color::hex(fields::color::read(said)).into();
+    }
     let way = way(part, key);
     if !one(ui, &way, label, &schema, base, &mut value, on) {
         return None;
@@ -740,6 +749,10 @@ fn field(ui: &mut Ui, part: &str, key: &str, label: &str, on: &mut On) -> Option
     // A picture of nothing would only be an error to start from.
     if (part, key) == ("window", "pixel_art") && value == json!([0, 0]) {
         value = json!([320, 180]);
+    }
+    // Bars are black, until somebody says otherwise.
+    if is_color && said.is_null() && value.is_string() {
+        value = "#000000".into();
     }
     Some(Change {
         label: format!("Change {label}"),
