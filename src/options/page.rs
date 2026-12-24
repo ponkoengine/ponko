@@ -55,9 +55,12 @@ enum What {
     TouchSpeed,
     InvertMouse,
     InvertStick,
+    /// Whether this action is held.
+    Held(String),
     Keys(String, BindingPart),
     Language,
     TextSize,
+    Captions,
     ReducedMotion,
     /// The game's own, by its place in [`OptionsPage::rows`].
     Own(usize),
@@ -199,7 +202,7 @@ impl Ctx {
     }
 
     /// `text` in the player's language if it is a key, as it is otherwise.
-    fn told(&self, text: &str) -> String {
+    pub(crate) fn told(&self, text: &str) -> String {
         match self.strings_with(text) {
             Some(strings) => strings.get(text).into_owned(),
             None => text.to_string(),
@@ -319,7 +322,11 @@ impl Open {
         tabs.push((Video, video(ctx)));
         tabs.push((Controls, self.keys(ctx)));
         tabs.push((Language, language(ctx)));
-        tabs.push((Accessibility, vec![What::ReducedMotion]));
+        let captions = self.page.captions.then_some(What::Captions);
+        tabs.push((
+            Accessibility,
+            captions.into_iter().chain([What::ReducedMotion]).collect(),
+        ));
         for (i, row) in self.page.rows.iter().enumerate() {
             if let Some((_, rows)) = tabs.iter_mut().find(|(tab, _)| *tab == row.tab) {
                 rows.push(What::Own(i));
@@ -359,6 +366,8 @@ impl Open {
             return rows;
         }
         let actions = ctx.settings.bindings();
+        let held = self.page.held.iter().filter(|name| actions.get(name).is_some());
+        rows.extend(held.map(|name| What::Held(name.clone())));
         let named = |name: &str| self.page.actions.iter().position(|(action, _)| action == name);
         let kept = |name: &str| !self.page.without_actions.iter().any(|a| a == name);
         let mut list: Vec<(&str, &Action)> = actions
@@ -456,8 +465,8 @@ impl Open {
         let path = match &what {
             What::Heading(_) => HEADING,
             What::Volume(_) | What::MouseSpeed | What::StickSpeed | What::TouchSpeed => SLIDER,
-            What::Vsync | What::InvertMouse | What::InvertStick | What::ReducedMotion => TOGGLE,
-            What::WindowMode | What::FrameRate | What::Language | What::TextSize => CHOICE,
+            What::Vsync | What::InvertMouse | What::InvertStick | What::Captions | What::ReducedMotion => TOGGLE,
+            What::WindowMode | What::FrameRate | What::Language | What::TextSize | What::Held(_) => CHOICE,
             #[cfg(feature = "3d")]
             What::Quality => CHOICE,
             What::Keys(..) => KEYS,
@@ -662,6 +671,8 @@ impl Open {
             What::Keys(action, part) => self.key_label(ctx, action, *part),
             What::Language => ctx.word("options.language", "Language"),
             What::TextSize => ctx.word("options.text_size", "Text size"),
+            What::Captions => ctx.word("options.captions", "Captions for sounds"),
+            What::Held(action) => self.action_label(ctx, action),
             What::ReducedMotion => ctx.word("options.reduced_motion", "Less movement on the screen"),
             What::Own(i) => ctx.told(&self.page.rows[*i].label),
         }
@@ -749,6 +760,14 @@ impl Open {
             What::TextSize => {
                 let (at, sizes) = text_sizes(ctx.settings.text_size());
                 one_of(at, sizes.into_iter().map(percent).collect())
+            }
+            What::Captions => on(ctx.settings.captions()),
+            What::Held(action) => {
+                let items = vec![
+                    ctx.word("options.hold", "While the button is held"),
+                    ctx.word("options.press_once", "Press to start, press to stop"),
+                ];
+                one_of(usize::from(ctx.settings.press_once(action)), items)
             }
             What::ReducedMotion => on(ctx.ui.reduced_motion()),
             What::Own(i) => match &self.page.rows[*i].control {
@@ -946,6 +965,8 @@ impl Open {
                     ctx.settings.set_text_size(*size);
                 }
             }
+            What::Captions => ctx.settings.set_captions(value > 0.5),
+            What::Held(action) => ctx.settings.set_press_once(action, at == 1),
             What::ReducedMotion => ctx.settings.set_reduced_motion(Some(value > 0.5)),
             What::Own(i) => match &self.page.rows[*i].control {
                 Control::Toggle(field) => (field.set)(&mut ctx.settings, value),
@@ -1107,6 +1128,9 @@ impl Open {
         if has(OptionsTab::Controls) {
             ctx.settings.reset_bindings();
             ctx.settings.reset_look();
+            for action in &self.page.held {
+                ctx.settings.set_press_once(action, false);
+            }
         }
         if has(OptionsTab::Language) {
             // Not the language: the player may not read the game's own.
@@ -1114,6 +1138,7 @@ impl Open {
         }
         if has(OptionsTab::Accessibility) {
             ctx.settings.set_reduced_motion(None);
+            ctx.settings.set_captions(true);
         }
         for row in self
             .page
