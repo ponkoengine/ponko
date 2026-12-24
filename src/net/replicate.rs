@@ -855,7 +855,8 @@ impl Inner {
         // 5: packets say which level they are about.
         // 6: resources and states.
         // 7: acknowledgements of up to 1024 packets, large events in pieces.
-        h.str("ponko-replication-7");
+        // 8: records say what the next host needs of an entity.
+        h.str("ponko-replication-8");
         for (name, _) in &self.states {
             h.str("state");
             h.str(name);
