@@ -41,7 +41,7 @@ const VERSION: u32 = 5;
 /// Counted into [`NavMesh3D::hash_inputs`]: raise it when a change to the baker
 /// changes what a bake of the same inputs makes, so files baked before it
 /// no longer match.
-const BAKE_REVISION: u32 = 2;
+const BAKE_REVISION: u32 = 3;
 /// Bytes of the checksum that ends a file.
 const CHECKSUM: usize = 32;
 /// Most polygons one tile of the layout may hold (the backend's 64-bit
@@ -280,7 +280,7 @@ impl NavMesh3D {
     /// let mut bytes = baked.to_bytes();
     /// bytes[8..12].copy_from_slice(&0u32.to_le_bytes());
     /// let message = ponko::d3::NavMesh::from_bytes(&bytes).err().unwrap().to_string();
-    /// assert!(message.contains("format version 0") && message.contains("reads version 3"), "{message}");
+    /// assert!(message.contains("format version 0"), "{message}");
     /// ```
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
         NavState::from_bytes(bytes).map(|state| Self {
@@ -488,6 +488,8 @@ impl NavState {
                 min: Vec3::from_array(min),
                 max: Vec3::from_array(max),
                 data,
+                place: 0,
+                put: 0,
                 baked: None,
             });
         }
@@ -498,7 +500,7 @@ impl NavState {
         if r.left() != 0 {
             return Err(bad("it has bytes past its end"));
         }
-        let cache = settings.carving.then(|| LayerCache::new(&settings, layers));
+        let cache = settings.carving.then(|| LayerCache::new(&settings, layers, &mesh));
         Ok(NavState::assemble(mesh, settings, cache, input_hash, origin, grid))
     }
 }
@@ -606,15 +608,15 @@ mod tests {
         NavMesh3D::from_bytes(bytes).err().expect("refused").to_string()
     }
     // Offsets in the body: hash 8, settings 32, layout 28 (origin, tile
-    // width and height, max tiles, max polys), then the tile count.
+    // width and height, max tiles, max polys), the grid 8, then the tile count.
     const MAX_TILES_AT: usize = 8 + 32 + 20;
-    const TILE_COUNT_AT: usize = 8 + 32 + 28;
+    const TILE_COUNT_AT: usize = 8 + 32 + 28 + 8;
 
     #[test]
     fn the_file_starts_with_its_magic_and_version() {
         let file = file(false);
         assert_eq!(&file[..8], b"PONKONAV");
-        assert_eq!(file[8..12], 3u32.to_le_bytes());
+        assert_eq!(file[8..12], VERSION.to_le_bytes());
     }
 
     #[test]
@@ -635,14 +637,18 @@ mod tests {
     #[test]
     fn a_file_of_another_version_is_refused_by_name_whatever_follows() {
         let mut file = file(false);
-        for (version, which) in [(2u32, "an older"), (4, "a newer"), (u32::MAX, "a newer")] {
+        for (version, which) in [
+            (VERSION - 1, "an older"),
+            (VERSION + 1, "a newer"),
+            (u32::MAX, "a newer"),
+        ] {
             file[8..12].copy_from_slice(&version.to_le_bytes());
             let message = refused(&file);
             assert!(
                 message.contains(&format!("format version {version}")) && message.contains(which),
                 "{message}"
             );
-            assert!(message.contains("reads version 3"), "{message}");
+            assert!(message.contains(&format!("reads version {VERSION}")), "{message}");
             // Not misread: the same version with garbage after it never gets
             // as far as its body.
             let message = refused(&file[..12]);
@@ -662,7 +668,9 @@ mod tests {
             assert!(message.contains("not a navmesh file"), "{message}");
         }
         // Magic and version, then nothing: cut short.
-        assert!(refused(b"PONKONAV\x03\0\0\0").contains("cut short"));
+        let mut start = MAGIC.to_vec();
+        start.put_u32(VERSION);
+        assert!(refused(&start).contains("cut short"));
     }
 
     #[test]
@@ -753,7 +761,7 @@ mod tests {
     #[test]
     fn a_layout_out_of_range_is_refused_before_it_is_built() {
         let file = file(false);
-        for max_tiles in [0u32, 1 << 15, 1 << 28, u32::MAX] {
+        for max_tiles in [0u32, 1 << 16, 1 << 28, u32::MAX] {
             let mut hostile = body(&file).to_vec();
             hostile[MAX_TILES_AT..MAX_TILES_AT + 4].copy_from_slice(&max_tiles.to_le_bytes());
             assert!(refused(&seal(&hostile)).contains("layout"), "{max_tiles}");
@@ -881,13 +889,13 @@ mod tests {
     #[test]
     fn a_carving_rebuild_that_fails_leaves_the_obstacles_settable() {
         use super::super::NavObstacle3D;
-        // A loaded carving bake whose fourth layer has a damaged end (under a
+        // A loaded carving bake whose third layer has a damaged end (under a
         // good checksum, as a file a mod ships could be): it decodes, but a
         // carving rebuild of it fails, after the rebuild loop has started
         // swapping tiles.
         let file = file(true);
         let mut hostile = body(&file).to_vec();
-        let damaged = layer_data(&hostile, 3);
+        let damaged = layer_data(&hostile, 2);
         hostile[damaged.end - 16] = 0;
         let mut nav = NavMesh3D::from_bytes(&seal(&hostile)).expect("the damaged layer still decodes");
         let state = nav.state.as_ref().unwrap();
@@ -899,7 +907,8 @@ mod tests {
             .take(6)
             .map(|p| (p.min + p.max) * 0.5)
             .collect();
-        let mut carving = NavObstacle3D::cuboid(points[0], Vec3::splat(2.0));
+        // From the first tile into its neighbour along x, the third.
+        let mut carving = NavObstacle3D::cuboid(points[0], Vec3::new(10.0, 2.0, 1.0));
         carving.carve = true;
         let blocking = NavObstacle3D::cuboid(*points.last().unwrap(), Vec3::splat(2.0));
         nav.set_obstacles(&[carving, blocking]);

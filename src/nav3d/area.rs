@@ -222,6 +222,7 @@ impl NavRules {
 }
 
 /// What the kinds of ground cost, as the backend's filters.
+#[derive(Clone)]
 pub(super) struct Filters {
     costs: [f32; AREAS],
     /// One for each set of rules agents have; the first is of those without.

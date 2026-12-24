@@ -356,6 +356,10 @@ pub(super) struct Links {
 }
 
 impl Links {
+    pub(super) fn kept(&self) -> &[Kept] {
+        &self.kept
+    }
+
     pub(super) fn open(&self) -> impl Iterator<Item = &NavLink> {
         self.kept.iter().map(|k| &k.link).filter(|link| link.open)
     }

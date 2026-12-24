@@ -233,6 +233,11 @@ pub trait Tool {
         false
     }
 
+    /// Whether the wheel is its own now, also in 3D.
+    fn takes_wheel(&self) -> bool {
+        false
+    }
+
     /// Whether it is done, and the tool before it goes on.
     fn ends(&mut self) -> bool {
         false
@@ -268,7 +273,7 @@ impl ToolDef {
     /// Whether there is something for it to do in views of this kind.
     pub fn fits(&self, kind: Kind) -> bool {
         match self.id {
-            "sun" | crate::blocks::BLOCKS => kind == Kind::Solid,
+            "sun" | crate::blocks::BLOCKS | crate::land::TERRAIN => kind == Kind::Solid,
             crate::painter::TILES => kind == Kind::Flat,
             _ => true,
         }
@@ -282,6 +287,8 @@ pub fn made_with(doc: &Document, id: Id) -> Option<&'static str> {
         Some(crate::painter::TILES)
     } else if crate::blocks::is_map(doc, id) {
         Some(crate::blocks::BLOCKS)
+    } else if crate::land::is_land(doc, id) {
+        Some(crate::land::TERRAIN)
     } else {
         path::is_path(doc, id).then_some(path::PATH)
     }
