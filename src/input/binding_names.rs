@@ -129,6 +129,7 @@ impl BindingNames {
         match *binding {
             ButtonBinding::Key(key) => self.glyph(Glyph::Key(key)),
             ButtonBinding::Mouse(button) => self.glyph(Glyph::Mouse(button)),
+            ButtonBinding::Wheel(step) => self.glyph(Glyph::Wheel(step)),
             ButtonBinding::Gamepad { pad, button } => self.glyph(Glyph::Button(self.family(pad), button)),
             ButtonBinding::Gesture(gesture) => {
                 let (name, english) = gesture_name(gesture);
@@ -161,6 +162,10 @@ impl BindingNames {
                     two(on(negative), on(positive))
                 }
                 AxisBinding::Gesture { axis, .. } => spaced(&format!("{axis:?}")),
+                AxisBinding::Wheel { axis, .. } => {
+                    let [back, on] = axis.steps();
+                    two(back.into(), on.into())
+                }
                 AxisBinding::Joystick { axis, .. } => format!("Joystick axis {}", axis.saturating_add(1)),
             },
         }

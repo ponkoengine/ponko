@@ -1,5 +1,5 @@
 //! 3D attachments from C: PonkoAttached3D, placed by
-//! ponko_game_follow_attachments.
+//! the game's own system for them.
 use ponko_ffi::*;
 use std::ffi::c_void;
 use std::ptr::null_mut;
@@ -65,7 +65,6 @@ fn c_3d_attachments_follow_their_parent_turned_with_it() {
     let mut world = null_mut();
     unsafe {
         let g = ponko_game_new(c"attach3d".as_ptr(), 1, 1);
-        assert_eq!(ponko_game_follow_attachments(g), PONKO_OK);
         assert_eq!(ponko_game_run_headless(g, 1, Some(setup), user, &mut world), PONKO_OK);
         let mut t = at(0.0, 0.0, 0.0);
         let size = size_of::<PonkoTransform3D>();

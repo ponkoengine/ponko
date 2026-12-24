@@ -42,6 +42,7 @@ mod many;
 mod maps;
 mod marks;
 mod materials;
+mod menus;
 mod mood;
 mod moving;
 mod new_code;

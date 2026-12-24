@@ -2047,6 +2047,21 @@ impl<'w, Q: QueryData> Query<'w, Q> {
             .sum()
     }
 
+    /// Shows `f` the matching entities in the order that
+    /// [`for_each`](Self::for_each) visits them, a run at a time: those of one
+    /// run have the same components. For queries without
+    /// [`Added`](crate::Added) and [`Changed`](crate::Changed) filters.
+    #[doc(hidden)]
+    pub fn entity_runs(&mut self, mut f: impl FnMut(&[Entity])) {
+        let ids = self.ids;
+        let filters = self.filters;
+        for arch in self.archetypes() {
+            if !arch.is_empty() && filters.matches(arch) && Q::state(arch, &ids).is_some() {
+                f(&arch.entities);
+            }
+        }
+    }
+
     /// The query's item for one entity, or `None` if it's dead or doesn't match.
     pub fn get(&mut self, e: Entity) -> Option<Q::Item<'_>> {
         let ids = self.ids;

@@ -76,6 +76,45 @@ C programs call `ponko_sprite_set_flip` and `ponko_sprite_flip`: the
 back with `ponko_set` keeps the flips the entity's sprite already has, and a
 new sprite starts unflipped.
 
+### What covers what
+
+A higher `z` is drawn on top. At the same `z`, tile maps come first, then
+sprites in the order of their entities, then what you draw with `ctx.gfx`. That
+order doesn't change when other sprites are despawned or when a sprite gets
+another component. A new sprite can take the place of a despawned one, so give
+what must be on top a higher `z`. Thousands of glowing bullets among thousands of
+plain ones draw much faster on a `z` of their own: the GPU then switches between
+the two looks once and not for each.
+
+In a game seen from above, what stands lower on the screen should cover what
+is further up. One line does that for everything at a depth:
+
+<div class="lang-pair">
+<div>
+
+```rust
+ctx.gfx.set_y_sort(0.0, true);
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:y_sort}}
+```
+
+</div>
+</div>
+
+- A sprite stands on the lower edge of its picture. If there is empty space or
+  a shadow below the feet, put its `pivot` there: a pivot that isn't in the
+  middle of the height is where the sprite stands.
+- What is attached to something stands where that does: a hat stays on its head.
+- Tiles take part too, each row standing on the lower edge of its cells. Give
+  the map with the trees the `z` of the sprites, and one walks behind the trees
+  and in front of them. In Tiled and LDtk, set the boolean layer property
+  [`y_sort`](tiles.md#walking-behind-tall-tiles).
+
 ## Sprites of any size
 
 A platform of any length, a speech bubble, a selection frame, a rope: add a
@@ -290,7 +329,7 @@ any file: `shape:square`, `shape:circle`, `shape:triangle` and `shape:glow`
 sprite's color and scale to change. `shape:glow` is a round dot that fades out
 towards its edge, for [particles](#particles). With the `3d` feature,
 `ctx.gfx.load_mesh` reads `shape:cube`, `shape:sphere`, `shape:plane`,
-`shape:cylinder`, `shape:cone` and `shape:capsule` the same way. Saved
+`shape:cylinder`, `shape:cone`, `shape:capsule` and `shape:torus` the same way. Saved
 scenes name them, so they load again without a file.
 
 ## Sprites and animations from Aseprite

@@ -219,11 +219,26 @@ impl Ui {
             self.rows_moved(at, old_keys);
         }
         self.set_list_len(list, len);
+        self.drop_item_texts(list);
         self.rows_wait(at, was_changed);
         if moved && let Some(e) = self.extra_mut(list) {
             e.list.shown = usize::MAX;
         }
         self.show_empty(at);
+    }
+
+    /// The texts a list had as its `items` don't show through its rows.
+    fn drop_item_texts(&mut self, list: UiId) {
+        if self.items(list).is_none_or(<[String]>::is_empty) {
+            return;
+        }
+        let Some(e) = self.extra_mut(list) else { return };
+        e.items.clear();
+        for row in e.parts.clone() {
+            if let Some(n) = self.node_mut(row) {
+                n.put_text("");
+            }
+        }
     }
 
     /// The rows of a list say something else, which the next layout shows: a

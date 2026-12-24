@@ -55,6 +55,11 @@ impl<T> Since<T> {
         }
     }
 
+    /// What frames see, and what ticks do.
+    pub(crate) fn each(&self) -> [&T; 2] {
+        [&self.frame, &self.tick]
+    }
+
     /// Something happened: it is new to frames and to ticks.
     #[inline]
     pub(crate) fn both(&mut self, mut change: impl FnMut(&mut T)) {

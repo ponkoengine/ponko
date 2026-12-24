@@ -476,7 +476,6 @@ fn attachments_follow_the_new_scenes_entities() {
                 ctx.load_scene(unique("test-lifecycle-attach-b.json")).unwrap();
             }
         })
-        .sim_system(systems::follow_attachments)
         .run_headless_with(4, |ctx| {
             let tank = ctx.world.spawn((Transform2D::at(vec2(0.0, 0.0)),));
             let other = ctx.world.spawn((Transform2D::at(vec2(0.0, 0.0)),));

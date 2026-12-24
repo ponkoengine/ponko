@@ -211,7 +211,7 @@ fn rows(ctx: &egui::Context, editor: &Editor, palette: &Palette) -> Vec<Row> {
         }
     }
     if of(&[Of::Everything, Of::Commands]) {
-        for command in commands::all().filter(|c| (c.enabled)(editor) && c.menu.is_some()) {
+        for command in commands::all().filter(|c| c.can(editor) && c.menu.is_some()) {
             let menu = command.menu.map_or("", |(menu, _)| menu.name());
             let keys = keys::text(ctx, command.id);
             add(
