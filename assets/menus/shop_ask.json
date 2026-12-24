@@ -1,0 +1,20 @@
+{
+  "format": "ponko-ui",
+  "version": 1,
+  "focus": "yes",
+  "examples": { "title": "Rope", "price": 12 },
+  "root": {
+    "kind": "panel",
+    "children": [
+      { "kind": "title", "text": "Buy {title}?" },
+      { "kind": "label", "text": "It costs {price} coins." },
+      {
+        "kind": "grid",
+        "children": [
+          { "kind": "button", "text": "Not now", "closes_screen": true },
+          { "kind": "button", "name": "yes", "text": "Buy", "style": "primary", "action": "yes", "closes_screen": true }
+        ]
+      }
+    ]
+  }
+}

@@ -1511,6 +1511,64 @@ unsafe fn a_theme_from_a_file_gives_a_button_its_style(ctx: Ctx) {
     }
 }
 
+unsafe fn a_list_is_filled_with_rows_from_a_file(ctx: Ctx) {
+    unsafe {
+        const UI: u64 = PONKO_UI_SCREEN;
+        let folder = std::env::temp_dir().join(format!("ponko-ffi-rows-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = |root: &str| format!("{{ \"format\": \"ponko-ui\", \"version\": 1, \"root\": {root} }}");
+        let row = r#"{ "kind": "label", "text": "{title}: {price}" }"#;
+        std::fs::write(folder.join("row.json"), file(row)).unwrap();
+        let list = r#"{ "kind": "panel", "children": [ { "kind": "list", "name": "goods", "row": "./row.json" } ] }"#;
+        std::fs::write(folder.join("shop.json"), file(list)).unwrap();
+        let path = std::ffi::CString::new(folder.join("shop.json").to_str().unwrap()).unwrap();
+        let (mut shop, mut goods, mut len, mut row) = (0, 0, 0, 0);
+        assert_eq!(ponko_ctx_ui_open(ctx, UI, path.as_ptr(), 1, &mut shop), PONKO_OK);
+        let mut cell: PonkoUiCell = std::mem::zeroed();
+        cell.kind = PonkoUiCellKind::PONKO_UI_CELL_TEXT as u32;
+        cell.text = c"Rope".as_ptr();
+        let mut price = cell;
+        (price.kind, price.whole) = (PonkoUiCellKind::PONKO_UI_CELL_WHOLE as u32, 7);
+        let mut none = cell;
+        none.kind = PonkoUiCellKind::PONKO_UI_CELL_NONE as u32;
+        let columns = [c"title".as_ptr(), c"price".as_ptr()];
+        let cells = [cell, price, cell, none];
+        let fill = |cells: &[PonkoUiCell]| {
+            let rows = cells.len() / 2;
+            ponko_ctx_ui_fill(
+                ctx,
+                UI,
+                shop,
+                c"goods".as_ptr(),
+                columns.as_ptr(),
+                2,
+                cells.as_ptr(),
+                [1_u64, 2].as_ptr(),
+                rows,
+            )
+        };
+        assert_eq!(fill(&cells), PONKO_OK);
+        assert_eq!(
+            ponko_ctx_ui_find_in(ctx, UI, shop, c"goods".as_ptr(), &mut goods),
+            PONKO_OK
+        );
+        assert_eq!(ponko_ctx_ui_list_len(ctx, UI, goods, &mut len), PONKO_OK);
+        assert_eq!(len, 2);
+        assert_eq!(
+            ponko_ctx_ui_action_row(ctx, UI, shop, c"goods/buy".as_ptr(), &mut row),
+            PONKO_OK
+        );
+        assert_eq!(row, -1);
+        none.kind = 99;
+        assert_eq!(fill(&[none, none]), PONKO_INVALID_ARGUMENT);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+}
+#[test]
+fn a_list_from_a_file_is_filled() {
+    run(a_list_is_filled_with_rows_from_a_file);
+}
+
 #[test]
 fn a_style_comes_from_a_theme_file() {
     run(a_theme_from_a_file_gives_a_button_its_style);

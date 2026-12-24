@@ -6,17 +6,18 @@ use std::collections::HashMap;
 
 use serde_json::{Map, Value};
 
-use super::build::{UiTheme, follow_look, readable_on, reads_badly, shades};
+use super::build::{UiTheme, follow_look, reads_badly, shades};
 use super::file::{self, Takes, near};
 use super::file_text::{Spot, line_of};
 use super::layout::UiCorners;
 use super::retained::*;
 use super::{UiPaint, UiTransition};
-use crate::color::Color;
+use crate::color::{Color, contrast_of};
 use crate::reflect::ValueSchema;
 use crate::schema::FieldNotes;
-use crate::text::{Font, TextAlign};
+use crate::text::{Font, TextAlign, TextOutline, TextShadow};
 use crate::texture::Texture;
+use glam::Vec2;
 
 /// What a file says first, to be known as a theme.
 pub(crate) const FORMAT: &str = "ponko-ui-theme";
@@ -132,6 +133,12 @@ const STYLE_KEYS: &[Key] = {
         "text_size" Positive, "How high a line of its text is.";
         "font" File("font"), "The font of its text.";
         "text_align" Word(&["start", "center", "end"]), "Where each line of its text is.";
+        "text_outline" Color, "The colour of an outline around its text.";
+        "text_outline_width" Positive, "How wide that outline is, 2 unless it is said.";
+        "text_shadow" Color, "The colour of a shadow under its text.";
+        "text_shadow_offset" Pair, "How far right and down the shadow is, `[2, 2]` unless it is said.";
+        "text_shadow_blur" Positive, "How soft the shadow's edge is.";
+        "text_halo" Flag, "Whether its text has a soft edge where it lies over the game.";
         "texture" File("image"), "A picture as its background.";
         "slice" Positive, "How many pixels of the picture's edge keep their size when it is stretched.";
         "padding" Sides, "Room between its edge and what is in it: one number, `[across, down]` or `[left, top, right, bottom]`.";
@@ -438,7 +445,7 @@ impl Styles {
                 (p.hover, p.pressed) = shades(fill);
             }
             if keys.get("color").is_none() && reads_badly(p.color, fill) {
-                p.color = readable_on(fill);
+                p.color = contrast_of(fill);
             }
         }
         if let Some(ink) = color(keys, "color") {
@@ -469,6 +476,24 @@ impl Styles {
             Some("end") => p.align = TextAlign::End,
             _ => {}
         }
+        if let Some(line) = color(keys, "text_outline") {
+            p.text_outline = TextOutline::new(line, 2.0);
+        }
+        if let Some(width) = number(keys, "text_outline_width") {
+            p.text_outline.width = width;
+        }
+        if let Some(shade) = color(keys, "text_shadow") {
+            p.text_shadow = TextShadow::new(Vec2::splat(2.0), shade);
+        }
+        if let Some([x, y]) = keys.get("text_shadow_offset").map(super::file_tree::pair) {
+            p.text_shadow.offset = Vec2::new(x, y);
+        }
+        if let Some(blur) = number(keys, "text_shadow_blur") {
+            p.text_shadow.blur = blur;
+        }
+        if let Some(halo) = keys.get("text_halo").and_then(Value::as_bool) {
+            p.text_halo = halo;
+        }
         if let Some(padding) = keys.get("padding") {
             look.padding = Some(super::file_tree::sides(padding));
         }
@@ -491,7 +516,7 @@ impl Styles {
                     State::Disabled => p.disabled = fill,
                     State::Focused | State::Checked => s.fill = Some(fill),
                 }
-                s.ink = reads_badly(p.color, fill).then(|| readable_on(fill));
+                s.ink = reads_badly(p.color, fill).then(|| contrast_of(fill));
             }
             s.ink = color(change, "color").or(s.ink);
             s.line = color(change, "border").or(s.line);
@@ -617,7 +642,7 @@ impl UiTheme {
         if let Some(panel) = given("panel")
             && reads_badly(t.text, panel)
         {
-            (t.text, t.title) = (readable_on(panel), readable_on(panel));
+            (t.text, t.title) = (contrast_of(panel), contrast_of(panel));
         }
         if let Some(text) = given("text") {
             t.title = text;
