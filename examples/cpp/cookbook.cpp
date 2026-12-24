@@ -1320,6 +1320,8 @@ static void add_pause_menu(ponko::game& game) {
     game.system([](ponko::ctx& ctx) {
         if (ctx.key_pressed(PONKO_KEY_ESCAPE) && ctx.state<screen>() == screen::playing) ctx.push_state(screen::paused);
     }, "pause");
+    // The world stands still under it: physics, timers, animations, sounds.
+    game.pause_in(screen::paused);
 }
 // ANCHOR_END: pause
 

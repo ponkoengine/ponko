@@ -176,7 +176,7 @@ impl Game {
                 if ctx.quit_requested() {
                     break stopping.map_or(StopReason::Quit, |(r, _)| r);
                 }
-                if ctx.time.is_paused() && !ctx.take_one_step() {
+                if ctx.time.paused_by_hand() && !ctx.take_one_step() {
                     control.wait(&mut ctx, PAUSED_WAIT);
                     next_tick = Instant::now();
                     continue;
