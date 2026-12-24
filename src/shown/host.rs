@@ -243,10 +243,11 @@ impl Shown {
         let state = self.link.state();
         let now = Instant::now();
         let last_second = |t: &&Instant| now.duration_since(**t) < Duration::from_secs(1);
-        Timing {
-            fps: state.arrivals.iter().filter(last_second).count() as f32,
-            ..state.timing
-        }
+        let mut recent = state.arrivals.iter().filter(last_second);
+        let since = recent.next().map(|first| now.duration_since(*first).as_secs_f32());
+        // The first of them began the time that is counted.
+        let fps = since.map_or(0.0, |since| recent.count() as f32 / since.max(0.1));
+        Timing { fps, ..state.timing }
     }
 
     /// How long nothing came from the game. It says something with each

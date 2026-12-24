@@ -108,24 +108,37 @@ fn bar(ui: &mut Ui, editor: &mut Editor) {
         widgets::command_button(ui, editor, "play.full", false);
         let layout = Layout::right_to_left(Align::Center);
         ui.with_layout(layout, |ui| {
-            let small = |text: String, color| RichText::new(text).size(size::SMALL).color(color);
             speed(ui, editor);
             if !editor.game.is_live() {
                 return;
             }
-            let (text, color) = match editor.game.focus() {
+            ui.add_space(space::S);
+            let (icon, long, short, color) = match editor.game.focus() {
                 Some(_) if editor.game.router.borrow().waits_for_click() => {
-                    ("Click into the game: it wants the mouse".to_string(), t.accent)
+                    let long = "Click into the game: it wants the mouse".to_string();
+                    (icons::CURSOR, long, "Click into it".to_string(), t.accent)
                 }
                 Some(_) => {
                     let keys = commands::find("play.leave").and_then(commands::Command::shortcut);
                     let keys = keys.map_or_else(String::new, |keys| commands::keys_text(ui.ctx(), &keys));
-                    (format!("{}  In the game, {keys} to leave", icons::KEYBOARD), t.accent)
+                    let long = format!("In the game, {keys} to leave");
+                    (icons::KEYBOARD, long, keys, t.accent)
                 }
-                None => ("Click into the game to play".to_string(), t.text_dim),
+                None => {
+                    let long = "Click into the game to play".to_string();
+                    (icons::CURSOR, long, "Click to play".to_string(), t.text_dim)
+                }
             };
-            if ui.available_width() > 60.0 {
-                ui.add(egui::Label::new(small(text, color)).truncate());
+            // As much of it as there is room for.
+            let room = ui.available_width();
+            for text in [&long, &short] {
+                let text = format!("{icon}  {text}");
+                let font = theme::regular(size::SMALL);
+                let galley = ui.painter().layout_no_wrap(text, font, color);
+                if galley.size().x < room {
+                    ui.label(galley).on_hover_text(&long);
+                    break;
+                }
             }
         });
     });
@@ -263,7 +276,8 @@ fn games(ui: &mut Ui, editor: &mut Editor, room: Rect) {
         let cell = Rect::from_min_size(corner, cell);
         editor.game.fit(ui.ctx(), player, chosen.screen(pixels, scale));
         let mut inside = ui.new_child(UiBuilder::new().max_rect(cell).id_salt(player));
-        inside.set_clip_rect(cell.intersect(ui.clip_rect()));
+        // With room for the line around the one that is played.
+        inside.set_clip_rect(cell.expand(2.0).intersect(ui.clip_rect()));
         if !exact {
             game(&mut inside, editor, player, cell, false);
             continue;
@@ -320,8 +334,8 @@ fn game(ui: &mut Ui, editor: &mut Editor, player: usize, cell: Rect, exact: bool
     }
     let paused = editor.runner.games().any(|g| g.player == player && g.paused);
     if paused && !ended {
-        let at = rect.left_top() + Vec2::splat(space::M);
-        pill(ui, at, Align2::LEFT_TOP, &format!("{}  Paused", icons::PAUSE));
+        let at = rect.center_top() + Vec2::new(0.0, space::M);
+        pill(ui, at, Align2::CENTER_TOP, &format!("{}  Paused", icons::PAUSE));
     }
     let over = if ended {
         over_ended(ui, editor, player, rect)

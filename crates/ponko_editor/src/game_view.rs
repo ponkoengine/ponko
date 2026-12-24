@@ -163,6 +163,12 @@ impl GameView {
         }
     }
 
+    /// How many pictures a second come from `player`'s game, if any do.
+    pub fn rate(&self, player: usize) -> Option<f64> {
+        let shown = self.games.get(player).filter(|shown| shown.connected())?;
+        Some(f64::from(shown.timing().fps)).filter(|fps| *fps >= 1.0)
+    }
+
     /// The player whose game has the keys.
     pub fn focus(&self) -> Option<usize> {
         self.router.borrow().focus()
@@ -611,15 +617,16 @@ pub fn pipeline(device: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::Ren
 // Where it goes ----------------------------------------------------------
 
 /// The columns and rows for `n` pictures of `shape` (width by height) that
-/// makes them largest in `room`.
+/// makes them largest in `room`; beside each other if that is as good.
 pub fn grid(n: usize, shape: Vec2, room: Vec2) -> (usize, usize) {
     let scale = |columns: usize| {
         let rows = n.div_ceil(columns);
         let cell = Vec2::new(room.x / columns as f32, room.y / rows as f32);
         (cell.x / shape.x.max(1.0)).min(cell.y / shape.y.max(1.0))
     };
-    let best = (1..=n.max(1)).max_by(|a, b| scale(*a).total_cmp(&scale(*b)).then(b.cmp(a)));
-    let columns = best.unwrap_or(1);
+    let largest = (1..=n.max(1)).map(scale).fold(0.0, f32::max);
+    let columns = (1..=n.max(1)).rev().find(|columns| scale(*columns) > largest * 0.9);
+    let columns = columns.unwrap_or(1);
     (columns, n.div_ceil(columns).max(1))
 }
 
@@ -670,6 +677,7 @@ mod tests {
         assert_eq!(grid(1, wide, Vec2::new(800.0, 600.0)), (1, 1));
         assert_eq!(grid(2, wide, Vec2::new(1600.0, 500.0)), (2, 1));
         assert_eq!(grid(2, wide, Vec2::new(700.0, 900.0)), (1, 2));
+        assert_eq!(grid(2, wide, Vec2::new(1014.0, 572.0)), (2, 1), "either is as good");
         assert_eq!(grid(4, wide, Vec2::new(1600.0, 900.0)), (2, 2));
         let phone = Vec2::new(9.0, 19.0);
         assert_eq!(grid(3, phone, Vec2::new(1000.0, 700.0)), (3, 1));

@@ -519,7 +519,8 @@ fn more(ui: &mut Ui, editor: &mut Editor) {
                     (true, "In its own window", "For a second screen, and to measure"),
                 ] {
                     let on = play.own_window == own;
-                    if ui.selectable_label(on, name).on_hover_text(hint).clicked() && !on {
+                    let button = Button::selectable(on, format!(" {name} ")).min_size(Vec2::new(0.0, space::ROW));
+                    if ui.add(button).on_hover_text(hint).clicked() && !on {
                         elsewhere = Some(own);
                     }
                 }
@@ -564,7 +565,11 @@ pub fn status(ui: &mut Ui, editor: &Editor) -> bool {
     let mut any = false;
     if let Some(game) = editor.runner.game() {
         any = true;
-        let (color, text) = game_text(game);
+        // In here it is as fast as its pictures come, and draws none while
+        // another tab is in front.
+        let in_here = !editor.game.games.is_empty();
+        let fps = if in_here { editor.game.rate(game.player) } else { game.fps };
+        let (color, text) = game_text(game, fps);
         ui.label(RichText::new("●").size(9.0).color(match color {
             Look::Fine => t.ok,
             Look::Paused => t.warn,
@@ -600,7 +605,7 @@ enum Look {
     Stuck,
 }
 
-fn game_text(game: &Game) -> (Look, String) {
+fn game_text(game: &Game, fps: Option<f64>) -> (Look, String) {
     if let Some(since) = game.silent {
         let seconds = since.elapsed().as_secs();
         let text = if game.connected {
@@ -615,7 +620,7 @@ fn game_text(game: &Game) -> (Look, String) {
     }
     let time = format!("{}:{:02}", game.time as u64 / 60, game.time as u64 % 60);
     let mut parts = vec![if game.paused { "Paused" } else { "Running" }.to_string(), time];
-    parts.extend(game.fps.map(|fps| format!("{fps:.0} fps")));
+    parts.extend(fps.map(|fps| format!("{fps:.0} fps")));
     parts.push(format!("{} entities", game.entities));
     (if game.paused { Look::Paused } else { Look::Fine }, parts.join("  ·  "))
 }

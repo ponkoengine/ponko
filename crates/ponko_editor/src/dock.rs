@@ -457,6 +457,12 @@ pub fn tidy(editor: &Editor, dock: &mut DockState<Tab>, open: &mut Open) {
     {
         *last = Tab::Welcome;
     }
+    // The tab in front stays there, or else the one that takes its place.
+    for (_, leaf) in dock.iter_leaves_mut() {
+        let gone = leaf.tabs.iter().take(leaf.active.0).filter(|tab| !stays(tab)).count();
+        let left = leaf.tabs.iter().filter(|tab| stays(tab)).count();
+        leaf.active.0 = (leaf.active.0 - gone).min(left.saturating_sub(1));
+    }
     dock.retain_tabs(|tab| stays(tab));
     let before = open.before_game.take_if(|_| !game_stays).filter(|_| game_goes);
     if let Some(at) = before.and_then(|tab| dock.find_tab(&tab)) {

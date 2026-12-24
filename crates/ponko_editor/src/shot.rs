@@ -334,7 +334,10 @@ impl Studio {
                     let idle = !runner.is_playing() && runner.building().is_none();
                     let there = match with {
                         "playing" => runner.game().is_some_and(|game| game.connected),
-                        "shown" => self.app.editor.game.games.iter().all(|shown| shown.size().is_some()),
+                        "shown" => {
+                            let games = &self.app.editor.game.games;
+                            !games.is_empty() && games.iter().all(|shown| shown.size().is_some())
+                        }
                         "building" => runner.building().is_some_and(|b| b.parts.is_some()),
                         _ => idle,
                     };
@@ -539,6 +542,8 @@ impl Studio {
         let size = Vec2::new(self.size[0] as f32, self.size[1] as f32) / self.scale;
         let mut events = Vec::new();
         if self.pointed != Some(self.pointer) {
+            let by = self.pointer - self.pointed.unwrap_or(self.pointer);
+            self.app.editor.game.router.borrow_mut().mouse_motion(ponko::prelude::vec2(by.x, by.y));
             self.pointed = Some(self.pointer);
             events.push(Event::PointerMoved(self.pointer));
         }
