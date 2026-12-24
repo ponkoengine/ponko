@@ -281,7 +281,8 @@ borders, font, line height, text color, wrapping and horizontal alignment
 `Start`, `Center` or `End` of the line, following its writing direction).
 Controls show hover, press and focus. A panel, a label or a picture keeps
 its background, unless you give it a `hover` or `pressed` color of its own,
-as for a card that can be clicked.
+as for a card that can be clicked. A drop target does show it while a dragged
+item would land there.
 Controls (buttons, checkboxes, text fields, ...) draw their text in the
 middle of their height, at least ¾ of the theme's `spacing` in from their
 sides; buttons centre it across too (`align` is `Center` in their default
