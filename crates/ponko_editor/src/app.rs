@@ -12,6 +12,7 @@ use egui_dock::DockState;
 use crate::commands::{self, Menu};
 use crate::dock::{self, Open, Tab};
 use crate::editor::{Editor, Leaving, Request};
+use crate::level::Level;
 use crate::log::Level as Weight;
 use crate::panels::Panel as _;
 use crate::panels::files::Files;
@@ -19,7 +20,7 @@ use crate::settings::Settings;
 use crate::stage::Gpu;
 use crate::theme::{self, size, space, theme};
 use crate::widgets::{self, icon, icon_button};
-use crate::{icons, import, logo, new_component, palette, panels, playing, preview, rearrange, start};
+use crate::{icons, import, logo, new_component, palette, panels, playing, preview, rearrange, sizes, start};
 
 pub struct App {
     pub editor: Editor,
@@ -496,14 +497,56 @@ fn status_bar(ui: &mut Ui, editor: &mut Editor) {
                         ui.label(small(format!("{count} {what}")));
                         if level.selection.len() > 1 {
                             ui.label(small(format!("{} selected", level.selection.len())));
+                            if let Some(size) = size_of_selected(ui, level) {
+                                ui.label(small(size))
+                                    .on_hover_text("The size of all that is selected together");
+                            }
                         }
-                        if let Some((done, all)) = level.stage_now().and_then(crate::stage::Stage::progress) {
+                        // It goes on once the level is looked at again.
+                        let loading = level.stage_now().and_then(crate::stage::Stage::progress);
+                        if let Some((done, all)) = loading.filter(|_| editor.sheets.front.is_none()) {
                             ui.label(small(format!("Loading {done} of {all} assets")));
                         }
                     }
                 });
             });
         });
+}
+
+/// The level, its revision, how many are selected, the first and the last of
+/// them, and what is still loading.
+type Selected = (String, u64, usize, Option<u64>, Option<u64>, Option<(usize, usize)>);
+
+/// How large all that is selected is together.
+fn size_of_selected(ui: &Ui, level: &Level) -> Option<String> {
+    let stage = level.stage_now()?;
+    let ids = level.selection.ids();
+    let id = egui::Id::unique("the size of what is selected");
+    // Thousands take a while, and what is dragged stays as large as it is.
+    let of: Selected = (
+        level.name.clone(),
+        level.doc.revision(),
+        ids.len(),
+        ids.first().copied(),
+        ids.last().copied(),
+        stage.progress(),
+    );
+    let known = ui.data(|d| d.get_temp::<(Selected, usize, Option<String>)>(id));
+    let drags = ui.input(|i| i.pointer.any_down());
+    if let Some((known, reads, text)) = known {
+        // Read twice: the first time the stage may not have the change.
+        if (known == of && reads > 1) || (drags && known.2 == of.2) {
+            return text;
+        }
+        let reads = if known == of { reads + 1 } else { 0 };
+        ui.ctx().request_repaint();
+        let text = sizes::of_all(stage, ids).map(|(size, solid)| sizes::text(size, solid));
+        ui.data_mut(|d| d.insert_temp(id, (of, reads, text.clone())));
+        return text;
+    }
+    ui.data_mut(|d| d.insert_temp(id, (of, 0usize, None::<String>)));
+    ui.ctx().request_repaint();
+    None
 }
 
 /// The question whether to save, as a bar under the top.
@@ -553,8 +596,10 @@ fn toasts(ctx: &egui::Context, editor: &mut Editor) {
         .order(Order::Foreground)
         .anchor(Align2::RIGHT_BOTTOM, Vec2::new(-16.0, -36.0))
         .show(ctx, |ui| {
-            ui.with_layout(Layout::bottom_up(Align::Max), |ui| {
-                for (i, toast) in editor.toasts.iter().enumerate().rev().take(4) {
+            // From the top, so that one with several lines has room for them.
+            ui.with_layout(Layout::top_down(Align::Max), |ui| {
+                let first = editor.toasts.len().saturating_sub(4);
+                for (i, toast) in editor.toasts.iter().enumerate().skip(first) {
                     let (icon, color) = match toast.weight {
                         Weight::Info => (icons::CHECK_CIRCLE, t.ok),
                         Weight::Warn => (icons::WARNING, t.warn),

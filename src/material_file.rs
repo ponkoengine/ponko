@@ -14,6 +14,8 @@ use crate::error::{Error, ErrorKind};
 /// What a file says first, to be known as a material.
 pub(crate) const FORMAT: &str = "ponko-material";
 pub(crate) const VERSION: u64 = 1;
+/// What a material without a colour is: visible in any light.
+const GREY: Color = Color::rgb(0.5, 0.5, 0.5);
 /// How many files may be based on each other in a row.
 const MAX_BASES: usize = 16;
 
@@ -293,6 +295,50 @@ impl MaterialFile {
         Self {
             based_on: Some(file.to_string()),
             ..Self::default()
+        }
+    }
+
+    /// With every key that is left out as it counts: the defaults, for tools
+    /// that show them. An image says it all unless the number or colour beside
+    /// it says otherwise. The files it is based on aren't read. What is still
+    /// [`None`] is not there: an image, a shader, the soft edge of `sheen`.
+    ///
+    /// ```
+    /// use ponko::assets::MaterialFile;
+    /// let mut file = MaterialFile::default();
+    /// assert_eq!(file.filled().roughness, Some(0.5));
+    /// file.roughness_texture = Some("rough.png".into());
+    /// assert_eq!(file.filled().roughness, Some(1.0));
+    /// ```
+    #[must_use]
+    pub fn filled(&self) -> Self {
+        let packed = self.orm_texture.is_some();
+        let by = |image: bool, with: f32, without: f32| Some(if image { with } else { without });
+        let color = |image: &Option<String>, without| Some(if image.is_some() { Color::WHITE } else { without });
+        let rough = by(packed || self.roughness_texture.is_some(), 1.0, 0.5);
+        let metal = by(packed || self.metallic_texture.is_some(), 1.0, 0.0);
+        Self {
+            base_color: self.base_color.or(color(&self.base_color_texture, GREY)),
+            roughness: self.roughness.or(rough),
+            metallic: self.metallic.or(metal),
+            normal_strength: self.normal_strength.or(Some(1.0)),
+            normal_directx: self.normal_directx.or(Some(false)),
+            emissive: self.emissive.or(color(&self.emissive_texture, Color::BLACK)),
+            emissive_strength: self.emissive_strength.or(Some(1.0)),
+            tiling: self.tiling.or(Some(Vec2::ONE)),
+            offset: self.offset.or(Some(Vec2::ZERO)),
+            rotation: self.rotation.or(Some(0.0)),
+            blend: self.blend.or(Some(MaterialBlend::Opaque)),
+            alpha_cutoff: self.alpha_cutoff.or(Some(0.5)),
+            double_sided: self.double_sided.or(Some(false)),
+            unlit: self.unlit.or(Some(false)),
+            weathering: self.weathering.or(Some(0.0)),
+            clearcoat: self.clearcoat.or(Some(0.0)),
+            clearcoat_roughness: self.clearcoat_roughness.or(Some(0.1)),
+            sheen_roughness: self.sheen_roughness.or(Some(0.5)),
+            transmission: self.transmission.or(Some(0.0)),
+            ior: self.ior.or(Some(1.5)),
+            ..self.clone()
         }
     }
 

@@ -439,6 +439,11 @@ impl Ui {
         Some(((item, host.who?), self.place_in_file(host.root, id)?))
     }
 
+    /// Whether the focus is on its way to a row that wasn't seen yet.
+    pub(super) fn goes_to_row(&self) -> bool {
+        self.files.fills.iter().any(|f| f.go.is_some())
+    }
+
     /// Moves the focus one row on, `way` the arrow says, when the list has
     /// one there and nothing in the row it is in is further that way. `to`
     /// is where the focus would go otherwise.

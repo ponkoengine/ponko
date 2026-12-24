@@ -1,0 +1,16 @@
+[package]
+name = "ponko_base"
+version = "0.2.0"
+description = "What every part of the Ponko engine shares: its error, colors, random numbers and clock. Use it through `ponko`."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/ponko_base/"
+
+[dependencies]
+glam = { version = "0.34.2", features = ["serde"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"

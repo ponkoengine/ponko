@@ -17,6 +17,7 @@ mod handles;
 pub mod motion;
 pub mod nudge;
 pub mod pick;
+mod ruler;
 mod select;
 mod sun;
 pub mod transform;

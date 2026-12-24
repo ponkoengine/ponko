@@ -135,7 +135,11 @@ pub(in crate::reflect) mod tests {
             Integer => assert!(value.is_i64(), "integer: {value}"),
             Unsigned | Entity => assert!(value.is_u64(), "unsigned: {value}"),
             Bool => assert!(value.is_boolean(), "bool: {value}"),
-            String | ColorCode => assert!(value.is_string(), "string: {value}"),
+            String => assert!(value.is_string(), "string: {value}"),
+            ColorCode => assert!(
+                value.as_str().is_some_and(|s| s.parse::<crate::color::Color>().is_ok()),
+                "color code: {value}"
+            ),
             CollisionLayer => assert!(value.is_string() || value.is_object(), "collision layer: {value}"),
             Enum(names) => assert!(names.iter().any(|s| value == s), "{value} not in {names:?}"),
             Vec2 => validate(&Tuple(vec![Number; 2]), value),

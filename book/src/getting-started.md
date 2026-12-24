@@ -58,7 +58,7 @@ Each project has:
   in `tests/` ([Headless runs and testing](headless.md));
 - `assets/levels/main.json` in the two games: the level the game starts with.
   `ponko editor` opens it, and it is the file to change first: move the coins,
-  add more, press Play ([The new editor](new-editor.md));
+  add more, press Play ([The editor](new-editor.md));
 - `assets/settings.json`, numbers to tune, which a debug build reloads when
   you save it ([Data files](data-files.md));
 - `.mcp.json`, which registers [`ponko-mcp`](agents.md) for your coding agent

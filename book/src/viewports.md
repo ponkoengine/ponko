@@ -304,7 +304,8 @@ about 0.6 ms of CPU, and the minimap 0.34 ms. Measure your own scene with
 the benchmark.
 
 The `split_screen` example (`cargo run --release --example split_screen
---features 3d`) has two or four players, a minimap and picking.
+--features 3d`) has up to four [players](controllers.md#local-multiplayer-slots-and-players)
+on one keyboard and controllers, a minimap and picking.
 
 In C and C++, `PonkoView2D` and `PonkoView3D` describe a view (versioned:
 start from `ponko_view2d_defaults()` / `ponko_view3d_defaults()`); see

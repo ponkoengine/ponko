@@ -26,6 +26,7 @@ use crate::rearrange;
 use crate::runner::Runner;
 use crate::schema::Catalog;
 use crate::settings::{Settings, Workspace};
+use crate::sheet::Sheets;
 use crate::stage::{Gpu, Stage};
 use crate::start::Start;
 use crate::theme::size;
@@ -97,6 +98,13 @@ pub struct Editor {
     /// The names for ranges of `z`, from the project file.
     pub layers: Layers,
     pub(crate) levels: Vec<Level>,
+    /// The files that a page edits, such as materials.
+    pub sheets: Sheets,
+    /// Goes up when an image, a model or a shader changed: what shows them
+    /// is drawn anew.
+    pub drawn: u64,
+    /// Goes up when a material did: what shows it is told.
+    pub materials: u64,
     /// The name of the level in front.
     active: Option<String>,
     pub runner: Runner,
@@ -170,6 +178,9 @@ impl Editor {
             catalog,
             layers: Layers::default(),
             levels: Vec::new(),
+            sheets: Sheets::default(),
+            drawn: 0,
+            materials: 0,
             active: None,
             runner: Runner::new(ctx),
             log: Log::default(),
@@ -314,6 +325,11 @@ impl Editor {
         for level in &mut self.levels {
             level.doc.seal();
         }
+        self.sheets.seal();
+        if self.sheets.is_busy() {
+            // It is written in the next frame.
+            self.ctx.request_repaint();
+        }
     }
 
     /// Says in the status bar what was done to many entities at once.
@@ -419,6 +435,7 @@ impl Editor {
         if let Some(name) = self.active.as_deref().and_then(new_name) {
             self.active = Some(name);
         }
+        self.sheets.renamed(new_name, |name| project.file(name));
         let views = std::mem::take(&mut self.workspace.views);
         let moved = views
             .into_iter()
@@ -568,6 +585,9 @@ impl Editor {
 
     fn close_project(&mut self) {
         self.runner.close();
+        self.sheets.seal();
+        self.go_on_with_sheets();
+        self.sheets = Sheets::default();
         for level in std::mem::take(&mut self.levels) {
             if level.home.is_none() {
                 self.workspace.views.insert(level.name.clone(), level.view());
@@ -622,6 +642,7 @@ impl Editor {
             self.thumbnails.work(&self.ctx, self.gpu.as_ref(), project);
         }
         self.write_files();
+        self.go_on_with_sheets();
         self.share_prefabs();
         for event in self.runner.poll() {
             self.take_played(event);
@@ -650,6 +671,7 @@ impl Editor {
         if let Some(project) = self.project.as_ref().filter(|_| !touched.is_empty()) {
             self.thumbnails.forget(&project.index.affected(&touched));
         }
+        self.sheets.look_at(&touched);
         for level in &mut self.levels {
             for name in &touched {
                 if level.name != *name {
@@ -660,23 +682,38 @@ impl Editor {
             }
         }
         let project = self.project.as_ref();
+        let kind = |name: &String| project.map_or_else(|| crate::project::kind_of(name), |p| p.kind(name));
         let drawn = |name: &String| {
-            let kind = project.map_or_else(|| crate::project::kind_of(name), |p| p.kind(name));
             matches!(
-                kind,
-                AssetKind::Image
-                    | AssetKind::Model
-                    | AssetKind::Material
-                    | AssetKind::Shader
-                    | AssetKind::Terrain
-                    | AssetKind::Other
+                kind(name),
+                AssetKind::Image | AssetKind::Model | AssetKind::Shader | AssetKind::Terrain | AssetKind::Other
             )
         };
-        if touched.iter().any(drawn) {
+        let materials: Vec<String> = written
+            .iter()
+            .filter(|name| kind(name) == AssetKind::Material)
+            .cloned()
+            .collect();
+        let all = touched.iter().any(drawn) || gone.iter().any(|name| kind(name) == AssetKind::Material);
+        if all {
+            self.drawn += 1;
             for level in &mut self.levels {
                 level.redraw();
             }
+        } else {
+            for name in &materials {
+                self.material_shown(name);
+            }
         }
+    }
+
+    /// Has everything that shows material `name` show it as it is now.
+    pub fn material_shown(&mut self, name: &str) {
+        self.materials += 1;
+        for level in &mut self.levels {
+            level.material_changed(name);
+        }
+        self.ctx.request_repaint();
     }
 
     /// Says something in the corner of the window for a few seconds.
