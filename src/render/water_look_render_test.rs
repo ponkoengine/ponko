@@ -262,6 +262,7 @@ fn foamy_river(seconds: f64, name: &str) -> Option<Image> {
         seconds,
         fixed_steps: 0,
         alpha: 0.0,
+        game: seconds,
     });
     Some(image(&mut ctx, name))
 }

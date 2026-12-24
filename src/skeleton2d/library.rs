@@ -7,6 +7,7 @@ use std::sync::Arc;
 use super::{Skeleton, SkeletonData, SpineAtlas};
 use crate::ctx::Ctx;
 use crate::stand_in::{Missing, Named};
+use crate::time::{Passed, RealTime};
 
 /// A skeleton with nothing to show.
 const BONE: &str = r#"{ "format": "ponko-skeleton2d", "version": 1, "bones": [{ "name": "root" }] }"#;
@@ -258,14 +259,19 @@ impl Ctx {
                 Err(e) => eprintln!("ponko: reloading a skeleton failed: {e}"),
             }
         }
-        self.advance_skeletons2d(self.time.dt());
+        self.advance_skeletons2d(self.time.passed());
     }
 
-    /// Plays every 2D skeleton that isn't manual for `dt` seconds.
-    pub(crate) fn advance_skeletons2d(&mut self, dt: f32) {
+    /// Plays every 2D skeleton that isn't manual for the time that passed.
+    pub(crate) fn advance_skeletons2d(&mut self, passed: Passed) {
         self.world
-            .query::<(ponko_ecs::Entity, &mut Skeleton, Option<&crate::d2::Transform>)>()
-            .par_for_each(|(e, s, at)| s.follow(e, at, dt));
+            .query::<(
+                ponko_ecs::Entity,
+                &mut Skeleton,
+                Option<&crate::d2::Transform>,
+                Option<&RealTime>,
+            )>()
+            .par_for_each(|(e, s, at, real)| s.follow(e, at, passed.of(real)));
     }
 
     /// Advances every skeleton by `dt` on all cores, as the built-in

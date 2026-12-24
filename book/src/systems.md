@@ -51,7 +51,7 @@ Game::new("Sim", 1280, 720)
 | | `sim_system` | `system` |
 |---|---|---|
 | Runs | at the fixed rate, 0 or more times per frame | once per rendered frame |
-| `ctx.time.dt()` | the fixed step (1/60 s by default) | real time since last frame |
+| `ctx.time.dt()` | the fixed step (1/60 s by default) | real time since last frame (`game_dt()` stands in a [pause](sim-clock.md#what-a-pause-stops)) |
 | Use for | gameplay, physics, AI: anything that must behave the same at any FPS | input, camera, debug UI |
 | In headless runs | runs | doesn't run |
 

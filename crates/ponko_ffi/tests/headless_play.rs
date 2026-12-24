@@ -267,6 +267,9 @@ fn smooth_motion_goes_on_and_off() {
             assert_eq!(ponko_world_set_smooth_motion(world, e, wanted), PONKO_OK);
             assert_eq!(ponko_world_is_smooth_motion(world, e, &mut on), PONKO_OK);
             assert_eq!(on, wanted);
+            assert_eq!(ponko_world_set_real_time(world, e, !wanted), PONKO_OK);
+            assert_eq!(ponko_world_is_real_time(world, e, &mut on), PONKO_OK);
+            assert_eq!(on, !wanted);
         }
         assert_eq!(
             ponko_world_is_smooth_motion(world, e, null_mut()),
@@ -275,6 +278,8 @@ fn smooth_motion_goes_on_and_off() {
         assert_eq!(ponko_despawn(world, e), PONKO_OK);
         assert_eq!(ponko_world_set_smooth_motion(world, e, true), PONKO_NOT_FOUND);
         assert_eq!(ponko_world_is_smooth_motion(world, e, &mut on), PONKO_NOT_FOUND);
+        assert_eq!(ponko_world_set_real_time(world, e, true), PONKO_NOT_FOUND);
+        assert_eq!(ponko_world_is_real_time(world, e, &mut on), PONKO_NOT_FOUND);
         ponko_world_free(world);
     }
 }

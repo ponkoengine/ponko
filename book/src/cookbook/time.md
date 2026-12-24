@@ -132,7 +132,7 @@ A cosine of the simulation clock gives the amount of light, 0 at midnight and 1 
 
 ## Slow motion
 
-Hold a key and the simulation runs at a quarter speed. Each tick is as long as ever, only fewer of them run each second, so the game plays out exactly as it would at full speed, later.
+Hold a key and the simulation runs at a quarter speed. Each tick is as long as ever, only fewer of them run each second, so the game plays out exactly as it would at full speed, later. Animations and particles slow down with it ([what follows the clock](../sim-clock.md#what-a-pause-stops)).
 
 <div class="lang-pair">
 <div>
