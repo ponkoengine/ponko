@@ -701,6 +701,8 @@ pub struct Input {
     /// Everything was let go this frame, not by the player: the window lost
     /// the focus.
     dropped_all: bool,
+    /// The bindings the game set since the player's were laid over them.
+    pub(crate) game_bindings: GameBindings,
     /// Where the wheel is between two steps.
     wheel_rest: WheelRest,
     /// Game time at the start of the frame, in seconds.
@@ -805,6 +807,27 @@ impl WheelRest {
     }
 }
 
+/// Which actions the game bound anew, for the player's own keys
+/// ([`Settings`](crate::settings::Settings)) to be laid over.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct GameBindings {
+    all: bool,
+    names: Vec<String>,
+}
+
+impl GameBindings {
+    #[inline]
+    pub(crate) fn is_set(&self) -> bool {
+        self.all || !self.names.is_empty()
+    }
+
+    /// `Some(None)`: all of them.
+    pub(crate) fn take(&mut self) -> Option<Option<Vec<String>>> {
+        let was = std::mem::take(self);
+        was.is_set().then_some((!was.all).then_some(was.names))
+    }
+}
+
 /// How much of a step of the wheel a line scrolled by a trackpad is.
 const FINE_WHEEL: f32 = 0.25;
 
@@ -828,6 +851,7 @@ impl Input {
             mouse_pos: Vec2::ZERO,
             pointer_inside: false,
             dropped_all: false,
+            game_bindings: Default::default(),
             wheel_rest: Default::default(),
             now: 0.0,
             moved: Default::default(),
@@ -1793,7 +1817,13 @@ impl Input {
     ///     assert!(!ctx.input.action_pressed("jump"));
     /// });
     /// ```
-    pub fn set_actions(&mut self, mut actions: crate::actions::ActionMap) {
+    pub fn set_actions(&mut self, actions: crate::actions::ActionMap) {
+        self.install_actions(actions);
+        self.game_bindings.all = true;
+    }
+
+    /// [`set_actions`](Self::set_actions) with the player's own keys in it.
+    pub(crate) fn install_actions(&mut self, mut actions: crate::actions::ActionMap) {
         actions.prepare_after(&self.actions);
         self.actions = actions;
         self.refresh_actions();
@@ -1822,6 +1852,7 @@ impl Input {
         self.actions.set(name.clone(), action);
         self.refresh_actions();
         self.actions.clear_edges(&name);
+        self.game_bindings.names.push(name);
     }
 
     /// [`set_action`](Self::set_action) for one player (from 0) only: the
@@ -1838,6 +1869,7 @@ impl Input {
         self.actions.for_player(player).set(name.clone(), action);
         self.refresh_actions();
         self.actions.clear_edges(&name);
+        self.game_bindings.all = true;
     }
 
     /// Feed input by hand for tests/replay; live input uses the same state.

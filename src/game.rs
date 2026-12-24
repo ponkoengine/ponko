@@ -459,6 +459,8 @@ pub struct Game {
     #[cfg(feature = "3d")]
     graphics_quality: Option<crate::render::GraphicsQuality>,
     fullscreen: bool,
+    /// From `player_settings`: the game's own part, until it starts.
+    player_part: Option<crate::settings::OwnPart>,
     /// From `restore_window_settings`: open the first window with `window.json`.
     restore_window: bool,
     /// From `first_window`: the game's last word on the first window's
@@ -567,9 +569,11 @@ fn run_setups(setups: Vec<SetupFn>, ctx: &mut Ctx) -> Result<Vec<SystemFn>, crat
     for setup in setups {
         frame_fns.extend(setup(ctx)?);
         ctx.apply_commands();
+        ctx.follow_settings();
         ctx.follow_msaa();
     }
     project::after_setups(ctx, there)?;
+    ctx.settings_after_setup();
     Ok(frame_fns)
 }
 
@@ -928,6 +932,8 @@ fn forget_seen_removals<'a>(ctx: &mut Ctx, systems: impl Iterator<Item = &'a Sys
 fn run_one(s: &mut System, ctx: &mut Ctx, timing_index: usize) {
     // Input the system before fed reaches the retained UI first.
     ctx.feed_ui_same_frame();
+    // And so do the settings it changed.
+    ctx.follow_settings();
     #[cfg(feature = "profiling")]
     puffin::profile_scope!("system", s.name);
     // This thread's count (with the workers of its parallel loops): what
@@ -1158,6 +1164,7 @@ impl Game {
             #[cfg(feature = "3d")]
             graphics_quality: None,
             fullscreen: false,
+            player_part: None,
             restore_window: false,
             first_window: None,
             sim_systems: Vec::new(),
@@ -3460,6 +3467,55 @@ impl Game {
         self
     }
 
+    /// Keeps what the player chooses: [`ctx.settings`](crate::ctx::Ctx::settings),
+    /// with volume, language, text size, window, graphics and keys, and the
+    /// game's own of type `T` beside them (`()` for none). They are applied
+    /// before the first frame and saved a moment after each change and when
+    /// the game ends, in [`ctx.storage`](crate::ctx::Ctx::storage), so the
+    /// game needs an [`app_id`](Self::app_id).
+    ///
+    /// Each field of `T` that the saved file doesn't have, or that can't be
+    /// read, is as [`Default`] says: fields can be added in an update, and a
+    /// damaged file never stops the game from starting. `settings.json` is
+    /// the player's and may go to their other computers; `device.json` has
+    /// the window and the graphics, and should stay.
+    ///
+    /// The window opens as the player left it (this takes the place of
+    /// [`restore_window_settings`](Self::restore_window_settings)). A headless
+    /// run neither reads nor writes the files, unless it has a
+    /// [`data_dir`](Self::data_dir) of its own. What the game's makers set,
+    /// not its players, is in [`project_settings`](Self::project_settings).
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// use serde::{Deserialize, Serialize};
+    ///
+    /// #[derive(Serialize, Deserialize)]
+    /// struct MySettings { screen_shake: bool }
+    /// impl Default for MySettings {
+    ///     fn default() -> Self { Self { screen_shake: true } }
+    /// }
+    ///
+    /// Game::new("Crab Quest", 1280, 720)
+    ///     .app_id("crab-quest")
+    ///     .player_settings::<MySettings>()
+    ///     .run_headless_with(0, |ctx| {
+    ///         assert!(ctx.settings.get::<MySettings>().screen_shake);
+    ///     });
+    /// ```
+    pub fn player_settings<T>(mut self) -> Self
+    where
+        T: Default + serde::Serialize + serde::de::DeserializeOwned + Send + Sync + 'static,
+    {
+        self.player_part = Some(crate::settings::OwnPart::new::<T>());
+        self
+    }
+
+    /// Whether its files are in a folder made for it, not in the player's own.
+    fn own_folder(&self) -> bool {
+        self.data_dir.is_some() || std::env::var_os("PONKO_DATA_DIR").is_some()
+    }
+
     /// Opens the first window with the settings the player saved last time
     /// ([`WindowService::save_settings`](crate::window::WindowService::save_settings),
     /// `window.json` in [`ctx.storage`](crate::ctx::Ctx::storage)), off by
@@ -3549,10 +3605,14 @@ impl Game {
         &self,
         storage: &crate::storage::Storage,
         monitors: &[crate::window::Monitor],
+        headless: bool,
     ) -> crate::window::WindowSettings {
         let defaults = self.default_window_settings();
         let title = defaults.title.clone();
-        let settings = if self.restore_window {
+        let settings = if self.player_part.is_some() && (!headless || self.own_folder()) {
+            let saved = crate::settings::Settings::window_over(storage, &defaults);
+            crate::window::startup_settings(defaults, saved, monitors)
+        } else if self.restore_window {
             crate::window::startup_settings(defaults, storage.read_json(crate::window::SETTINGS_FILE), monitors)
         } else {
             defaults
@@ -3640,6 +3700,7 @@ impl Game {
             .run_list(&mut self.draw_systems, 3, ctx, n_sim + n_frame + n_late, None);
         // Input the last system fed reaches the UI in this frame too.
         ctx.feed_ui_same_frame();
+        ctx.settings_frame();
         if ctx.time.sim_tick() == first_tick {
             ctx.input
                 .tick_skipped(speed == 0.0, fixed_steps > 0, ctx.time.frame_dt());
@@ -4182,14 +4243,16 @@ impl Game {
                 }
             }
         }
-        if self.restore_window || self.first_window.is_some() {
-            let settings = self.first_window_settings(&ctx.storage, &ctx.window.monitors());
+        let keeps_window = self.player_part.is_some() && self.own_folder();
+        if self.restore_window || self.first_window.is_some() || keeps_window {
+            let settings = self.first_window_settings(&ctx.storage, &ctx.window.monitors(), true);
             ctx.set_window_size(settings.size);
             if let Err(e) = ctx.window.request(crate::window::WindowRequest::Settings(settings)) {
                 eprintln!("ponko: opening the window with its default settings: {e}");
             }
         }
         let control = self.start_control(&mut ctx, true);
+        ctx.start_settings(self.player_part.take(), self.own_folder());
         ctx.set_in_setup(true);
         let mut frame_fns =
             run_setups(std::mem::take(&mut self.setups), &mut ctx).inspect_err(crate::crash::report_error)?;
@@ -4284,6 +4347,7 @@ impl Game {
                 ctx.set_in_sim(true);
                 self.run_sim_tick(&mut ctx);
                 ctx.set_in_sim(false);
+                ctx.settings_frame();
                 end_timings(&mut ctx);
                 // Only simulation systems run here, so only they hold removals back.
                 forget_seen_removals(&mut ctx, self.sim_systems.iter());
@@ -4315,6 +4379,7 @@ impl Game {
                 observe(&mut ctx, tick_start.elapsed());
             }
         }
+        ctx.save_settings();
         let report = warmup.map(|_| ctx.perf.report());
         Ok((std::mem::take(&mut ctx.world), report))
     }
