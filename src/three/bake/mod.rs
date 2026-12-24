@@ -2,12 +2,14 @@
 
 #[allow(unused_imports)]
 pub use ponko_render::three::bake::*;
+mod level;
 mod sources;
 
 use crate::error::OrPanic as _;
 pub use albedo::BakeTexture;
 #[cfg(all(feature = "window", not(target_arch = "wasm32"), test))]
 pub(crate) use gpu::bake_on as bake_lighting_on;
+pub(crate) use level::put_level_lightmaps;
 pub(crate) use sources::BakeSources;
 #[cfg(test)]
 pub use sources::Unbaked;

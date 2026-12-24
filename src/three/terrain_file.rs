@@ -216,7 +216,8 @@ pub(super) fn grounds(ctx: &Ctx) -> Vec<(Vec3, RwLockReadGuard<'_, TerrainMap>)>
     there.map(|g| (g.place.position, read_map(&g.map))).collect()
 }
 
-/// Tells the scatters that all of `ground` is new, moved or gone.
+/// Tells the scatters that the ground there, `size` wide, is new, moved or
+/// gone.
 fn tell_all(ctx: &mut Ctx, corner: Vec3, size: f32) {
     let min = Vec2::new(corner.x, corner.z);
     ctx.gfx

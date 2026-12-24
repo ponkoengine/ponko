@@ -13,10 +13,12 @@
 //! starts the editor ([`editor`]); `ponko run` starts the game, and with
 //! `--hot` changes its code while it runs ([`run`]), and `ponko open-report`
 //! starts it where a player reported a problem ([`report`]); `ponko strings`
-//! turns a game's texts into one table and back ([`strings`]). Arguments are parsed by hand.
+//! turns a game's texts into one table and back ([`strings`]), `ponko bake`
+//! bakes the light of a level ([`bake`]). Arguments are parsed by hand.
 
 #![deny(missing_docs)]
 
+mod bake;
 mod blender;
 mod cook;
 mod editor;
@@ -49,6 +51,7 @@ Usage:
   ponko textures [<folder>] [--out <folder>] [--force] [--check]
   ponko image-diff <a.png> <b.png> [--tolerance <0..255>] [--threshold <percent>] [--heatmap <out.png>]
   ponko schema [--out <file>] [--bin <name> | --example <name>] [...]
+  ponko bake <level>... [--bin <name> | --example <name>] [--release] [...]
   ponko strings export | import <file.csv> | check [<folder>]
   ponko blender install [--blender <path> | --zip <file>]
   ponko help [<command>]
@@ -69,6 +72,7 @@ Commands:
   image-diff
            Compare two PNG images; optionally write where they differ
   schema   Write the glTF custom properties schema of a game (for editors)
+  bake     Work out the light that bounces around in a level, into a file
   strings  All texts of a game in one table for a spreadsheet, and back; what is
            missing, unused or there twice
   blender  Put the add-on into Blender that exports to the game when you save
@@ -171,6 +175,14 @@ fn run(args: &[String]) -> Result<String, String> {
             let dir = std::env::current_dir().map_err(|e| format!("can't read the current folder: {e}"))?;
             schema::schema_command(&options, &dir)
         }
+        "bake" => {
+            if rest.iter().any(|a| a == "-h" || a == "--help") {
+                return Ok(bake::USAGE.to_string());
+            }
+            let options = bake::Options::parse(rest)?;
+            let dir = std::env::current_dir().map_err(|e| format!("can't read the current folder: {e}"))?;
+            bake::bake_command(&options, &dir)
+        }
         "strings" => {
             if rest.iter().any(|a| a == "-h" || a == "--help") {
                 return Ok(strings::USAGE.to_string());
@@ -211,6 +223,7 @@ fn run(args: &[String]) -> Result<String, String> {
             Some("pack") => Ok(pack::USAGE.to_string()),
             Some("cook") => Ok(cook::USAGE.to_string()),
             Some("schema") => Ok(schema::USAGE.to_string()),
+            Some("bake") => Ok(bake::USAGE.to_string()),
             Some("strings") => Ok(strings::USAGE.to_string()),
             Some("blender") => Ok(blender::USAGE.to_string()),
             #[cfg(feature = "textures")]

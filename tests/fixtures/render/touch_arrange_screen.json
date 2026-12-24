@@ -12,6 +12,6 @@
   "adapter": "Apple M4 Max",
   "backend": "Metal",
   "driver": "unknown",
-  "checksum": "947923dc30ce85cb",
-  "reason": "new test: the ready-made touch arrange screen"
+  "checksum": "ff842193b7ddfb03",
+  "reason": "The UI's default look (round corners, see-through panels, slider and list bars) and the battle's simulation changed; the references had not followed"
 }

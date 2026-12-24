@@ -16,17 +16,17 @@ use crate::error::Error;
 use crate::render::Material;
 use crate::three::{MaterialDesc, MeshData, ModelMaterials};
 
-/// Leaves a model out of [`LightBakeScene::add_world`]: something that
-/// moves (a door, a vehicle, a character), which shouldn't block or bounce
-/// the baked light nor get a lightmap. It is lit by the probe volume.
+/// Leaves a model or a lamp out of [`LightBakeScene::add_world`]: something
+/// that moves (a door, a vehicle, a character, a torch), which shouldn't
+/// block, bounce or give baked light nor get a lightmap. It is lit by the
+/// probe volume. In a level file it is `"Unbaked": null`.
 ///
 /// ```
 /// # use ponko::prelude::*;
 /// let mut world = World::new();
 /// world.spawn((ponko::d3::Transform::default(), ponko::render::Unbaked));
 /// ```
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ponko_ecs::Component)]
-#[component(no_reflect)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, ponko_ecs::Component)]
 pub struct Unbaked;
 
 /// A kept mesh and its parts' materials.

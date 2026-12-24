@@ -1367,7 +1367,8 @@ pub struct PostUniform {
     /// camera's motion; identity when there is none). See [`motion`](Self::motion).
     pub motion: [[f32; 4]; 4],
     /// Motion blur: x the share of the motion smeared (0 off), y the
-    /// longest smear as a share of the scene's height.
+    /// longest smear as a share of the scene's height, z the depth from which
+    /// on something is held in the hand and stays sharp (0 nothing is).
     pub blur: [f32; 4],
     /// Film grain: x intensity (0 off), y response, z this frame's seed.
     pub grain: [f32; 4],
@@ -1513,7 +1514,7 @@ impl PostUniform {
             0.0
         };
         if strength > 0.0 {
-            self.blur = [strength, Post::MAX_MOTION_BLUR, 0.0, 0.0];
+            self.blur = [strength, Post::MAX_MOTION_BLUR, self.blur[2], 0.0];
             if let Some(previous) = previous {
                 let inverse = current.inverse();
                 if inverse.is_finite() {

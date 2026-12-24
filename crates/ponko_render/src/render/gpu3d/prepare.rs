@@ -654,6 +654,7 @@ impl Renderer3D {
         } else {
             (0.1, 1000.0)
         };
+        self.post.held = frame.view_model.is_some();
         self.post.prepare(
             (device, queue),
             post,

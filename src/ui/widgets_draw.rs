@@ -1020,7 +1020,7 @@ mod tests {
         ui.show_hud(bar);
         let textured = guide_hud(&mut ui);
         let image = crate::ui::UiPaint {
-            texture: Some(crate::texture::Texture::new(1, 4, 4)),
+            texture: Some(crate::texture::Texture::new(1, 4, 4).into()),
             ..Default::default()
         };
         ui.node_mut(textured).unwrap().paint = image;

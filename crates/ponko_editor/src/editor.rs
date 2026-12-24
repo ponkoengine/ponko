@@ -124,6 +124,8 @@ pub struct Editor {
     pub game: GameView,
     /// Games that run without the editor's doing.
     pub elsewhere: Elsewhere,
+    /// The levels whose light is being baked.
+    pub bakes: crate::bake::Bakes,
     pub log: Log,
     pub thumbnails: Thumbnails,
     pub toasts: Vec<Toast>,
@@ -233,6 +235,7 @@ impl Editor {
             running: crate::running::Running::default(),
             game: GameView::new(ctx),
             elsewhere: Elsewhere::default(),
+            bakes: crate::bake::Bakes::default(),
             log: Log::default(),
             thumbnails: Thumbnails::default(),
             toasts: Vec::new(),
@@ -774,6 +777,7 @@ impl Editor {
         for event in self.runner.poll() {
             self.take_played(event);
         }
+        crate::bake::poll(self);
         self.update_running();
         self.update_game();
         self.update_elsewhere();
