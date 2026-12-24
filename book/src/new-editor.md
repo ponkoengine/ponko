@@ -478,7 +478,8 @@ game and not the level, they have an orange frame.
 
 - **Pick** something in the game: hold **Alt** (Option on a Mac) and
   click it, or press the crosshair and click. The game pauses, and the inspector
-  shows it.
+  shows it. As long as the game is paused, a frame in the Game tab shows
+  where it is.
 - **Change** a value, and the game has it at once. Below it stand what it was
   and what it is, with **Keep in the level**, or in its prefab, which writes it
   there as a step you can undo, and **Undo**. When the game ends, a list shows
@@ -497,7 +498,25 @@ the game from the next Play.
 
 In a [lockstep](lockstep.md) game nothing can be changed: it would drive the
 players apart. A client can't change what the server says; look into the
-server's game for that. Games that the editor didn't start aren't shown.
+server's game for that.
+
+### A game that was started elsewhere
+
+A game doesn't have to be started by the editor to be looked into. Start it
+yourself with `PONKO_CONTROL=1`, from a terminal or your code editor's
+debugger:
+
+```sh
+PONKO_CONTROL=1 cargo run
+```
+
+Then use **Play > Look into a Game Started Elsewhere**, or choose it in the
+menu beside **Play**, which lists all that run. It keeps its own window, and
+what it prints stays in its terminal; everything above works as with **Play**.
+The broken chain beside **Play** lets go of it: the game goes on. A game in a
+browser is in the list too while `ponko-mcp --web-bridge` holds its tab, see
+[the control endpoint](control.md#controlling-a-browser-tab). One on a phone
+can't be reached: a game only listens on the device it runs on.
 
 ## Files
 

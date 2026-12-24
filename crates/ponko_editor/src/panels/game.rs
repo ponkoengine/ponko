@@ -67,8 +67,14 @@ pub fn full(ui: &mut Ui, editor: &mut Editor) {
 }
 
 fn nothing(ui: &mut Ui, editor: &mut Editor) {
-    let away = editor.runner.game().is_some();
-    let (title, text) = if away {
+    let attached = editor.runner.attached().is_some();
+    let away = editor.runner.game().is_some() && !attached;
+    let (title, text) = if attached {
+        (
+            "The game was started elsewhere",
+            "Its picture is there. The Running page shows what is in it.",
+        )
+    } else if away {
         ("The game has a window of its own", "It can play in here as well.")
     } else {
         ("No game runs", "It plays in here, beside the level.")
@@ -357,6 +363,10 @@ fn game(ui: &mut Ui, editor: &mut Editor, player: usize, cell: Rect, exact: bool
         ui.painter().rect_stroke(rect, corner, line, StrokeKind::Outside);
     }
     let paused = editor.runner.games().any(|g| g.player == player && g.paused);
+    if paused && !ended && editor.running.shown && editor.running.player == player {
+        // While the game goes on it would lag behind.
+        outline(ui, rect, screen.points(), &editor.running.corners);
+    }
     if paused && !ended {
         let at = rect.center_top() + Vec2::new(0.0, space::M);
         pill(ui, at, Align2::CENTER_TOP, &format!("{}  Paused", icons::PAUSE));
@@ -392,6 +402,34 @@ fn game(ui: &mut Ui, editor: &mut Editor, player: usize, cell: Rect, exact: bool
         shown,
     };
     editor.game.seat(ui.ctx(), seat);
+}
+
+/// A line around what the inspector shows of the game.
+fn outline(ui: &Ui, rect: Rect, screen: ponko::prelude::Vec2, corners: &[Option<[f32; 2]>]) {
+    let at = |i: usize| {
+        let [x, y] = corners[i]?;
+        Some(rect.min + Vec2::new(x / screen.x, y / screen.y) * rect.size())
+    };
+    let sides: Vec<(usize, usize)> = match corners.len() {
+        4 => (0..4).map(|i| (i, (i + 1) % 4)).collect(),
+        // Two corners of a box have a side between them if one bit differs.
+        8 => (0..8_usize)
+            .flat_map(|i| [1, 2, 4].map(|bit| (i, i | bit)))
+            .filter(|(a, b)| a != b)
+            .collect(),
+        _ => return,
+    };
+    let painter = ui.painter_at(rect.intersect(ui.clip_rect()));
+    let sides: Vec<[Pos2; 2]> = sides.into_iter().filter_map(|(a, b)| Some([at(a)?, at(b)?])).collect();
+    // The dark one keeps it visible on what has the same colour.
+    for line in [
+        Stroke::new(3.5, Color32::from_black_alpha(150)),
+        Stroke::new(1.5, theme(ui).accent),
+    ] {
+        for side in &sides {
+            painter.line_segment(*side, line);
+        }
+    }
 }
 
 /// What a phone has in its screen, at `scale` points to each of its own.

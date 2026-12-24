@@ -578,27 +578,21 @@ fn question(ui: &mut Ui, editor: &mut Editor) {
         Leaving::Window => "Quit",
         Leaving::Project | Leaving::NewProject | Leaving::OpenProject(_) | Leaving::Level(_) => "Close",
     };
-    let frame = Frame::new().fill(t.selected).inner_margin(Margin::symmetric(14, 8));
-    Panel::top("question")
-        .frame(frame)
-        .show_separator_line(false)
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(icon(icons::WARNING_CIRCLE).color(t.accent));
-                ui.label(text);
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if widgets::main_button(ui, "", &format!("Save and {}", leave.to_lowercase())).clicked() {
-                        editor.answer_leaving(true);
-                    }
-                    if ui.button(format!("{leave} without saving")).clicked() {
-                        editor.answer_leaving(false);
-                    }
-                    if ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                        editor.leaving = None;
-                    }
-                });
-            });
+    widgets::bar(ui, "question", |ui| {
+        ui.label(icon(icons::WARNING_CIRCLE).color(t.accent));
+        ui.label(text);
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if widgets::main_button(ui, "", &format!("Save and {}", leave.to_lowercase())).clicked() {
+                editor.answer_leaving(true);
+            }
+            if ui.button(format!("{leave} without saving")).clicked() {
+                editor.answer_leaving(false);
+            }
+            if ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                editor.leaving = None;
+            }
         });
+    });
 }
 
 fn toasts(ctx: &egui::Context, editor: &mut Editor) {

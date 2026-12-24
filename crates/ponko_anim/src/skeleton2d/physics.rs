@@ -18,7 +18,8 @@ use glam::{Affine2, Mat2, Vec2};
 /// share of speed kept per sixtieth of a second, `mass` the weight that
 /// `strength`, `wind` and `gravity` push, `inertia` how much of the bone's
 /// own movement it resists (0 none, 1 all), and `wind` (+x) and `gravity`
-/// (down, +y) are scaled by `reference_scale`.
+/// (down, +y) are scaled by `reference_scale`. Both keep their direction in
+/// the world, however the entity is turned or flipped.
 ///
 /// ```
 /// # use ponko_anim::ponko;
@@ -170,17 +171,20 @@ impl Spring {
 /// Advances `spring` by `delta` seconds and moves the bone whose
 /// skeleton-space matrix is `m` (rest length `length`), as constraint `c`
 /// with keyed values `v` says (Spine's physics, mirrored to y-down: gravity
-/// pulls +y and angles turn clockwise).
+/// pulls +y and angles turn clockwise). `to_skeleton` turns a direction of
+/// the world, where wind and gravity push, into the skeleton's space.
 #[allow(clippy::many_single_char_names)]
 pub(crate) fn apply(
     c: &PhysicsConstraint,
     v: [f32; PHYSICS_VALUES],
     length: f32,
     delta: f32,
+    to_skeleton: Mat2,
     spring: &mut Spring,
     m: &mut Affine2,
 ) {
     let [inertia, strength, damping, mass, wind, gravity, mix] = v;
+    let Vec2 { x: wind, y: gravity } = to_skeleton * Vec2::new(wind, gravity);
     if mix == 0.0 {
         return;
     }
@@ -330,10 +334,10 @@ mod tests {
         c.x = 1.0;
         let mut spring = Spring::default();
         let mut m = Affine2::IDENTITY;
-        apply(&c, c.values(), 0.0, 0.0, &mut spring, &mut m);
+        apply(&c, c.values(), 0.0, 0.0, Mat2::IDENTITY, &mut spring, &mut m);
         assert_eq!(m.translation, Vec2::ZERO);
         let mut m = Affine2::from_translation(Vec2::new(10.0, 0.0));
-        apply(&c, c.values(), 0.0, 1.0 / 60.0, &mut spring, &mut m);
+        apply(&c, c.values(), 0.0, 1.0 / 60.0, Mat2::IDENTITY, &mut spring, &mut m);
         // Inertia 1: offset -10. One step: velocity += (0 - (-10) * 100) *
         // (1 / 60) = 16.667; offset += 16.667 / 60 = -9.7222; the bone
         // shows at 10 - 9.7222.
