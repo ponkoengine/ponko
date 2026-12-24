@@ -714,7 +714,7 @@ fn show_prompt(ctx: &mut Ctx, state: &mut Interact, user: Entity) {
         return;
     };
     if uses.action != prompt.action {
-        ctx.ui.set_text(prompt.keys, &format!("[action=\"{}\"]", uses.action));
+        ctx.ui.set_text(prompt.keys, format!("[action=\"{}\"]", uses.action));
         prompt.action.clone_from(&uses.action);
     }
     let Some(usable) = ctx.world.get::<Usable>(thing) else {
