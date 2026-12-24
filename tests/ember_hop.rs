@@ -111,12 +111,17 @@ fn a_level_spawns_from_its_file_with_autotiled_ground_prefabs_and_sensors() {
     assert_eq!(world.query::<&Drip>().iter().count(), 3);
     assert_eq!(world.query::<&Checkpoint>().iter().count(), 1);
     // The way out is a prefab with children: the lantern and its embers.
-    let parts = world
-        .query::<(&Exit, &PrefabParts)>()
+    let exit = world
+        .query::<(&d2::Transform, &Exit, &PrefabParts)>()
         .iter()
-        .map(|(_, p)| p.0.len())
+        .map(|(t, _, p)| (t.position, p.0.clone()))
         .next();
-    assert_eq!(parts, Some(2));
+    let (post, parts) = exit.expect("a way out");
+    assert_eq!(parts.len(), 2);
+    for part in parts {
+        let at = world.get::<d2::Transform>(part).unwrap().position;
+        assert_eq!(at, post + vec2(6.0, -2.0), "on the arm of the post");
+    }
     // The ground is one rock tile in the file; autotiling picks the piece by
     // its neighbours (N 1, E 2, S 4, W 8). The start stands on open ground: the
     // cell under it has rock east, south and west but not north.
