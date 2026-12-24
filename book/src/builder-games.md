@@ -41,7 +41,7 @@ follows them once a frame.
 
 You get four things for it: a test plays half a year in seconds, sixteen times
 the speed gives the same result as once, a loaded game needs no code of its own
-to be drawn, and so doesn't an undo.
+to be drawn, and neither does an undo.
 
 This is all that a save of the example holds, together with the roads:
 
