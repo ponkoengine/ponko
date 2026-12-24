@@ -243,6 +243,8 @@ pub struct Graphics {
     /// and particles are drawn (`Ctx::note_seen2d`).
     pub(crate) seen2d: crate::camera2d::Seen2D,
     pub(crate) backdrops: BackdropView,
+    /// The values the game's shaders declare.
+    pub(crate) declared: crate::shader_api::Declared,
     /// The latest compile of each of the game's shaders (`Graphics::shader_status`).
     pub(crate) shader_statuses: Vec<crate::render::ShaderStatus>,
     pub(crate) screenshots: Vec<ScreenshotRequest>,
@@ -1808,6 +1810,7 @@ impl Graphics {
             lights2d: Default::default(),
             seen2d: Default::default(),
             backdrops: Default::default(),
+            declared: Default::default(),
             shader_statuses: Vec::new(),
             screenshots: Vec::new(),
             #[cfg(feature = "3d")]
