@@ -101,6 +101,17 @@ static ponko::action_map wheel_and_mouse() {
 }
 // ANCHOR_END: wheel_and_mouse
 
+// ANCHOR: presses
+static ponko::action_map presses() {
+    using binding = ponko::action_binding;
+    ponko::action_map map;
+    map.button("open", {binding::key(PONKO_KEY_E).held(0.5f)});
+    map.button("dash", {binding::key(PONKO_KEY_D).twice()});
+    map.button("save", {binding::key(PONKO_KEY_S).with(PONKO_KEY_LEFT_CTRL)});
+    return map;
+}
+// ANCHOR_END: presses
+
 // ANCHOR: pressed_this_frame
 // A rebinding prompt: bind whatever button-like input the player presses next.
 static bool rebind_jump(ponko::ctx& ctx) {
@@ -1586,6 +1597,15 @@ struct Tuning { float speed; float damage; };
 }
 // ANCHOR_END: data_files
 
+// ANCHOR: load_list
+struct Wave { float at; std::uint32_t enemies = 10; };
+
+[[maybe_unused]] static std::vector<Wave> load_waves(ponko::ctx& ctx) {
+    // {"waves": [{"at": 5}, {"at": 30, "enemies": 25}]}
+    return ctx.load_list<Wave>("waves.json", {ponko::field("at", &Wave::at), ponko::field("enemies", &Wave::enemies)}, "waves");
+}
+// ANCHOR_END: load_list
+
 // ANCHOR: loader_failure
 [[maybe_unused]] static void load_tables(ponko::ctx& ctx) {
     // Setup code: a missing file is a bug, so this throws ponko::error (which Rust panics for).
@@ -2091,6 +2111,16 @@ static void quick_save(ponko::ctx& ctx) { ctx.save_world("quick"); }   // saves/
 static void quick_load(ponko::ctx& ctx) { ctx.load_world("quick"); }
 // ANCHOR_END: storage
 
+// ANCHOR: save_slots
+static std::vector<std::string> load_menu(ponko::ctx& ctx) {
+    ctx.save_slot("slot1", "Forest, level 7", true);   // with a picture
+    std::vector<std::string> rows;
+    for (const ponko::save_slot_info& slot : ctx.save_slots())   // the newest first
+        rows.push_back(slot.loads() ? slot.text : slot.name + " can't be loaded");
+    return rows;
+}
+// ANCHOR_END: save_slots
+
 // ANCHOR: storage_json
 // The player's progress: a plain struct, described once so it reads and writes as JSON.
 struct Progress { std::uint32_t best = 0, wins = 0; };
@@ -2132,6 +2162,9 @@ static void storage_keeps_files_between_runs() {
         ctx.world().reflect<Palm>({ponko::field("height", &Palm::height)});
         ctx.world().spawn(Palm{3});
         quick_save(ctx);
+        const auto rows = load_menu(ctx);
+        if (rows.size() != 2 || std::find(rows.begin(), rows.end(), "Forest, level 7") == rows.end()) std::abort();
+        ctx.delete_world("slot1");
     });
     auto world = ponko::game("guide", 1, 1).data_dir("guide-storage").run_headless(0, [](ponko::ctx& ctx) {
         if (saved_volume(ctx) != 0.25f) { std::fprintf(stderr, "volume %f\n", double(saved_volume(ctx))); std::abort(); }
@@ -6588,6 +6621,11 @@ int main() {
     localized_text_snippet();
     action_map_snippet();
     pressed_this_frame_snippet();
+    ponko::game("presses", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
+        ctx.set_actions(presses());
+        ctx.feed_input(ponko::input_event::key(PONKO_KEY_S, true));
+        if (ctx.action_down("save")) throw std::runtime_error("S alone saved");
+    });
     ponko::game("forest guide", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
         auto look = ctx.create_material(ponko::material_of(ponko::colors::white));
         auto trunk = ctx.create_mesh(ponko::mesh_data::cube(1), look);

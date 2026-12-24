@@ -1,12 +1,14 @@
 //! Reading an action map back (Rust `ActionMap::get` and `ActionMap::iter`)
 //! and changing one installed action (`Input::set_action`).
-use crate::actions::{PonkoActionBinding, PonkoActionMap, PonkoActionSource, action_from_c, map_mut, pads_to_c};
+use crate::actions::{
+    PonkoActionBinding, PonkoActionMap, PonkoActionSource, action_from_c, button_to_c, map_mut, pads_to_c,
+};
 use crate::ctx::{ctx_access, out, text};
 use crate::perf::write_text;
-use crate::touch::{gesture_axis_to_c, gesture_to_c};
+use crate::touch::gesture_axis_to_c;
 use crate::{Failure, PonkoCtx, PonkoStatus, boundary, error, invalid};
 use ponko::input::GamepadStick;
-use ponko::prelude::{Action, ActionMap, Axis2Binding, AxisBinding, ButtonBinding, PressedInput};
+use ponko::prelude::{Action, ActionMap, Axis2Binding, AxisBinding, PressedInput};
 use std::ffi::c_char;
 
 /// # Safety
@@ -21,50 +23,16 @@ unsafe fn map_ref<'a>(map: *const PonkoActionMap) -> Result<&'a ActionMap, Failu
 /// `action`'s kind (0 button, 1 scalar, 2 vector) and its sources as the
 /// descriptions `ponko_action_map_set` takes.
 pub(crate) fn action_to_c(action: &Action) -> Result<(u32, Vec<PonkoActionBinding>), Failure> {
-    let blank = PonkoActionBinding {
-        kind: 0,
-        pad: 0,
-        first: 0,
-        second: 0,
-        third: 0,
-        fourth: 0,
-        deadzone: 0.0,
-    };
     let source = |kind: PonkoActionSource| PonkoActionBinding {
         kind: kind as u32,
-        ..blank
+        ..Default::default()
     };
     use PonkoActionSource::*;
     Ok(match action {
         Action::Button(list) => (
             0,
             list.iter()
-                .map(|b| {
-                    Ok(match *b {
-                        ButtonBinding::Key(k) => PonkoActionBinding {
-                            first: k as u32,
-                            ..source(PONKO_ACTION_KEY)
-                        },
-                        ButtonBinding::Mouse(m) => PonkoActionBinding {
-                            first: m as u32,
-                            ..source(PONKO_ACTION_MOUSE)
-                        },
-                        ButtonBinding::Gamepad { pad, button } => PonkoActionBinding {
-                            pad: pads_to_c(pad).ok_or_else(|| invalid("action source is not supported by this ABI"))?,
-                            first: button as u32,
-                            ..source(PONKO_ACTION_GAMEPAD_BUTTON)
-                        },
-                        ButtonBinding::Gesture(g) => PonkoActionBinding {
-                            first: gesture_to_c(g),
-                            ..source(PONKO_ACTION_GESTURE)
-                        },
-                        ButtonBinding::Wheel(step) => PonkoActionBinding {
-                            first: step as u32,
-                            ..source(PONKO_ACTION_WHEEL)
-                        },
-                        _ => return Err(invalid("action source is not supported by this ABI")),
-                    })
-                })
+                .map(|b| button_to_c(b).ok_or_else(|| invalid("action source is not supported by this ABI")))
                 .collect::<Result<_, _>>()?,
         ),
         Action::Axis(list) => (
