@@ -39,6 +39,7 @@ struct Mixed {
     images: Vec<String>,
 }
 
+/// # Material files
 impl Ctx {
     /// Loads a material file: what a surface looks like, in a file of its
     /// own that many things can use, like `materials/stone.json`:
@@ -49,7 +50,7 @@ impl Ctx {
     ///   "roughness": 0.35, "normal_texture": "stone_n.png", "tiling": [2, 2] }
     /// ```
     ///
-    /// Give what it returns to an entity with a [`Model`](crate::d3::Model).
+    /// Give what it returns to an entity with a [`Model`](crate::render::Model).
     /// Loading the same file again gives the same material, and while the
     /// game runs a changed file changes it everywhere (hot reload).
     /// [`MaterialFile`] has every key; levels name one with
@@ -110,6 +111,23 @@ impl Graphics {
         }
         let read = self.read_material(path)?;
         Ok(self.make_file_material(path, read))
+    }
+
+    /// The images that making the material of file `path` loads as they are:
+    /// not those that are mixed into others. None if it is made already, or
+    /// can't be.
+    pub(crate) fn images_of_material(&self, path: &str) -> Vec<String> {
+        if self.has_file_material(path) {
+            return Vec::new();
+        }
+        let Ok(ReadMaterial { file, .. }) = self.read_material(path) else {
+            return Vec::new();
+        };
+        let mixed = [&file.occlusion_texture, &file.roughness_texture, &file.metallic_texture];
+        let packed = file.orm_texture.filter(|_| mixed.iter().all(|m| m.is_none()));
+        let bumps = file.normal_texture.filter(|_| file.normal_directx != Some(true));
+        let images = [file.base_color_texture, file.emissive_texture, bumps, packed];
+        images.into_iter().flatten().collect()
     }
 
     pub(crate) fn has_file_material(&self, path: &str) -> bool {

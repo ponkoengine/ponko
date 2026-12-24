@@ -17,7 +17,7 @@ use crate::render::batch::SpriteInstance;
 use crate::render::batch::{FULL_UV, uv_region};
 use crate::render::{FrameStatus, Renderer, Screenshot};
 use crate::spatial::SpatialGrid;
-use crate::stand_in::{Missing, Named};
+use crate::stand_in::Missing;
 use crate::text::Font;
 use crate::texture::{Resized, Texture, inside};
 use crate::time::{FrameTiming, Time};
@@ -264,7 +264,7 @@ pub struct Ctx {
     pub(crate) wipes: crate::wipe::Wipes,
     /// The shake that is laid over the cameras until the next frame.
     pub(crate) shaken: Option<crate::camera::shake::Shaken>,
-    /// The screens of [`Game::state_screen`](crate::Game::state_screen) that are up.
+    /// The screens of [`Game::state_screen`](crate::game::Game::state_screen) that are up.
     pub(crate) screens_up: crate::state::ScreensUp,
     /// Where the control endpoint listens, if it's on.
     pub(crate) control_addr: Option<std::net::SocketAddr>,
@@ -480,6 +480,7 @@ pub struct Ctx {
     pub(crate) options: Option<Box<crate::options::Open>>,
 }
 
+/// # The game, its window and its chance
 impl Ctx {
     /// [`Ctx::new`] on the heap, for the game loops: a `Ctx` is tens of
     /// kilobytes, and a debug build copies it from frame to frame while it
@@ -499,6 +500,7 @@ impl Ctx {
         crate::reflect::WorldReflect::reflect::<crate::attach::Attached>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::scene::PrefabParts>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::level_memory::BelongsToLevel>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::scene::SceneRoot>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::net::Shared>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::Children>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::EntityName>(&mut world);
@@ -731,7 +733,7 @@ impl Ctx {
     }
 
     /// Whether frames are drawn: in a window, or without one
-    /// ([`Game::draw_offscreen`](crate::Game::draw_offscreen)).
+    /// ([`Game::draw_offscreen`](crate::game::Game::draw_offscreen)).
     pub(crate) fn draws_frames(&self) -> bool {
         !self.headless || self.gfx.renderer.is_some()
     }
@@ -1558,7 +1560,7 @@ impl Ctx {
         self.stand_with_roots::<StyledSprite>(first);
     }
 
-    /// The GPU a [`Game::draw_offscreen`](crate::Game::draw_offscreen) run
+    /// The GPU a [`Game::draw_offscreen`](crate::game::Game::draw_offscreen) run
     /// draws on (name and backend), or `None` without a renderer. Unstable
     /// (`bench-internals`).
     #[doc(hidden)]
@@ -1665,63 +1667,6 @@ impl Ctx {
     /// ```
     pub fn load_scene_assets(&mut self, json: &serde_json::Value) -> Result<(), crate::error::Error> {
         self.load_assets_named(json, Missing::Fails)
-    }
-
-    /// Loads the assets `json` names, as a level or a prefab that is opened
-    /// does with [`Missing::StandsIn`].
-    pub(crate) fn load_assets_named(
-        &mut self,
-        json: &serde_json::Value,
-        missing: Missing,
-    ) -> Result<(), crate::error::Error> {
-        #[cfg(feature = "3d")]
-        use crate::reflect::MATERIALS;
-        let mut names = Vec::new();
-        crate::reflect::asset_names(json, "Sprite", "texture", &mut names);
-        crate::reflect::asset_names(json, "ParticleEmitter2D", "texture", &mut names);
-        crate::reflect::asset_names(json, "Animation", "texture", &mut names);
-        for name in names.drain(..) {
-            self.load_named(Named::Texture, &name, missing)?;
-        }
-        self.load_clips_named(json, missing)?;
-        crate::reflect::asset_names(json, "Skeleton2D", "skeleton", &mut names);
-        for name in names.drain(..) {
-            self.load_named(Named::Skeleton2d, &name, missing)?;
-        }
-        crate::reflect::asset_names(json, "SpriteMaterial", "file", &mut names);
-        for name in names.drain(..) {
-            self.gfx.named_sprite_material(&name);
-        }
-        #[cfg(feature = "3d")]
-        {
-            crate::reflect::asset_names(json, "Model", "mesh", &mut names);
-            crate::reflect::asset_names(json, "ShadowMesh", "mesh", &mut names);
-            crate::reflect::mesh_names_within(json, &mut names);
-            names.sort_unstable();
-            names.dedup();
-            for name in names.drain(..) {
-                self.load_named(Named::Mesh, &name, missing)?;
-            }
-            crate::reflect::names_within(json, &MATERIALS, "texture", &mut names);
-            for name in names.drain(..) {
-                self.load_named(Named::ModelTexture, &name, missing)?;
-            }
-            crate::reflect::names_within(json, &MATERIALS, "file", &mut names);
-            for name in names.drain(..) {
-                self.gfx.named_material(&name);
-            }
-            crate::reflect::asset_names(json, "AudioSource3D", "sound", &mut names);
-            for name in names.drain(..) {
-                self.load_named(Named::Sound, &name, missing)?;
-            }
-            crate::reflect::asset_names(json, "Text3D", "font", &mut names);
-            for name in names {
-                self.load_named(Named::Font, &name, missing)?;
-            }
-        }
-        #[cfg(feature = "physics3d")]
-        self.load_collider_files(json, missing)?;
-        self.load_scene_asset_fields(json, missing)
     }
 
     /// Reloads textures, fonts, sounds and data files that changed (checked a few times a second).

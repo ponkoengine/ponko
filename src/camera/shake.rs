@@ -206,6 +206,7 @@ impl CameraShake {
     }
 }
 
+/// # Shaking the camera
 impl crate::ctx::Ctx {
     /// Shakes the main camera, 2D and 3D: 0.2 for a bump, 0.5 for a hit, 1
     /// for an explosion next to it. It adds up with every call (to 1 at

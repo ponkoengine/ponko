@@ -1181,6 +1181,7 @@ impl crate::input::Input {
     }
 }
 
+/// # Playing a recorded scenario
 impl Ctx {
     /// Starts `scenario` on the next simulation tick, which is its tick 0,
     /// replacing (and cancelling) one that is running. Use it from systems and

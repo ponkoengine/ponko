@@ -643,7 +643,8 @@ ctx.level_memory().forget("rooms/crypt.tmx"); // it starts over; forget_all() fo
 
 Take `BelongsToLevel` off an object to carry it out: it is gone in its room
 and lives on. In Tiled an object is known by its id, in LDtk by its `iid`, in
-a [glTF file](blender.md) by its node's path. A level's name is its path,
+a [glTF file](blender.md) by its node's path, in a level file of the editor
+(`levels/cave.json`) by its id. A level's name is its path,
 with `#` and the level for an LDtk project. To have one file as several
 places, name each with `enter_level_as`. `despawn_level` on an entered level
 forgets what happened since it was entered.

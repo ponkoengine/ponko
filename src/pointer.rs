@@ -604,6 +604,7 @@ fn inside(t: &Transform2D, size: Vec2, pivot: Vec2, at: Vec2) -> Option<Vec2> {
 /// then in the world's order.
 type Order = (f32, u8);
 
+/// # The pointer on world objects
 impl Ctx {
     /// The things with `C` that are seen in `rect` (window pixels): sprites
     /// and models whose middle is in it. For a

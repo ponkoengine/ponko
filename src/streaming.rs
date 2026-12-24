@@ -674,6 +674,7 @@ pub(crate) enum Step {
     Dropped,
 }
 
+/// # Waiting for uploads
 impl Ctx {
     /// The engine's per-frame streaming work, before the game's systems:
     /// streamed LOD groups ask for their levels, then the upload step.
