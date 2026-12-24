@@ -159,8 +159,8 @@ macro_rules! template {
     };
 }
 
-const TWO_D: Files = template!("2d", "tests/game.rs", "assets/levels/main.json");
-const THREE_D: Files = template!("3d", "tests/game.rs", "assets/levels/main.json");
+const TWO_D: Files = template!("2d", "tests/game.rs", "assets/levels/main.json", "assets/input.json");
+const THREE_D: Files = template!("3d", "tests/game.rs", "assets/levels/main.json", "assets/input.json");
 const HEADLESS: Files = template!("headless", "tests/sim.rs");
 const SERVER: Files = template!(
     "server",

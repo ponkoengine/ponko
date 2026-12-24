@@ -48,7 +48,7 @@ impl LevelClasses {
     }
 
     /// Says something about a level, once however often the level spawns.
-    pub(super) fn say_once(&mut self, message: String) {
+    pub(crate) fn say_once(&mut self, message: String) {
         if !self.reported.contains(&message) {
             eprintln!("ponko: {message}");
             self.reported.insert(message);
@@ -140,7 +140,9 @@ impl LevelEntity<'_> {
     }
 
     /// Everything else, to load a texture or read a resource. Entities you
-    /// spawn with it are yours: [`Ctx::despawn_level`] leaves them.
+    /// spawn with it are yours: [`Ctx::despawn_level`] leaves them, unless
+    /// they hang on this one
+    /// ([`set_parent`](crate::hierarchy::WorldHierarchy::set_parent)).
     pub fn ctx(&mut self) -> &mut Ctx {
         self.ctx
     }

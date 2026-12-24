@@ -4,14 +4,16 @@
 //! test runs it headless for a few ticks and checks that it did its job.
 #![allow(clippy::type_complexity)]
 
+use ponko::actions::InputEvent;
+use ponko::assets::AssetGroup;
 use ponko::d2::*;
 use ponko::prelude::*;
 use ponko::scenario::InputScenario;
-use ponko::tilemap::LevelObject;
+use ponko::tilemap::{LevelObject, LevelOptions};
 use serde::{Deserialize, Serialize};
 
 // ANCHOR: load_level
-#[derive(Component)]
+#[derive(Component, Serialize, Deserialize)]
 struct Hero;
 
 #[derive(Component)]
@@ -74,6 +76,206 @@ fn removing_the_level_removes_what_it_spawned_so_a_restart_can_load_it_again() {
         })
         .run_headless(1);
     assert!(world.query::<&LevelObject>().count() > 0, "loaded again");
+}
+
+// ANCHOR: rooms
+/// A door leads to the room its property "to" names.
+#[derive(Component)]
+struct Door {
+    to: String,
+}
+
+#[derive(Component, Serialize, Deserialize)]
+struct Chest {
+    open: bool,
+}
+
+/// The room the hero is in: part of saves.
+#[derive(Serialize, Deserialize)]
+struct Room(Entity);
+
+fn rooms(game: Game) -> Game {
+    level_objects(game) // the coins of the recipe above
+        .level_class("Door", |e, object| {
+            e.insert(Door { to: object.text("to") });
+        })
+        .level_class("Chest", |e, _| {
+            e.insert(Chest { open: false });
+        })
+        .setup(|ctx| {
+            ctx.world.reflect_resource::<Room>();
+            ctx.world.spawn((Hero, Transform::at(vec2(48.0, 96.0))));
+            go_to(ctx, "rooms/hall.tmx").expect("the first room");
+        })
+        .sim_system(use_doors)
+}
+
+/// Leaves the room as it is, and comes into the other as it was left.
+fn go_to(ctx: &mut Ctx, path: &str) -> Result<(), Error> {
+    if let Some(Room(here)) = ctx.world.remove_resource::<Room>() {
+        ctx.leave_level(here);
+    }
+    let options = LevelOptions::default().forgets("Bat"); // the bats are back each time
+    let room = ctx.enter_level(path, Vec2::ZERO, options)?;
+    ctx.world.insert_resource(Room(room));
+    Ok(())
+}
+
+/// E at a door goes through it. The hero comes out of the door that leads back.
+fn use_doors(ctx: &mut Ctx) {
+    if !ctx.input.key_pressed(Key::E) {
+        return;
+    }
+    let from = ctx
+        .level_name(ctx.world.resource::<Room>().0)
+        .unwrap_or_default()
+        .to_string();
+    let mut heroes = ctx.world.query::<(&Hero, &Transform)>();
+    let Some(hero) = heroes.iter().next().map(|(_, t)| t.position) else {
+        return;
+    };
+    let mut doors = ctx.world.query::<(&Door, &Transform)>();
+    let near = doors.iter().find(|(_, t)| t.position.distance(hero) < 24.0);
+    let Some(to) = near.map(|(door, _)| door.to.clone()) else {
+        return;
+    };
+    go_to(ctx, &to).unwrap_or_else(|e| panic!("the door to {to}: {e}"));
+    let mut doors = ctx.world.query::<(&Door, &Transform)>();
+    let back = doors.iter().find(|(door, _)| door.to == from).map(|(_, t)| t.position);
+    ctx.world.query::<(&Hero, &mut Transform)>().for_each(|(_, t)| {
+        t.position = back.unwrap_or(t.position);
+    });
+}
+// ANCHOR_END: rooms
+
+#[derive(Component)]
+struct Bat;
+
+/// What is in the room the hero is in: its path, the coins, the bats, and
+/// whether the chest is open.
+fn room(ctx: &mut Ctx) -> (String, usize, usize, bool) {
+    let root = ctx.world.resource::<Room>().0;
+    let path = ctx.level_name(root).unwrap().to_string();
+    assert_eq!(ctx.entered_level(&path), Some(root), "the room is the open level");
+    let open = ctx.world.query::<&Chest>().iter().map(|c| c.open).collect::<Vec<_>>();
+    assert_eq!(open.len(), 1, "one chest, of one room");
+    let coins = ctx.world.query::<&Coin>().count();
+    (path, coins, ctx.world.query::<&Bat>().count(), open[0])
+}
+
+#[test]
+fn rooms_are_as_they_were_left_also_in_a_save_and_the_bats_are_back() {
+    fn stand_at_the_door(ctx: &mut Ctx) {
+        let door = ctx
+            .world
+            .query::<(&Door, &Transform)>()
+            .iter()
+            .next()
+            .unwrap()
+            .1
+            .position;
+        ctx.world
+            .query::<(&Hero, &mut Transform)>()
+            .for_each(|(_, t)| t.position = door);
+    }
+    fn take<T: Component>(ctx: &mut Ctx) {
+        let e = ctx.world.query::<(Entity, &T)>().iter().next().unwrap().0;
+        ctx.world.despawn(e);
+    }
+    fn open_the_chest(ctx: &mut Ctx) {
+        ctx.world.query::<&mut Chest>().for_each(|c| c.open = true);
+    }
+    // A storage folder of the test's own, in the system's temp folder.
+    let folder = std::env::temp_dir().join(format!("ponko-cookbook-{}-rooms", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let mut keys = InputScenario::new();
+    for tick in [5, 15, 25] {
+        keys = keys
+            .at(tick, InputEvent::Key(Key::E, true))
+            .at(tick + 1, InputEvent::Key(Key::E, false));
+    }
+    let mut now = 0; // of its own: a load sets the game's clock back
+    let mut steps = move |ctx: &mut Ctx| {
+        match now {
+            2 => {
+                assert_eq!(room(ctx), ("rooms/hall.tmx".into(), 2, 0, false));
+                take::<Coin>(ctx);
+                stand_at_the_door(ctx);
+            }
+            10 => {
+                assert_eq!(room(ctx), ("rooms/crypt.tmx".into(), 0, 1, false));
+                take::<Bat>(ctx);
+                open_the_chest(ctx);
+            }
+            20 => {
+                assert_eq!(room(ctx), ("rooms/hall.tmx".into(), 1, 0, false), "one coin is taken");
+                open_the_chest(ctx);
+                ctx.save_world("quick").unwrap();
+                take::<Coin>(ctx);
+            }
+            22 => {
+                ctx.load_world("quick").unwrap();
+                assert_eq!(room(ctx), ("rooms/hall.tmx".into(), 1, 0, true), "the save's");
+            }
+            30 => assert_eq!(room(ctx), ("rooms/crypt.tmx".into(), 0, 1, true), "the bat is back"),
+            _ => {}
+        }
+        now += 1;
+    };
+    rooms(Game::new("rooms", 640, 480).data_dir(&folder))
+        .level_class("Bat", |e, _| {
+            e.insert(Bat);
+        })
+        .sim_system(move |ctx: &mut Ctx| steps(ctx))
+        .run_headless_scenario(keys.duration(35))
+        .1
+        .assert_passed();
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+// ANCHOR: loading_screen
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+enum Stage {
+    Loading,
+    Playing,
+}
+
+fn behind_a_loading_screen(game: Game) -> Game {
+    game.state(Stage::Loading)
+        // The level file and all it names: prefabs, pictures, models, sounds.
+        .loading_state(
+            Stage::Loading,
+            |_| AssetGroup::new("level").scene("levels/cave.json"),
+            Stage::Playing,
+        )
+        .add(Phase::Frame, loading_bar.run_if(in_state(Stage::Loading)))
+        .on_enter(Stage::Playing, |ctx: &mut Ctx| {
+            // Everything is there: no file is read here.
+            ctx.load_scene("levels/cave.json").expect("the level loads");
+        })
+}
+
+fn loading_bar(ctx: &mut Ctx) {
+    let Some(group) = ctx.assets.group("level") else { return };
+    let done = ctx.assets.group_progress(group).fraction();
+    ctx.gfx.draw_rect(Rect::new(100.0, 280.0, 600.0, 40.0), Color::GRAY);
+    ctx.gfx
+        .draw_rect(Rect::new(100.0, 280.0, 600.0 * done, 40.0), Color::WHITE);
+    if let Some(error) = ctx.assets.group_error(group) {
+        ctx.gfx
+            .draw_text(&error.to_string(), vec2(100.0, 340.0), 20.0, Color::RED);
+    }
+}
+// ANCHOR_END: loading_screen
+
+#[test]
+fn the_level_opens_once_all_of_it_is_loaded() {
+    let mut world = behind_a_loading_screen(Game::new("loading", 800, 600))
+        // Headless ticks take no time; this gives the workers some to read.
+        .sim_system(|_: &mut Ctx| std::thread::sleep(std::time::Duration::from_millis(2)))
+        .run_headless(500);
+    assert_eq!(world.resource::<ponko::state::State<Stage>>().get(), &Stage::Playing);
+    assert_eq!(world.query::<&Sprite>().count(), 2, "the crabs of the level");
 }
 
 // ANCHOR: prefab

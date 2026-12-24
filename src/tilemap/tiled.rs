@@ -13,7 +13,7 @@ use super::level::{
     TileInfo, TileLayer, Tileset, decode_error, flag, num, num_or, parse_color, resolve, text,
 };
 use super::xml::{self, Element};
-use super::{TileMap, TileOrder};
+use super::{Decoration, TerrainSet, TileMap, TileOrder};
 use crate::color::Color;
 use crate::error::{Error, ErrorKind};
 
@@ -492,6 +492,8 @@ fn read_tileset(t: &Value, base: &str, reader: &mut Reader) -> Result<Tileset, E
         }
     }
     Ok(Tileset {
+        terrains: TerrainSet::from_tiled(t),
+        decorations: Decoration::from_tiled(t),
         name: text(t, "name").to_string(),
         image: if image.is_empty() {
             String::new()
@@ -689,6 +691,7 @@ impl MapReader<'_, '_> {
                 _ => continue,
             };
             self.layers.push(Layer {
+                id: num(l, "id").map_or(0, |id| id as u32),
                 name,
                 class: text(l, "class").to_string(),
                 offset,

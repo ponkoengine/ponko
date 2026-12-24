@@ -187,6 +187,40 @@ fn a_taken_key_is_refused_or_swapped_and_the_games_own_come_back() {
     });
 }
 
+/// A key is free for an action of another group, and an action that is held
+/// for a while stays so on its new key.
+#[test]
+fn a_new_key_counts_in_its_group_and_keeps_how_it_is_pressed() {
+    let hold = |key: Key| ButtonBinding::Hold {
+        button: Box::new(key.into()),
+        seconds: 0.5,
+    };
+    let setup = move |ctx: &mut Ctx| {
+        let mut map = ActionMap::default();
+        map.button("open", hold(Key::E));
+        map.button("jump", Key::Space);
+        map.button("confirm", Key::Enter);
+        map.group("Menu", ["confirm"]);
+        ctx.input.set_actions(map);
+    };
+    Game::new("groups", 1, 1).setup(setup).run_headless_with(0, move |ctx| {
+        assert!(
+            ctx.settings.rebind("jump", Key::E).is_err(),
+            "held or not, it is the same key"
+        );
+        ctx.settings.rebind("confirm", Key::E).unwrap();
+        ctx.settings.rebind("open", Key::F).unwrap();
+        assert_eq!(ctx.settings.bindings().get("open"), Some(&Action::button(hold(Key::F))));
+        ctx.settings
+            .rebind_and_swap("jump", BindingPart::Whole, Key::F)
+            .unwrap();
+        assert_eq!(
+            ctx.settings.bindings().get("open"),
+            Some(&Action::button(hold(Key::Space)))
+        );
+    });
+}
+
 #[test]
 fn the_players_keys_lie_over_bindings_the_game_sets_later() {
     let mut tick = 0;

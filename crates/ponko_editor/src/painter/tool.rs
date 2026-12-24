@@ -40,6 +40,8 @@ struct Paint {
     right: Option<IVec2>,
     /// Another for every stroke, for the dice.
     seed: u64,
+    /// Only the cells under the pointer change, not the borders around.
+    alone: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -305,6 +307,7 @@ impl Paint {
 
     fn press(&mut self, view: &mut View, p: &mut Painter, at: &At, cell: IVec2, held: egui::Modifiers) {
         self.seed = self.seed.wrapping_add(1);
+        self.alone = held.command && !held.shift;
         let erase = p.mode == Mode::Eraser;
         if p.mode == Mode::Select && !(held.command && held.shift) {
             let how = match (held.shift, held.alt) {
@@ -322,7 +325,7 @@ impl Paint {
             return;
         }
         let Some(layer) = Self::open(p, at) else { return };
-        if !erase && p.stamp.is_empty() {
+        if !erase && p.stamp.is_empty() && p.terrain.is_none() {
             p.say(
                 at.now,
                 "Choose tiles in the Tiles panel, or pick some here with the right button",
@@ -383,7 +386,24 @@ impl Paint {
         let file = &at.target.file;
         let Ok(map) = maps::get(file) else { return };
         let sets = maps::sets(&map, file);
-        let tiles = under.filter_map(|cell| {
+        let under: Vec<IVec2> = under.collect();
+        let ground = p.grounded(&map, &sets, layer, &under, erase, self.alone);
+        let mut bad = false;
+        if let Some(list) = &ground {
+            let unfit = p.unfit.entry((file.clone(), layer)).or_default();
+            for (cell, gid, fits) in list {
+                bad |= !fits;
+                if *fits {
+                    unfit.remove(cell);
+                } else {
+                    unfit.insert(*cell, *gid);
+                }
+            }
+        }
+        let past = |cell: &IVec2| !map.is_infinite() && map.grids.get(&layer).is_some_and(|grid| !grid.contains(*cell));
+        let past = ground.is_some() && under.iter().any(past);
+        let ground = ground.map(|list| list.into_iter().map(|(cell, gid, _)| (cell, gid)).collect::<Vec<_>>());
+        let tiles = under.into_iter().filter(|_| ground.is_none()).filter_map(|cell| {
             let gid = if erase {
                 0
             } else {
@@ -392,15 +412,21 @@ impl Paint {
             // A hole in a stamp leaves what is there.
             (erase || gid != 0).then_some((cell, gid))
         });
-        let (change, lost) = painted(&map, file, layer, tiles);
+        let (change, lost) = painted(&map, file, layer, tiles.chain(ground.iter().flatten().copied()));
         drop(map);
-        if lost {
+        if bad {
+            p.say(
+                at.now,
+                "Some borders have no tile that fits. The terrain's page shows which",
+            );
+        }
+        if lost || past {
             let text = "The map ends here. It can be made to grow in the Tiles panel";
             p.say(at.now, text);
         }
         let Some(change) = change else { return };
         let label = if erase { "Erase Tiles" } else { "Paint Tiles" };
-        let edit = |tx: &mut crate::document::Tx| tx.map(change);
+        let edit = |tx: &mut crate::document::Tx| super::put(tx, change);
         if merge {
             view.doc.edit_merged(label, STROKE, edit);
         } else {
@@ -589,8 +615,9 @@ impl Paint {
                     }
                 }
                 key => {
-                    if let Some(stamp) = digit(key).and_then(|key| p.kept.get(&key).cloned()) {
+                    if let Some((stamp, ground)) = digit(key).and_then(|key| p.kept.get(&key).cloned()) {
                         p.take(stamp);
+                        p.terrain = ground;
                     }
                 }
             }
@@ -623,7 +650,7 @@ impl Paint {
             }
             _ => {
                 if let Some(key) = digit(key).filter(|_| !p.stamp.is_empty()) {
-                    p.kept.insert(key, p.stamp.clone());
+                    p.kept.insert(key, (p.stamp.clone(), p.terrain));
                     p.say(at.now, format!("Kept: {key} takes these tiles in hand again"));
                 }
             }
@@ -660,6 +687,7 @@ impl Paint {
         };
         self.draw_chosen(view, p, lie, by, [lo, hi]);
         let sets = maps::sets(&map, &at.target.file);
+        self.draw_unfit(view, p, at, &map, [lo, hi]);
         self.draw_ghost(view, p, at, &map, &sets, by);
         if let Some((text, until)) = &p.note {
             if at.now < *until {
@@ -713,6 +741,25 @@ impl Paint {
             }
         }
         painter.add(Shape::mesh(fill));
+    }
+
+    /// Marks the cells whose terrain has no tile for its border.
+    fn draw_unfit(&self, view: &View, p: &mut Painter, at: &At, map: &Map, [lo, hi]: [IVec2; 2]) {
+        let Some(layer) = &at.layer else { return };
+        let Some(unfit) = p.unfit.get_mut(&(at.target.file.clone(), layer.id)) else {
+            return;
+        };
+        let Some(grid) = map.grids.get(&layer.id) else { return };
+        // Undone or painted over meanwhile.
+        unfit.retain(|cell, gid| grid.get(*cell) == *gid);
+        let painter = view.painter();
+        for cell in unfit
+            .keys()
+            .filter(|cell| cell.cmpge(lo).all() && cell.cmple(hi).all())
+            .take(GHOSTS)
+        {
+            super::terrain::unfit(&painter, &view.theme, at.lie.rect(view, *cell, *cell));
+        }
     }
 
     /// The tiles that a click would leave.
@@ -786,6 +833,18 @@ impl Paint {
                         around = Some((lie.rect(view, lo, lo + size - 1), size));
                     }
                 },
+            }
+        }
+        let moves = matches!(self.drag, Some(Drag::Move { .. }));
+        if let Some(layer) = at
+            .layer
+            .as_ref()
+            .filter(|_| p.terrain.is_some() && !moves && !tiles.is_empty())
+        {
+            let cells: Vec<IVec2> = tiles.keys().copied().collect();
+            let alone = view.ui.input(|i| i.modifiers.command && !i.modifiers.shift);
+            if let Some(list) = p.grounded(map, sets, layer.id, &cells, false, alone) {
+                tiles = list.into_iter().map(|(cell, gid, _)| (cell, gid)).collect();
             }
         }
         let mut drawn = Drawn::new(view.ui.ctx(), sets);

@@ -111,6 +111,15 @@ impl Set {
         Some(Self::new(0, 1, Some(file.to_path_buf()), file, json, None))
     }
 
+    /// As it is after a change just made.
+    pub fn now(&self) -> Self {
+        let sets = super::get(&self.map).map(|map| super::sets(&map, &self.map));
+        let own = sets
+            .ok()
+            .and_then(|sets| sets.into_iter().find(|set| set.index == self.index));
+        own.unwrap_or_else(|| self.clone())
+    }
+
     fn num(&self, key: &str) -> i32 {
         self.json[key].as_f64().unwrap_or(0.0).clamp(0.0, 1e6) as i32
     }
@@ -205,6 +214,7 @@ impl Set {
         let found = list.into_iter().flatten().find(|tile| tile["id"] == id);
         found.unwrap_or(&Value::Null)
     }
+
     /// The step that has `with` change its JSON.
     pub fn change(&self, with: impl FnOnce(&mut Value)) -> Option<Change> {
         if !self.is_ours() {

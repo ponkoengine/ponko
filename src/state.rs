@@ -724,9 +724,10 @@ pub(crate) struct StateScreen<S> {
     _state: std::marker::PhantomData<S>,
 }
 
+/// `mode` is `None` for a HUD.
 pub(crate) fn state_screen<S: States>(
     state: S,
-    mode: crate::ui::ScreenMode,
+    mode: Option<crate::ui::ScreenMode>,
     mut build: impl FnMut(&mut Ctx) -> crate::ui::UiId + 'static,
 ) -> StateScreen<S> {
     let up: Rc<std::cell::Cell<Option<crate::ui::UiId>>> = Rc::default();
@@ -739,8 +740,12 @@ pub(crate) fn state_screen<S: States>(
                 ctx.screens_up.remove::<S>(old);
             }
             let root = build(ctx);
-            ctx.ui.push_screen_with_mode(root, mode);
-            ctx.screens_up.add(of.clone(), root);
+            if let Some(mode) = mode {
+                ctx.ui.push_screen_with_mode(root, mode);
+                ctx.screens_up.add(of.clone(), root);
+            } else {
+                ctx.ui.show_hud(root);
+            }
             up.set(Some(root));
         },
     ));

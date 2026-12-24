@@ -18,7 +18,7 @@ pub struct Menus;
 impl Plugin for Menus {
     fn build(&self, game: Game) -> Game {
         game.state_screen_file(Screen::Title, TITLE, ScreenMode::Modeless)
-            .state_screen_file(Screen::Playing, HUD, ScreenMode::Modeless)
+            .state_hud(Screen::Playing, HUD)
             .state_screen_file(Screen::Paused, PAUSED, ScreenMode::Modal)
             .state_screen_file(Screen::Lost, LOST, ScreenMode::Modal)
             .state_screen_file(Screen::Won, WON, ScreenMode::Modal)

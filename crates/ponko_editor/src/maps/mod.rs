@@ -7,16 +7,21 @@
 //! step to undo like everything else in a level; it is written when the
 //! level is saved.
 
+pub mod block;
 pub mod cells;
+pub mod decor;
 pub mod guess;
+pub mod look;
 pub mod sets;
 mod stand_in;
+pub mod terrain;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use glam::{IVec2, Vec2, ivec2, vec2};
+use ponko::tilemap::Decoration;
 use serde_json::{Map as Object, Value, json};
 
 use crate::{json, recovery, settings};
@@ -55,6 +60,8 @@ pub struct Layer {
     pub opacity: f32,
     pub offset: Vec2,
     pub parallax: Vec2,
+    /// The layer it holds the decorations of.
+    pub decorates: Option<u32>,
     /// The way to it: its place in the list, or in that of a group.
     way: Vec<usize>,
 }
@@ -813,6 +820,9 @@ impl Map {
                     opacity: from.opacity * num("opacity", 1.0),
                     offset: from.offset + vec2(num("offsetx", 0.0), num("offsety", 0.0)),
                     parallax: from.parallax * vec2(num("parallaxx", 1.0), num("parallaxy", 1.0)),
+                    decorates: property(layer, Decoration::ON)
+                        .and_then(Value::as_u64)
+                        .map(|on| on as u32),
                     way: way.clone(),
                 };
                 here.solid |= ["collision", "collisions"]
@@ -849,6 +859,7 @@ impl Map {
             opacity: 1.0,
             offset: Vec2::ZERO,
             parallax: Vec2::ONE,
+            decorates: None,
             way: Vec::new(),
         };
         let mut out = Vec::new();
