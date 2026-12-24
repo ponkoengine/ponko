@@ -34,10 +34,10 @@ struct Ruler {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Point {
-    at: Vec3,
+pub(super) struct Point {
+    pub at: Vec3,
     /// On a corner or an edge of something.
-    caught: bool,
+    pub caught: bool,
 }
 
 /// The point the pointer at `at` means; with `from` the other end is there.
@@ -69,6 +69,11 @@ fn point(view: &View, at: Vec2, from: Option<Vec3>) -> Option<Point> {
         .extend(0.0)
     };
     Some(Point { at, caught: false })
+}
+
+/// The same for others that draw from point to point.
+pub(super) fn catch(view: &View, at: Vec2, from: Option<Vec3>) -> Option<Point> {
+    point(view, at, from)
 }
 
 /// Whether something else is in front of point `at`, seen under the pointer.

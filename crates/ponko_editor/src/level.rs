@@ -154,6 +154,7 @@ pub struct Level {
     /// Rows of the hierarchy whose contents aren't listed.
     pub closed: HashSet<Item>,
     pub marks: Marks,
+    pub paths: crate::tools::path::Paths,
     /// What the pointer is over.
     pub hover: Option<Id>,
     /// What the step under the pointer in the History changed, and the
@@ -240,6 +241,7 @@ impl Level {
             locked: Ids::default(),
             closed: HashSet::new(),
             marks: Marks::default(),
+            paths: Default::default(),
             hover: None,
             lit: (0, Vec::new()),
             listed: Vec::new(),
