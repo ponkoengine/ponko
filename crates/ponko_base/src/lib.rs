@@ -2,12 +2,19 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![warn(missing_docs)]
 
+// The derives of `ponko_macros` name this crate, here and in its examples.
+extern crate self as ponko_base;
+
 pub mod clock;
 pub mod color;
 pub mod ease;
 pub mod error;
+#[doc(hidden)]
+pub mod floats;
 pub mod math;
 mod noise;
+#[doc(hidden)]
+pub mod notes;
 pub mod random;
 pub mod rect;
 #[doc(hidden)]

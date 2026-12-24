@@ -342,6 +342,16 @@ fn paths() -> Paths {
             Err(_) => continue,
         };
         let name = Ident::new(&name, Span::call_site());
+        // The crates below the engine put their types on the list of
+        // `ponko_base`, which is the engine's.
+        let notes = match crate_name("ponko_base") {
+            Ok(FoundCrate::Itself) => Some(quote!(::ponko_base::notes)),
+            Ok(FoundCrate::Name(name)) => {
+                let name = Ident::new(&name, Span::call_site());
+                Some(quote!(::#name::notes))
+            }
+            Err(_) => None,
+        };
         if krate == "ponko" {
             // The engine reflects its own components itself, with the
             // features that use them (`Ctx::engine_world`, `.physics()`):
@@ -355,7 +365,7 @@ fn paths() -> Paths {
             requires: quote!(::#name::Requires),
             ecs: quote!(::#name),
             reflect: None,
-            notes: None,
+            notes,
         };
     }
     // Neither is a direct dependency (a crate that re-exports the engine):
@@ -372,7 +382,8 @@ struct Paths {
     /// The engine's support for components that reflect themselves; `None`
     /// where there is none.
     reflect: Option<TokenStream2>,
-    /// The same for the notes on a type, which the engine's own have too.
+    /// The same for the notes on a type, which the engine's own have too, and
+    /// those of the crates below it that use `ponko_base`.
     notes: Option<TokenStream2>,
 }
 
