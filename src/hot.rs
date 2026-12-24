@@ -37,11 +37,11 @@ pub(crate) fn connect() {
         let Ok(address) = std::env::var(ENV) else { return };
         let stay = move || {
             if let Err(e) = listen(&address) {
-                eprintln!("ponko: changed code can't be taken over while the game runs: {e}");
+                ponko_base::say!(Warn, "changed code can't be taken over while the game runs: {e}");
             }
         };
         if let Err(e) = std::thread::Builder::new().name("ponko-hot".into()).spawn(stay) {
-            eprintln!("ponko: changed code can't be taken over while the game runs: {e}");
+            ponko_base::say!(Warn, "changed code can't be taken over while the game runs: {e}");
         }
     });
 }

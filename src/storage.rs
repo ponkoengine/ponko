@@ -1023,7 +1023,10 @@ impl crate::ctx::Ctx {
             (Err(e), Ok(_)) => (false, newer.then_some(e)),
         };
         if let Some(e) = why {
-            eprintln!("ponko: the newest save in slot {slot:?} can't be read, loading the one before it: {e}");
+            ponko_base::say!(
+                Warn,
+                "the newest save in slot {slot:?} can't be read, loading the one before it: {e}"
+            );
         }
         if which {
             self.load_region_world(slot, &region?)

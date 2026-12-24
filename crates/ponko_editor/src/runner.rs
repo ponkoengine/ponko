@@ -728,6 +728,8 @@ impl Runner {
                 .env("PONKO_CONTROL", "1")
                 .env("PONKO_INSTANCES_DIR", folder.join("run"));
             command.env("PONKO_PLAY_KEYS", "1").env("PONKO_END_WITH_STDIN", "1");
+            // The Log sorts what the engine says by how bad it is.
+            command.env("PONKO_MESSAGE_LEVELS", "1");
             if let Some(link) = &plan.link {
                 command.env("PONKO_NET_LINK", link);
             }

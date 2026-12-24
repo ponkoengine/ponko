@@ -646,7 +646,7 @@ impl Streaming {
     }
 
     pub(crate) fn fail(&mut self, kind: ResidencyKind, name: &str, error: crate::error::Error) {
-        eprintln!("ponko: could not stream {name}: {error}");
+        ponko_base::say!(Error in name, "could not stream {name}: {error}");
         self.stats.failures += 1;
         self.errors.insert((kind_key(kind), name.to_string()), error);
     }

@@ -287,7 +287,7 @@ impl Ctx {
         for what in missing {
             let what = format!("{file}: {what}");
             if !self.assets.reported_parts.contains(&what) {
-                eprintln!("ponko: {what}");
+                ponko_base::say!(Error in file, "{what}");
                 self.assets.reported_parts.insert(what);
             }
         }

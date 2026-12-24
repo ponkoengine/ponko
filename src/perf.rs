@@ -718,7 +718,7 @@ impl Perf {
             if let Some(path) = std::env::var_os("PONKO_BENCH_REPORT")
                 && let Err(e) = report.save(&path)
             {
-                eprintln!("ponko: could not write {}: {e}", std::path::Path::new(&path).display());
+                ponko_base::say!(Warn, "could not write {}: {e}", std::path::Path::new(&path).display());
             }
         }
         quit

@@ -220,7 +220,7 @@ impl Ctx {
         if !path.is_empty()
             && let Err(why) = self.load_level_of_host(&path, hash)
         {
-            eprintln!("ponko: {why}");
+            ponko_base::say!(Warn, "{why}");
             self.net.fail(&why);
             return;
         }

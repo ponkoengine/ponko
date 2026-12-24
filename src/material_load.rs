@@ -216,7 +216,7 @@ impl Graphics {
     /// of.
     pub(crate) fn keep_look(&mut self, path: &str, look: Look, asset: Asset) {
         for problem in &look.problems {
-            eprintln!("ponko: {path}: {problem}");
+            ponko_base::say!(Error in path, "{path}: {problem}");
         }
         let watch = look.watch.iter().filter_map(|name| self.place_of(name)).collect();
         self.watcher.watch_files(path, watch, asset);
