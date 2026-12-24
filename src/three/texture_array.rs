@@ -4,7 +4,7 @@
 use crate::assets;
 use crate::error::OrPanic as _;
 use crate::gfx::Graphics;
-use crate::handle::{INDEX_MASK, write_slot};
+use ponko_base::slots::{INDEX_MASK, write_slot};
 
 /// What a [`TextureArray`]'s pixels hold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

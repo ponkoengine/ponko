@@ -2,7 +2,7 @@
 //!
 //! Install [`CountingAllocator`] as the global allocator and the profiler
 //! counts allocations per frame and per system (the overlay, benchmark
-//! reports and [`Perf::report`](crate::perf::Perf::report) show them). It
+//! reports and `Perf::report` show them). It
 //! counts only while profiling is on, so a game that leaves it installed pays
 //! one relaxed atomic load per allocation and per free.
 //!
@@ -116,7 +116,7 @@ fn meter_credit([count, bytes, freed]: [u64; 3]) {
 /// Lets the ECS's parallel loops carry their workers' counts back to the
 /// thread that started them. Called when profiling turns on; the first
 /// call registers, later ones are one atomic load.
-pub(crate) fn install_thread_meter() {
+pub fn install_thread_meter() {
     let _ = ponko_ecs::set_thread_meter(ponko_ecs::ThreadMeter {
         on: crate::scope::active,
         read: meter_read,
@@ -166,6 +166,7 @@ pub fn note_allocation(bytes: usize) {
 /// `PONKO_COUNT_CPP_ALLOCATIONS`). Counts only while profiling is on.
 ///
 /// ```
+/// # use ponko_base as ponko;
 /// ponko::perf::note_allocation(64);
 /// ponko::perf::note_deallocation(64);
 /// ```
@@ -179,6 +180,7 @@ pub fn note_deallocation(bytes: usize) {
 /// [`note_allocation`].
 ///
 /// ```
+/// # use ponko_base as ponko;
 /// use ponko::perf::alloc_counts;
 /// let before = ponko::perf::alloc_counts();
 /// let after = ponko::perf::alloc_counts();
@@ -196,18 +198,19 @@ pub fn alloc_counts() -> AllocCounts {
 /// and subtract to count what the code between them allocated there, without
 /// what other threads did meanwhile (a rayon worker that parks for the first
 /// time, an asset loader, the audio thread). The ECS's parallel loops
-/// (`par_for_each`, `par_collect_into`, a [`ViewGroup`](crate::ecs_core::ViewGroup)
+/// (`par_for_each`, `par_collect_into`, a [`ViewGroup`](ponko_ecs::ViewGroup)
 /// on threads) started on this thread are in it: what their workers
 /// allocated for the loop is added here when the loop ends. Work handed to
 /// other threads any other way (a rayon loop of your own, a job) isn't: put
 /// a [`profile_scope!`](crate::profile_scope) inside that work, and the
 /// scope counts its allocations on whichever thread runs it
-/// ([`ScopeReport::allocs_per_frame`](crate::perf::ScopeReport::allocs_per_frame)).
+/// (`ScopeReport::allocs_per_frame`).
 ///
 /// All zero if [`CountingAllocator`] isn't installed and nothing calls
 /// [`note_allocation`]. It costs nothing while profiling is off.
 ///
 /// ```
+/// # use ponko_base as ponko;
 /// let before = ponko::perf::thread_alloc_counts();
 /// let after = ponko::perf::thread_alloc_counts();
 /// assert_eq!(after.count - before.count, 0, "nothing ran in between");
@@ -225,6 +228,7 @@ pub fn thread_alloc_counts() -> AllocCounts {
 /// thread.
 ///
 /// ```
+/// # use ponko_base as ponko;
 /// let before = ponko::perf::thread_net_alloc_bytes();
 /// let after = ponko::perf::thread_net_alloc_bytes();
 /// assert_eq!(after - before, 0, "nothing ran in between");
@@ -247,6 +251,7 @@ pub fn thread_net_alloc_bytes() -> i64 {
 /// [`CountingAllocator`] is installed.
 ///
 /// ```
+/// # use ponko_base as ponko;
 /// let before = ponko::perf::net_alloc_bytes();
 /// let after = ponko::perf::net_alloc_bytes();
 /// assert_eq!(after - before, 0, "nothing ran in between");
@@ -260,7 +265,7 @@ pub fn net_alloc_bytes() -> i64 {
 
 /// `true` once an allocation has been counted: the counting allocator is
 /// installed (or C++ reports its own).
-pub(crate) fn counting() -> bool {
+pub fn counting() -> bool {
     SEEN.load(Relaxed)
 }
 
