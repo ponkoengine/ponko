@@ -1364,18 +1364,9 @@ impl Ui {
             let (enabled, value, selected) = (says("enabled"), says("value"), says("selected"));
             let wrong = b.wrong_kind(&file.values[slot]);
             if enabled && let Some(on) = file.flag(&b.node, "enabled") {
-                let (id, root, just_open) = (b.id, file.root, file.up <= 1);
+                let id = b.id;
                 self.set_enabled(id, on);
-                // The screen opened on it, before it was told that it can
-                // be used.
-                if on
-                    && just_open
-                    && self.focus.is_none()
-                    && self.top_screen() == Some(root)
-                    && self.node(id).is_some_and(|n| n.initial_focus)
-                {
-                    self.set_focus(id);
-                }
+                self.focus_late(at, index);
             }
             if value {
                 self.dress_value(at, index);
@@ -1388,6 +1379,7 @@ impl Ui {
             }
             if place {
                 self.dress_place(at, index);
+                self.focus_late(at, index);
             }
             if let Some(what) = wrong {
                 let file = &mut self.files.open[at];
@@ -1396,6 +1388,20 @@ impl Ui {
                     file.told.push(what);
                 }
             }
+        }
+    }
+
+    /// The screen just opened on this node, before it was told that it is
+    /// there or can be used: now it has the focus.
+    fn focus_late(&mut self, at: usize, index: usize) {
+        let file = &self.files.open[at];
+        let id = file.built[index].id;
+        if file.up <= 1
+            && self.focus.is_none()
+            && self.top_screen() == Some(file.root)
+            && self.node(id).is_some_and(|n| n.initial_focus)
+        {
+            self.set_focus(id);
         }
     }
 
@@ -1483,11 +1489,21 @@ impl Ui {
                 if file.up == SET_BY {
                     file.never_set();
                 }
+                let set = file.up == 2;
                 let tables = file.built.iter().any(|b| b.node.keys.contains_key("text_key"));
                 if !file.untold.is_empty() && (!tables || file.up >= SET_BY) {
                     for name in std::mem::take(&mut file.untold) {
                         file.unused(name);
                     }
+                }
+                // What it opens on isn't there, "Continue" without a save:
+                // the first that is.
+                if set
+                    && self.focus.is_none()
+                    && self.top_screen() == Some(root)
+                    && (self.files.open[at].built.iter()).any(|b| self.is_initial_focus(b.id))
+                {
+                    self.tab_focus(false);
                 }
             } else if file.goes && file.up > 0 {
                 file.gone += 1;
