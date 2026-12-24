@@ -387,7 +387,7 @@ fn in_game(editor: &Editor, name: &str, graph: &Value) -> Option<Value> {
     let all = &editor.running.values;
     let animator = all.get("CharacterAnimator").filter(|a| a["graph"] == name)?;
     let mut animator = animator.clone();
-    let Some(character) = all.get("Character") else {
+    let Some(character) = all.get("Character3D") else {
         return Some(animator);
     };
     // The game doesn't tell those that follow how it moves: they are what
