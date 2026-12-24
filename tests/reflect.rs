@@ -275,6 +275,7 @@ fn games_reflect_the_builtin_components_by_default() {
         "Lifetime",
         "MaskedBy",
         "MovingPlatform",
+        "NavAgent2D",
         "Occluder2D",
         "Parallax",
         "ParticleEmitter2D",

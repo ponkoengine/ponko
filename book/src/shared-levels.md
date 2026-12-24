@@ -118,22 +118,23 @@ replicated. No code marks anything again.
   `ctx.net.status()` is `Online`.
 - **Each player has the character they had.** It works the next evening too,
   under any name: the engine makes a secret for each player, keeps it in the
-  game's [storage](storage.md) (`ponko/player.key`), and shows each saved world
-  a key made from it. Two players may swap names and still get their own
+  game's [storage](storage.md) (`ponko/player.key`), and proves to each saved
+  world who they are with a key made for it alone. Two players may swap names and still get their own
   character. It works for every way to join: an address, a code, a browser.
 - **Another host.** Give the save to a friend who hosts it from now on: they
   play the character they had in it, and yours waits until you join. Somebody
   who had none plays the host's.
 - **A new computer**, or a cleared browser, is a new player: copy the game's
-  storage folder along to stay the same one. Two games started on one computer
-  share the secret; there the name tells them apart.
+  storage folder along to stay the same one. Two windows of the game on one
+  computer are two players, the one opened first and the other.
 - **Who isn't there** has a character that waits where it was saved. It is
   switched off ([`Disabled`](hierarchy.md)): nobody sees it, and no system moves
   it. It is there again when its player joins, and it stays in the next save
   until then.
 - **Who has no character in the save** gets a `SpawnPlayer`, at the load or when
-  they join, and nobody else does. A character is a thing made for its player
-  (`Replicated::owned_by`) that doesn't [stay](replication.md#when-a-player-leaves).
+  they join, and nobody else does. A character is the
+  [first thing made for its player](replication.md#when-a-player-leaves)
+  (`Replicated::owned_by`).
 - **A house that stays** is there without its owner, and theirs when they join.
 - **Your own components** are saved if they are [reflected](reflection.md), as
   in any save. `on_spawn` runs again for each thing, for the look it adds.

@@ -4250,12 +4250,18 @@ static void navigation_guide() {
             auto agent = ctx.world().spawn(ponko::transform3d_at(start));
             ctx.set_nav_agent(agent, 3);
             // ANCHOR: nav_avoidance
-            ctx.set_nav_avoidance(agent, true, 2.0f, 3.6f);
+            ctx.set_nav_avoidance(agent, true, 1.0f, 2.5f); // closer together; false: walks through others
             // ANCHOR_END: nav_avoidance
             ctx.set_nav_destination(agent, destination);
             // A world-space box; move it or remove it to reopen polygons.
             ctx.set_nav_obstacle(ctx.world().spawn(), {0, 1, 8}, {2, 2, 2});
             // ANCHOR_END: nav_agent_spawn
+            // ANCHOR: nav_order
+            std::vector<ponko::entity> squad{agent}; // those the player chose
+            auto order = ctx.order_move(squad, {8, 0, 0}); // std::nullopt: no ground there
+            // Later: are they there?
+            if (order && ctx.order_done(*order)) std::puts("in position");
+            // ANCHOR_END: nav_order
             // ANCHOR: nav_status
             if (auto guard = ctx.nav_state(agent)) {
                 if (guard->status == PONKO_NAV_AGENT_MOVING) std::printf("%.1f m to go\n", guard->remaining_distance);

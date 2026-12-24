@@ -46,14 +46,14 @@ unsafe impl GlobalAlloc for CountingAllocator {
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;
 
-/// A hello of the current protocol (version 2) without a cookie, padded
-/// to 64 bytes as clients send it.
+/// A hello of the current protocol (version 3) without a cookie, padded
+/// to 169 bytes as clients send it.
 fn hello(client_nonce: u64) -> Vec<u8> {
-    let mut packet = b"CRM2".to_vec();
+    let mut packet = b"CRM3".to_vec();
     packet.push(1);
     packet.extend_from_slice(&client_nonce.to_le_bytes());
     packet.extend_from_slice(&0u64.to_le_bytes());
-    packet.resize(64, 0);
+    packet.resize(169, 0);
     packet
 }
 
@@ -98,7 +98,7 @@ fn hellos_from_addresses_that_never_answer_leave_no_connection_and_no_memory() {
     assert_eq!(host.events().count(), 0);
     assert_eq!(allocations, 0, "no allocation for unproven addresses");
 
-    // Each answer is a challenge of 41 bytes, smaller than the hello. All
+    // Each answer is a challenge of 89 bytes, smaller than the hello. All
     // the senders are on one network (127.0.0.0/24), which gets 16 answers
     // a second, not the host's 256 for everyone.
     let mut buf = [0u8; 1500];
@@ -106,7 +106,7 @@ fn hellos_from_addresses_that_never_answer_leave_no_connection_and_no_memory() {
     for s in &senders {
         s.set_nonblocking(true).unwrap();
         while let Ok(n) = s.recv(&mut buf) {
-            assert!(n <= 64, "an answer of {n} bytes outgrows the hello");
+            assert!(n <= 169, "an answer of {n} bytes outgrows the hello");
             assert_eq!(buf[4], 7, "a challenge");
             answers += 1;
         }
