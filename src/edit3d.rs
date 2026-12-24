@@ -1,8 +1,7 @@
 //! The 3D editor's math: picking with the mouse, the move / rotate / scale
 //! gizmo with snapping in world or local space, and the fly camera. No
-//! egui and no window: the inspector draws and drives it, the control
-//! endpoint's `editor.*` methods use the same functions, and the tests run
-//! it headless.
+//! egui and no window: the inspector and the control endpoint's `editor.*`
+//! methods use it, and the tests run it headless.
 
 use glam::{EulerRot, Quat, Vec2, Vec3};
 use ponko_ecs::{Entity, World};
@@ -36,10 +35,6 @@ impl Ray {
     }
 }
 
-/// How far around an entity without a model (a light, an empty group) a
-/// ray picks it, in world units, times its largest scale.
-pub(crate) const EMPTY_RADIUS: f32 = 0.25;
-
 /// What a ray hit: the entity, how far along the ray, and where.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Hit {
@@ -47,6 +42,10 @@ pub(crate) struct Hit {
     pub distance: f32,
     pub point: Vec3,
 }
+
+/// How far around an entity without a model (a light, an empty group) a
+/// ray picks it, in world units, times its largest scale.
+const EMPTY_RADIUS: f32 = 0.25;
 
 /// How far along `ray` it enters the sphere; `0` when it starts inside,
 /// `None` when it misses or the sphere is behind it.

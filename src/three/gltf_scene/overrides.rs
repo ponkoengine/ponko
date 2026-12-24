@@ -205,7 +205,6 @@ impl NodeParent {
 /// A node's link to a parent in another scene, as its scene's record
 /// holds it: the parent and the `Attached3D` fields but `to` (see
 /// [`Ctx::set_waiting_link`]).
-#[cfg_attr(not(feature = "editor"), allow(dead_code))]
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct WaitingLink {
     parent: NodeParent,
@@ -214,7 +213,6 @@ pub(crate) struct WaitingLink {
 
 /// One way a node of a glTF scene differs from its file, as the editor
 /// lists it.
-#[cfg_attr(not(feature = "editor"), allow(dead_code))]
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct GltfOverride {
     /// The node's path.
@@ -225,7 +223,6 @@ pub(crate) struct GltfOverride {
 }
 
 /// What a [`GltfOverride`] changes.
-#[cfg_attr(not(feature = "editor"), allow(dead_code))]
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum GltfOverrideKind {
     /// Component `name` differs from the file's in these fields (empty: a
@@ -248,7 +245,6 @@ pub(crate) enum GltfOverrideKind {
 
 impl GltfOverrideKind {
     /// The component it is about (`Attached3D` for a parent).
-    #[cfg_attr(not(feature = "editor"), allow(dead_code))]
     pub(crate) fn component(&self) -> Option<&str> {
         match self {
             Self::Changed { name, .. } | Self::Added(name) | Self::Removed(name) => Some(name),
@@ -440,7 +436,6 @@ impl Ctx {
     /// The overrides of `root`'s scene as the editor lists them, nodes in
     /// path order: deleted nodes, other parents, then components. Empty
     /// without a baseline (nothing was edited).
-    #[cfg_attr(not(feature = "editor"), allow(dead_code))]
     pub(crate) fn gltf_overrides(&self, root: Entity) -> Vec<GltfOverride> {
         let Some(scene) = self.world.get::<GltfRoot>(root) else {
             return Vec::new();
@@ -497,7 +492,6 @@ impl Ctx {
 
     /// Component `name` of node `node` of `root`'s scene as the file made
     /// it (`None`: the file doesn't give it one, or nothing was edited).
-    #[cfg_attr(not(feature = "editor"), allow(dead_code))]
     pub(crate) fn gltf_file_value(&self, root: Entity, node: &str, name: &str) -> Option<Value> {
         let scene = self.world.get::<GltfRoot>(root)?;
         scene.baseline.as_ref()?.get(node)?.get(name).cloned()
@@ -669,7 +663,6 @@ impl Ctx {
     /// another scene, as its record holds it, to `link` (`None` forgets
     /// it: the node stays on the file's parent), and returns the link the
     /// record held. A link to a scene that is spawned is made at once.
-    #[cfg_attr(not(feature = "editor"), allow(dead_code))]
     pub(crate) fn set_waiting_link(
         &mut self,
         root: Entity,
@@ -767,7 +760,6 @@ impl Ctx {
     /// (a scene file or save was loaded), where it was saved; each adopts
     /// its record. Returns the scenes that didn't spawn: each one's file,
     /// and its error.
-    #[cfg_attr(not(feature = "editor"), allow(dead_code))]
     pub(crate) fn respawn_saved_gltf(&mut self) -> Vec<(String, crate::error::Error)> {
         self.respawn_saved_gltf_of(None)
     }
@@ -776,7 +768,6 @@ impl Ctx {
     /// file `only` alone (`None`: every file), as the editor's Retry does
     /// for a scene that didn't load. Each scene that spawns hangs the
     /// nodes of other scenes saved on its nodes off them again.
-    #[cfg_attr(not(feature = "editor"), allow(dead_code))]
     pub(crate) fn respawn_saved_gltf_of(&mut self, only: Option<&str>) -> Vec<(String, crate::error::Error)> {
         let orphans: Vec<(String, Transform3D)> = self
             .world
@@ -804,7 +795,6 @@ impl Ctx {
 /// root and its nodes by path. Stop spawns the scenes again (they aren't
 /// saved) and maps these to the new entities, so the undo history keeps
 /// pointing at them.
-#[cfg_attr(not(feature = "editor"), allow(dead_code))]
 #[derive(Debug, Default)]
 pub(crate) struct GltfEntities(Vec<Option<SceneEntities>>);
 
@@ -816,7 +806,6 @@ type SceneEntities = (Entity, Vec<(String, Entity)>);
 
 impl Ctx {
     /// The entities of every glTF scene now (see [`GltfEntities`]).
-    #[cfg_attr(not(feature = "editor"), allow(dead_code))]
     pub(crate) fn gltf_entities(&self) -> GltfEntities {
         let Some(saves) = self.world.get_resource::<GltfSceneSaves>() else {
             return GltfEntities::default();
@@ -840,7 +829,6 @@ impl Ctx {
     /// another one now, with that one. A scene whose file no longer loads
     /// stays out: its error is printed and returned with its file (the
     /// editor lists it in its panel of scenes that didn't load).
-    #[cfg_attr(not(feature = "editor"), allow(dead_code))]
     pub(crate) fn respawn_gltf_entities(&mut self, before: &GltfEntities) -> (Vec<(Entity, Entity)>, Vec<GltfFailure>) {
         let failed = self.respawn_saved_gltf();
         for (_, e) in &failed {
@@ -876,7 +864,6 @@ impl Ctx {
     /// differ from the file (the ones brought back no longer deleted) and
     /// is brought to its file again, which puts back on them what saves
     /// leave out (meshes, colliders, lights) and their overrides on top.
-    #[cfg_attr(not(feature = "editor"), allow(dead_code))]
     pub(crate) fn gltf_nodes_back(&mut self, back: &[(Entity, Entity)]) {
         let mut touched: Vec<Entity> = Vec::new();
         let mut instances: Vec<(Entity, String, Entity)> = Vec::new();
@@ -948,7 +935,6 @@ impl Ctx {
 
     /// Brings node `node` of `root`'s scene back, with the nodes below it,
     /// if they were deleted in the editor, and returns their entities.
-    #[cfg_attr(not(feature = "editor"), allow(dead_code))]
     pub(crate) fn restore_gltf_nodes(&mut self, root: Entity, node: &str) -> Result<Vec<Entity>, crate::error::Error> {
         self.record_scene_overrides(root);
         let below = format!("{node}/");

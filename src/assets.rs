@@ -1377,19 +1377,9 @@ pub(crate) fn read_web_asset(name: &str) -> Option<Vec<u8>> {
 }
 
 /// Web builds without the editor can't write files.
-#[cfg(all(target_arch = "wasm32", not(feature = "editor")))]
+#[cfg(target_arch = "wasm32")]
 pub(crate) fn write(name: &str, _: &[u8]) -> Result<PathBuf, String> {
     Err(format!("can't save \"{name}\": web builds have no files"))
-}
-
-/// With the editor, web builds keep what they save in the browser's
-/// storage (see `editor::web`): it is read from there from now on, and
-/// again when the page is loaded next.
-#[cfg(all(target_arch = "wasm32", feature = "editor"))]
-pub(crate) fn write(name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
-    crate::editor::web::keep(name, bytes)?;
-    web_files::insert(name.to_string(), bytes.to_vec());
-    Ok(PathBuf::from(name))
 }
 
 /// [`write`] for the public save calls: a failure is
@@ -1406,8 +1396,6 @@ pub(crate) fn write_asset(name: &str, bytes: &[u8]) -> Result<(), crate::error::
         .map(|_| ())
         .map_err(|e| crate::error::Error::new(kind, e).with_path(name))?;
     // The first save of a web build asks to keep the browser's storage.
-    #[cfg(feature = "editor")]
-    crate::editor::web::saved_a_file();
     Ok(())
 }
 
@@ -1473,7 +1461,6 @@ mod web_files {
         }
     }
 
-    #[cfg_attr(not(feature = "editor"), allow(dead_code))]
     pub(super) fn remove(name: &str) {
         #[cfg(not(target_feature = "atomics"))]
         FILES.with(|files| files.borrow_mut().remove(name));
@@ -1499,13 +1486,6 @@ mod web_files {
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn insert_web_file(name: String, bytes: Vec<u8>) {
     web_files::insert(name, bytes);
-}
-
-/// Drops a file the editor saved and then reverted, when the build has no
-/// file of that name (web builds; the page's asset pack is left alone).
-#[cfg(all(target_arch = "wasm32", feature = "editor"))]
-pub(crate) fn remove_web_file(name: &str) {
-    web_files::remove(name);
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -2575,9 +2555,6 @@ impl Assets {
     /// });
     /// ```
     pub fn browser_saves(&self) -> Vec<String> {
-        #[cfg(feature = "editor")]
-        return crate::editor::web::saved().into_iter().map(|s| s.name).collect();
-        #[cfg(not(feature = "editor"))]
         Vec::new()
     }
 
@@ -2599,13 +2576,6 @@ impl Assets {
     /// ```
     #[must_use]
     pub fn browser_saves_persistent(&self) -> Option<bool> {
-        #[cfg(feature = "editor")]
-        return match crate::editor::web::persistence() {
-            crate::editor::web::Persistence::Unknown => None,
-            crate::editor::web::Persistence::Granted => Some(true),
-            crate::editor::web::Persistence::Refused | crate::editor::web::Persistence::NotAsked => Some(false),
-        };
-        #[cfg(not(feature = "editor"))]
         None
     }
 
@@ -2627,10 +2597,6 @@ impl Assets {
     /// [`ErrorKind::Io`](crate::error::ErrorKind::Io) if the browser's
     /// storage can't be reached or refuses the removal.
     pub fn revert_browser_save(&self, path: &str) -> Result<bool, crate::error::Error> {
-        #[cfg(feature = "editor")]
-        return crate::editor::web::forget(path)
-            .map_err(|e| crate::error::Error::new(crate::error::ErrorKind::Io, e).with_path(path));
-        #[cfg(not(feature = "editor"))]
         {
             let _ = path;
             Ok(false)

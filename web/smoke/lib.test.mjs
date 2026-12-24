@@ -26,7 +26,6 @@ import {
   checkUntil,
   UNTIL_SECONDS,
   parseClick,
-  parseRetryPlace,
   parseMin,
   parsePress,
   softwareGpuReason,
@@ -39,7 +38,7 @@ const fixtures = parseFixtures(readFileSync(new URL("./fixtures.json", import.me
 const parse = (...argv) => parseArgs(argv, fixtures);
 
 test("simulation progress keeps the 60-tick target on a slow browser", () => {
-  const progress = new SimulationProgress({ ticks: 10, frames: 4 }, 0, false);
+  const progress = new SimulationProgress({ ticks: 10, frames: 4 }, 0);
   assert.equal(progress.sample({ ticks: 25, frames: 5 }, 1500), "waiting");
   assert.equal(progress.sample({ ticks: 40, frames: 6 }, 3000), "waiting");
   assert.equal(progress.sample({ ticks: 69, frames: 7 }, 5900), "waiting");
@@ -47,18 +46,14 @@ test("simulation progress keeps the 60-tick target on a slow browser", () => {
 });
 
 test("drawing does not hide a stalled simulation", () => {
-  const progress = new SimulationProgress({ ticks: 1, frames: 1 }, 0, false);
+  const progress = new SimulationProgress({ ticks: 1, frames: 1 }, 0);
   assert.equal(progress.sample({ ticks: 20, frames: 2 }, 1000), "waiting");
   assert.equal(progress.sample({ ticks: 20, frames: 3 }, 3999), "waiting");
   assert.equal(progress.sample({ ticks: 20, frames: 4 }, 4000), "ticks-stopped");
 });
 
-test("the editor needs a rendered frame while a game needs both a frame and ticks", () => {
-  const before = { ticks: 1, frames: 1 };
-  const editor = new SimulationProgress(before, 0, true);
-  assert.equal(editor.sample(before, 2999), "waiting");
-  assert.equal(editor.sample({ ticks: 1, frames: 2 }, 3000), "ready");
-  const game = new SimulationProgress(before, 0, false);
+test("a game needs both a frame and ticks", () => {
+  const game = new SimulationProgress({ ticks: 1, frames: 1 }, 0);
   assert.equal(game.sample({ ticks: 61, frames: 1 }, 3000), "frames-stopped");
 });
 
@@ -225,14 +220,10 @@ test("a play-through: --until fields and their time come from the fixture or the
 test("clicks and the page's query come from the fixture or the command line", () => {
   assert.deepEqual(parseClick("22,540=linked:1"), { x: 22, y: 540, field: "linked", value: "1" });
   assert.throws(() => parseClick("22=linked:1"), /--click wants/);
-  assert.deepEqual(parseClick("@retry=linked:1"), { retry: true, field: "linked", value: "1" });
-  assert.throws(() => parseClick("@retry=linked"), /--click wants/);
   const fixtures = parseFixtures(JSON.stringify({
     editor: { example: "editor", query: "?editor=levels/a.json", clicks: ["10,20=retried:1"] },
   }));
   const args = parseArgs(["--fixture", "editor"], fixtures);
-  assert.equal(args.editMode, false, "only a fixture that says so");
-  assert.equal(parse("--fixture", "web_editor_unloaded").editMode, true, "edit mode pauses time: frames, not ticks, must advance");
   assert.equal(args.query, "?editor=levels/a.json");
   assert.deepEqual(args.clicks, [{ x: 10, y: 20, field: "retried", value: "1" }]);
   assert.deepEqual(parseArgs(["--fixture", "editor", "--click", "1,2=a:b"], fixtures).clicks, [{ x: 1, y: 2, field: "a", value: "b" }]);
@@ -477,12 +468,4 @@ test("a hang's message ends with the browser's last lines", () => {
   const lines = Array.from({ length: 50 }, (_, i) => `line ${i}`);
   const tail = logTail(lines, 3).split("\n");
   assert.deepEqual(tail, ["  | line 47", "  | line 48", "  | line 49"]);
-});
-
-test("the editor's Retry button is found by the place the page reports, not a fixed point", () => {
-  assert.deepEqual(parseRetryPlace("[[0.25,0.5],[0.25,0.6]]"), [0.25, 0.5]);
-  assert.deepEqual(parseRetryPlace('[[2,0.5],[0.1,0.9]]'), [0.1, 0.9], "a pair outside the window is skipped");
-  for (const bad of [null, undefined, "", "[]", "not json", '{"x":1}', "[[0.1]]", '[["a","b"]]']) {
-    assert.equal(parseRetryPlace(bad), null, String(bad));
-  }
 });

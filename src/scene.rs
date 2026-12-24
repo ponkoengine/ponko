@@ -754,7 +754,6 @@ fn relative2d(r: &crate::d2::Transform, t: &crate::d2::Transform) -> crate::d2::
 use crate::attach::relative3d;
 
 /// The components that hang an entity off another one.
-#[cfg_attr(not(feature = "editor"), allow(dead_code))]
 pub(crate) const PARENT_LINKS: [&str; 4] = ["Attached", "Attached3D", "AttachToJoint", "SkinOf"];
 
 /// The entity that component `name` of `e` hangs it off, if it's one of

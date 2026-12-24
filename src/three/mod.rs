@@ -90,8 +90,6 @@ pub use lod::{
 pub use retarget::{HumanBone, HumanoidMap, RetargetError, Retargeter};
 mod animated_material;
 pub(crate) mod lights;
-#[cfg(feature = "editor")]
-mod material_edit;
 pub(crate) mod material_extras;
 pub(crate) mod material_file;
 mod material_variant;
@@ -211,10 +209,6 @@ pub use environment_map::EnvironmentMap;
 pub use gltf_ext::{ModelCamera, ModelLight, ModelLightKind, ModelProjection};
 pub use gltf_motion::GltfAnimation;
 pub use gltf_props::{NodeBody, NodeCollider, NodeProperties, gltf_properties_schema};
-#[cfg(all(test, feature = "editor"))]
-pub(crate) use gltf_scene::cube_gltf;
-#[cfg(feature = "editor")]
-pub(crate) use gltf_scene::{GltfEntities, GltfOverride, GltfOverrideKind, WaitingLink};
 pub use gltf_scene::{GltfNode, GltfOptions, GltfRoot, GltfScene, GltfSceneNode, SpawnPoint};
 pub use mesh::{MeshData, MorphFrame, MorphTarget};
 pub use post::Upscaler;
@@ -249,7 +243,6 @@ pub use sweep::{SweepFrame, SweepOptions};
 pub use target::{RenderTarget, TargetCamera};
 pub use terrain::{Heightfield, TERRAIN_LODS, TerrainMaterialDesc, TerrainTile, TerrainTileData};
 pub use terrain_file::TerrainFile;
-#[cfg_attr(not(feature = "editor"), allow(unused_imports))]
 pub(crate) use terrain_file::{
     Built as TerrainBuilt, LayerJson as TerrainLayerJson, TERRAIN_FORMAT, TerrainData, TerrainJson,
     build as build_terrain, encode_grey16, encode_rgba, load_layers as load_terrain_layers,

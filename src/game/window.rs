@@ -666,30 +666,14 @@ impl App {
             .window
             .feed_platform_safe_insets(crate::window::web_safe_insets(&window));
         // Edit mode (`ponko editor`): the inspector's panels are the window.
-        #[cfg(feature = "editor")]
-        let edit_mode = crate::inspector::app::requested();
-        #[cfg(not(feature = "editor"))]
         crate::game::warn_without_editor();
         #[cfg(feature = "inspector")]
         {
-            #[cfg(feature = "editor")]
-            let (on, open) = if edit_mode.is_some() {
-                (true, true)
-            } else {
-                crate::inspector::enabled(self.config.inspector)
-            };
-            #[cfg(not(feature = "editor"))]
             let (on, open) = crate::inspector::enabled(self.config.inspector);
             if on {
                 let max_side = self.ctx.gfx.renderer.as_ref().map_or(2048, Renderer::max_texture_size);
                 let mut inspector = crate::inspector::Inspector::new(&window, max_side as usize);
                 inspector.open = open;
-                #[cfg(feature = "editor")]
-                if let Some(start) = edit_mode {
-                    inspector.panels.app = Some(crate::inspector::app::App::new(start));
-                    // Setup runs paused: the editor shows the world it made.
-                    self.ctx.time.pause();
-                }
                 self.inspector = Some(inspector);
                 crate::inspector::warn_key_clash(&self.ctx.console, self.ctx.console_overlay.key);
             }

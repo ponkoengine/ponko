@@ -1740,14 +1740,6 @@ impl Ctx {
         self.reload_level_with(path, None)
     }
 
-    /// Spawns every level loaded from `path` again from `text`, the map as
-    /// the editor's tilemap panel has it (not saved yet). On an error the
-    /// old ones stay.
-    #[cfg(feature = "editor")]
-    pub(crate) fn reload_level_from_text(&mut self, path: &str, text: &str) -> Result<(), String> {
-        self.reload_level_with(path, Some(text))
-    }
-
     fn reload_level_with(&mut self, path: &str, memory: Option<&str>) -> Result<(), String> {
         let roots: Vec<_> = self
             .world

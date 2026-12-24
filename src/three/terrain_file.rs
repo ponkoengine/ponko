@@ -356,13 +356,6 @@ fn give_collider(ctx: &mut Ctx, e: Entity, tile: TerrainTile) {
     }
 }
 
-/// Where `tile`'s painted layers lie now (its corner), if it was made
-/// from a terrain file.
-#[cfg(all(test, feature = "editor"))]
-pub(crate) fn placed_corner(ctx: &Ctx, tile: TerrainTile) -> Option<Vec3> {
-    ctx.gfx.assets3d.terrain_files.tiles.get(&tile).map(|f| f.corner)
-}
-
 /// Moves `tile`'s painted layers to `corner`, where its entity is now: its
 /// terrain material's weight map follows. The meshes and a collider are
 /// placed by the entity's transform already.
@@ -585,7 +578,6 @@ pub(crate) fn encode_grey16(n: u32, heights: &[u16]) -> Result<Vec<u8>, String> 
 }
 
 /// An RGBA PNG, `side` × `side`.
-#[cfg_attr(not(feature = "editor"), allow(dead_code))]
 pub(crate) fn encode_rgba(side: u32, rgba: &[u8]) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     let mut encoder = png::Encoder::new(&mut out, side, side);
@@ -600,7 +592,6 @@ pub(crate) fn encode_rgba(side: u32, rgba: &[u8]) -> Result<Vec<u8>, String> {
 
 /// What [`build`] made, to free when it's made again.
 #[derive(Clone, Copy, Debug)]
-#[cfg_attr(not(feature = "editor"), allow(dead_code))]
 pub(crate) struct Built {
     pub tile: TerrainTile,
     /// The terrain material and its weight array; `None` without layers

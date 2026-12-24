@@ -114,8 +114,7 @@ Chapters: 0 proven, 89 tested, 10 experimental.
 | [Putting a game online](online.md) | **tested** | none | a reference game and a public deployment |
 | [The `ponko` command](cli.md) | **tested** | Coin Dash and Ember Hop are packaged with it | — |
 | [The inspector: look inside a running game](inspector.md) | **tested** | none | a recorded run of the overlay in a window |
-| [The editor: build scenes and prefabs](editor.md) | **tested** | none | a reference game that uses it |
-| [The new editor](new-editor.md) | **experimental** | none | a game built with it, and recorded runs on Linux, macOS and Windows |
+| [The editor](new-editor.md) | **experimental** | none | a game built with it, and recorded runs on Linux, macOS and Windows |
 | [Debug drawing](debug-draw.md) | **tested** | none | a reference game that uses it |
 | [Changing code while the game runs](hot-patching.md) | **experimental** | none | a patch applied by `dx` in the list of checks |
 | [Performance and profiling](profiling.md) | **tested** | none | a reference game that uses it |

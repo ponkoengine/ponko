@@ -4990,7 +4990,7 @@ mod scenario_tests;
 
 /// A game built without the `editor` feature was started with
 /// `PONKO_EDITOR`: says once why it runs as a game.
-#[cfg(all(feature = "window", not(feature = "editor")))]
+#[cfg(feature = "window")]
 pub(crate) fn warn_without_editor() {
     #[cfg(not(target_arch = "wasm32"))]
     if std::env::var_os("PONKO_EDITOR").is_some_and(|v| !v.is_empty() && v != "0") {

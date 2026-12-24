@@ -1,6 +1,6 @@
 //! The 2D editor's math: the move / rotate / scale gizmo with snapping, in
 //! world or local space, and the settings the 3D gizmo shares with it
-//! (mode, space, snapping). No egui and no window: the inspector draws and
+//! (mode, space, snapping). No window: the control endpoint's `editor.drag`
 //! drives it, and the tests run it headless.
 //!
 //! The 2D view maps world to window pixels by a scale and a shift (no
@@ -12,11 +12,6 @@ use ponko_ecs::Entity;
 
 use crate::d2::Transform;
 
-#[path = "edit2d_align.rs"]
-pub(crate) mod align;
-#[path = "edit2d_arrange.rs"]
-pub(crate) mod arrange;
-
 /// Snapping for gizmo drags.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Snap {
@@ -27,9 +22,6 @@ pub(crate) struct Snap {
     pub angle: f32,
     /// Step for scale factors (0.1: 1.0, 1.1, 1.2, ...).
     pub scale: f32,
-    /// Moves line up with other entities' centres and sprite edges (see
-    /// [`align`]).
-    pub to_entities: bool,
 }
 
 impl Default for Snap {
@@ -40,7 +32,6 @@ impl Default for Snap {
             step: 0.5,
             angle: 15f32.to_radians(),
             scale: 0.1,
-            to_entities: false,
         }
     }
 }
@@ -241,23 +232,6 @@ impl Drag {
             grab: at,
             starts,
         })
-    }
-
-    /// The world axes a move may be lined up along with other entities
-    /// (see [`align`]): both for the middle, the arrow's own for an arrow
-    /// in world space. `None` for a turn, a scale or a move along the
-    /// entity's own axes.
-    #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
-    pub fn align_axes(&self) -> Option<[bool; 2]> {
-        match (self.mode, self.handle, self.space) {
-            (Mode::Translate, Handle::Axis(i), Space::World) => {
-                let mut axes = [false; 2];
-                axes[i] = true;
-                Some(axes)
-            }
-            (Mode::Translate, Handle::Center, _) => Some([true; 2]),
-            _ => None,
-        }
     }
 
     /// The entities' world transforms with the mouse now at world point `at`.
