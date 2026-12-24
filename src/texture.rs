@@ -73,7 +73,31 @@ impl std::hash::Hash for Texture {
 #[derive(Debug, Default)]
 pub(crate) struct Resized {
     now: HashMap<u32, Texture>,
+    /// What is said of the images that something is said of.
+    looks: HashMap<u32, Look>,
     changes: u64,
+}
+
+/// How a sprite of an image is drawn where the sprite says nothing else
+/// (`import.json`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Look {
+    /// The size of one of its pixels, in world units.
+    pub scale: f32,
+    /// The point it hangs from, for a sprite that has its own in the middle.
+    pub pivot: Option<Vec2>,
+    /// How much of each side isn't stretched, in pixels.
+    pub corners: f32,
+}
+
+impl Default for Look {
+    fn default() -> Self {
+        Self {
+            scale: 1.0,
+            pivot: None,
+            corners: 0.0,
+        }
+    }
 }
 
 impl Resized {
@@ -92,13 +116,45 @@ impl Resized {
         self.get(texture).unwrap_or(texture)
     }
 
-    /// The size `region` of `texture` is drawn at, in pixels: the region's,
+    /// The size `region` of `texture` is drawn at, in world units: the region's,
     /// less what the image no longer has, or without one the image's now.
     pub(crate) fn drawn_size(&self, texture: Texture, region: Option<Rect>) -> Vec2 {
-        match (region, self.get(texture)) {
+        let pixels = match (region, self.get(texture)) {
             (None, now) => now.unwrap_or(texture).size(),
             (Some(r), None) => r.size(),
             (Some(r), Some(now)) => inside(r, now).size(),
+        };
+        pixels * self.look(texture).scale
+    }
+
+    /// What is said of `texture`'s image.
+    #[inline]
+    pub(crate) fn look(&self, texture: Texture) -> Look {
+        if self.looks.is_empty() {
+            return Look::default();
+        }
+        self.looks.get(&texture.id).copied().unwrap_or_default()
+    }
+
+    /// The point a sprite of `texture` hangs from whose own is `pivot`: the
+    /// middle, which it has unless something else is said, is the image's.
+    #[inline]
+    pub(crate) fn pivot(&self, texture: Texture, pivot: Vec2) -> Vec2 {
+        match self.look(texture).pivot {
+            Some(own) if pivot == Vec2::splat(0.5) => own,
+            _ => pivot,
+        }
+    }
+
+    /// Notes what is said of texture `id`'s image.
+    pub(crate) fn set_look(&mut self, id: u32, look: Look) {
+        let was = if look == Look::default() {
+            self.looks.remove(&id)
+        } else {
+            self.looks.insert(id, look)
+        };
+        if was.unwrap_or_default() != look {
+            self.changes += 1;
         }
     }
 
@@ -111,6 +167,7 @@ impl Resized {
     /// Texture `id` was freed.
     pub(crate) fn forget(&mut self, id: u32) {
         self.now.remove(&id);
+        self.looks.remove(&id);
     }
 
     /// Goes up with every size that changed.

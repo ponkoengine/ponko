@@ -50,6 +50,7 @@ fn frame(ctx: &mut Ctx) -> u64 {
         seconds: 1.0 / 60.0,
         fixed_steps: 0,
         alpha: 0.0,
+        game: 1.0 / 60.0,
     });
     assert_eq!(ctx.render_frame(), FrameStatus::Offscreen, "the frame was drawn");
     let renderer = ctx.gfx.renderer.as_ref().expect("an offscreen renderer");

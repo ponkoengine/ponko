@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use super::{Material, Skeleton, SkeletonJoint};
+use crate::anim::AnimationEvent;
 use crate::error::{Error, ErrorKind};
 use glam::{Quat, Vec4};
 
@@ -132,7 +133,7 @@ impl AnimationTrack {
             i
         }]
     }
-    fn sample(&self, time: f32, rotation: bool) -> Vec4 {
+    pub(super) fn sample(&self, time: f32, rotation: bool) -> Vec4 {
         let end = self.times.partition_point(|t| *t <= time);
         if end == 0 {
             return self.value(0);
@@ -427,6 +428,8 @@ struct ClipData {
     /// Whether `properties` has a material's (counted in `MATERIAL_CLIPS`).
     materials: bool,
     joints: Arc<[SkeletonJoint]>,
+    looping: bool,
+    events: Arc<[AnimationEvent]>,
     bindings: Mutex<Vec<Binding>>,
     /// What replaced it when its file was exported again
     /// ([`AnimationClip::replace`]): every clone of the clip reads the
@@ -476,6 +479,8 @@ impl ClipData {
             properties: Vec::new(),
             materials: false,
             joints: self.joints.clone(),
+            looping: self.looping,
+            events: self.events.clone(),
             bindings: Mutex::new(Vec::new()),
             newer: OnceLock::new(),
         };
@@ -599,6 +604,8 @@ impl AnimationClip {
             properties: Vec::new(),
             materials: false,
             joints: source.shared_joints().clone(),
+            looping: true,
+            events: Arc::default(),
             bindings: Mutex::new(Vec::new()),
             newer: OnceLock::new(),
         })))
@@ -652,6 +659,56 @@ impl AnimationClip {
         data.morphs = tracks;
         data.duration = data.last_key();
         Ok(self)
+    }
+
+    /// Whether it starts over at its end where nothing else is asked for:
+    /// in an [`AnimationState`](crate::anim::AnimationState), and when a
+    /// [`CharacterAnimator`](crate::anim::CharacterAnimator) or a
+    /// [`GltfAnimation`](crate::d3::GltfAnimation) plays it. It does unless
+    /// [`with_looping`](Self::with_looping) or the [import
+    /// settings](crate::import) of its file say otherwise.
+    /// ```
+    /// use ponko::anim::{AnimationClip, Skeleton};
+    /// let clip = AnimationClip::new("jump", &Skeleton::new(vec![]), vec![]);
+    /// assert!(clip.is_looping());
+    /// assert!(!clip.with_looping(false).is_looping());
+    /// ```
+    #[must_use]
+    pub fn is_looping(&self) -> bool {
+        self.data().looping
+    }
+
+    /// The same clip, which [starts over](Self::is_looping) or holds its
+    /// last pose.
+    #[must_use]
+    pub fn with_looping(mut self, looping: bool) -> Self {
+        if self.data().looping != looping {
+            self.data_mut().looping = looping;
+        }
+        self
+    }
+
+    /// What happens in it, such as a step or a hit, which every state that
+    /// plays it reports: said in the [import settings](crate::import) of its
+    /// file or [with it](Self::with_events).
+    #[must_use]
+    pub fn events(&self) -> &[AnimationEvent] {
+        &self.data().events
+    }
+
+    /// The same clip with these [`events`](Self::events).
+    /// ```
+    /// use ponko::anim::{AnimationClip, AnimationEvent, Skeleton};
+    /// let walk = AnimationClip::new("walk", &Skeleton::new(vec![]), vec![])
+    ///     .with_events(vec![AnimationEvent::new(0.5, "step")]);
+    /// assert_eq!(&*walk.events()[0].name, "step");
+    /// ```
+    #[must_use]
+    pub fn with_events(mut self, events: Vec<AnimationEvent>) -> Self {
+        if !(events.is_empty() && self.data().events.is_empty()) {
+            self.data_mut().events = events.into();
+        }
+        self
     }
 
     /// The clip's data, copied first when another clone shares it.

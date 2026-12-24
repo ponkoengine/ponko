@@ -12,8 +12,8 @@
 
 use std::net::SocketAddr;
 
+use super::lockstep::{CHALLENGE, MAGIC, Reader, VERSION};
 use super::messages::{COOKIE, Cookies, StrangerBudget};
-use super::{CHALLENGE, MAGIC, Reader, VERSION};
 use crate::perf::Instant;
 
 /// A joiner's hello, read.

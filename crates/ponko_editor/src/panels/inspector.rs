@@ -22,6 +22,7 @@ use crate::changes::{Answer, Changes};
 use crate::components::{self, Edit};
 use crate::document::{Document, Id, words};
 use crate::editor::{Editor, Request};
+use crate::editors::said;
 use crate::fields::{self, Ask, Env, Field, Kept};
 use crate::fit::As;
 use crate::level::Level;
@@ -53,6 +54,8 @@ struct Inspector {
     shown: Shown,
     /// What it stays on, whatever is selected.
     lock: Option<Lock>,
+    /// What was selected in the level when it was last drawn.
+    selected: Vec<Id>,
     /// Whether it was drawn before.
     begun: bool,
     writer: Writer,
@@ -244,6 +247,20 @@ impl Panel for Inspector {
         }
         // While another level is in front, that one is shown.
         let front = editor.level().map(|l| l.name.clone());
+        let selected = editor.level().map_or(Vec::new(), |l| l.selection.ids().to_vec());
+        if selected != self.selected {
+            // Something else was selected without the pointer.
+            self.selected = selected;
+            editor.chosen_files.clear();
+        }
+        if !editor.chosen_files.is_empty() && self.lock.is_none() {
+            let files = std::mem::take(&mut editor.chosen_files);
+            said::panel(ui, editor, &files);
+            if editor.chosen_files.is_empty() {
+                editor.chosen_files = files;
+            }
+            return;
+        }
         let Some(name) = front else {
             widgets::empty(ui, icons::SLIDERS_HORIZONTAL, "No level open", "", |_| {});
             return;

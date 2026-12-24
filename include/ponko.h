@@ -240,6 +240,8 @@
 
 #define PONKO_SHADER_SPRITE 3
 
+#define PONKO_SHADER_EFFECT2D 4
+
 #define PONKO_SHADER_COMPILED 0
 
 #define PONKO_SHADER_RELOADED 1
@@ -870,6 +872,7 @@ typedef enum PonkoHandleKind {
   PONKO_HANDLE_SPRITE_SHADER = 11,
   PONKO_HANDLE_SPRITE_MATERIAL = 12,
   PONKO_HANDLE_RENDER_TARGET = 13,
+  PONKO_HANDLE_EFFECT2D = 14,
 } PonkoHandleKind;
 
 typedef enum PonkoAssetClass {
@@ -3347,6 +3350,38 @@ typedef struct PonkoDrop {
   struct PonkoVec3 start;
   struct PonkoVec3 end;
 } PonkoDrop;
+
+typedef struct PonkoCrt {
+  float lines;
+  float scanlines;
+  float curve;
+  float fringe;
+} PonkoCrt;
+
+typedef struct PonkoEffect2D {
+  uint32_t id;
+} PonkoEffect2D;
+
+typedef struct PonkoScreenEffect2D {
+  struct PonkoEffect2D effect;
+  float params[16];
+  bool has_textures[2];
+  struct PonkoTexture textures[2];
+} PonkoScreenEffect2D;
+
+typedef struct PonkoPost2D {
+  float bloom;
+  float bloom_threshold;
+  float vignette;
+  float saturation;
+  bool has_lut;
+  struct PonkoTexture lut;
+  bool has_crt;
+  struct PonkoCrt crt;
+  bool include_ui;
+  const struct PonkoScreenEffect2D *effects;
+  size_t effect_count;
+} PonkoPost2D;
 
 typedef struct PonkoScenarioReport {
   uint32_t status;
@@ -6692,6 +6727,8 @@ enum PonkoStatus ponko_ctx_step(struct PonkoCtx *ctx);
 
 enum PonkoStatus ponko_ctx_set_sim_speed(struct PonkoCtx *ctx, float speed);
 
+enum PonkoStatus ponko_ctx_game_dt(struct PonkoCtx *ctx, float *out_seconds);
+
 enum PonkoStatus ponko_ctx_sim_speed(struct PonkoCtx *ctx, float *out_speed);
 
 enum PonkoStatus ponko_ctx_is_paused(struct PonkoCtx *ctx, bool *out_paused);
@@ -9026,6 +9063,23 @@ enum PonkoStatus ponko_ctx_inside_box(struct PonkoCtx *ctx,
                                       size_t *out_count);
 
 enum PonkoStatus ponko_ctx_set_cursor_over(struct PonkoCtx *ctx, uint32_t icon);
+
+struct PonkoPost2D ponko_post2d_default(void);
+
+struct PonkoScreenEffect2D ponko_screen_effect2d(struct PonkoEffect2D effect);
+
+enum PonkoStatus ponko_ctx_set_post2d(struct PonkoCtx *ctx, const struct PonkoPost2D *look);
+
+enum PonkoStatus ponko_ctx_post2d(struct PonkoCtx *ctx, struct PonkoPost2D *out_look);
+
+enum PonkoStatus ponko_ctx_load_effect2d(struct PonkoCtx *ctx,
+                                         const char *path,
+                                         struct PonkoEffect2D *out_effect);
+
+enum PonkoStatus ponko_ctx_create_effect2d(struct PonkoCtx *ctx,
+                                           const char *name,
+                                           const char *source,
+                                           struct PonkoEffect2D *out_effect);
 
 struct PonkoInputScenario *ponko_input_scenario_new(void);
 
@@ -11488,6 +11542,10 @@ enum PonkoStatus ponko_world_set_smooth_motion(struct PonkoWorld *world, uint64_
 enum PonkoStatus ponko_world_is_smooth_motion(struct PonkoWorld *world,
                                               uint64_t entity,
                                               bool *out_on);
+
+enum PonkoStatus ponko_world_set_real_time(struct PonkoWorld *world, uint64_t entity, bool on);
+
+enum PonkoStatus ponko_world_is_real_time(struct PonkoWorld *world, uint64_t entity, bool *out_on);
 
 enum PonkoStatus ponko_ctx_reset_motion(struct PonkoCtx *ctx, uint64_t entity);
 

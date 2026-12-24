@@ -19,6 +19,8 @@ pub const PONKO_SHADER_EFFECT: u32 = 1;
 pub const PONKO_SHADER_COMPUTE: u32 = 2;
 /// A sprite shader (`ponko_ctx_create_sprite_shader`).
 pub const PONKO_SHADER_SPRITE: u32 = 3;
+/// A full-screen effect for 2D (`ponko_ctx_create_effect2d`).
+pub const PONKO_SHADER_EFFECT2D: u32 = 4;
 
 /// `PonkoShaderStatus::outcome`: made, and in use.
 pub const PONKO_SHADER_COMPILED: u32 = 0;
@@ -41,7 +43,8 @@ pub const PONKO_SHADER_RELOAD_FAILED: u32 = 3;
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PonkoShaderStatus {
-    /// `PONKO_SHADER_MATERIAL`, `_EFFECT`, `_COMPUTE` or `_SPRITE`.
+    /// `PONKO_SHADER_MATERIAL`, `_EFFECT`, `_COMPUTE`, `_SPRITE` or
+    /// `_EFFECT2D`.
     pub kind: u32,
     /// `PONKO_SHADER_COMPILED`, `_RELOADED`, `_FAILED` or `_RELOAD_FAILED`.
     pub outcome: u32,
@@ -70,6 +73,7 @@ fn status_to_c(s: &ShaderStatus) -> PonkoShaderStatus {
             ShaderKind::Material => PONKO_SHADER_MATERIAL,
             ShaderKind::Effect => PONKO_SHADER_EFFECT,
             ShaderKind::Sprite => PONKO_SHADER_SPRITE,
+            ShaderKind::Effect2D => PONKO_SHADER_EFFECT2D,
             _ => PONKO_SHADER_COMPUTE,
         },
         outcome: match s.outcome {

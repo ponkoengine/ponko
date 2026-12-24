@@ -199,7 +199,7 @@ impl Library {
         clips: Vec<AnimationClip>,
     ) -> Result<Self, String> {
         let names: Vec<String> = clips.iter().map(|c| c.name().to_string()).collect();
-        let mut on_clip = vec![Vec::new(); clips.len()];
+        let mut on_clip: Vec<_> = clips.iter().map(|c| c.events().to_vec()).collect();
         for e in events {
             if !(0.0..1.0).contains(&e.at) {
                 return Err(format!(
@@ -221,7 +221,7 @@ impl Library {
         let graph = |looping: bool| {
             let states = clips.iter().zip(&on_clip).enumerate().map(|(i, (clip, events))| {
                 AnimationState::new(Motion::Clip(clip.clone()))
-                    .with_looping(looping)
+                    .with_looping(looping && clip.is_looping())
                     .with_speed_parameter(Some(ParamId(i)))
                     .with_events(events.clone())
             });
@@ -391,7 +391,9 @@ impl CharacterAnimator {
 
     /// Reports `event` each time `clip` passes `at`, from 0 (its start) to
     /// below 1: a foot that lands, a sword that hits. Read it with
-    /// [`drain_events`](Self::drain_events).
+    /// [`drain_events`](Self::drain_events). A clip that
+    /// [`stop_once`](Self::stop_once) or another
+    /// [`play_once`](Self::play_once) broke off reports none from then on.
     ///
     /// ```no_run
     /// # use ponko::prelude::*;
@@ -634,6 +636,9 @@ impl CharacterAnimator {
                 let mut layer = spare.pop().unwrap_or_else(|| AnimationLayer::new(library.once.clone()));
                 rewind(&mut layer, index);
                 layer.animator.time = o.time.min(f64::from(library.durations[index]));
+                if layer.animator.time > 0.0 {
+                    layer.animator.entered = None; // its start was reported
+                }
                 layer.mask = o.only.as_deref().and_then(|joint| library.mask(skeleton, joint));
                 (index, layer)
             });
@@ -691,9 +696,15 @@ impl CharacterAnimator {
             self.heard.extend(looping.events.drain(..).take(n));
         }
         looping.events.clear();
-        for (_, layer) in self.over.iter_mut().filter_map(|o| o.playing.as_mut()) {
-            let n = room(&self.heard);
-            self.heard.extend(layer.animator.events.drain(..).take(n));
+        for o in &mut self.over {
+            let Some((_, layer)) = &mut o.playing else { continue };
+            // One that was stopped or taken over from is only seen fading:
+            // the blow it was about to land doesn't.
+            if !o.cut {
+                let n = room(&self.heard);
+                self.heard.extend(layer.animator.events.drain(..).take(n));
+            }
+            layer.animator.events.clear();
         }
         self.root_delta = root;
 
@@ -870,6 +881,9 @@ struct SavedOnce {
     /// Whether it stays on its last frame instead of giving way.
     #[serde(default)]
     hold: bool,
+    /// Whether it came to its end: what waits for that has heard of it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    done: bool,
     /// How far into the clip it is.
     #[serde(default)]
     #[field(unit = "s")]
@@ -897,6 +911,7 @@ impl From<CharacterAnimator> for Saved {
                     play: o.clip.to_string(),
                     only: o.only.map(|n| n.to_string()),
                     hold: o.hold,
+                    done: o.done,
                     time: o.time,
                     weight: o.weight,
                 })
@@ -930,7 +945,7 @@ impl From<Saved> for CharacterAnimator {
                 0.0
             },
             cut: false,
-            done: false,
+            done: o.done,
             playing: None,
         }));
         a

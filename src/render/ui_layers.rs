@@ -24,7 +24,7 @@ impl Renderer {
     pub fn ui_layer_texture(&mut self, slot: usize) -> u32 {
         while self.ui_layers.len() <= slot {
             let texture = self.ui_layer_target([1, 1], self.view_format);
-            let bind_group = self.sprite_bind_group(&texture, true);
+            let bind_group = self.sprite_bind_group(&texture, true, false);
             let id = self.textures.add(GpuTexture {
                 bind_group,
                 texture,
@@ -62,7 +62,7 @@ impl Renderer {
             return;
         }
         let texture = self.ui_layer_target(size, format);
-        let bind_group = self.sprite_bind_group(&texture, true);
+        let bind_group = self.sprite_bind_group(&texture, true, false);
         if let Some(live) = self.textures.live_mut(layer.texture) {
             live.texture = texture;
             live.bind_group = bind_group;

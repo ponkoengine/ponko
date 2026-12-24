@@ -585,6 +585,14 @@ static void count_neighbors(ponko::ctx& ctx) {
     // ANCHOR_END: pixels
 }
 
+// ANCHOR: post2d
+static void neon_look(ponko::ctx& ctx, ponko::effect2d wave, float strength) {
+    auto shaken = ponko::screen_effect2d_of(wave);
+    ponko::set_param(shaken, 0, strength, 0, 0, 0);
+    ctx.set_post2d(ponko::post2d().bloom(0.6f).vignette(0.3f).effect(shaken));
+}
+// ANCHOR_END: post2d
+
 // ANCHOR: sprite_materials
 /// Burns a sprite away where its noise texture is below `material.params[0].x`.
 static const char* dissolve_shader = R"(
@@ -623,6 +631,7 @@ static void sprite_looks_run() {
     ponko::game("sprite material guide", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
         std::uint8_t white[4] = {255, 255, 255, 255};
         const auto pixel = ctx.create_texture(1, 1, white, sizeof white);
+        neon_look(ctx, ctx.create_effect2d("wave.wgsl", "fn effect(p: Pixel) -> vec4<f32> { return screen_color(p.uv + material.params[0].xy); }"), 0.01f);
         const auto dissolve = sprite_looks(ctx, pixel, pixel);
         burn(ctx, dissolve, 0.5f);
         const auto desc = ctx.sprite_material_desc_of(dissolve);
@@ -1472,6 +1481,12 @@ static void think(ponko::ctx& ctx) {
 }
 // ANCHOR_END: turns
 
+// ANCHOR: real_time
+static void wave_in_the_menu(ponko::ctx& ctx, ponko::entity crab) {
+    ctx.world().set_real_time(crab); // its animation goes on while the game is paused
+}
+// ANCHOR_END: real_time
+
 // ANCHOR: smooth_motion
 struct Lift { float speed; };
 
@@ -1487,6 +1502,8 @@ static void smooth_motion_runs() {
         ponko::entity lift = 0;
         ctx.world().each([&](ponko::entity e, Lift&) { lift = e; });
         if (!ctx.world().smooth_motion(lift)) std::abort();
+        wave_in_the_menu(ctx, lift);
+        if (!ctx.world().real_time(lift)) std::abort();
     });
 }
 

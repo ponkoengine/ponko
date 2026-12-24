@@ -206,7 +206,7 @@ impl Ctx {
         let (path, scale, convex) = collider_file_parts(file);
         let path = path.ok_or_else(|| Error::new(ErrorKind::Json, "a mesh collider's \"file\" must be a string"))?;
         let mut stands_in = false;
-        let mesh = match self.gfx.read_mesh_data(path) {
+        let mesh = match self.gfx.read_solid_data(path) {
             Ok((data, origin, buffers)) => {
                 let mesh = self.physics3d.add_mesh(&shape_of(path, &data, scale, convex)?);
                 self.gfx.watch_model(path, &origin, Asset::CollisionMesh, &buffers, &[]);
@@ -252,7 +252,7 @@ impl Ctx {
         if made.is_empty() {
             return Ok(false);
         }
-        let (data, origin, buffers) = self.gfx.read_mesh_data(path)?;
+        let (data, origin, buffers) = self.gfx.read_solid_data(path)?;
         let shapes = made
             .iter()
             .map(|&(_, scale, convex)| shape_of(path, &data, scale, convex))

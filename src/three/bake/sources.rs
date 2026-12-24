@@ -401,6 +401,7 @@ impl LightBakeScene {
             &mut |name| sources.read(name),
             &|_| false,
             gltf::GpuFormats::default(),
+            &ctx.gfx.model_settings(path)?,
         )
         .map_err(|e| Error::decode(path, e))?;
         let nodes = &scene.nodes;
