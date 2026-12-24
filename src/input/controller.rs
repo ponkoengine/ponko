@@ -493,6 +493,10 @@ pub(crate) struct Controllers {
     pub(super) players: crate::actions::Players,
     last_device: InputDevice,
     last_device_changed: Since<bool>,
+    /// The game is played as on a device with only these controls
+    /// (`crate::device`): the keyboard and mouse of this machine work, and
+    /// nothing on the screen shows it.
+    pub(super) pretend: Option<crate::ui::UiDevice>,
     connected_now: Since<[bool; MAX_GAMEPADS]>,
     disconnected_now: Since<[bool; MAX_GAMEPADS]>,
 }
@@ -512,6 +516,9 @@ impl Controllers {
     }
 
     pub(super) fn used(&mut self, device: InputDevice) {
+        if self.pretend == Some(crate::ui::UiDevice::Controller) && device.gamepad().is_none() {
+            return;
+        }
         if self.last_device != device {
             self.last_device = device;
             self.last_device_changed.both(|c| *c = true);
@@ -593,7 +600,12 @@ impl Input {
     /// ```
     #[must_use]
     pub fn gamepad_family(&self, pad: Gamepad) -> ControllerFamily {
-        self.gamepad_info(pad).map_or(ControllerFamily::Generic, |i| i.family)
+        // A handheld's own buttons are labelled as Xbox's are.
+        let none = match self.controllers.pretend {
+            Some(crate::ui::UiDevice::Controller) => ControllerFamily::Xbox,
+            _ => ControllerFamily::Generic,
+        };
+        self.gamepad_info(pad).map_or(none, |i| i.family)
     }
 
     /// Overrides the prompt family of a connected `pad` (a "button style"
