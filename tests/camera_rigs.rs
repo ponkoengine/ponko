@@ -549,7 +549,7 @@ mod three {
         use ponko::d3::{FirstPersonCamera, Transform};
         let at = vec3(4.0, 0.0, -2.0);
         // Third person, sticking to the target: where the rig puts the camera itself.
-        let mut rig = ThirdPersonCamera {
+        let rig = ThirdPersonCamera {
             follow_smoothing: 0.0,
             ..default()
         };
@@ -653,7 +653,7 @@ mod three {
         use ponko::d3::{Character, Collider, RigidBody, Transform};
         let seen = Rc::new(RefCell::new(None));
         let out = seen.clone();
-        let mut rig = ThirdPersonCamera {
+        let rig = ThirdPersonCamera {
             pitch: 0.0,
             ..default()
         };

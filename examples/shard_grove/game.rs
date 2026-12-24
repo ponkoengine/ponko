@@ -1473,6 +1473,13 @@ pub fn update_screens(ctx: &mut Ctx) {
     let records = ctx.world.resource::<Records>().clone();
     let settings = *ctx.world.resource::<Settings>();
     let quality = quality_name(ctx);
+    // The key or button of what the player holds; a finger has its own button.
+    let pulse_with = ctx.input.action_glyphs(ctx.world.resource::<Act>().pulse);
+    let pulse_ready = if ctx.input.touch_controls_shown() || pulse_with.is_empty() {
+        "Pulse ready".to_string()
+    } else {
+        format!("Pulse ready ({pulse_with})")
+    };
     let ui = &mut ctx.ui;
     ui.set_text(ids.health, format!("Health {} / {MAX_HEALTH}", run.health));
     ui.set_text(
@@ -1484,7 +1491,7 @@ pub fn update_screens(ctx: &mut Ctx) {
         if cooldown > 0.0 {
             format!("Pulse in {cooldown:.1} s")
         } else {
-            "Pulse ready (F)".to_string()
+            pulse_ready
         },
     );
     ui.set_enabled(ids.continue_game, has_save);

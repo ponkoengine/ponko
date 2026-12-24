@@ -130,7 +130,7 @@ pub struct SceneSettings {
     pub views: Vec<crate::d3::View>,
     /// First-person held items drawn with their own camera over the world,
     /// so they never clip into walls: see [`ViewModel`](crate::d3::ViewModel)
-    /// and [`HeldItem`](crate::d3::HeldItem). `None` by default, which
+    /// and `HeldItem`. `None` by default, which
     /// costs nothing.
     ///
     /// ```no_run

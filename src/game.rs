@@ -470,6 +470,8 @@ pub struct Game {
     #[cfg(feature = "3d")]
     graphics_quality: Option<crate::render::GraphicsQuality>,
     fullscreen: bool,
+    /// The device it is played as.
+    device: Option<crate::device::Device>,
     /// From `player_settings`: the game's own part, until it starts.
     player_part: Option<crate::settings::OwnPart>,
     /// From `restore_window_settings`: open the first window with `window.json`.
@@ -1197,6 +1199,7 @@ impl Game {
             #[cfg(feature = "3d")]
             graphics_quality: None,
             fullscreen: false,
+            device: None,
             player_part: None,
             restore_window: false,
             first_window: None,
@@ -2528,6 +2531,7 @@ impl Game {
         if let Some(messages) = self.messages.take() {
             ctx.net.messages = Some(messages);
         }
+        ctx.net.nearby.name(self.app_id.as_deref().unwrap_or(&self.title));
         ctx.net.session.lobby_addr = std::env::var("PONKO_LOBBY").ok().or_else(|| self.lobby.take());
         // A tool for whoever makes the game: a released one ignores it.
         #[cfg(debug_assertions)]
@@ -3384,8 +3388,18 @@ impl Game {
     /// the same way in both.
     fn build_ctx(&mut self, headless: bool) -> Box<Ctx> {
         let fixed_dt = Clock::new(self.fixed_hz).fixed_dt();
+        self.device = crate::device::asked().or(self.device);
+        let device = self.device;
+        if let Some(device) = device {
+            (self.width, self.height) = (device.width as u32, device.height as u32);
+            self.fullscreen = false;
+            self.restore_window = false;
+        }
         let mut ctx = Ctx::boxed(fixed_dt, Vec2::new(self.width as f32, self.height as f32));
         ctx.seed = self.seed;
+        if let Some(device) = device {
+            ctx.play_as(device);
+        }
         ctx.gfx.hdr_output = self.hdr_output;
         #[cfg(feature = "3d")]
         if let Some(quality) = self.graphics_quality {
@@ -3633,6 +3647,26 @@ impl Game {
         self
     }
 
+    /// Plays the game as on another device: its screen, its safe area and its
+    /// input, whatever this machine has. The game says what a player there
+    /// would stumble over: letters too small to read, buttons that a
+    /// controller doesn't reach, things under a phone's camera. For a test,
+    /// or a game for one device; `PONKO_DEVICE=steam-deck` does it to any
+    /// game without a change (`phone`, `phone-upright`, `tablet`,
+    /// `television`), and wins over this.
+    ///
+    /// ```
+    /// use ponko::device::Device;
+    /// use ponko::prelude::*;
+    /// Game::new("Shop", 1920, 1080)
+    ///     .device(Device::PHONE)
+    ///     .run_headless_with(1, |ctx| assert_eq!(ctx.window.safe_area().min.x, 47.0));
+    /// ```
+    pub fn device(mut self, device: crate::device::Device) -> Self {
+        self.device = Some(device);
+        self
+    }
+
     /// Whether the game says it when a frame took more than twice as long as
     /// the ones before it, and what it was: "31 ms loading
     /// "models/boss.glb" (load_mesh, called in `spawn_boss`)". On in debug
@@ -3863,6 +3897,10 @@ impl Game {
         headless: bool,
     ) -> crate::window::WindowSettings {
         let defaults = self.default_window_settings();
+        // Neither the player nor the game decides the size of another device.
+        if self.device.is_some() {
+            return defaults;
+        }
         let title = defaults.title.clone();
         let settings = if self.player_part.is_some() && (!headless || self.own_folder()) {
             let saved = crate::settings::Settings::window_over(storage, &defaults);

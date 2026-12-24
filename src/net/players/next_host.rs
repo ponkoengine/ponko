@@ -42,6 +42,8 @@ pub(super) struct Will {
     known: Vec<(PlayerKey, PeerId)>,
     next_peer: u64,
     clients: usize,
+    /// Others on the local network may find the game.
+    nearby: bool,
     /// On a local network: who hosts next, and where they are.
     heirs: Vec<(PeerId, SocketAddr)>,
 }
@@ -127,6 +129,7 @@ impl Session {
             known: estate.known,
             next_peer: estate.next_peer,
             clients: estate.max_clients,
+            nearby: self.listed,
             heirs: near
                 .iter()
                 .filter(|n| !(outside && n.1.ip().to_canonical().is_loopback()) && there(n.0))
@@ -270,6 +273,7 @@ impl Session {
         };
         self.hosts = hosts;
         self.world = Some(will.world);
+        self.listed = will.nearby;
         self.my_key = will.known.iter().find(|k| k.1 == PeerId::HOST).map(|k| k.0);
         self.keys = will.known.iter().map(|k| (k.1, player_key::to_text(&k.0))).collect();
         self.names = self.players.iter().map(|p| (p.id, p.name.clone())).collect();
