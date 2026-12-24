@@ -1370,6 +1370,12 @@ typedef enum PonkoUiAccessActionKind {
   PONKO_UI_ACCESS_ACTION_SET_TEXT,
 } PonkoUiAccessActionKind;
 
+typedef enum PonkoUiBehindWalls {
+  PONKO_UI_BEHIND_WALLS_SHOW = 0,
+  PONKO_UI_BEHIND_WALLS_FADE = 1,
+  PONKO_UI_BEHIND_WALLS_HIDE = 2,
+} PonkoUiBehindWalls;
+
 typedef enum PonkoGpuTier {
   PONKO_GPU_TIER_WEBGL2 = 0,
   PONKO_GPU_TIER_BASELINE = 1,
