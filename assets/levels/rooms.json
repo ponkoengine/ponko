@@ -48,6 +48,6 @@
     {"entity": 42, "components": {"EntityName": "Tap", "Transform3D": {"position": [-5.6, 1.0, 2.6]}}},
     {"entity": 43, "components": {"EntityName": "Clock", "Transform3D": {"position": [10.6, 1.6, 3.0]}}},
     {"entity": 44, "components": {"EntityName": "Music box", "Transform3D": {"position": [2.0, 1.0, -12.0]}}},
-    {"entity": 45, "components": {"EntityName": "Walker", "Transform3D": {"position": [0.0, 0.05, 2.6]}, "Character3D": {}, "CameraTarget": {}}}
+    {"entity": 45, "components": {"EntityName": "Walker", "Transform3D": {"position": [0.0, 0.05, 2.6]}, "Character3D": {}, "CameraTarget": null}}
   ]
 }

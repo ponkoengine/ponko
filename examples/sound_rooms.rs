@@ -3,7 +3,7 @@
 //! hall and a meadow, and a door between each; nothing here says what is
 //! heard where. Listen with headphones.
 //!
-//! WASD and the mouse walk, E opens and shuts the nearest door, C claps.
+//! WASD and the mouse walk, E opens and shuts the door in front, C claps.
 //!
 //!   `cargo run --example sound_rooms --features physics3d`
 use ponko::d3::*;
@@ -95,9 +95,6 @@ fn setup(ctx: &mut Ctx) {
     map.button("quit", (Key::Escape, GamepadButton::Start));
     ctx.input.set_actions(map);
     ctx.input.capture_mouse(true);
-    let hint = UiLayout::anchored(0.5, 0.95, 420.0, 40.0);
-    let hint = ctx.ui.root().layout(hint).id();
-    ctx.ui.label(hint, "E: door    C: clap    Escape: quit");
 }
 
 fn walk(ctx: &mut Ctx) {
@@ -119,11 +116,15 @@ fn walk(ctx: &mut Ctx) {
 }
 
 fn hands(ctx: &mut Ctx) {
+    let keys = "WASD: walk    E: door    C: clap    Escape: quit";
+    ctx.gfx.draw_text(keys, vec2(20.0, 20.0), 20.0, Color::WHITE);
     ctx.world.resource_mut::<FirstPersonCamera>().look_input(&ctx.input);
     let eye = ctx.scene3d.camera.position;
     if ctx.input.action_pressed("door") {
         let mut doors = ctx.world.query::<&mut Door>();
-        let far = |door: &&mut Door| door.shut.position.distance(eye);
+        // The nearest, rather one in front.
+        let ahead = eye + ctx.scene3d.camera.forward() * 1.5;
+        let far = |door: &&mut Door| door.shut.position.distance(ahead);
         if let Some(door) = doors.iter().min_by(|a, b| far(a).total_cmp(&far(b))) {
             door.goal = 1.0 - door.goal;
         }
