@@ -580,25 +580,23 @@ static void the_camera_stops_at_the_level_edge() {
 // ANCHOR: shake
 struct Hit {};
 
-static void shake_on_hits(ponko::ctx& ctx, ponko::camera_shake& shake) {
-    const std::size_t hits = ctx.read<Hit>().size();
-    if (hits > 0) shake.add_trauma(0.5f * static_cast<float>(hits)); // from 0 to 1, wears off by itself
-    shake.update(ctx.dt());
-    shake.apply2d(ctx); // after the camera was placed for this frame
+static void shake_on_hits(ponko::ctx& ctx) {
+    // Up to 1; it adds up, and wears off by itself.
+    for (std::size_t i = 0; i < ctx.read<Hit>().size(); i++) ctx.shake_camera(0.5f);
 }
 // ANCHOR_END: shake
 
 static void a_hit_moves_the_camera() {
-    ponko::camera_shake shake;
     float worst = 0;
     ponko::game("shake", 800, 600)
         .sim_system([](ponko::ctx& ctx) {
             if (ctx.sim_tick() == 3) ctx.send(Hit{});
         }, "hit")
-        .sim_system([&](ponko::ctx& ctx) {
-            shake_on_hits(ctx, shake);
+        .system(shake_on_hits, "shake")
+        .late_system([&](ponko::ctx& ctx) {
             worst = std::fmax(worst, std::fabs(ctx.camera().position.x) + std::fabs(ctx.camera().position.y));
-        }, "shake")
+        }, "look")
+        .headless_frames(true)
         .run_headless(20);
     check(worst > 0.1f, "shake: the camera moved");
 }
