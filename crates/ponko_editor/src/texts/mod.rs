@@ -14,7 +14,7 @@ pub mod uses;
 
 use std::borrow::Cow;
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::SystemTime;
 
 use ponko::locale::{PluralCategory, StringTable, Strings, plural_categories, plural_category};
@@ -23,6 +23,7 @@ use serde_json::{Map, Value, json};
 
 pub use self::check::{Letters, Problem};
 use crate::editor::Editor;
+use crate::languages::letters;
 use crate::log::Level as Weight;
 use crate::project::Project;
 use crate::rearrange;
@@ -122,6 +123,8 @@ pub struct Table {
     pub wrong: Option<String>,
     /// As the game reads it.
     game: Option<StringTable>,
+    /// Every letter of its texts.
+    letters: BTreeSet<char>,
     stamp: Stamp,
 }
 
@@ -141,13 +144,15 @@ impl Table {
             .into_iter()
             .flatten()
             .filter_map(|(k, v)| Some((k.clone(), Text::read(v)?)));
+        let texts: BTreeMap<String, Text> = texts.collect();
         Self {
             file: file.to_string(),
             title: own("name").unwrap_or_else(|| code.clone()),
             rtl: game.as_ref().is_ok_and(StringTable::is_rtl),
             plural: own("plural").unwrap_or_else(|| code.clone()),
             font: own("font"),
-            texts: texts.collect(),
+            letters: texts.values().flat_map(Text::all).flat_map(letters).collect(),
+            texts,
             wrong: game.as_ref().err().map(|e| e.to_string()),
             game: game.ok(),
             code,
@@ -338,51 +343,52 @@ impl Book {
     fn check(&mut self) {
         self.version += 1;
         let mut keys: Vec<&String> = self.tables.iter().flat_map(|t| t.texts.keys()).collect();
-        keys.sort_unstable();
+        // Not the unstable one: this one is quick with parts in order.
+        keys.sort();
         keys.dedup();
         self.keys = keys.into_iter().cloned().collect();
         self.done = vec![0; self.tables.len()];
         self.open = 0;
         self.states = Vec::with_capacity(self.keys.len());
+        // The tables are in the order of the keys as well, so nothing has to
+        // be looked up.
+        let mut texts: Vec<_> = self.tables.iter().map(|t| t.texts.iter().peekable()).collect();
         for key in &self.keys {
-            let states: Vec<State> = (0..self.tables.len()).map(|i| self.state(key, i)).collect();
+            let mut original = None;
+            let mut older = None;
+            let mut states = Vec::with_capacity(self.tables.len());
+            for (at, (table, texts)) in self.tables.iter().zip(&mut texts).enumerate() {
+                let own = texts.next_if(|(k, _)| *k == key).map(|(_, text)| text);
+                let text = own.filter(|text| !text.is_empty());
+                if at == 0 {
+                    original = text;
+                    let was = self.notes.originals.get(key);
+                    older = was.filter(|was| own.map(Text::value).as_ref() != Some(*was));
+                }
+                let marks = self.notes.outdated.get(&table.code);
+                states.push(match text {
+                    None => State {
+                        missing: true,
+                        ..State::default()
+                    },
+                    Some(text) => State {
+                        missing: false,
+                        // The older original it is of.
+                        outdated: marks
+                            .and_then(|keys| keys.get(key))
+                            .or(older)
+                            .filter(|_| at > 0)
+                            .cloned(),
+                        problems: check::problems(table, text, original.filter(|_| at > 0), self.letters.lacks(at)),
+                    },
+                });
+            }
             for (done, state) in self.done.iter_mut().zip(&states) {
                 *done += usize::from(!state.is_open());
             }
             self.open += usize::from(states.iter().any(State::is_open));
             self.states.push(states);
         }
-    }
-
-    fn state(&self, key: &str, at: usize) -> State {
-        let table = &self.tables[at];
-        let Some(text) = table.text(key) else {
-            return State {
-                missing: true,
-                ..State::default()
-            };
-        };
-        let original = self.tables.first().filter(|_| at > 0).and_then(|t| t.text(key));
-        State {
-            missing: false,
-            outdated: if at > 0 {
-                self.outdated(&table.code, key).cloned()
-            } else {
-                None
-            },
-            problems: check::problems(table, text, original, self.letters.lacks(at)),
-        }
-    }
-
-    /// The older original the text of `key` in the language `code` is of.
-    fn outdated(&self, code: &str, key: &str) -> Option<&Value> {
-        let marked = self.notes.outdated.get(code).and_then(|keys| keys.get(key));
-        marked.or_else(|| {
-            self.notes
-                .originals
-                .get(key)
-                .filter(|was| self.original(key).as_ref() != Some(*was))
-        })
     }
 
     fn original(&self, key: &str) -> Option<Value> {

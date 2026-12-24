@@ -47,7 +47,8 @@ pub fn problems(table: &Table, text: &Text, original: Option<&Text>, lacks: &BTr
     let mut all = Vec::new();
     // The number picks the form, so a text may leave it out ("a coin").
     let counts = |text: &Text| matches!(text, Text::Forms(_));
-    if let Some(original) = original {
+    let asks = |text: &Text| text.all().any(|t| t.contains('{'));
+    if let Some(original) = original.filter(|original| asks(original) || asks(text)) {
         let names = |text: &Text| {
             text.all()
                 .flat_map(arguments)
@@ -172,13 +173,12 @@ impl Letters {
                     self.fonts.insert(name.to_string(), (stamp, has));
                 }
             }
-            let all: BTreeSet<char> = table.texts.values().flat_map(Text::all).flat_map(letters).collect();
             let has = |c: &char| {
                 names
                     .iter()
                     .any(|name| self.fonts.get(*name).is_some_and(|(_, has)| has.contains(c)))
             };
-            lacks.push(all.into_iter().filter(|c| !has(c)).collect());
+            lacks.push(table.letters.iter().copied().filter(|c| !has(c)).collect());
         }
         let changed = self.lacks != lacks;
         self.lacks = lacks;
