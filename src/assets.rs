@@ -1197,38 +1197,7 @@ fn missing_message(name: &str, _wrong: Option<&str>, packs: &[PackSource]) -> St
     )
 }
 
-/// Resolves `rel` (a path in file `base`) to an asset name: relative to
-/// `base`'s folder, with `.` and `..` worked out. Both may use `\\` (Windows)
-/// or `/`; the result uses `/`. An absolute `rel` (`/x`, `C:/x`) stays as is.
-pub(crate) fn beside(base: &str, rel: &str) -> String {
-    let rel = rel.replace('\\', "/");
-    let base = base.replace('\\', "/");
-    let joined = if rel.starts_with('/') || rel.contains(':') {
-        rel
-    } else {
-        match base.rfind('/') {
-            Some(i) => format!("{}/{rel}", &base[..i]),
-            None => rel,
-        }
-    };
-    let mut parts: Vec<&str> = Vec::new();
-    for part in joined.split('/') {
-        match part {
-            "." => {}
-            "" if !parts.is_empty() => {}
-            ".." => match parts.last() {
-                // Never above the root or a drive (`C:`).
-                Some(p) if p.is_empty() || p.ends_with(':') => {}
-                Some(p) if *p != ".." => {
-                    parts.pop();
-                }
-                _ => parts.push(".."),
-            },
-            p => parts.push(p),
-        }
-    }
-    parts.join("/")
-}
+pub(crate) use ponko_base::path::beside;
 
 /// The message of [`resolve`] for `name`, found in none of `roots`
 /// (`exists[i]`: whether `roots[i]` is a folder).

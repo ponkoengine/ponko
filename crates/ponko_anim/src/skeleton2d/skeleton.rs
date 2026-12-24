@@ -13,12 +13,12 @@ use super::data::{
 use super::graph::{SkeletonGraph, SkeletonMotion};
 use super::path::{PATH_VALUES, PathScratch};
 use super::physics::{PHYSICS_VALUES, Spring};
-use crate::anim::graph::{
+use crate::graph::{AnimationGraphError, AnimationParameter, ParamId, StateId};
+use crate::graph::{
     MAX_EVENTS, Played, check_command, consume_triggers, select_transition, set_bool, set_float, set_trigger,
 };
-use crate::anim::{AnimationGraphError, AnimationParameter, ParamId, StateId};
-use crate::color::Color;
-use crate::d2::Transform;
+use ponko_base::color::Color;
+use ponko_base::transform::Transform2D as Transform;
 
 /// What plays: a clip by index, or a state of the graph.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -79,12 +79,12 @@ struct Frozen {
 
 /// A 2D skeleton on an entity: which clip or state plays, its clock, and
 /// the resulting pose, which the built-in sprite drawing draws at the
-/// entity's [`Transform2D`](crate::d2::Transform), in the same batches and
+/// entity's [`Transform2D`](ponko_base::transform::Transform2D), in the same batches and
 /// `z` order as sprites.
 ///
 /// The engine advances it every frame at the end of
-/// [`Phase::Animate`](crate::game::Phase::Animate)
-/// ([`Systems::UPDATE_SKELETONS2D`](crate::game::Systems::UPDATE_SKELETONS2D)):
+/// `Phase::Animate`
+/// (`Systems::UPDATE_SKELETONS2D`):
 /// frame systems see the previous frame's pose; late systems (IK of your
 /// own, attaching things to bones) and drawing see this frame's.
 /// `run_headless` has no frames: there, set [`manual`](Self::manual) and
@@ -92,6 +92,7 @@ struct Frozen {
 /// allocate.
 ///
 /// ```
+/// # use ponko_anim::ponko;
 /// use ponko::prelude::*;
 /// use ponko::skeleton2d::{BonePose, BoneTrack, Clip, Keyframe, Skeleton, SkeletonData};
 /// let mut data = SkeletonData::new();
@@ -261,7 +262,8 @@ impl Skeleton {
     /// by name keeps playing from the same point if it is still there;
     /// parameters, the attachments the game set and its IK mixes and targets
     /// stay by name; the rest starts over.
-    pub(crate) fn rebind(&mut self, data: Arc<SkeletonData>) {
+    #[doc(hidden)]
+    pub fn rebind(&mut self, data: Arc<SkeletonData>) {
         let old = std::mem::replace(&mut self.data, data);
         let (play, entered) = (self.play, self.entered);
         let old_graph = self.graph.clone();
@@ -313,7 +315,8 @@ impl Skeleton {
 
     /// What plays, for saves: the clip's or state's name (and whether it
     /// is a state), its normalized time and whether it loops.
-    pub(crate) fn playing(&self) -> Option<(bool, &str, f32, bool)> {
+    #[doc(hidden)]
+    pub fn playing(&self) -> Option<(bool, &str, f32, bool)> {
         let play = self.play?;
         Some(match play.what {
             Playing::Clip(c) => (false, &self.data.clips[c].name, play.time as f32, play.looping),
@@ -330,7 +333,8 @@ impl Skeleton {
     /// on (it starts to play with the next [`update`](Self::update)). `None`
     /// with nothing or a state of the graph: which one plays also depends on
     /// the frames so far.
-    pub(crate) fn asked_clip(&self) -> Option<(&str, bool)> {
+    #[doc(hidden)]
+    pub fn asked_clip(&self) -> Option<(&str, bool)> {
         let (what, looping) = match self.pending {
             Some((what, _, _, looping)) => (what, looping),
             None => self.play.map(|p| (p.what, p.looping))?,
@@ -343,14 +347,16 @@ impl Skeleton {
 
     /// What the game set with [`set_attachment`](Self::set_attachment), for
     /// saves: the slot's name and the attachment (`None`: nothing).
-    pub(crate) fn set_attachments(&self) -> impl Iterator<Item = (&str, Option<&str>)> {
+    #[doc(hidden)]
+    pub fn set_attachments(&self) -> impl Iterator<Item = (&str, Option<&str>)> {
         (self.data.slots.iter().zip(&self.overrides))
             .filter_map(|(slot, set)| Some((&*slot.name, set.as_ref()?.as_deref())))
     }
 
     /// The IK mixes that differ from the data's, for saves: the constraint's
     /// name and the mix the game set.
-    pub(crate) fn set_ik_mixes(&self) -> impl Iterator<Item = (&str, f32)> {
+    #[doc(hidden)]
+    pub fn set_ik_mixes(&self) -> impl Iterator<Item = (&str, f32)> {
         (self.data.ik.iter().zip(&self.ik_mix))
             .filter(|(ik, mix)| ik.mix != **mix)
             .map(|(ik, mix)| (&*ik.name, *mix))
@@ -358,7 +364,8 @@ impl Skeleton {
 
     /// Restores what [`playing`](Self::playing) saved, without a fade.
     /// Returns `false` if the clip or state isn't there.
-    pub(crate) fn restore(&mut self, state: bool, name: &str, time: f32, looping: bool) -> bool {
+    #[doc(hidden)]
+    pub fn restore(&mut self, state: bool, name: &str, time: f32, looping: bool) -> bool {
         let what = if state {
             self.graph
                 .as_ref()
@@ -399,9 +406,9 @@ impl Skeleton {
     /// [`crossfade`](Self::crossfade) every time after.
     ///
     /// # Errors
-    /// [`ErrorKind::NotFound`](crate::error::ErrorKind::NotFound) for a name
+    /// [`ErrorKind::NotFound`](ponko_base::error::ErrorKind::NotFound) for a name
     /// no clip has; its message lists the clips.
-    pub fn clip_id(&self, name: &str) -> Result<ClipId, crate::error::Error> {
+    pub fn clip_id(&self, name: &str) -> Result<ClipId, ponko_base::error::Error> {
         self.data.clip_id(name)
     }
 
@@ -412,6 +419,7 @@ impl Skeleton {
     /// `clip` is a [`ClipId`] from [`clip_id`](Self::clip_id) (no lookup:
     /// the form for code that runs every frame) or the clip's name.
     /// ```
+    /// # use ponko_anim::ponko;
     /// use std::sync::Arc;
     /// use ponko::skeleton2d::{Clip, Skeleton, SkeletonData};
     /// let mut data = SkeletonData::new();
@@ -475,6 +483,7 @@ impl Skeleton {
     /// [`InvalidPlayback`](AnimationGraphError::InvalidPlayback) for a
     /// negative or non-finite duration or offset. Nothing changes on an error.
     /// ```
+    /// # use ponko_anim::ponko;
     /// use ponko::anim::{AnimationGraphError, StateId};
     /// use ponko::skeleton2d::{Skeleton, SkeletonData};
     /// let mut s = Skeleton::new(std::sync::Arc::new(SkeletonData::new()));
@@ -598,20 +607,21 @@ impl Skeleton {
     /// [`set_float`](Self::set_float) and its kin.
     ///
     /// # Errors
-    /// [`ErrorKind::NotFound`](crate::error::ErrorKind::NotFound) for a name
+    /// [`ErrorKind::NotFound`](ponko_base::error::ErrorKind::NotFound) for a name
     /// no parameter has (its message lists the parameters), or for a
     /// skeleton without a state machine.
     /// ```
+    /// # use ponko_anim::ponko;
     /// use std::sync::Arc;
     /// use ponko::skeleton2d::{Skeleton, SkeletonData};
     /// let s = Skeleton::new(Arc::new(SkeletonData::new()));
     /// let err = s.try_parameter_id("speed").unwrap_err();
     /// assert_eq!(err.to_string(), r#"ponko: unknown animation parameter "speed" (there are no animation parameters)"#);
     /// ```
-    pub fn try_parameter_id(&self, name: &str) -> Result<ParamId, crate::error::Error> {
+    pub fn try_parameter_id(&self, name: &str) -> Result<ParamId, ponko_base::error::Error> {
         match &self.graph {
             Some(graph) => graph.try_parameter(name),
-            None => Err(crate::error::Error::unknown_name("animation parameter", name, [])),
+            None => Err(ponko_base::error::Error::unknown_name("animation parameter", name, [])),
         }
     }
 
@@ -741,7 +751,8 @@ impl Skeleton {
     }
 
     /// Bone `bone`'s matrix in the skeleton's space.
-    pub(crate) fn bone_matrix(&self, bone: usize) -> Affine2 {
+    #[doc(hidden)]
+    pub fn bone_matrix(&self, bone: usize) -> Affine2 {
         self.world[bone]
     }
 
@@ -809,12 +820,14 @@ impl Skeleton {
     }
 
     /// Slot `slot`'s tint as last posed.
-    pub(crate) fn slot_color(&self, slot: usize) -> Color {
+    #[doc(hidden)]
+    pub fn slot_color(&self, slot: usize) -> Color {
         self.slots[slot].color
     }
 
     /// The data index of what slot `slot` draws, if anything.
-    pub(crate) fn shown(&self, slot: usize) -> Option<usize> {
+    #[doc(hidden)]
+    pub fn shown(&self, slot: usize) -> Option<usize> {
         if self.slots[slot].visible {
             self.shown[slot].1
         } else {
@@ -824,7 +837,8 @@ impl Skeleton {
 
     /// The deform offsets of the mesh slot `slot` shows (data index
     /// `attachment`), if a clip deforms it now.
-    pub(crate) fn deform(&self, slot: usize, attachment: usize) -> Option<&[Vec2]> {
+    #[doc(hidden)]
+    pub fn deform(&self, slot: usize, attachment: usize) -> Option<&[Vec2]> {
         let (on, offsets) = &self.deform[slot];
         (*on == Some(attachment)).then_some(offsets.as_slice())
     }
@@ -852,6 +866,7 @@ impl Skeleton {
     /// Exact with uniform scales; a mirrored parent turns it the mirrored way.
     ///
     /// ```
+    /// # use ponko_anim::ponko;
     /// use ponko::prelude::*;
     /// use ponko::skeleton2d::{BonePose, Skeleton, SkeletonData};
     /// let mut data = SkeletonData::new();
@@ -880,6 +895,7 @@ impl Skeleton {
     /// way. Only rotations change. Exact with uniform scales.
     ///
     /// ```
+    /// # use ponko_anim::ponko;
     /// use ponko::prelude::*;
     /// use ponko::skeleton2d::{BonePose, Skeleton, SkeletonData};
     /// let mut data = SkeletonData::new();
@@ -1042,7 +1058,8 @@ impl Skeleton {
     }
 
     /// The engine's update of the skeleton on `entity`, which is at `at`.
-    pub(crate) fn follow(&mut self, entity: Entity, at: Option<&Transform>, dt: f32) {
+    #[doc(hidden)]
+    pub fn follow(&mut self, entity: Entity, at: Option<&Transform>, dt: f32) {
         if self.manual {
             self.placed = None;
             return;
@@ -1068,6 +1085,7 @@ impl Skeleton {
     /// teleport, leave it out or call [`reset_physics`](Self::reset_physics).
     ///
     /// ```
+    /// # use ponko_anim::ponko;
     /// use ponko::{d2::Transform, prelude::*};
     /// use ponko::skeleton2d::{BonePose, PhysicsConstraint, Skeleton, SkeletonData};
     /// let mut data = SkeletonData::new();
@@ -1700,7 +1718,7 @@ fn phase(time: f64, looping: bool) -> f32 {
 }
 
 fn float(parameters: &[AnimationParameter], p: ParamId) -> f32 {
-    crate::anim::graph::float_parameter(parameters, p)
+    crate::graph::float_parameter(parameters, p)
 }
 
 /// The two clips of a 1D blend around `value` and how far toward the second.
@@ -1741,12 +1759,12 @@ mod tests {
     use glam::Vec2;
 
     use super::Skeleton;
-    use crate::anim::{AnimationParameter, ParamId, StateId};
+    use crate::graph::{AnimationParameter, ParamId, StateId};
     use crate::skeleton2d::{
         BonePose, Clip, DeformTrack, Keyframe, MeshVertex, SkeletonData, SkeletonGraph, SkeletonMotion, SkeletonState,
         SkinnedMesh,
     };
-    use crate::texture::Texture;
+    use ponko_base::texture::Texture;
 
     /// One mesh vertex, moved 10 right by clip "pushed" and not by "still".
     fn rig() -> Arc<SkeletonData> {

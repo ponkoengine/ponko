@@ -19,6 +19,7 @@ use super::data::MeshVertex;
 /// closed one also goes from the last point back to the first.
 ///
 /// ```
+/// # use ponko_anim::ponko;
 /// use ponko::prelude::*;
 /// use ponko::skeleton2d::{MeshVertex, PathShape};
 /// let on = |x, y| MeshVertex::new(vec2(x, y), Vec2::ZERO, &[(0, 1.0)]);
@@ -135,6 +136,7 @@ pub enum PathRotate {
 /// shown in the slot it does nothing.
 ///
 /// ```
+/// # use ponko_anim::ponko;
 /// use ponko::skeleton2d::{PathConstraint, PathRotate, PathSpacing};
 /// let mut follow = PathConstraint::new("snake", &[1, 2, 3], 0);
 /// follow.rotate_mode = PathRotate::Chain;
