@@ -8,13 +8,13 @@ use ponko_ecs::{Entity, World};
 
 use super::build::{Built, build};
 use super::pieces::{SIDES, Set, grey_material};
-use super::{BlockMap, BlockPart, Chunk, SIDE, VOLUME};
+use super::{BlockMap, BlockPart, Cells, Chunk, SIDE, VOLUME};
 use crate::camera::RenderLayers;
 use crate::ctx::Ctx;
 use crate::d3::Transform as Transform3D;
 use crate::hierarchy::{Disabled, Hidden};
 use crate::reflect::NotSaved;
-use crate::three::{Material, Mesh, Model, Owned};
+use crate::three::{Material, Mesh, MeshData, Model, Owned};
 
 /// What a part was built from: its cells, and those at the sides of the parts
 /// around it.
@@ -35,6 +35,8 @@ struct Part {
     mesh: Option<Mesh>,
     #[cfg(feature = "physics3d")]
     solid: Option<crate::d3::CollisionMesh>,
+    /// What is solid of it, from its corner on.
+    surface: (Vec<Vec3>, Vec<[u32; 3]>),
     /// The blocks that are models of their own.
     models: Vec<(Entity, Transform3D)>,
 }
@@ -53,9 +55,15 @@ struct Placed {
     size: Vec3,
     solid: bool,
     look: Look,
+    /// Of the blocks, and of the floors.
+    layers: [Layer; 2],
+    owned: Owned,
+}
+
+#[derive(Default)]
+struct Layer {
     known: HashMap<[i32; 3], Known>,
     parts: HashMap<[i32; 3], Part>,
-    owned: Owned,
 }
 
 /// The block maps of a game, as they are drawn and solid.
@@ -100,7 +108,7 @@ fn known(chunk: &Chunk, names: &[u64]) -> Known {
 /// it, but for the meshes.
 pub(crate) fn forget(ctx: &mut Ctx) {
     for (_, map) in std::mem::take(&mut ctx.block_maps.maps) {
-        for part in map.parts.into_values() {
+        for part in map.into_parts() {
             free(ctx, part, false);
         }
     }
@@ -124,9 +132,24 @@ fn free(ctx: &mut Ctx, part: Part, entities: bool) {
 impl Placed {
     /// Whether what is there is what `map` says, but for where it is.
     fn shows(&self, map: &BlockMap) -> bool {
-        let chunks = &map.cells.chunks;
-        let known = |(at, chunk): (&[i32; 3], &Arc<Chunk>)| self.known.get(at).is_some_and(|k| k.stamp == chunk.stamp);
-        self.made_as(map) && self.known.len() == chunks.len() && chunks.iter().all(known)
+        let same = |(layer, cells): (&Layer, &Cells)| {
+            let known =
+                |(at, chunk): (&[i32; 3], &Arc<Chunk>)| layer.known.get(at).is_some_and(|k| k.stamp == chunk.stamp);
+            layer.known.len() == cells.chunks.len() && cells.chunks.iter().all(known)
+        };
+        self.made_as(map) && self.layers.iter().zip(map.layers()).all(same)
+    }
+
+    fn into_parts(self) -> impl Iterator<Item = Part> {
+        self.layers.into_iter().flat_map(|layer| layer.parts.into_values())
+    }
+
+    /// Has all of it be built again.
+    fn doubt(&mut self) {
+        for layer in &mut self.layers {
+            layer.known.clear();
+            layer.parts.values_mut().for_each(|part| part.key = [0; 7]);
+        }
     }
 
     /// Whether its parts are made of the same blocks.
@@ -164,15 +187,13 @@ pub(crate) fn follow(ctx: &mut Ctx) {
         let file = crate::assets::parts::file(file);
         all.sets.retain(|(set, _), _| set != file);
         for map in all.maps.values_mut().filter(|map| map.set == file) {
-            map.known.clear();
-            map.parts.values_mut().for_each(|part| part.key = [0; 7]);
+            map.doubt();
         }
     }
     for map in all.maps.values_mut() {
         if map.owned.replaced(&mut ctx.world) {
-            map.known.clear();
-            for part in std::mem::take(&mut map.parts).into_values() {
-                free(ctx, part, false);
+            for layer in std::mem::take(&mut map.layers) {
+                layer.parts.into_values().for_each(|part| free(ctx, part, false));
             }
         }
     }
@@ -203,14 +224,14 @@ fn catch_up(ctx: &mut Ctx, all: &mut BlockMaps, there: Vec<(Entity, BlockMap, Lo
     // In the same order on every machine: they are taken from a map.
     gone.sort_unstable_by_key(|e| e.to_bits());
     for e in gone {
-        for part in all.maps.remove(&e).into_iter().flat_map(|map| map.parts.into_values()) {
+        for part in all.maps.remove(&e).into_iter().flat_map(Placed::into_parts) {
             free(ctx, part, true);
         }
     }
     for (e, map, look) in there {
         let mut placed = all.maps.remove(&e);
         if let Some(old) = placed.take_if(|old| !old.made_as(&map)) {
-            for part in old.parts.into_values() {
+            for part in old.into_parts() {
                 free(ctx, part, true);
             }
         }
@@ -219,12 +240,11 @@ fn catch_up(ctx: &mut Ctx, all: &mut BlockMaps, there: Vec<(Entity, BlockMap, Lo
             size: map.cell_size(),
             solid: map.solid,
             look: look.clone(),
-            known: HashMap::new(),
-            parts: HashMap::new(),
+            layers: Default::default(),
             owned: Owned::new(),
         });
         if placed.look != look {
-            for (at, part) in &placed.parts {
+            for (at, part) in placed.layers.iter().flat_map(|layer| &layer.parts) {
                 let whole = part.entity.map(|e| (e, corner(*at, placed.size)));
                 for (e, local) in whole.into_iter().chain(part.models.iter().copied()) {
                     dress(&mut ctx.world, e, &look, local);
@@ -238,6 +258,51 @@ fn catch_up(ctx: &mut Ctx, all: &mut BlockMaps, there: Vec<(Entity, BlockMap, Lo
         }
         all.maps.insert(e, placed);
     }
+}
+
+/// # Block maps
+///
+/// For tools that build with [`BlockMap`]s.
+impl Ctx {
+    /// What is solid of the [`BlockMap`] on `map`, in the map's own space:
+    /// positions and triangles, with whole sides joined. To find what a ray
+    /// hits without physics, or to draw around it. `None` if it has none.
+    pub fn block_map_surface(&mut self, map: Entity) -> Option<MeshData> {
+        follow(self);
+        let placed = self.block_maps.maps.get(&map)?;
+        let mut parts: Vec<_> = placed.layers.iter().flat_map(|layer| &layer.parts).collect();
+        parts.sort_unstable_by_key(|(at, _)| **at);
+        let mut all = MeshData::default();
+        for (at, part) in parts {
+            let first = all.positions.len() as u32;
+            let by = corner(*at, placed.size).position;
+            all.positions.extend(part.surface.0.iter().map(|p| *p + by));
+            all.indices.extend(part.surface.1.iter().flatten().map(|i| i + first));
+        }
+        (!all.indices.is_empty()).then_some(all)
+    }
+
+    /// How block `name` looks that isn't turned, for a cell of `size`, around
+    /// the middle of its lower side: that of model file `set`, or the grey
+    /// one. For a palette, and for showing what a click would build.
+    pub fn block_shape(&mut self, set: &str, name: &str, size: Vec3) -> MeshData {
+        let mut all = std::mem::take(&mut self.block_maps);
+        let shape = set_of(self, &mut all, set, size).piece(self, name, 0).shape();
+        self.block_maps = all;
+        shape
+    }
+}
+
+/// The blocks of `file` for cells of `size`.
+fn set_of<'a>(ctx: &Ctx, all: &'a mut BlockMaps, file: &str, size: Vec3) -> &'a mut Set {
+    let which = (file.to_string(), size.to_array().map(f32::to_bits));
+    all.sets.entry(which).or_insert_with(|| {
+        let (set, error) = Set::new(ctx, file, size);
+        if let Some(e) = error {
+            eprintln!("ponko: error: {e}");
+        }
+        set
+    })
 }
 
 /// Where a part is in its map.
@@ -266,9 +331,23 @@ fn dress(world: &mut World, e: Entity, look: &Look, local: Transform3D) {
 /// Builds the parts of `map` again whose cells, or those next to them,
 /// changed.
 fn renew(ctx: &mut Ctx, all: &mut BlockMaps, placed: &mut Placed, map: &BlockMap, e: Entity) {
+    let mut layers = std::mem::take(&mut placed.layers);
+    for (layer, cells) in layers.iter_mut().zip(map.layers()) {
+        renew_layer(ctx, all, placed, layer, (e, map, cells));
+    }
+    placed.layers = layers;
+    placed.owned.changed(&mut ctx.world);
+}
+
+fn renew_layer(
+    ctx: &mut Ctx,
+    all: &mut BlockMaps,
+    placed: &Placed,
+    layer: &mut Layer,
+    (e, map, cells): (Entity, &BlockMap, &Cells),
+) {
     use std::hash::{Hash, Hasher};
-    let names: Vec<u64> = map
-        .cells
+    let names: Vec<u64> = cells
         .kinds
         .iter()
         .map(|name| {
@@ -277,47 +356,43 @@ fn renew(ctx: &mut Ctx, all: &mut BlockMaps, placed: &mut Placed, map: &BlockMap
             hash.finish()
         })
         .collect();
-    let was = std::mem::take(&mut placed.known);
-    for (at, chunk) in &map.cells.chunks {
+    let was = std::mem::take(&mut layer.known);
+    for (at, chunk) in &cells.chunks {
         let same = was.get(at).filter(|k| k.stamp == chunk.stamp).copied();
-        placed.known.insert(*at, same.unwrap_or_else(|| known(chunk, &names)));
+        layer.known.insert(*at, same.unwrap_or_else(|| known(chunk, &names)));
     }
     let key_of = |at: [i32; 3]| {
-        let mut key = [placed.known[&at].whole; 7];
+        let mut key = [layer.known[&at].whole; 7];
         for (side, n) in SIDES.iter().enumerate() {
             let next = IVec3::from_array(at) + n.as_ivec3();
-            key[side + 1] = placed.known.get(&next.to_array()).map_or(0, |k| k.sides[side ^ 1]);
+            key[side + 1] = layer.known.get(&next.to_array()).map_or(0, |k| k.sides[side ^ 1]);
         }
         key
     };
-    let mut todo: Vec<([i32; 3], Key)> = map.cells.chunks.keys().map(|at| (*at, key_of(*at))).collect();
-    todo.retain(|(at, key)| placed.parts.get(at).is_none_or(|part| part.key != *key));
-    let mut empty: Vec<[i32; 3]> = placed.parts.keys().copied().collect();
-    empty.retain(|at| !map.cells.chunks.contains_key(at));
+    let mut todo: Vec<([i32; 3], Key)> = cells.chunks.keys().map(|at| (*at, key_of(*at))).collect();
+    todo.retain(|(at, key)| layer.parts.get(at).is_none_or(|part| part.key != *key));
+    let mut empty: Vec<[i32; 3]> = layer.parts.keys().copied().collect();
+    empty.retain(|at| !cells.chunks.contains_key(at));
     empty.sort_unstable();
     for at in empty {
-        if let Some(part) = placed.parts.remove(&at) {
+        if let Some(part) = layer.parts.remove(&at) {
             free(ctx, part, true);
         }
+    }
+    if todo.is_empty() {
+        return;
     }
     let grey = match all.grey.filter(|m| ctx.gfx.is_live(*m)) {
         Some(grey) => grey,
         None => *all.grey.insert(grey_material(ctx)),
     };
-    let which = (map.set.clone(), placed.size.to_array().map(f32::to_bits));
-    let set = all.sets.entry(which).or_insert_with(|| {
-        let (set, error) = Set::new(ctx, &map.set, placed.size);
-        if let Some(e) = error {
-            eprintln!("ponko: error: {e}");
-        }
-        set
-    });
+    let set = set_of(ctx, all, &map.set, placed.size);
     let mut used: Vec<u32> = Vec::new();
     for (at, _) in &todo {
         // The blocks next to them count too.
         let around = SIDES.iter().map(|n| IVec3::from_array(*at) + n.as_ivec3());
         for at in around.chain([IVec3::from_array(*at)]) {
-            if let Some(chunk) = map.cells.chunks.get(&at.to_array()) {
+            if let Some(chunk) = cells.chunks.get(&at.to_array()) {
                 used.extend(chunk.cells.iter().filter(|v| **v != 0));
                 used.sort_unstable();
                 used.dedup();
@@ -327,13 +402,13 @@ fn renew(ctx: &mut Ctx, all: &mut BlockMaps, placed: &mut Placed, map: &BlockMap
     let pieces = used
         .into_iter()
         .filter_map(|value| {
-            let block = map.cells.block(value)?;
+            let block = cells.block(value)?;
             Some((value, set.piece(ctx, block.name(), block.turns())))
         })
         .collect();
     for (at, key) in todo {
-        let built = build(map, IVec3::from_array(at), &pieces, grey);
-        let part = placed.parts.remove(&at);
+        let built = build(cells, IVec3::from_array(at), placed.size, &pieces, grey);
+        let part = layer.parts.remove(&at);
         let part = show(
             ctx,
             part,
@@ -341,9 +416,8 @@ fn renew(ctx: &mut Ctx, all: &mut BlockMaps, placed: &mut Placed, map: &BlockMap
             key,
             (e, &placed.look, corner(at, placed.size), map.solid),
         );
-        placed.parts.insert(at, part);
+        layer.parts.insert(at, part);
     }
-    placed.owned.changed(&mut ctx.world);
 }
 
 /// Has a part of the map look and be solid as `built` says.
@@ -360,6 +434,7 @@ fn show(
         mesh: None,
         #[cfg(feature = "physics3d")]
         solid: None,
+        surface: Default::default(),
         models: Vec::new(),
     });
     part.key = key;
@@ -417,5 +492,6 @@ fn show(
     }
     #[cfg(not(feature = "physics3d"))]
     let _ = solid;
+    part.surface = (built.solid, built.triangles);
     part
 }

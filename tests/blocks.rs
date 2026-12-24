@@ -67,6 +67,10 @@ fn cells_are_put_read_and_counted() {
     map.set(ivec3(0, 1, 0), None);
     assert_eq!(map.len(), 60);
     assert!(!map.set(ivec3(i32::MAX, 0, 0), cube()));
+    assert!(map.set_floor(ivec3(0, 1, 0), Some(Block::new("floor"))));
+    assert_eq!((map.len(), map.get(ivec3(0, 1, 0))), (61, None));
+    assert_eq!(map.floor(ivec3(0, 1, 0)).unwrap().name(), "floor");
+    assert_eq!(map.bounds().unwrap().1, ivec3(19, 1, 1));
     map.clear();
     assert!(map.is_empty() && map.bounds().is_none());
 }
@@ -76,7 +80,10 @@ fn a_map_is_the_same_after_json() {
     let mut map = floor(-20, 20).with_set("kits/castle.glb");
     map.set(ivec3(1, 0, 3), Some(Block::new("wall").turned(2)));
     map.fill(ivec3(17, -1, 3), ivec3(40, -1, 3), Some(Block::new("half")));
+    map.fill_floor(ivec3(-3, 1, 0), ivec3(3, 1, 0), Some(Block::new("floor")));
     let json = serde_json::to_value(&map).unwrap();
+    let flat = json!([{ "block": "floor", "at": [[-3, 1, 0, 7]] }]);
+    assert_eq!(json["floors"], flat);
     let wall = json!({ "block": "wall", "turned": 2, "at": [[1, 0, 3, 1]] });
     assert!(json["cells"].as_array().unwrap().contains(&wall), "{json}");
     let half = json!({ "block": "half", "at": [[17, -1, 3, 24]] });
@@ -119,6 +126,28 @@ fn ramps_and_stairs_lead_up_and_down_again() {
         assert!(end.y.abs() < 0.05 && end.z < -28.0, "{name}: it is at {end}");
         assert!(slowest(&way) > 0.03, "{name}: it was caught, {}", slowest(&way));
     }
+}
+
+#[test]
+fn a_storey_stands_on_the_walls_of_the_one_below() {
+    let floor = || Some(Block::new("floor"));
+    let mut map = BlockMap::default();
+    map.fill_floor(ivec3(0, 0, -8), ivec3(3, 0, 8), floor());
+    map.fill_floor(ivec3(0, 1, -8), ivec3(3, 1, 1), floor());
+    // A wall around the edge upstairs, on a floor, over a wall downstairs.
+    for y in [0, 1] {
+        map.fill(ivec3(0, y, -8), ivec3(3, y, -8), Some(Block::new("wall")));
+    }
+    map.fill(ivec3(0, 0, 2), ivec3(3, 0, 2), Some(Block::new("stairs")));
+    let way = walk(map.clone(), vec3(3.0, 0.05, 12.0), vec3(0.0, 0.0, -4.0), 500);
+    let end = way.last().unwrap().0;
+    assert!((end.y - 2.0).abs() < 0.05, "upstairs, not at {end}");
+    assert!(end.z > -15.9 && end.z < -15.0, "at the wall, not at {end}");
+    assert!(way[10..].iter().all(|(_, stands)| *stands));
+    // And below it, under the ceiling.
+    let way = walk(map, vec3(3.0, 0.05, 1.0), vec3(0.0, 0.0, -4.0), 300);
+    let end = way.last().unwrap().0;
+    assert!(end.y.abs() < 0.05 && end.z > -15.9 && end.z < -15.0, "{end}");
 }
 
 #[test]
@@ -318,9 +347,13 @@ fn every_grey_block_can_be_stood_on_at_every_turn() {
                         tops.extend(hit.map(|hit| hit.point.y));
                     }
                     let top = tops.iter().copied().fold(0.0, f32::max);
-                    let high = if name == "half" || name == "low_ramp" { 1.5 } else { 3.0 };
+                    let high = match name {
+                        "floor" => 0.0,
+                        "half" | "low_ramp" => 1.5,
+                        _ => 3.0,
+                    };
                     assert!(!tops.is_empty() && (top - high).abs() < 0.2, "{name} {turn}: {top}");
-                    let whole = ["cube", "half", "slab", "stairs"].contains(&name) || name.ends_with("ramp");
+                    let whole = ["cube", "half", "floor", "stairs"].contains(&name) || name.ends_with("ramp");
                     assert_eq!(tops.len() == 512, whole, "{name} {turn}: {}", tops.len());
                 })
                 .run_headless(3);

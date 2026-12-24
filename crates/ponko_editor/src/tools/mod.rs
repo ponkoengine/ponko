@@ -235,7 +235,7 @@ impl ToolDef {
     /// Whether there is something for it to do in views of this kind.
     pub fn fits(&self, kind: Kind) -> bool {
         match self.id {
-            "sun" => kind == Kind::Solid,
+            "sun" | crate::blocks::BLOCKS => kind == Kind::Solid,
             crate::painter::TILES => kind == Kind::Flat,
             _ => true,
         }
@@ -247,6 +247,8 @@ impl ToolDef {
 pub fn made_with(doc: &Document, id: Id) -> Option<&'static str> {
     if crate::painter::file_of(doc, id).is_some() {
         Some(crate::painter::TILES)
+    } else if crate::blocks::is_map(doc, id) {
+        Some(crate::blocks::BLOCKS)
     } else {
         path::is_path(doc, id).then_some(path::PATH)
     }

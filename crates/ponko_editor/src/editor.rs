@@ -741,6 +741,7 @@ impl Editor {
             self.texts.look(project);
         }
         painter::watch(self);
+        crate::blocks::watch(self);
         self.write_files();
         self.go_on_with_sheets();
         self.share_prefabs();

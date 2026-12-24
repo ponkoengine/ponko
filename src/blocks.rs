@@ -120,16 +120,16 @@ fn cell_of(chunk: IVec3, slot: usize) -> IVec3 {
     chunk * SIDE + IVec3::new(slot % SIDE, slot / (SIDE * SIDE), slot / SIDE % SIDE)
 }
 
-/// A level built of blocks: floors, walls, ramps and stairs, one to a cell of
-/// a 3D grid. It is the quick way to rooms that can be walked in, painted in
+/// A level built of blocks: walls, ramps and stairs, one to a cell of a 3D
+/// grid, and a floor under each that has one. It is the quick way to rooms that can be walked in, painted in
 /// the editor (**Add > 3D > Block Map**) or set from code, also while the game
 /// runs.
 ///
 /// ```
 /// use ponko::prelude::*;
 /// let mut map = BlockMap::new(vec3(2.0, 2.0, 2.0));
-/// // A floor of 8 by 6 cells, its top at height 0.
-/// map.fill(ivec3(0, -1, 0), ivec3(7, -1, 5), Some(Block::new("cube")));
+/// // A floor of 8 by 6 cells at height 0.
+/// map.fill_floor(ivec3(0, 0, 0), ivec3(7, 0, 5), Some(Block::new("floor")));
 /// map.set(ivec3(3, 0, 2), Some(Block::new("wall").turned(1)));
 /// let cell = map.cell_at(vec3(7.0, 0.5, 5.0));
 /// assert_eq!(cell, ivec3(3, 0, 2));
@@ -159,6 +159,9 @@ pub struct BlockMap {
     /// how many there are.
     #[serde(with = "saved")]
     cells: Cells,
+    /// What the cells have for a floor, written the same way.
+    #[serde(with = "saved")]
+    floors: Cells,
 }
 
 /// The cells of a map.
@@ -177,8 +180,11 @@ impl Default for BlockMap {
 
 impl PartialEq for BlockMap {
     fn eq(&self, other: &Self) -> bool {
-        let of = |map: &Self| (map.size, map.solid, map.len());
-        self.set == other.set && of(self) == of(other) && self.cells().all(|(cell, b)| other.get(cell) == Some(b))
+        let of = |map: &Self| (map.size, map.solid, map.cells.len(), map.floors.len());
+        self.set == other.set
+            && of(self) == of(other)
+            && self.cells().all(|(cell, b)| other.get(cell) == Some(b))
+            && self.floors().all(|(cell, b)| other.floor(cell) == Some(b))
     }
 }
 
@@ -237,6 +243,44 @@ impl Cells {
             turned: (value % 4) as u8,
         })
     }
+
+    fn fill(&mut self, from: IVec3, to: IVec3, block: Option<Block>) -> bool {
+        let value = block.map_or(0, |b| 1 + 4 * self.kind(&b.name) + u32::from(b.turned));
+        let edge = IVec3::splat(FAR);
+        let (lo, hi) = (from.min(to).max(-edge), from.max(to).min(edge));
+        if value == 0 {
+            // Only what is there: the box may be large.
+            let inside = |cell: &IVec3| cell.cmpge(lo).all() && cell.cmple(hi).all();
+            let there: Vec<IVec3> = if lo == hi {
+                vec![lo]
+            } else {
+                self.iter().map(|(cell, _)| cell).filter(inside).collect()
+            };
+            return there.into_iter().all(|cell| self.put(cell, 0));
+        }
+        for y in lo.y..=hi.y {
+            for z in lo.z..=hi.z {
+                for x in lo.x..=hi.x {
+                    if !self.put(IVec3::new(x, y, z), value) {
+                        return false;
+                    }
+                }
+            }
+        }
+        lo == from.min(to) && hi == from.max(to)
+    }
+
+    fn iter(&self) -> impl Iterator<Item = (IVec3, Block)> + '_ {
+        self.chunks.iter().flat_map(move |(at, chunk)| {
+            let at = IVec3::from_array(*at);
+            let full = chunk.cells.iter().enumerate().filter(|(_, v)| **v != 0);
+            full.filter_map(move |(slot, v)| Some((cell_of(at, slot), self.block(*v)?)))
+        })
+    }
+
+    fn len(&self) -> usize {
+        self.chunks.values().map(|c| c.count).sum()
+    }
 }
 
 impl BlockMap {
@@ -249,7 +293,12 @@ impl BlockMap {
             size,
             solid: true,
             cells: Cells::default(),
+            floors: Cells::default(),
         }
+    }
+
+    fn layers(&self) -> [&Cells; 2] {
+        [&self.cells, &self.floors]
     }
 
     /// The same map with the blocks of model file `set`: its objects, by
@@ -292,65 +341,62 @@ impl BlockMap {
     /// included, or empties them. `false` if the map couldn't have all of
     /// them.
     pub fn fill(&mut self, from: IVec3, to: IVec3, block: Option<Block>) -> bool {
-        let value = block.map_or(0, |b| 1 + 4 * self.cells.kind(&b.name) + u32::from(b.turned));
-        let edge = IVec3::splat(FAR);
-        let (lo, hi) = (from.min(to).max(-edge), from.max(to).min(edge));
-        if value == 0 {
-            // Only what is there: the box may be large.
-            let inside = |cell: &IVec3| cell.cmpge(lo).all() && cell.cmple(hi).all();
-            let there: Vec<IVec3> = if lo == hi {
-                vec![lo]
-            } else {
-                self.cells().map(|(cell, _)| cell).filter(inside).collect()
-            };
-            return there.into_iter().all(|cell| self.cells.put(cell, 0));
-        }
-        let mut all = lo == from.min(to) && hi == from.max(to);
-        for y in lo.y..=hi.y {
-            for z in lo.z..=hi.z {
-                for x in lo.x..=hi.x {
-                    if !self.cells.put(IVec3::new(x, y, z), value) {
-                        return false;
-                    }
-                    all &= true;
-                }
-            }
-        }
-        all
+        self.cells.fill(from, to, block)
     }
 
-    /// Takes every block away.
+    /// What `cell` has for a floor, beside the block in it.
+    #[must_use]
+    pub fn floor(&self, cell: IVec3) -> Option<Block> {
+        self.floors.block(self.floors.raw(cell))
+    }
+
+    /// Gives `cell` a floor, or takes it away. A wall or a door in the cell
+    /// stands on it, and it is the ceiling of the cell below: the way to
+    /// rooms over each other. `false` as for [`set`](Self::set).
+    pub fn set_floor(&mut self, cell: IVec3, floor: Option<Block>) -> bool {
+        self.fill_floor(cell, cell, floor)
+    }
+
+    /// Gives every cell of the box from `from` to `to` a floor, both
+    /// included, or takes them away. `false` as for [`fill`](Self::fill).
+    pub fn fill_floor(&mut self, from: IVec3, to: IVec3, floor: Option<Block>) -> bool {
+        self.floors.fill(from, to, floor)
+    }
+
+    /// Takes every block and floor away.
     pub fn clear(&mut self) {
         self.cells = Cells::default();
+        self.floors = Cells::default();
     }
 
-    /// Every block and where it is.
+    /// Every block and where it is, without the floors.
     pub fn cells(&self) -> impl Iterator<Item = (IVec3, Block)> + '_ {
-        self.cells.chunks.iter().flat_map(move |(at, chunk)| {
-            let at = IVec3::from_array(*at);
-            let full = chunk.cells.iter().enumerate().filter(|(_, v)| **v != 0);
-            full.filter_map(move |(slot, v)| Some((cell_of(at, slot), self.cells.block(*v)?)))
-        })
+        self.cells.iter()
     }
 
-    /// How many blocks it has.
+    /// Every floor and where it is.
+    pub fn floors(&self) -> impl Iterator<Item = (IVec3, Block)> + '_ {
+        self.floors.iter()
+    }
+
+    /// How many blocks and floors it has.
     #[must_use]
     pub fn len(&self) -> usize {
-        self.cells.chunks.values().map(|c| c.count).sum()
+        self.cells.len() + self.floors.len()
     }
 
-    /// Whether it has no block.
+    /// Whether it has no block and no floor.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.cells.chunks.is_empty()
+        self.cells.chunks.is_empty() && self.floors.chunks.is_empty()
     }
 
-    /// The smallest box of cells that has every block: its first and its last
-    /// cell. `None` for an empty map.
+    /// The smallest box of cells that has every block and floor: its first
+    /// and its last cell. `None` for an empty map.
     #[must_use]
     pub fn bounds(&self) -> Option<(IVec3, IVec3)> {
-        let cells = self.cells().map(|(cell, _)| (cell, cell));
-        cells.reduce(|(lo, hi), (cell, _)| (lo.min(cell), hi.max(cell)))
+        let all = self.cells().chain(self.floors()).map(|(cell, _)| (cell, cell));
+        all.reduce(|(lo, hi), (cell, _)| (lo.min(cell), hi.max(cell)))
     }
 
     /// The cell that `point` is in, in the map's own space: that of the world

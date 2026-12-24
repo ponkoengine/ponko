@@ -142,12 +142,13 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
     }
     // The arrows move what is selected, not the focus.
     let paints = editor.tool == painter::TILES;
+    let builds = editor.tool == crate::blocks::BLOCKS;
     let made_with = level
         .selection
         .primary()
         .and_then(|id| tools::made_with(&level.doc, id));
     let own = EventFilter {
-        tab: paints || made_with.is_some(),
+        tab: paints || builds || made_with.is_some(),
         horizontal_arrows: true,
         vertical_arrows: true,
         escape: true,
@@ -159,6 +160,8 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
         if let Some(tool) = made_with.filter(|tool| *tool != painter::TILES) {
             level.selection.primary().into_iter().for_each(tools::path::go_on);
             editor.tool = if editor.tool == tool { "select" } else { tool };
+        } else if builds {
+            editor.tool = "select";
         }
     }
     ui.memory_mut(|memory| memory.set_focus_lock_filter(response.id, own));
@@ -207,7 +210,7 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
     }
     let camera = level.camera;
     let window_size = Vec2::from(window.unwrap_or([800.0, 600.0]));
-    let sees = level.selection.is_empty() && options.camera && !level.doc.is_prefab();
+    let sees = level.selection.is_empty() && options.camera && !level.doc.is_prefab() && !builds;
     let inset = sees
         .then(|| start_camera(&level.doc, rect, window_size, camera.kind))
         .flatten();
@@ -228,7 +231,7 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
     let mut icons = std::mem::take(&mut level.marks);
     let mut parts = level.at_hand();
     let stage = parts.stage.as_deref_mut()?;
-    let lines = if camera.kind == Kind::Solid {
+    let lines = if camera.kind == Kind::Solid && !builds {
         around.iter().map(|&(id, c)| (id, color(c))).collect()
     } else {
         Vec::new()

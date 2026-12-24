@@ -7,7 +7,7 @@ use std::sync::Arc;
 use glam::{IVec3, Mat4, Vec2, Vec3, vec2};
 
 use super::pieces::{Face, Piece, SIDES};
-use super::{BlockMap, SIDE, cell_of, turn};
+use super::{Cells, SIDE, cell_of, turn};
 use crate::d3::Transform as Transform3D;
 use crate::three::{Material, Mesh, MeshData};
 
@@ -95,6 +95,26 @@ fn paint(mesh: &mut MeshData, face: &Face, at: Vec3, corner: Vec3) {
     }
 }
 
+impl Piece {
+    /// How it looks, around the middle of its lower side.
+    pub fn shape(&self) -> MeshData {
+        if let Some(look) = &self.look {
+            return look.data.clone();
+        }
+        let mut mesh = MeshData::default();
+        let faces = self.inner.iter().chain(self.at_side.iter().flatten());
+        let faces: Vec<&Face> = if self.drawn.is_empty() {
+            faces.collect()
+        } else {
+            self.drawn.iter().collect()
+        };
+        for face in faces {
+            paint(&mut mesh, face, Vec3::ZERO, Vec3::ZERO);
+        }
+        mesh
+    }
+}
+
 /// Adds the triangles `range` of `data`, moved by `by`.
 fn copy(mesh: &mut MeshData, data: &MeshData, range: &Range<u32>, by: Mat4) {
     let mut to: HashMap<u32, u32> = HashMap::new();
@@ -122,14 +142,19 @@ fn copy(mesh: &mut MeshData, data: &MeshData, range: &Range<u32>, by: Mat4) {
     }
 }
 
-/// Builds the part `chunk` of `map`, whose blocks `pieces` has by their
-/// numbers in the cells.
-pub(super) fn build(map: &BlockMap, chunk: IVec3, pieces: &HashMap<u32, Arc<Piece>>, grey: Material) -> Built {
+/// Builds the part `chunk` of `cells`, each `size` large, whose blocks
+/// `pieces` has by their numbers there.
+pub(super) fn build(
+    cells: &Cells,
+    chunk: IVec3,
+    size: Vec3,
+    pieces: &HashMap<u32, Arc<Piece>>,
+    grey: Material,
+) -> Built {
     let mut built = Built::default();
-    let Some(there) = map.cells.chunks.get(&chunk.to_array()) else {
+    let Some(there) = cells.chunks.get(&chunk.to_array()) else {
         return built;
     };
-    let size = map.cell_size();
     let corner = (chunk * SIDE).as_vec3() * size;
     let mut looks: BTreeMap<u32, MeshData> = BTreeMap::new();
     let mut materials = vec![grey];
@@ -148,7 +173,7 @@ pub(super) fn build(map: &BlockMap, chunk: IVec3, pieces: &HashMap<u32, Arc<Piec
         let mut open: Vec<&Face> = piece.inner.iter().collect();
         for (side, faces) in piece.at_side.iter().enumerate().filter(|(_, faces)| !faces.is_empty()) {
             let n = SIDES[side].as_ivec3();
-            let next = pieces.get(&map.cells.raw(cell + n));
+            let next = pieces.get(&cells.raw(cell + n));
             let other = side ^ 1;
             if next.is_some_and(|next| next.full[other]) {
                 continue;

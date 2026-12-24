@@ -18,7 +18,7 @@ use crate::three::{GltfScene, Material, MaterialDesc, Mesh, MeshData};
 /// |---|---|
 /// | `cube` | the whole cell: floors and thick walls |
 /// | `half` | its lower half |
-/// | `slab` | a thin floor at the top of the cell, level with the cubes beside it |
+/// | `floor` | a thin plate right under the cell, level with the cubes there; for [`set_floor`](super::BlockMap::set_floor) |
 /// | `ramp` | from the floor to the top over one cell |
 /// | `low_ramp`, `high_ramp` | the same over two cells: the lower and the upper half |
 /// | `stairs` | steps of at most 25 cm, from the floor to the top; walked on as a ramp |
@@ -29,7 +29,7 @@ use crate::three::{GltfScene, Material, MaterialDesc, Mesh, MeshData};
 pub const GREY_BLOCKS: [&str; 12] = [
     "cube",
     "half",
-    "slab",
+    "floor",
     "ramp",
     "low_ramp",
     "high_ramp",
@@ -165,7 +165,8 @@ fn grey(name: &str, size: Vec3) -> Option<Vec<Face>> {
     Some(match name {
         "cube" => cuboid(lo, hi),
         "half" => cuboid(lo, vec3(hi.x, half.y, hi.z)),
-        "slab" => cuboid(vec3(lo.x, hi.y - thick, lo.z), hi),
+        // Thin, so that somebody fits under it in a cell of 2 m.
+        "floor" => cuboid(vec3(lo.x, -thick / 2.0, lo.z), vec3(hi.x, 0.0, hi.z)),
         "ramp" => slope(0.0, 1.0),
         "low_ramp" => slope(0.0, 0.5),
         "high_ramp" => slope(0.5, 1.0),
