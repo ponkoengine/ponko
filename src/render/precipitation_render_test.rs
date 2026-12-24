@@ -316,6 +316,8 @@ fn falling_rain_allocates_nothing_per_frame() {
             ctx.gfx.discard_draws();
             ctx.input.end_frame();
         };
+        // Wet ground is smooth: reflections would be drawn only in the rain.
+        ctx.scene3d.post.ssr = 0.0;
         for _ in 0..60 {
             frame(&mut ctx);
         }

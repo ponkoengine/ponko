@@ -265,8 +265,12 @@ impl TabViewer for Tabs<'_> {
                 (icon, title, changed)
             }
             Tab::Asset(name) => {
-                let file = name.rsplit('/').next().unwrap_or(name).to_string();
-                (kind(self.editor, name).icon(), file, false)
+                let kind = kind(self.editor, name);
+                let title = match kind {
+                    AssetKind::Project => kind.name(),
+                    _ => name.rsplit('/').next().unwrap_or(name),
+                };
+                (kind.icon(), title.to_string(), false)
             }
             Tab::Welcome => (icons::MAP_TRIFOLD, "Levels".to_string(), false),
         };

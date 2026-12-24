@@ -177,7 +177,7 @@ pub(crate) use none::Renderer;
 pub use pipeline_stats::{PipelineDiskCache, PipelineManifest, PipelineStats, PipelineWarmup};
 
 /// The 3D materials' anisotropic filtering until the game sets another
-/// (`Graphics::set_anisotropic_filtering`).
+/// (`Post::anisotropic_filtering`).
 #[cfg(feature = "3d")]
 pub(crate) const DEFAULT_ANISOTROPY: u16 = 8;
 #[cfg(all(feature = "window", feature = "3d"))]

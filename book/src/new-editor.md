@@ -263,6 +263,52 @@ name for a range of z: hide or lock all in it with the eye and the padlock,
 and click it to have new things go there. The names are kept in
 [`project.json`](project.md), for all levels.
 
+## Painting tiles
+
+**Add > Tilemap** asks for a picture with tiles, and you paint right away.
+The size of the tiles is seen in the picture; if it is wrong, change it with
+the scissors above the tiles. Dropping a picture onto the empty **Tiles**
+panel does the same. Select a map later and press **Tab**, or double click it;
+**Esc** ends painting.
+
+![Painting a level](images/new-editor-tiles.jpg)
+
+| Key | |
+|---|---|
+| **B** **R** **L** **F** **E** | brush, rectangle, line, fill, eraser |
+| **S** | select cells: drag what is selected, with **Alt** a copy of it; copy, cut and paste also into other layers and maps; **W** takes equal tiles that touch |
+| right click | picks the tile under the pointer, a drag picks several as a stamp |
+| **Shift** click | a line from the last tile |
+| **Ctrl+Shift** drag | a rectangle, with any tool |
+| **X** **Y** **Z** | flip and turn |
+| **D** | paints any of the chosen tiles, by chance |
+| **Ctrl+1** to **9** | keep what you paint with, **1** to **9** take it again |
+| **Alt** wheel | the next layer; **H** shows the others as clear as this one |
+
+(**Cmd** instead of **Ctrl** on a Mac.) From press to release is one step for
+**Undo**.
+
+A new map has no edge: it grows where you paint. If a map should have one,
+set it in the menu above the layers. A fill that nothing stops ends at what is
+painted and what you see.
+
+Select tiles in the panel to say what they are: **Solid**, **One-Way** (to
+jump through from below), a slope or a shape you draw, how often chance takes
+them, an animation, a class and properties for your code. It holds for every
+such tile in every map, and in a running game at once, as does what you paint
+([lockstep](lockstep.md) games aside).
+
+When a picture gets more rows, its new tiles are taken in and what is painted
+stays. In the menu for the steps of moving, **As Large as a Tile** has things
+move from tile to tile; hold **V** to put a corner on the corner of a tile.
+
+Maps are files of [Tiled](https://www.mapeditor.org), `.tmj` and `.tsj`, and
+can be changed there too. What the editor doesn't know in them stays as it
+is. A map in Tiled's older `.tmx` can be shown, and painted after a click on
+**Make a Copy to Paint**. LDtk maps are shown and changed in LDtk.
+[Levels from Tiled and LDtk](tiles.md#levels-from-tiled-and-ldtk) says what
+the engine makes of a map.
+
 ## Light and sky
 
 With nothing selected, the inspector shows the level itself. In 3D, pick a
@@ -337,6 +383,26 @@ listens to, to copy.
 
 The file stays as somebody wrote it: only what you changed is written anew, and
 what the editor doesn't know is kept.
+
+## Project settings
+
+**File > Project Settings…** (**Ctrl+Alt+,**, on a Mac **⌥⌘,**) shows what counts for
+the whole game: its title and icon, the first level, the window, physics,
+languages, sound and what is in the download. Type a word to find a setting; it
+may be the word of another engine, such as "vertical sync" or "main scene".
+
+- What you change is written to [`assets/project.json`](project.md), and a
+  running game takes on nearly all of it at once. What only counts at the next
+  start says so.
+- **Collision layers** are kinds of things, such as player, enemy and coin. Tick
+  which of them touch. Give one another name there and it changes at every
+  collider that is on it, after showing you where.
+- **In a larger window** says whether a big screen shows more of the world or
+  shows it larger. The sketch under it has three screens.
+- **Your Own** has the settings of your game's own type, with their help and
+  ranges: [Settings of your own](project.md#settings-of-your-own).
+- If the game's code sets one of them, the page says to what: code has the last
+  word.
 
 ## Looking into the running game
 

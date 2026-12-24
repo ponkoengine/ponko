@@ -2,6 +2,8 @@
 //! the editor's textures. The stage follows the document, never the other
 //! way round, and applies only what changed.
 
+pub mod maps;
+
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -67,7 +69,8 @@ impl AssetSource for Folder {
     }
 
     fn contains(&self, name: &str) -> bool {
-        self.path(name).is_ok_and(|path| path.is_file())
+        self.path(name)
+            .is_ok_and(|path| path.is_file() || crate::maps::read(&path).is_some())
     }
 
     fn size(&self, name: &str) -> Option<u64> {
@@ -269,6 +272,7 @@ pub struct Stage {
     heard: Option<(String, Sound, Playing)>,
     around: Option<Around>,
     mood: Mood,
+    maps: maps::Maps,
 }
 
 impl Stage {
@@ -325,6 +329,7 @@ impl Stage {
             heard: None,
             around: None,
             mood: Mood::default(),
+            maps: maps::Maps::default(),
         })
     }
 
@@ -466,6 +471,7 @@ impl Stage {
     /// Brings the world up to date with `doc`, leaving out `hidden`.
     pub fn sync(&mut self, doc: &mut Document, hidden: &Ids) {
         self.take_pictures();
+        self.follow_maps();
         let look = self.around.as_ref().and_then(|around| around.look.as_ref());
         if self.mood.want(doc.resources().get(LOOK).or(look)) {
             self.frames = self.frames.max(2);
@@ -845,6 +851,9 @@ impl Stage {
             }
             spot.quad = Some(quad);
         }
+        if let (Some(at), Some(file)) = (&spot.flat, entity.get("TileMapFile")) {
+            spot.quad = self.map_quad(id, at, file);
+        }
         if let (Some(at), Some(model)) = (&spot.solid, entity.get("Model")) {
             let shape = if self.missing.contains_key(&id) {
                 self.shape("shape:cube")
@@ -1009,6 +1018,7 @@ impl Stage {
                 "SpriteAnimator",
                 "Model",
                 "TerrainFile",
+                "TileMapFile",
                 "Text3D",
             ]
             .contains(&name.as_str())
@@ -1038,6 +1048,10 @@ impl Stage {
                 let _ = ctx.world.remove_json(entity, name);
             }
         }
+        if before.get("TileMapFile") != after.get("TileMapFile") || failed.iter().any(|name| name == "TileMapFile") {
+            self.map_applied(id, after.get("TileMapFile"));
+        }
+        let ctx = self.game.ctx();
         // One that played left its last picture, in a sprite of its own if
         // there was none.
         let played = PLAY
@@ -1332,7 +1346,9 @@ impl Stage {
             }
             ctx.gfx.draw_text_ex(&text, at, params);
         }
+        self.dim_layers();
         self.game.frame(std::mem::take(&mut self.passing));
+        self.look_for_maps();
         Mood::after(self.game.ctx(), usual);
         let view = self.game.view()?;
         let mut renderer = self.gpu.renderer.write();

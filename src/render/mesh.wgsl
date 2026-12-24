@@ -856,7 +856,7 @@ fn environment_light(s: Surface, f0: vec3<f32>) -> vec3<f32> {
     }
     // What's on screen replaces the environment where the reflected ray hit
     // it, with filtered reflections on glossy surfaces.
-    specular = mix(specular, screen_reflection.rgb, screen_reflection.a * (1.0 - smoothstep(0.4, 0.7, s.roughness)));
+    specular = mix(specular, screen_reflection.rgb, screen_reflection.a * (1.0 - smoothstep(0.35, 0.6, s.roughness)));
     let nv = max(dot(s.normal, s.view), 0.0);
     let uv = (vec2<f32>(800.0, 0.0) + clamp(vec2<f32>(nv, s.roughness) * 128.0, vec2<f32>(0.5), vec2<f32>(127.5))) / vec2<f32>(1024.0, 1536.0);
     let brdf = textureSampleLevel(sky_texture, sky_sampler, uv, 0.0).rg;

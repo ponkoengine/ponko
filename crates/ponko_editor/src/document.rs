@@ -10,13 +10,15 @@
 //! A prefab opened to be changed is a document too: its first entity is the
 //! one the others hang off.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::{Map, Value, json};
 
 use crate::ids::{ById, Ids};
+use crate::maps;
 use crate::references::Step as Way;
 
 /// An entity's id: the one it has in the file, and in the drawn world.
@@ -170,6 +172,7 @@ struct Step {
     order: Option<Change<Arc<Vec<Id>>>>,
     rest: Option<Change<Rest>>,
     files: Vec<FileChange>,
+    maps: Vec<maps::Change>,
 }
 
 /// A file of the project that a step writes, by its name in the assets
@@ -283,6 +286,10 @@ pub struct Document {
     dirty: Ids,
     /// Files the last steps want written, for [`take_files`](Self::take_files).
     to_write: Vec<FileChange>,
+    /// The tile maps, and their tilesets, that steps changed.
+    maps: BTreeSet<PathBuf>,
+    /// Steps are only taken back for a look at how it was: maps stay.
+    looks: bool,
     tree: std::cell::RefCell<Option<(u64, Arc<Tree>)>>,
 }
 
@@ -700,6 +707,7 @@ impl Document {
             order: self.order.clone(),
             rest: None,
             files: Vec::new(),
+            maps: Vec::new(),
             before: Vec::new(),
             seen: Ids::default(),
             only_values: true,
@@ -711,6 +719,7 @@ impl Document {
             order: order_before,
             rest: rest_before,
             files,
+            maps,
             before,
             only_values,
             moved,
@@ -739,7 +748,7 @@ impl Document {
         let rest = rest_before
             .filter(|before| *before != self.rest)
             .map(|before| (before, self.rest.clone()));
-        if entities.is_empty() && order.is_none() && rest.is_none() && files.is_empty() {
+        if entities.is_empty() && order.is_none() && rest.is_none() && files.is_empty() && maps.is_empty() {
             return result;
         }
         self.to_write.extend(files.iter().cloned());
@@ -761,6 +770,7 @@ impl Document {
             order,
             rest,
             files,
+            maps,
         };
         // A step the file has must stay one to come back to.
         let joins = merge.is_some() && self.saved != Some(self.at());
@@ -927,11 +937,13 @@ impl Document {
     /// The file as it was in state `i`.
     pub fn text_at(&mut self, i: usize) -> String {
         let (now, files) = (self.undo.len(), std::mem::take(&mut self.to_write));
+        let looked = std::mem::replace(&mut self.looks, true);
         self.go_to(i);
         let text = self.text();
         self.go_to(now);
         // Nothing was written for a look.
         self.to_write = files;
+        self.looks = looked;
         text
     }
 
@@ -953,6 +965,11 @@ impl Document {
         if let Some((before, after)) = &step.rest {
             self.rest = if forwards { after.clone() } else { before.clone() };
         }
+        match (self.looks, forwards) {
+            (true, _) => {}
+            (_, true) => step.maps.iter().for_each(|change| maps::apply(change, true)),
+            (_, false) => step.maps.iter().rev().for_each(|change| maps::apply(change, false)),
+        }
         if forwards {
             self.to_write.extend(step.files.iter().cloned());
         } else {
@@ -969,6 +986,12 @@ impl Document {
     /// want written.
     pub fn take_files(&mut self) -> Vec<FileChange> {
         std::mem::take(&mut self.to_write)
+    }
+
+    /// The tile maps and tilesets that were changed with this level: they
+    /// are saved with it.
+    pub fn maps(&self) -> &BTreeSet<PathBuf> {
+        &self.maps
     }
 }
 
@@ -1195,6 +1218,7 @@ impl Step {
                 None => self.files.push(file),
             }
         }
+        self.maps.extend(later.maps);
     }
 }
 
@@ -1204,6 +1228,7 @@ pub struct Tx<'d> {
     order: Arc<Vec<Id>>,
     rest: Option<Rest>,
     files: Vec<FileChange>,
+    maps: Vec<maps::Change>,
     before: Vec<(Id, Option<Arc<Entity>>)>,
     seen: Ids,
     /// Nothing else changed so far; see [`Document::outline`].
@@ -1271,6 +1296,13 @@ impl Tx<'_> {
                 after: after.map(Into::into),
             });
         }
+    }
+
+    /// Changes a tile map or a tileset, as part of this step.
+    pub fn map(&mut self, change: maps::Change) {
+        maps::apply(&change, true);
+        self.doc.maps.insert(change.file().to_path_buf());
+        self.maps.push(change);
     }
 
     /// Gives the level resource `name`; takes it away for `None`.

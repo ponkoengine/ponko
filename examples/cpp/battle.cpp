@@ -113,8 +113,8 @@ static void make_map(Battle& b, std::uint32_t w, std::uint32_t h, std::uint64_t 
     ponko::rng rng(seed);
     const float area = (float(w) / MAP_W) * (float(h) / MAP_H);
     auto blob = [&](std::uint8_t cost, float radius) {
-        const vec2 c{rng.range(0, float(w)), rng.range(0, float(h))};
-        const float r = radius * rng.range(0.6f, 1.4f);
+        const vec2 c = rng.in_rect({{0, 0}, {float(w), float(h)}});
+        const float r = radius * rng.around(1.0f, 0.4f);
         for (std::uint32_t y = std::uint32_t(std::max(c.y - r, 0.0f)); y < std::min(std::uint32_t(c.y + r), h); ++y)
             for (std::uint32_t x = std::uint32_t(std::max(c.x - r, 0.0f)); x < std::min(std::uint32_t(c.x + r), w); ++x)
                 if (ponko::length(vec2{float(x), float(y)} - c) < r) nav.set_cost(x, y, cost);
@@ -237,7 +237,7 @@ static void fight(ponko::ctx& ctx, Battle& b) {
         const vec2 enemy_base = battle.bases[1 - unit.team];
         if (found && best < REACH * REACH) {
             if (unit.cooldown <= 0) {
-                unit.cooldown = COOLDOWN * rng.range(0.8f, 1.2f);
+                unit.cooldown = COOLDOWN * rng.around(1.0f, 0.2f);
                 unit.hit = ponko::bits(target->entity);
             }
         } else if (found) {
@@ -312,7 +312,7 @@ static void reinforce(ponko::ctx& ctx, Battle& b) {
         base.budget -= float(n);
         world.set(b.base_entities[team], base);
         for (int i = 0; i < n; ++i)
-            spawn_unit(ctx, b, team, b.bases[team] + rng.unit_vec2() * rng.range(0, BASE_RADIUS));
+            spawn_unit(ctx, b, team, b.bases[team] + rng.in_circle(BASE_RADIUS));
     }
 }
 
@@ -339,7 +339,7 @@ static void start_round(ponko::ctx& ctx, Battle& b) {
     const float spread = std::sqrt(float(b.cap)) * 2.2f;
     for (std::uint32_t team : {RED, BLUE}) {
         for (std::size_t placed = 0; placed < b.cap;) {
-            const vec2 p = b.bases[team] + rng.unit_vec2() * std::sqrt(rng.range(0, 1)) * spread;
+            const vec2 p = b.bases[team] + rng.in_circle(spread);
             if (b.nav->walkable(p)) { spawn_unit(ctx, b, team, p); ++placed; }
         }
     }

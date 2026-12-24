@@ -24,7 +24,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use glam::Vec2;
+use glam::{IVec2, Vec2};
 use ponko_ecs::Entity;
 use serde_json::{Value, json};
 
@@ -1256,6 +1256,10 @@ pub(crate) const METHODS: &[(&str, &str)] = &[
     ),
     ("component.remove", "params: entity, component"),
     (
+        "level.set_tiles",
+        "changes tiles of a level's layer, with their colliders; params: entity (the level's), layer (its number), cells ([[x, y, tileset, tile, flip], …], or [x, y] for none)",
+    ),
+    (
         "resources.list",
         "every reflected resource with its value as JSON (null when it's not in the world)",
     ),
@@ -1441,7 +1445,7 @@ pub(crate) const METHODS: &[(&str, &str)] = &[
     ),
     (
         "quality.set",
-        "switch the 3D graphics quality preset; params: level (low, medium, high, ultra or recommended)",
+        "switch the 3D graphics quality preset; params: level (minimal, low, medium, high, ultra or recommended)",
     ),
     ("game.quit", "ask the game to exit"),
 ];
@@ -1553,10 +1557,7 @@ fn quality_set(ctx: &mut Ctx, params: &Value) -> Result<Value, String> {
     let level = str_param(params, "level")?;
     let caps = ctx.gfx.gpu_capabilities().cloned();
     let wanted = match level {
-        "low" => Some(GraphicsQuality::Low),
-        "medium" => Some(GraphicsQuality::Medium),
-        "high" => Some(GraphicsQuality::High),
-        "ultra" => Some(GraphicsQuality::Ultra),
+        level if GraphicsQuality::from_name(level).is_some() => GraphicsQuality::from_name(level),
         "recommended" if caps.is_some() => None,
         "recommended" if ctx.headless => return Err("`recommended` needs a GPU: this game runs headless".into()),
         "recommended" => {
@@ -1566,7 +1567,7 @@ fn quality_set(ctx: &mut Ctx, params: &Value) -> Result<Value, String> {
         }
         other => {
             return Err(format!(
-                "unknown quality level `{other}` (low, medium, high, ultra or recommended)"
+                "unknown quality level `{other}` (minimal, low, medium, high, ultra or recommended)"
             ));
         }
     };
@@ -1846,6 +1847,21 @@ fn why_no_contact(_: &Ctx, _: Entity, _: Entity) -> Vec<String> {
     Vec::new()
 }
 
+/// A cell of `level.set_tiles`, and the tile it gets.
+fn level_cell(cell: &Value) -> Option<(IVec2, Option<crate::tilemap::LevelTile>)> {
+    let list = cell.as_array()?;
+    let at = |i: usize| list.get(i)?.as_i64();
+    let place = IVec2::new(i32::try_from(at(0)?).ok()?, i32::try_from(at(1)?).ok()?);
+    if list.len() == 2 {
+        return Some((place, None));
+    }
+    let mut tile = crate::tilemap::LevelTile::new(u16::try_from(at(2)?).ok()?, u32::try_from(at(3)?).ok()?);
+    if list.len() > 4 {
+        tile.flip = u8::try_from(at(4)?).ok()?;
+    }
+    Some((place, Some(tile)))
+}
+
 fn entity_param(params: &Value) -> Result<Entity, String> {
     param(params, "entity")?
         .as_u64()
@@ -1993,6 +2009,17 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
         "component.remove" => {
             let e = entity_param(params)?;
             json!(ctx.world.remove_json(e, str_param(params, "component")?).map_err(err)?)
+        }
+        "level.set_tiles" => {
+            let (root, layer) = (entity_param(params)?, param(params, "layer")?.as_u64());
+            let layer = layer.ok_or("`layer` must be the number of a layer")? as usize;
+            let cells = param(params, "cells")?.as_array().ok_or("`cells` must be a list")?;
+            let cells: Option<Vec<_>> = cells.iter().map(level_cell).collect();
+            let cells = cells.ok_or("each cell must be [x, y, tileset, tile, flip] or [x, y]")?;
+            if !ctx.set_level_tiles(root, layer, &cells) {
+                return Err("the level has no such layer, or no such cell or tile".into());
+            }
+            json!(cells.len())
         }
         "resources.list" => {
             let world = &ctx.world;
@@ -2586,18 +2613,18 @@ mod tests {
     fn list_pages_and_filters() {
         let mut ctx = ctx();
         #[derive(Component)]
-        struct Hidden;
+        struct Unlisted;
         for i in 0..10 {
             ctx.world.spawn((Transform2D::at(vec2(i as f32, 0.0)),));
         }
-        ctx.world.spawn((Hidden, Transform2D::default()));
+        ctx.world.spawn((Unlisted, Transform2D::default()));
         let page = handle(&mut ctx, "entities.list", &json!({ "limit": 3, "offset": 9 })).unwrap();
         assert_eq!(page["total"], 11);
         let got = page["entities"].as_array().unwrap();
         assert_eq!(got.len(), 2, "pages cross archetypes");
-        assert_eq!(got[1]["other_components"], json!(["Hidden"]));
+        assert_eq!(got[1]["other_components"], json!(["Unlisted"]));
         assert!(got[1]["components"].get("Transform2D").is_some());
-        let hidden = handle(&mut ctx, "entities.list", &json!({ "with": ["Hidden"] })).unwrap();
+        let hidden = handle(&mut ctx, "entities.list", &json!({ "with": ["Unlisted"] })).unwrap();
         assert_eq!(hidden["total"], 1, "filters accept unreflected names too");
         let none = handle(&mut ctx, "entities.list", &json!({ "with": ["Nope"] })).unwrap();
         assert_eq!(none["total"], 0);

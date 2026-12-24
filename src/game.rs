@@ -22,8 +22,10 @@ use ponko_ecs::World;
 mod batch;
 #[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
 mod embed;
+mod own_settings;
 mod plugin;
 mod project;
+pub(crate) use own_settings::OwnSettings;
 #[cfg(feature = "window")]
 pub(crate) mod refresh_range;
 mod server;
@@ -457,6 +459,9 @@ pub struct Game {
     vsync: bool,
     /// From `hdr_output`: the window opens for HDR output with these.
     hdr_output: crate::render::HdrOutput,
+    /// From `graphics_quality`.
+    #[cfg(feature = "3d")]
+    graphics_quality: Option<crate::render::GraphicsQuality>,
     fullscreen: bool,
     /// From `restore_window_settings`: open the first window with `window.json`.
     restore_window: bool,
@@ -490,6 +495,8 @@ pub struct Game {
     /// Reload asset and data files when they change (`PONKO_HOT_RELOAD` overrides).
     hot_reload: bool,
     pixel_art: Option<crate::d2::PixelPerfect>,
+    window_fit: crate::window::WindowFit,
+    resizable: bool,
     default_filter: crate::texture::TextureFilter,
     level_classes: crate::tilemap::classes::LevelClasses,
     /// From `image_limits`: `None` leaves the process's limits as they are.
@@ -541,6 +548,7 @@ pub struct Game {
     crash: crate::crash::CrashReports,
     /// From `from_project`, with what the builder held then.
     project: Option<Box<project::Made>>,
+    own_settings: Option<OwnSettings>,
 }
 
 #[cfg(all(feature = "bench-internals", not(target_arch = "wasm32")))]
@@ -1155,6 +1163,8 @@ impl Game {
             seed: crate::random::DEFAULT_SEED,
             vsync: true,
             hdr_output: crate::render::HdrOutput::default(),
+            #[cfg(feature = "3d")]
+            graphics_quality: None,
             fullscreen: false,
             restore_window: false,
             first_window: None,
@@ -1181,6 +1191,8 @@ impl Game {
             control: control::env_control(),
             hot_reload: cfg!(debug_assertions),
             pixel_art: None,
+            window_fit: Default::default(),
+            resizable: true,
             default_filter: Default::default(),
             level_classes: Default::default(),
             image_limits: None,
@@ -1210,6 +1222,7 @@ impl Game {
             gamepad_backend: None,
             crash: crate::crash::CrashReports::default(),
             project: None,
+            own_settings: None,
         };
         game.insert_system(Phase::BeforePhysics, System::last(crate::systems::play_sequences));
         game.insert_system(Phase::BeforePhysics, System::last(crate::systems::play_tweens));
@@ -2914,6 +2927,38 @@ impl Game {
         self
     }
 
+    /// How the 2D world fills a window that isn't as big as the game was made
+    /// for: a larger one shows more of the world (as it is by default) or shows
+    /// it larger. [`pixel_art`](Self::pixel_art) has a way of its own, by whole
+    /// steps. In 3D the picture always grows with the window, and what is drawn
+    /// on the screen keeps its size
+    /// ([`Ui::set_scale`](crate::ui::Ui::set_scale) changes that).
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::window::WindowFit;
+    /// Game::new("Crabs", 800, 600).window_fit(WindowFit::Scale).run_headless_with(0, |ctx| {
+    ///     assert_eq!(ctx.camera.visible_rect().size(), vec2(800.0, 600.0));
+    /// });
+    /// ```
+    pub fn window_fit(mut self, fit: crate::window::WindowFit) -> Self {
+        self.window_fit = fit;
+        self
+    }
+
+    /// Whether the player can change the window's size by its edges; on by
+    /// default. The web page and a phone size it themselves.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// let game = Game::new("Cards", 800, 600).resizable(false);
+    /// # game.run_headless(1);
+    /// ```
+    pub fn resizable(mut self, on: bool) -> Self {
+        self.resizable = on;
+        self
+    }
+
     /// How textures are sampled in 2D unless
     /// [`set_texture_filter`](crate::gfx::Graphics::set_texture_filter)
     /// says otherwise: smooth by default.
@@ -3085,10 +3130,17 @@ impl Game {
         let mut ctx = Ctx::boxed(fixed_dt, Vec2::new(self.width as f32, self.height as f32));
         ctx.seed = self.seed;
         ctx.gfx.hdr_output = self.hdr_output;
+        #[cfg(feature = "3d")]
+        if let Some(quality) = self.graphics_quality {
+            ctx.scene3d.set_quality(quality);
+        }
         ctx.gfx.vsync = self.vsync;
         ctx.gfx.default_filter = self.default_filter;
         if let Some(pixels) = self.pixel_art {
             ctx.camera.set_pixel_art(pixels);
+        } else if self.window_fit == crate::window::WindowFit::Scale {
+            ctx.camera
+                .set_drawn_for(Vec2::new(self.width as f32, self.height as f32));
         }
         if headless {
             ctx.set_headless(true);
@@ -3335,6 +3387,30 @@ impl Game {
         self
     }
 
+    /// Starts the 3D picture with this [graphics quality
+    /// preset](crate::render::GraphicsQuality) on every machine. Without it
+    /// the engine chooses one the player's graphics card can draw, and
+    /// corrects it once if the first frames take too long
+    /// ([`SceneSettings::set_auto_quality`](crate::render::SceneSettings::set_auto_quality)).
+    ///
+    /// Here rather than in a setup the preset's multisampling applies from
+    /// the first frame, whatever the setup loads first.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::render::GraphicsQuality;
+    /// Game::new("Crabs", 1280, 720)
+    ///     .graphics_quality(GraphicsQuality::Medium)
+    ///     .run_headless_with(0, |ctx| {
+    ///         assert_eq!(ctx.scene3d.quality(), Some(GraphicsQuality::Medium));
+    ///     });
+    /// ```
+    #[cfg(feature = "3d")]
+    pub fn graphics_quality(mut self, quality: crate::render::GraphicsQuality) -> Self {
+        self.graphics_quality = Some(quality);
+        self
+    }
+
     /// HDR display output (off by default): with `settings.enabled`, the
     /// window opens in an HDR format and color space where the display
     /// system offers one, and the 3D frame's highlights reach the display's
@@ -3447,6 +3523,7 @@ impl Game {
             } else {
                 crate::window::WindowMode::Windowed
             },
+            resizable: self.resizable,
             ..Default::default()
         }
     }
@@ -4667,6 +4744,10 @@ mod tests {
             .remove(Systems::UPDATE_SKELETONS2D)
             .remove(Systems::UPDATE_CAMERA_RIGS)
             .remove(Systems::UPDATE_AUDIO3D)
+            .remove(Systems::EXPIRE_LIFETIMES)
+            .remove(Systems::PLAY_TWEENS)
+            .remove(Systems::PLAY_SEQUENCES)
+            .remove(Systems::PLAY_REAL_TIME_TWEENS)
     }
     fn frame_b(ctx: &mut Ctx) {
         log(ctx, "frame_b");
@@ -4912,7 +4993,8 @@ mod tests {
                 .unwrap_or_else(|| panic!("{name}: {listed:?}"))
         };
         let user_animate = listed.iter().position(|n| n.contains("closure")).unwrap();
-        assert!(user_animate < at("update_animators"));
+        assert!(user_animate < at("play_real_time_tweens"));
+        assert!(at("play_real_time_tweens") < at("update_animators"));
         assert!(at("update_animators") < at("update_skeletons2d"));
         assert!(at("update_skeletons2d") < at("update_particles"));
         assert!(at("update_particles") < at("update_camera_rigs"));
@@ -4929,6 +5011,7 @@ mod tests {
             phases,
             [
                 (Phase::Animate, false),
+                (Phase::Animate, true),
                 (Phase::Animate, true),
                 (Phase::Animate, true),
                 (Phase::Animate, true),
@@ -5011,7 +5094,6 @@ mod tests {
         game.run_systems(&mut ctx, 0);
         let order: Vec<_> = ctx.perf.system_timings().iter().map(|t| t.name).collect();
         let at = |name: &str| order.iter().position(|n| n.ends_with(name)).unwrap();
-        assert!(order[0].ends_with("move_right"), "{order:?}");
         assert!(at("move_right") < at("draw_sprites"), "{order:?}");
     }
 

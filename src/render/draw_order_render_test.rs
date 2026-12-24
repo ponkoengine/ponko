@@ -153,6 +153,8 @@ impl Rig {
         let renderer = Renderer3D::new(&device, &layout, output.format(), 0, &white, 4, solid_prepass);
         let mut ctx = Ctx::new(1.0 / 60.0, Vec2::new(SIZE as f32, SIZE as f32));
         ctx.scene3d.sky.atmosphere = false;
+        // Reflections show the frame before: still settling after three.
+        ctx.scene3d.post.ssr = 0.0;
         ctx.scene3d.lighting.shadows = true;
         ctx.scene3d.lighting.sun_direction = vec3(-0.4, -1.0, -0.3);
         Some(Self {

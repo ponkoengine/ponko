@@ -1191,3 +1191,54 @@ fn the_image_limits_in_force_are_readable_over_the_endpoint_and_cannot_be_raised
     c.call("game.quit", json!({})).unwrap();
     game.join().unwrap();
 }
+
+#[cfg(feature = "physics")]
+#[test]
+fn a_tool_changes_the_tiles_of_a_running_level() {
+    use ponko::tilemap::{LevelRoot, TileMap, TileMapFile};
+    const MAP: &str = r#"{ "type": "map", "orientation": "orthogonal", "infinite": false, "width": 4, "height": 1,
+        "tilewidth": 16, "tileheight": 16,
+        "tilesets": [{ "firstgid": 1, "name": "a", "image": "t.png", "imagewidth": 64, "imageheight": 32,
+            "tilewidth": 16, "tileheight": 16, "tilecount": 8, "columns": 4 }],
+        "layers": [{ "type": "tilelayer", "name": "Ground", "x": 0, "y": 0, "width": 4, "height": 1,
+            "data": [1, 1, 0, 0] }] }"#;
+    let (addr_tx, addr_rx) = mpsc::channel();
+    let game = thread::spawn(move || {
+        Game::new("level-tiles", 1, 1)
+            .control_endpoint(true)
+            .run_headless_with(u64::MAX, move |ctx| {
+                let tiles: &[u8] = include_bytes!("fixtures/tilemaps/tiles.png");
+                let files = ponko::assets::MemorySource::new("maps").with("m.tmj", MAP);
+                ctx.assets.add_source(files.with("t.png", tiles));
+                ctx.time.pause();
+                let root = ctx.world.spawn((Transform2D::default(), TileMapFile::new("m.tmj")));
+                addr_tx.send((ctx.control_addr().unwrap(), root.to_bits())).unwrap();
+            })
+    });
+    let (addr, root) = addr_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+    let mut c = connect(addr);
+    step(&mut c, 2);
+    let cells = json!([[0, 0], [2, 0, 0, 5, 1]]);
+    let set = c.call("level.set_tiles", json!({ "entity": root, "layer": 0, "cells": cells }));
+    assert_eq!(set, Ok(json!(2)));
+    let bad = json!({ "entity": root, "layer": 0, "cells": [[1]] });
+    assert!(c.call("level.set_tiles", bad).unwrap_err().contains("[x, y"));
+    let nowhere = json!({ "entity": root, "layer": 7, "cells": [[1, 0]] });
+    assert!(
+        c.call("level.set_tiles", nowhere)
+            .unwrap_err()
+            .contains("no such layer")
+    );
+    c.call("game.quit", json!({})).unwrap();
+    let world = game.join().unwrap();
+    let level = world.get::<LevelRoot>(Entity::from_bits(root)).unwrap();
+    let mut tiles = level.entities.iter().filter_map(|&e| world.get::<TileMap>(e));
+    let left = tiles
+        .next()
+        .unwrap()
+        .tiles
+        .iter()
+        .filter(|t| **t != TileMap::EMPTY)
+        .count();
+    assert_eq!(left, 2, "one is gone, one came");
+}

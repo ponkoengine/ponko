@@ -73,6 +73,36 @@ pub fn with_engine_feature(manifest: &str, feature: &str) -> Result<String, Stri
     Ok(doc.to_string())
 }
 
+/// The version of the package; `None` if it isn't said here, but by a
+/// workspace.
+pub fn version(manifest: &str) -> Option<String> {
+    let doc: DocumentMut = manifest.parse().ok()?;
+    Some(doc.get("package")?.get("version")?.as_str()?.to_string())
+}
+
+/// `manifest` with another version of the package.
+///
+/// # Errors
+/// If it isn't valid, or `version` isn't one.
+pub fn with_version(manifest: &str, version: &str) -> Result<String, String> {
+    let numbers = version.split(['-', '+']).next().unwrap_or_default();
+    let is_number = |part: &str| part.parse::<u64>().is_ok() && (part == "0" || !part.starts_with(['0', '+']));
+    let known = |c: char| c.is_ascii_alphanumeric() || "-+.".contains(c);
+    let parts: Vec<&str> = numbers.split('.').collect();
+    if parts.len() != 3 || !parts.into_iter().all(is_number) || !version.chars().all(known) {
+        return Err(format!(
+            "“{version}” isn't a version: it is three numbers, such as 1.2.0"
+        ));
+    }
+    let mut doc: DocumentMut = manifest.parse().map_err(|e| format!("Cargo.toml: {e}"))?;
+    let line = doc.get_mut("package").and_then(|p| p.get_mut("version"));
+    let line = line.and_then(Item::as_value_mut).ok_or("it says no version")?;
+    let decor = line.decor().clone();
+    *line = Value::from(version);
+    *line.decor_mut() = decor;
+    Ok(doc.to_string())
+}
+
 /// Every Rust file of the project, the crate roots first.
 pub fn sources(root: &Path) -> Vec<PathBuf> {
     let mut files = Vec::new();
@@ -142,12 +172,20 @@ fn bare(source: &str) -> String {
 
 /// Whether some code of the project calls method `name`.
 pub fn calls(root: &Path, name: &str) -> bool {
-    let call = format!(".{name}(");
+    has_code(root, &format!(".{name}("))
+}
+
+/// Whether the game is made from its project file.
+pub fn starts_from_project(root: &Path) -> bool {
+    has_code(root, "Game::from_project(")
+}
+
+fn has_code(root: &Path, code: &str) -> bool {
     let read = |path: PathBuf| std::fs::read_to_string(path).ok();
     sources(root)
         .into_iter()
         .filter_map(read)
-        .any(|s| bare(&s).contains(&call))
+        .any(|s| bare(&s).contains(code))
 }
 
 /// Whether the game draws its pictures with sharp pixels: `"pixel_art"` in
@@ -238,6 +276,18 @@ mod tests {
         assert!(says_sharp(".default_texture_filter(TextureFilter::Nearest) // art"));
         assert!(!says_sharp(".default_texture_filter(TextureFilter::Linear).x(Nearest)"));
         assert!(!says_sharp("// Pixel art? Add `.pixel_art(320, 180)`"));
+    }
+
+    #[test]
+    fn the_version_is_changed_and_nothing_else() {
+        let text = "[package]\nname = \"a\"\nversion = \"0.1.0\" # soon\n";
+        assert_eq!(version(text).as_deref(), Some("0.1.0"));
+        let new = with_version(text, "1.0.0-beta.2").unwrap();
+        assert_eq!(new, text.replace("0.1.0", "1.0.0-beta.2"));
+        for wrong in ["", "1", "1.2", "1.2.x", "01.2.3", "1.2.3 beta"] {
+            assert!(with_version(text, wrong).is_err(), "{wrong}");
+        }
+        assert_eq!(version("[package]\nversion.workspace = true\n"), None);
     }
 
     #[test]

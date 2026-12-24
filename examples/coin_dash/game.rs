@@ -385,8 +385,9 @@ pub fn new_round(ctx: &mut Ctx) {
     ctx.world.spawn((field, Sprite::new(art.field).with_z(-1.0)));
     ctx.world
         .spawn((Transform::at(ARENA / 2.0), Sprite::new(art.player), Player));
+    let area = Rect::new(0.0, 0.0, ARENA.x, ARENA.y).expand(-40.0);
     for _ in 0..COINS {
-        let at = vec2(rng.range(40.0, ARENA.x - 40.0), rng.range(40.0, ARENA.y - 40.0));
+        let at = rng.in_rect(area);
         ctx.world.spawn((Transform::at(at), Sprite::new(art.coin), Coin));
     }
     ctx.world.insert_resource(Round {
