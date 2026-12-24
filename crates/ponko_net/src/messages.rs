@@ -144,6 +144,9 @@ const LEFT: &str = "disconnected locally";
 /// Why a link that went silent is gone, here and in the goodbye a host sends
 /// a client it gave up while the client goes on ([`NetMessages::receive`]).
 const TIMED_OUT: &str = "peer timed out";
+/// The goodbye of an endpoint that is gone as a whole. No reason a game gives
+/// is this: those have no control characters.
+const GONE: &str = "\u{1}gone";
 const _: () = assert!(
     TIMED_OUT.len() <= super::quality::HEARTBEAT_BYTES,
     "the goodbye is never larger than the heartbeat it answers"
@@ -706,6 +709,44 @@ pub trait PacketTransport: Send {
     fn relay_lobby(&mut self) -> Option<&mut super::lobby::LobbyClient> {
         None
     }
+    /// The carrier says who hosts once the host is gone (the lobby relay).
+    fn moves_host(&self) -> bool {
+        false
+    }
+    /// Who hosts now, once after it changed.
+    fn next_host(&mut self) -> Option<NextHost> {
+        None
+    }
+}
+
+/// Who hosts a session whose host is gone.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NextHost {
+    Me,
+    At(SocketAddr),
+}
+
+/// How a client's link to its host ended.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HostEnd {
+    /// The host said it leaves, or its carrier does.
+    Gone,
+    /// Nothing came from it, or it heard nothing from here.
+    Silent,
+    /// It doesn't want this client, or this client left.
+    Refused,
+}
+
+/// What a host knows that the next one needs.
+#[doc(hidden)]
+#[derive(Clone, Debug)]
+pub struct Estate {
+    pub world: World,
+    pub known: Vec<(PlayerKey, PeerId)>,
+    pub next_peer: u64,
+    pub max_clients: usize,
 }
 
 enum Wire {
@@ -914,6 +955,14 @@ fn nonce() -> u64 {
     h.write_u8(1);
     h.finish().max(1)
 }
+/// Whether `addr` is one of the local network or of this machine.
+#[doc(hidden)]
+pub fn is_near(addr: SocketAddr) -> bool {
+    match addr.ip().to_canonical() {
+        std::net::IpAddr::V4(ip) => ip.is_private() || ip.is_link_local() || ip.is_loopback(),
+        std::net::IpAddr::V6(ip) => ip.is_unique_local() || ip.is_unicast_link_local() || ip.is_loopback(),
+    }
+}
 fn invalid(message: &str) -> Error {
     Error::new(ErrorKind::Invalid, message)
 }
@@ -962,6 +1011,9 @@ pub struct NetMessages {
     internal: VecDeque<(PeerId, bool, renet::Bytes)>,
     /// Why a client's link to its host ended.
     ended: Option<String>,
+    end: HostEnd,
+    /// Where a client's host is.
+    host_at: Option<SocketAddr>,
     /// `ended` is the host's own words, for the player.
     host_said_why: bool,
     /// Messages of `ctx.net`'s player list, from the internal lane.
@@ -996,7 +1048,7 @@ impl NetMessages {
     pub fn transported(transport: Box<dyn PacketTransport>, host: Option<SocketAddr>, max_clients: usize) -> Self {
         let mut net = Self::new(Wire::Custom(transport), host.is_none(), max_clients);
         if let Some(addr) = host {
-            net.links.insert(PeerId::HOST, Link::new(addr, nonce(), 0, net.now));
+            net.follow(addr);
         }
         net
     }
@@ -1046,6 +1098,8 @@ impl NetMessages {
             failure: None,
             internal: VecDeque::new(),
             ended: None,
+            end: HostEnd::Refused,
+            host_at: None,
             host_said_why: false,
             session: VecDeque::new(),
             identity: None,
@@ -1100,7 +1154,7 @@ impl NetMessages {
         let bind = if addr.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" };
         let socket = super::bind::udp(bind)?;
         let mut net = Self::new(Wire::Udp(socket), false, 1);
-        net.links.insert(PeerId::HOST, Link::new(addr, nonce(), 0, net.now));
+        net.follow(addr);
         Ok(net)
     }
     /// In-memory star topology: first endpoint hosts. Packets arrive newest
@@ -1171,8 +1225,7 @@ impl NetMessages {
                     players - 1,
                 );
                 if me != 0 {
-                    net.links
-                        .insert(PeerId::HOST, Link::new(local_addr(0), nonce(), 0, net.now));
+                    net.follow(local_addr(0));
                 }
                 net
             })
@@ -1494,6 +1547,7 @@ impl NetMessages {
             };
             self.links.remove(&peer);
             self.lost(peer, why.into());
+            self.end = HostEnd::Gone;
         }
         // Reuse the peer map allocation; remove expired links with retain after
         // collecting all work, without a per-frame peer snapshot.
@@ -1559,6 +1613,7 @@ impl NetMessages {
     fn serve(&mut self, peer: PeerId, link: &mut Link) {
         if self.now.saturating_sub(link.last_seen) >= self.timeout {
             self.lost(peer, TIMED_OUT.into());
+            self.end = HostEnd::Silent;
             link.renet.disconnect();
             return;
         }
@@ -1909,11 +1964,18 @@ impl NetMessages {
                     let _ = self.take_messages(peer, &mut link);
                 }
                 let said = String::from_utf8_lossy(&data[HEADER..]);
+                let gone = said == GONE;
                 let said = one_line(&said, MAX_REASON);
-                if said.is_empty() {
+                if said.is_empty() || gone {
                     self.lost(peer, "peer disconnected".into());
+                    if gone {
+                        self.end = HostEnd::Gone;
+                    }
+                } else if given_up {
+                    self.lost(peer, said);
+                    self.end = HostEnd::Silent;
                 } else {
-                    self.host_said_why = !self.hosting && said != TIMED_OUT;
+                    self.host_said_why = !self.hosting;
                     self.lost(peer, said);
                 }
             }
@@ -2075,6 +2137,7 @@ impl NetMessages {
     fn lost(&mut self, peer: PeerId, why: String) {
         if !self.hosting && peer == PeerId::HOST {
             self.ended = Some(why.clone());
+            self.end = HostEnd::Refused;
         }
         self.events.push_back(MessageEvent::Disconnected(peer, why));
     }
@@ -2084,6 +2147,100 @@ impl NetMessages {
     pub fn ended(&self) -> Option<Option<&str>> {
         let why = self.ended.as_deref()?;
         Some((why != LEFT).then_some(why))
+    }
+    /// How the link to the host ended, if it did.
+    #[doc(hidden)]
+    pub fn host_end(&self) -> Option<HostEnd> {
+        self.ended.is_some().then_some(self.end)
+    }
+    /// Where a client's host is, or was.
+    #[doc(hidden)]
+    pub fn host_at(&self) -> Option<SocketAddr> {
+        self.host_at
+    }
+    /// Client: joins the host at `addr`, over the socket or carrier it has.
+    /// Unread events and messages of the host before it stay.
+    #[doc(hidden)]
+    pub fn follow(&mut self, addr: SocketAddr) {
+        self.links.clear();
+        self.ended = None;
+        self.host_said_why = false;
+        self.host_at = Some(addr);
+        self.links.insert(PeerId::HOST, Link::new(addr, nonce(), 0, self.now));
+    }
+    /// Whether the carrier says who hosts next.
+    #[doc(hidden)]
+    pub fn moves_host(&self) -> bool {
+        matches!(&self.wire, Wire::Custom(t) if t.moves_host())
+    }
+    /// Who hosts now, once after the carrier said so.
+    #[doc(hidden)]
+    pub fn next_host(&mut self) -> Option<NextHost> {
+        match &mut self.wire {
+            Wire::Custom(t) => t.next_host(),
+            _ => None,
+        }
+    }
+    /// Whether this client can host over the socket or carrier it has.
+    #[doc(hidden)]
+    pub fn can_host(&self) -> bool {
+        match &self.wire {
+            Wire::Udp(_) | Wire::Local { .. } => true,
+            Wire::Custom(t) => t.moves_host(),
+            _ => false,
+        }
+    }
+    /// Host: where `peer` is, if that is an address of the local network (or
+    /// this machine), which means something to others there.
+    #[doc(hidden)]
+    pub fn near(&self, peer: PeerId) -> Option<SocketAddr> {
+        let addr = self.peer_addr(peer)?;
+        let direct = match &self.wire {
+            Wire::Udp(_) | Wire::Local { .. } => true,
+            #[cfg(not(target_arch = "wasm32"))]
+            Wire::UdpWeb(..) => !super::websocket::WebListener::owns(addr),
+            _ => false,
+        };
+        (direct && is_near(addr)).then_some(addr)
+    }
+    /// Host: what the next one needs. Of the players who aren't there, only
+    /// the last ones.
+    #[doc(hidden)]
+    pub fn estate(&self) -> Estate {
+        let (there, mut known): (Vec<_>, Vec<_>) = self.known.iter().partition(|k| self.links.contains_key(&k.1));
+        known.drain(..known.len().saturating_sub(64));
+        known.extend(there);
+        Estate {
+            world: self.world,
+            known,
+            next_peer: self.next_peer,
+            max_clients: self.max_clients,
+        }
+    }
+    /// A client whose host is gone hosts itself, over the socket or carrier
+    /// it has, and knows the players the last host knew.
+    #[doc(hidden)]
+    pub fn take_over(&mut self, estate: Estate) -> Result<(), Error> {
+        if self.hosting || !self.can_host() {
+            return Err(invalid("this endpoint can't host"));
+        }
+        self.links.clear();
+        self.by_addr.clear();
+        self.doubles.clear();
+        self.internal.clear();
+        self.session.clear();
+        (self.ended, self.host_said_why, self.host_at) = (None, false, None);
+        self.hosting = true;
+        self.open = matches!(self.wire, Wire::Udp(_));
+        self.max_clients = estate.max_clients.clamp(1, 1024);
+        self.world = estate.world;
+        self.known = estate.known.into_iter().take(KNOWN).collect();
+        let newest = self.known.iter().map(|k| k.1.to_bits()).max().unwrap_or(0);
+        self.next_peer = estate.next_peer.max(newest.saturating_add(1)).clamp(1, u64::MAX / 2);
+        self.one_time = Some(Box::new(OneTime::new()));
+        self.cookies = Some(Cookies::new());
+        self.stranger_budget = Some(Box::new(StrangerBudget::new()));
+        Ok(())
     }
     /// Whether [`ended`](Self::ended) is what the host wrote
     /// ([`disconnect_because`](Self::disconnect_because)).
@@ -2169,7 +2326,9 @@ impl NetMessages {
     /// assert!(nets[1].events().any(|e| e == goodbye));
     /// ```
     pub fn disconnect_because(&mut self, peer: PeerId, why: &str) -> Result<(), Error> {
-        let why = one_line(why, MAX_REASON);
+        self.say_goodbye(peer, &one_line(why, MAX_REASON))
+    }
+    fn say_goodbye(&mut self, peer: PeerId, why: &str) -> Result<(), Error> {
         let link = self
             .links
             .remove(&peer)
@@ -2186,7 +2345,7 @@ impl NetMessages {
     fn close(&mut self) {
         let peers: Vec<PeerId> = self.links.keys().copied().collect();
         for peer in peers {
-            let _ = self.disconnect(peer);
+            let _ = self.say_goodbye(peer, GONE);
         }
         // Nobody polls it again: the goodbyes don't wait on a slow line.
         self.let_out(Duration::MAX);

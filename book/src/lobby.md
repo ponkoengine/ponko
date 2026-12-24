@@ -139,6 +139,9 @@ authority with it: the new host takes over the simulation from what it
 has. A rule may also close the room instead (every member gets
 `Left(LeaveReason::RoomClosed)`), for games whose host can't hand over.
 
+A game with `ctx.net` and replication does all of this with
+[one line](replication.md#when-the-host-leaves).
+
 ### Matchmaking
 
 `lobby.queue("duel", 2, rating)` waits in the queue named `duel` for a room

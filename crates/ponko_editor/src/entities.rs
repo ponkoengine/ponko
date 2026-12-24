@@ -146,8 +146,8 @@ pub fn add_from_menu(editor: &mut Editor, preset: &Preset, place: Option<Place>)
     editor.renaming = Some(Item::Entity(id));
 }
 
-/// Adds an instance of the prefab in `file` to the level in front.
-pub fn add_prefab(editor: &mut Editor, file: &str, place: Option<Place>) {
+/// Adds what `file` is, such as an instance of a prefab, to the level in front.
+pub fn add_file(editor: &mut Editor, file: &str, place: Option<Place>) {
     let (Some(level), Some(project)) = editor.level_and_project() else {
         return;
     };

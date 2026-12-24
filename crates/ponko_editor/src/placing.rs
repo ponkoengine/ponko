@@ -804,6 +804,16 @@ fn thing(stage: &mut Stage, camera: &Camera, project: &Project, name: &str) -> R
             }
             json!({})
         }
+        AssetKind::Graph | AssetKind::Skeleton => {
+            let text = crate::live::read(&project.file(name)).unwrap_or_default();
+            let json: Value = serde_json::from_slice(&text).unwrap_or_default();
+            match (crate::graphs::entity(name, &json), crate::graphs::is_flat(&json)) {
+                (None, _) => return Err(format!("Open {title} and choose its character first")),
+                (Some(_), true) if solid => return only_2d("This character"),
+                (Some(_), false) if !solid => return only_3d("This character"),
+                (Some(components), _) => components,
+            }
+        }
         AssetKind::Tilemap if solid => return only_2d("A tilemap"),
         AssetKind::Tilemap if [".tsj", ".tsx"].iter().any(|ending| name.ends_with(ending)) => {
             return Err(format!("{title} is a set of tiles: drop it on the Tiles panel"));
@@ -811,8 +821,13 @@ fn thing(stage: &mut Stage, camera: &Camera, project: &Project, name: &str) -> R
         AssetKind::Tilemap => json!({ "TileMapFile": { "path": name } }),
         _ => return Err(format!("{title} can't be in a level")),
     };
+    // Somebody is called what the model is, not what the graph is.
+    let of = components["CharacterAnimator"]["file"]
+        .as_str()
+        .unwrap_or(name)
+        .to_string();
     Ok(Thing {
-        entity: named(Entity::new(components), name),
+        entity: named(Entity::new(components), &of),
         base,
         middle,
         kind,

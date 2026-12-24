@@ -3,7 +3,7 @@
 //! emits its burst and caps it at `max_particles`.
 use ponko_ffi::*;
 use std::ffi::c_void;
-use std::ptr::null_mut;
+use std::ptr::{null, null_mut};
 
 use PonkoStatus::*;
 
@@ -144,6 +144,62 @@ fn emitters_2d_take_settings_updates_and_removal_from_c() {
         let mut world = null_mut();
         let user = (&raw mut run).cast();
         assert_eq!(ponko_game_run_headless(g, 1, Some(setup), user, &mut world), OK);
+        ponko_world_free(world);
+    }
+    assert!(run.done);
+}
+
+unsafe extern "C" fn play_a_file(ctx: *mut PonkoCtx, user: *mut c_void) {
+    unsafe {
+        let run = &mut *user.cast::<Run>();
+        let w = ponko_ctx_world(ctx);
+        let e = spawn_at(ctx);
+        let settings = PonkoParticleSettings2D {
+            rate: 0.0,
+            burst: 7,
+            ..ponko_particle_settings2d_default()
+        };
+        let file = c"test-ffi-effect.json".as_ptr();
+        assert_eq!(ponko_ctx_set_particle_emitter2d(ctx, e, &settings), OK);
+        assert_eq!(ponko_ctx_save_prefab(ctx, e, file), OK);
+        assert_eq!(ponko_ctx_load_effect_file(ctx, file), OK);
+
+        let (at, up, mut played) = (PonkoVec2 { x: 3.0, y: 4.0 }, PonkoVec2 { x: 1.0, y: 0.0 }, 0);
+        assert_eq!(ponko_ctx_play_effect_file2d(ctx, file, at, &up, &e, &mut played), OK);
+        assert_ne!(played, e);
+        assert_eq!(ponko_ctx_particle_update2d(ctx, played, 0.01), OK);
+        assert_eq!(live(ctx, played), Ok(7));
+
+        // A 2D effect has nothing to play in 3D, and a missing file nothing at all.
+        let deep = PonkoVec3::default();
+        for (file, flat) in [(file, false), (c"missing.json".as_ptr(), true)] {
+            let status = if flat {
+                ponko_ctx_play_effect_file2d(ctx, file, at, null(), null(), &mut played)
+            } else {
+                ponko_ctx_play_effect_file3d(ctx, file, deep, null(), null(), &mut played)
+            };
+            let mut alive = true;
+            assert_eq!((status, ponko_is_alive(w, played, &mut alive)), (OK, OK));
+            assert!(!alive);
+        }
+        assert_eq!(ponko_ctx_load_effect_file(ctx, c"missing.json".as_ptr()), BAD);
+        run.done = true;
+    }
+}
+
+#[test]
+fn an_effect_file_plays_from_c() {
+    let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+    std::fs::create_dir_all(&assets).unwrap();
+    let mut run = Run { done: false };
+    unsafe {
+        let g = ponko_game_new(c"effect files".as_ptr(), 1, 1);
+        let mut world = null_mut();
+        let user = (&raw mut run).cast();
+        let status = ponko_game_run_headless(g, 1, Some(play_a_file), user, &mut world);
+        let _ = std::fs::remove_file(assets.join("test-ffi-effect.json"));
+        let _ = std::fs::remove_dir(&assets); // only if this test made it
+        assert_eq!(status, OK);
         ponko_world_free(world);
     }
     assert!(run.done);
