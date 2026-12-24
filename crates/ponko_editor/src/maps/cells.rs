@@ -5,6 +5,7 @@
 use std::io::{Read as _, Write as _};
 
 use glam::{IVec2, Vec2Swizzles as _, ivec2};
+use ponko::tilemap::TileShape;
 use serde_json::Value;
 
 /// The number of a tile, with these bits for how it lies.
@@ -12,7 +13,10 @@ pub const FLIP_X: u32 = 0x8000_0000;
 pub const FLIP_Y: u32 = 0x4000_0000;
 /// Over its diagonal, before the other two.
 pub const FLIP_D: u32 = 0x2000_0000;
-const FLIPS: u32 = FLIP_X | FLIP_Y | FLIP_D;
+/// Hexagons turn by 60° with [`FLIP_D`] and by 120° with this one, after they
+/// are flipped.
+pub const TURN_120: u32 = 0x1000_0000;
+const FLIPS: u32 = FLIP_X | FLIP_Y | FLIP_D | TURN_120;
 
 /// The tile of cell `gid` without how it lies.
 pub const fn tile(gid: u32) -> u32 {
@@ -407,6 +411,25 @@ impl Stamp {
         }
     }
 
+    /// Its hexagons flipped, `flip` being the axis.
+    pub fn hexagons_flipped(&self, flip: u32) -> Self {
+        let last = self.size - 1;
+        let from = |at: IVec2| {
+            if flip == FLIP_X {
+                ivec2(last.x - at.x, at.y)
+            } else {
+                ivec2(at.x, last.y - at.y)
+            }
+        };
+        // Turned the other way after it.
+        self.placed(self.size, from, |gid| hexagon(gid ^ flip, -2 * sixths(gid)))
+    }
+
+    /// Each of its hexagons turned by 60°.
+    pub fn hexagons_turned(&self, right: bool) -> Self {
+        self.placed(self.size, |at| at, |gid| hexagon(gid, if right { 1 } else { -1 }))
+    }
+
     pub fn flipped_x(&self) -> Self {
         let last = self.size.x - 1;
         self.placed(self.size, |at| ivec2(last - at.x, at.y), |gid| gid ^ FLIP_X)
@@ -431,6 +454,25 @@ impl Stamp {
     }
 }
 
+/// How many times 60° a hexagonal tile is turned.
+fn sixths(gid: u32) -> i32 {
+    i32::from(gid & FLIP_D != 0) + 2 * i32::from(gid & TURN_120 != 0)
+}
+
+/// Hexagonal tile `gid` turned `by` times 60° further.
+fn hexagon(gid: u32, by: i32) -> u32 {
+    let sixth = (sixths(gid) + by).rem_euclid(6);
+    let mut out = gid & !(FLIP_D | TURN_120);
+    if (sixth % 3) & 1 != 0 {
+        out |= FLIP_D;
+    }
+    if (sixth % 3) & 2 != 0 {
+        out |= TURN_120;
+    }
+    // Half a turn is both flips.
+    if sixth >= 3 { out ^ FLIP_X ^ FLIP_Y } else { out }
+}
+
 /// Tile `gid` a quarter turn further.
 fn turned(gid: u32, right: bool) -> u32 {
     let (x, y) = (gid & FLIP_X != 0, gid & FLIP_Y != 0);
@@ -445,7 +487,7 @@ fn turned(gid: u32, right: bool) -> u32 {
     out
 }
 
-/// The cells of a line from `a` to `b`, both included, without gaps.
+/// The cells of a straight line from `a` to `b`, both included, without gaps.
 pub fn line(a: IVec2, b: IVec2) -> Vec<IVec2> {
     let way = b - a;
     let steps = way.abs().max_element();
@@ -473,9 +515,14 @@ pub fn area(lo: IVec2, hi: IVec2) -> impl Iterator<Item = IVec2> {
     (lo.y..=hi.y).flat_map(move |y| (lo.x..=hi.x).map(move |x| ivec2(x, y)))
 }
 
-/// The cells joined to `start` over their sides that are `same`, between
+/// The cells joined to `start` over the sides of `shape` that are `same`, between
 /// `lo` and `hi`; and whether they reach that box.
-pub fn joined(start: IVec2, lo: IVec2, hi: IVec2, same: impl Fn(IVec2) -> bool) -> (Vec<IVec2>, bool) {
+pub fn joined(
+    shape: TileShape,
+    start: IVec2,
+    [lo, hi]: [IVec2; 2],
+    same: impl Fn(IVec2) -> bool,
+) -> (Vec<IVec2>, bool) {
     let size = hi - lo + 1;
     let inside = |cell: IVec2| cell.cmpge(lo).all() && cell.cmple(hi).all();
     if !inside(start) || !same(start) {
@@ -488,8 +535,7 @@ pub fn joined(start: IVec2, lo: IVec2, hi: IVec2, same: impl Fn(IVec2) -> bool) 
     while next < out.len() {
         let cell = out[next];
         next += 1;
-        for way in [IVec2::X, IVec2::Y, IVec2::NEG_X, IVec2::NEG_Y] {
-            let cell = cell + way;
+        for cell in shape.neighbours(cell) {
             if !inside(cell) {
                 reached = true;
             } else if !seen[at(cell)] && same(cell) {
@@ -511,6 +557,31 @@ mod tests {
             size: ivec2(3, 2),
             cells: vec![1, 2, 3, 0, 5, 6 | FLIP_X],
         }
+    }
+
+    #[test]
+    fn six_turns_of_a_hexagon_are_none_and_flips_undo_themselves() {
+        let one = Stamp::one(7);
+        let mut turned = one.clone();
+        let mut all = vec![];
+        for _ in 0..6 {
+            assert!(!all.contains(&turned), "{turned:x?}");
+            all.push(turned.clone());
+            for flip in [FLIP_X, FLIP_Y] {
+                let flipped = turned.hexagons_flipped(flip);
+                assert!(flipped != turned && flipped.hexagons_flipped(flip) == turned);
+            }
+            assert_eq!(turned.hexagons_turned(true).hexagons_turned(false), turned);
+            turned = turned.hexagons_turned(true);
+        }
+        assert_eq!(turned, one);
+        // Mirrored, it turns the other way.
+        let (a, b) = (
+            one.hexagons_turned(true).hexagons_flipped(FLIP_X),
+            one.hexagons_flipped(FLIP_X),
+        );
+        assert_eq!(a, b.hexagons_turned(false));
+        assert_eq!(tile(a.cells[0]), 7);
     }
 
     #[test]
@@ -561,10 +632,10 @@ mod tests {
             assert!(line.windows(2).all(|w| (w[1] - w[0]).abs().max_element() == 1));
         }
         let wall = |cell: IVec2| cell.x != 3;
-        let (cells, reached) = joined(IVec2::ZERO, ivec2(0, 0), ivec2(9, 4), wall);
+        let (cells, reached) = joined(TileShape::Square, IVec2::ZERO, [ivec2(0, 0), ivec2(9, 4)], wall);
         assert_eq!(cells.len(), 15);
         assert!(reached);
         let ring = |cell: IVec2| cell.abs().max_element() < 2;
-        assert!(!joined(IVec2::ZERO, ivec2(-4, -4), ivec2(4, 4), ring).1);
+        assert!(!joined(TileShape::Square, IVec2::ZERO, [ivec2(-4, -4), ivec2(4, 4)], ring).1);
     }
 }

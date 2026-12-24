@@ -9,10 +9,11 @@ use crate::ui_retained::{existing, with_ui};
 use crate::{PonkoCtx, PonkoStatus, boundary, invalid};
 
 /// Moves the keyboard and gamepad focus to node `id`, as Tab or a click
-/// would: Enter (or a gamepad's South button) then activates it. Only an
-/// enabled, shown button, text input, toggle or slider on the top screen can
-/// have it; anything else fails with `PONKO_INVALID_ARGUMENT` and leaves the
-/// focus as it was. `PONKO_NOT_FOUND` for a node that doesn't exist.
+/// would: Enter (or a gamepad's South button) then activates it. An enabled,
+/// shown button, text input, toggle or slider on the top screen can have it;
+/// for any other node the first in it that can gets it. With none in it this
+/// fails with `PONKO_INVALID_ARGUMENT` and leaves the focus as it was.
+/// `PONKO_NOT_FOUND` for a node that doesn't exist.
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_set_focus(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, 0) } as u32, 1);
 /// ```
@@ -28,7 +29,7 @@ pub unsafe extern "C" fn ponko_ctx_ui_set_focus(ctx: *mut PonkoCtx, target: u64,
                 Ok(())
             } else {
                 Err(invalid(
-                    "only an enabled, shown button, text input, toggle or slider on the top screen takes the focus",
+                    "only an enabled, shown button, text input, toggle or slider on the top screen takes the focus, and this node is none and has none in it",
                 ))
             }
         })

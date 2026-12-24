@@ -72,6 +72,59 @@ fn a_caption_stays_as_long_as_its_sound() {
 }
 
 #[test]
+fn a_caption_goes_while_a_paused_game_is_stepped() {
+    play(200, |ctx, frame| {
+        if frame == 0 {
+            let voice = sound(ctx, 0.1);
+            let line = ctx.audio.play(voice);
+            ctx.caption(line, "[Thunder]");
+            ctx.time.pause();
+        }
+        ctx.time.step();
+        if frame == 199 {
+            assert_eq!(ctx.captions().count(), 0);
+        }
+    });
+}
+
+#[test]
+fn what_a_skipped_scene_would_still_say_is_not_shown() {
+    play(20, |ctx, frame| {
+        let say = |text: &'static str| {
+            move |ctx: &mut Ctx| {
+                let voice = sound(ctx, 5.0);
+                let line = ctx.audio.play(voice);
+                ctx.caption(line, text);
+            }
+        };
+        match frame {
+            0 => {
+                let scene = Sequence::new()
+                    .call(say("Who is there?"))
+                    .wait(9.0)
+                    .call(say("Nobody."));
+                ctx.sequences.play("scene", &scene);
+            }
+            10 => {
+                assert_eq!(ctx.captions().collect::<Vec<_>>(), ["Who is there?"]);
+                ctx.sequences.skip("scene");
+                ctx.clear_captions();
+            }
+            15 => {
+                assert_eq!(ctx.captions().count(), 0);
+                say("Hello?")(ctx);
+                assert_eq!(
+                    ctx.captions().collect::<Vec<_>>(),
+                    ["Hello?"],
+                    "after the scene all is as before"
+                );
+            }
+            _ => {}
+        }
+    });
+}
+
+#[test]
 fn at_most_three_captions_are_up_and_the_same_text_is_one() {
     play(4, |ctx, frame| match frame {
         0 => {
