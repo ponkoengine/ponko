@@ -175,6 +175,8 @@ struct Pictures {
     layers: Vec<(String, Option<String>)>,
     colors: TextureArray,
     normals: Option<TextureArray>,
+    /// The color of each from far away.
+    from_afar: Vec<Color>,
 }
 
 /// The collision mesh made from a ground.
@@ -204,7 +206,7 @@ pub(crate) struct FileGrounds {
     world: Option<(u64, u64)>,
 }
 
-fn read_map(map: &RwLock<TerrainMap>) -> RwLockReadGuard<'_, TerrainMap> {
+pub(crate) fn read_map(map: &RwLock<TerrainMap>) -> RwLockReadGuard<'_, TerrainMap> {
     map.read().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -285,11 +287,11 @@ fn load_pictures(ctx: &mut Ctx, path: &str, layers: &[TerrainLayer]) -> Result<O
         return Ok(Some(Arc::clone(known)));
     }
     let colors: Vec<Option<&str>> = names.iter().map(|(color, _)| Some(color.as_str())).collect();
-    let colors = ctx.gfx.load_array_or_flat(&colors, TextureKind::Color)?;
+    let (colors, from_afar) = ctx.gfx.load_array_or_flat(&colors, TextureKind::Color)?;
     let normals: Vec<Option<&str>> = names.iter().map(|(_, normal)| normal.as_deref()).collect();
     let normals = match normals.iter().any(Option::is_some) {
         true => match ctx.gfx.load_array_or_flat(&normals, TextureKind::Data) {
-            Ok(array) => Some(array),
+            Ok((array, _)) => Some(array),
             Err(e) => {
                 ctx.gfx.free(colors);
                 return Err(e);
@@ -301,6 +303,7 @@ fn load_pictures(ctx: &mut Ctx, path: &str, layers: &[TerrainLayer]) -> Result<O
         layers: names,
         colors,
         normals,
+        from_afar,
     });
     ctx.gfx.files3d.terrain_files.pictures.push(Arc::clone(&made));
     Ok(Some(made))
@@ -527,6 +530,8 @@ fn terrain_desc(map: &TerrainMap, pictures: &Pictures, weights: TextureArray, co
     .with_normals(pictures.normals)
     .with_layer_size(layer_size)
     .with_roughness(map.roughness())
+    // A level's rain wets it and snow stays on it, as on what grows there.
+    .with_weathering(1.0)
 }
 
 /// Gives the [`TerrainCollider`](crate::d3::TerrainCollider) of `e` the
@@ -745,6 +750,10 @@ pub(crate) fn follow_files(ctx: &mut Ctx) {
             }
         }
         met |= follow_changes(ctx, &map, &path, changes, &mut drawn, &mut look);
+        if let Some(e) = ctx.gfx.files3d.terrain_files.list[i].entity {
+            let map = read_map(&map);
+            super::grass::ground_changed(&mut ctx.gfx.files3d.grass, e, &map, changes);
+        }
         let ground = &mut ctx.gfx.files3d.terrain_files.list[i];
         (ground.drawn, ground.look) = (drawn, look);
         #[cfg(feature = "physics3d")]
@@ -898,6 +907,27 @@ pub(crate) fn draw_files(ctx: &mut Ctx) {
         terrain.draw_for(ctx, cameras.iter());
         ctx.gfx.files3d.terrain_files.list[i].drawn = drawn;
     }
+}
+
+/// The ground of entity `e` for the grass on it: where its corner is, its
+/// map, and the colors of its layers from far away.
+pub(crate) fn ground_of(ctx: &Ctx, e: Entity) -> Option<(Vec3, Arc<RwLock<TerrainMap>>, Vec<Color>)> {
+    let ground = ctx.gfx.files3d.terrain_files.of(e)?;
+    let colors = ground
+        .look
+        .pictures
+        .as_ref()
+        .map_or(Vec::new(), |p| p.from_afar.clone());
+    Some((ground.place.position, Arc::clone(&ground.map), colors))
+}
+
+/// How high the ground of terrain files is at a place, if there is any.
+pub(crate) fn height_under(ctx: &Ctx, at: Vec2) -> Option<f32> {
+    ctx.gfx.files3d.terrain_files.list.iter().find_map(|ground| {
+        let corner = ground.place.position;
+        let there = at - Vec2::new(corner.x, corner.z);
+        Some(read_map(&ground.map).height_at(there.x, there.y)? + corner.y)
+    })
 }
 
 /// # Terrain

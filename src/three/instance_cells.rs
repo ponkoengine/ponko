@@ -273,6 +273,25 @@ impl Graphics {
         true
     }
 
+    /// `cell` of `batch`, or a new one, with these instances, uploaded now:
+    /// [`replace_instance_cell`](Self::replace_instance_cell) with custom
+    /// values.
+    pub(crate) fn put_instance_cell(
+        &mut self,
+        batch: InstanceBatch,
+        cell: Option<InstanceCell>,
+        transforms: &[Mat4],
+        colors: &[Color],
+        custom: &[Vec4],
+    ) -> InstanceCell {
+        let live = cell.filter(|c| self.instance_cells.slot(*c).is_some());
+        let Some(cell) = live.or_else(|| self.new_instance_cell(batch)) else {
+            return InstanceCell::NONE;
+        };
+        self.upload_instance_cell(cell, transforms, colors, &[], custom);
+        cell
+    }
+
     /// Sets how strongly instances of `cell` glow: `emissive[i]` for its
     /// instance at index `first + i`, in the order its transforms were
     /// given, as [`set_instance_emissive`](Self::set_instance_emissive) does

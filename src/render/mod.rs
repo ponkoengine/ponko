@@ -128,6 +128,8 @@ mod gpu_loss_render_test;
 #[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod gpu_memory_render_test;
 #[cfg(all(test, feature = "window", feature = "gpu-tests"))]
+mod grass_render_test;
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod handle_render_test;
 #[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod icon_render_test;
@@ -422,7 +424,7 @@ pub use crate::three::{ExtractionBench, ExtractionSample};
 pub use crate::three::{InstanceCell, InstanceCellData};
 #[cfg(feature = "3d")]
 pub use crate::three::{
-    MAX_PRECIPITATION_COUNT, Precipitation, PrecipitationCover, PrecipitationKind, PrecipitationMap, Weather,
+    MAX_PRECIPITATION_COUNT, Precipitation, PrecipitationCover, PrecipitationKind, PrecipitationMap, Weather, Wind,
 };
 #[cfg(feature = "3d")]
 pub use crate::three::{MaterialLayers, Transmission};
