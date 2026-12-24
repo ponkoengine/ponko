@@ -710,6 +710,7 @@ impl ParticleEmitter2D {
         let Some(born) = born.filter(|_| self.particles.len() < self.settings.max_particles) else {
             return false;
         };
+        self.emission.turns |= born.spin != 0.0;
         self.particles.push(born);
         // An effect that goes when it is over waits for it.
         self.emission.emitted();
@@ -718,7 +719,10 @@ impl ParticleEmitter2D {
 
     fn step(&mut self, dt: f32, transform: &Transform2D) {
         let s = &self.settings;
-        advance(&mut self.particles, dt, s.gravity, s.drag, &s.speed_over_life);
+        let spins = s.spin != (0.0, 0.0);
+        self.emission.turns |= spins;
+        let turns = self.emission.turns;
+        advance(&mut self.particles, dt, s.gravity, s.drag, &s.speed_over_life, turns);
         self.clock += f64::from(dt);
         let turbulence = &s.turbulence;
         if turbulence.strength > 0.0 {
@@ -757,7 +761,8 @@ impl ParticleEmitter2D {
                 lifetime: self.rng.range(s.lifetime.0, s.lifetime.1),
                 size: self.rng.range(s.size.0, s.size.1),
                 rotation: self.rng.range(s.rotation.0, s.rotation.1),
-                spin: self.rng.range(s.spin.0, s.spin.1),
+                // Drawn only if asked for: the numbers after it stay the same.
+                spin: if spins { self.rng.range(s.spin.0, s.spin.1) } else { 0.0 },
                 tint: tint(&s.colors, &mut self.rng),
                 salt: 0,
             });
@@ -815,10 +820,12 @@ impl ParticleEmitter2D {
                 color = Color::rgba(color.r * r, color.g * g, color.b * b, color.a * a);
             }
             let (mut height, mut angle) = (width * aspect, p.rotation + spin);
-            let way = p.velocity * s.speed_over_life.sample(age);
-            if s.stretch > 0.0 && way != Vec2::ZERO {
-                height += way.length() * s.stretch * scale;
-                angle = way.to_angle() + std::f32::consts::FRAC_PI_2 + spin;
+            if s.stretch > 0.0 {
+                let way = p.velocity * s.speed_over_life.sample(age);
+                if way != Vec2::ZERO {
+                    height += way.length() * s.stretch * scale;
+                    angle = way.to_angle() + std::f32::consts::FRAC_PI_2 + spin;
+                }
             }
             let mut sprite = SpriteInstance::new(position.into(), [width, height], [0.5, 0.5], angle, color.to_rgba8());
             if animated {

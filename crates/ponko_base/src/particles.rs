@@ -306,26 +306,33 @@ impl<V: Default> ParticleSpawn<V> {
     }
 }
 
-/// Ages, turns and moves every particle by `dt`, then drops the expired ones
+/// Ages and moves every particle by `dt`, then drops the expired ones
 /// (keeping the others in order and the pool's storage). `pace` is by how
-/// much their speed is multiplied over their life.
-pub fn advance<V>(particles: &mut Vec<Particle<V>>, dt: f32, gravity: V, drag: f32, pace: &ParticleCurve)
+/// much their speed is multiplied over their life; they turn if `turns`.
+pub fn advance<V>(particles: &mut Vec<Particle<V>>, dt: f32, gravity: V, drag: f32, pace: &ParticleCurve, turns: bool)
 where
     V: Copy + Add<Output = V> + Mul<f32, Output = V> + AddAssign,
 {
     let damping = (-drag * dt).exp();
     let pull = gravity * dt;
-    let steady = pace.is_one();
-    for p in particles.iter_mut() {
-        p.age += dt;
-        p.rotation += p.spin * dt;
-        p.velocity = (p.velocity + pull) * damping;
-        let part = if steady {
-            dt
-        } else {
-            dt * pace.sample(p.age / p.lifetime)
-        };
-        p.position += p.velocity * part;
+    // What most emitters don't use costs them nothing.
+    if turns {
+        for p in particles.iter_mut() {
+            p.rotation += p.spin * dt;
+        }
+    }
+    if pace.is_one() {
+        for p in particles.iter_mut() {
+            p.age += dt;
+            p.velocity = (p.velocity + pull) * damping;
+            p.position += p.velocity * dt;
+        }
+    } else {
+        for p in particles.iter_mut() {
+            p.age += dt;
+            p.velocity = (p.velocity + pull) * damping;
+            p.position += p.velocity * (dt * pace.sample(p.age / p.lifetime));
+        }
     }
     particles.retain(|p| p.age < p.lifetime);
 }
@@ -412,6 +419,8 @@ pub struct Emission {
     bursts: u64,
     /// The same as the simulation counts them.
     ticked: u64,
+    /// Some of its particles turn while they live.
+    pub turns: bool,
     /// Its entity goes when the effect is over: see [`tick`](Self::tick).
     pub then_despawn: bool,
     /// Simulation seconds so far.

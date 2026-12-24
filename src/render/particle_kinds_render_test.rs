@@ -35,6 +35,14 @@ fn picture(
     assert!(emitter.emit(particle), "there is room for one");
     emitter.update(seconds, &Transform3D::default());
     let e = rig.ctx.world.spawn((Transform3D::default(), emitter));
+    let ctx = &mut rig.ctx;
+    ctx.effects.models.follow(&ctx.world, &mut ctx.gfx);
+    // What a game's `Graphics` does by itself when it has a renderer.
+    for (id, batch) in ctx.gfx.assets3d.instance_batches.iter().enumerate() {
+        let (device, queue) = (&rig.gpu.device, &rig.gpu.queue);
+        rig.renderer
+            .set_instance_batch(device, queue, id as u32, batch.as_ref());
+    }
     let image = rig.image();
     rig.ctx.world.despawn(e);
     image
