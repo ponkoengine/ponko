@@ -15,6 +15,15 @@ use crate::sheet::{Animation, Place, SpriteAnimator, SpriteSheet};
 use crate::texture::Texture;
 use ponko_base::floats::{from_json, read_json, to_json};
 
+// A character's skeleton comes back with its files.
+#[cfg(feature = "3d")]
+::inventory::submit! {
+    super::parts::Part::MadeAgain {
+        component: World::component_id::<crate::anim::Skeleton>,
+        by: World::component_id::<crate::anim::CharacterAnimator>,
+    }
+}
+
 /// The reflected name.
 pub(crate) const NAME: &str = "Animation";
 

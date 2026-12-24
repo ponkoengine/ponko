@@ -84,6 +84,7 @@ use crate::d2::Transform as T2;
 #[cfg(feature = "3d")]
 use crate::d3::Transform as T3;
 use crate::error::{Error, ErrorKind};
+use crate::reflect::parts::{Part, Stepped, share};
 
 mod switch;
 #[cfg(test)]
@@ -2112,7 +2113,27 @@ pub(crate) fn settle(world: &mut World) {
 #[derive(Clone)]
 pub(crate) struct DrawnPoses<T>(pub(crate) Vec<Drawn<T>>);
 
+::inventory::submit! { Part::Shared(share::<DrawnPoses<T2>>) }
+::inventory::submit! { Part::Stepped(DrawnPoses::<T2>::saved_as("Transform2D")) }
+#[cfg(feature = "3d")]
+::inventory::submit! { Part::Shared(share::<DrawnPoses<T3>>) }
+#[cfg(feature = "3d")]
+::inventory::submit! { Part::Stepped(DrawnPoses::<T3>::saved_as("Transform3D")) }
+
 impl<T: Blended> DrawnPoses<T> {
+    /// A save has the pose of the last step: in a frame, moving bodies are
+    /// held where they're drawn.
+    const fn saved_as(component: &'static str) -> Stepped {
+        Stepped {
+            component,
+            at: |world| {
+                let stepped = Self::stepped(world);
+                Box::new(move |e| crate::reflect::to_json(stepped.get(&e)?).ok())
+            },
+            forget: Self::forget,
+        }
+    }
+
     /// Makes the notes part of `world`, without any.
     pub(crate) fn install(world: &mut World) {
         world.insert_resource(Self(Vec::new()));
@@ -2120,7 +2141,7 @@ impl<T: Blended> DrawnPoses<T> {
     }
 
     /// Where the last tick put the entities that `world` holds at a blend.
-    pub(crate) fn stepped(world: &World) -> HashMap<Entity, T> {
+    fn stepped(world: &World) -> HashMap<Entity, T> {
         let mut out = HashMap::new();
         for d in world.get_resource::<Self>().iter().flat_map(|d| d.0.iter().rev()) {
             if let Some(t) = world.get::<T>(d.entity) {
@@ -2148,7 +2169,7 @@ impl<T: Blended> DrawnPoses<T> {
     }
 
     /// Drops the notes: a load replaced the entities they are about.
-    pub(crate) fn forget(world: &mut World) {
+    fn forget(world: &mut World) {
         if let Some(drawn) = world.get_resource_mut::<Self>() {
             drawn.0.clear();
         }

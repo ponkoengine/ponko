@@ -588,7 +588,7 @@ impl<'de> Deserializer<'de> for Look<'_> {
                 return self.leaf(ValueSchema::ColorCode, || Err(Stop::Seen));
             }
             #[cfg(any(feature = "physics", feature = "physics3d"))]
-            if name == crate::collision::CollisionLayer::NAME {
+            if name == crate::schema::LAYER_TYPE {
                 return self.leaf(ValueSchema::CollisionLayer, || Err(Stop::Seen));
             }
             if self.inside.has(name) {
