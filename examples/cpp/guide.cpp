@@ -6014,6 +6014,10 @@ static void camera_rigs_guide() {
         ponko::game retro("Crab Quest", 1280, 720);
         retro.pixel_art(320, 180); // the world is 320 x 180 art pixels, whatever the window
         // ANCHOR_END: pixel_art
+        // ANCHOR: pixel_art_bars
+        ponko::game rooms("Crab Quest", 1280, 720);
+        rooms.pixel_art(320, 180).with_bars(ponko::colors::black); // never more than the picture
+        // ANCHOR_END: pixel_art_bars
         // ANCHOR: pixel_perfect
         ponko::pixel_perfect pixels(320, 180);
         pixels.apply(ctx); // after the camera is placed: a whole zoom, whole pixels

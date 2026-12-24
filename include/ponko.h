@@ -7109,6 +7109,8 @@ enum PonkoStatus ponko_game_debug_toggle(struct PonkoGame *game, const char *tog
 
 enum PonkoStatus ponko_game_pixel_art(struct PonkoGame *game, uint32_t width, uint32_t height);
 
+enum PonkoStatus ponko_game_bars(struct PonkoGame *game, struct PonkoColor color);
+
 enum PonkoStatus ponko_game_default_texture_filter(struct PonkoGame *game, bool nearest);
 
 enum PonkoStatus ponko_game_hot_reload(struct PonkoGame *game, bool on);

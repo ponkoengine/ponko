@@ -14543,6 +14543,9 @@ public:
     /// Pixel art drawn for `width` x `height` art pixels (Rust `Game::pixel_art`): textures are sharp, and the main
     /// 2D camera shows every art pixel as the same whole number of the display's pixels.
     game& pixel_art(std::uint32_t width, std::uint32_t height) { return check(ponko_game_pixel_art(raw_, width, height)); }
+    /// Never shows more of the 2D world than the picture that pixel_art, or else the game's own size, says, with
+    /// bars of `color` around it in a window of another shape (Rust `Game::with_bars`). The UI is laid out in the picture.
+    game& with_bars(color color) { return check(ponko_game_bars(raw_, color)); }
     /// How textures are sampled in 2D unless ctx::set_texture_filter says otherwise (Rust
     /// `Game::default_texture_filter`): smooth by default. pixel_art sets it and the camera.
     game& default_texture_filter(texture_filter f) {
