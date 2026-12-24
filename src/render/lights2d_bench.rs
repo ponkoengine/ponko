@@ -336,12 +336,12 @@ impl Lights2DBench {
             clip: None,
             layers: 1,
             views: super::batch::ALL_VIEWS,
+            mask: 0,
             material: 0,
             mesh: false,
             texture: 0,
             start: 0,
             end: self.sprites as u32,
-            mask: 0,
         }];
         let collect_start = Instant::now();
         let view = Rect {

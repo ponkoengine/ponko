@@ -383,6 +383,12 @@ unsafe extern "C" fn three_d(ctx: *mut PonkoCtx, user: *mut c_void) {
             PONKO_INVALID_ARGUMENT
         );
         d = header(PONKO_MATERIAL_DESC_EX_VERSION);
+        // Version 7: images as large in the world as they say.
+        expect!(seen, ponko_material_desc_ex_defaults(&mut d), PONKO_OK);
+        assert_eq!((d.tile_size, d.tile_follows_model), (0.0, false));
+        d.tile_size = 2.0;
+        d.tile_follows_model = true;
+        expect!(seen, ponko_ctx_update_material_ex(ctx, glass, &d), PONKO_OK);
         // Version 5: author a second transform, reject invalid values and
         // unknown map bits, and keep accepting a version 4 descriptor.
         expect!(seen, ponko_material_desc_ex_defaults(&mut d), PONKO_OK);

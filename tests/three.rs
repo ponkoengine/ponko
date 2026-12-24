@@ -2776,3 +2776,76 @@ fn quality_autotune_is_scene_opt_in_and_headless_stays_fixed() {
     });
     // ANCHOR_END: quality-autotune
 }
+
+/// The middle of the shape and how far it reaches each way.
+fn reach(mesh: &MeshData) -> (Vec3, Vec3) {
+    let low = mesh.positions.iter().copied().fold(Vec3::INFINITY, Vec3::min);
+    let high = mesh.positions.iter().copied().fold(Vec3::NEG_INFINITY, Vec3::max);
+    ((low + high) / 2.0, (high - low) / 2.0)
+}
+
+#[test]
+fn simple_shapes_are_closed_and_face_outward() {
+    for (name, mesh, half) in [
+        ("cuboid", MeshData::cuboid(vec3(4.0, 0.2, 2.0)), vec3(2.0, 0.1, 1.0)),
+        ("capsule", MeshData::capsule(1.8, 0.35), vec3(0.35, 0.9, 0.35)),
+        ("short capsule", MeshData::capsule(0.2, 0.5), vec3(0.5, 0.5, 0.5)),
+        ("cylinder", MeshData::cylinder(2.0, 0.25), vec3(0.25, 1.0, 0.25)),
+        ("cone", MeshData::cone(1.0, 0.5), vec3(0.5, 0.5, 0.5)),
+        ("torus", MeshData::torus(1.0, 0.2), vec3(1.2, 0.2, 1.2)),
+    ] {
+        mesh.check().unwrap();
+        assert_eq!(
+            (mesh.normals.len(), mesh.uvs.len()),
+            (mesh.positions.len(), mesh.positions.len())
+        );
+        let (middle, reached) = reach(&mesh);
+        assert!(
+            middle.length() < 1e-4 && (reached - half).length() < 1e-4,
+            "{name}: {reached}"
+        );
+        let mut volume = 0.0;
+        for t in mesh.indices.as_chunks::<3>().0 {
+            let [a, b, c] = t.map(|i| mesh.positions[i as usize]);
+            let face = (b - a).cross(c - a);
+            let normal: Vec3 = t.iter().map(|&i| mesh.normals[i as usize]).sum();
+            assert!(
+                face.length() > 1e-9 && face.dot(normal) > 0.0,
+                "{name}: a triangle faces inward"
+            );
+            volume += a.dot(b.cross(c)) / 6.0;
+        }
+        // Every edge is shared by two triangles that run along it opposite ways.
+        let at = |i: u32| (mesh.positions[i as usize] * 1e4).round().as_ivec3().to_array();
+        let mut edges = std::collections::HashMap::new();
+        for t in mesh.indices.as_chunks::<3>().0 {
+            for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+                *edges.entry((at(a), at(b))).or_insert(0) += 1;
+                *edges.entry((at(b), at(a))).or_insert(0) -= 1;
+            }
+        }
+        assert!(edges.values().all(|n| *n == 0), "{name} has a hole");
+        assert!(volume > 0.0, "{name}: {volume}");
+    }
+}
+
+#[test]
+fn a_shape_asked_for_again_is_the_same_mesh_in_the_same_material() {
+    Game::new("grey boxes", 64, 64).run_headless_with(0, |ctx| {
+        let before = ctx.gfx.live_counts();
+        let first = ctx.gfx.shape(MeshData::cube(1.0), Color::hex(0xF29A4A));
+        for _ in 0..100 {
+            assert_eq!(ctx.gfx.shape(MeshData::cube(1.0), Color::hex(0xF29A4A)), first);
+        }
+        let ball = ctx.gfx.shape(MeshData::sphere(0.5, 16), Color::hex(0xF29A4A));
+        let blue = ctx.gfx.shape(MeshData::cube(1.0), Color::hex(0x5AA9E6));
+        assert!(ball.mesh != first.mesh && blue.mesh != first.mesh);
+        let after = ctx.gfx.live_counts();
+        assert_eq!(after.meshes - before.meshes, 3);
+        assert_eq!(after.materials - before.materials, 2);
+        // Freed, it is made anew.
+        ctx.gfx.free(first.mesh);
+        let again = ctx.gfx.shape(MeshData::cube(1.0), Color::hex(0xF29A4A));
+        assert!(again.mesh != first.mesh && ctx.is_live(again.mesh));
+    });
+}

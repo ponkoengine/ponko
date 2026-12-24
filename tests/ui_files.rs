@@ -499,3 +499,72 @@ fn every_kind_of_node_is_made_and_made_again() {
         })
         .run_headless(6);
 }
+
+#[test]
+fn an_editor_finds_the_nodes_of_a_file_and_not_those_of_its_parts() {
+    let folder = Folder::new("nodes");
+    folder.write(
+        "card.json",
+        r#"{ "kind": "panel", "children": [ { "kind": "label", "text": "In the part" }, { "kind": "slot" } ] }"#,
+    );
+    let part = folder.path("card.json");
+    let path = folder.write(
+        "menu.json",
+        &format!(
+            r#"{{ "kind": "panel", "children": [
+              {{ "kind": "label", "text": "First" }},
+              {{ "kind": "part", "file": {part:?}, "children": [ {{ "kind": "label", "text": "Given" }} ] }} ] }}"#
+        ),
+    );
+    let mut ui = Ui::default();
+    let menu = ui.open(&path, ScreenMode::Modal);
+    still(&mut ui);
+    let nodes: Vec<_> = ui.file_nodes(menu).collect();
+    let at: Vec<&[usize]> = nodes.iter().map(|n| &n.at[..]).collect();
+    assert_eq!(at, [&[][..], &[0], &[1], &[1, 0]]);
+    assert_eq!(nodes[0].id, menu);
+    assert_eq!(ui.text(nodes[3].id), Some("Given"));
+    let outer = ui.rect(nodes[2].id).unwrap();
+    assert!(outer.contains(ui.rect(nodes[3].id).unwrap().center()));
+
+    // A change that something else wrote.
+    folder.write(
+        "menu.json",
+        r#"{ "kind": "panel", "children": [ { "kind": "label", "text": "Only" } ] }"#,
+    );
+    ui.read_file_again(&path).unwrap();
+    still(&mut ui);
+    assert_eq!(ui.file_nodes(menu).count(), 2);
+    std::fs::write(&path, "{ \"format\": ").unwrap();
+    assert!(ui.read_file_again(&path).is_err());
+    assert_eq!(ui.file_nodes(menu).count(), 2);
+}
+
+#[test]
+fn a_change_leaves_the_rest_of_the_text_alone() {
+    let before =
+        "{ \"format\": \"ponko-ui\",   \"version\": 1,\n  \"root\": { \"kind\": \"panel\", \"mine\": [1,2] } }\n";
+    let mut now: serde_json::Value = serde_json::from_str(before).unwrap();
+    assert_eq!(ponko::ui::patched_text(before, &now).unwrap(), before);
+    now["root"]["text_size"] = 20.into();
+    now["root"]["name"] = "box".into();
+    // Before the key only the game knows, which keeps its own text.
+    let after = before.replace("\"mine\"", "\"name\": \"box\", \"text_size\": 20, \"mine\"");
+    assert_eq!(ponko::ui::patched_text(before, &now).unwrap(), after);
+
+    // A new key goes where people write it, and what gets too long for one
+    // line has a line for each thing in it.
+    let before = r#"{ "format": "ponko-ui", "version": 1, "root": { "kind": "button", "text": "Play" } }"#;
+    let mut now: serde_json::Value = serde_json::from_str(before).unwrap();
+    now["root"]["name"] = "play".into();
+    assert_eq!(
+        ponko::ui::patched_text(before, &now).unwrap(),
+        before.replace(r#""text""#, r#""name": "play", "text""#)
+    );
+    now["root"] = serde_json::json!({ "kind": "column", "children": [{ "kind": "button", "name": "play" }] });
+    let text = ponko::ui::patched_text(before, &now).unwrap();
+    assert!(
+        text.contains("\n      { \"kind\": \"button\", \"name\": \"play\" }\n"),
+        "{text}"
+    );
+}

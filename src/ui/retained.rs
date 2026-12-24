@@ -967,6 +967,8 @@ pub struct Ui {
     pub(super) locale: super::retained_locale::UiLocaleState,
     pub(super) focus: Option<UiId>,
     pub(super) hovered: Option<UiId>,
+    /// What a tool shows in a state it isn't in ([`Ui::show_state`]).
+    pub(super) posed: Vec<(UiId, super::UiPose)>,
     pub(super) pressed: Option<UiId>,
     pub(super) drag: Option<Drag>,
     /// The widget set's state: the open pop-up, the item being dragged, the
@@ -987,6 +989,9 @@ pub struct Ui {
     /// The colour pickers and colour buttons, and the recent colours.
     pub(super) pickers: Marked<super::color_picker::Pickers>,
     pub(super) scale: f32,
+    /// `scale` is the game's times the player's.
+    game_scale: f32,
+    player_scale: f32,
     /// Physical pixels per window pixel where the tree is drawn (the
     /// window's scale factor; 1 for a world panel). Text is measured at
     /// the size it is drawn, in physical pixels, so glyph widths rounded
@@ -1101,6 +1106,7 @@ impl Default for Ui {
             locale: Default::default(),
             focus: None,
             hovered: None,
+            posed: Vec::new(),
             pressed: None,
             drag: None,
             widgets: Default::default(),
@@ -1112,6 +1118,8 @@ impl Default for Ui {
             files: Default::default(),
             pickers: Default::default(),
             scale: 1.0,
+            game_scale: 1.0,
+            player_scale: 1.0,
             pixels: 1.0,
             viewport: Vec2::ZERO,
             safe_area: None,
@@ -2111,9 +2119,31 @@ impl Ui {
     /// let mut ui = ponko::ui::Ui::default(); ui.set_scale(1.5);
     /// assert_eq!(ui.immediate.scale(), 1.5);
     /// ```
+    ///
+    /// The size the player chose
+    /// ([`Settings::set_text_size`](crate::settings::Settings::set_text_size))
+    /// multiplies it.
     pub fn set_scale(&mut self, scale: f32) {
-        self.scale = if scale.is_finite() { scale.clamp(0.25, 8.0) } else { 1.0 };
+        self.game_scale = if scale.is_finite() { scale.clamp(0.25, 8.0) } else { 1.0 };
+        self.scale = (self.game_scale * self.player_scale).clamp(0.25, 8.0);
         self.immediate.scale = self.scale;
+    }
+    /// How large the player wants it, times the game's own scale.
+    pub(crate) fn set_player_scale(&mut self, scale: f32) {
+        if self.player_scale != scale {
+            self.player_scale = scale;
+            self.set_scale(self.game_scale);
+        }
+    }
+    /// How large it is now: the game's [`set_scale`](Self::set_scale) times
+    /// the player's text size.
+    /// ```
+    /// let mut ui = ponko::ui::Ui::default();
+    /// ui.set_scale(1.5);
+    /// assert_eq!(ui.scale(), 1.5);
+    /// ```
+    pub fn scale(&self) -> f32 {
+        self.scale
     }
     /// The node's rectangle in logical window coordinates (including user
     /// scale) as of the last layout: [`Ui::frame`] (run by the engine before
@@ -3388,9 +3418,6 @@ impl Ui {
         self.frame(viewport, input);
         self.external_fonts = false;
         std::mem::swap(&mut self.measure, text);
-    }
-    pub(crate) fn scale(&self) -> f32 {
-        self.scale
     }
     /// Physical pixels per layout unit, the size text is measured at.
     pub(super) fn text_pixels(&self) -> f32 {
