@@ -360,6 +360,10 @@ pub struct PonkoCharacter3D {
     pub ground: u64,
     /// How fast what it stands on takes it along.
     pub ground_velocity: PonkoVec3,
+    /// It grew and there is no room: it keeps its size until there is.
+    pub cramped: bool,
+    /// It is inside something solid and may not get out by walking.
+    pub stuck: bool,
 }
 
 /// What a 3D ray or shape cast hit.
@@ -536,6 +540,8 @@ pub extern "C" fn ponko_character3d(height: f32, radius: f32) -> PonkoCharacter3
         on_ground: false,
         ground: 0,
         ground_velocity: PonkoVec3::default(),
+        cramped: false,
+        stuck: false,
     }
 }
 
@@ -1144,6 +1150,7 @@ mod imp {
             ch.velocity = finite(c.velocity, "character velocity must be finite")?;
             ch.grounded = c.grounded;
             ch.ground = c.on_ground.then(|| Entity::from_bits(c.ground));
+            (ch.cramped, ch.stuck) = (c.cramped, c.stuck);
             ch.ground_velocity = finite(c.ground_velocity, "character velocity must be finite")?;
             Ok(ch)
         }
@@ -1162,6 +1169,8 @@ mod imp {
                 on_ground: self.ground.is_some(),
                 ground: self.ground.map_or(0, Entity::to_bits),
                 ground_velocity: to_c(self.ground_velocity),
+                cramped: self.cramped,
+                stuck: self.stuck,
             }
         }
     }

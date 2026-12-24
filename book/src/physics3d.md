@@ -332,30 +332,33 @@ the character leaves the ground, that speed is added to `velocity`, so a jump
 off a platform keeps it, until your code sets `velocity.x` and `z` again. The
 character doesn't turn with a disc: which way it faces is yours.
 
-To **crouch**, make `height` smaller. Before the character stands up again,
-ask whether there is room: `fits` says so for its feet at a place, looking
-through the character itself.
+To **crouch**, make `height` smaller, and larger again to stand up. Under a low
+ceiling the character stays as it is and stands up by itself where there is room;
+until then `cramped` is true, for the animation:
 
 ```rust
 # use ponko::prelude::*;
-use ponko::d3::{Character, Transform};
+use ponko::d3::Character;
 
 fn crouch(ctx: &mut Ctx) {
     let down = ctx.input.key_down(Key::KeyC);
-    let Ctx { world, physics3d, .. } = ctx;
-    world.query::<(Entity, &Transform, &mut Character)>().for_each(|(e, t, hero)| {
-        let height = if down { 1.0 } else { 1.8 };
-        let next = Character { height, ..*hero };
-        if height <= hero.height || next.fits(physics3d, e, t.position) {
-            *hero = next;
-        }
+    ctx.world.query::<&mut Character>().for_each(|hero| {
+        hero.height = if down { 1.0 } else { 1.8 };
+        let crouches = down || hero.cramped;
+        let speed = if crouches { 1.5 } else { 4.0 };
+        hero.velocity.x = speed;
     });
 }
 ```
 
-`fits` answers for a teleport and for a place to spawn at as well (`None`
-instead of the entity). `hero.collider()` is the collider that covers what the
-character does, for a dead body or a hit test. Both are Rust-only; in C++ ask
+`hero.fits(&ctx.physics3d, entity, feet)` says whether there is room for a
+character somewhere, before you put it there. If it is inside something solid all
+the same, `stuck` is true, and your game can take it to a place where it fits.
+A hollow mesh has no inside: a character under a mesh floor falls.
+
+Use `fits` for a teleport and for a place to spawn at (`None` instead of the
+entity). `hero.collider()` is the collider that covers what the
+character does, for a dead body or a hit test. `fits` and `collider` are Rust-only; in C++ ask
 `ctx.overlap_capsule3d` with the character's `height` and `radius` around the
 middle of it.
 

@@ -1827,8 +1827,14 @@ impl Physics3D {
     /// it keeps its pose, its speed and what it touches. Returns false for
     /// another sort of link (a body that becomes a character), which needs
     /// a new body.
-    fn change_link(&mut self, k: usize, kind: LinkKind, velocity: Option<Velocity3D>) -> bool {
+    fn change_link(&mut self, k: usize, mut kind: LinkKind, velocity: Option<Velocity3D>) -> bool {
         let link = *self.links.at(k);
+        if let (LinkKind::Character(has), LinkKind::Character(capsule)) = (link.kind, &mut kind) {
+            *capsule = capsule.or_as_it_was(has, self, link.body, link.curr.position);
+            if kind == link.kind {
+                return true; // No room to grow: asked again at every step.
+            }
+        }
         let mut density = None;
         let collider = match (link.kind, kind) {
             (LinkKind::Body(old, _), LinkKind::Body(rigid, shape)) => {
