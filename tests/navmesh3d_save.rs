@@ -156,17 +156,17 @@ fn a_loaded_navmesh_carves_as_the_baked_one_does() {
 fn saving_after_carving_saves_the_bake_not_the_carved_tiles() {
     let mut baked = bake(true);
     let before = baked.to_bytes();
-    let mut hole = NavObstacle::cuboid(vec3(-4.0, 1.0, 6.0), vec3(6.0, 2.0, 6.0));
+    let mut hole = NavObstacle::cuboid(vec3(0.0, 1.0, 0.0), vec3(6.0, 2.0, 6.0));
     hole.carve = true;
     baked.set_obstacles(&[hole]);
     drain(&mut baked);
-    assert!(baked.find_path(vec3(-10.0, 0.0, 6.0), vec3(2.0, 0.0, 6.0)).is_ok());
-    assert!(baked.sample_position(vec3(-4.0, 0.0, 6.0), 0.2).is_none(), "carved");
+    assert!(baked.find_path(vec3(-6.0, 0.0, 0.0), vec3(6.0, 0.0, 0.0)).is_ok());
+    assert!(baked.sample_position(vec3(0.0, 0.0, 0.0), 0.2).is_none(), "carved");
     assert_eq!(baked.to_bytes(), before, "the file is the bake, carved or not");
     // A mesh loaded from it is the uncarved one; the obstacles come back
     // with the world, as they do after a bake.
     let mut loaded = NavMesh::from_bytes(&baked.to_bytes()).unwrap();
-    assert!(loaded.sample_position(vec3(-4.0, 0.0, 6.0), 0.2).is_some());
+    assert!(loaded.sample_position(vec3(0.0, 0.0, 0.0), 0.2).is_some());
     loaded.set_obstacles(&[hole]);
     drain(&mut loaded);
     assert_eq!(answers(&loaded), answers(&baked));
