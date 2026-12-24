@@ -59,8 +59,8 @@ that is up to the player's
 
 ## Ready-made looks, and your own
 
-`look:noon`, `look:evening`, `look:night` and `look:overcast` need no file. A
-new 3D project starts with `look:noon`.
+`look:sunny_day`, `look:evening`, `look:night` and `look:overcast` need no file. A
+new 3D project starts with `look:sunny_day`.
 
 Several levels share a look by a file of their own, which is a look like that
 in a level:

@@ -63,7 +63,7 @@ fn kind(field: &Field) -> Option<AssetKind> {
 }
 
 /// The looks that come with the engine, beside those in files.
-const LOOKS: [&str; 4] = ["look:noon", "look:evening", "look:night", "look:overcast"];
+const LOOKS: [&str; 4] = ["look:sunny_day", "look:evening", "look:night", "look:overcast"];
 
 /// Whether it comes with the engine instead of being a file.
 fn is_built_in(name: &str) -> bool {

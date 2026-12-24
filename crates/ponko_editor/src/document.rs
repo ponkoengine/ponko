@@ -303,7 +303,7 @@ impl Document {
         let mut doc = Self::new();
         doc.rest
             .resources
-            .insert("LevelLook".into(), json!({ "based_on": "look:noon" }));
+            .insert("LevelLook".into(), json!({ "based_on": "look:sunny_day" }));
         doc
     }
 

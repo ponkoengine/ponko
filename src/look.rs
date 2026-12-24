@@ -27,12 +27,119 @@ const VERSION: u64 = 1;
 const MAX_BASES: usize = 16;
 
 /// The looks that need no file.
-const READY: [(&str, &str); 4] = [
-    ("look:noon", include_str!("look/noon.json")),
+const READY: [(&str, &str); 8] = [
+    ("look:sunny_day", include_str!("look/sunny_day.json")),
+    ("look:morning", include_str!("look/morning.json")),
     ("look:evening", include_str!("look/evening.json")),
     ("look:night", include_str!("look/night.json")),
     ("look:overcast", include_str!("look/overcast.json")),
+    ("look:indoors", include_str!("look/indoors.json")),
+    ("look:studio", include_str!("look/studio.json")),
+    ("look:flat", include_str!("look/flat.json")),
 ];
+
+/// The names of the looks that need no file, as
+/// [`based_on`](LevelLook::based_on) takes them.
+///
+/// ```
+/// assert!(ponko::look::BUILT_IN_LOOKS.contains(&"look:evening"));
+/// ```
+pub const BUILT_IN_LOOKS: [&str; 8] = {
+    let mut names = [""; READY.len()];
+    let mut i = 0;
+    while i < READY.len() {
+        names[i] = READY[i].0;
+        i += 1;
+    }
+    names
+};
+
+/// A whole look in a word: sun, sky, fog and picture with values that fit
+/// each other.
+///
+/// ```no_run
+/// # use ponko::prelude::*;
+/// # fn f(ctx: &mut Ctx) {
+/// ctx.show_look(Look::Evening, 0.0); // now; or in so many seconds
+/// # }
+/// ```
+///
+/// To change something, start a [`LevelLook`] from it:
+///
+/// ```no_run
+/// # use ponko::prelude::*;
+/// # fn f(ctx: &mut Ctx) {
+/// let mut look = LevelLook::from(Look::Evening);
+/// look.sun.turn = Some(250.0);
+/// look.fog.density = Some(0.01);
+/// ctx.show_look(look, 0.0);
+/// # }
+/// ```
+///
+/// A look never makes the game slower: how fine shadows and clouds are
+/// drawn is up to the player's
+/// [quality settings](crate::render::GraphicsQuality).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Look {
+    /// A clear day with a high sun: `look:sunny_day`. What a new 3D project
+    /// starts with.
+    SunnyDay,
+    /// A low sun in thin mist: `look:morning`.
+    Morning,
+    /// Warm light just above the horizon and long shadows: `look:evening`.
+    Evening,
+    /// Dark blue under stars, light enough to play in: `look:night`.
+    Night,
+    /// Clouds everywhere, soft grey light and hardly a shadow:
+    /// `look:overcast`.
+    Overcast,
+    /// No sun and hardly any light from anywhere, for rooms that lamps
+    /// light: `look:indoors`.
+    Indoors,
+    /// Even light in front of a plain grey wall, to look at one model:
+    /// `look:studio`.
+    Studio,
+    /// Every colour exactly as it was chosen: no sun, no shadows, nothing
+    /// done to the picture. For 3D things in a 2D game: `look:flat`.
+    Flat,
+}
+
+impl Look {
+    /// Every look.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// assert_eq!(Look::ALL.map(Look::name), ponko::look::BUILT_IN_LOOKS);
+    /// ```
+    pub const ALL: [Self; 8] = [
+        Self::SunnyDay,
+        Self::Morning,
+        Self::Evening,
+        Self::Night,
+        Self::Overcast,
+        Self::Indoors,
+        Self::Studio,
+        Self::Flat,
+    ];
+
+    /// The name a level says it by.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// assert_eq!(Look::SunnyDay.name(), "look:sunny_day");
+    /// ```
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        BUILT_IN_LOOKS[self as usize]
+    }
+}
+
+impl From<Look> for LevelLook {
+    fn from(look: Look) -> Self {
+        Self::based_on(look.name())
+    }
+}
 
 /// Defines parts of a look: every field an [`Option`] that a file leaves out
 /// when it is `None`, and `over`, which fills those from another.
@@ -73,6 +180,10 @@ part! {
         /// How dark the sun's shadows are; 0 for none.
         #[field(limit = 0.0..=1.0)]
         shadows: f32,
+        /// How large the sun is for its shadows: a larger one has softer
+        /// edges. The real one is 0.53; clouds make it 4 or more.
+        #[field(range = 0.0..=10.0, unit = "°")]
+        softness_degrees: f32,
     }
 
     /// The sky of a [`LevelLook`], and the light that comes from it.
@@ -81,8 +192,12 @@ part! {
         kind: SkyKind,
         /// How bright the light from the sky is, which reaches the shadows
         /// too; 1 is as bright as the sky makes it.
-        #[field(range = 0.0..=3.0)]
+        #[field(range = 0.0..=5.0)]
         light: f32,
+        /// How much of the sky's colour is in that light: 0 is grey, 1 as
+        /// blue as real shade is, which looks navy in a picture.
+        #[field(limit = 0.0..=1.0)]
+        light_tint: f32,
         /// Dust and water in the air: more is paler, with redder sunsets.
         #[field(range = 0.0..=5.0)]
         haze: f32,
@@ -311,8 +426,8 @@ pub enum PictureCurve {
 #[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct LevelLook {
-    /// The look this one starts from: a look file, `look:noon`,
-    /// `look:evening`, `look:night` or `look:overcast`.
+    /// The look this one starts from: a look file, or one of
+    /// [`BUILT_IN_LOOKS`], such as `look:evening`.
     #[field(asset = "look")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub based_on: Option<String>,
@@ -350,8 +465,8 @@ fn unsaid<T: Default + PartialEq>(part: &T) -> bool {
 }
 
 impl LevelLook {
-    /// A look that is `look` with what else is set here: a look file, or
-    /// `look:noon`, `look:evening`, `look:night` or `look:overcast`.
+    /// A look that is `look` with what else is set here: a look file, or one
+    /// of [`BUILT_IN_LOOKS`], such as `look:evening`.
     ///
     /// ```
     /// use ponko::prelude::*;
@@ -371,7 +486,7 @@ impl LevelLook {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// let mut foggy = LevelLook::based_on("look:noon");
+    /// let mut foggy = LevelLook::from(Look::SunnyDay);
     /// foggy.fog.density = Some(0.02);
     /// assert!(foggy.to_file().contains(r#""density": 0.02"#));
     /// ```
@@ -403,6 +518,78 @@ impl LevelLook {
     }
 }
 
+/// What of a look changes with the hour, for a day and night cycle.
+#[cfg(feature = "3d")]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Mood {
+    /// The sun's strength, against that of the sunny day.
+    pub sun: f32,
+    pub softness: f32,
+    pub light: f32,
+    pub light_tint: f32,
+    pub haze: f32,
+    pub exposure: f32,
+    pub glow: f32,
+    pub contrast: f32,
+    pub saturation: f32,
+}
+
+#[cfg(feature = "3d")]
+impl Mood {
+    /// With the sun `height` degrees high, before or after noon: from the
+    /// look of the night over that of the morning or the evening to the
+    /// sunny day's.
+    pub(crate) fn at(height: f32, morning: bool) -> Self {
+        static MOODS: std::sync::OnceLock<[Mood; 4]> = std::sync::OnceLock::new();
+        let [day, dawn, dusk, night] =
+            *MOODS.get_or_init(|| [Look::SunnyDay, Look::Morning, Look::Evening, Look::Night].map(Self::of));
+        let low = if morning { dawn } else { dusk };
+        let share = |from: f32, to: f32| {
+            let t = ((height - from) / (to - from)).clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        };
+        let mut mood = night.to(low, share(-10.0, 3.0)).to(day, share(12.0, 40.0));
+        // Right overhead the ground would get a third more light than in the
+        // look of the day, and wash out.
+        mood.sun *= (48f32.to_radians().sin() / height.to_radians().sin().max(0.1)).min(1.0);
+        mood
+    }
+
+    fn of(look: Look) -> Self {
+        // The built-in looks say all of these (a test makes sure).
+        let whole = whole(look.into(), &|name| {
+            Err(Error::new(ErrorKind::NotFound, format!("{name}: no built-in look")))
+        });
+        let LevelLook { sun, sky, picture, .. } = whole.look;
+        Self {
+            sun: if look == Look::Night { 1.0 } else { sun.strength.unwrap_or(3.2) / 3.2 },
+            softness: sun.softness_degrees.unwrap_or(0.53),
+            light: sky.light.unwrap_or(1.0),
+            light_tint: sky.light_tint.unwrap_or(1.0),
+            haze: sky.haze.unwrap_or(1.0),
+            exposure: picture.exposure.unwrap_or(0.0),
+            glow: picture.glow.unwrap_or(0.05),
+            contrast: picture.contrast.unwrap_or(1.0),
+            saturation: picture.saturation.unwrap_or(1.0),
+        }
+    }
+
+    fn to(self, other: Self, t: f32) -> Self {
+        let mix = |a: f32, b: f32| a + (b - a) * t;
+        Self {
+            sun: mix(self.sun, other.sun),
+            softness: mix(self.softness, other.softness),
+            light: mix(self.light, other.light),
+            light_tint: mix(self.light_tint, other.light_tint),
+            haze: mix(self.haze, other.haze),
+            exposure: mix(self.exposure, other.exposure),
+            glow: mix(self.glow, other.glow),
+            contrast: mix(self.contrast, other.contrast),
+            saturation: mix(self.saturation, other.saturation),
+        }
+    }
+}
+
 /// A look as it counts: with those it is based on.
 #[derive(Default)]
 pub(crate) struct WholeLook {
@@ -430,9 +617,8 @@ pub(crate) fn whole(look: LevelLook, read: &dyn Fn(&str) -> Result<String, Error
         let base = match READY.iter().find(|(ready, _)| *ready == name) {
             Some((_, text)) => parse(&name, text, &mut out.problems),
             None if name.starts_with("look:") => {
-                let names = READY.map(|(ready, _)| ready);
-                let near = crate::suggest::suggestions(&name, &names);
-                let near = near.first().copied().unwrap_or("look:noon");
+                let near = crate::suggest::suggestions(&name, &BUILT_IN_LOOKS);
+                let near = near.first().copied().unwrap_or("look:sunny_day");
                 Err(Error::new(
                     ErrorKind::NotFound,
                     format!("there is no such look; did you mean \"{near}\"?"),

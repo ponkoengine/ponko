@@ -191,7 +191,7 @@ fn levels_share_a_look() {
             "b.json",
             level(&json!({ "based_on": "looks/gone.json", "sun": { "strength": 1 } })),
         ),
-        ("c.json", level(&json!({ "based_on": "look:nooon" }))),
+        ("c.json", level(&json!({ "based_on": "look:suny_day" }))),
     ];
     with_files(&files, |ctx| {
         ctx.load_scene("a.json").unwrap();
@@ -214,7 +214,7 @@ fn levels_share_a_look() {
 
         ctx.load_scene("c.json").unwrap();
         assert!(
-            ctx.look_problems()[0].contains("look:noon"),
+            ctx.look_problems()[0].contains("look:sunny_day"),
             "{:?}",
             ctx.look_problems()
         );
