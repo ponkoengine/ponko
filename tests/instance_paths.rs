@@ -7,7 +7,7 @@
 #![cfg(feature = "3d")]
 
 use ponko::prelude::*;
-use ponko::render::{InstanceBatch, InstanceBatchOptions, InstancePath, MaterialDesc, MeshData, PathEnd, PathMotion};
+use ponko::render::{InstanceBatch, InstanceBatchOptions, InstancePath, MaterialDesc, MeshData, PathMotion};
 
 fn cube(ctx: &mut Ctx) -> ponko::render::Mesh {
     let material = ctx.gfx.create_material(MaterialDesc::default());

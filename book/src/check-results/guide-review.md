@@ -86,6 +86,7 @@ not measured again.
 | `sim-clock.md` | — | | | | |
 | `tweens.md` | — | | | | |
 | `sequences.md` | — | | | | |
+| `paths.md` | — | | | | |
 | `hierarchy.md` | — | | | | |
 | `attachments.md` | — | | | | |
 | `handles.md` | — | | | | |
