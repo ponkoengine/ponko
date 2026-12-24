@@ -200,7 +200,9 @@ beside a pack overrides the packed one.
 
 A pack compares names byte for byte: `Hero.png` isn't `hero.png`. You hear of
 a name in the wrong case while you develop, on every system
-([the message](errors.md#the-right-file-under-a-wrong-name)).
+([the message](errors.md#the-right-file-under-a-wrong-name)). Accents are safe:
+`é` can be written as one character or as an `e` and a mark, which macOS mixes,
+and a name in either way finds the file, in a pack and on the web too.
 
 `ponko pack` makes a pack on its own, for a pipeline of your own or a pack of
 downloadable content that the game adds as a source
@@ -222,8 +224,8 @@ same bytes, and a reproducible build stays reproducible. `--textures` runs
 the conversion of [`ponko textures`](drawing.md#compressed-textures) on the way,
 into the pack instead of next to the images: each image whose
 `textures.json` kind isn't `skip` also goes in as a `.ktx2` of the same name
-(a `.ktx2` already in the folder and newer than its image and settings is
-packed as it is). The game decides which name it loads; `--exclude` leaves
+(a `.ktx2` already in the folder is packed as it is, if it was made from this
+image with these settings or by another tool). The game decides which name it loads; `--exclude` leaves
 out the images it no longer needs. The format is documented in the engine's
 `src/assets/pack.rs`; the engine reads version 1 and says so when given
 another.
