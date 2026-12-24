@@ -28,10 +28,12 @@ use changes::{Area, Changes, Layout};
 use glam::{Vec2, Vec3};
 use link::{Crossing, Links};
 pub use link::{NavCrossing, NavLink, NavLinkKind};
-use navmesh_rs::{Limits, Workspace, bake, crowd, detour, recast, tilecache};
+use navmesh_rs::crowd::world::{AgentHandle, CrowdWorld, CrowdWorldParams, Goal, MAX_WORLD_AGENTS};
+use navmesh_rs::{Budget, Budgeted, Limits, Workspace, bake, crowd, detour, recast, tilecache};
 use ponko_ecs::Component;
 use ponko_ecs::{Entity, World};
 use rebake::Level;
+pub(crate) use rollback::keep_in_snapshots;
 use serde::{Deserialize, Serialize};
 use shape::Footprint;
 pub use shape::{NavConvexPolygon, NavObstacleShape};
@@ -44,6 +46,7 @@ mod changes;
 mod link;
 mod order;
 mod rebake;
+mod rollback;
 mod save;
 mod shape;
 
@@ -538,13 +541,14 @@ struct NavState {
     changes: Changes,
     /// Closed areas being gathered, kept to avoid reallocating.
     closed: Vec<Area>,
-    crowd: Option<crowd::Crowd>,
+    crowd: Option<CrowdWorld>,
     crowd_seen: Vec<bool>,
     crowd_owners: Vec<Option<Entity>>,
     /// The orders on their way, kept to avoid reallocating.
     groups: Groups,
-    crowd_workspace: Workspace,
     crowd_stats: NavCrowdStats,
+    /// Which ground this is: another after a part of it was baked again.
+    ground: u64,
     /// Routes planned for agents, for the tests that count them.
     #[cfg(test)]
     plans: usize,
@@ -950,8 +954,8 @@ impl NavState {
             crowd_seen: Vec::new(),
             crowd_owners: Vec::new(),
             groups: Groups::default(),
-            crowd_workspace: Workspace::new(),
             crowd_stats: NavCrowdStats::default(),
+            ground: NEXT_MESH.fetch_add(1, Ordering::Relaxed),
             #[cfg(test)]
             plans: 0,
             input_hash,
@@ -1642,7 +1646,7 @@ impl Default for NavAgent3D {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(into = "Progress", from = "Progress")]
 pub struct NavAgentState {
-    crowd_id: Option<crowd::AgentId>,
+    crowd_id: Option<AgentHandle>,
     /// Where the crowd had the agent, in the mesh's coordinates: a slot that
     /// is elsewhere (the world was rolled back) isn't this agent's any more.
     crowd_position: Vec3,
@@ -2329,33 +2333,37 @@ fn crowd_progress(a: &mut NavAgent3D, agent: &crowd::CrowdAgent) -> (NavAgentSta
     }
 }
 
+/// More than any search takes.
+const WHOLE_SEARCHES: usize = u32::MAX as usize;
+
 /// An acceleration that reaches any speed in one step.
 const AT_ONCE: f32 = 1.0e6;
 
 // Persistent slots preserve velocity/corridors; the crowd is only made again when
-// it is full. No entity-index scan per neighbour.
+// a tick takes another time. No entity-index scan per neighbour.
 fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
-    let count = world.query::<&NavAgent3D>().iter().filter(|a| a.avoids()).count();
-    if count == 0 && nav.crowd.is_none() {
+    if nav.crowd.is_none() && !world.query::<&NavAgent3D>().iter().any(NavAgent3D::avoids) {
         return;
     }
-    let capacity = nav.crowd.as_ref().map_or(0, crowd::Crowd::max_agents);
-    if count.min(16383) > capacity {
-        let size = count.max(16).next_power_of_two().min(16383);
-        nav.crowd = crowd::Crowd::new(
-            &mut nav.crowd_workspace,
-            &nav.mesh,
-            size,
-            (nav.settings.agent_radius * 1.3).max(0.001),
-        )
-        .ok();
+    // Bound simulation steps for collision prediction during low-rate ticks.
+    let steps = (dt / (1.0 / 60.0)).ceil().clamp(1.0, 64.0) as u32;
+    let step = dt / steps as f32;
+    if nav.crowd.as_ref().is_none_or(|c| c.params().fixed_dt != step) {
+        let mut p = CrowdWorldParams::default();
+        p.max_agents = MAX_WORLD_AGENTS;
+        p.max_heavy_agents = MAX_WORLD_AGENTS;
+        p.max_radius = (nav.settings.agent_radius * 1.3).max(0.001);
+        p.fixed_dt = step;
+        // Up to eight searches a step, and none goes on into the next: one that
+        // did would fail or not by what had changed on the mesh meanwhile, which
+        // a rollback can't bring back.
+        p.path_queue.iterations = WHOLE_SEARCHES;
+        nav.crowd = CrowdWorld::new(&nav.mesh, &p, Limits::default()).ok();
         if let Some(c) = &mut nav.crowd {
             c.set_fixes(navmesh_rs::UpstreamFixes::ALL);
-            nav.filters.new_crowd();
         }
-        nav.crowd_seen.resize(size, false);
+        nav.filters.new_crowd();
         nav.crowd_owners.clear();
-        nav.crowd_owners.resize(size, None);
     }
     let Some(c) = &mut nav.crowd else {
         return;
@@ -2364,7 +2372,8 @@ fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
     let changes = &mut nav.changes;
     let mut search = Search::new(&nav.mesh, &nav.settings);
     let mut corridor = Vec::new();
-    nav.crowd_seen.fill(false);
+    nav.crowd_seen.clear();
+    nav.crowd_seen.resize(nav.crowd_owners.len(), false);
     world
         .query::<(Entity, &mut Transform3D, &mut NavAgent3D)>()
         .for_each(|(entity, t, a)| {
@@ -2376,7 +2385,7 @@ fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
                 .state
                 .crowd_id
                 .take()
-                .filter(|id| nav.crowd_owners.get(id.0) == Some(&Some(entity)));
+                .filter(|id| nav.crowd_owners.get(id.index() as usize) == Some(&Some(entity)));
             let valid = t.position.is_finite()
                 && a.radius.is_finite()
                 && a.radius > 0.0
@@ -2401,8 +2410,8 @@ fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
             let kept = slot.filter(|&id| {
                 !moved
                     && c.agent(id).is_some_and(|agent| {
-                        Vec3::from_array(agent.npos) == a.state.crowd_position
-                            && !(changed && agent.state == crowd::AgentState::Invalid)
+                        Vec3::from_array(agent.position()) == a.state.crowd_position
+                            && !(changed && agent.state() == crowd::AgentState::Invalid)
                     })
             });
             if let Some(id) = slot.filter(|_| kept.is_none()) {
@@ -2452,23 +2461,28 @@ fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
                 p.max_speed = (a.state.speed + a.acceleration * dt).min(speed);
                 p.max_acceleration = AT_ONCE;
             }
-            a.state.crowd_id = kept.or_else(|| c.add_agent(&mut nav.crowd_workspace, &nav.mesh, at.to_array(), p).ok());
+            a.state.crowd_id = kept.or_else(|| c.add_agent(&nav.mesh, at.to_array(), p).ok());
             let Some(id) = a.state.crowd_id else {
                 // More agents than a crowd holds.
                 a.state.stop(NavAgentStatus::NoRoute);
                 return;
             };
-            nav.crowd_seen[id.0] = true;
-            nav.crowd_owners[id.0] = Some(entity);
-            let _ = c.update_agent_parameters(id, p);
+            let slot = id.index() as usize;
+            if slot >= nav.crowd_owners.len() {
+                nav.crowd_owners.resize(slot + 1, None);
+                nav.crowd_seen.resize(slot + 1, false);
+            }
+            nav.crowd_seen[slot] = true;
+            nav.crowd_owners[slot] = Some(entity);
+            let _ = c.set_agent_params(id, p);
             // One that has settled wants nothing more: the crowd leaves it
             // where it stands, and it pushes nobody.
             let to = a.destination.filter(|_| !settled);
             if settled
                 && c.agent(id)
-                    .is_some_and(|agent| agent.target_state != crowd::TargetState::None)
+                    .is_some_and(|agent| agent.target_state() != crowd::TargetState::None)
             {
-                let _ = c.reset_move_target(id);
+                let _ = c.set_goal(&nav.mesh, id, Goal::None);
             }
             let asked = !waits
                 && (kept.is_none() || a.destination != a.state.planned_destination || a.rules != a.state.planned_rules);
@@ -2478,7 +2492,7 @@ fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
                 && c.agent(id).is_some_and(|agent| {
                     use crowd::TargetState as T;
                     matches!(
-                        agent.target_state,
+                        agent.target_state(),
                         T::Requesting | T::WaitingForQueue | T::WaitingForPath
                     )
                 });
@@ -2486,11 +2500,13 @@ fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
                 || (changed
                     && !waits
                     && !searching
-                    && to.zip(c.agent(id)).is_some_and(|(to, agent)| {
-                        crowd_affected(a, agent, changes, &nav.mesh, nav.filters.get(filter), to + o)
-                    }));
+                    && to
+                        .zip(c.agent(id).and_then(|agent| agent.detail()))
+                        .is_some_and(|(to, agent)| {
+                            crowd_affected(a, agent, changes, &nav.mesh, nav.filters.get(filter), to + o)
+                        }));
             if affected {
-                let _ = c.reset_move_target(id);
+                let _ = c.set_goal(&nav.mesh, id, Goal::None);
                 if let Some(to) = to {
                     #[cfg(test)]
                     {
@@ -2507,7 +2523,11 @@ fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
                         } else {
                             reach
                         };
-                        let _ = c.request_move_target(&nav.mesh, id, last, target);
+                        let goal = Goal::Point {
+                            poly: last,
+                            pos: target,
+                        };
+                        let _ = c.set_goal(&nav.mesh, id, goal);
                     }
                 }
                 a.state.planned_destination = a.destination;
@@ -2518,23 +2538,22 @@ fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
             }
         });
     for (i, seen) in nav.crowd_seen.iter().enumerate() {
-        if !seen && c.agent(crowd::AgentId(i)).is_some() {
-            let _ = c.remove_agent(crowd::AgentId(i));
+        if !seen && let Some(id) = c.handle_at(i as u32) {
+            let _ = c.remove_agent(id);
             nav.crowd_owners[i] = None;
         }
     }
-    // Bound simulation steps for collision prediction during low-rate ticks.
-    let steps = (dt / (1.0 / 60.0)).ceil().clamp(1.0, 64.0) as u32;
     for _ in 0..steps {
-        if c.update(&mut nav.crowd_workspace, &nav.mesh, dt / steps as f32)
-            .is_err()
-        {
-            break;
-        }
+        let Ok(Budgeted::Complete(report)) = c.step(&nav.mesh, &mut Budget::unlimited()) else {
+            // Half a step is no state to go on from: a new crowd takes over.
+            nav.crowd = None;
+            return;
+        };
         let s = &mut nav.crowd_stats;
         s.steps += 1;
-        s.agent_steps += c.active_agents().count() as u64;
-        s.work += nav.crowd_workspace.usage().work;
+        s.agent_steps += u64::from(report.agents);
+        // The backend counts what the searches could have taken.
+        s.work += report.measured_work.saturating_sub(WHOLE_SEARCHES as u64);
     }
     world
         .query::<(Entity, &mut Transform3D, &mut NavAgent3D)>()
@@ -2543,8 +2562,8 @@ fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
                 && let Some(agent) = a
                     .state
                     .crowd_id
-                    .filter(|id| nav.crowd_owners[id.0] == Some(entity))
-                    .and_then(|id| c.agent(id))
+                    .filter(|id| nav.crowd_owners.get(id.index() as usize) == Some(&Some(entity)))
+                    .and_then(|id| c.agent(id)?.detail())
             {
                 if let Some(link) = agent.off_mesh_reached() {
                     let (from, to) = (Vec3::from_array(link.start), Vec3::from_array(link.end));
