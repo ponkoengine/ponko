@@ -522,6 +522,11 @@ impl Level {
         self.stage.as_ref()
     }
 
+    /// The engine that draws the level, if it does.
+    pub fn engine(&mut self) -> Option<&mut ponko::Ctx> {
+        self.stage.as_mut().map(Stage::engine)
+    }
+
     /// How the level is looked at now, to be remembered.
     pub fn view(&self) -> LevelView {
         LevelView {

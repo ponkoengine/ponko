@@ -8,10 +8,14 @@ use ponko_ecs::Entity;
 use super::Panels;
 use crate::ctx::Ctx;
 use crate::d2::Transform as Transform2D;
+use crate::hierarchy::WorldHierarchy as _;
+use crate::visibility::Why;
 
 /// Fly camera speed, world units per second (Shift: four times that).
 #[cfg(feature = "3d")]
 const FLY_SPEED: f32 = 8.0;
+/// How often the selected entity is asked whether it can be seen.
+const LOOK_EVERY: std::time::Duration = std::time::Duration::from_millis(250);
 /// How close (window pixels) a click must be to an entity to pick it.
 const PICK_RADIUS: f32 = 24.0;
 
@@ -152,6 +156,68 @@ impl Panels {
         if let Some(at) = ctx.world.get::<Transform2D>(e).map(|t| t.position) {
             ctx.camera.look_at(at);
         }
+    }
+
+    /// Whether `e` can be seen, and if not why, with what helps at once.
+    /// Looked up four times a second.
+    pub(super) fn why_not_visible(&mut self, ui: &mut Ui, ctx: &mut Ctx, e: Entity) {
+        let old = |at: &std::time::Instant| at.elapsed() > LOOK_EVERY;
+        if self.seen.as_ref().is_none_or(|(of, at, _)| *of != e || old(at)) {
+            self.seen = Some((e, std::time::Instant::now(), ctx.why_not_visible(e)));
+        }
+        let Some((_, _, seen)) = &self.seen else { return };
+        if seen.is_visible() {
+            if let Some(note) = &seen.note {
+                ui.label(egui::RichText::new(format!("On the screen, but {note}")).weak());
+            }
+            return;
+        }
+        ui.colored_label(Color32::from_rgb(255, 200, 40), "Not visible");
+        let mut switch_on = Vec::new();
+        for reason in &seen.reasons {
+            ui.label(&reason.text);
+            match reason.why {
+                Why::Hidden => switch_on.push((reason.entity, "Hidden", "Show it")),
+                Why::Disabled => switch_on.push((reason.entity, "Disabled", "Enable it")),
+                _ => {}
+            }
+        }
+        let away = seen.reasons.iter().any(|r| r.why == Why::OutOfView);
+        // What hangs off another goes where that one is.
+        let free = ctx.world.parent(e).is_none();
+        ui.horizontal(|ui| {
+            for (whose, component, word) in switch_on {
+                if ui.button(word).clicked() {
+                    let done = ctx.edit(|ed, ctx| ed.switch(ctx, &[whose], component, false));
+                    self.report(done);
+                    self.seen = None;
+                }
+            }
+            if away && ui.button("Go there").on_hover_text("Move the camera to it").clicked() {
+                self.look_at(ctx, e);
+                self.seen = None;
+            }
+            let hint = "Move it to the middle of what the camera shows";
+            if away && free && ui.button("Bring it here").on_hover_text(hint).clicked() {
+                let done = self.bring(ctx, e);
+                self.report(done);
+                self.seen = None;
+            }
+        });
+    }
+
+    /// Moves `e` to the middle of the view.
+    fn bring(&self, ctx: &mut Ctx, e: Entity) -> Result<(), crate::error::Error> {
+        #[cfg(feature = "3d")]
+        if ctx.world.has::<crate::d3::Transform>(e) {
+            let camera = ctx.scene3d.camera;
+            let size = crate::edit3d::world_sphere(&ctx.world, &ctx.gfx.assets3d, e).map_or(1.0, |(_, r)| r);
+            let to = camera.position + camera.forward() * (size * 3.0).max(3.0);
+            let to = serde_json::json!({ "position": to });
+            return ctx.edit(|ed, ctx| ed.set(ctx, e, "Transform3D", to));
+        }
+        let to = serde_json::json!({ "position": ctx.camera.visible_rect().center() });
+        ctx.edit(|ed, ctx| ed.set(ctx, e, "Transform2D", to))
     }
 
     /// A ring around each selected entity, in the world (the primary one

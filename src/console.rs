@@ -166,7 +166,7 @@ impl Console {
                 "console name {name:?} must contain only lowercase ASCII letters, digits, underscores or dots"
             )));
         }
-        if name == "help" || self.entries.contains_key(name) {
+        if ["help", "why"].contains(&name) || self.entries.contains_key(name) {
             return Err(invalid(format!("console name `{name}` is already registered")));
         }
         Ok(())
@@ -217,20 +217,21 @@ impl Console {
     }
 
     fn names(&self) -> impl Iterator<Item = &str> {
-        std::iter::once("help").chain(self.entries.keys().map(String::as_str))
+        ["help", "why"].into_iter().chain(self.entries.keys().map(String::as_str))
     }
 
     fn help(&self, args: &[String]) -> Result<String, Error> {
         const HELP: &str = "help [name] — List commands and variables, or show help for one.";
         match args {
             [] => {
-                let mut text = HELP.to_owned();
+                let mut text = format!("{HELP}\n{WHY}");
                 for (name, entry) in &self.entries {
                     let _ = write!(text, "\n{} — {}", entry.usage(name), entry.help);
                 }
                 Ok(text)
             }
             [name] if name == "help" => Ok(HELP.into()),
+            [name] if name == "why" => Ok(WHY.into()),
             [name] => {
                 let entry = self.entries.get(name).ok_or_else(|| unknown(name))?;
                 Ok(format!("{} — {}", entry.usage(name), entry.help))
@@ -238,6 +239,30 @@ impl Console {
             _ => Err(invalid("usage: help [name]")),
         }
     }
+}
+
+const WHY: &str = "why <entity:number or name> — Why an entity isn't on the screen.";
+
+/// `why 1234`, `why Crab`: [`Ctx::why_not_visible`] in the console.
+fn why(ctx: &mut Ctx, args: &[String]) -> Result<String, Error> {
+    let [asked] = args else {
+        return Err(invalid("usage: why <entity>, by its number or name"));
+    };
+    let named = |ctx: &Ctx| {
+        let names = ctx.world.query_ref::<(ponko_ecs::Entity, &crate::hierarchy::EntityName)>();
+        let mut found = None;
+        names.for_each(|(e, name)| {
+            if name.0 == *asked {
+                found.get_or_insert(e);
+            }
+        });
+        found
+    };
+    let number = asked.parse().ok().map(ponko_ecs::Entity::from_bits);
+    let e = number
+        .or_else(|| named(ctx))
+        .ok_or_else(|| invalid(format!("no entity is called `{asked}`")))?;
+    Ok(ctx.why_not_visible(e).to_string())
 }
 
 fn valid_name(name: &str) -> bool {
@@ -325,6 +350,9 @@ impl Console {
             .ok_or_else(|| invalid("enter a console command or type `help`"))?;
         if name == "help" {
             return ctx.console.help(tokens.as_slice());
+        }
+        if name == "why" {
+            return why(ctx, tokens.as_slice());
         }
         let entry = ctx.console.entries.get_mut(&name).ok_or_else(|| unknown(&name))?;
         let usage = entry.usage(&name);
