@@ -132,6 +132,7 @@ not measured again.
 | `loading.md` | — | | | | |
 | `streaming.md` | — | | | | |
 | `data-files.md` | — | | | | |
+| `tables.md` | — | | | | |
 | `import.md` | — | | | | |
 | `asset-sources.md` | — | | | | |
 | `mods.md` | 0.2.1 | `9ea329d7` | an agent | ModLimits defaults (10,000 files, 64 MiB, 1 GiB), CodeLimits (10M fuel, 16 MiB), 256-byte text arguments, error kinds match; benchmark tables are dated history, not re-measured |  |
