@@ -420,12 +420,9 @@ impl Ui {
     pub fn table(&mut self, parent: UiId, columns: impl IntoIterator<Item = UiColumn>) -> UiBuilder<'_> {
         let builder = self.build(parent, UiWidget::Table);
         let (ui, table) = (builder.ui, builder.id);
-        let header = ui.add_child(table, UiWidget::Panel, UiLayout::auto());
+        // The header is drawn on the table.
+        let header = ui.add_bare(table, UiLayout::auto());
         let body = ui.add_child(table, UiWidget::List, UiLayout::auto());
-        if let Some(p) = ui.paint_mut(header) {
-            // The header is drawn on the table.
-            p.background = Color::TRANSPARENT;
-        }
         ui.set_clip_children(header, true);
         ui.with_table_extra(header, |e| {
             e.owner = Some(table);
@@ -1099,11 +1096,8 @@ impl Ui {
                 break;
             };
             self.with_table_extra(row, |e| e.role = Some(UiRole::TableRow));
-            let strip = self.add_child(row, UiWidget::Panel, UiLayout::auto());
+            let strip = self.add_bare(row, UiLayout::auto());
             self.set_pointer_events(strip, false);
-            if let Some(paint) = self.paint_mut(strip) {
-                paint.background = Color::TRANSPARENT;
-            }
             let mut cells = Vec::with_capacity(count);
             for _ in 0..count {
                 let cell = self.add_child(strip, UiWidget::Label, UiLayout::auto());
