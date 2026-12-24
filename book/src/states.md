@@ -309,7 +309,7 @@ The number is the seconds it takes to close, and to open again.
   from the call until the screen opens again nothing is pressed or held, and
   `ctx.wipe_covers()` is true, for what shouldn't go on either. What the
   player holds as it opens is held again, without a new press.
-- **A [loading state](asset-loading.md)** entered under cover stays covered
+- **A [loading state](loading.md)** entered under cover stays covered
   until everything has loaded, so the level is the first thing seen. To show
   a loading screen, go there with `set_state` instead.
 - **Another call meanwhile** replaces the state asked for; a screen that was

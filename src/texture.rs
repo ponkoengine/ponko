@@ -205,7 +205,9 @@ pub struct DrawParams {
     /// Tint multiplied with the texture. Default white (no tint).
     pub color: Color,
     /// Draw order: higher `z` is drawn on top. Sprites with equal `z` are
-    /// drawn in the order you call `draw`. Default `0`.
+    /// drawn in the order you call `draw`, or by where they stand
+    /// ([`Graphics::set_y_sort`](crate::gfx::Graphics::set_y_sort)). Default
+    /// `0`.
     pub z: f32,
     /// Which point of the sprite sits at the draw position and is rotated
     /// around: `(0, 0)` top-left, `(0.5, 0.5)` center (default), `(1, 1)` bottom-right.

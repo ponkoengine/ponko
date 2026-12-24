@@ -58,6 +58,10 @@ pub(crate) fn action_to_c(action: &Action) -> Result<(u32, Vec<PonkoActionBindin
                             first: gesture_to_c(g),
                             ..source(PONKO_ACTION_GESTURE)
                         },
+                        ButtonBinding::Wheel(step) => PonkoActionBinding {
+                            first: step as u32,
+                            ..source(PONKO_ACTION_WHEEL)
+                        },
                         _ => return Err(invalid("action source is not supported by this ABI")),
                     })
                 })
@@ -94,6 +98,11 @@ pub(crate) fn action_to_c(action: &Action) -> Result<(u32, Vec<PonkoActionBindin
                                 .ok_or_else(|| invalid("action source is not supported by this ABI"))?,
                             deadzone: scale,
                             ..source(PONKO_ACTION_GESTURE_AXIS)
+                        },
+                        AxisBinding::Wheel { axis, scale } => PonkoActionBinding {
+                            first: axis as u32,
+                            deadzone: scale,
+                            ..source(PONKO_ACTION_WHEEL_AXIS)
                         },
                         _ => return Err(invalid("action source is not supported by this ABI")),
                     })
@@ -138,6 +147,16 @@ pub(crate) fn action_to_c(action: &Action) -> Result<(u32, Vec<PonkoActionBindin
                         Axis2Binding::Drag { scale } => PonkoActionBinding {
                             deadzone: scale,
                             ..source(PONKO_ACTION_DRAG)
+                        },
+                        Axis2Binding::Mouse {
+                            scale,
+                            invert_x,
+                            invert_y,
+                        } => PonkoActionBinding {
+                            first: u32::from(invert_x),
+                            second: u32::from(invert_y),
+                            deadzone: scale,
+                            ..source(PONKO_ACTION_MOUSE_MOTION)
                         },
                         _ => return Err(invalid("action source is not supported by this ABI")),
                     })
