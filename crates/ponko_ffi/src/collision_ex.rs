@@ -242,7 +242,7 @@ pub const PONKO_QUERY_FILTER_EX_VERSION: u32 = 1;
 /// `ponko_query_filter_ex_defaults`: every solid collider in every group, no
 /// sensors.
 ///
-/// Version 1: `exclude`, `groups`, `sensors`.
+/// Version 1: `exclude`, `groups`, `sensors`, `shots`.
 /// ```
 /// use ponko_ffi::*;
 /// let mut f: PonkoQueryFilterEx = unsafe { std::mem::zeroed() };
@@ -264,6 +264,9 @@ pub struct PonkoQueryFilterEx {
     pub groups: PonkoCollisionGroups,
     /// Sees sensors as well.
     pub sensors: bool,
+    /// 3D: meets characters with hit zones by those, not by the collider they
+    /// walk with (Rust `d3::QueryFilter::shots`, `ponko_ctx_set_hit_zones`).
+    pub shots: bool,
 }
 const _: () = assert!(offset_of!(PonkoQueryFilterEx, struct_size) == 0 && offset_of!(PonkoQueryFilterEx, version) == 4);
 
@@ -272,7 +275,7 @@ impl Versioned for PonkoQueryFilterEx {
     const VERSION: u32 = PONKO_QUERY_FILTER_EX_VERSION;
     fn len_of(version: u32) -> Option<usize> {
         match version {
-            1 => Some(end_of!(Self, sensors: bool)),
+            1 => Some(end_of!(Self, shots: bool)),
             _ => None,
         }
     }
@@ -285,6 +288,7 @@ fn filter_defaults() -> PonkoQueryFilterEx {
         exclude: PonkoExcluded::default(),
         groups: ponko_collision_groups_all(),
         sensors: false,
+        shots: false,
     }
 }
 
@@ -331,6 +335,7 @@ unsafe fn filter_3d(filter: *const PonkoQueryFilterEx) -> Result<QueryFilterArgs
         exclude: f.exclude,
         groups: f.groups,
         sensors: f.sensors,
+        shots: f.shots,
     })
 }
 

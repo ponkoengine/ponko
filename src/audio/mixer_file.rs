@@ -14,6 +14,12 @@ struct MixerFile {
     buses: Vec<BusDef>,
     #[serde(default)]
     snapshots: Vec<SnapshotDef>,
+    /// How much walls muffle ([`Audio::set_walls`]) and how loud rooms
+    /// echo ([`Audio::set_rooms`]).
+    #[serde(default)]
+    walls: Option<f32>,
+    #[serde(default)]
+    rooms: Option<f32>,
 }
 
 #[derive(Deserialize)]
@@ -145,6 +151,8 @@ impl Audio {
     pub fn apply_mixer_json(&mut self, json: &str) -> Result<(), Error> {
         let file: MixerFile = serde_json::from_str(json)?;
         self.check_mixer_file(&file)?;
+        self.set_walls(file.walls.unwrap_or(1.0));
+        self.set_rooms(file.rooms.unwrap_or(1.0));
         // Every name exists from here on; parents are known not to loop.
         for def in &file.buses {
             self.backend.buses.named(&def.name);

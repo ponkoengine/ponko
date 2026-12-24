@@ -252,7 +252,18 @@ fn classify(name: &str) -> Option<Class> {
             "l" | "left" => side = Some(0),
             "r" | "right" => side = Some(1),
             w if NOISE.contains(&w) || w.chars().all(|c| c.is_ascii_digit()) => {}
-            w => key.push_str(w),
+            // All in one: `bone_leftupperarm`.
+            w => match (w.strip_prefix("left"), w.strip_prefix("right")) {
+                (Some(rest), _) => {
+                    side = Some(0);
+                    key.push_str(rest);
+                }
+                (_, Some(rest)) => {
+                    side = Some(1);
+                    key.push_str(rest);
+                }
+                _ => key.push_str(w),
+            },
         }
     }
     let Some(side) = side else {
@@ -322,7 +333,7 @@ impl HumanoidMap {
     /// such as `hips`/`pelvis`, `thigh`/`upper leg`/`up leg`, `calf`/`shin`/`leg`,
     /// `clavicle`/`shoulder`, `forearm`/`lower arm`, finger names with
     /// segment numbers; sides as `left`/`right` or a separate `l`/`r`
-    /// (`LeftUpLeg`, `thigh_l`, `UpperLeg.L`, `L Thigh`); and prefixes such
+    /// (`LeftUpLeg`, `leftupleg`, `thigh_l`, `UpperLeg.L`, `L Thigh`); and prefixes such
     /// as `name:` or `armature|`. When several joints match, the one
     /// nearest the top of the hierarchy wins. A chain of plain `spine`
     /// joints maps its first to [`Spine`](HumanBone::Spine), and with three
@@ -331,6 +342,18 @@ impl HumanoidMap {
     /// [`missing`](Self::missing) afterwards.
     #[must_use]
     pub fn detect(skeleton: &Skeleton) -> Self {
+        Self::by_names(skeleton, false)
+    }
+
+    /// As [`detect`](Self::detect), and with limbs that don't hang from the
+    /// hips: legs beside them and feet on the ground, as rigs with inverse
+    /// kinematics are exported.
+    #[cfg(feature = "physics3d")]
+    pub(crate) fn detect_loose(skeleton: &Skeleton) -> Self {
+        Self::by_names(skeleton, true)
+    }
+
+    fn by_names(skeleton: &Skeleton, loose: bool) -> Self {
         let joints = skeleton.joints();
         let mut depth = vec![0usize; joints.len()];
         for (i, j) in joints.iter().enumerate() {
@@ -375,7 +398,8 @@ impl HumanoidMap {
         map.set(B::Head, pick(Class::Head));
         for side in 0..2 {
             for (limb, bone) in LIMBS[side].iter().enumerate() {
-                map.set(*bone, pick(Class::Limb(side, limb)));
+                let class = Class::Limb(side, limb);
+                map.set(*bone, pick(class).or_else(|| first(class).filter(|_| loose)));
             }
             for (finger, segments) in FINGERS[side].iter().enumerate() {
                 let chain = found.iter().filter(|f| f.2 == Class::Finger(side, finger)).map(|f| f.1);
@@ -839,5 +863,12 @@ mod tests {
         assert!(classify("mixamorig:HeadTop_End").is_none());
         assert!(classify("index_metacarpal_l").is_none());
         assert!(classify("tail_01").is_none());
+    }
+
+    #[test]
+    fn a_side_written_together_with_its_bone_counts() {
+        assert!(classify("bone_leftupperarm") == Some(Class::Limb(0, 1)));
+        assert!(classify("righttoes") == Some(Class::Limb(1, 7)));
+        assert!(classify("leftover").is_none());
     }
 }

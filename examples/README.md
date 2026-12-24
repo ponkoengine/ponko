@@ -69,7 +69,7 @@ Most examples also build for the web with [`web/build.sh`](../web/build.sh)
 | [builder](builder.rs) | A small game of building: draw roads between three towns, buses drive on them; undo, speeds, a table, saves, and tests of its rules ([the guide](../book/src/builder-games.md)) | `3d` |
 | [split_screen](split_screen.rs) | Up to four players on one keyboard and controllers, a camera each and a minimap | `3d` |
 | [hdr_display](hdr_display.rs) | Compare a 3D highlight and paper-white UI while switching between SDR and HDR | `3d` |
-| [light_shafts](light_shafts.rs) | Low sun through a forest in mist, behind three glass panes: the scene the light shafts' cost is measured on | `3d` |
+| [light_shafts](light_shafts.rs) | Low sun through a forest in morning mist, by a lake; the benchmark of the light shafts adds three glass panes | `3d` |
 | [dlss_probe](dlss_probe.rs) | Asks whether NVIDIA DLSS Super Resolution can run on this machine (experimental; Windows with Direct3D 12 only, prints the answer and quits) | `dlss` |
 
 ## Physics and navigation
@@ -103,6 +103,7 @@ Most examples also build for the web with [`web/build.sh`](../web/build.sh)
 |---|---|---|
 | [audio_mixer](audio_mixer.rs) | A mixer from a data file: ducking and snapshots | – |
 | [audio3d](audio3d.rs) | Positional sound | `3d` |
+| [sound_rooms](sound_rooms.rs) | Rooms, doors and walls as they are heard: open a door, clap in a hall | `physics3d` |
 | [video_player](video_player.rs) | A WebM video drawn to a texture, with its sound (add `video` to play one) | – |
 
 ## Simulation at scale

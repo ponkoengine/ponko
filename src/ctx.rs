@@ -186,6 +186,9 @@ pub struct Ctx {
     /// [`Game::physics3d`](crate::game::Game::physics3d) (feature `physics3d`).
     #[cfg(feature = "physics3d")]
     pub physics3d: crate::d3::Physics,
+    /// What keeps rain and snow off around each camera.
+    #[cfg(feature = "physics3d")]
+    pub(crate) roofs: Vec<crate::roofs::Roofs>,
     /// Networking: replication (`ctx.net.replication`), the lockstep session
     /// (`ctx.net.lockstep`), the message endpoint (`ctx.net.messages`), and
     /// where the connection is, whichever is used
@@ -549,6 +552,7 @@ impl Ctx {
         crate::reflect::WorldReflect::reflect::<crate::tilemap::FromLevel>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::interact::Usable>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::interact::Uses>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::audio::SoundRoom>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::pointer::Clickable>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::pointer::Draggable>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::timers::Lifetime>(&mut world);
@@ -654,6 +658,8 @@ impl Ctx {
             physics: crate::d2::Physics::default(),
             #[cfg(feature = "physics3d")]
             physics3d: crate::d3::Physics::default(),
+            #[cfg(feature = "physics3d")]
+            roofs: Vec::new(),
             net: crate::net::Networking::default(),
             events: Events::default(),
             #[cfg(any(feature = "physics", feature = "physics3d"))]

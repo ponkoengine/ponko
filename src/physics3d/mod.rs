@@ -52,10 +52,14 @@ mod streaming;
 mod surfaces;
 pub(crate) use surfaces::Surfaces;
 mod vehicle;
+mod walls;
+mod zones;
 pub(crate) use ragdoll::parts_leaving as ragdoll_leaving;
 pub use ragdoll::{Ragdoll3D, RagdollBone};
 pub(crate) use ragdoll::{blend_back, pose_ragdolls};
 pub use streaming::{ColliderFocus, CollisionMeshData, SquareColliderFocus, TerrainCollider};
+pub(crate) use zones::Outline;
+pub use zones::{HitZone, HitZones, ZoneShape};
 
 pub use character::{Character3D, Ground3D};
 pub use query::{Hit3D, Penetration3D, PointHit3D, QueryFilter3D};
@@ -810,6 +814,8 @@ pub struct Physics3D {
     gravity: Vec3,
     /// Goes up whenever a fixed collider comes, goes or changes.
     fixed_changes: u64,
+    /// Goes up when streaming brings a collider in or takes it out.
+    streamed: u64,
     step: u64,
     /// From `pause`: the built-in step does nothing while set.
     paused: bool,
@@ -839,6 +845,8 @@ pub struct Physics3D {
     contact_hook: Option<contacts::ContactHook>,
     /// Makes loaded terrain tiles' heightfields (see `set_terrain_rebuild`).
     terrain_rebuild: Option<streaming::TerrainRebuild>,
+    /// The characters shots hit by their zones.
+    pub(crate) zones: zones::Zones,
 }
 
 impl Default for Physics3D {
@@ -946,6 +954,7 @@ impl Physics3D {
     #[must_use]
     pub fn new(gravity: Vec3) -> Self {
         Self {
+            zones: zones::Zones::default(),
             world: rp::PhysicsWorld::new(),
             models: Default::default(),
             kin: Kin::default(),
@@ -970,6 +979,7 @@ impl Physics3D {
             layers: CollisionLayers::default(),
             gravity,
             fixed_changes: 0,
+            streamed: 0,
             step: 0,
             paused: false,
             rested: false,
@@ -2097,6 +2107,7 @@ pub(crate) fn reflect(world: &mut World) {
     crate::reflect::reflect_collider(world);
     world.reflect::<Velocity3D>();
     world.reflect::<Surface>();
+    world.reflect::<HitZones>();
     world.reflect::<Character3D>();
     world.reflect::<Vehicle3D>();
     world.reflect::<ColliderFocus>();
@@ -2191,6 +2202,9 @@ pub fn step_physics3d_access() -> crate::access::SystemAccess {
         .read::<Disabled>()
         .read_resource::<crate::reflect::WorldLoads>()
         .write::<Ragdoll3D>()
+        .read::<HitZones>()
+        .read::<crate::hierarchy::Hidden>()
+        .read::<crate::hierarchy::Children>()
         .write::<crate::anim::Skeleton>()
         .send_events::<CollisionStarted>()
         .send_events::<CollisionStopped>()
@@ -2270,6 +2284,10 @@ fn step(physics: &mut Physics3D, world: &mut World, events: &mut Events, dt: f32
         crate::profile_scope!("physics3d/write_back");
         write_back(physics, world);
         pose_ragdolls(world, &mut physics.ragdolls);
+    }
+    {
+        crate::profile_scope!("physics3d/hit zones");
+        physics.zones.sync(world, dt);
     }
     std::mem::swap(
         &mut physics.events,

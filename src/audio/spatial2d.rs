@@ -5,6 +5,8 @@
 use glam::Vec2;
 use ponko_ecs::{Component, Entity};
 
+use super::rooms::{Between, Placed, SoundHeard, muffle};
+use super::walls::Muffle;
 use super::{Audio, AudioBus, AudioEffects, Playing, Sound, SoundParams};
 use crate::ctx::Ctx;
 use crate::ecs::Transform2D;
@@ -53,6 +55,9 @@ pub struct AudioSource2D {
     /// How important it is against the voice limits, 0 to 255 (see
     /// [`Audio::set_priority`]).
     pub priority: u8,
+    /// How much walls and shut doors muffle it, and how much it echoes: 1
+    /// (default) like everything else, 0 not at all.
+    pub walls: f32,
     playing: Option<(Playing, u32)>,
 }
 
@@ -76,6 +81,7 @@ impl AudioSource2D {
             far: 800.0,
             random_start: false,
             priority: super::DEFAULT_PRIORITY,
+            walls: 1.0,
             playing: None,
         }
     }
@@ -142,6 +148,10 @@ struct Voice {
     entity: Entity,
     effects: AudioEffects,
     priority: u8,
+    /// What walls leave of it.
+    muffle: Muffle,
+    /// Its volume and pan at the last update.
+    heard: (f32, f32),
 }
 
 /// The sounds [`AudioSource2D`]s started.
@@ -154,6 +164,11 @@ pub(crate) struct State2D {
 impl State2D {
     pub(super) fn remove(&mut self, id: Playing) {
         self.voices.retain(|v| v.id != id);
+    }
+
+    pub(super) fn heard(&self, id: Playing) -> Option<SoundHeard> {
+        let voice = self.voices.iter().find(|voice| voice.id == id)?;
+        Some(voice.muffle.heard(voice.heard))
     }
 }
 
@@ -177,9 +192,16 @@ impl Audio {
 /// one ear, which is tiring with headphones.
 const WIDEST: f32 = 0.8;
 
-/// Volume and pan of `source` at `at`, for the camera that hears it best.
-fn heard(ctx: &Ctx, source: &AudioSource2D, at: Vec2) -> (f32, f32) {
-    let mut best = (0.0, 0.0);
+/// The ear, for the walls around it: in a split screen, the first camera's.
+fn ear(ctx: &Ctx) -> Vec2 {
+    let seen = || ctx.view2d(0).map(|(_, camera)| camera.visible_rect().center());
+    ctx.audio.placed2d.listener.or_else(seen).unwrap_or(Vec2::ZERO)
+}
+
+/// Volume and pan of `source` at `at`, for the camera that hears it best, and
+/// how far to its side a sound is heard halfway.
+fn heard(ctx: &Ctx, source: &AudioSource2D, at: Vec2) -> (f32, f32, f32) {
+    let mut best = (0.0, 0.0, 1.0);
     let mut index = 0;
     while let Some((_, camera)) = ctx.view2d(index) {
         index += 1;
@@ -189,7 +211,7 @@ fn heard(ctx: &Ctx, source: &AudioSource2D, at: Vec2) -> (f32, f32) {
         if gain > best.0 || index == 1 {
             let aside = at.x - ear.x;
             let half = (view.size().x * 0.5).max(1.0);
-            best = (gain, (aside / half).clamp(-1.0, 1.0) * WIDEST);
+            best = (gain, (aside / half).clamp(-1.0, 1.0) * WIDEST, half);
         }
     }
     best
@@ -198,6 +220,16 @@ fn heard(ctx: &Ctx, source: &AudioSource2D, at: Vec2) -> (f32, f32) {
 /// Starts, moves and stops the sounds of [`AudioSource2D`]s, once a frame
 /// when everything is where it is drawn. Allocates only as sounds start.
 pub(crate) fn update_audio2d(ctx: &mut Ctx) {
+    let (ear, dt) = (ear(ctx), ctx.time.dt());
+    let turn = ctx.audio.around.turn(dt, false);
+    let mut walls = ctx.audio.around.flat.take();
+    #[allow(unused_mut)]
+    let mut between: Option<&mut dyn Between> = None;
+    #[cfg(feature = "physics")]
+    if crate::audio::walls::Space::fixed_changes(&ctx.physics) > 0 {
+        let walls = walls.get_or_insert_with(|| Box::new(crate::audio::walls::Walls::new::<crate::d2::Physics>()));
+        walls.advance(&ctx.physics, ear.extend(0.0), dt);
+    }
     let mut fresh = Vec::new();
     for (entity, source) in ctx.world.query::<(Entity, &AudioSource2D)>().iter() {
         let begun = source.playing.is_some_and(|(_, sound)| sound == source.sound.id);
@@ -212,7 +244,7 @@ pub(crate) fn update_audio2d(ctx: &mut Ctx) {
         ) else {
             continue;
         };
-        let (gain, _) = heard(ctx, source, at.position);
+        let (gain, ..) = heard(ctx, source, at.position);
         let mut params = source.params;
         params.volume *= gain;
         if source.random_start {
@@ -229,7 +261,9 @@ pub(crate) fn update_audio2d(ctx: &mut Ctx) {
         if let Some(old) = old {
             ctx.audio.stop(old);
         }
+        ctx.audio.backend.begins_later = walls.is_some();
         let id = ctx.audio.play_on(sound, params, bus, effects);
+        ctx.audio.backend.begins_later = false;
         ctx.audio.backend.set_priority(id.0, priority);
         if let Some(source) = ctx.world.get_mut::<AudioSource2D>(entity) {
             source.playing = Some((id, sound.id));
@@ -239,8 +273,23 @@ pub(crate) fn update_audio2d(ctx: &mut Ctx) {
             entity,
             effects,
             priority,
+            muffle: Muffle::default(),
+            heard: (params.volume, 0.0),
         });
     }
+    #[cfg(feature = "physics")]
+    let mut within;
+    #[cfg(feature = "physics")]
+    if let Some(walls) = &mut walls {
+        within = crate::audio::rooms::In {
+            walls,
+            space: &ctx.physics,
+        };
+        between = Some(&mut within);
+    }
+    let measured = between.as_deref().map(Between::room);
+    crate::audio::rooms::follow_room(&mut ctx.audio, &ctx.world, ear.extend(0.0), measured, false, dt);
+    let room = ctx.audio.around.echo();
     let mut i = 0;
     while let Some(voice) = ctx.audio.placed2d.voices.get(i) {
         let (id, entity) = (voice.id, voice.entity);
@@ -253,10 +302,34 @@ pub(crate) fn update_audio2d(ctx: &mut Ctx) {
             continue;
         };
         let held = ctx.world.has::<Disabled>(entity);
-        let (gain, pan) = heard(ctx, source, at.position);
+        let (gain, straight, half) = heard(ctx, source, at.position);
         let (volume, speed) = (source.params.volume * gain, source.params.speed.max(0.01));
+        let own_walls = source.walls.clamp(0.0, 1.0);
+        let reach = AudioSource2D {
+            playing: None,
+            ..*source
+        };
+        let loud = |distance: f32| reach.gain(distance);
+        let placed = Placed {
+            index: i,
+            at: at.position.extend(0.0),
+            ear: ear.extend(0.0),
+            walls: own_walls * ctx.audio.around.walls,
+            loud: &loud,
+        };
         let (effects, priority) = (source.effects, source.priority);
         let voice = &mut ctx.audio.placed2d.voices[i];
+        muffle(&mut voice.muffle, &mut between, turn, &placed);
+        let through = voice.muffle.now;
+        let pan = if through.gain < 1.0 {
+            // From the door it comes through.
+            let aside = through.toward.x * placed.at.distance(placed.ear);
+            (aside / half).clamp(-1.0, 1.0) * WIDEST
+        } else {
+            straight
+        };
+        let volume = volume * through.gain;
+        voice.heard = (volume, pan);
         let backend = &mut ctx.audio.backend;
         if effects != voice.effects {
             voice.effects = effects;
@@ -268,12 +341,16 @@ pub(crate) fn update_audio2d(ctx: &mut Ctx) {
         }
         backend.hold(id.0, held);
         backend.spatialize(id.0, volume, pan, speed, 1.0);
+        let echo = room.sent(through.gain * gain) * own_walls;
+        backend.surround(id.0, through.low_pass_hz, echo);
+        backend.begin(id.0);
         if backend.is_virtual(id.0).is_none() {
             ctx.audio.placed2d.voices.swap_remove(i);
         } else {
             i += 1;
         }
     }
+    ctx.audio.around.flat = walls;
 }
 
 #[cfg(test)]
@@ -287,14 +364,14 @@ mod tests {
             let sound = ctx.audio.create(1000, &[0.0; 1000]);
             let source = AudioSource2D::looping(sound).range(100.0, 500.0);
             let middle = ctx.camera.visible_rect().center();
-            assert_eq!(heard(ctx, &source, middle), (1.0, 0.0));
-            let (near, right) = heard(ctx, &source, middle + vec2(200.0, 0.0));
+            assert_eq!(heard(ctx, &source, middle), (1.0, 0.0, 400.0));
+            let (near, right, _) = heard(ctx, &source, middle + vec2(200.0, 0.0));
             assert!(near < 1.0 && near > 0.0 && right > 0.3, "{near} {right}");
-            assert_eq!(heard(ctx, &source, middle + vec2(-200.0, 0.0)), (near, -right));
+            assert_eq!(heard(ctx, &source, middle + vec2(-200.0, 0.0)), (near, -right, 400.0));
             assert_eq!(heard(ctx, &source, middle + vec2(0.0, 900.0)).0, 0.0);
             // From the player instead of the camera.
             ctx.audio.set_listener2d(Some(middle + vec2(200.0, 0.0)));
-            assert_eq!(heard(ctx, &source, middle + vec2(200.0, 0.0)), (1.0, 0.0));
+            assert_eq!(heard(ctx, &source, middle + vec2(200.0, 0.0)), (1.0, 0.0, 400.0));
         });
     }
 }

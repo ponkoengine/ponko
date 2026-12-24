@@ -244,6 +244,8 @@
 
 #define PONKO_WIPE_IMAGE 3
 
+#define PONKO_NO_ZONE UINT32_MAX
+
 #define PONKO_PLAYER_NAME_BYTES 128
 
 #define PONKO_PRESS_THRESHOLD 0.5
@@ -793,6 +795,12 @@ typedef enum PonkoModelLightKind {
   PONKO_MODEL_LIGHT_SPOT = 1,
   PONKO_MODEL_LIGHT_SUN = 2,
 } PonkoModelLightKind;
+
+typedef enum PonkoZoneShape {
+  PONKO_ZONE_CAPSULE = 0,
+  PONKO_ZONE_SPHERE = 1,
+  PONKO_ZONE_CUBOID = 2,
+} PonkoZoneShape;
 
 enum PonkoJoystickKind
 #ifdef __cplusplus
@@ -2232,6 +2240,7 @@ typedef struct PonkoAudioSource2D {
   float far_distance;
   bool random_start;
   uint8_t priority;
+  float walls;
 } PonkoAudioSource2D;
 
 typedef struct PonkoSound {
@@ -2247,6 +2256,7 @@ typedef struct PonkoAudioSettings3D {
   float max_distance;
   enum PonkoAudioRolloff rolloff;
   float doppler;
+  float walls;
 } PonkoAudioSettings3D;
 
 typedef struct PonkoPlaying {
@@ -3267,6 +3277,7 @@ typedef struct PonkoHit3D {
   struct PonkoVec3 normal;
   float distance;
   uint32_t triangle;
+  uint32_t zone;
 } PonkoHit3D;
 
 typedef struct PonkoScreenWipe {
@@ -3279,6 +3290,15 @@ typedef struct PonkoScreenWipe {
   bool has_center;
   uint64_t center;
 } PonkoScreenWipe;
+
+typedef struct PonkoHitZone {
+  const char *name;
+  const char *joint;
+  uint32_t shape;
+  float radius;
+  struct PonkoVec3 size;
+  struct PonkoVec3 offset;
+} PonkoHitZone;
 
 typedef struct PonkoHostOptions {
   const char *name;
@@ -4621,6 +4641,7 @@ typedef struct PonkoQueryFilterEx {
   struct PonkoExcluded exclude;
   struct PonkoCollisionGroups groups;
   bool sensors;
+  bool shots;
 } PonkoQueryFilterEx;
 
 typedef struct PonkoPointHit2D {
@@ -9019,6 +9040,19 @@ enum PonkoStatus ponko_ctx_load_collision_mesh(struct PonkoCtx *ctx,
                                                struct PonkoVec3 scale,
                                                bool convex,
                                                struct PonkoCollisionMesh *out_mesh);
+
+enum PonkoStatus ponko_ctx_set_hit_zones(struct PonkoCtx *ctx,
+                                         uint64_t entity,
+                                         bool humanoid,
+                                         const struct PonkoHitZone *zones,
+                                         size_t count);
+
+enum PonkoStatus ponko_ctx_hit_zone(struct PonkoCtx *ctx,
+                                    uint64_t entity,
+                                    uint32_t zone,
+                                    char *buffer,
+                                    size_t capacity,
+                                    size_t *out_len);
 
 struct PonkoHostOptions ponko_host_options_default(void);
 
