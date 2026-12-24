@@ -11,8 +11,8 @@
 //! many seeds run and how long each sequence is. Under Miri the defaults
 //! shrink so the run stays affordable.
 //!
-//! Not covered yet: `spawn_at`, `reset`, commands, dynamic components, and
-//! components whose `Drop` panics.
+//! Not covered yet: `spawn_at`, `reset`, commands and dynamic components.
+//! Components whose `Drop` panics are in `panicking_drop.rs`.
 
 mod common;
 

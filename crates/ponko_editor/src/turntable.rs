@@ -54,7 +54,7 @@ impl Turntable {
         let size = Point::new(rect.width(), rect.height());
         let response = ui.allocate_rect(rect, Sense::click_and_drag());
         self.steer(ui, &response, rect);
-        self.stage.sync(&mut self.doc, &std::collections::HashSet::new());
+        self.stage.sync(&mut self.doc, &crate::ids::Ids::default());
         if !self.framed && self.stage.progress().is_none() {
             self.framed = true;
             let seen = match self.map {

@@ -271,7 +271,9 @@ middle of their height, at least ¾ of the theme's `spacing` in from their
 sides; buttons centre it across too (`align` is `Center` in their default
 paint, `Start` for the rest). Set `texture` for an image or textured panel, and `slice` to the source border
 size in texture pixels for nine-slice backgrounds; with `tiled` the edges and the
-middle repeat instead of being stretched. `UiWidget::Toggle` uses
+middle repeat instead of being stretched. `mask` shows the node, and everything in
+it, only inside a picture laid over it: a round portrait, a minimap in a frame.
+`UiWidget::Toggle` uses
 zero/one values; `Slider` uses normalized 0..1 values. Read them with `value`
 after a `Changed` event. Changes made with setters do not emit user events.
 
@@ -1063,12 +1065,32 @@ same way: it keeps a wrapped label's height for the last four ranges of
 widths it was offered, so a label in a row whose sibling resizes back and
 forth is measured once for each.
 
+And while nothing happens at all, no node is looked at. The UI counts what
+is changed in it. When nothing was since the last frame, nothing is animated
+and the player does nothing, its frame ends at once, no layout is asked for,
+and the sprites of the whole tree are copied into the frame as they were. The
+pointer may rest on a button. Writing what is already there, as a system does
+that sets its HUD's text or a bar's value in every frame, is no change either.
+A spinner on screen has its nodes drawn in every frame, and a toast or an
+animation that plays keeps the frames of the UI going until it ends.
+
+A screen that isn't shown costs nothing, however many nodes it has, whether
+the rest of the UI is still or not. Build a game's menus when it starts and
+push them when they are needed. The `ui/nodes-...` benchmarks of
+`ponko_bench` time rows of a panel with four short labels at 1920 × 1080 (the
+UI's frame, its draw list, ordering and batching; an Apple M4 Max; milliseconds):
+
+| Nodes | Nothing changes | One label changes | Hidden |
+|---|---|---|---|
+| 1,000 | 0.001 | 0.09 | 0.002 |
+| 10,000 | 0.002 | 1.9 | 0.002 |
+
 The `ui/draw-...` benchmarks of `ponko_bench` time the UI's frame and draw
 list for the same HUD and settings screen, with every glyph pushed as with
 a GPU. A frame of the settings screen fading went from about 0.20 ms to
 0.030 ms with this, one where 40 labels pulse in color from 0.047 ms to
 0.027 ms, and one where a HUD slot is added or removed from 0.21 ms to
-0.027 ms; a still frame costs about 0.024 ms. A frame with the settings
+0.027 ms; a still frame costs about 0.001 ms. A frame with the settings
 screen's list scrolling a fraction of a pixel went from about 0.074 ms to
 0.028 ms once moved text kept its glyphs. In `ui/draw-resize`, a panel in a
 row of the settings screen switches between two widths each frame, moving a
@@ -1080,7 +1102,8 @@ its glyphs for each width.
 Those before-and-after figures were taken in turns on a busy machine. On
 an idle Apple M4 Max (2026-11-22, revision `9235ea05`, load average 2.2,
 `cargo run --release -p ponko_bench -- ui/draw`, medians of three runs
-within 10% of each other) a frame costs 0.022 ms still, 0.028 ms fading,
+within 10% of each other) a frame cost 0.022 ms still (before still frames
+were left out), 0.028 ms fading,
 0.025 ms pulsing, 0.024 ms adding a slot, 0.026 ms scrolling, 0.021 ms
 with a tooltip and 0.026 ms resizing.
 
@@ -1124,6 +1147,8 @@ ponko_bench -- ui/dense`, medians of 300 frames, the median of three runs):
 | A frame where one label changes | 0.92 ms | 0.27 ms |
 
 A still frame allocates nothing and uploads nothing.
+Since a UI in which nothing changed is left out as a whole, one costs 0.027 ms
+(0.37 ms without that, on the same busy machine).
 A frame where one label changes lays out that label and the containers
 around it, draws that label alone again and uploads about 40 bytes; Taffy's
 layout allocates a few scratch vectors for each container it lays out

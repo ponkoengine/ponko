@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::io::Read as _;
 
-use glam::{UVec2, Vec2};
+use glam::{IVec2, UVec2, Vec2};
 use serde_json::{Map, Value, json};
 
 use super::TileMap;
@@ -672,6 +672,7 @@ impl MapReader<'_, '_> {
         Ok((
             TileLayer {
                 size,
+                origin: IVec2::new(i32::try_from(min.0).unwrap_or(0), i32::try_from(min.1).unwrap_or(0)),
                 cell_size: self.tile,
                 tile_pivot: Vec2::Y,
                 tiles,
@@ -881,6 +882,7 @@ fn read_map(map: &Value, path: &str, reader: &mut Reader) -> Result<Level, Error
         ldtk: None,
         name: name.rsplit_once('.').map_or(name, |(n, _)| n).to_string(),
         size: UVec2::new(num_or(map, "width", 0.0) as u32, num_or(map, "height", 0.0) as u32),
+        infinite: flag(map, "infinite", false),
         cell_size: tile,
         background: map.get("backgroundcolor").and_then(Value::as_str).and_then(parse_color),
         parallax_origin: Vec2::new(

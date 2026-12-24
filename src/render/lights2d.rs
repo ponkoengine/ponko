@@ -74,6 +74,7 @@ pub(crate) struct Lights2D {
     free_pipeline: wgpu::RenderPipeline,
     shadowed_pipeline: wgpu::RenderPipeline,
     composite_pipeline: wgpu::RenderPipeline,
+    format: wgpu::TextureFormat,
     lights: wgpu::Buffer,
     light_capacity: usize,
     vertices: wgpu::Buffer,
@@ -116,6 +117,11 @@ fn tiny(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat,
 }
 
 impl Lights2D {
+    /// The format of the frame it lights.
+    pub(crate) fn format(&self) -> wgpu::TextureFormat {
+        self.format
+    }
+
     /// `camera_layout` and `texture_layout`: the sprite pass's (the normal
     /// pass draws the same sprites); `format`: the frame's.
     pub(crate) fn new(
@@ -391,6 +397,7 @@ impl Lights2D {
             free_pipeline,
             shadowed_pipeline,
             composite_pipeline,
+            format,
             targets: None,
             normal_pass: false,
             drawn: (0, 0),
@@ -729,7 +736,11 @@ fn normals_of<'a>(
 ) -> Option<Option<&'a GpuTexture>> {
     let (blend, _) = split_style(batch.material);
     // Meshes (2D skeletons' parts) are lit as flat: the clear color.
-    if matches!(blend, BlendMode::Additive | BlendMode::Multiply) || batch.clip.is_some() || batch.mesh {
+    if matches!(blend, BlendMode::Additive | BlendMode::Multiply)
+        || batch.clip.is_some()
+        || batch.mesh
+        || batch.mask != 0
+    {
         return None;
     }
     let map = normal_maps.get(&batch.texture);

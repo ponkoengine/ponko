@@ -10,6 +10,7 @@
 #include <future>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <optional>
 #include <string>
 #include <thread>
@@ -1391,7 +1392,10 @@ static void grid_views_match_engine_queries() {
     std::vector<ponko::grid_item> engine;
     for (int q = 0; q < 300; ++q) {
         const ponko::vec2 c{r.range(-600, 600), r.range(-600, 600)};
-        const float radius = q % 50 == 0 ? 2000.0f : r.range(0, 40);
+        const float radius = q == 1 ? std::numeric_limits<float>::infinity()
+                           : q == 2 ? std::numeric_limits<float>::max()
+                           : q % 50 == 0 ? 2000.0f
+                                         : r.range(0, 40);
         g.radius(c, radius, engine);
         std::vector<std::uint32_t> a, b;
         for (auto& e : engine) a.push_back(e.data);

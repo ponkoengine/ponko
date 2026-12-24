@@ -187,12 +187,36 @@ impl MusicModel {
     }
     fn ask(&mut self, at: Quantize, change: Change) {
         let beat = self.at(at);
+        let is_song = |change: &Change| !matches!(change, Change::Layer(..));
+        // A new song or a stop takes the place of one that still waits, and
+        // of the changes to that one's layers.
+        if is_song(&change)
+            && let Some(old) = self.pending.iter().position(|(_, c)| is_song(c))
+        {
+            let from = self.pending[old].0;
+            let mut i = 0;
+            self.pending.retain(|(at, _)| {
+                i += 1;
+                i <= old || *at < from
+            });
+        }
         self.pending.push((beat, change));
         self.apply_due();
     }
+    /// The next change whose beat has come: the earliest, and of several on
+    /// one beat the one asked for first.
+    fn due(&self) -> Option<usize> {
+        let come = |(_, p): &(usize, &(f64, Change))| p.0 <= self.beat + 1e-9;
+        let waiting = self.pending.iter().enumerate().filter(come);
+        waiting.min_by(|a, b| a.1.0.total_cmp(&b.1.0)).map(|(i, _)| i)
+    }
     fn apply_due(&mut self) {
-        while let Some(i) = self.pending.iter().position(|(beat, _)| *beat <= self.beat + 1e-9) {
+        while let Some(i) = self.due() {
             let (beat, change) = self.pending.remove(i);
+            if !matches!(change, Change::Layer(..)) {
+                // What was asked for before was for the song that ends now.
+                self.pending.drain(..i);
+            }
             match change {
                 Change::Play(song) => {
                     self.beat = (self.beat - beat).max(0.0);
@@ -269,8 +293,9 @@ impl Audio {
 
     /// Plays `song`, crossfading from the one playing (if any) over `fade`
     /// seconds, starting at `at` on the playing song's grid
-    /// ([`Quantize::Bar`]: the next bar line). All its layers start
-    /// together and loop.
+    /// ([`Quantize::Bar`]: the next bar line); at once if no music plays. All
+    /// its layers start together and loop. A song or a stop that still waits
+    /// for its beat is called off.
     ///
     /// ```
     /// use ponko::prelude::*;
@@ -460,6 +485,53 @@ mod tests {
 
     fn song(id: u32) -> Song {
         Song::new(Sound::new(id, 4.0)).tempo(120.0, 4)
+    }
+
+    fn playing(m: &MusicModel) -> Option<u32> {
+        m.song.as_ref().map(|s| s.layers[0].0.id)
+    }
+
+    #[test]
+    fn a_new_change_takes_the_place_of_one_that_waits_for_its_bar() {
+        // Half a second into song 1, song 2 waits for the bar line.
+        let waiting = || {
+            let mut m = MusicModel::default();
+            m.ask(Quantize::Now, Change::Play(song(1)));
+            m.advance(0.5, false);
+            m.ask(Quantize::Bar, Change::Play(song(2)));
+            m
+        };
+        let mut m = waiting();
+        m.ask(Quantize::Now, Change::Stop);
+        assert_eq!(playing(&m), None);
+        m.advance(10.0, false);
+        assert_eq!(playing(&m), None, "the song that waited doesn't come");
+
+        let mut m = waiting();
+        m.ask(Quantize::Now, Change::Play(song(3).layer(Sound::new(4, 4.0), 0.0)));
+        assert_eq!((playing(&m), m.beat), (Some(3), 0.0));
+        m.advance(10.0, false);
+        assert_eq!((playing(&m), m.beat), (Some(3), 20.0));
+
+        let mut m = waiting();
+        m.ask(Quantize::Bar, Change::Play(song(3)));
+        m.advance(1.6, false);
+        assert_eq!(playing(&m), Some(3), "on the bar line of the song that is heard");
+    }
+
+    #[test]
+    fn a_layer_change_goes_to_the_song_heard_on_its_beat() {
+        let two = |id| song(id).layer(Sound::new(id + 10, 4.0), 0.0);
+        let mut m = MusicModel::default();
+        m.ask(Quantize::Now, Change::Play(two(1)));
+        m.advance(0.25, false);
+        m.ask(Quantize::Bar, Change::Play(two(2)));
+        m.ask(Quantize::Beat, Change::Layer(1, 0.5));
+        m.ask(Quantize::Bar, Change::Layer(0, 0.7));
+        m.advance(0.5, false);
+        assert_eq!((playing(&m), &m.layer_volumes[..]), (Some(1), &[1.0, 0.5][..]));
+        m.advance(1.5, false);
+        assert_eq!((playing(&m), &m.layer_volumes[..]), (Some(2), &[0.7, 0.0][..]));
     }
 
     #[test]

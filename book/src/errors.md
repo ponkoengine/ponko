@@ -214,7 +214,7 @@ the message points to `world.reflected_components()`. A value that doesn't fit
 its type names the entity too:
 
 ```text
-ponko: levels/one.json: bad value for `Health` on entity 2: invalid type: string "lots", expected i32
+ponko: levels/one.json: bad value for `Health` on entity 2: `hp`: invalid type: string "lots", expected i32
 ```
 
 See [Reflection](reflection.md).

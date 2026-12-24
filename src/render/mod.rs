@@ -85,6 +85,8 @@ mod paced_present;
 #[cfg(all(feature = "window", feature = "3d"))]
 mod particles;
 mod pipeline_stats;
+#[cfg(feature = "window")]
+mod post2d;
 #[cfg(all(feature = "window", feature = "3d"))]
 mod precipitation;
 #[cfg(feature = "window")]
@@ -102,6 +104,8 @@ mod shader_rules;
 mod shader_status;
 #[cfg(all(feature = "window", feature = "3d"))]
 mod smaa;
+#[cfg(feature = "window")]
+mod sprite_masks;
 #[cfg(feature = "window")]
 mod sprite_pipelines;
 #[cfg(feature = "window")]

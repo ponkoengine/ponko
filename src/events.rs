@@ -229,6 +229,20 @@ impl Events {
         ch.items.clear();
     }
 
+    /// How many `T` events were ever sent.
+    pub(crate) fn sent<T: 'static>(&mut self) -> u64 {
+        let log = &self.typed::<T>().log;
+        log.base + log.len as u64
+    }
+
+    /// The `T` events after the first `sent` ever, as far as they are kept.
+    pub(crate) fn since<T: 'static>(&mut self, sent: u64) -> &[T] {
+        self.note::<T>(false);
+        let ch = self.typed::<T>();
+        let from = sent.saturating_sub(ch.log.base) as usize;
+        ch.items.get(from..).unwrap_or(&[])
+    }
+
     /// Every `T` event still kept, read or not, oldest first. Doesn't move
     /// this system's read position.
     #[must_use]

@@ -727,6 +727,13 @@ pub const PONKO_SYSTEM_DRAW_PARTICLES: u32 = 13;
 pub const PONKO_SYSTEM_UPDATE_SKELETONS2D: u32 = 14;
 /// Despawning what a `PonkoLifetime` ends, at the end of `PONKO_PHASE_SIM_LAST`.
 pub const PONKO_SYSTEM_EXPIRE_LIFETIMES: u32 = 17;
+/// Tweens (`ponko_world_tween`), at the end of `PONKO_PHASE_BEFORE_PHYSICS`.
+pub const PONKO_SYSTEM_PLAY_TWEENS: u32 = 18;
+/// Tweens of entities in real time, at the end of `PONKO_PHASE_ANIMATE`.
+pub const PONKO_SYSTEM_PLAY_REAL_TIME_TWEENS: u32 = 19;
+/// Sequences (`ponko_ctx_play_sequence`), at the end of
+/// `PONKO_PHASE_BEFORE_PHYSICS`, before the tweens.
+pub const PONKO_SYSTEM_PLAY_SEQUENCES: u32 = 20;
 
 /// Removes systems by id (Rust's `Game::remove`): an id from
 /// `ponko_game_add_system_id`, or a `PONKO_SYSTEM_*` constant for a

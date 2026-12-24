@@ -91,9 +91,11 @@
 use std::net::SocketAddr;
 use std::time::Duration;
 
+use super::lockstep::{GONE, INPUTS, MAGIC, PACKET, VERSION};
 use super::scripted::{Datagram, EVERY_VIA, Network, Shared, Via, addr, port};
-use super::{GONE, INPUTS, JoinState, Lockstep, LockstepState, MAGIC, MAX_INPUT_BYTES, PACKET, PlayerChange, VERSION};
-use crate::{perf::Instant, reflect::WorldReflect};
+use super::test_world::{TestEngine, TestWorld, plain};
+use super::{JoinState, Lockstep, LockstepState, MAX_INPUT_BYTES, PlayerChange};
+use crate::perf::Instant;
 use ponko_ecs::World;
 
 /// One scripted step: the network advances one tick, the clock 10 ms, then
@@ -179,7 +181,7 @@ impl Session {
                     Lockstep::join_relay(lobby)
                 };
                 let mut n = tune(n.expect("in the room"));
-                n.begin(SEED);
+                n.begin(SEED, &TestEngine);
                 n
             })
             .collect();
@@ -241,7 +243,7 @@ impl Session {
                     n = n.start_with(start);
                 }
                 let mut n = tune(n);
-                n.begin(seed);
+                n.begin(seed, &TestEngine);
                 n
             })
             .collect();
@@ -276,7 +278,7 @@ impl Session {
     fn add_joiner(&mut self, tune: impl Fn(Lockstep) -> Lockstep) -> usize {
         let i = self.nets.len();
         let mut n = tune(Lockstep::transported(port(&self.net, i), Some(addr(0)), 0));
-        n.begin(SEED);
+        n.begin(SEED, &TestEngine);
         self.nets.push(n);
         self.ticks.push(0);
         self.seen.push(Vec::new());
@@ -313,7 +315,7 @@ impl Session {
     fn advance_with_input(&mut self, i: usize, submit: impl FnOnce(&mut Lockstep, u64)) -> bool {
         if let Some((arrival, mut state)) = self.nets[i].take_arrival() {
             let world = self.worlds[i].get_or_insert_with(sim_world);
-            let loaded = super::join::load_world(world, &arrival, state.as_deref_mut());
+            let loaded = super::test_world::load(world, &arrival, state.as_deref_mut());
             if self.seen[i].is_empty() {
                 self.first[i] = arrival.tick;
             } else {
@@ -345,7 +347,7 @@ impl Session {
                     .wrapping_add(inputs.iter().flatten().map(|&b| i64::from(b)).sum::<i64>());
                 *x as u64
             });
-            self.hashes[i].push(crate::reflect::world_hash(world) ^ outside);
+            self.hashes[i].push(world.hash() ^ outside);
         }
         self.changes[i].extend(self.nets[i].player_changes().iter().map(|&c| (tick, c)));
         if !self.nets[i].desyncs().is_empty() {
@@ -480,7 +482,7 @@ fn header(kind: u8) -> Vec<u8> {
 /// the wrong nonce for other kinds.
 fn unproven(kind: u8, nonce: u64) -> Vec<u8> {
     let mut p = header(kind);
-    if kind == super::HELLO {
+    if kind == super::lockstep::HELLO {
         super::gate::Hello::write(&mut p, SEED, 0, nonce, &[0xAB; super::messages::COOKIE]);
     } else {
         p.extend_from_slice(&nonce.to_le_bytes());
@@ -496,11 +498,11 @@ fn only_proven_addresses_count(mut s: Session) {
     s.script(|n| {
         n.unproven = true;
         for i in STRANGERS {
-            n.inject(addr(i), addr(0), unproven(super::HELLO, i as u64));
+            n.inject(addr(i), addr(0), unproven(super::lockstep::HELLO, i as u64));
         }
     });
     s.run_to(40);
-    let hello = unproven(super::HELLO, 1).len();
+    let hello = unproven(super::lockstep::HELLO, 1).len();
     let answers: Vec<Vec<u8>> = {
         let net = s.net.lock().unwrap();
         let to = |a: SocketAddr| STRANGERS.clone().any(|i| addr(i) == a);
@@ -508,12 +510,12 @@ fn only_proven_addresses_count(mut s: Session) {
     };
     assert!(!answers.is_empty(), "a hello is answered");
     for answer in &answers {
-        assert_eq!(answer[5], super::CHALLENGE, "no slot, no welcome");
+        assert_eq!(answer[5], super::lockstep::CHALLENGE, "no slot, no welcome");
         assert!(answer.len() <= hello, "an answer is no larger than the hello");
     }
     s.script(|n| {
         for i in 1..3 {
-            for kind in [super::BYE, super::REJECT] {
+            for kind in [super::lockstep::BYE, super::lockstep::REJECT] {
                 n.inject(addr(i), addr(0), unproven(kind, 5));
                 n.inject(addr(0), addr(i), unproven(kind, 5));
             }
@@ -707,7 +709,7 @@ fn joining_gives_up_after_the_timeout_when_nobody_answers() {
     let timeout = Duration::from_millis(300);
     let net: Shared = Default::default();
     let mut guest = Lockstep::transported(port(&net, 1), Some(addr(0)), 0).timeout(timeout);
-    guest.begin(SEED);
+    guest.begin(SEED, &TestEngine);
     let start = Instant::now();
     let mut now = Duration::ZERO;
     while now <= timeout {
@@ -772,8 +774,8 @@ fn malformed_foreign_and_forged_packets_are_ignored() {
                 n.inject(addr(1), to, cut_off[..cut_off.len() - 5].to_vec());
                 // A stranger can't send inputs, say goodbye or welcome anyone.
                 n.inject(stranger, to, forged_inputs(3, 1, far, b"evil"));
-                n.inject(stranger, to, header(super::BYE));
-                n.inject(stranger, to, header(super::START));
+                n.inject(stranger, to, header(super::lockstep::BYE));
+                n.inject(stranger, to, header(super::lockstep::START));
             }
             // Guests can't send the host's or each other's inputs to the host...
             n.inject(addr(1), addr(0), forged_inputs(3, 0, far, b"evil"));
@@ -859,8 +861,8 @@ fn a_full_host_and_a_different_seed_refuse_the_joiner() {
 fn different_worlds_are_reported_on_both_sides() {
     let world = |x: f32| {
         let mut w = World::new();
-        w.reflect::<crate::d2::Transform>();
-        w.spawn((crate::d2::Transform::at(glam::vec2(x, 0.0)),));
+        w.count::<Place>();
+        w.spawn((Place(x),));
         Some(w)
     };
     let mut same = Session::new(2, |n| n.checksum_every(4), |n| n.delay = 2);
@@ -881,7 +883,7 @@ fn different_worlds_are_reported_on_both_sides() {
                 (3, 1 - i),
                 "the first checked tick, the other player"
             );
-            assert_eq!(d.components, ["Transform2D"]);
+            assert_eq!(d.components, ["Place"]);
         }
         assert_eq!(
             s.states(),
@@ -1041,8 +1043,8 @@ fn through_the_relay_a_host_leaving_ends_at_once_and_a_client_frees_its_slot() {
 
 #[test]
 fn every_releases_lockstep_hello_is_welcomed_or_ignored_by_its_version() {
+    use super::lockstep::{HELLO, WELCOME};
     use super::scripted::release_datagrams;
-    use super::{HELLO, WELCOME};
     for release in release_datagrams("lockstep-hello.bin") {
         let (tag, hello) = (&release.tag, &release.bytes);
         assert_eq!(&hello[..4], &MAGIC, "{tag}: the lockstep magic never changes");
@@ -1051,7 +1053,7 @@ fn every_releases_lockstep_hello_is_welcomed_or_ignored_by_its_version() {
         // Three players: the one guest is welcomed (or not) and the game
         // still waits for the third, so the host only answers hellos.
         let mut host = Lockstep::transported(port(&net, 0), None, 3);
-        host.begin(RELEASE_SEED);
+        host.begin(RELEASE_SEED, &TestEngine);
         net.lock().unwrap().inject(addr(1), addr(0), hello.clone());
         let start = Instant::now();
         for step in 0..5u32 {
@@ -1088,23 +1090,38 @@ fn every_releases_lockstep_hello_is_welcomed_or_ignored_by_its_version() {
 /// A unit of the test simulation: its owner and a position that every
 /// tick changes in query order (so a world visited in another order goes
 /// another way).
-#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize, ponko_ecs::Component)]
+#[derive(Clone, Copy, Debug, ponko_ecs::Component)]
 struct Unit {
     owner: u8,
     x: i64,
 }
 
 /// Units carrying this move between archetypes now and then.
-#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize, ponko_ecs::Component)]
+#[derive(Clone, Copy, Debug, ponko_ecs::Component)]
 struct Marked(u32);
 
 /// Bulk that makes the state take many chunks.
-#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize, ponko_ecs::Component)]
+#[derive(Clone, Copy, Debug, ponko_ecs::Component)]
 struct Filler(u64, u64);
 
 /// A running sum over every unit, in the order the query visits them.
-#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, Default)]
 struct Total(i64);
+
+plain!(Unit, |u| [u.owner.into(), u.x as u64], |[owner, x]| Unit {
+    owner: owner as u8,
+    x: x as i64
+});
+plain!(Marked, |m| [m.0.into(), 0], |[m, _]| Marked(m as u32));
+plain!(Filler, |f| [f.0, f.1], |[a, b]| Filler(a, b));
+plain!(Total, |t| [t.0 as u64, 0], |[t, _]| Total(t as i64));
+
+/// Where something is.
+#[derive(Clone, Copy, Debug, ponko_ecs::Component)]
+struct Place(f32);
+plain!(Place, |p| [p.0.to_bits().into(), 0], |[x, _]| Place(f32::from_bits(
+    x as u32
+)));
 
 /// A simulation state outside the world, shared with a [`JoinState`].
 type Outside = std::sync::Arc<std::sync::Mutex<i64>>;
@@ -1112,10 +1129,10 @@ type Outside = std::sync::Arc<std::sync::Mutex<i64>>;
 /// The world every simulated peer starts with.
 fn sim_world() -> World {
     let mut w = World::new();
-    w.reflect::<Unit>();
-    w.reflect::<Marked>();
-    w.reflect::<Filler>();
-    w.reflect_resource::<Total>();
+    w.count::<Unit>();
+    w.count::<Marked>();
+    w.count::<Filler>();
+    w.count_resource::<Total>();
     w.insert_resource(Total(0));
     w.spawn_batch((0..2000u64).map(|i| (Filler(i, i.wrapping_mul(0x9E37_79B9_7F4A_7C15)),)));
     w
@@ -1168,7 +1185,7 @@ struct WithOutside(Outside);
 impl JoinState for WithOutside {
     fn capture(&mut self, world: &World, out: &mut Vec<u8>) {
         out.extend_from_slice(&self.0.lock().unwrap().to_le_bytes());
-        let save = crate::reflect::SaveFormat::Binary.encode(&world.save().unwrap());
+        let save = world.save();
         out.extend_from_slice(&(save.len() as u64).to_le_bytes());
         out.extend_from_slice(&save);
         world.save_arrangement(out);
@@ -1180,8 +1197,7 @@ impl JoinState for WithOutside {
         let (save, arrangement) = rest
             .split_at_checked(u64::from_le_bytes(*len) as usize)
             .ok_or_else(short)?;
-        let save = crate::reflect::SaveFormat::decode(save).map_err(|e| e.to_string())?;
-        world.load(&save).map_err(|e| e.to_string())?;
+        world.load(save)?;
         world.restore_arrangement(arrangement).map_err(|e| e.to_string())?;
         *self.0.lock().unwrap() = i64::from_le_bytes(*counter);
         Ok(())
@@ -1229,7 +1245,7 @@ fn a_third_player_joins_a_running_session_and_runs_the_same_world() {
     let stats = s.nets[j].join_stats().expect("joiner stats");
     assert_eq!(stats.tick, s.first[j]);
     assert!(
-        stats.bytes > 10 * super::CHUNK as u64,
+        stats.bytes > 10 * super::lockstep::CHUNK as u64,
         "{} bytes: many chunks",
         stats.bytes
     );
@@ -1396,7 +1412,7 @@ fn a_damaged_state_fails_the_join_and_leaves_the_others_running() {
     // Flip a byte in the middle of every state chunk, after its header.
     s.script(|n| {
         n.mangle = Some(Box::new(|bytes: &mut Vec<u8>| {
-            if bytes.len() > 200 && bytes[5] == super::SNAP {
+            if bytes.len() > 200 && bytes[5] == super::lockstep::SNAP {
                 bytes[150] ^= 0x40;
             }
         }));
@@ -1419,9 +1435,9 @@ fn a_joiner_whose_world_loads_differently_reports_the_desync() {
     let j = s.add_joiner(|n| n);
     // The joiner doesn't know `Filler`: its loaded world lacks it.
     let mut w = World::new();
-    w.reflect::<Unit>();
-    w.reflect::<Marked>();
-    w.reflect_resource::<Total>();
+    w.count::<Unit>();
+    w.count::<Marked>();
+    w.count_resource::<Total>();
     s.worlds[j] = Some(w);
     s.step(300);
     assert_eq!(s.nets[j].state(), LockstepState::Lost);

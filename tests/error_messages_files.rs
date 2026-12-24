@@ -247,7 +247,7 @@ fn a_slot_naming_an_unregistered_component_says_which_entity_and_what_to_call() 
             "{err}"
         );
         assert!(
-            message.contains("register the type with `world.reflect::<Helth>()` in setup"),
+            message.contains("derive Component, Serialize and Deserialize for the type"),
             "{err}"
         );
         assert!(
@@ -328,7 +328,7 @@ fn a_scene_value_that_does_not_fit_names_the_component_and_the_entity() {
         assert_eq!(err.kind(), ErrorKind::Json);
         assert!(
             err.message()
-                .ends_with("bad value for `Health` on entity 2: invalid type: string \"lots\", expected i32"),
+                .ends_with("bad value for `Health` on entity 2: `hp`: invalid type: string \"lots\", expected i32"),
             "{err}"
         );
     });

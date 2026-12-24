@@ -284,6 +284,16 @@ impl Systems {
     /// Despawns entities whose [`Lifetime`](crate::timers::Lifetime) is over.
     /// Stays at the end of [`Phase::SimLast`].
     pub const EXPIRE_LIFETIMES: SystemId = SystemId(17);
+    /// Moves on the [tweens](crate::tween). Stays at the end of
+    /// [`Phase::BeforePhysics`].
+    pub const PLAY_TWEENS: SystemId = SystemId(18);
+    /// The same for the tweens of entities with a
+    /// [`RealTime`](crate::time::RealTime). Stays at the end of
+    /// [`Phase::Animate`], before the animators.
+    pub const PLAY_REAL_TIME_TWEENS: SystemId = SystemId(19);
+    /// Moves on the [sequences](crate::sequence). Stays at the end of
+    /// [`Phase::BeforePhysics`], before the tweens.
+    pub const PLAY_SEQUENCES: SystemId = SystemId(20);
 }
 
 impl SystemId {
@@ -329,6 +339,9 @@ fn builtin_id(name: &str) -> Option<(SystemId, &'static str)> {
         (builtin!(draw_particles), Systems::DRAW_PARTICLES),
         (builtin!(update_particles), Systems::UPDATE_PARTICLES),
         (builtin!(expire_lifetimes), Systems::EXPIRE_LIFETIMES),
+        (builtin!(play_tweens), Systems::PLAY_TWEENS),
+        (builtin!(play_sequences), Systems::PLAY_SEQUENCES),
+        (builtin!(play_real_time_tweens), Systems::PLAY_REAL_TIME_TWEENS),
         (builtin!(update_skeletons2d), Systems::UPDATE_SKELETONS2D),
         (builtin!(update_camera_rigs), Systems::UPDATE_CAMERA_RIGS),
         (builtin!(spatial::rebuild_spatial_grid), Systems::REBUILD_SPATIAL_GRID),
@@ -1198,7 +1211,10 @@ impl Game {
             crash: crate::crash::CrashReports::default(),
             project: None,
         };
+        game.insert_system(Phase::BeforePhysics, System::last(crate::systems::play_sequences));
+        game.insert_system(Phase::BeforePhysics, System::last(crate::systems::play_tweens));
         game.insert_system(Phase::SimLast, System::last(crate::systems::expire_lifetimes));
+        game.insert_system(Phase::Animate, System::last(crate::systems::play_real_time_tweens));
         #[cfg(feature = "3d")]
         game.insert_system(Phase::Animate, System::last(crate::systems::update_animators));
         game.insert_system(Phase::Animate, System::last(crate::systems::update_skeletons2d));
@@ -2339,7 +2355,7 @@ impl Game {
             ctx.net.replication = replication;
             ctx.net.replication.prepare(&mut ctx.world);
         }
-        ctx.net.lockstep.begin(ctx.seed);
+        ctx.net.lockstep.begin(ctx.seed, &crate::net::EngineWorld);
         ctx.net.lockstep.pace(self.fixed_hz);
     }
 
@@ -4223,9 +4239,12 @@ impl Game {
             }
             if self.headless_frames {
                 self.run_headless_frame(&mut ctx);
-                // As before a drawn frame, so a test finds them in the UI.
-                crate::interact::show_prompts(&mut ctx);
-                crate::ui::follow_world(&mut ctx, true);
+                // As before a drawn frame, so a test finds them in the UI; one
+                // that is drawn does it itself.
+                if !self.draw_offscreen {
+                    crate::interact::show_prompts(&mut ctx);
+                    crate::ui::follow_world(&mut ctx, true);
+                }
             } else {
                 self.begin_timings(&mut ctx);
                 ctx.set_in_sim(true);
@@ -4842,6 +4861,8 @@ mod tests {
             .remove(Systems::DRAW_TILEMAPS)
             .remove(Systems::DRAW_SPRITES)
             .remove(Systems::DRAW_PARTICLES)
+            .remove(Systems::PLAY_SEQUENCES)
+            .remove(Systems::PLAY_TWEENS)
             .remove(Systems::EXPIRE_LIFETIMES);
         assert!(game.sim_systems.is_empty());
         // Only positional audio (feature `3d`) is left in `Draw`.

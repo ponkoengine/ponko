@@ -16,6 +16,7 @@ use super::UiRole;
 use super::build::{UiBuilder, UiLayout};
 use super::navigation::KeySteps;
 use super::retained::{Drag, Screen, Ui, UiEvent, UiId, UiInput, UiWidget};
+use super::still::Sought;
 use crate::actions::ButtonBinding;
 use crate::camera::Rect;
 use crate::input::Key;
@@ -1057,12 +1058,16 @@ impl Ui {
         if self.widget(id) != Some(UiWidget::NumberField) || !value.is_finite() {
             return;
         }
-        let Some(e) = self.extra_mut(id) else { return };
-        let n = &mut e.number;
-        n.value = value.clamp(n.min, n.max);
-        let number = *n;
+        let Some(mut number) = self.extra(id).map(|e| e.number) else {
+            return;
+        };
+        let old = number.value;
+        number.value = value.clamp(number.min, number.max);
+        if number.value != old {
+            self.with_extra(id, |e| e.number.value = number.value);
+        }
         // Into a reused buffer: a field set every frame allocates nothing.
-        let mut text = std::mem::take(&mut self.widgets.number_text);
+        let mut text = std::mem::take(&mut self.widgets.quiet().number_text);
         format_number(&mut text, number.value, number.step);
         let span = number.max - number.min;
         let fraction = if span > 0.0 {
@@ -1073,12 +1078,9 @@ impl Ui {
         if self.widgets.typing == Some(id) {
             self.widgets.typing = None;
         }
-        if let Some(node) = self.node_mut(id) {
-            node.key = None;
-            node.put_text(&text);
-            node.value = fraction as f32;
-        }
-        self.widgets.number_text = text;
+        self.set_text(id, &text);
+        self.nodes.set(id, |n| &mut n.value, fraction as f32);
+        self.widgets.quiet().number_text = text;
     }
 
     /// Set a number field's range and step; its number is kept in the new
@@ -1149,6 +1151,12 @@ impl Ui {
     /// ```
     pub fn set_list_len(&mut self, id: UiId, len: usize) {
         if self.widget(id) != Some(UiWidget::List) {
+            return;
+        }
+        if self
+            .extra(id)
+            .is_none_or(|e| e.list.len == len && e.selected.is_none_or(|s| s < len))
+        {
             return;
         }
         let Some(e) = self.extra_mut(id) else { return };
@@ -1318,9 +1326,13 @@ impl Ui {
     /// assert_eq!(ui.shown_tooltip().map(|(id, _)| id), Some(vsync));
     /// ```
     pub fn set_tooltip(&mut self, id: UiId, text: impl AsRef<str>) {
-        if let Some(e) = self.node(id).is_some().then(|| self.extra_mut(id)).flatten() {
+        let text = text.as_ref();
+        if self.node(id).is_none() || self.tooltip(id).unwrap_or_default() == text {
+            return;
+        }
+        if let Some(e) = self.extra_mut(id) {
             e.tooltip.clear();
-            e.tooltip.push_str(text.as_ref());
+            e.tooltip.push_str(text);
         }
     }
 
@@ -2066,22 +2078,17 @@ impl Ui {
             self.commit_number(id);
         }
         self.update_tooltip();
-        let mut lists = std::mem::take(&mut self.widgets.scratch);
+        let mut lists = std::mem::take(&mut self.widgets.quiet().scratch);
         lists.clear();
-        lists.extend(
-            self.nodes
-                .iter()
-                .flatten()
-                .filter(|n| n.widget == UiWidget::List && n.extra.as_ref().is_some_and(|e| e.list.rows_changed))
-                .map(|n| n.id),
-        );
+        let changed = |&id: &UiId| self.extra(id).is_some_and(|e| e.list.rows_changed);
+        lists.extend(self.nodes.sought(Sought::Lists).iter().copied().filter(changed));
         for &list in &lists {
             if let Some(e) = self.extra_mut(list) {
                 e.list.rows_changed = false;
             }
             self.events.push(UiEvent::RowsShown(list));
         }
-        self.widgets.scratch = lists;
+        self.widgets.quiet().scratch = lists;
     }
 
     fn update_tooltip(&mut self) {
@@ -2093,10 +2100,11 @@ impl Ui {
             over = self.parent(id);
         }
         if over != self.widgets.hover {
-            self.widgets.hover = over;
-            self.widgets.hover_time = 0.0;
+            let w = self.widgets.quiet();
+            (w.hover, w.hover_time) = (over, 0.0);
         } else if over.is_some() {
-            self.widgets.hover_time += self.widgets.dt;
+            let w = self.widgets.quiet();
+            w.hover_time += w.dt;
         }
         let busy = self.pressed.is_some() || self.dragging().is_some() || self.widgets.capturing.is_some();
         let (scale, theme) = (self.scale, self.theme);
@@ -2113,12 +2121,12 @@ impl Ui {
         } else {
             None
         };
-        self.widgets.tooltip = shown.map(|(id, at)| {
+        let tooltip = shown.map(|(id, at)| {
             let font = if self.external_fonts { theme.font } else { Font::DEFAULT };
             let k = self.text_pixels();
             let px = theme.text_size * k;
             let fonts = self.measure.revision();
-            let mut tip = std::mem::take(&mut self.widgets.tip);
+            let mut tip = std::mem::take(&mut self.widgets.quiet().tip);
             let text = self.tooltip(id).unwrap_or_default();
             if tip.text != text || tip.font != font || tip.px != px || tip.fonts != fonts {
                 tip.text.clear();
@@ -2129,7 +2137,7 @@ impl Ui {
                 .size
                 .get_or_insert_with(|| self.measure.layout(&tip.text, font, px, false));
             (tip.font, tip.px, tip.fonts) = (font, px, fonts);
-            self.widgets.tip = tip;
+            self.widgets.quiet().tip = tip;
             // The theme's spacing on each side, half of it above and below.
             let size = measured / k * scale + vec2(2.0 * theme.spacing, theme.spacing) * scale;
             let at = at.min(self.viewport - size).max(Vec2::ZERO);
@@ -2141,11 +2149,19 @@ impl Ui {
                 },
             )
         });
+        // Drawn over the tree, in every frame.
+        self.widgets.quiet().tooltip = tooltip;
+    }
+
+    /// Whether a tooltip is about to show: the pointer hasn't been on its
+    /// node for long enough.
+    pub(super) fn tooltip_waits(&self) -> bool {
+        self.widgets.hover.is_some() && self.widgets.hover_time < self.theme.tooltip_delay
     }
 
     /// A node is being removed: forget it in the widget state.
     pub(super) fn widget_removed(&mut self, id: UiId) {
-        let w = &mut self.widgets;
+        let w = &mut *self.widgets;
         for slot in [
             &mut w.dragging,
             &mut w.carrying,
@@ -2170,15 +2186,9 @@ impl Ui {
     /// Before layout: a split's panes take their shares and its direction,
     /// a tab strip shows only its chosen page.
     pub(super) fn sync_splits(&mut self) {
-        let mut nodes = std::mem::take(&mut self.widgets.scratch);
+        let mut nodes = std::mem::take(&mut self.widgets.quiet().scratch);
         nodes.clear();
-        nodes.extend(
-            self.nodes
-                .iter()
-                .flatten()
-                .filter(|n| matches!(n.widget, UiWidget::Split | UiWidget::Tabs))
-                .map(|n| n.id),
-        );
+        nodes.extend_from_slice(self.nodes.sought(Sought::Splits));
         for &id in &nodes {
             let Some(n) = self.node(id) else { continue };
             let (widget, value, layout) = (n.widget, n.value, n.layout);
@@ -2228,7 +2238,7 @@ impl Ui {
                 s.size = Size::auto();
             });
         }
-        self.widgets.scratch = nodes;
+        self.widgets.quiet().scratch = nodes;
     }
 
     /// Changes node `id`'s Taffy style with `f`; true if that changed it.
@@ -2258,20 +2268,14 @@ impl Ui {
     /// if a row moved or changed size, so layout runs again.
     pub(super) fn sync_lists(&mut self) -> bool {
         self.note_event_rows();
-        let mut lists = std::mem::take(&mut self.widgets.scratch);
+        let mut lists = std::mem::take(&mut self.widgets.quiet().scratch);
         lists.clear();
-        lists.extend(
-            self.nodes
-                .iter()
-                .flatten()
-                .filter(|n| n.widget == UiWidget::List)
-                .map(|n| n.id),
-        );
+        lists.extend_from_slice(self.nodes.sought(Sought::Lists));
         let mut moved = false;
         for &list in &lists {
             moved |= self.sync_list(list) | self.show_rows(list);
         }
-        self.widgets.scratch = lists;
+        self.widgets.quiet().scratch = lists;
         moved
     }
 

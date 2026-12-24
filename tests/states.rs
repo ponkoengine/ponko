@@ -1078,6 +1078,76 @@ fn loading_a_save_of_another_state_ends_what_the_old_one_had() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// The names of the screens that are up, the lowest first.
+fn up(ctx: &mut Ctx) -> Vec<&'static str> {
+    let mut names = Vec::new();
+    // Escape takes them down one by one: the top one is found, then popped.
+    let all = ["hud", "paused", "title"];
+    let roots: Vec<_> = all
+        .iter()
+        .filter_map(|n| Some((*n, ctx.ui.find(n).filter(|&id| ctx.ui.is_screen(id))?)))
+        .collect();
+    let mut taken = Vec::new();
+    while let Some(top) = ctx.ui.top_screen() {
+        let mode = ctx.ui.screen_mode(top).unwrap();
+        ctx.ui.pop_screen();
+        taken.push((top, mode));
+        names.extend(roots.iter().filter(|(_, id)| *id == top).map(|(n, _)| *n));
+    }
+    for (root, mode) in taken.into_iter().rev() {
+        ctx.ui.push_screen_with_mode(root, mode);
+    }
+    names.reverse();
+    names
+}
+
+#[test]
+fn the_screens_are_those_of_the_loaded_state_in_its_order() {
+    let dir = std::env::temp_dir().join(format!("ponko-states-continue-{}", std::process::id()));
+    let mut frame = 0;
+    Game::new("t", 800, 600)
+        .data_dir(&dir)
+        .headless_frames(true)
+        .state(Screen::Title)
+        // The upper one first: the order they are written in doesn't matter.
+        .state_screen(Screen::Paused, ScreenMode::Modal, named_screen("paused"))
+        .state_screen(Screen::Playing, ScreenMode::Modeless, named_screen("hud"))
+        .state_screen(Screen::Title, ScreenMode::Modal, named_screen("title"))
+        .system(move |ctx: &mut Ctx| {
+            match frame {
+                1 => ctx.set_state(Screen::Playing),
+                4 => ctx.save_world("playing").unwrap(),
+                5 => ctx.push_state(Screen::Paused),
+                8 => {
+                    assert_eq!(up(ctx), ["hud", "paused"]);
+                    ctx.save_world("paused").unwrap();
+                }
+                // From the pause menu.
+                9 => ctx.load_world("playing").unwrap(),
+                12 => {
+                    assert_eq!(up(ctx), ["hud"]);
+                    ctx.set_state(Screen::Title);
+                }
+                // "Continue" on the title.
+                15 => {
+                    assert_eq!(up(ctx), ["title"]);
+                    ctx.load_world("playing").unwrap();
+                }
+                18 => {
+                    assert_eq!(up(ctx), ["hud"]);
+                    ctx.set_state(Screen::Title);
+                }
+                // A save made in the pause menu.
+                21 => ctx.load_world("paused").unwrap(),
+                24 => assert_eq!(up(ctx), ["hud", "paused"]),
+                _ => {}
+            }
+            frame += 1;
+        })
+        .run_headless(26);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 #[should_panic(expected = "no state of type")]
 fn exit_work_needs_a_state() {

@@ -250,7 +250,7 @@ fn a_field_of_the_wrong_type_is_refused_naming_the_component_and_the_field() {
     };
     assert_eq!(component, "Slime");
     assert!(
-        message.contains("invalid type: string \"fast\", expected f32"),
+        message.contains("`speed`: invalid type: string \"fast\", expected f32"),
         "{message}"
     );
 }

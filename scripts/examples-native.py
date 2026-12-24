@@ -128,6 +128,7 @@ EXAMPLES = {
     "sky_kit": {"keys": ["Space", "C", "Q", "Space"]},
     "split_screen": {"keys": ["W", "Up", "Tab", "Tab"]},
     "sprite_effects": {"keys": []},
+    "looks2d": {"keys": []},
     "sprites": {"keys": ["Right", "Down", "A"]},
     "stencil": {"keys": []},
     "streaming": {"keys": ["Left", "W", "Q", "E", "S"]},

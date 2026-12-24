@@ -4,10 +4,11 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use glam::{UVec2, Vec2};
+use glam::{IVec2, UVec2, Vec2};
 use ponko_ecs::{Component, Entity};
 use serde_json::Value;
 
+use super::placed::LevelCells;
 use super::{AnimatedTile, LdtkLevel, LdtkWorld, Parallax, TileAnimation, TileMap};
 use crate::assets::{Assets, Origin};
 use crate::camera::Rect;
@@ -197,6 +198,10 @@ pub struct PlacedTile {
 pub struct TileLayer {
     /// Size in cells.
     pub size: UVec2,
+    /// The map's cell that the layer's first one is: the tiles of an infinite
+    /// Tiled map may start left of or above `(0, 0)`. It is already part of
+    /// [`Layer::offset`]; a tile's own cell counts from it.
+    pub origin: IVec2,
     /// Size of a cell in pixels.
     pub cell_size: Vec2,
     /// The point where a tile of another size than the cell sits on it, from
@@ -336,6 +341,16 @@ pub struct Layer {
     pub kind: LayerKind,
 }
 
+impl Layer {
+    /// What its tiles' colors are multiplied by.
+    fn color(&self) -> Color {
+        Color {
+            a: self.tint.a * self.opacity,
+            ..self.tint
+        }
+    }
+}
+
 /// A level from a level editor, read but not spawned: its tilesets, layers
 /// (bottom to top), objects and custom properties. Load one with
 /// [`Assets::load_level`]; spawn one with [`Ctx::spawn_level`].
@@ -363,6 +378,9 @@ pub struct Level {
     pub ldtk: Option<LdtkLevel>,
     /// Size in cells of [`cell_size`](Self::cell_size).
     pub size: UVec2,
+    /// Whether it has no edge (Tiled's infinite maps): its layers are as
+    /// large as what is on them.
+    pub infinite: bool,
     /// The grid's cell size in pixels.
     pub cell_size: Vec2,
     /// The background color, if the editor sets one.
@@ -589,6 +607,11 @@ pub struct LevelRoot {
     pub(crate) ldtk_offset: Vec2,
 }
 
+/// On each collider of a spawned level: the layer it is from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Component)]
+#[cfg_attr(not(feature = "physics"), expect(dead_code))]
+pub(super) struct BodyOf(pub usize);
+
 /// On each layer entity of a spawned level: the layer's name and custom
 /// properties. A tile layer may be several entities (one per tileset), all
 /// with the same `LevelLayer`.
@@ -604,6 +627,21 @@ pub struct LevelLayer {
     /// Its custom properties.
     pub properties: Properties,
 }
+
+impl LevelLayer {
+    pub(super) fn of(index: usize, layer: &Layer) -> Self {
+        Self {
+            name: layer.name.clone(),
+            class: layer.class.clone(),
+            index,
+            properties: layer.properties.clone(),
+        }
+    }
+}
+
+/// On each [`TileMap`] of a spawned level: the tileset its tiles are from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Component)]
+pub(super) struct TilesOf(pub u16);
 
 // ---- JSON helpers shared by the readers ----------------------------------
 
@@ -774,7 +812,7 @@ impl Level {
 
     /// The layers below the objects' layer count down from `options.z`,
     /// those above up: the `z` of layer `index`.
-    fn layer_z(&self, index: usize, options: &LevelOptions) -> f32 {
+    pub(super) fn layer_z(&self, index: usize, options: &LevelOptions) -> f32 {
         let objects = self
             .layers
             .iter()
@@ -783,7 +821,37 @@ impl Level {
         options.z + index as f32 - objects as f32
     }
 
-    fn tile_info(&self, tileset: u16, id: u32) -> Option<&TileInfo> {
+    /// An empty map for the tiles of tileset `set` on `layer`.
+    pub(super) fn tile_map(
+        &self,
+        layer: &Layer,
+        tiles: &TileLayer,
+        set: u16,
+        sheet: SpriteSheet,
+        parallax_origin: Vec2,
+    ) -> TileMap {
+        let mut map = TileMap::new(sheet, tiles.size.x, tiles.size.y);
+        let (set, cell) = (&self.tilesets[usize::from(set)], tiles.cell_size);
+        map.tile_size = cell;
+        let image = set.image_rect(cell, tiles.tile_pivot);
+        // Turned tiles don't fill cells that aren't square.
+        let fills = Rect {
+            min: Vec2::ZERO,
+            max: cell,
+        };
+        if image != fills || cell.x != cell.y {
+            map.image_rect = Some(image);
+        }
+        map.parallax = layer.parallax;
+        map.parallax_origin = parallax_origin;
+        map.color = layer.color();
+        for (&id, tile) in &set.tiles {
+            map.animations.extend(tile.animation(id));
+        }
+        map
+    }
+
+    pub(super) fn tile_info(&self, tileset: u16, id: u32) -> Option<&TileInfo> {
         self.tilesets.get(usize::from(tileset))?.tiles.get(&id)
     }
 
@@ -812,7 +880,7 @@ impl Level {
             || cell_sized[usize::from(t.tileset)] && info.shapes.iter().any(|s| covers(s, size))
     }
 
-    fn layer_is_solid(layer: &Layer, options: &LevelOptions) -> bool {
+    pub(super) fn layer_is_solid(layer: &Layer, options: &LevelOptions) -> bool {
         options.names_solid(&layer.name)
             || layer.properties.bool("solid") == Some(true)
             || layer.properties.bool("collides") == Some(true)
@@ -940,7 +1008,10 @@ impl Level {
     /// tiles are in [`one_way_rects`](Self::one_way_rects).
     #[must_use]
     pub fn solid_rects(&self, options: &LevelOptions) -> Vec<Rect> {
-        self.cell_rects(options, false).into_iter().map(|(r, _)| r).collect()
+        self.cell_rects(options, false, None)
+            .into_iter()
+            .map(|(r, ..)| r)
+            .collect()
     }
 
     /// The parts of the level that hold only from above, as
@@ -948,26 +1019,37 @@ impl Level {
     /// rectangle for each run of such tiles in a row.
     #[must_use]
     pub fn one_way_rects(&self, options: &LevelOptions) -> Vec<Rect> {
-        self.cell_rects(options, true).into_iter().map(|(r, _)| r).collect()
+        self.cell_rects(options, true, None)
+            .into_iter()
+            .map(|(r, ..)| r)
+            .collect()
     }
 
-    /// The rectangles with the collision layer of each.
-    fn cell_rects<'a>(&'a self, options: &'a LevelOptions, one_way: bool) -> Vec<(Rect, Option<&'a str>)> {
+    /// The rectangles with the collision layer of each and the index of the
+    /// layer it is from; of layer `only`, or of all.
+    fn cell_rects<'a>(
+        &'a self,
+        options: &'a LevelOptions,
+        one_way: bool,
+        only: Option<usize>,
+    ) -> Vec<(Rect, Option<&'a str>, usize)> {
         let mut out = Vec::new();
-        for layer in &self.layers {
+        for (index, layer) in self.layers.iter().enumerate() {
+            if only.is_some_and(|only| only != index) {
+                continue;
+            }
             let layer_as = Self::layer_collides_as(layer, options);
             for o in Self::colliding_objects(layer, options, one_way) {
                 if let Some(Rect { min, max }) = self.upright_rect(o) {
                     let (min, max) = (min + layer.offset, max + layer.offset);
-                    out.push((Rect { min, max }, o.properties.str(COLLISION_LAYER).or(layer_as)));
+                    let name = o.properties.str(COLLISION_LAYER).or(layer_as);
+                    out.push((Rect { min, max }, name, index));
                 }
             }
             let LayerKind::Tiles(tiles) = &layer.kind else {
                 continue;
             };
-            let layer_solid = Self::layer_is_solid(layer, options);
-            let layer_one_way = Self::layer_is_one_way(layer, options);
-            let cell_sized = self.cell_sized(tiles);
+            let mut does = Does::new(self, layer, tiles, options);
             let (w, h) = (tiles.size.x, tiles.size.y);
             // The collision layers met, and for each cell the number of its
             // own, from 1; 0 for nothing there.
@@ -979,24 +1061,25 @@ impl Level {
                 });
                 i as u32 + 1
             };
-            let mut picked = vec![0; (w * h) as usize];
+            let mut picked = Vec::new();
             for t in &tiles.tiles {
-                let ledge = self.tile_is_one_way(layer_one_way, t, options);
-                let fills = if ledge {
-                    !self.has_partial_shapes(t, &cell_sized)
-                } else {
-                    self.tile_is_solid(layer_solid, t, &cell_sized, options)
-                };
-                if t.cell.x < w && t.cell.y < h && fills && ledge == one_way {
+                let does = does.tile(t);
+                if does.fills && does.ledge == one_way && t.cell.x < w && t.cell.y < h {
+                    if picked.is_empty() {
+                        picked = vec![0; (w * h) as usize];
+                    }
                     let name = self.tile_collides_as(t, options).or(layer_as);
                     picked[(t.cell.y * w + t.cell.x) as usize] = kind(name);
                 }
             }
             for (i, &v) in tiles.int_grid.iter().enumerate() {
                 let name = tiles.int_grid_names.get(&v);
-                let ledge = layer_one_way || name.is_some_and(|n| has_name(&options.one_way, n));
-                let fills = ledge || layer_solid || name.is_some_and(|n| options.names_solid(n));
-                if v != 0 && fills && ledge == one_way && i < picked.len() {
+                let ledge = does.layer_one_way || name.is_some_and(|n| has_name(&options.one_way, n));
+                let fills = ledge || does.layer_solid || name.is_some_and(|n| options.names_solid(n));
+                if v != 0 && fills && ledge == one_way && i < (w * h) as usize {
+                    if picked.is_empty() {
+                        picked = vec![0; (w * h) as usize];
+                    }
                     let name = name.and_then(|n| options.collision_layer_of(n));
                     picked[i] = kind(name.or(layer_as));
                 }
@@ -1011,11 +1094,68 @@ impl Level {
                 for [x, y, cw, ch] in rects {
                     let min = layer.offset + Vec2::new(x as f32, y as f32) * tiles.cell_size;
                     let max = min + Vec2::new(cw as f32, ch as f32) * tiles.cell_size;
-                    out.push((Rect { min, max }, name));
+                    out.push((Rect { min, max }, name, index));
                 }
             }
         }
         out
+    }
+}
+
+/// What a kind of tile does on a layer.
+#[derive(Clone, Copy)]
+struct Tile {
+    /// It holds only from above.
+    ledge: bool,
+    /// All of its cell is solid, or holds.
+    fills: bool,
+}
+
+/// What the tiles of a layer do, worked out once for each kind: a layer can
+/// have millions of them.
+struct Does<'a> {
+    level: &'a Level,
+    options: &'a LevelOptions,
+    layer_solid: bool,
+    layer_one_way: bool,
+    cell_sized: Vec<bool>,
+    /// By tileset and tile.
+    known: Vec<Vec<Option<Tile>>>,
+}
+
+impl<'a> Does<'a> {
+    fn new(level: &'a Level, layer: &Layer, tiles: &TileLayer, options: &'a LevelOptions) -> Self {
+        Self {
+            level,
+            options,
+            layer_solid: Level::layer_is_solid(layer, options),
+            layer_one_way: Level::layer_is_one_way(layer, options),
+            cell_sized: level.cell_sized(tiles),
+            known: vec![Vec::new(); level.tilesets.len()],
+        }
+    }
+
+    fn tile(&mut self, t: &PlacedTile) -> Tile {
+        let (known, id) = (&self.known[usize::from(t.tileset)], t.id as usize);
+        if let Some(Some(tile)) = known.get(id) {
+            return *tile;
+        }
+        let ledge = self.level.tile_is_one_way(self.layer_one_way, t, self.options);
+        let fills = if ledge {
+            !self.level.has_partial_shapes(t, &self.cell_sized)
+        } else {
+            self.level
+                .tile_is_solid(self.layer_solid, t, &self.cell_sized, self.options)
+        };
+        let tile = Tile { ledge, fills };
+        if t.id < MAX_TILESET_TILES {
+            let known = &mut self.known[usize::from(t.tileset)];
+            if known.len() <= id {
+                known.resize(id + 1, None);
+            }
+            known[id] = Some(tile);
+        }
+        tile
     }
 }
 
@@ -1173,6 +1313,17 @@ pub(crate) fn repack(
     gfx.update_texture(texture, &rgba);
 }
 
+/// How far a map's tiles stick out over the rows above them. The maps of a
+/// layer go just above each other, the one that does the most last.
+pub(super) fn over(map: &TileMap) -> f32 {
+    map.image_rect.map_or(0.0, |r| -r.min.y)
+}
+
+/// The `z` of the map number `i` of a layer at `z`.
+pub(super) fn stacked_z(z: f32, i: usize) -> f32 {
+    z + i as f32 * 1e-3
+}
+
 /// How the tiles placed on an object layer are drawn.
 struct ObjectLook {
     z: f32,
@@ -1183,7 +1334,7 @@ struct ObjectLook {
 
 /// A tileset's frames as a sheet: the image as it is, or, for images with
 /// a margin or spacing, its tiles copied next to each other.
-fn sheet_of(ctx: &mut Ctx, set: &Tileset) -> Result<SpriteSheet, Error> {
+pub(super) fn sheet_of(ctx: &mut Ctx, set: &Tileset) -> Result<SpriteSheet, Error> {
     let (tw, th) = (set.tile_size.x, set.tile_size.y);
     if tw == 0 || th == 0 {
         return Err(decode_error(format!("tileset {} has empty tiles", set.name)));
@@ -1273,21 +1424,50 @@ impl Ctx {
         let entities = self
             .spawn_level_parts(&level, at, &options)
             .map_err(|e| e.with_path(path))?;
-        let root = self.world.spawn((
-            Transform2D::at(at),
-            LevelRoot {
-                path: path.to_string(),
-                options,
-                properties: level.properties.clone(),
-                entities,
-                ldtk_offset,
-            },
-            NotSaved,
-        ));
+        let root = self.world.spawn((Transform2D::at(at), NotSaved));
+        self.root_level(root, path, options, level, entities, files);
+        Ok(root)
+    }
+
+    /// Makes `root` the root of a level that was just spawned.
+    fn root_level(
+        &mut self,
+        root: Entity,
+        path: &str,
+        options: LevelOptions,
+        level: Level,
+        entities: Vec<Entity>,
+        files: Vec<ReadFile>,
+    ) {
+        let level_root = LevelRoot {
+            path: path.to_string(),
+            ldtk_offset: ldtk_offset(&level, &options),
+            options,
+            properties: level.properties.clone(),
+            entities,
+        };
+        self.world.insert(root, level_root);
+        self.world.insert(root, LevelCells::new(level));
         for file in files.into_iter().filter_map(|(_, file)| file) {
             self.assets.watcher.watch(path, file, Asset::Level);
         }
-        Ok(root)
+    }
+
+    /// Spawns the level at `path` for the entity `root`, which is at `at`
+    /// already.
+    pub(super) fn spawn_level_on(
+        &mut self,
+        root: Entity,
+        at: Vec2,
+        path: &str,
+        options: LevelOptions,
+    ) -> Result<(), Error> {
+        let (level, files) = Level::read(&self.assets, path, &options)?;
+        let entities = self
+            .spawn_level_parts(&level, at, &options)
+            .map_err(|e| e.with_path(path))?;
+        self.root_level(root, path, options, level, entities, files);
+        Ok(())
     }
 
     /// Despawns a level spawned with [`spawn_level`](Self::spawn_level):
@@ -1338,16 +1518,8 @@ impl Ctx {
         let mut unknown = std::collections::BTreeMap::new();
         for (index, layer) in level.layers.iter().enumerate() {
             let z = level.layer_z(index, options);
-            let info = LevelLayer {
-                name: layer.name.clone(),
-                class: layer.class.clone(),
-                index,
-                properties: layer.properties.clone(),
-            };
-            let color = Color {
-                a: layer.tint.a * layer.opacity,
-                ..layer.tint
-            };
+            let info = LevelLayer::of(index, layer);
+            let color = layer.color();
             let origin = at + layer.offset;
             match &layer.kind {
                 LayerKind::Tiles(tiles) if layer.visible => {
@@ -1364,41 +1536,21 @@ impl Ctx {
                             Some(i) => i,
                             None => {
                                 let s = sheet(self, t.tileset)?;
-                                let mut map = TileMap::new(s, tiles.size.x, tiles.size.y);
-                                map.tile_size = tiles.cell_size;
-                                let set = &level.tilesets[usize::from(t.tileset)];
-                                let cell = tiles.cell_size;
-                                let image = set.image_rect(cell, tiles.tile_pivot);
-                                // Turned tiles don't fill cells that aren't square.
-                                if image
-                                    != (Rect {
-                                        min: Vec2::ZERO,
-                                        max: cell,
-                                    })
-                                    || cell.x != cell.y
-                                {
-                                    map.image_rect = Some(image);
-                                }
-                                map.parallax = layer.parallax;
-                                map.parallax_origin = parallax_origin;
-                                map.color = color;
-                                for (&id, tile) in &set.tiles {
-                                    map.animations.extend(tile.animation(id));
-                                }
-                                maps.push((t.tileset, map));
+                                maps.push((t.tileset, level.tile_map(layer, tiles, t.tileset, s, parallax_origin)));
                                 maps.len() - 1
                             }
                         };
                         let frame = u16::try_from(t.id).ok().filter(|&f| f != TileMap::EMPTY);
                         maps[i].1.set_flipped(t.cell.x, t.cell.y, frame, t.flip);
                     }
-                    // Stacked maps go just above their layer, those whose
-                    // tiles stick out over the rows above them last.
-                    let over = |map: &TileMap| map.image_rect.map_or(0.0, |r| -r.min.y);
                     maps.sort_by(|(_, a), (_, b)| over(a).total_cmp(&over(b)));
-                    for (i, (_, mut map)) in maps.into_iter().enumerate() {
-                        map.z = z + i as f32 * 1e-3;
-                        spawned.push(self.world.spawn((Transform2D::at(origin), map, info.clone(), NotSaved)));
+                    for (i, (set, mut map)) in maps.into_iter().enumerate() {
+                        map.z = stacked_z(z, i);
+                        let of = TilesOf(set);
+                        spawned.push(
+                            self.world
+                                .spawn((Transform2D::at(origin), map, info.clone(), of, NotSaved)),
+                        );
                     }
                 }
                 LayerKind::Image(image) if layer.visible => {
@@ -1591,35 +1743,61 @@ impl Ctx {
     /// and what is drawn on solid object layers.
     #[cfg(feature = "physics")]
     fn spawn_level_colliders(&mut self, level: &Level, at: Vec2, options: &LevelOptions, spawned: &mut Vec<Entity>) {
-        use super::classes::LevelClasses;
-        use super::shapes::{self, Piece, Placed};
-        use crate::collision::CollisionLayer;
-        use crate::physics::{Collider, RigidBody};
-        use glam::Affine2;
-        use ponko_ecs::World;
-        use std::rc::Rc;
-        let on = |name: Option<&str>| name.map_or_else(CollisionLayer::default, CollisionLayer::from);
-        for one_way in [false, true] {
-            for (r, name) in level.cell_rects(options, one_way) {
-                let (transform, body, collider) = super::colliders::rect_body(at, r);
-                let collider = Collider {
-                    one_way: one_way.then_some(Vec2::NEG_Y),
-                    ..collider.layer(on(name))
-                };
-                spawned.push(self.world.spawn((transform, body, collider, NotSaved)));
-            }
-        }
         let file = level.files.first().unwrap_or(&level.name);
         for problem in level.unknown_names(options) {
             self.level_classes.say_once(format!("level {file}: {problem}"));
         }
-        let mut spawn = |world: &mut World, transform: Transform2D, collider: Collider, ledge: bool, name| {
+        for (transform, collider, of) in self.level_bodies(level, at, options, None) {
+            spawned.push(self.spawn_level_body(transform, collider, of));
+        }
+    }
+
+    #[cfg(feature = "physics")]
+    pub(super) fn spawn_level_body(
+        &mut self,
+        transform: Transform2D,
+        collider: crate::physics::Collider,
+        of: BodyOf,
+    ) -> Entity {
+        let body = crate::physics::RigidBody::fixed();
+        self.world.spawn((transform, body, collider, of, NotSaved))
+    }
+
+    /// The colliders of layer `only` of the level, or of all of it.
+    #[cfg(feature = "physics")]
+    pub(super) fn level_bodies(
+        &mut self,
+        level: &Level,
+        at: Vec2,
+        options: &LevelOptions,
+        only: Option<usize>,
+    ) -> Vec<(Transform2D, crate::physics::Collider, BodyOf)> {
+        use super::classes::LevelClasses;
+        use super::shapes::{self, Piece, Placed};
+        use crate::collision::CollisionLayer;
+        use crate::physics::Collider;
+        use glam::Affine2;
+        use std::rc::Rc;
+        let mut bodies = Vec::new();
+        let on = |name: Option<&str>| name.map_or_else(CollisionLayer::default, CollisionLayer::from);
+        for one_way in [false, true] {
+            for (r, name, layer) in level.cell_rects(options, one_way, only) {
+                let (transform, _, collider) = super::colliders::rect_body(at, r);
+                let collider = Collider {
+                    one_way: one_way.then_some(Vec2::NEG_Y),
+                    ..collider.layer(on(name))
+                };
+                bodies.push((transform, collider, BodyOf(layer)));
+            }
+        }
+        let file = level.files.first().unwrap_or(&level.name);
+        let mut spawn = |layer: usize, transform: Transform2D, collider: Collider, ledge: bool, name| {
             let collider = Collider {
                 // Up in the world, whichever way the shape is turned.
                 one_way: ledge.then(|| Vec2::from_angle(-transform.rotation).rotate(Vec2::NEG_Y)),
                 ..collider.layer(on(name))
             };
-            spawned.push(world.spawn((transform, RigidBody::fixed(), collider, NotSaved)));
+            bodies.push((transform, collider, BodyOf(layer)));
         };
         // The shapes drawn on a tile, cut into colliders when it is first met.
         let mut cuts: BTreeMap<(u16, u32), Rc<[Piece]>> = BTreeMap::new();
@@ -1641,7 +1819,10 @@ impl Ctx {
             Rc::clone(cut)
         };
         let mut placed = Vec::new();
-        for layer in &level.layers {
+        for (index, layer) in level.layers.iter().enumerate() {
+            if only.is_some_and(|only| only != index) {
+                continue;
+            }
             let layer_as = Level::layer_collides_as(layer, options);
             for ledge in [false, true] {
                 for o in Level::colliding_objects(layer, options, ledge) {
@@ -1672,16 +1853,14 @@ impl Ctx {
                     let name = o.properties.str(COLLISION_LAYER).or(layer_as);
                     pieces.iter().for_each(|piece| piece.place(&to, &mut placed));
                     for (transform, collider) in placed.drain(..).map(Placed::body) {
-                        spawn(&mut self.world, transform, collider, ledge, name);
+                        spawn(index, transform, collider, ledge, name);
                     }
                 }
             }
             let LayerKind::Tiles(tiles) = &layer.kind else {
                 continue;
             };
-            let layer_solid = Level::layer_is_solid(layer, options);
-            let layer_one_way = Level::layer_is_one_way(layer, options);
-            let cell_sized = level.cell_sized(tiles);
+            let mut does = Does::new(level, layer, tiles, options);
             // Upright rectangles, to join the ones side by side: a body that
             // slides along doesn't catch on an edge between two tiles.
             let mut flat: Vec<((bool, Option<&str>), Rect)> = Vec::new();
@@ -1692,12 +1871,7 @@ impl Ctx {
                 if shapeless || t.cell.x >= tiles.size.x || t.cell.y >= tiles.size.y {
                     continue;
                 }
-                let ledge = level.tile_is_one_way(layer_one_way, t, options);
-                let fills = if ledge {
-                    !level.has_partial_shapes(t, &cell_sized)
-                } else {
-                    level.tile_is_solid(layer_solid, t, &cell_sized, options)
-                };
+                let Tile { ledge, fills } = does.tile(t);
                 if fills {
                     continue; // its cell, as above
                 }
@@ -1715,15 +1889,16 @@ impl Ctx {
                         flat.push(((ledge, name), r));
                     } else {
                         let (transform, collider) = piece.body();
-                        spawn(&mut self.world, transform, collider, ledge, name);
+                        spawn(index, transform, collider, ledge, name);
                     }
                 }
             }
             for ((ledge, name), r) in join_rows(flat) {
                 let (transform, collider) = Placed::Rect(r).body();
-                spawn(&mut self.world, transform, collider, ledge, name);
+                spawn(index, transform, collider, ledge, name);
             }
         }
+        bodies
     }
 
     /// Spawns every level loaded from `path` again (hot reload). On an
@@ -1744,32 +1919,25 @@ impl Ctx {
                 let offset = ldtk_offset(&level, &old.options);
                 let at = origin + offset;
                 let entities = self.spawn_level_parts(&level, at, &old.options)?;
-                replacements.push((root, at, old.entities, level.properties, offset, entities, files));
+                replacements.push((root, at, old, level, entities, files));
             }
             Ok(())
         })();
         if let Err(e) = result {
-            for (_, _, _, _, _, entities, _) in replacements {
+            for (.., entities, _) in replacements {
                 for entity in entities {
                     self.world.despawn(entity);
                 }
             }
             return Err(e.to_string());
         }
-        for (root, at, old, properties, offset, entities, files) in replacements {
-            for entity in old {
+        for (root, at, old, level, entities, files) in replacements {
+            for entity in old.entities {
                 self.world.despawn(entity);
             }
-            if let Some(r) = self.world.get_mut::<LevelRoot>(root) {
-                r.entities = entities;
-                r.properties = properties;
-                r.ldtk_offset = offset;
-            }
+            self.root_level(root, path, old.options, level, entities, files);
             if let Some(t) = self.world.get_mut::<Transform2D>(root) {
                 t.position = at;
-            }
-            for file in files.into_iter().filter_map(|(_, file)| file) {
-                self.assets.watcher.watch(path, file, Asset::Level);
             }
         }
         Ok(())

@@ -417,8 +417,51 @@ struct VertexOut {
     @location(8) @interpolate(flat) lightmap: f32,
     // The model's emissive strength (see `ponko_instance_emissive`).
     @location(9) @interpolate(flat) emissive: f32,
+    // With a tile size (see `ponko_tiled`), the third coordinate of where
+    // the pixel is in tiles; `uv` holds the other two. Else 0.
+    @location(10) tile_z: f32,
     // INSTANCE_CUSTOM_VARYING
 };
+
+// Whether the material's images repeat by size (`MaterialDesc::tile_size`)
+// instead of by the mesh's texture coordinates. `layers[0].w`: how many times
+// they repeat in a metre, negative when measured from the model.
+fn ponko_tiled() -> bool {
+    return material.layers[0].w != 0.0;
+}
+
+// Where a corner is, in tiles, along the model's own axes at its drawn size:
+// from the model's middle, or from the world's, so that boxes side by side
+// (turned the same way) go on with each other's image.
+fn ponko_tile_position(input: VertexIn) -> vec3<f32> {
+    let in = static_instance(input);
+    let scale = vec3<f32>(length(in.m0.xyz), length(in.m1.xyz), length(in.m2.xyz));
+    let per_metre = material.layers[0].w;
+    var p = in.position * scale * abs(per_metre);
+    if per_metre > 0.0 {
+        // The render origin is far away: only the part of a tile counts.
+        let axes = mat3x3<f32>(in.m0.xyz, in.m1.xyz, in.m2.xyz);
+        let at = ((in.m3.xyz - frame.render_origin.xyz) * axes) / max(scale, vec3<f32>(1e-12));
+        let far = (frame.render_origin.xyz * axes) / max(scale, vec3<f32>(1e-12));
+        p += at * per_metre + fract(far * per_metre);
+    }
+    return p;
+}
+
+// The texture coordinates of a tiled pixel: the image laid on from the side
+// its triangle faces most (a slope of 45 degrees counts as a floor), upright
+// on walls. All of a triangle takes one side, so nothing smears.
+fn ponko_tile_uv(p: vec3<f32>) -> vec2<f32> {
+    let n = cross(dpdx(p), -dpdy(p));
+    let a = abs(n) * vec3<f32>(1.0, 1.02, 0.98);
+    if a.y >= a.x && a.y >= a.z {
+        return vec2<f32>(p.x, select(-p.z, p.z, n.y >= 0.0));
+    }
+    if a.x >= a.z {
+        return vec2<f32>(select(p.z, -p.z, n.x >= 0.0), -p.y);
+    }
+    return vec2<f32>(select(-p.x, p.x, n.z >= 0.0), -p.y);
+}
 
 // The model's tint (`Model::color`) on a corner's vertex colour: all over,
 // or, for a material with a masked tint (`maps.w`), only as far as the
@@ -505,6 +548,11 @@ fn ponko_main_vertex(in: VertexIn) -> VertexOut {
     out.uv = select(v.uv, in.uv, MATERIAL_MULTI_UV);
     out.color = v.color;
     out.uv1 = v.uv1;
+    if ponko_tiled() {
+        let tile = ponko_tile_position(in);
+        out.uv = tile.xy;
+        out.tile_z = tile.z;
+    }
     out.origin = v.origin;
     out.fade = in.m1.w;
     out.lightmap = instance_lightmap(in);
@@ -533,6 +581,11 @@ fn ponko_shadow_vertex(in: VertexIn) -> VertexOut {
     out.uv = select(v.uv, in.uv, MATERIAL_MULTI_UV);
     out.color = v.color;
     out.uv1 = v.uv1;
+    if ponko_tiled() {
+        let tile = ponko_tile_position(in);
+        out.uv = tile.xy;
+        out.tile_z = tile.z;
+    }
     out.origin = v.origin;
     out.fade = in.m1.w;
     out.lightmap = 0.0;
@@ -561,7 +614,12 @@ fn fade_keeps(fade: f32, pixel: vec2<f32>) -> bool {
 }
 
 // The surface from the material and its textures, then the shader's `surface`.
-fn surface_at(in: VertexOut, front: bool) -> Surface {
+fn surface_at(corner: VertexOut, front: bool) -> Surface {
+    var in = corner;
+    if ponko_tiled() {
+        let tile = ponko_tile_uv(vec3<f32>(in.uv, in.tile_z));
+        in.uv = select(material_uv(tile), tile, MATERIAL_MULTI_UV);
+    }
     let base_uv = map_uv(in.uv, in.uv1, UV_BASE);
     let base = textureSampleBias(base_texture, material_sampler, base_uv, texture_mip_bias()) * material.color * in.color;
     var s: Surface;

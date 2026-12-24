@@ -163,6 +163,38 @@ fn it_is_used_with_the_keyboard_and_closes_as_any_screen() {
     assert!(!ui.is_screen(shop));
 }
 
+/// The key that opens a menu and the one that closes it in one frame.
+#[test]
+fn a_menu_closed_in_the_frame_it_was_opened_is_gone_too() {
+    let folder = Folder::new("at_once");
+    let path = folder.write("shop.json", SHOP);
+    let mut ui = Ui::default();
+    let screen = ui.open(&path, ScreenMode::Modal);
+    ui.close(screen);
+    let hud = ui.open_hud(&path);
+    ui.close(hud);
+    for _ in 0..40 {
+        still(&mut ui);
+    }
+    assert!(ui.widget(screen).is_none() && ui.widget(hud).is_none());
+    assert_eq!(ui.file_screen(&path), None);
+}
+
+#[test]
+fn a_node_the_game_removed_is_not_found() {
+    let folder = Folder::new("removed");
+    let path = folder.write("shop.json", SHOP);
+    let mut ui = Ui::default();
+    let shop = ui.open(&path, ScreenMode::Modal);
+    let buy = ui.find_in(shop, "buy").unwrap();
+    ui.remove(buy);
+    assert_eq!((ui.find_in(shop, "buy"), ui.find("buy")), (None, None));
+    // What a value or a click would have changed on it is let be.
+    ui.set(shop, "can_buy", true);
+    still(&mut ui);
+    assert!(!ui.action(shop, "buy"));
+}
+
 #[test]
 fn it_opens_on_the_first_button_there_is() {
     const TITLE: &str = r#"{ "kind": "panel", "children": [
@@ -382,6 +414,9 @@ fn a_saved_file_changes_the_screen_and_keeps_what_the_player_did() {
                         )
                         .replace(",\n  { \"kind\": \"button\", \"text\": \"Go\" }", "");
                     assert_ne!(changed, FORM);
+                    // Another one of the file, removed in the same moment.
+                    let spare = ui.load(&path);
+                    ui.remove(spare);
                     common::reload::rewrite(&on_disk, file(&changed));
                 }
                 4 => {

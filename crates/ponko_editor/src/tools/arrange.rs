@@ -1,8 +1,6 @@
 //! What moves the selection at once: in line with each other, equal gaps
 //! between them, down to the ground, and one more copy as far on.
 
-use std::collections::HashSet;
-
 use ponko::prelude::*;
 
 use super::gizmo::Ray;
@@ -11,6 +9,7 @@ use super::motion::{Motion, Pose};
 use super::pick;
 use crate::document::Id;
 use crate::entities;
+use crate::ids::Ids;
 use crate::level::Level;
 use crate::schema::Catalog;
 use crate::view::Kind;
@@ -99,13 +98,13 @@ pub fn drop(level: &mut Level) {
     let tree = level.doc.tree();
     let Some(stage) = level.stage_now() else { return };
     let tops = movable(level);
-    let all: HashSet<Id> = tops.iter().flat_map(|&id| tree.with_descendants(id)).collect();
+    let all: Ids = tops.iter().flat_map(|&id| tree.with_descendants(id)).collect();
     let mut moves = Vec::new();
     for id in tops {
         let Some(at) = stage.spot(id).and_then(|s| s.solid) else {
             continue;
         };
-        let own: HashSet<Id> = tree.with_descendants(id).into_iter().collect();
+        let own: Ids = tree.with_descendants(id).into_iter().collect();
         let low = pick::lowest(stage, &own).unwrap_or(at.position.y);
         let middle = at.position.y.max(low + 0.05);
         let down = Ray::new(vec3(at.position.x, middle, at.position.z), Vec3::NEG_Y);

@@ -97,27 +97,11 @@ fn a_spawner_with_a_two_second_period_makes_five_critters_in_ten_seconds() {
 }
 
 // ANCHOR: tween
-/// Slides something from one place to another, slowing down as it arrives.
-#[derive(Component)]
-struct Slide {
-    from: Vec2,
-    to: Vec2,
-    seconds: f32,
-    elapsed: f32,
-}
-
-/// 0 to 1, fast at first and gentle at the end. Swap in your favourite curve.
-fn ease_out_cubic(t: f32) -> f32 {
-    1.0 - (1.0 - t).powi(3)
-}
-
-fn slide(ctx: &mut Ctx) {
-    let dt = ctx.time.dt();
-    ctx.world.query::<(&mut Slide, &mut Transform)>().for_each(|(s, t)| {
-        s.elapsed = (s.elapsed + dt).min(s.seconds);
-        let progress = ease_out_cubic(s.elapsed / s.seconds);
-        t.position = s.from.lerp(s.to, progress);
-    });
+/// Slides a crate to `place`, slowing down as it arrives, and settles it.
+fn slide(ctx: &mut Ctx, it: Entity, place: Vec2) {
+    let there = Tween::move_to(place).seconds(1.0).ease(Ease::CUBIC_OUT);
+    let settle = Tween::scale(1.0).from(vec2(1.2, 0.8)).seconds(0.3).ease(Ease::BACK_OUT);
+    ctx.world.tween(it, there.then(settle));
 }
 // ANCHOR_END: tween
 
@@ -126,21 +110,106 @@ fn a_slide_eases_out_and_ends_exactly_on_the_target() {
     let run = |ticks| {
         let mut world = Game::new("slide", 640, 480)
             .setup(|ctx| {
-                let slide = Slide {
-                    from: Vec2::ZERO,
-                    to: vec2(100.0, 0.0),
-                    seconds: 1.0,
-                    elapsed: 0.0,
-                };
-                ctx.world.spawn((slide, Transform::at(Vec2::ZERO)));
+                let it = ctx.world.spawn((Transform::at(Vec2::ZERO),));
+                slide(ctx, it, vec2(100.0, 0.0));
             })
-            .sim_system(slide)
             .run_headless(ticks);
         world.query::<&Transform>().iter().next().unwrap().position.x
     };
     assert!(run(30) > 85.0, "half the time takes it most of the way: {}", run(30));
     assert!(run(30) < 100.0);
     assert_eq!(run(120), 100.0, "and then it stays put");
+}
+
+// ANCHOR: cutscene
+#[derive(Component)]
+struct Hero;
+
+/// What the camera looks at: the hero, or in a scene where it is led.
+#[derive(Component)]
+struct Eye;
+
+/// The controls are locked while this is there.
+struct InScene;
+
+/// The line of text on the screen.
+struct Line(&'static str);
+
+fn play_gate_scene(ctx: &mut Ctx, hero: Entity, eye: Entity, gate: Entity) {
+    let scene = Sequence::new()
+        .call(|ctx| ctx.world.insert_resource(InScene))
+        .walk_to(hero, vec2(320.0, 180.0), 80.0)
+        .tween(eye, Tween::move_to(vec2(600.0, 180.0)).seconds(1.0).ease(Ease::IN_OUT))
+        .together(|s| {
+            s.sound("gate.ogg")
+                .tween(gate, Tween::move_by(vec2(0.0, -64.0)).seconds(1.5))
+        })
+        .call(|ctx| ctx.world.insert_resource(Line("The gate is open!")))
+        .until(|ctx| ctx.input.key_pressed(Key::Enter))
+        .call(|ctx| {
+            ctx.world.remove_resource::<Line>();
+            ctx.world.remove_resource::<InScene>();
+        });
+    ctx.sequences.play("gate", &scene);
+}
+
+/// Escape does the rest at once.
+fn skip_scene(ctx: &mut Ctx) {
+    if ctx.input.key_pressed(Key::Escape) {
+        ctx.sequences.skip("gate");
+    }
+}
+
+/// Frame system: the camera and the line of text.
+fn show_scene(ctx: &mut Ctx) {
+    let in_scene = ctx.world.get_resource::<InScene>().is_some();
+    let hero = ctx
+        .world
+        .query::<(&Transform, &Hero)>()
+        .iter()
+        .next()
+        .map(|(t, _)| t.position);
+    for (at, _) in ctx.world.query::<(&mut Transform, &Eye)>().iter() {
+        if !in_scene && let Some(hero) = hero {
+            at.position = hero;
+        }
+        ctx.camera.position = at.position;
+    }
+    if let Some(line) = ctx.world.get_resource::<Line>() {
+        let foot = vec2(24.0, ctx.window_size().y - 48.0);
+        ctx.gfx.draw_text(line.0, foot, 24.0, Color::WHITE);
+    }
+}
+// ANCHOR_END: cutscene
+
+#[test]
+fn the_gate_scene_ends_the_same_way_whenever_it_is_skipped() {
+    let play = |skip: Option<u64>| {
+        let mut keys = InputScenario::new();
+        for (key, tick) in [(Key::Escape, skip), (Key::Enter, Some(500))] {
+            if let Some(tick) = tick {
+                let (down, up) = (InputEvent::Key(key, true), InputEvent::Key(key, false));
+                keys = keys.at(tick, down).at(tick + 1, up);
+            }
+        }
+        let game = Game::new("scene", 640, 360).sim_system(skip_scene).system(show_scene);
+        let world = game.input_scenario(keys).run_headless_with(600, |ctx| {
+            let hero = ctx.world.spawn((Transform::at(vec2(100.0, 180.0)), Hero));
+            let eye = ctx.world.spawn((Transform::at(vec2(100.0, 180.0)), Eye));
+            let gate = ctx.world.spawn((Transform::at(vec2(600.0, 180.0)),));
+            play_gate_scene(ctx, hero, eye, gate);
+            ctx.world.insert_resource([hero, eye, gate]);
+        });
+        assert!(world.get_resource::<InScene>().is_none() && world.get_resource::<Line>().is_none());
+        world
+            .resource::<[Entity; 3]>()
+            .map(|e| world.get::<Transform>(e).unwrap().position)
+    };
+    let played = play(None);
+    assert_eq!(played, [vec2(320.0, 180.0), vec2(600.0, 180.0), vec2(600.0, 116.0)]);
+    for skip in [2, 60, 200, 250, 400] {
+        assert_eq!(play(Some(skip)), played, "skipped in tick {skip}");
+    }
 }
 
 // ANCHOR: day_night

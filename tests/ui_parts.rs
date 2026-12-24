@@ -222,6 +222,11 @@ fn ten_thousand_rows_are_a_few_nodes_and_know_their_item() {
     assert!(says(&ui));
     fill(&mut ui, shop, [1]);
     assert!(!says(&ui));
+    // The game took the list away; the system that fills it runs on.
+    ui.remove(list);
+    fill(&mut ui, shop, []);
+    frame(&mut ui, UiInput::default());
+    assert_eq!(ui.find_in(shop, "goods"), None);
 }
 
 #[test]

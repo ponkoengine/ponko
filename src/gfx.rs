@@ -221,6 +221,14 @@ pub struct Graphics {
     pub(crate) stand_ins: crate::stand_in::StandIns,
     /// Sprite shaders and materials.
     pub(crate) sprites: crate::sprite_material::SpriteAssets,
+    /// Full-screen looks over the 2D world: bloom, a vignette, a color
+    /// table, an old television, and the game's own effects. Off by default.
+    pub post2d: crate::post2d::Post2D,
+    pub(crate) effects2d: crate::post2d::EffectAssets,
+    /// What masks this frame's draws.
+    pub(crate) masks: crate::sprite_mask::MaskTable,
+    /// Room for `follow_masks`.
+    pub(crate) masked: Vec<ponko_ecs::Entity>,
     /// 2D lighting: the ambient light, normal maps and this frame's lights.
     pub(crate) lights2d: crate::light2d::Lighting2D,
     /// The latest compile of each of the game's shaders (`Graphics::shader_status`).
@@ -1666,6 +1674,10 @@ impl Graphics {
             material_files: Default::default(),
             stand_ins: Default::default(),
             sprites: Default::default(),
+            post2d: Default::default(),
+            effects2d: Default::default(),
+            masks: Default::default(),
+            masked: Vec::new(),
             lights2d: Default::default(),
             shader_statuses: Vec::new(),
             screenshots: Vec::new(),

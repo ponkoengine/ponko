@@ -177,9 +177,9 @@ impl Ctx {
         if ui.fade_groups.is_empty() {
             return false;
         }
-        let mut groups = std::mem::take(&mut ui.fade_groups);
+        let mut groups = std::mem::take(&mut *ui.fade_groups.quiet());
         groups.retain(|&g| ui.node(g).is_some());
-        ui.fade_groups = groups;
+        *ui.fade_groups.quiet() = groups;
         let state = &mut self.ui_state.fade;
         state.layers.clear();
         state.list_of.clear();
@@ -241,7 +241,7 @@ impl Ctx {
             }
             let id = ui.visible[order];
             let of = state.layers[list - 1].opacity;
-            if let Some(n) = ui.node_mut(id) {
+            if let Some(n) = ui.node_quiet(id) {
                 state.saved.push((id, n.motion.xf.opacity));
                 n.motion.xf.opacity = (n.motion.xf.opacity / of).min(1.0);
             }
@@ -369,7 +369,7 @@ impl Ctx {
         }
         state.next_slot += state.layers.len();
         for &(id, opacity) in &state.saved {
-            if let Some(n) = ui.node_mut(id) {
+            if let Some(n) = ui.node_quiet(id) {
                 n.motion.xf.opacity = opacity;
             }
         }
@@ -549,9 +549,7 @@ mod tests {
             frame(&mut ctx, 0.0);
             ctx.ui.animate(
                 group,
-                UiTween::opacity(0.0)
-                    .seconds(1.0)
-                    .with_ease(crate::skeleton2d::Bezier::LINEAR),
+                UiTween::opacity(0.0).seconds(1.0).ease(crate::tween::Ease::LINEAR),
             );
             frame(&mut ctx, 0.1);
             let mut redrawn = 0;
@@ -693,15 +691,13 @@ mod tests {
         ctx.ui.set_fade_as_group(inner, true);
         ctx.ui.animate(
             inner,
-            UiTween::opacity(0.2)
-                .seconds(1.0)
-                .with_ease(crate::skeleton2d::Bezier::LINEAR),
+            UiTween::opacity(0.2).seconds(1.0).ease(crate::tween::Ease::LINEAR),
         );
         ctx.ui.animate(
             inner,
             UiTween::offset(vec2(100.0, 50.0))
                 .seconds(1.0)
-                .with_ease(crate::skeleton2d::Bezier::LINEAR),
+                .ease(crate::tween::Ease::LINEAR),
         );
         let first = frame(&mut ctx, 0.05);
         let (_, _, kept) = one_layer(&first).0;
