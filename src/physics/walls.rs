@@ -19,6 +19,12 @@ fn from(v: rp::Vector) -> Vec3 {
     Vec3::new(v.x, v.y, 0.0)
 }
 
+impl Physics {
+    fn wall_changes(&self) -> u64 {
+        self.fixed_changes
+    }
+}
+
 fn large(size: Vec3, pushed: bool) -> bool {
     let least = if pushed {
         LEAST_PUSHED

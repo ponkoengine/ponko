@@ -847,7 +847,13 @@ impl PrecipitationDraw {
     /// coordinates) with the world's origin at `origin`; `None` when
     /// nothing shows.
     #[doc(hidden)]
-    pub fn new(p: &Precipitation, weather: &Weather, camera: &super::Camera3D, origin: DVec3) -> Option<Self> {
+    pub fn new(
+        p: &Precipitation,
+        roofs: &[PrecipitationCover],
+        weather: &Weather,
+        camera: &super::Camera3D,
+        origin: DVec3,
+    ) -> Option<Self> {
         let (fov_y, rotation, camera) = (camera.fov_y, camera.rotation, camera.position);
         let s = p.sanitized();
         let drawn = weather.intensity * s.count as f32;
@@ -894,11 +900,19 @@ impl PrecipitationDraw {
         } else {
             PrecipitationLayer::default()
         };
+        let xz = Vec2::new(camera.x, camera.z);
+        // Of the roofs the engine found, those found around this camera.
+        let off = |c: &&PrecipitationCover| {
+            let size = Vec2::new(c.columns as f32, c.rows() as f32) * c.cell;
+            (c.corner + size * 0.5).distance_squared(xz)
+        };
+        let nearest = || roofs.iter().min_by(|a, b| off(a).total_cmp(&off(b)));
         let cover = p
             .cover
             .as_ref()
+            .or_else(nearest)
             .filter(|c| c.usable())
-            .map(|c| (c.clone(), c.corner - Vec2::new(camera.x, camera.z), c.base - camera.y));
+            .map(|c| (c.clone(), c.corner - xz, c.base - camera.y));
         Some(Self {
             snow: s.kind == PrecipitationKind::Snow,
             layers: [near, distant],
@@ -992,7 +1006,7 @@ mod tests {
     }
 
     fn camera_draw(p: &Precipitation, weather: &Weather, camera: Vec3, origin: DVec3) -> PrecipitationDraw {
-        PrecipitationDraw::new(p, weather, &camera_at(camera), origin).expect("something falls")
+        PrecipitationDraw::new(p, &[], weather, &camera_at(camera), origin).expect("something falls")
     }
 
     fn full() -> Weather {
@@ -1185,15 +1199,16 @@ mod tests {
     fn nothing_is_drawn_without_intensity_or_colour() {
         let rain = Precipitation::rain();
         let none = Weather::default();
-        assert!(PrecipitationDraw::new(&rain, &none, &camera_at(Vec3::ZERO), DVec3::ZERO).is_none());
+        assert!(PrecipitationDraw::new(&rain, &[], &none, &camera_at(Vec3::ZERO), DVec3::ZERO).is_none());
         let clear = rain.clone().with_color(Color::rgba(1.0, 1.0, 1.0, 0.0));
-        assert!(PrecipitationDraw::new(&clear, &full(), &camera_at(Vec3::ZERO), DVec3::ZERO).is_none());
+        assert!(PrecipitationDraw::new(&clear, &[], &full(), &camera_at(Vec3::ZERO), DVec3::ZERO).is_none());
         let half = Weather {
             intensity: 0.5,
             ..Weather::default()
         };
         let d = PrecipitationDraw::new(
             &rain.clone().with_count(1001),
+            &[],
             &half,
             &camera_at(Vec3::ZERO),
             DVec3::ZERO,
@@ -1238,11 +1253,11 @@ mod tests {
             .with_map(PrecipitationMap::new(Vec2::ZERO, 10.0, 40, vec![0.5; 1600]));
         let mut w = full();
         let (home, there) = (camera_at(Vec3::ZERO), camera_at(Vec3::new(1.0, 200.0, 3.0)));
-        let _ = PrecipitationDraw::new(&rain, &w, &home, DVec3::ZERO);
+        let _ = PrecipitationDraw::new(&rain, &[], &w, &home, DVec3::ZERO);
         let ((), allocations) = crate::three::test_alloc::count_allocations(|| {
             for i in 0..100 {
                 w.advance(Some(&rain), 0.016);
-                let d = PrecipitationDraw::new(&rain, &w, &there, DVec3::ZERO);
+                let d = PrecipitationDraw::new(&rain, &[], &w, &there, DVec3::ZERO);
                 std::hint::black_box(d);
                 let window = MapWindow::around(Some(&rain), Vec3::new(i as f32 * 3.0, 0.0, 0.0));
                 std::hint::black_box(window);
@@ -1380,6 +1395,7 @@ mod tests {
         // The control: without a distant layer nothing is drawn up there.
         let none = PrecipitationDraw::new(
             &rain.clone().with_distant_radius(0.0),
+            &[],
             &w,
             &camera_at(Vec3::new(0.0, 3010.0, 0.0)),
             DVec3::ZERO,
