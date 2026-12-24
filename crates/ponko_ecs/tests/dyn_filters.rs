@@ -223,6 +223,14 @@ fn compile_fails_where_the_typed_filters_panic() {
     struct C7;
     #[derive(Component)]
     struct C8;
+    #[derive(Component)]
+    struct C9;
+    #[derive(Component)]
+    struct C10;
+    #[derive(Component)]
+    struct C11;
+    #[derive(Component)]
+    struct C12;
     let mut w = World::new();
     let i = ids(&mut w);
     let c = [
@@ -235,21 +243,25 @@ fn compile_fails_where_the_typed_filters_panic() {
         w.register::<C6>(),
         w.register::<C7>(),
         w.register::<C8>(),
+        w.register::<C9>(),
+        w.register::<C10>(),
+        w.register::<C11>(),
+        w.register::<C12>(),
     ];
 
-    // 8 `With` components are fine, 9 are too many; the same for `Without`.
+    // 8 `With` components are fine, 9 are too many; of `Without`, 12 and 13.
     assert!(All(c[..8].iter().map(|&id| Has(id)).collect()).compile().is_ok());
     assert_eq!(
-        All(c.iter().map(|&id| Has(id)).collect()).compile().err(),
+        All(c[..9].iter().map(|&id| Has(id)).collect()).compile().err(),
         Some(FilterError::TooManyWith)
     );
-    assert!(All(c[..8].iter().map(|&id| Lacks(id)).collect()).compile().is_ok());
+    assert!(All(c[..12].iter().map(|&id| Lacks(id)).collect()).compile().is_ok());
     assert_eq!(
         All(c.iter().map(|&id| Lacks(id)).collect()).compile().err(),
         Some(FilterError::TooManyWithout)
     );
-    // The typed path has the same boundary: 8 distinct (and a repeat) fit, a
-    // 9th distinct component panics, for `With` and for `Without`.
+    // The typed path has the same boundary: 8 `With` or 12
+    // `Without` (and a repeat) fit, one more distinct component panics.
     macro_rules! eight {
         ($w:expr, $f:ident) => {
             $w.query::<Entity>()
@@ -261,20 +273,27 @@ fn compile_fails_where_the_typed_filters_panic() {
             if with {
                 let _ = eight!(w, With).filter::<With<C0>>();
             } else {
-                let _ = eight!(w, Without).filter::<Without<C0>>();
+                let _ = eight!(w, Without)
+                    .filter::<(Without<C8>, Without<C9>, Without<C10>, Without<C11>)>()
+                    .filter::<Without<C0>>();
             }
         }));
-        assert!(fits.is_ok(), "8 `{name}` plus a repeat is within the limit");
+        assert!(
+            fits.is_ok(),
+            "as many `{name}` as fit plus a repeat are within the limit"
+        );
         let panics = catch_unwind(AssertUnwindSafe(|| {
             if with {
                 let _ = eight!(w, With).filter::<With<C8>>();
             } else {
-                let _ = eight!(w, Without).filter::<Without<C8>>();
+                let _ = eight!(w, Without)
+                    .filter::<(Without<C8>, Without<C9>, Without<C10>, Without<C11>)>()
+                    .filter::<Without<C12>>();
             }
         }));
         assert!(
             panics.is_err(),
-            "the 9th distinct `{name}` component panics, where compile fails"
+            "one distinct `{name}` component too many panics, where compile fails"
         );
     }
     // A tuple of 8 plus a ninth in another filter call, as one list of nine.

@@ -777,7 +777,7 @@ cargo test --test coin_dash                  # the whole game, headlessly
 ```
 
 Move with the arrow keys, WASD or the left stick; Enter starts; Esc pauses; `O`
-opens the settings, where the language button switches between English and
+opens the settings, where the Language tab switches between English and
 Arabic (Arabic needs the `text-shaping` feature, which the package and the web
 build turn on; see [Localization](localization.md)). A round is eight coins in twenty seconds. The best time and
 the high score are saved (see [Your files](#your-files)).
@@ -912,69 +912,41 @@ asset was fetched and decoded as 32 x 32, that the simulation advances, that a
 click and keys arrive, and that the screen the game reports follows them
 (the `coin_dash` entry of `web/smoke/fixtures.json`: `--press Enter=screen:Playing
 --press Escape=screen:Paused --press Q=screen:Title --press O=screen:Settings
---press Escape=screen:Title`), that after a page reload the settings saved
-when the settings screen was left come back from the browser's storage
+--press ArrowLeft=screen:Settings --press Escape=screen:Title`), that after a
+page reload the volume turned down there comes back from the browser's storage
 (`afterReload`: `settings_at_start:Loaded`, `storage:persistent`), then that
 the canvas is not blank. The game
 publishes its state on `<html data-smoke>` in the fixture's format plus the
 screen name, and the GPU the engine opened on `<html data-smoke-gpu>`
 (`publish_web_state`).
 
-## UI scaling, rebinding and navigation
+## Settings: volume, language, keys
 
-The settings screen (`examples/coin_dash/settings.rs`) is the engine's
-[retained UI](ui.md), and shows three things the engine already has:
-
-**Navigation.** Tab and Shift-Tab, the arrow keys or the d-pad move the focus;
-Enter, Space or South press the focused control; Escape or East closes the
-screen; the list of controls scrolls to keep the focus in view; the slider
-changes by 0.05 on left and right. The game writes no navigation code, only
-the reaction to the events. The tests drive it with the input the engine would
-build, and find controls by their accessible names (so they also check that
-every control has a useful one: the key buttons read "Confirm key: Enter", not
-just "Enter"):
+The game writes no settings of its own. One line on the builder keeps the
+player's choices, and the settings screen is the engine's
+[options page](options-page.md):
 
 ```rust
-{{#include ../../tests/coin_dash.rs:ui_drive}}
+{{#include ../../examples/coin_dash/game.rs:settings}}
 ```
 
-**UI scale.** `Ui::set_scale` scales the screen's geometry, text and hit
-testing together; the scale buttons step through 75%, 100%, 125% and 150%. The
-text the game draws itself (`hud`) multiplies its sizes by the same factor, and a
-test measures every screen's lines at every scale and fails if one is wider or
-taller than the window. The scale is saved.
-
-**Rebinding.** The installed `ActionMap` is the one record of what is bound.
-At startup `bindings_for` turns the saved `Controls` (a key and a gamepad
-button per control) into a map and `ctx.input.set_actions` installs it. The
-settings screen shows the keys it reads back from `ctx.input.actions()` with
-`Controls::from_bindings`, so a binding installed some other way (a
-user-edited actions file, say) shows up as it is. Pressing a control's button
-opens a small modal prompt (a screen with nothing to focus, so no key can press
-a button behind it), and the next key or button pressed is the answer: the
-prompt reads it from `ctx.input.pressed_this_frame()` (see [Named input
-actions](actions.md#rebinding-screens-what-was-just-pressed)), so it lists no
-keys and polls nothing. The
-check runs against what the map binds now, `ctx.input.set_action` replaces
-only the action that control feeds (its `ActionId` stays valid), and the copy
-saved with the other settings is read back from the map. The hints on the
-title, pause and result screens show the current keys.
+What is left is what only this game knows: its controls,
 
 ```rust
-{{#include ../../examples/coin_dash/settings.rs:set_key}}
+{{#include ../../examples/coin_dash/settings.rs:bindings}}
 ```
 
-```rust
-{{#include ../../examples/coin_dash/settings.rs:bindings_for}}
-```
+and what they are called on the page:
 
 ```rust
-{{#include ../../examples/coin_dash/settings.rs:from_bindings}}
+{{#include ../../examples/coin_dash/settings.rs:page}}
 ```
 
-```rust
-{{#include ../../examples/coin_dash/settings.rs:rebind}}
-```
+The player's volumes go on top of the game's mix, the text the game draws itself
+(`hud`) follows the player's text size with `ctx.ui.scale()`, and the hints on the
+title and result screens name the key or button the player has now
+(`ctx.binding_label`). A test gives an action another key and starts the game
+again:
 
 ```rust
 {{#include ../../tests/coin_dash.rs:rebind_test}}
@@ -982,31 +954,11 @@ title, pause and result screens show the current keys.
 
 ### Limitations
 
-- **Rebinding**: one key and one gamepad button per control, read by the
-  game from the first gamepad slot (the prompt listens on every slot, but the
-  binding is made for slot 0); the left stick, the arrow keys, Space and P are
-  fixed; there are no mouse bindings; a key or button another control uses is
-  refused (swap in two steps) rather than swapped.
-  **Reserved for the menus**: Escape and Tab on the keyboard, and East and the
-  four d-pad directions on the gamepad. They can't be bound to a control
-  (the prompt, the model and a hand-edited `settings.json` all refuse them),
-  because the retained UI navigates with them and a screen that rebinds its own
-  navigation keys could lock the player out. The one exception is Pause: it
-  starts on Escape, and once moved elsewhere **Reset to defaults** is the only
-  way to give it Escape back. Key names are physical positions on a US layout
-  (`Key::Q` is where Q is on QWERTY, whatever is printed on the key). The
-  gamepad prompt was exercised only with synthetic events: there is no
-  controller on the build machines.
-- **Scale**: four steps, 75 to 150%; the window isn't resized, and the largest
-  step is what the title screen's text still fits. The engine scales the
-  retained UI; the immediate-mode calls (`draw_text`, `ui_label`) aren't scaled
-  by it, so the game scales its own.
-- **Navigation** is tested with the `UiInput` the engine builds from keys and
-  pad buttons, not with operating-system events. The game is built without
-  the `accessibility` feature, so no screen reader reads it: its accessible
-  names and roles are checked through the platform-neutral snapshot only.
-- **Tests** of the retained UI drive `Ui::frame` by hand, because
-  `run_headless` runs simulation systems only (no frame systems, no UI frame).
+- **Controllers** were tried only with synthetic events: there is none on the
+  build machines.
+- **Screen readers**: the game is built without the `accessibility` feature. The
+  names and roles of the page's controls are checked through the
+  platform-neutral snapshot only.
 - **The window walk-through** can't be pixel-checked: it proves the program
   opens a window, loads its asset and draws frames.
 

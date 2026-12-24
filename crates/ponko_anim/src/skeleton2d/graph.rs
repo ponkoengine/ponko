@@ -1,16 +1,17 @@
 //! The 2D state machine: states that play a clip or a 1D blend of clips,
 //! with the shared parameters, conditions and transitions of
-//! [`anim`](crate::anim).
+//! [`anim`](crate::graph).
 
 use std::sync::Arc;
 
 use super::data::{SkeletonError, err};
-use crate::anim::graph::{check_parameters, check_transitions, expect_kind};
-use crate::anim::{AnimationGraphError, AnimationParameter, AnimationTransition, ParamId, StateId};
+use crate::graph::{AnimationGraphError, AnimationParameter, AnimationTransition, ParamId, StateId};
+use crate::graph::{check_parameters, check_transitions, expect_kind};
 
 /// What a [`SkeletonState`] plays.
 ///
 /// ```
+/// # use ponko_anim::ponko;
 /// use ponko::anim::ParamId;
 /// use ponko::skeleton2d::SkeletonMotion;
 /// // Clip 0 standing, 1 walking at speed 80, 2 running at 200.
@@ -41,6 +42,7 @@ pub enum SkeletonMotion {
 /// state at normal speed.
 ///
 /// ```
+/// # use ponko_anim::ponko;
 /// use ponko::skeleton2d::{SkeletonMotion, SkeletonState};
 /// let jump = SkeletonState::new("jump", SkeletonMotion::Clip(3)).once();
 /// assert!(!jump.looping);
@@ -89,6 +91,7 @@ impl SkeletonState {
 /// clock.
 ///
 /// ```
+/// # use ponko_anim::ponko;
 /// use ponko::anim::{AnimationCondition, AnimationParameter, AnimationTransition, ParamId, StateId};
 /// use ponko::skeleton2d::{SkeletonGraph, SkeletonMotion, SkeletonState};
 /// let graph = SkeletonGraph::new(
@@ -176,11 +179,11 @@ impl SkeletonGraph {
     /// resolve it once and keep the id.
     ///
     /// # Errors
-    /// [`ErrorKind::NotFound`](crate::error::ErrorKind::NotFound) for a name
+    /// [`ErrorKind::NotFound`](ponko_base::error::ErrorKind::NotFound) for a name
     /// no parameter has; its message lists the parameters.
-    pub fn try_parameter(&self, name: &str) -> Result<ParamId, crate::error::Error> {
+    pub fn try_parameter(&self, name: &str) -> Result<ParamId, ponko_base::error::Error> {
         self.parameter(name).ok_or_else(|| {
-            crate::error::Error::unknown_name("animation parameter", name, self.names.iter().map(|n| &**n))
+            ponko_base::error::Error::unknown_name("animation parameter", name, self.names.iter().map(|n| &**n))
         })
     }
 
@@ -188,11 +191,11 @@ impl SkeletonGraph {
     /// once and keep the id.
     ///
     /// # Errors
-    /// [`ErrorKind::NotFound`](crate::error::ErrorKind::NotFound) for a name
+    /// [`ErrorKind::NotFound`](ponko_base::error::ErrorKind::NotFound) for a name
     /// no state has; its message lists the states.
-    pub fn try_state(&self, name: &str) -> Result<StateId, crate::error::Error> {
+    pub fn try_state(&self, name: &str) -> Result<StateId, ponko_base::error::Error> {
         self.state(name).ok_or_else(|| {
-            crate::error::Error::unknown_name("animation state", name, self.states.iter().map(|s| &*s.name))
+            ponko_base::error::Error::unknown_name("animation state", name, self.states.iter().map(|s| &*s.name))
         })
     }
 

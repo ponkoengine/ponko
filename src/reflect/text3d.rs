@@ -6,11 +6,12 @@ use ponko_macros::Describe;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::floats::{self, from_json};
-use super::{ByFile, Names, add_by_file};
+use super::names::Names;
+use super::{ByFile, add_by_file};
 use crate::color::Color;
 use crate::d3::Text as Text3D;
 use crate::text::{Font, TextAlign};
+use ponko_base::floats::{self, from_json};
 
 /// The reflected name.
 pub(crate) const NAME: &str = "Text3D";

@@ -75,7 +75,7 @@ mod sealed {
 #[cfg_attr(not(feature = "3d"), doc = " `Material`, `Shader`, `RenderTarget`,")]
 #[cfg_attr(
     feature = "3d",
-    doc = " [`Compute`](crate::render::Compute), [`Effect`](crate::render::Effect),"
+    doc = " [`Compute`](crate::render::Compute), [`Effect`](crate::d3::Effect),"
 )]
 #[cfg_attr(not(feature = "3d"), doc = " `Compute`, `Effect`,")]
 #[cfg_attr(
@@ -866,9 +866,9 @@ id_handle!(
 #[cfg(feature = "3d")]
 mod three {
     use super::*;
+    use crate::d3::Effect;
     use crate::render::Compute;
     use crate::render::Crowd;
-    use crate::render::Effect;
     use crate::render::GpuBuffer;
     use crate::render::InstanceBatch;
     use crate::render::InstanceCell;

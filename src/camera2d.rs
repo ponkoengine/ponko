@@ -6,6 +6,7 @@ use glam::{Mat4, Vec2, vec4};
 
 use crate::camera::follow2d::PixelPerfect2D;
 use crate::camera::{Rect, RenderLayers, Viewport};
+use crate::color::Color;
 
 /// Which part of the world the window shows: [`ctx.camera`](crate::ctx::Ctx::camera).
 ///
@@ -39,6 +40,10 @@ pub struct Camera2D {
     /// other layers (see [`Graphics::set_layers`](crate::gfx::Graphics::set_layers))
     /// don't show through it.
     pub layers: RenderLayers,
+    /// Show exactly the picture the game is made for, with bars of this color
+    /// around it. Set by [`Game::with_bars`](crate::Game::with_bars); a game
+    /// may offer it as a setting. The main camera's counts for every view.
+    pub bars: Option<Color>,
     /// The window's size in logical pixels, kept up to date by the engine;
     /// its part of it comes from `rect`.
     window: Vec2,
@@ -77,6 +82,7 @@ impl Camera2D {
             zoom: 1.0,
             rect: Viewport::FULL,
             layers: RenderLayers::ALL,
+            bars: None,
             window: viewport,
             density: 1.0,
             made_for: None,
@@ -163,7 +169,41 @@ impl Camera2D {
 
     /// Its part of the window's top-left corner, in logical pixels.
     fn origin(&self) -> Vec2 {
-        self.rect.pixels(self.window).min
+        self.screen_rect().min
+    }
+
+    /// The part of the window, in logical pixels, that the picture has: all
+    /// of it, unless there are [bars](Self::bars) around it.
+    pub(crate) fn picture(&self) -> Option<Rect> {
+        self.bars?;
+        Some(match self.made_for? {
+            MadeFor::Pixels(pixels) => pixels.picture(self.window, self.density),
+            MadeFor::Size(size) => {
+                let physical = self.window * self.density;
+                let size = (size * MadeFor::Size(size).zoom(physical, 1.0)).round().min(physical);
+                let min = ((physical - size) / 2.0).floor().max(Vec2::ZERO);
+                Rect {
+                    min: min / self.density,
+                    max: (min + size) / self.density,
+                }
+            }
+        })
+    }
+
+    /// The world size of one of the display's pixels, in a pixel-art game.
+    pub(crate) fn pixel(&self) -> Option<f32> {
+        let pixels = matches!(self.made_for, Some(MadeFor::Pixels(_)));
+        pixels.then(|| 1.0 / (self.zoom * self.density).max(1e-6))
+    }
+
+    /// Its part of the window, with bars counted.
+    pub(crate) fn window_part(&self) -> Viewport {
+        if self.picture().is_none() {
+            return self.rect;
+        }
+        let (r, window) = (self.screen_rect(), self.window.max(Vec2::ONE));
+        let (min, size) = (r.min / window, r.size() / window);
+        Viewport::new(min.x, min.y, size.x, size.y)
     }
 
     /// The part of the window it draws into, in logical pixels (the whole
@@ -177,7 +217,16 @@ impl Camera2D {
     /// ```
     #[must_use]
     pub fn screen_rect(&self) -> Rect {
-        self.rect.pixels(self.window)
+        match self.picture() {
+            None => self.rect.pixels(self.window),
+            Some(picture) => {
+                let part = self.rect.pixels(picture.size());
+                Rect {
+                    min: picture.min + part.min,
+                    max: picture.min + part.max,
+                }
+            }
+        }
     }
 
     /// The size in pixels of the part of the window it draws into: the
@@ -192,7 +241,7 @@ impl Camera2D {
     /// ```
     #[must_use]
     pub fn viewport(&self) -> Vec2 {
-        self.rect.pixels(self.window).size()
+        self.screen_rect().size()
     }
 
     /// The world point under window pixel `screen`.

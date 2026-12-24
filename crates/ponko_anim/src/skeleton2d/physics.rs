@@ -21,6 +21,7 @@ use glam::{Affine2, Mat2, Vec2};
 /// (down, +y) are scaled by `reference_scale`.
 ///
 /// ```
+/// # use ponko_anim::ponko;
 /// use ponko::skeleton2d::PhysicsConstraint;
 /// let mut tail = PhysicsConstraint::new("tail", 3);
 /// tail.rotate = 1.0; // it swings

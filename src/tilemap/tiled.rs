@@ -607,7 +607,7 @@ pub(crate) fn gids(layer: &Value, data: &Value, path: &str) -> Result<Vec<u32>, 
 }
 
 /// Inherited from groups: offset, parallax, opacity, tint, visibility and
-/// what says how it collides and is sorted.
+/// what says how it collides, is sorted and blocks light.
 #[derive(Clone)]
 struct Inherited {
     offset: Vec2,
@@ -619,7 +619,7 @@ struct Inherited {
 }
 
 /// The properties of a layer that its group may set for it.
-const PASSED_ON: [&str; 5] = ["solid", "collides", "one_way", "collision_layer", "y_sort"];
+const PASSED_ON: [&str; 6] = ["solid", "collides", "one_way", "collision_layer", "y_sort", "shadows"];
 
 struct MapReader<'r, 'a> {
     path: String,

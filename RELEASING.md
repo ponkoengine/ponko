@@ -280,9 +280,8 @@ kept 7 days), delete the branch, and attach it with the other five.
 There is no CI, and GitHub Actions stays off. At a release, hosted runners
 may do what the maintainers' machines can't: the Linux x86_64 checks
 (`ubuntu-24.04`), the Windows on Arm C library archive (`windows-11-arm`)
-and the Linux first run from crates.io. The workflow,
-`scripts/release-matrix.yml`, is generated from `scripts/checks.yml` by
-`scripts/release-matrix.py`. Nothing in it runs by default: the branch it is
+and the Linux first run from crates.io. `scripts/release-matrix.py`
+writes the workflow from `scripts/checks.yml` when it is needed. Nothing in it runs by default: the branch it is
 pushed on, `release-matrix/<markers>/<version>` (markers joined by `+`),
 marks each part to run.
 
@@ -314,7 +313,7 @@ The rules:
 ```sh
 # the maintainer: Settings, Actions, General: allow actions
 git switch --detach vV          # or the release branch, before tagging
-mkdir -p .github/workflows && cp scripts/release-matrix.yml .github/workflows/
+python3 scripts/release-matrix.py write
 git switch -c release-matrix/linux-all/V
 git add .github/workflows/release-matrix.yml && git commit -m "Release CI for V"
 git push origin release-matrix/linux-all/V
@@ -360,7 +359,7 @@ silently lose a check.
 ## One-time setup (a maintainer, in settings)
 
 1. **crates.io ownership**: every maintainer who publishes is an owner of
-   each of the twelve crates `ponko`, `ponko_aseprite`, `ponko_base`, `ponko_cli`,
+   each of the thirteen crates `ponko`, `ponko_anim`, `ponko_aseprite`, `ponko_base`, `ponko_cli`,
    `ponko_ecs`, `ponko_ffi`, `ponko_image_diff`, `ponko_lobby`,
    `ponko_macros`, `ponko_mcp`, `ponko_net`, `ponko_unity` (and every crate added to the
    release later; `cargo owner --add <user> <crate>`). A crate's first

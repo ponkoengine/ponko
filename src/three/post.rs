@@ -67,7 +67,8 @@ pub enum AntiAliasing {
 /// How a 3D frame drawn below the window's size ([`Post::render_scale`]
 /// under 1) is brought up to it ([`Post::upscaler`]).
 /// ```
-/// use ponko::render::{AntiAliasing, Post, Upscaler};
+/// use ponko::d3::Post;
+/// use ponko::render::{AntiAliasing, Upscaler};
 /// assert_eq!(Upscaler::default(), Upscaler::Bilinear);
 /// let mut post = Post::default();
 /// // Draw two thirds of the pixels across and rebuild the rest over time.
@@ -233,7 +234,7 @@ impl Default for AmbientOcclusion {
 /// default, which changes nothing).
 /// ```
 /// use ponko::prelude::*;
-/// let mut post = ponko::render::Post::default();
+/// let mut post = ponko::d3::Post::default();
 /// assert!(post.split_toning.is_neutral());
 /// post.split_toning.shadows = Color::rgb(0.35, 0.5, 0.6); // teal
 /// post.split_toning.highlights = Color::rgb(0.65, 0.5, 0.35); // orange
@@ -289,7 +290,7 @@ impl SplitToning {
 /// faint fringe in it.
 /// ```
 /// use ponko::prelude::*;
-/// let mut post = ponko::render::Post::default();
+/// let mut post = ponko::d3::Post::default();
 /// assert!(!post.depth_of_field.enabled);
 /// post.depth_of_field.enabled = true;
 /// post.depth_of_field.focus_distance = 4.0; // the person talking
@@ -393,7 +394,8 @@ impl DepthOfField {
 /// of each small pass (the guide has the numbers). It works on every GPU
 /// tier, WebGL2 included: it uses render passes only.
 /// ```
-/// use ponko::render::{AutoExposure, Post};
+/// use ponko::d3::Post;
+/// use ponko::render::AutoExposure;
 /// let mut post = Post::default();
 /// assert!(!post.auto_exposure.enabled);
 /// post.auto_exposure = AutoExposure { enabled: true, max: 6.0, ..Default::default() };
@@ -439,7 +441,8 @@ pub struct AutoExposure {
 /// the rest it corrects, and whether it eases in. The default corrects
 /// every difference at a steady speed, as auto exposure does without it.
 /// ```
-/// use ponko::render::{AutoExposure, Post};
+/// use ponko::d3::Post;
+/// use ponko::render::AutoExposure;
 /// let mut post = Post::default();
 /// post.auto_exposure = AutoExposure { enabled: true, ..Default::default() };
 /// // Within a stop of grey nothing changes; past it, half the rest.
@@ -678,7 +681,7 @@ pub struct Post {
     /// it needs compute shaders.
     /// ```
     /// use ponko::prelude::*;
-    /// let mut post = ponko::render::Post::default();
+    /// let mut post = ponko::d3::Post::default();
     /// assert_eq!((post.ssr, post.ssr_max_distance), (1.0, 30.0));
     /// post.ssr = 0.0; // only the sky and the reflection probes
     /// ```
@@ -704,7 +707,7 @@ pub struct Post {
     /// exactly as without the setting. Only matters where [`ssr`](Self::ssr)
     /// is on.
     /// ```
-    /// let mut post = ponko::render::Post::default();
+    /// let mut post = ponko::d3::Post::default();
     /// assert!(!post.ssr_thin_objects);
     /// (post.ssr, post.ssr_thin_objects) = (1.0, true); // a railing over a polished floor
     /// ```
@@ -725,7 +728,7 @@ pub struct Post {
     /// matters where [`ssr`](Self::ssr) is on, and only in the main view
     /// (not in held items or target cameras).
     /// ```
-    /// let mut post = ponko::render::Post::default();
+    /// let mut post = ponko::d3::Post::default();
     /// assert!(!post.ssr_transparent);
     /// (post.ssr, post.ssr_transparent) = (1.0, true); // a pond reflecting the shore
     /// ```
@@ -826,7 +829,7 @@ pub struct Post {
     /// ```no_run
     /// # use ponko::prelude::*;
     /// # fn f(ctx: &mut Ctx) {
-    /// assert_eq!(ponko::render::Post::default().chromatic_aberration, 0.0);
+    /// assert_eq!(ponko::d3::Post::default().chromatic_aberration, 0.0);
     /// let speed = &mut ctx.scene3d.post;
     /// (speed.chromatic_aberration, speed.lens_distortion, speed.lens_scale) = (0.8, -0.26, 1.04);
     /// # }
@@ -859,7 +862,7 @@ pub struct Post {
     /// on, after depth of field: 12 color reads per pixel. Off, nothing. A
     /// still camera blurs nothing, but the pass still runs.
     /// ```
-    /// let mut post = ponko::render::Post::default();
+    /// let mut post = ponko::d3::Post::default();
     /// assert_eq!(post.motion_blur, 0.0);
     /// post.motion_blur = 0.5; // a typical shutter
     /// ```
@@ -870,7 +873,7 @@ pub struct Post {
     /// tone mapping, in the same pass: no pass of its own, and nothing
     /// while it is 0.
     /// ```
-    /// let mut post = ponko::render::Post::default();
+    /// let mut post = ponko::d3::Post::default();
     /// (post.film_grain, post.film_grain_response) = (0.3, 0.8);
     /// ```
     pub film_grain: f32,
@@ -926,18 +929,18 @@ impl Default for Post {
 impl Post {
     /// Smallest [`render_scale`](Self::render_scale).
     /// ```
-    /// assert_eq!(ponko::render::Post::MIN_RENDER_SCALE, 0.25);
+    /// assert_eq!(ponko::d3::Post::MIN_RENDER_SCALE, 0.25);
     /// ```
     pub const MIN_RENDER_SCALE: f32 = MIN_RENDER_SCALE;
     /// Largest [`render_scale`](Self::render_scale).
     /// ```
-    /// assert_eq!(ponko::render::Post::MAX_RENDER_SCALE, 2.0);
+    /// assert_eq!(ponko::d3::Post::MAX_RENDER_SCALE, 2.0);
     /// ```
     pub const MAX_RENDER_SCALE: f32 = MAX_RENDER_SCALE;
     /// The longest [`motion_blur`](Self::motion_blur) smear, as a share of
     /// the screen's height.
     /// ```
-    /// assert_eq!(ponko::render::Post::MAX_MOTION_BLUR, 0.05);
+    /// assert_eq!(ponko::d3::Post::MAX_MOTION_BLUR, 0.05);
     /// ```
     pub const MAX_MOTION_BLUR: f32 = 0.05;
 
@@ -971,7 +974,7 @@ impl Post {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// let mut post = ponko::render::Post::default();
+    /// let mut post = ponko::d3::Post::default();
     /// post.render_scale = 0.5;
     /// assert_eq!(post.render_size((1920, 1080)), (960, 540));
     /// ```
@@ -986,7 +989,7 @@ impl Post {
     /// ```no_run
     /// # use ponko::prelude::*;
     /// # fn f(ctx: &mut Ctx) {
-    /// let (w, h, pixels) = ponko::render::Post::neutral_lut(32);
+    /// let (w, h, pixels) = ponko::d3::Post::neutral_lut(32);
     /// ctx.scene3d.post.lut = Some(ctx.gfx.create_texture(w, h, &pixels));
     /// # }
     /// ```
@@ -1028,7 +1031,7 @@ impl Post {
     /// images again every frame), the ambient occlusion's quality and
     /// whether reflections trace thin objects.
     /// ```
-    /// use ponko::render::Post;
+    /// use ponko::d3::Post;
     /// let (mut day, mut night) = (Post::default(), Post::default());
     /// night.exposure = -1.0;
     /// night.saturation = 0.6;
@@ -1195,7 +1198,8 @@ impl Post {
 /// distance check.
 /// ```
 /// use ponko::prelude::*;
-/// use ponko::render::{Post, PostVolume};
+/// use ponko::d3::Post;
+/// use ponko::render::PostVolume;
 /// let outdoors = Post::default();
 /// let mut cave = Post::default();
 /// cave.exposure = 1.0;
@@ -1212,7 +1216,8 @@ impl Post {
 /// In a game, every frame (after the camera moved):
 /// ```no_run
 /// # use ponko::prelude::*;
-/// # use ponko::render::{Post, PostVolume};
+/// # use ponko::d3::Post;
+/// # use ponko::render::PostVolume;
 /// # struct Looks { outdoors: Post, volumes: Vec<PostVolume> }
 /// # fn f(ctx: &mut Ctx, looks: &Looks) {
 /// let camera = ctx.scene3d.camera.position;
@@ -1237,7 +1242,8 @@ impl PostVolume {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// use ponko::render::{Post, PostVolume};
+    /// use ponko::d3::Post;
+    /// use ponko::render::PostVolume;
     /// let mut dim = Post::default();
     /// dim.exposure = 1.0;
     /// let cave = PostVolume::new(vec3(0.0, 2.0, -30.0), vec3(20.0, 6.0, 20.0), 5.0, dim);
@@ -1260,7 +1266,8 @@ impl PostVolume {
     /// from it.
     /// ```
     /// use ponko::prelude::*;
-    /// use ponko::render::{Post, PostVolume};
+    /// use ponko::d3::Post;
+    /// use ponko::render::PostVolume;
     /// let v = PostVolume::new(Vec3::ZERO, Vec3::splat(2.0), 2.0, Post::default());
     /// assert_eq!(v.weight(vec3(0.5, 0.0, 0.0)), 1.0);
     /// assert_eq!(v.weight(vec3(2.0, 0.0, 0.0)), 0.5);

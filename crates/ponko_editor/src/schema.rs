@@ -430,6 +430,7 @@ mod tests {
         const EVERY: &[&str] = &[
             "Animation",
             "Attached",
+            "Backdrop",
             "Blackboard",
             "Brain",
             "CameraTarget",

@@ -569,21 +569,12 @@ impl Terrains {
     }
 
     /// Shows the marks on the tiles of the sheet, and changes them.
-    pub fn mark(
-        &mut self,
-        ui: &Ui,
-        editor: &mut Editor,
-        set: &Set,
-        response: &egui::Response,
-        visible: &[u32],
-        tile_at: &dyn Fn(egui::Pos2) -> Option<u32>,
-        place: &dyn Fn(u32) -> Rect,
-    ) {
+    pub fn mark(&mut self, ui: &Ui, editor: &mut Editor, set: &Set, response: &egui::Response, tiles: &[(u32, Rect)]) {
         let Some((ground, all)) = self.of(set) else { return };
         let of = &all[ground.set];
-        for id in visible {
-            if let Some(marks) = of.tiles.get(id) {
-                let rect = place(*id);
+        let under = |at| tiles.iter().copied().find(|(_, rect)| rect.contains(at));
+        for &(id, rect) in tiles {
+            if let Some(marks) = of.tiles.get(&id) {
                 draw_marks(ui.painter(), of, marks, rect, 0.6);
                 let line = Stroke::new(1.0, Color32::from_black_alpha(150));
                 ui.painter().rect_stroke(rect, 0.0, line, StrokeKind::Middle);
@@ -592,14 +583,14 @@ impl Terrains {
         let pointer = response.hover_pos().or(response.interact_pointer_pos());
         let (left, right, held) = ui.input(|i| (i.pointer.primary_down(), i.pointer.secondary_down(), i.modifiers));
         let hot = pointer.and_then(|at| {
-            let id = tile_at(at)?;
-            Some((id, place_at(of.kind, place(id), at)?))
+            let (_, rect) = under(at)?;
+            Some((rect, place_at(of.kind, rect, at)?))
         });
-        if let Some((id, zone_at)) = hot {
+        if let Some((tile, zone_at)) = hot {
             let rect = if held.shift {
-                Some(place(id))
+                Some(tile)
             } else {
-                zone(of.kind, place(id), zone_at)
+                zone(of.kind, tile, zone_at)
             };
             if let Some(rect) = rect {
                 let line = Stroke::new(1.5, theme(ui).text);
@@ -622,14 +613,14 @@ impl Terrains {
         let steps = ((to - from).length() / 3.0).ceil().clamp(1.0, 400.0) as usize;
         for step in 1..=steps {
             let at = from + (to - from) * (step as f32 / steps as f32);
-            let Some(id) = tile_at(at) else { continue };
-            let Some(zone_at) = place_at(of.kind, place(id), at) else {
+            let Some((id, tile)) = under(at) else { continue };
+            let Some(zone_at) = place_at(of.kind, tile, at) else {
                 continue;
             };
             let own = marks.entry(id).or_default();
             let derived = own.middle == of.kind.middle(&own.around);
             if held.shift {
-                for i in (0..8).filter(|&i| zone(of.kind, place(id), Some(i)).is_some()) {
+                for i in (0..8).filter(|&i| zone(of.kind, tile, Some(i)).is_some()) {
                     own.around[i] = value;
                 }
                 own.middle = value;

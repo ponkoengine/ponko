@@ -29,11 +29,19 @@ mod asset_shapes;
 #[cfg(feature = "3d")]
 mod audio3d;
 mod capture;
+#[cfg(feature = "physics3d")]
+mod collider3d;
 mod derived;
 mod file;
-pub(crate) mod floats;
 mod hash;
+#[cfg(feature = "3d")]
+mod lod;
+#[cfg(feature = "3d")]
+mod material;
 mod migrate;
+#[cfg(feature = "3d")]
+mod model;
+mod names;
 mod notes;
 mod particles;
 #[cfg(feature = "3d")]
@@ -41,8 +49,11 @@ mod particles3d;
 mod save_format;
 pub(crate) mod shape;
 mod skeleton2d;
+mod sprite;
 #[cfg(feature = "3d")]
 mod text3d;
+#[cfg(feature = "3d")]
+mod water;
 #[cfg(feature = "3d")]
 pub(crate) use animation::reflect_character;
 pub(crate) use animation::{ANIMATOR, reflect_animation};
@@ -50,22 +61,31 @@ pub(crate) use animation::{ANIMATOR, reflect_animation};
 pub(crate) use audio3d::{SoundNames, reflect_audio_source3d};
 pub use capture::WorldCapture;
 pub(crate) use capture::scratch;
+#[cfg(feature = "physics3d")]
+pub(crate) use collider3d::{ColliderFiles, collider_file, collider_file_key, collider_file_parts, reflect_collider};
 #[doc(hidden)]
 pub use derived::__derive_reflect;
 pub(crate) use derived::{default_name, name_of, reflect_derived, report_clashes};
-pub(crate) use floats::{f32_json, from_json, json_f32};
-use floats::{f64_json, json_f64, read_json};
-pub(crate) use floats::{to_json, with_short_floats};
 pub use hash::{WorldHashParts, world_hash};
+#[cfg(feature = "3d")]
+pub(crate) use material::{MATERIALS, MaterialNames};
 pub(crate) use migrate::{GAME_VERSION, game_version, migrate as migrate_save};
 pub use migrate::{Migration, SaveMigrations};
+#[cfg(feature = "3d")]
+pub(crate) use model::{MeshNames, mesh_names_within, reflect_model};
 pub(crate) use particles::reflect_particle_emitter2d;
 #[cfg(feature = "3d")]
 pub(crate) use particles3d::reflect_particle_emitter3d;
+pub(crate) use ponko_base::floats::{f32_json, from_json, json_f32};
+use ponko_base::floats::{f64_json, json_f64, read_json};
+pub(crate) use ponko_base::floats::{to_json, with_short_floats};
 pub use save_format::SaveFormat;
 pub(crate) use skeleton2d::reflect_skeleton2d;
+pub(crate) use sprite::{SpriteMaterialNames, TextureNames, reflect_sprite, reflect_sprite_material};
 #[cfg(feature = "3d")]
 pub(crate) use text3d::{FontNames, reflect_text3d};
+#[cfg(feature = "3d")]
+pub(crate) use water::reflect_water;
 
 /// A JSON value, as reflection reads and writes it ([`WorldReflect::get_json`],
 /// [`WorldReflect::save`], save migrations, ...).
@@ -2758,6 +2778,78 @@ fn field_of(pointer: &str) -> String {
     field
 }
 
+/// Whether `e` has the component with this full type name, whatever its
+/// reflected getter says of it.
+fn has_component(world: &World, e: Entity, type_name: &str) -> bool {
+    let world = world.raw_ref();
+    world
+        .component_by_name(type_name)
+        .is_some_and(|id| world.get_dynamic(e, id).is_some())
+}
+
+/// Every name under `key` at any depth inside the `components` anywhere in
+/// `json`.
+#[cfg(feature = "3d")]
+pub(crate) fn names_within(json: &Value, components: &[&str], key: &str, out: &mut Vec<String>) {
+    fn names(json: &Value, key: &str, out: &mut Vec<String>) {
+        match json {
+            Value::Object(map) => {
+                for (k, value) in map {
+                    match value {
+                        Value::String(name) if k == key => out.push(name.clone()),
+                        _ => names(value, key, out),
+                    }
+                }
+            }
+            Value::Array(list) => list.iter().for_each(|v| names(v, key, out)),
+            _ => {}
+        }
+    }
+    match json {
+        Value::Object(map) => {
+            for (k, value) in map {
+                if components.contains(&k.as_str()) {
+                    names(value, key, out);
+                } else {
+                    names_within(value, components, key, out);
+                }
+            }
+        }
+        Value::Array(list) => list.iter().for_each(|v| names_within(v, components, key, out)),
+        _ => {}
+    }
+}
+
+/// The asset names under `key` objects' `field` anywhere in `json` (a
+/// scene, a prefab, or an entity's components): the textures of `"Sprite"`s
+/// and meshes of `"Model"`s, for loading them first.
+pub(crate) fn asset_names(json: &Value, key: &str, field: &str, out: &mut Vec<String>) {
+    components_within(json, key, &mut |component| {
+        out.extend(component[field].as_str().map(str::to_string));
+    });
+}
+
+/// Shows `see` every component called `name` anywhere in `json`.
+pub(crate) fn components_within(json: &Value, name: &str, see: &mut dyn FnMut(&Value)) {
+    match json {
+        Value::Object(map) => {
+            for (key, value) in map {
+                if key == name {
+                    see(value);
+                }
+                components_within(value, name, see);
+            }
+        }
+        Value::Array(list) => list.iter().for_each(|v| components_within(v, name, see)),
+        _ => {}
+    }
+}
+
+pub use crate::schema::{FieldNotes, ValueSchema};
+pub use ponko_macros::Describe;
+/// JSON representation used by reflection.
+pub use serde_json as json;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2819,1017 +2911,3 @@ mod tests {
         assert_eq!(base, json!({ "a": 1, "b": { "x": 1, "y": 9 }, "c": [3] }));
     }
 }
-
-// ---- Sprites ------------------------------------------------------------------------
-
-/// File names of loaded assets by handle id, and the handles by name, so
-/// components are saved by file name (`"texture": "crab.png"`).
-///
-/// One table is shared by the world (a resource: saving and loading read
-/// it) and the graphics service (which fills it in as files load, without
-/// borrowing the world).
-pub(crate) struct Names<H>(Arc<std::sync::Mutex<NameTable<H>>>);
-
-struct NameTable<H> {
-    by_id: HashMap<u32, String>,
-    by_name: HashMap<String, H>,
-}
-
-impl<H> Default for Names<H> {
-    fn default() -> Self {
-        Self(Arc::new(std::sync::Mutex::new(NameTable {
-            by_id: HashMap::new(),
-            by_name: HashMap::new(),
-        })))
-    }
-}
-
-impl<H> Clone for Names<H> {
-    fn clone(&self) -> Self {
-        Self(self.0.clone())
-    }
-}
-
-impl<H: Copy> Names<H> {
-    fn table(&self) -> std::sync::MutexGuard<'_, NameTable<H>> {
-        // A panic while holding the lock leaves the maps as they were.
-        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-
-    /// The file name handle `id` was loaded from.
-    pub(crate) fn name(&self, id: u32) -> Option<String> {
-        self.table().by_id.get(&id).cloned()
-    }
-
-    /// The handle loaded from file `name`.
-    pub(crate) fn get(&self, name: &str) -> Option<H> {
-        self.table().by_name.get(name).copied()
-    }
-
-    /// Names handle `id` after file `name`, unless either is taken.
-    pub(crate) fn add(&self, id: u32, name: &str, handle: H) {
-        let mut table = self.table();
-        table.by_id.entry(id).or_insert_with(|| name.to_string());
-        table.by_name.entry(name.to_string()).or_insert(handle);
-    }
-
-    /// Names handle `id` after file `name`, over what was there.
-    pub(crate) fn set(&self, id: u32, name: &str, handle: H) {
-        let mut table = self.table();
-        table.by_id.insert(id, name.to_string());
-        table.by_name.insert(name.to_string(), handle);
-    }
-
-    /// Puts `handle` in place of every named handle that `is` it.
-    pub(crate) fn replace(&self, is: impl Fn(&H) -> bool, handle: H) {
-        for named in self.table().by_name.values_mut().filter(|h| is(h)) {
-            *named = handle;
-        }
-    }
-
-    /// Forgets handle `id` (it was freed).
-    pub(crate) fn remove(&self, id: u32) {
-        let mut table = self.table();
-        if let Some(name) = table.by_id.remove(&id) {
-            table.by_name.remove(&name);
-        }
-    }
-}
-
-/// The asset names of textures loaded from files (`Graphics::load_texture`), so
-/// sprites are saved as `"texture": "crab.png"`. A resource of the game's world.
-pub(crate) type TextureNames = Names<crate::texture::Texture>;
-
-/// The material files of sprite materials (`Ctx::load_sprite_material`).
-pub(crate) type SpriteMaterialNames = Names<crate::render::SpriteMaterial>;
-
-/// A [`SpriteMaterial`](crate::render::SpriteMaterial) as JSON.
-#[derive(Describe, Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct SpriteMaterialJson {
-    /// The material file.
-    #[field(asset = "material")]
-    file: String,
-}
-
-/// Reflects [`SpriteMaterial`](crate::render::SpriteMaterial) as
-/// `"SpriteMaterial"`, by its file. One made in code isn't saved.
-pub(crate) fn reflect_sprite_material(world: &mut World) {
-    if world.get_resource::<SpriteMaterialNames>().is_none() {
-        world.insert_resource(SpriteMaterialNames::default());
-    }
-    add_by_file(
-        world,
-        "SpriteMaterial",
-        &ByFile::<_, SpriteMaterialJson>::new(
-            |world, m: &crate::render::SpriteMaterial| {
-                let file = world.get_resource::<SpriteMaterialNames>()?.name(m.id)?;
-                Some(to_json(&SpriteMaterialJson { file }))
-            },
-            |world, value| {
-                let SpriteMaterialJson { file } = from_json(value)?;
-                let names = world.get_resource::<SpriteMaterialNames>();
-                names.and_then(|t| t.get(&file)).ok_or_else(|| {
-                    format!("material \"{file}\" isn't loaded: ctx.load_sprite_material(\"{file}\") first")
-                })
-            },
-        ),
-    );
-}
-
-/// A [`Sprite`](crate::d2::Sprite) as JSON: the texture by its file name.
-#[derive(Serialize, serde::Deserialize)]
-#[serde(default, deny_unknown_fields)]
-struct SpriteJson {
-    texture: Option<String>,
-    color: crate::color::Color,
-    z: f32,
-    pivot: glam::Vec2,
-    region: Option<crate::camera::Rect>,
-    /// Written only when set, so unflipped sprites save exactly as before;
-    /// saves made before the flips existed load unflipped (`default`).
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    flip_x: bool,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    flip_y: bool,
-}
-
-impl Default for SpriteJson {
-    fn default() -> Self {
-        Self {
-            texture: None,
-            color: crate::color::Color::WHITE,
-            z: 0.0,
-            pivot: glam::Vec2::splat(0.5),
-            region: None,
-            flip_x: false,
-            flip_y: false,
-        }
-    }
-}
-
-/// Whether `e` has the component with this full type name, whatever its
-/// reflected getter says of it.
-fn has_component(world: &World, e: Entity, type_name: &str) -> bool {
-    let world = world.raw_ref();
-    world
-        .component_by_name(type_name)
-        .is_some_and(|id| world.get_dynamic(e, id).is_some())
-}
-
-/// `None` for a texture made in code: it has no file to name, so the sprite
-/// isn't saved (the rest of the entity is).
-fn sprite_json(world: &World, s: &crate::d2::Sprite) -> Option<Result<Value, String>> {
-    let name = world.get_resource::<TextureNames>()?.name(s.texture.id)?;
-    let json = SpriteJson {
-        texture: Some(name),
-        color: s.color,
-        z: s.z,
-        pivot: s.pivot,
-        region: s.region,
-        flip_x: s.flip_x,
-        flip_y: s.flip_y,
-    };
-    Some(to_json(&json))
-}
-
-fn sprite_from_json(world: &World, value: Value) -> Result<crate::d2::Sprite, String> {
-    let json: SpriteJson = from_json(value)?;
-    let name = json
-        .texture
-        .ok_or("a sprite needs \"texture\": an image in assets/, like \"crab.png\"")?;
-    let texture = world
-        .get_resource::<TextureNames>()
-        .and_then(|t| t.get(&name))
-        .ok_or_else(|| format!("texture \"{name}\" isn't loaded: ctx.gfx.load_texture(\"{name}\") first"))?;
-    Ok(crate::d2::Sprite {
-        texture,
-        color: json.color,
-        z: json.z,
-        pivot: json.pivot,
-        region: json.region,
-        flip_x: json.flip_x,
-        flip_y: json.flip_y,
-    })
-}
-
-/// Reflects [`Sprite`](crate::d2::Sprite) as `"Sprite"`, its texture saved by
-/// file name (see [`TextureNames`]).
-pub(crate) fn reflect_sprite(world: &mut World) {
-    if world.get_resource::<TextureNames>().is_none() {
-        world.insert_resource(TextureNames::default());
-    }
-    add_by_file(
-        world,
-        "Sprite",
-        &ByFile::<_, SpriteJson>::new(sprite_json, sprite_from_json),
-    );
-    let reg = registry_mut(world);
-    reg.hashers.entry("Sprite".into()).or_insert_with(hash::of_sprites);
-}
-
-// ---- Models ------------------------------------------------------------------------
-
-/// The asset names of meshes loaded from files (`Graphics::load_mesh`), so
-/// models are saved as `"mesh": "tree.glb"`. A resource of the game's world.
-#[cfg(feature = "3d")]
-pub(crate) type MeshNames = Names<crate::render::Mesh>;
-
-/// A [`Model`](crate::render::Model) as JSON: the mesh by its file name.
-#[cfg(feature = "3d")]
-#[derive(Serialize, serde::Deserialize)]
-#[serde(default, deny_unknown_fields)]
-struct ModelJson {
-    mesh: Option<String>,
-    color: crate::color::Color,
-}
-
-#[cfg(feature = "3d")]
-impl Default for ModelJson {
-    fn default() -> Self {
-        Self {
-            mesh: None,
-            color: crate::color::Color::WHITE,
-        }
-    }
-}
-
-/// `None` for a mesh made in code: it has no file to name, so the model
-/// isn't saved (the rest of the entity is).
-#[cfg(feature = "3d")]
-fn model_json(world: &World, m: &crate::render::Model) -> Option<Result<Value, String>> {
-    let name = world.get_resource::<MeshNames>()?.name(m.mesh.id)?;
-    let json = ModelJson {
-        mesh: Some(name),
-        color: m.color,
-    };
-    Some(to_json(&json))
-}
-
-#[cfg(feature = "3d")]
-fn model_from_json(world: &World, value: Value) -> Result<crate::render::Model, String> {
-    let json: ModelJson = from_json(value)?;
-    let name = json
-        .mesh
-        .ok_or("a model needs \"mesh\": a glTF file in assets/, like \"tree.glb\"")?;
-    let mesh = world
-        .get_resource::<MeshNames>()
-        .and_then(|t| t.get(&name))
-        .ok_or_else(|| format!("mesh \"{name}\" isn't loaded: ctx.gfx.load_mesh(\"{name}\") first"))?;
-    Ok(crate::render::Model {
-        mesh,
-        color: json.color,
-    })
-}
-
-#[cfg(feature = "3d")]
-#[derive(Describe, Serialize, serde::Deserialize, Default)]
-#[serde(deny_unknown_fields)]
-struct ShadowMeshJson {
-    /// The model whose shadow it throws; none throws none.
-    #[field(asset = "model")]
-    mesh: Option<String>,
-}
-
-#[cfg(feature = "3d")]
-fn shadow_mesh_json(world: &World, s: &crate::render::ShadowMesh) -> Option<Result<Value, String>> {
-    let mesh = match s.0 {
-        Some(mesh) => Some(world.get_resource::<MeshNames>()?.name(mesh.id)?),
-        None => None,
-    };
-    Some(to_json(&ShadowMeshJson { mesh }))
-}
-
-#[cfg(feature = "3d")]
-fn shadow_mesh_from_json(world: &World, value: Value) -> Result<crate::render::ShadowMesh, String> {
-    let json: ShadowMeshJson = from_json(value)?;
-    let Some(name) = json.mesh else {
-        return Ok(crate::render::ShadowMesh(None));
-    };
-    let mesh = world
-        .get_resource::<MeshNames>()
-        .and_then(|t| t.get(&name))
-        .ok_or_else(|| format!("mesh \"{name}\" isn't loaded: ctx.gfx.load_mesh(\"{name}\") first"))?;
-    Ok(crate::render::ShadowMesh(Some(mesh)))
-}
-
-/// The materials of meshes loaded from files (`Graphics::load_mesh`), so a
-/// [`ModelMaterial`](crate::render::ModelMaterial) is saved as the file and the
-/// material's name in it. One table shared by the world (a resource) and
-/// the graphics service, like [`Names`].
-#[cfg(feature = "3d")]
-#[derive(Default, Clone)]
-pub(crate) struct MaterialNames(Arc<std::sync::Mutex<MaterialTable>>);
-
-#[cfg(feature = "3d")]
-#[derive(Default)]
-struct MaterialTable {
-    /// A material's file and its number in that file's list.
-    by_id: HashMap<u32, (String, usize)>,
-    /// Each file's materials, in the file's order, with their names
-    /// (empty: unnamed).
-    by_file: HashMap<String, Vec<(crate::render::Material, String)>>,
-    /// Materials made of one image (`{ "texture": "bricks.png" }`), by
-    /// the image's name, and the name of each.
-    by_texture: HashMap<String, crate::render::Material>,
-    texture_of: HashMap<u32, String>,
-    /// Those of material files, by their paths.
-    by_path: HashMap<String, crate::render::Material>,
-    path_of: HashMap<u32, String>,
-}
-
-#[cfg(feature = "3d")]
-impl MaterialNames {
-    fn table(&self) -> std::sync::MutexGuard<'_, MaterialTable> {
-        // A panic while holding the lock leaves the maps as they were.
-        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-
-    /// Records the materials of mesh file `file`.
-    pub(crate) fn add(&self, file: &str, materials: impl Iterator<Item = (crate::render::Material, String)>) {
-        let list: Vec<_> = materials.collect();
-        let mut table = self.table();
-        for (i, (material, _)) in list.iter().enumerate() {
-            // A material shared by two files keeps its first name.
-            table.by_id.entry(material.id).or_insert_with(|| (file.to_string(), i));
-        }
-        table.by_file.insert(file.to_string(), list);
-    }
-
-    /// Every material of the mesh files loaded so far: file, number in the
-    /// file, name (empty: unnamed), by file then number.
-    pub(crate) fn list(&self) -> Vec<(String, usize, String)> {
-        let table = self.table();
-        let mut out: Vec<(String, usize, String)> = table
-            .by_file
-            .iter()
-            .flat_map(|(file, list)| {
-                list.iter()
-                    .enumerate()
-                    .map(move |(i, (_, name))| (file.clone(), i, name.clone()))
-            })
-            .collect();
-        out.sort();
-        out
-    }
-
-    /// Forgets mesh file `file` (it was unloaded), so a scene naming its
-    /// materials says it isn't loaded.
-    pub(crate) fn forget_file(&self, file: &str) {
-        let mut table = self.table();
-        if let Some(list) = table.by_file.remove(file) {
-            for (material, _) in list {
-                table.by_id.remove(&material.id);
-            }
-        }
-    }
-
-    /// Forgets freed material `id`.
-    pub(crate) fn remove(&self, id: u32) {
-        let mut table = self.table();
-        table.by_id.remove(&id);
-        for list in table.by_file.values_mut() {
-            list.retain(|(m, _)| m.id != id);
-        }
-        if let Some(texture) = table.texture_of.remove(&id) {
-            table.by_texture.remove(&texture);
-        }
-        if let Some(path) = table.path_of.remove(&id) {
-            table.by_path.remove(&path);
-        }
-    }
-
-    /// Records `material`, made of material file `path`.
-    pub(crate) fn add_file(&self, path: &str, material: crate::render::Material) {
-        let mut table = self.table();
-        table.by_path.insert(path.to_string(), material);
-        table.path_of.insert(material.id, path.to_string());
-    }
-
-    /// Records `material`, made of image `texture` alone, so a
-    /// [`ModelMaterial`](crate::render::ModelMaterial) of it is saved as
-    /// `{ "texture": .. }`.
-    pub(crate) fn add_texture(&self, texture: &str, material: crate::render::Material) {
-        let mut table = self.table();
-        table.by_texture.insert(texture.to_string(), material);
-        table.texture_of.insert(material.id, texture.to_string());
-    }
-
-    /// The material made of image `texture` alone, if one was made.
-    pub(crate) fn textured(&self, texture: &str) -> Option<crate::render::Material> {
-        self.table().by_texture.get(texture).copied()
-    }
-
-    /// How `material` is written in a scene file, if it came from a file:
-    /// by its name when the file has that name once, else by its number;
-    /// a material file's by that file, and a material of one image by the
-    /// image.
-    fn named(&self, material: crate::render::Material) -> Option<MaterialJson> {
-        let table = self.table();
-        if let Some(file) = table.path_of.get(&material.id) {
-            return Some(MaterialJson {
-                file: Some(file.clone()),
-                ..MaterialJson::default()
-            });
-        }
-        if let Some(texture) = table.texture_of.get(&material.id) {
-            return Some(MaterialJson {
-                texture: Some(texture.clone()),
-                ..MaterialJson::default()
-            });
-        }
-        let (file, _) = table.by_id.get(&material.id)?;
-        let list = table.by_file.get(file)?;
-        let at = list.iter().position(|(m, _)| *m == material)?;
-        let name = &list[at].1;
-        let unique = !name.is_empty() && list.iter().filter(|(_, n)| n == name).count() == 1;
-        Some(MaterialJson {
-            mesh: Some(file.clone()),
-            material: Some(if unique {
-                MaterialRef::Name(name.clone())
-            } else {
-                MaterialRef::Index(at)
-            }),
-            ..MaterialJson::default()
-        })
-    }
-
-    /// The material a scene file names, or an error saying what's missing.
-    fn find(&self, json: &MaterialJson) -> Result<crate::render::Material, String> {
-        let table = self.table();
-        let (file, material) = match json {
-            MaterialJson {
-                file: Some(file),
-                texture: None,
-                mesh: None,
-                material: None,
-            } => {
-                return table
-                    .by_path
-                    .get(file)
-                    .copied()
-                    .ok_or_else(|| format!("material \"{file}\" isn't loaded: ctx.load_material(\"{file}\") first"));
-            }
-            MaterialJson {
-                texture: Some(texture),
-                mesh: None,
-                material: None,
-                file: None,
-            } => {
-                return table.by_texture.get(texture).copied().ok_or_else(|| {
-                    format!("no material of image \"{texture}\" was made: load the scene or prefab naming it, which makes it")
-                });
-            }
-            MaterialJson {
-                mesh: Some(file),
-                material: Some(material),
-                texture: None,
-                file: None,
-            } => (file, material),
-            _ => {
-                return Err(
-                    "a material is a material file (\"file\" alone), an image (\"texture\" alone) or one of a model \
-                            (\"mesh\" and \"material\")"
-                        .into(),
-                );
-            }
-        };
-        let list = table
-            .by_file
-            .get(file)
-            .ok_or_else(|| format!("mesh \"{file}\" isn't loaded: ctx.gfx.load_mesh(\"{file}\") first"))?;
-        let found = match material {
-            MaterialRef::Name(name) => list.iter().find(|(_, n)| n == name),
-            MaterialRef::Index(i) => list.get(*i),
-        };
-        found.map(|(m, _)| *m).ok_or_else(|| {
-            let names: Vec<_> = list.iter().map(|(_, n)| format!("\"{n}\"")).collect();
-            let wanted = match material {
-                MaterialRef::Name(name) => format!("\"{name}\""),
-                MaterialRef::Index(i) => i.to_string(),
-            };
-            format!(
-                "mesh \"{file}\" has no material {wanted}: it has {} ({})",
-                list.len(),
-                names.join(", ")
-            )
-        })
-    }
-}
-
-/// A material: of a material file (`{ "file": "materials/stone.json" }`),
-/// of one image (`{ "texture": "bricks.png" }`), or one of a model
-/// (`{ "mesh": "rocks.glb", "material": "Wet" }`, or its number in the file
-/// instead of the name).
-#[cfg(feature = "3d")]
-#[derive(Serialize, serde::Deserialize, Default)]
-#[serde(deny_unknown_fields)]
-struct MaterialJson {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    file: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    mesh: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    material: Option<MaterialRef>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    texture: Option<String>,
-}
-
-#[cfg(feature = "3d")]
-#[derive(Serialize, serde::Deserialize)]
-#[serde(untagged)]
-enum MaterialRef {
-    Name(String),
-    Index(usize),
-}
-
-/// `None` for a material made in code: it has no file to name, so the
-/// override isn't saved (the rest of the entity is).
-#[cfg(feature = "3d")]
-fn model_material_json(world: &World, m: &crate::render::ModelMaterial) -> Option<Result<Value, String>> {
-    let json = world.get_resource::<MaterialNames>()?.named(m.0)?;
-    Some(to_json(&json))
-}
-
-#[cfg(feature = "3d")]
-fn model_material_from_json(world: &World, value: Value) -> Result<crate::render::ModelMaterial, String> {
-    let json: MaterialJson = from_json(value)?;
-    let names = world.get_resource::<MaterialNames>();
-    let material = names.map_or_else(|| MaterialNames::default().find(&json), |n| n.find(&json))?;
-    Ok(crate::render::ModelMaterial(material))
-}
-
-/// [`ModelMaterials`](crate::render::ModelMaterials) as JSON: `{ "parts": [{ "part":
-/// "Glass", "file": "materials/frosted.json" }] }`.
-#[cfg(feature = "3d")]
-#[derive(Serialize, serde::Deserialize, Default)]
-#[serde(deny_unknown_fields)]
-struct ModelMaterialsJson {
-    parts: Vec<PartMaterialJson>,
-}
-
-/// A part of the model, and the keys of its [`MaterialJson`].
-#[cfg(feature = "3d")]
-#[derive(Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct PartMaterialJson {
-    part: MaterialRef,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    file: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    mesh: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    material: Option<MaterialRef>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    texture: Option<String>,
-}
-
-/// `None` when one of its materials was made in code: a list saved in part
-/// would draw something else when loaded.
-#[cfg(feature = "3d")]
-fn model_materials_json(world: &World, m: &crate::render::ModelMaterials) -> Option<Result<Value, String>> {
-    use crate::render::ModelPart;
-    let names = world.get_resource::<MaterialNames>()?;
-    let parts = m
-        .parts()
-        .map(|(part, material)| {
-            let named = names.named(material)?;
-            Some(PartMaterialJson {
-                part: match part {
-                    ModelPart::Number(number) => MaterialRef::Index(number),
-                    ModelPart::Name(name) => MaterialRef::Name(name),
-                },
-                file: named.file,
-                mesh: named.mesh,
-                material: named.material,
-                texture: named.texture,
-            })
-        })
-        .collect::<Option<Vec<_>>>()?;
-    Some(to_json(&ModelMaterialsJson { parts }))
-}
-
-#[cfg(feature = "3d")]
-fn model_materials_from_json(world: &World, value: Value) -> Result<crate::render::ModelMaterials, String> {
-    use crate::render::ModelPart;
-    let json: ModelMaterialsJson = from_json(value)?;
-    let none = MaterialNames::default();
-    let names = world.get_resource::<MaterialNames>().unwrap_or(&none);
-    let parts = json
-        .parts
-        .into_iter()
-        .map(|p| {
-            let part = match p.part {
-                MaterialRef::Name(name) => ModelPart::Name(name),
-                MaterialRef::Index(number) => ModelPart::Number(number),
-            };
-            let named = MaterialJson {
-                file: p.file,
-                mesh: p.mesh,
-                material: p.material,
-                texture: p.texture,
-            };
-            Ok((part, names.find(&named)?))
-        })
-        .collect::<Result<Vec<_>, String>>()?;
-    Ok(crate::render::ModelMaterials::new(&parts))
-}
-
-/// A mesh's file name, or an error naming what to load first.
-#[cfg(feature = "3d")]
-fn mesh_by_name(world: &World, name: &str) -> Result<crate::render::Mesh, String> {
-    world
-        .get_resource::<MeshNames>()
-        .and_then(|t| t.get(name))
-        .ok_or_else(|| format!("mesh \"{name}\" isn't loaded: ctx.gfx.load_mesh(\"{name}\") first"))
-}
-
-/// A [`LodRenderer`](crate::render::LodRenderer) as JSON: the mesh by its file name.
-#[cfg(feature = "3d")]
-#[derive(Serialize, serde::Deserialize)]
-#[serde(rename = "LodRenderer", default, deny_unknown_fields)]
-struct LodRendererJson {
-    mesh: Option<String>,
-    offset: crate::d3::Transform,
-    color: crate::color::Color,
-}
-
-#[cfg(feature = "3d")]
-impl Default for LodRendererJson {
-    fn default() -> Self {
-        Self {
-            mesh: None,
-            offset: crate::d3::Transform::default(),
-            color: crate::color::Color::WHITE,
-        }
-    }
-}
-
-#[cfg(feature = "3d")]
-#[derive(Serialize, serde::Deserialize, Default)]
-#[serde(rename = "LodShadow", deny_unknown_fields)]
-enum LodShadowJson {
-    #[default]
-    Same,
-    Casters(Vec<LodRendererJson>),
-}
-
-#[cfg(feature = "3d")]
-#[derive(Serialize, serde::Deserialize, Default)]
-#[serde(rename = "LodLevel", default, deny_unknown_fields)]
-struct LodLevelJson {
-    screen_height: f32,
-    fade_width: f32,
-    renderers: Vec<LodRendererJson>,
-    shadow: LodShadowJson,
-}
-
-/// A [`LodGroup`](crate::render::LodGroup) as JSON, its meshes by file name.
-#[cfg(feature = "3d")]
-#[derive(Serialize, serde::Deserialize)]
-#[serde(default, deny_unknown_fields)]
-struct LodGroupJson {
-    size: f32,
-    center: glam::Vec3,
-    levels: Vec<LodLevelJson>,
-}
-
-#[cfg(feature = "3d")]
-impl Default for LodGroupJson {
-    fn default() -> Self {
-        Self {
-            size: 1.0,
-            center: glam::Vec3::ZERO,
-            levels: Vec::new(),
-        }
-    }
-}
-
-/// `None` if a mesh was made in code: it has no file to name, so the group
-/// isn't saved (the rest of the entity is).
-#[cfg(feature = "3d")]
-fn lod_group_json(world: &World, g: &crate::render::LodGroup) -> Option<Result<Value, String>> {
-    let names = world.get_resource::<MeshNames>()?;
-    let renderers = |list: &[crate::render::LodRenderer]| -> Option<Vec<LodRendererJson>> {
-        list.iter()
-            .map(|r| {
-                Some(LodRendererJson {
-                    mesh: Some(names.name(r.mesh.id)?),
-                    offset: r.offset,
-                    color: r.color,
-                })
-            })
-            .collect()
-    };
-    let mut levels = Vec::with_capacity(g.levels.len());
-    for level in &g.levels {
-        levels.push(LodLevelJson {
-            screen_height: level.screen_height,
-            fade_width: level.fade_width,
-            renderers: renderers(&level.renderers)?,
-            shadow: match &level.shadow {
-                crate::render::LodShadow::Same => LodShadowJson::Same,
-                crate::render::LodShadow::Casters(list) => LodShadowJson::Casters(renderers(list)?),
-            },
-        });
-    }
-    let json = LodGroupJson {
-        size: g.size,
-        center: g.center,
-        levels,
-    };
-    Some(to_json(&json))
-}
-
-#[cfg(feature = "3d")]
-fn lod_group_from_json(world: &World, value: Value) -> Result<crate::render::LodGroup, String> {
-    let json: LodGroupJson = from_json(value)?;
-    let renderers = |list: Vec<LodRendererJson>| -> Result<Vec<crate::render::LodRenderer>, String> {
-        list.into_iter()
-            .map(|r| {
-                let name = r
-                    .mesh
-                    .ok_or("a LOD renderer needs \"mesh\": a glTF file in assets/, like \"tree.glb\"")?;
-                Ok(crate::render::LodRenderer::new(mesh_by_name(world, &name)?)
-                    .with_offset(r.offset)
-                    .with_color(r.color))
-            })
-            .collect()
-    };
-    let mut levels = Vec::with_capacity(json.levels.len());
-    for level in json.levels {
-        levels.push(
-            crate::render::LodLevel::new(level.screen_height, renderers(level.renderers)?)
-                .with_fade(level.fade_width)
-                .with_shadow(match level.shadow {
-                    LodShadowJson::Same => crate::render::LodShadow::Same,
-                    LodShadowJson::Casters(list) => crate::render::LodShadow::Casters(renderers(list)?),
-                }),
-        );
-    }
-    Ok(crate::render::LodGroup::new(json.size, levels).with_center(json.center))
-}
-
-/// The components that name materials.
-#[cfg(feature = "3d")]
-pub(crate) const MATERIALS: [&str; 2] = ["ModelMaterial", "ModelMaterials"];
-
-/// Every `"mesh"` named inside a `"LodGroup"` or a material anywhere in
-/// `json`, for loading them first.
-#[cfg(feature = "3d")]
-pub(crate) fn mesh_names_within(json: &Value, out: &mut Vec<String>) {
-    names_within(json, &["LodGroup"], "mesh", out);
-    names_within(json, &MATERIALS, "mesh", out);
-}
-
-/// Every name under `key` at any depth inside the `components` anywhere in
-/// `json`.
-#[cfg(feature = "3d")]
-pub(crate) fn names_within(json: &Value, components: &[&str], key: &str, out: &mut Vec<String>) {
-    fn names(json: &Value, key: &str, out: &mut Vec<String>) {
-        match json {
-            Value::Object(map) => {
-                for (k, value) in map {
-                    match value {
-                        Value::String(name) if k == key => out.push(name.clone()),
-                        _ => names(value, key, out),
-                    }
-                }
-            }
-            Value::Array(list) => list.iter().for_each(|v| names(v, key, out)),
-            _ => {}
-        }
-    }
-    match json {
-        Value::Object(map) => {
-            for (k, value) in map {
-                if components.contains(&k.as_str()) {
-                    names(value, key, out);
-                } else {
-                    names_within(value, components, key, out);
-                }
-            }
-        }
-        Value::Array(list) => list.iter().for_each(|v| names_within(v, components, key, out)),
-        _ => {}
-    }
-}
-
-/// Reflects [`Model`](crate::render::Model) as `"Model"`,
-/// [`ShadowMesh`](crate::render::ShadowMesh) as `"ShadowMesh"` and
-/// [`LodGroup`](crate::render::LodGroup) as `"LodGroup"`, their meshes saved by file
-/// name (see [`MeshNames`]), and [`ModelMaterial`](crate::render::ModelMaterial) and
-/// [`ModelMaterials`](crate::render::ModelMaterials), their materials saved by file
-/// and name (see [`MaterialNames`]).
-#[cfg(feature = "3d")]
-pub(crate) fn reflect_model(world: &mut World) {
-    if world.get_resource::<MeshNames>().is_none() {
-        world.insert_resource(MeshNames::default());
-    }
-    if world.get_resource::<MaterialNames>().is_none() {
-        world.insert_resource(MaterialNames::default());
-    }
-    add_by_file(
-        world,
-        "Model",
-        &ByFile::<_, ModelJson>::new(model_json, model_from_json),
-    );
-    add_by_file(
-        world,
-        "ShadowMesh",
-        &ByFile::<_, ShadowMeshJson>::new(shadow_mesh_json, shadow_mesh_from_json),
-    );
-    let mut material = ByFile::<_, MaterialJson>::new(model_material_json, model_material_from_json);
-    material.shape = Some(asset_shapes::model_material);
-    add_by_file(world, "ModelMaterial", &material);
-    let mut materials = ByFile::<_, ModelMaterialsJson>::new(model_materials_json, model_materials_from_json);
-    materials.shape = Some(asset_shapes::model_materials);
-    add_by_file(world, "ModelMaterials", &materials);
-    add_by_file(
-        world,
-        "LodGroup",
-        &ByFile::<_, LodGroupJson>::new(lod_group_json, lod_group_from_json),
-    );
-}
-
-/// Reflects [`Water`](crate::water::Water): what it is, not what draws it.
-/// Hashed without its looks, which a game may set on each machine by itself.
-#[cfg(feature = "3d")]
-pub(crate) fn reflect_water(world: &mut World) {
-    world.reflect::<crate::water::Water>();
-    let hash = hash::of_played::<crate::water::Water>(|water, h| h.value(&water.simulated()));
-    world.resource_mut::<Registry>().hashers.insert("Water".into(), hash);
-}
-
-// ---- Colliders ---------------------------------------------------------------
-
-/// Collision meshes made from mesh files by loading scenes, with the
-/// description they were made from (`{"file": "rock.glb", "scale": [1, 1,
-/// 1], "convex": false}`), so their colliders are saved the same way. A
-/// resource of the game's world.
-#[cfg(feature = "physics3d")]
-#[derive(Clone, Default)]
-pub(crate) struct ColliderFiles {
-    pub(crate) by_mesh: HashMap<crate::physics3d_impl::CollisionMesh, Value>,
-    pub(crate) by_file: HashMap<String, crate::physics3d_impl::CollisionMesh>,
-    /// Those of files that aren't there: cubes.
-    pub(crate) stand_ins: std::collections::HashSet<crate::physics3d_impl::CollisionMesh>,
-}
-
-/// A collider's mesh description as a lookup key: the same for every way
-/// to write it (`scale` and `convex` left out or given as their defaults),
-/// so a scene and [`Ctx::load_collision_mesh`](crate::ctx::Ctx::load_collision_mesh)
-/// share one mesh.
-#[cfg(feature = "physics3d")]
-pub(crate) fn collider_file_key(file: &Value) -> String {
-    let (path, scale, convex) = collider_file_parts(file);
-    format!("{path:?} {:?} {convex}", scale.to_array())
-}
-
-/// A mesh description's file, scale (one when left out) and convex flag
-/// (false when left out). The file is `None` when it isn't a string.
-#[cfg(feature = "physics3d")]
-pub(crate) fn collider_file_parts(file: &Value) -> (Option<&str>, glam::Vec3, bool) {
-    let scale = match &file["scale"] {
-        Value::Array(s) if s.len() == 3 => {
-            glam::Vec3::from_array(std::array::from_fn(|i| s[i].as_f64().unwrap_or(1.0) as f32))
-        }
-        _ => glam::Vec3::ONE,
-    };
-    (file["file"].as_str(), scale, file["convex"].as_bool().unwrap_or(false))
-}
-
-/// Where a collider's JSON holds its mesh: `{"Mesh": ...}`, or the
-/// `mesh` of `{"ScaledMesh": {"mesh": ..., "scale": [x, y, z]}}`.
-#[cfg(feature = "physics3d")]
-fn collider_mesh_pointer(value: &Value) -> Option<&'static str> {
-    ["/shape/Mesh", "/shape/ScaledMesh/mesh"]
-        .into_iter()
-        .find(|at| value.pointer(at).is_some())
-}
-
-/// A collider described by a mesh file, as JSON: its mesh's description
-/// (also of a scaled mesh, whose `scale` sits beside it).
-#[cfg(feature = "physics3d")]
-pub(crate) fn collider_file(value: &Value) -> Option<&Value> {
-    value
-        .pointer(collider_mesh_pointer(value)?)
-        .filter(|m| m.get("file").is_some())
-}
-
-/// `None` for a collider of a mesh made in code: it has no file to name,
-/// so the collider isn't saved (the rest of the entity is), as with a
-/// model. A scaled mesh of a file is saved as that file's description and
-/// its own scale: `{"ScaledMesh": {"mesh": {"file": "rock.glb"}, "scale":
-/// [2, 2, 2]}}`.
-#[cfg(feature = "physics3d")]
-fn collider_json(world: &World, c: &crate::d3::Collider) -> Option<Result<Value, String>> {
-    let file = |mesh| world.get_resource::<ColliderFiles>()?.by_mesh.get(&mesh);
-    let shape = match c.shape {
-        crate::d3::Shape::Mesh(mesh) => Some(serde_json::json!({ "Mesh": file(mesh)? })),
-        crate::d3::Shape::ScaledMesh { mesh, scale } => Some(serde_json::json!({
-            "ScaledMesh": { "mesh": file(mesh)?, "scale": scale.to_array() }
-        })),
-        _ => None,
-    };
-    let mut value = match to_json(c) {
-        Ok(v) => v,
-        Err(err) => return Some(Err(err)),
-    };
-    if let Some(shape) = shape {
-        value["shape"] = shape;
-    }
-    Some(Ok(value))
-}
-
-/// A mesh collider (plain or scaled) names its mesh file; only loaded
-/// files give a mesh.
-#[cfg(feature = "physics3d")]
-fn collider_mesh_json(world: &World, value: &Value) -> Result<Option<crate::physics3d_impl::CollisionMesh>, String> {
-    let Some(mesh) = collider_mesh_pointer(value).and_then(|at| value.pointer(at)) else {
-        return Ok(None);
-    };
-    let Some(file) = collider_file(value) else {
-        return Err(format!(
-            "a mesh collider names its mesh file, like {{\"Mesh\": {{\"file\": \"rock.glb\"}}}}, not {mesh}"
-        ));
-    };
-    world
-        .get_resource::<ColliderFiles>()
-        .and_then(|f| f.by_file.get(&collider_file_key(file)))
-        .copied()
-        .map(Some)
-        .ok_or_else(|| format!("collision mesh {file} isn't loaded: load the scene with ctx.load_scene"))
-}
-
-/// The JSON with a named mesh replaced by the `null` that serde reads.
-#[cfg(feature = "physics3d")]
-fn without_mesh_file(mut value: Value) -> Value {
-    if collider_file(&value).is_some()
-        && let Some(mesh) = collider_mesh_pointer(&value).and_then(|at| value.pointer_mut(at))
-    {
-        *mesh = Value::Null;
-    }
-    value
-}
-
-#[cfg(feature = "physics3d")]
-fn collider_from_json(world: &World, value: Value) -> Result<crate::d3::Collider, String> {
-    let mesh = collider_mesh_json(world, &value)?;
-    let mut collider: crate::d3::Collider = from_json(without_mesh_file(value))?;
-    if let Some(mesh) = mesh {
-        collider.shape = match collider.shape {
-            crate::d3::Shape::ScaledMesh { scale, .. } => crate::d3::Shape::ScaledMesh { mesh, scale },
-            _ => crate::d3::Shape::Mesh(mesh),
-        };
-    }
-    Ok(collider)
-}
-
-/// Reflects [`Collider3D`](crate::d3::Collider) as `"Collider3D"`; a mesh
-/// made from a file (by loading a scene) is saved by that file.
-#[cfg(feature = "physics3d")]
-pub(crate) fn reflect_collider(world: &mut World) {
-    if world.get_resource::<ColliderFiles>().is_none() {
-        world.insert_resource(ColliderFiles::default());
-    }
-    let mut how = ByFile::<_, crate::d3::Collider>::new(collider_json, collider_from_json);
-    how.shape = Some(asset_shapes::collider3d);
-    how.check = |v| {
-        if collider_mesh_pointer(v).is_some() && collider_file(v).is_none() {
-            return Err("a mesh collider names its mesh file, like {\"Mesh\": {\"file\": \"rock.glb\"}}".into());
-        }
-        check::<crate::d3::Collider>(&without_mesh_file(v.clone()))
-    };
-    add_by_file(world, "Collider3D", &how);
-}
-
-/// The asset names under `key` objects' `field` anywhere in `json` (a
-/// scene, a prefab, or an entity's components): the textures of `"Sprite"`s
-/// and meshes of `"Model"`s, for loading them first.
-pub(crate) fn asset_names(json: &Value, key: &str, field: &str, out: &mut Vec<String>) {
-    components_within(json, key, &mut |component| {
-        out.extend(component[field].as_str().map(str::to_string));
-    });
-}
-
-/// Shows `see` every component called `name` anywhere in `json`.
-pub(crate) fn components_within(json: &Value, name: &str, see: &mut dyn FnMut(&Value)) {
-    match json {
-        Value::Object(map) => {
-            for (key, value) in map {
-                if key == name {
-                    see(value);
-                }
-                components_within(value, name, see);
-            }
-        }
-        Value::Array(list) => list.iter().for_each(|v| components_within(v, name, see)),
-        _ => {}
-    }
-}
-
-pub use crate::schema::{FieldNotes, ValueSchema};
-pub use ponko_macros::Describe;
-/// JSON representation used by reflection.
-pub use serde_json as json;

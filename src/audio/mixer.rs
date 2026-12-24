@@ -375,6 +375,15 @@ impl Audio {
         }
     }
 
+    /// The names of the buses there are, in the order they were made.
+    pub(crate) fn bus_names(&self) -> Vec<String> {
+        let entries = &self.backend.buses.entries;
+        if entries.is_empty() {
+            return vec!["sfx".to_string()];
+        }
+        entries.iter().map(|bus| bus.name.clone()).collect()
+    }
+
     /// The player's volumes, by bus, with that of everything under `master`.
     pub(crate) fn set_player_volumes(&mut self, volumes: &std::collections::BTreeMap<String, f32>, master: &str) {
         let buses = &mut self.backend.buses;

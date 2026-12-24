@@ -217,9 +217,9 @@ impl Decorations {
         row(ui, "Where", |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             egui::Grid::new("near").spacing(Vec2::splat(3.0)).show(ui, |ui| {
-                for i in 0..9 {
-                    if let Some(new) = near(ui, sets, &rule.near[i], i == 4) {
-                        rule.near[i] = new;
+                for (i, wants) in rule.near.iter_mut().enumerate() {
+                    if let Some(new) = near(ui, sets, wants, i == 4) {
+                        *wants = new;
                         done = Some(("Change Decoration", false));
                     }
                     if i % 3 == 2 {

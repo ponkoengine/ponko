@@ -487,6 +487,26 @@ let options = LevelOptions::default()
   for tools or your own spawning: its tilesets, layers, objects and
   properties as plain data (`Level`).
 
+### Walls that block light
+
+In a level with [2D lights](drawing.md#2d-lights-and-shadows), say once what
+throws shadows, with the names `solid` takes: a layer, an LDtk IntGrid value,
+the class or tag of a tile.
+
+```rust
+# fn f(ctx: &mut Ctx) -> Result<(), Error> {
+use ponko::tilemap::LevelOptions;
+let options = LevelOptions::default().solid("wall").shadows("wall");
+ctx.spawn_level_with("maps/cellar.ldtk", Vec2::ZERO, options)?;
+# Ok(()) }
+```
+
+In Tiled the boolean property `shadows` on a layer, a group, a tile or an object
+does the same in the map itself. The level's tile maps get a `d2::TileShadows`,
+which follows them: take a tile of the wall away and the light comes through.
+Tiles block it as whole cells, objects with their shape. IntGrid values without a
+tile of their own layer on them, and hidden layers, block it for good.
+
 ### Walking behind tall tiles
 
 Trees, houses and walls in a level seen from above cover who walks behind them

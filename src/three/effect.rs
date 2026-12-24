@@ -15,7 +15,7 @@ use crate::handle::INDEX_MASK;
 /// # use ponko::prelude::*;
 /// # fn f(ctx: &mut Ctx) {
 /// let underwater = ctx.gfx.load_effect("effects/underwater.wgsl");
-/// ctx.scene3d.passes.effects.push(ponko::render::ScreenEffect::new(underwater));
+/// ctx.scene3d.passes.effects.push(ponko::d3::ScreenEffect::new(underwater));
 /// # }
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -30,9 +30,9 @@ pub struct Effect {
 ///
 /// ```no_run
 /// # use ponko::prelude::*;
-/// # fn f(ctx: &mut Ctx, tint: ponko::render::Effect) {
+/// # fn f(ctx: &mut Ctx, tint: ponko::d3::Effect) {
 /// let strength = ctx.gfx.create_material(ponko::render::MaterialDesc::default().with_custom([vec4(0.5, 0.0, 0.0, 0.0), Vec4::ZERO, Vec4::ZERO, Vec4::ZERO]));
-/// ctx.scene3d.passes.effects.push(ponko::render::ScreenEffect::new(tint).with_material(strength));
+/// ctx.scene3d.passes.effects.push(ponko::d3::ScreenEffect::new(tint).with_material(strength));
 /// # }
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,8 +49,8 @@ impl ScreenEffect {
     ///
     /// ```no_run
     /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx, e: ponko::render::Effect) {
-    /// ctx.scene3d.passes.effects.push(ponko::render::ScreenEffect::new(e));
+    /// # fn f(ctx: &mut Ctx, e: ponko::d3::Effect) {
+    /// ctx.scene3d.passes.effects.push(ponko::d3::ScreenEffect::new(e));
     /// # }
     /// ```
     #[must_use]
@@ -63,8 +63,8 @@ impl ScreenEffect {
     ///
     /// ```no_run
     /// # use ponko::prelude::*;
-    /// # fn f(e: ponko::render::Effect, m: ponko::render::Material) {
-    /// let fx = ponko::render::ScreenEffect::new(e).with_material(m);
+    /// # fn f(e: ponko::d3::Effect, m: ponko::render::Material) {
+    /// let fx = ponko::d3::ScreenEffect::new(e).with_material(m);
     /// # }
     /// ```
     #[must_use]
@@ -131,7 +131,7 @@ impl TargetEffect {
     ///
     /// ```no_run
     /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx, e: ponko::render::Effect, t: ponko::render::RenderTarget) {
+    /// # fn f(ctx: &mut Ctx, e: ponko::d3::Effect, t: ponko::render::RenderTarget) {
     /// ctx.scene3d.passes.target_effects.push(ponko::render::TargetEffect::new(e, t));
     /// # }
     /// ```
@@ -148,7 +148,7 @@ impl TargetEffect {
     ///
     /// ```no_run
     /// # use ponko::prelude::*;
-    /// # fn f(e: ponko::render::Effect, t: ponko::render::RenderTarget, m: ponko::render::Material) {
+    /// # fn f(e: ponko::d3::Effect, t: ponko::render::RenderTarget, m: ponko::render::Material) {
     /// let pass = ponko::render::TargetEffect::new(e, t).with_material(m);
     /// # }
     /// ```
@@ -177,7 +177,7 @@ impl Graphics {
     /// # use ponko::prelude::*;
     /// # fn f(ctx: &mut Ctx) {
     /// let haze = ctx.gfx.load_effect("effects/haze.wgsl");
-    /// ctx.scene3d.passes.effects.push(ponko::render::ScreenEffect::new(haze));
+    /// ctx.scene3d.passes.effects.push(ponko::d3::ScreenEffect::new(haze));
     /// # }
     /// ```
     ///
@@ -258,7 +258,7 @@ impl Graphics {
     ///     fn effect(p: Pixel) -> vec3<f32> {
     ///         return vec3<f32>(dot(p.color, vec3<f32>(0.2126, 0.7152, 0.0722)));
     ///     }");
-    /// ctx.scene3d.passes.effects.push(ponko::render::ScreenEffect::new(grey));
+    /// ctx.scene3d.passes.effects.push(ponko::d3::ScreenEffect::new(grey));
     /// # }
     /// ```
     ///

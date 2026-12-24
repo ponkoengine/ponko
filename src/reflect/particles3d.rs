@@ -9,7 +9,6 @@ use ponko_macros::Describe;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::floats::{self, from_json};
 use super::particles::SpaceJson;
 use super::{ByFile, TextureNames, add_by_file};
 use crate::color::Color;
@@ -17,6 +16,7 @@ use crate::particles::{ParticleCurve, ParticleGradient, ParticleSpace};
 use crate::three::particles::{
     ParticleBlend3D, ParticleDirection3D, ParticleEmitter3D, ParticleSettings3D, ParticleShape3D, ParticleTurbulence3D,
 };
+use ponko_base::floats::{self, from_json};
 
 /// The reflected name.
 pub(crate) const NAME: &str = "ParticleEmitter3D";

@@ -7,11 +7,12 @@ use super::gpu::GpuTexture;
 use super::gpu_textures::GpuTextures;
 use super::gpu3d::*;
 #[allow(unused_imports)]
+use crate::d3::ScreenEffect;
+#[allow(unused_imports)]
 use crate::d3::Transform as Transform3D;
 use crate::prelude::*;
 use crate::render::shader_code::ShaderDevice as _;
-#[allow(unused_imports)]
-use crate::render::{ComputePass, Material, MaterialDesc, Mesh, MeshData, Model, ScreenEffect};
+use crate::render::{ComputePass, Material, MaterialDesc, Mesh, MeshData, Model};
 use crate::three::{Frame3D, GpuMaterialDesc, Scene3D, SkinFrame, SkyLight};
 
 const SIZE: u32 = 128;

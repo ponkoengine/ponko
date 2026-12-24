@@ -13,11 +13,11 @@
 use std::ffi::c_char;
 
 use ponko::__ffi;
+use ponko::d3::Effect;
 use ponko::handle::LiveCounts;
 use ponko::inventory::{AssetClass, AssetOwner, AssetOwnerRef, AssetRecordRef};
 use ponko::prelude::{Font, Sound, Texture};
 use ponko::render::Compute;
-use ponko::render::Effect;
 use ponko::render::GpuBuffer;
 use ponko::render::InstanceBatch;
 use ponko::render::Material;

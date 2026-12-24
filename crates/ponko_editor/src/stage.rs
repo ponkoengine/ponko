@@ -182,13 +182,16 @@ const ASSET_FIELDS: [(&str, &str, AssetKind); 6] = [
 const PLAY: [&str; 2] = ["Animation", "SpriteAnimator"];
 
 /// Components that change nothing in the drawn world.
-const NOT_DRAWN: [&str; 5] = [
+const NOT_DRAWN: [&str; 6] = [
     "Children",
     "PrefabInstance",
     "PrefabParts",
     "EntityName",
     // It would play.
     "AudioSource3D",
+    // A picture that goes along with the view is never where a click, its
+    // outline and its handles are.
+    "Parallax",
 ];
 
 type Read = (String, Option<Picture>);
@@ -216,6 +219,11 @@ pub struct Around {
     /// The light there.
     pub look: Option<Value>,
 }
+
+/// What the engine spawns by itself, such as the layers of a map, gets the
+/// highest free id below this one: far from those the next entities of the
+/// document get. Past the engine's own range for derived entities.
+const SPAWNED: u32 = 200_000;
 
 /// The id the instances are kept under that are [`Around`]: no entity's.
 const AROUND: Id = Id::MAX;
@@ -311,6 +319,10 @@ impl Stage {
             ctx.assets.add_background_source(Folder(assets.to_path_buf()));
         }
         ctx.assets.set_group_frame_budget(6.0);
+        let far = Entity::from_bits(Id::from(SPAWNED));
+        if ctx.world.spawn_at(far, (OnStage,)) {
+            ctx.world.despawn(far);
+        }
         let reflected = ctx.world.reflected_components();
         let reflected = reflected.into_iter().map(str::to_string).collect();
         let (send, read) = channel();
@@ -520,7 +532,7 @@ impl Stage {
         let ctx = self.game.ctx();
         for &id in &ids {
             let entity = Entity::from_bits(id);
-            if doc.entity(id).is_none() || ctx.world.is_alive(entity) {
+            if doc.entity(id).is_none() || ctx.world.has::<OnStage>(entity) {
                 continue;
             }
             // The engine may have despawned it: all of it is new now.
@@ -855,6 +867,7 @@ impl Stage {
             let lost = self.missing.contains_key(&id);
             let slice = ctx.world.get::<d2::SpriteSlice>(Entity::from_bits(id)).copied();
             let slice = slice.filter(|_| !lost);
+            spot.backdrop = ctx.world.get::<d2::Backdrop>(Entity::from_bits(id)).copied();
             let covers = ctx.gfx.sprite_box(&sprite, slice.as_ref());
             let region = sprite.region.unwrap_or(Rect {
                 min: Vec2::ZERO,
@@ -928,6 +941,21 @@ impl Stage {
             }
         }
         self.frames = self.frames.max(2);
+    }
+
+    /// Hides backdrops, or has those of `selected` stand at their place, where
+    /// they are moved.
+    pub fn show_backdrops(&mut self, on: bool, selected: &[Id]) {
+        let shown = self.spots.iter().filter(|(_, spot)| spot.backdrop.is_some());
+        let mut in_place: Vec<Entity> = shown
+            .filter(|(id, _)| selected.contains(id))
+            .map(|(id, _)| Entity::from_bits(*id))
+            .collect();
+        in_place.sort_unstable();
+        let how = ponko::gfx::BackdropView { hidden: !on, in_place };
+        if self.game.ctx().gfx.show_backdrops(how) {
+            self.frames = self.frames.max(1);
+        }
     }
 
     /// Where `id` is, and what it shows there.
@@ -1032,6 +1060,7 @@ impl Stage {
             [
                 "Sprite",
                 "SpriteSlice",
+                "Backdrop",
                 "SpriteAnimator",
                 "Model",
                 "TerrainFile",

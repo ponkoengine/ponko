@@ -515,7 +515,7 @@ pub(crate) fn check_aliasing<Q: QueryData>(world: &World, ids: &Q::Ids) {
 #[doc(hidden)]
 pub struct Filters {
     with: [ComponentId; MAX_WITH],
-    without: [ComponentId; MAX_WITH],
+    without: [ComponentId; MAX_WITHOUT],
     n_with: u8,
     n_without: u8,
     any: [ComponentId; MAX_OR_TERMS],
@@ -533,6 +533,8 @@ pub struct Filters {
 }
 
 const MAX_WITH: usize = 8;
+/// More than `with`: "the plain ones" leaves out every special kind by name.
+const MAX_WITHOUT: usize = 12;
 const MAX_TICKS: usize = 4;
 const MAX_OR: usize = 4;
 const MAX_OR_TERMS: usize = 16;
@@ -602,8 +604,8 @@ impl Filters {
             return;
         }
         assert!(
-            (self.n_without as usize) < MAX_WITH,
-            "at most {MAX_WITH} `without` filters per query"
+            (self.n_without as usize) < MAX_WITHOUT,
+            "at most {MAX_WITHOUT} `without` filters per query"
         );
         self.without[self.n_without as usize] = id;
         self.n_without += 1;

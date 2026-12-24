@@ -9,9 +9,9 @@ use glam::{Affine2, Vec2};
 
 use super::path::PathShape;
 use super::{Clip, PathConstraint, PhysicsConstraint, SkeletonGraph};
-use crate::camera::Rect;
-use crate::color::Color;
-use crate::texture::Texture;
+use ponko_base::color::Color;
+use ponko_base::rect::Rect;
+use ponko_base::texture::Texture;
 
 /// A clip of a [`SkeletonData`], resolved once from its name with
 /// [`SkeletonData::clip_id`] or [`Skeleton::clip_id`](super::Skeleton::clip_id):
@@ -19,6 +19,7 @@ use crate::texture::Texture;
 /// [`Skeleton::play`](super::Skeleton::play), `play_once` and `crossfade`
 /// take it (no lookup) or the name (a lookup per call).
 /// ```
+/// # use ponko_anim::ponko;
 /// let walk = ponko::skeleton2d::ClipId(1);
 /// assert_eq!(walk.0, 1);
 /// ```
@@ -51,10 +52,11 @@ impl<T: AsRef<str> + ?Sized> ClipRef for &T {
 }
 
 /// A bone's transform relative to its parent: translation, then rotation
-/// (radians, clockwise on screen like [`Transform2D`](crate::d2::Transform)),
+/// (radians, clockwise on screen like [`Transform2D`](ponko_base::transform::Transform2D)),
 /// then scale, with an optional shear. A bone points along its local +x axis.
 ///
 /// ```
+/// # use ponko_anim::ponko;
 /// use ponko::prelude::*;
 /// use ponko::skeleton2d::BonePose;
 /// let elbow = BonePose::at(vec2(20.0, 0.0)).with_rotation(0.5);
@@ -128,6 +130,7 @@ impl BonePose {
     /// The same pose with shear `shear` (radians; see [`shear`](Self::shear)).
     ///
     /// ```
+    /// # use ponko_anim::ponko;
     /// use ponko::prelude::*;
     /// use ponko::skeleton2d::BonePose;
     /// // Its +y axis turns an eighth of a turn clockwise; +x stays.
@@ -141,7 +144,8 @@ impl BonePose {
 
     /// The pose's matrix: translate · rotate · scale, its +x axis turned by
     /// `rotation + shear.x` and its +y axis by `rotation + shear.y`.
-    pub(crate) fn matrix(&self) -> Affine2 {
+    #[doc(hidden)]
+    pub fn matrix(&self) -> Affine2 {
         if self.shear == Vec2::ZERO {
             return Affine2::from_scale_angle_translation(self.scale, self.rotation, self.translation);
         }
@@ -191,6 +195,7 @@ impl BonePose {
     /// linearly, rotation along the shorter way round.
     ///
     /// ```
+    /// # use ponko_anim::ponko;
     /// use ponko::prelude::*;
     /// use ponko::skeleton2d::BonePose;
     /// let a = BonePose::at(vec2(0.0, 0.0)).with_rotation(3.0);
@@ -250,6 +255,7 @@ pub struct Slot {
 /// A rigid image on a bone: one sprite that moves with it.
 ///
 /// ```
+/// # use ponko_anim::ponko;
 /// # use ponko::prelude::*;
 /// use ponko::skeleton2d::SpritePart;
 /// # fn f(ctx: &mut Ctx) {
@@ -363,6 +369,7 @@ impl MeshVertex {
     /// With no influence, or weights that don't add up to more than 0.
     ///
     /// ```
+    /// # use ponko_anim::ponko;
     /// use ponko::prelude::*;
     /// use ponko::skeleton2d::MeshVertex;
     /// let v = MeshVertex::new(vec2(10.0, 0.0), vec2(0.5, 0.5), &[(1, 3.0), (2, 1.0)]);
@@ -439,6 +446,7 @@ impl SkinnedMesh {
 /// unused. Any simple polygon, convex or not, in either winding.
 ///
 /// ```
+/// # use ponko_anim::ponko;
 /// use ponko::prelude::*;
 /// use ponko::skeleton2d::{BonePose, ClippingMask, MeshVertex, SkeletonData};
 /// let mut data = SkeletonData::new();
@@ -496,7 +504,8 @@ impl Attachment {
     }
 
     /// The image file it was loaded from (`""` for one made in code).
-    pub(crate) fn image(&self) -> &str {
+    #[doc(hidden)]
+    pub fn image(&self) -> &str {
         match self {
             Self::Sprite(s) => &s.image,
             Self::Mesh(m) => &m.image,
@@ -505,7 +514,8 @@ impl Attachment {
     }
 
     /// Its image file and texture, for the ones that show an image.
-    pub(crate) fn texture_mut(&mut self) -> Option<(&str, &mut Texture)> {
+    #[doc(hidden)]
+    pub fn texture_mut(&mut self) -> Option<(&str, &mut Texture)> {
         match self {
             Self::Sprite(s) => Some((&s.image, &mut s.texture)),
             Self::Mesh(m) => Some((&m.image, &mut m.texture)),
@@ -585,6 +595,7 @@ impl IkConstraint {
 /// the offsets are added to the target's values.
 ///
 /// ```
+/// # use ponko_anim::ponko;
 /// use ponko::prelude::*;
 /// use ponko::skeleton2d::{BonePose, SkeletonData, TransformConstraint};
 /// let mut data = SkeletonData::new();
@@ -664,22 +675,24 @@ pub(crate) enum Constraint {
 
 /// An attachment under a name in a slot of a skin.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Named {
-    pub(crate) skin: usize,
-    pub(crate) slot: usize,
-    pub(crate) name: Arc<str>,
-    pub(crate) attachment: Attachment,
+#[doc(hidden)]
+pub struct Named {
+    pub skin: usize,
+    pub slot: usize,
+    pub name: Arc<str>,
+    pub attachment: Attachment,
     /// For meshes and clipping masks: each vertex's influences in its
     /// bones' rest spaces (bone, position, weight), four per vertex.
-    pub(crate) binds: Vec<(u16, Vec2, f32)>,
+    pub binds: Vec<(u16, Vec2, f32)>,
     /// For meshes: the bounds of its rest positions, for sprite shaders' `local`.
-    pub(crate) bounds: (Vec2, Vec2),
+    pub bounds: (Vec2, Vec2),
 }
 
 /// Why a skeleton was refused: a name used twice or not found, an index
 /// out of range, a value out of range. The message says which.
 ///
 /// ```
+/// # use ponko_anim::ponko;
 /// use ponko::skeleton2d::SkeletonData;
 /// let err = SkeletonData::from_json("{}", "").unwrap_err();
 /// assert!(err.to_string().contains("format"));
@@ -695,9 +708,9 @@ impl fmt::Display for SkeletonError {
 
 impl std::error::Error for SkeletonError {}
 
-impl From<SkeletonError> for crate::error::Error {
+impl From<SkeletonError> for ponko_base::error::Error {
     fn from(e: SkeletonError) -> Self {
-        crate::error::Error::new(crate::error::ErrorKind::Decode, e.0)
+        ponko_base::error::Error::new(ponko_base::error::ErrorKind::Decode, e.0)
     }
 }
 
@@ -707,10 +720,11 @@ pub(crate) fn err(message: impl Into<String>) -> SkeletonError {
 
 /// A 2D skeleton: its bones, slots, attachments, skins, clips, IK
 /// constraints and, optionally, a state machine. Built once (in code or
-/// from a file with [`Ctx::load_skeleton2d`](crate::ctx::Ctx::load_skeleton2d)),
+/// from a file with `Ctx::load_skeleton2d`),
 /// shared by every [`Skeleton`](super::Skeleton) that plays it.
 ///
 /// ```
+/// # use ponko_anim::ponko;
 /// use ponko::prelude::*;
 /// use ponko::skeleton2d::{BonePose, SkeletonData, SpritePart};
 /// # fn f(ctx: &mut Ctx) {
@@ -723,13 +737,16 @@ pub(crate) fn err(message: impl Into<String>) -> SkeletonError {
 /// ```
 #[derive(Clone, Default)]
 pub struct SkeletonData {
-    pub(crate) name: Option<Arc<str>>,
+    #[doc(hidden)]
+    pub name: Option<Arc<str>>,
     pub(crate) bones: Vec<Bone>,
     /// Each bone's rest pose in skeleton space, and its inverse.
     pub(crate) rest_world: Vec<(Affine2, Affine2)>,
-    pub(crate) slots: Vec<Slot>,
+    #[doc(hidden)]
+    pub slots: Vec<Slot>,
     pub(crate) skins: Vec<Arc<str>>,
-    pub(crate) attachments: Vec<Named>,
+    #[doc(hidden)]
+    pub attachments: Vec<Named>,
     pub(crate) lookup: HashMap<(usize, usize, Arc<str>), usize>,
     pub(crate) clips: Vec<Clip>,
     pub(crate) ik: Vec<IkConstraint>,
@@ -741,11 +758,14 @@ pub struct SkeletonData {
     pub(crate) graph: Option<Arc<SkeletonGraph>>,
     /// What an import left out or changed, each naming the file and the
     /// feature; printed when the file loads.
-    pub(crate) warnings: Vec<String>,
+    #[doc(hidden)]
+    pub warnings: Vec<String>,
     /// Images whose colors are premultiplied by alpha (a `pma` atlas page).
-    pub(crate) premultiplied: bool,
+    #[doc(hidden)]
+    pub premultiplied: bool,
     /// Images to sample without smoothing (`filter: Nearest` atlas pages).
-    pub(crate) nearest: Vec<Arc<str>>,
+    #[doc(hidden)]
+    pub nearest: Vec<Arc<str>>,
 }
 
 impl fmt::Debug for SkeletonData {
@@ -778,7 +798,7 @@ impl SkeletonData {
 
     /// What importing it left out: each warning names the file and the
     /// feature it doesn't read (a Spine inherit mode, a linked mesh...).
-    /// [`Ctx::load_skeleton2d`](crate::ctx::Ctx::load_skeleton2d) prints
+    /// `Ctx::load_skeleton2d` prints
     /// them when the file loads. Empty for Ponko's own format, which
     /// refuses what it doesn't know.
     #[must_use]
@@ -788,7 +808,7 @@ impl SkeletonData {
 
     /// Whether its images' colors are premultiplied by alpha (a Spine
     /// atlas with `pma: true`). Skeletons playing it draw with
-    /// [`BlendMode::Premultiplied`](crate::render::BlendMode::Premultiplied)
+    /// `BlendMode::Premultiplied`
     /// unless their entity has a blend mode of its own.
     #[must_use]
     pub fn premultiplied(&self) -> bool {
@@ -1335,9 +1355,10 @@ impl SkeletonData {
     /// once and keep the id, and playing it skips the lookup.
     ///
     /// # Errors
-    /// [`ErrorKind::NotFound`](crate::error::ErrorKind::NotFound) for a name
+    /// [`ErrorKind::NotFound`](ponko_base::error::ErrorKind::NotFound) for a name
     /// no clip has; its message lists the clips.
     /// ```
+    /// # use ponko_anim::ponko;
     /// use ponko::skeleton2d::{Clip, SkeletonData};
     /// let mut data = SkeletonData::new();
     /// data.add_clip(Clip::new("walk", 1.0));
@@ -1345,9 +1366,9 @@ impl SkeletonData {
     /// let err = data.clip_id("wlak").unwrap_err();
     /// assert_eq!(err.to_string(), r#"ponko: unknown animation clip "wlak" (known: walk)"#);
     /// ```
-    pub fn clip_id(&self, name: &str) -> Result<ClipId, crate::error::Error> {
+    pub fn clip_id(&self, name: &str) -> Result<ClipId, ponko_base::error::Error> {
         self.clip(name).map(ClipId).ok_or_else(|| {
-            crate::error::Error::unknown_name("animation clip", name, self.clips.iter().map(|c| &*c.name))
+            ponko_base::error::Error::unknown_name("animation clip", name, self.clips.iter().map(|c| &*c.name))
         })
     }
 

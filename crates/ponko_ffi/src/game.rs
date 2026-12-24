@@ -430,6 +430,26 @@ pub unsafe extern "C" fn ponko_game_pixel_art(game: *mut PonkoGame, width: u32, 
     }
 }
 
+/// Never shows more of the 2D world than the picture that
+/// `ponko_game_pixel_art`, or else the game's own size, says, with bars of
+/// `color` around it in a window of another shape (Rust `Game::with_bars`). The UI is laid out in the picture; split screen
+/// divides it.
+/// ```
+/// let black = ponko_ffi::PonkoColor { r: 0.0, g: 0.0, b: 0.0, a: 1.0 };
+/// assert_eq!(unsafe { ponko_ffi::ponko_game_bars(std::ptr::null_mut(), black) } as u32, 1);
+/// ```
+/// # Safety
+/// `game` must be null or a live game.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_game_bars(game: *mut PonkoGame, color: crate::PonkoColor) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        build(game, |g| {
+            ok(g.with_bars(ponko::prelude::Color::rgba(color.r, color.g, color.b, color.a)))
+        })
+    }
+}
+
 /// How textures are sampled in 2D unless `ponko_ctx_set_texture_filter` says
 /// otherwise (Rust `Game::default_texture_filter`): with `nearest` pixels
 /// have hard edges, without they blend (the default). `ponko_game_pixel_art`

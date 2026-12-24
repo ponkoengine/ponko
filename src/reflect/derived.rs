@@ -13,9 +13,8 @@ use super::{ReflectError, Registry, Source, registry, short_name};
 /// What `#[derive(Component)]` uses. Not part of the API.
 #[doc(hidden)]
 pub mod __derive_reflect {
-    pub use super::super::notes::{DefaultOf, FieldNote, HasDefault, NoDefault, TypeNotes, VariantNote};
     pub use super::{DerivedComponent, NotSerde, Probe, ViaSerde};
-    pub use ::inventory::submit;
+    pub use ponko_base::notes::{DefaultOf, FieldNote, HasDefault, NoDefault, TypeNotes, VariantNote, submit};
 }
 
 /// One entry of the list: a component whose derive ran in a crate that uses

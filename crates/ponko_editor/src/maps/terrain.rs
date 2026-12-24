@@ -250,7 +250,7 @@ pub fn named(set: &TerrainSet, marks: &TerrainMarks) -> String {
         return format!("{} {at}, else {}", name(few), name(many));
     }
     let own = marks.middle;
-    let ends = |i: usize| i % 2 == 0 && marks.around[i] != own;
+    let ends = |i: usize| i.is_multiple_of(2) && marks.around[i] != own;
     let corner = |i: usize| i % 2 == 1 && marks.around[i] != own && marks.around[i] != u8::MAX;
     let borders = (0..8).filter(|&i| ends(i)).count();
     let mut text = match borders {

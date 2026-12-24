@@ -249,13 +249,51 @@ Game::new("Crab Quest", 1280, 720)
   `ctx.gfx.set_texture_filter(portrait, TextureFilter::Linear)`.
 - **All pixels are the same size.** The main 2D camera shows each art pixel as
   the largest whole number of the display's pixels that fits, never 2.5 of them,
-  also on a display scaled by 1.5 and in a browser. A window that isn't an exact
-  multiple shows a little more of the world around the edges.
+  also on a display scaled by 1.5 and in a browser.
 - **Nothing shimmers or shakes.** The world is drawn from whole pixels of the
   display while the camera moves smoothly, so the player it follows stands still
   on the screen; `ctx.camera.position` keeps where you put it. This works with a
   `FollowCamera` and with a camera of your own.
 - **UI and text** are drawn at the display's own density and stay smooth.
+
+A window that isn't an exact multiple of the picture has room left: at
+1000 x 700 the art above is drawn 3 times as big and 333 x 233 pixels of the
+world fit. Take one of two ways:
+
+- **Show more of the world** (the default), for levels larger than the screen.
+  Paint skies and backgrounds larger than the picture, up to twice its size.
+- **Bars around exactly the picture**, for a game of rooms as large as the
+  screen, or one that hides something just outside it:
+
+<div class="lang-pair">
+<div>
+
+```rust
+Game::new("Crab Quest", 1280, 720)
+    .pixel_art(320, 180)
+    .with_bars(Color::BLACK) // never more than the picture
+#   .run_headless(0);
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:pixel_art_bars}}
+```
+
+</div>
+</div>
+
+The bars cover the world and not the UI: screens and HUDs are laid out in the
+picture, so a score in a corner is in the picture's corner. Drawing of your own
+in window pixels finds it with `ctx.camera.screen_rect()`. Split screen divides
+the picture. In a [project file](project.md) it is `"bars": "#000000"` beside
+`"pixel_art"`, and `ctx.camera.bars` changes it while the game runs.
+
+A game that isn't pixel art has the same choice. By default a larger window shows
+more of the world; `.window_fit(WindowFit::Scale)` shows the game's own size
+larger and a little more at two sides; `.with_bars(color)` shows exactly it.
 
 The engine sets `ctx.camera.zoom` at the start and when the window changes. Look
 closer with a whole multiple (`ctx.camera.zoom *= 2.0`).
@@ -265,7 +303,7 @@ A game with pixel art and cameras of its own can take the parts.
 `.default_texture_filter(ponko::texture_filter::nearest)`) is the sharpness alone.
 `d2::PixelPerfect` is the grid alone: apply it after whatever placed the camera,
 or give it to the `FollowCamera` (`with_pixel_perfect`). It also says where
-exactly the art's size is in the window, to put bars around it:
+exactly the art's size is in the window:
 
 <div class="lang-pair">
 <div>
@@ -291,25 +329,20 @@ let art = pixels.screen_rect(ctx.camera.viewport());
 
 ### Shake
 
-`CameraShake` follows trauma: hits add some, it wears off over a second,
-and the camera shakes with its square, so small bumps barely move it.
-The shake follows smooth noise, in window pixels in 2D and as small turns
-in 3D (a turning camera never shakes into a wall). Apply it after the
-camera is placed for the frame:
+One call shakes the main camera, in 2D and 3D: 0.2 for a bump, 0.5 for a hit,
+1 for an explosion. Hits add up, the shake wears off over a second, and the
+camera shakes with its square, so small bumps barely move it. It follows smooth
+noise, in window pixels in 2D and as small turns in 3D (a turning camera never
+shakes into a wall). With reduced motion nothing shakes.
 
 <div class="lang-pair">
 <div>
 
 ```rust
-use ponko::camera::CameraShake;
-# let mut shake = CameraShake::default();
 # let hit = true;
-
 if hit {
-    shake.add_trauma(0.5);
+    ctx.shake_camera(0.5);
 }
-shake.update(ctx.time.frame_dt());
-shake.apply_2d(&mut ctx.camera); // or apply_3d(&mut ctx.scene3d.camera)
 ```
 
 </div>
@@ -321,6 +354,11 @@ shake.apply_2d(&mut ctx.camera); // or apply_3d(&mut ctx.scene3d.camera)
 
 </div>
 </div>
+
+To shake further or longer, insert a `CameraShake` with other numbers as a
+resource. A camera of your own, a second player's, has its own `CameraShake`:
+`add_trauma`, `update` once a frame, then `apply_2d` or `apply_3d` after that
+camera was placed.
 
 For your own smoothing, the rigs' helpers are in `ponko::camera`:
 `smooth_damp` (a critically damped spring that eases in and settles

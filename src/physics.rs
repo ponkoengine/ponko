@@ -623,6 +623,9 @@ pub struct Physics {
     step: u64,
     /// From `pause`: the built-in step does nothing while set.
     paused: bool,
+    /// Paused since the last step: bodies are drawn where it left them until
+    /// the next, also in the frames between `resume` and that step.
+    rested: bool,
     /// The world's load count when `links` were made (see `forget_bodies`).
     world_loads: u64,
     collisions: mpsc::Receiver<rp::CollisionEvent>,
@@ -684,6 +687,7 @@ impl Physics {
             fixed_changes: 0,
             step: 0,
             paused: false,
+            rested: false,
             world_loads: 0,
             collisions,
             collector: rp::ChannelEventCollector::new(collision_tx, force_tx, tear_tx),
@@ -1253,6 +1257,7 @@ pub(crate) fn warn_if_off(ctx: &mut Ctx, path: &str) {
 /// other system. Does nothing while
 /// [`ctx.physics.pause()`](Physics::pause) holds it.
 pub fn step_physics(ctx: &mut Ctx) {
+    ctx.physics.rested = ctx.physics.paused;
     if ctx.physics.paused {
         return;
     }
@@ -1381,7 +1386,8 @@ pub fn interpolate_physics(ctx: &mut Ctx) {
     }
     let world = &mut ctx.world;
     let alpha = ctx.time.fixed_alpha();
-    if ctx.physics.paused || !(0.0..1.0).contains(&alpha) || ctx.physics.links.is_empty() {
+    ctx.physics.rested |= ctx.physics.paused;
+    if ctx.physics.rested || !(0.0..1.0).contains(&alpha) || ctx.physics.links.is_empty() {
         return;
     }
     if world.get_resource::<Drawn2D>().is_none() {
@@ -1804,6 +1810,18 @@ mod tests {
             assert_eq!(x(&ctx, hat), x(&ctx, ball));
             assert_eq!(ctx.world.save(), save, "a save has the step");
         }
+        // Paused it is drawn where the step left it, and after the pause too
+        // until the next step: no hop back between the two poses.
+        ctx.physics.pause();
+        frame(&mut ctx, 0.5);
+        assert_eq!(x(&ctx, ball), exact);
+        ctx.physics.resume();
+        frame(&mut ctx, 0.6);
+        assert_eq!(x(&ctx, ball), exact);
+        tick(&mut ctx);
+        let exact = x(&ctx, ball);
+        frame(&mut ctx, 0.25);
+        assert!((x(&ctx, ball) - (exact - 7.5)).abs() < 1e-3);
         crate::systems::update_camera_rigs(&mut ctx);
         let on_screen = ctx.camera.visible_rect().center().x;
         assert!((on_screen - x(&ctx, ball)).abs() < 1e-3, "followed where it is drawn");

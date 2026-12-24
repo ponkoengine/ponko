@@ -63,6 +63,7 @@ pub(crate) struct FedTarget {
 /// The system behind [`systems::update_camera_rigs`](crate::systems::update_camera_rigs).
 pub(crate) fn update_camera_rigs(ctx: &mut crate::ctx::Ctx) {
     feed_rigs(ctx);
+    super::shake::lay_over(ctx);
     // Held items in front of the camera where the rigs put it (and again
     // just before the frame is drawn, after later systems).
     #[cfg(feature = "3d")]

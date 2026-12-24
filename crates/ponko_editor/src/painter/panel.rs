@@ -824,14 +824,11 @@ impl TilesPanel {
                 let pointer = response.interact_pointer_pos().or(response.hover_pos());
                 let cell = pointer.map(at);
                 if marking {
-                    let ids: Vec<u32> = cells::area(at(seen.min), at(seen.max))
+                    let tiles: Vec<(u32, Rect)> = cells::area(at(seen.min), at(seen.max))
                         .filter_map(|at| set.id_at(at))
+                        .map(|id| (id, place(id)))
                         .collect();
-                    let tile_at = |point: egui::Pos2| {
-                        let id = set.id_at(at(point))?;
-                        place(id).contains(point).then_some(id)
-                    };
-                    (self.terrains).mark(ui, editor, set, &response, &ids, &tile_at, &place);
+                    self.terrains.mark(ui, editor, set, &response, &tiles);
                     return response.contains_pointer();
                 }
                 if ui.input(|i| i.pointer.primary_pressed()) && response.is_pointer_button_down_on() {

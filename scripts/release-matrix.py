@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """The release-time CI: a small GitHub Actions workflow made from checks.yml.
 
-    release-matrix.py write    # regenerate scripts/release-matrix.yml
-    release-matrix.py check    # fail if it is out of date with checks.yml
+    release-matrix.py write    # write .github/workflows/release-matrix.yml
     release-matrix.py selftest
 
 The project has no CI (RELEASING.md). The maintainers' own
@@ -31,17 +30,16 @@ build tree, and each of its step groups only with its own marker (or
 another (the selftest checks it), so `contains()` on the branch name is
 exact.
 
-This script writes that workflow, `scripts/release-matrix.yml`, from
-`scripts/checks.yml`, so the two cannot drift apart: a step added to one of
+This script writes that workflow from `scripts/checks.yml` when a release needs
+it; the repository doesn't keep it, so it can't be out of date. A step added to one of
 those jobs lands in the Linux job by itself, under its job's marker, and a
 step this script does not understand (an unknown `if:`, a local action, a
-requirement it cannot install) stops it. The file is NOT enabled: it lives
-under scripts/, which GitHub never reads, and Actions is off for the
-repository. The maintainer turns Actions on for one run, puts the file on a
-branch of its own and pushes it:
+requirement it cannot install) stops it. Actions is off for the repository. The
+maintainer turns it on for one run, puts the file on a branch of its own and
+pushes it:
 
     git switch --detach v0.2.0-rc.1
-    mkdir -p .github/workflows && cp scripts/release-matrix.yml .github/workflows/
+    python3 scripts/release-matrix.py write
     git switch -c release-matrix/linux-native/0.2.0-rc.1
     git add .github/workflows/release-matrix.yml && git commit -m "Release CI"
     git push origin release-matrix/linux-native/0.2.0-rc.1
@@ -71,7 +69,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CHECKS = os.path.join(HERE, "checks.yml")
-OUT = os.path.join(HERE, "release-matrix.yml")
+OUT = os.path.join(HERE, "..", ".github", "workflows", "release-matrix.yml")
 
 # The checks.yml jobs the Linux job runs, in this order. Builds are shared
 # where features are: `test` builds the workspace with default features,
@@ -817,27 +815,17 @@ jobs:
 
 
 def main():
-    cmd = sys.argv[1:] or ["check"]
+    cmd = sys.argv[1:]
     if cmd == ["selftest"]:
         return selftest()
+    if cmd != ["write"]:
+        raise SystemExit(__doc__)
     with open(CHECKS, encoding="utf-8") as f:
         text = generate(f.read())
-    if cmd == ["write"]:
-        with open(OUT, "w", encoding="utf-8", newline="\n") as f:
-            f.write(text)
-        print(f"wrote {os.path.relpath(OUT)}")
-    elif cmd == ["check"]:
-        try:
-            with open(OUT, encoding="utf-8") as f:
-                current = f.read()
-        except FileNotFoundError:
-            current = ""
-        if current != text:
-            raise SystemExit("release-matrix.yml is out of date with checks.yml: "
-                             "run python3 scripts/release-matrix.py write")
-        print("release-matrix.yml matches checks.yml")
-    else:
-        raise SystemExit(__doc__)
+    os.makedirs(os.path.dirname(OUT), exist_ok=True)
+    with open(OUT, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+    print(f"wrote {os.path.relpath(OUT)}")
 
 
 if __name__ == "__main__":
