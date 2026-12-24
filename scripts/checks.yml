@@ -579,9 +579,9 @@ jobs:
           else
             cargo test --workspace --features ponko/gpu-tests --no-fail-fast --lib --bins --tests
           fi
-      # The renderer's doc examples are games: they compile with the engine,
-      # which the renderer's own doctests can't use.
-      - name: Tests, the renderer's doc examples
+      # The doc examples of the renderer and reflection are games: they compile
+      # with the engine, which the doctests of those crates can't use.
+      - name: Tests, the doc examples of the renderer and reflection
         if: ${{ !cancelled() && runner.os == 'Linux' }}
         run: python3 scripts/check-render-docs.py
       - name: Build examples

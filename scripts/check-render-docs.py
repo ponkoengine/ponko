@@ -3,9 +3,10 @@
 
 They are written for whoever makes a game (`use ponko::prelude::*;`,
 `ctx.gfx.create_mesh(..)`), but those are crates below the engine and can't
-use it, so `cargo test --doc -p ponko_render` has nothing to run them with. This script copies every Rust example into one scratch crate that
-depends on `ponko`, and runs `cargo test --doc` there. A failure names the
-file and line the example starts at: `ponko_render_three_crowd_rs_line_38` is
+use it, so `cargo test --doc -p ponko_render` has nothing to run them with.
+This script copies every Rust example into one scratch crate that depends on
+`ponko`, and runs `cargo test --doc` there. A failure names the file and line
+the example starts at: `ponko_render_three_crowd_rs_line_38` is
 `crates/ponko_render/src/three/crowd.rs:38`.
 
 Usage: scripts/check-render-docs.py [--features a,b] [filter]
