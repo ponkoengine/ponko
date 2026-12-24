@@ -4075,6 +4075,17 @@ public:
     static mesh_data plane(float size) { return mesh_data(ponko_mesh_data_plane(size)); }
     /// A sphere of `radius` from `segments` slices around.
     static mesh_data sphere(float radius, std::uint32_t segments) { return mesh_data(ponko_mesh_data_sphere(radius, segments)); }
+    /// A box `size` wide, high and deep. These stand around the origin and take the
+    /// measures the colliders of the same names take.
+    static mesh_data cuboid(vec3 size) { return mesh_data(ponko_mesh_data_cuboid(size)); }
+    /// An upright capsule, `height` tall from end to end.
+    static mesh_data capsule(float height, float radius) { return mesh_data(ponko_mesh_data_capsule(height, radius)); }
+    /// An upright cylinder, `height` tall.
+    static mesh_data cylinder(float height, float radius) { return mesh_data(ponko_mesh_data_cylinder(height, radius)); }
+    /// A cone on its round base, `height` tall.
+    static mesh_data cone(float height, float radius) { return mesh_data(ponko_mesh_data_cone(height, radius)); }
+    /// A ring lying flat, its tube `tube` thick from the middle out.
+    static mesh_data torus(float radius, float tube) { return mesh_data(ponko_mesh_data_torus(radius, tube)); }
     /// A square of terrain `size` wide from n x n heights, row after row
     /// along +Z (NaN: a hole), using every `step`-th one, with skirts at the
     /// edges. Throws unless the heights are a square grid of at least 2 x 2.
@@ -10638,6 +10649,9 @@ public:
     /// Puts triangles on the GPU as a mesh of one material; draw it with
     /// entities that have a transform3d and a model_of(it).
     mesh create_mesh(const mesh_data& data, material m) { mesh x{}; detail::check(ponko_ctx_create_mesh(raw_, data.raw(), m, &x)); return x; }
+    /// A model of `data` in one plain color, to spawn (Rust `Graphics::shape`):
+    /// the same triangles and color give the same mesh again.
+    model shape(const mesh_data& data, color c) { model x{}; detail::check(ponko_ctx_shape(raw_, data.raw(), c, &x)); return x; }
     /// A mesh with no material of its own (Rust `Ctx::create_plain_mesh`):
     /// create_mesh with the default material, for meshes whose look comes from
     /// each model (set_model_material).
