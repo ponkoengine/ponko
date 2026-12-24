@@ -12,6 +12,6 @@
   "adapter": "Apple M4 Max",
   "backend": "Metal",
   "driver": "unknown",
-  "checksum": "1cca92e72af69038",
-  "reason": "text over the game has a soft contrasting edge (#1306)"
+  "checksum": "17a5f8552a561841",
+  "reason": "Corner touch buttons are at least 44 points wide, and what is dragged is drawn whole, frame and all"
 }
