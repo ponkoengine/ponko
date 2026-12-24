@@ -301,9 +301,9 @@ saved by itself, and **Undo** takes a change back.
 Drag a material onto something in the view to put it there; with **Shift**, onto
 all its parts.
 
-## Settings
+## Project settings
 
-**File > Project Settings…** (**Ctrl+,**, on a Mac **⌘,**) shows what counts for
+**File > Project Settings…** (**Ctrl+Alt+,**, on a Mac **⌥⌘,**) shows what counts for
 the whole game: its title and icon, the first level, the window, physics,
 languages, sound and what is in the download. Type a word to find a setting; it
 may be the word of another engine, such as "vertical sync" or "main scene".

@@ -83,7 +83,7 @@ impl AssetKind {
             Self::Prefab => "Prefab",
             Self::Material => "Material",
             Self::Look => "Look",
-            Self::Project => "Settings",
+            Self::Project => "Project Settings",
             Self::Terrain => "Terrain",
             Self::Tilemap => "Tilemap",
             Self::Image => "Image",

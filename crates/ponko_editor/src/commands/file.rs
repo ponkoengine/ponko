@@ -47,7 +47,7 @@ inventory::submit! {
 inventory::submit! {
     Command::new("project.settings", "Project Settings…", icons::GEAR, crate::editors::project::open)
         .menu(Menu::File, 30)
-        .keys(Modifiers::COMMAND, Key::Comma)
+        .keys(Modifiers::COMMAND.plus(Modifiers::ALT), Key::Comma)
         .when(has_project)
 }
 

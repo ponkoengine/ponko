@@ -9,12 +9,15 @@ use super::Game;
 use crate::ctx::Ctx;
 use crate::reflect::{Form, from_json, schema_item, to_json};
 
+/// Puts the values of the file into the resource; the keys it can't, and why.
+type Read = fn(&mut Ctx, &Map<String, Value>) -> Vec<(String, String)>;
+
 /// The type, and what was made of it.
 #[derive(Clone)]
 pub(crate) struct OwnSettings {
     name: fn() -> &'static str,
     form: Form,
-    read: fn(&mut Ctx, &Map<String, Value>) -> Vec<(String, String)>,
+    read: Read,
     now: fn(&Ctx) -> Value,
     /// As they were read.
     made: Value,

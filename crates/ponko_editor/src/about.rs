@@ -68,6 +68,11 @@ use For::{Any, Flat, Solid};
 pub const ALL: &[About] = &[
     about("Sprite", "Look", Flat, "Shows a picture", &[]),
     about("Animation", "Look", Flat, "Plays one strip of a sprite sheet over and over: a torch, a coin", &["Sprite"]),
+    about("SpriteSlice", "Look", Flat, "Makes it longer without stretching its edges: a platform, a sign", &["Sprite"]),
+    about("SpriteMask", "Look", Flat, "Its picture decides where others are seen: a window, a spotlight", &["Sprite"]),
+    about("MaskedBy", "Look", Flat, "Only seen inside of a mask, or outside of it", &["Sprite"]),
+    about("Parallax", "Look", Flat, "Moves slower or faster than the camera, as if far away or near", &[]),
+    about("TileMapFile", "Look", Flat, "Shows a map made with Tiled or LDtk", &[]),
     about("SpriteAnimator", "Look", Flat, "Plays the clips of a sprite by name: idle, run, jump", &[]),
     about("SpriteMaterial", "Look", Flat, "Draws the picture with a shader: glowing, dissolving", &["Sprite"]),
     about("Skeleton2D", "Look", Flat, "Moves pictures with bones", &[]),
