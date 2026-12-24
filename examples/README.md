@@ -138,7 +138,7 @@ Write your own protocol (an ordinary game takes [replication](../book/src/replic
 
 | Example | What it shows | Features |
 |---|---|---|
-| [editor](editor.rs) | A playground for the inspector and the editor (`ponko editor --old --example editor` opens the editor app) | – |
+| [inspector](inspector.rs) | A playground for the inspector: look into a running game, pause it, change values | – |
 | [hotpatch](hotpatch.rs) | Changing a system while the game runs, with `dx serve --hot-patch` and the `hotpatch` feature | – |
 | [validation_bundle](validation_bundle/) | Writes a validation bundle: a build, a scenario, what was observed and file hashes | – |
 
@@ -164,7 +164,7 @@ build and drive; each file's first comment says how to build it.
 | [web_spectrum](web_spectrum.rs) | The sea's wave spectrum in the browser, as a benchmark | `3d` |
 | [web_threads](web_threads.rs) / [web_threads_warning](web_threads_warning.rs) | Web builds with threads, and their warning self-test | – |
 | [web_video](web_video.rs) | Video in the browser | `video` |
-| [web_editor_save](web_editor_save.rs) / [web_editor_unloaded](web_editor_unloaded.rs) | Saving from the editor in a browser, and its panel of scenes that didn't load | `editor` / `editor`, `3d` |
+
 
 ## C and C++
 

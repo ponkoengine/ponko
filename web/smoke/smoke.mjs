@@ -38,7 +38,6 @@ import {
   CASES,
   EXIT,
   SimulationProgress,
-  RETRY_ATTRIBUTE,
   USAGE,
   UsageError,
   backendAvailable,
@@ -54,7 +53,6 @@ import {
   musicAfterClick,
   parseArgs,
   parseFixtures,
-  parseRetryPlace,
   softwareGpuReason,
   startWatchdog,
   unsupportedReason,
@@ -724,7 +722,7 @@ async function main() {
     //    stall, while the run watchdog bounds even a steadily slow game.
     step = "checking that the simulation keeps running";
     const before = snapshot.state;
-    const progress = new SimulationProgress(before, performance.now(), args.editMode);
+    const progress = new SimulationProgress(before, performance.now());
     let failure;
     for (;;) {
       snapshot = await call(smokeState(page));
@@ -750,9 +748,7 @@ async function main() {
       if (early) throw new Failure("audio", early);
     }
 
-    // 4. Input: a click on the canvas reaches the game (in edit mode the
-    //    editor takes clicks: the --click steps below check those).
-    if (!args.editMode) {
+    // 4. Input: a click on the canvas reaches the game.
     step = "clicking the canvas (a game's first click also opens its audio)";
     const box = await call(page.locator(GAME_CANVAS).boundingBox());
     await call(page.mouse.click(box.x + box.width / 2, box.y + box.height / 2));
@@ -767,7 +763,6 @@ async function main() {
       await sleep(100);
     }
     log(`click seen: ${JSON.stringify(snapshot.state)}`);
-    }
 
     // 4a. The click lets the page make sound, and the music that waited
     //     for it plays.
@@ -898,29 +893,10 @@ async function main() {
     }
 
     // 4e. Clicks at a point of the canvas (--click): a button the game
-    //     draws there (the editor's Retry), then the state it changes.
+    //     draws there, then the state it changes.
     for (const click of args.clicks) {
-      const { field, value } = click;
-      let { x, y } = click;
+      const { x, y, field, value } = click;
       const canvas = await call(page.locator(GAME_CANVAS).boundingBox());
-      if (click.retry) {
-        // The button's place comes from the page: the editor says where it
-        // drew its Retry, so a new layout of the status bar changes nothing.
-        step = "asking the page where the editor's Retry button is";
-        const placeDeadline = Date.now() + 10_000;
-        let place = null;
-        for (;;) {
-          place = parseRetryPlace(await call(page.evaluate((name) => document.documentElement.getAttribute(name), RETRY_ATTRIBUTE)));
-          if (place) break;
-          snapshot = await call(smokeState(page));
-          failure = appFailure(snapshot.status);
-          if (failure) throw await settled(failure);
-          if (Date.now() > placeDeadline) throw new Failure("input", `the page never said where the editor's Retry button is (<html ${RETRY_ATTRIBUTE}>)`);
-          await sleep(100);
-        }
-        x = place[0] * canvas.width;
-        y = place[1] * canvas.height;
-      }
       step = `clicking the canvas at ${Math.round(x)},${Math.round(y)}`;
       await call(page.mouse.move(canvas.x + x, canvas.y + y));
       await sleep(200);

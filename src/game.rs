@@ -4987,16 +4987,3 @@ mod input_edge_tests;
 mod phase_order_tests;
 #[cfg(test)]
 mod scenario_tests;
-
-/// A game built without the `editor` feature was started with
-/// `PONKO_EDITOR`: says once why it runs as a game.
-#[cfg(all(feature = "window", not(feature = "editor")))]
-pub(crate) fn warn_without_editor() {
-    #[cfg(not(target_arch = "wasm32"))]
-    if std::env::var_os("PONKO_EDITOR").is_some_and(|v| !v.is_empty() && v != "0") {
-        eprintln!(
-            "ponko: PONKO_EDITOR is set, but this build has no `editor` feature: running as a game \
-             (start it with `ponko editor`, or build with `--features ponko/editor`)"
-        );
-    }
-}

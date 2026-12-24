@@ -254,8 +254,6 @@ fn page_pack() -> Option<String> {
 /// then replace the fetched ones (`editor::web`).
 pub(crate) async fn fetch_assets() {
     fetch_files().await;
-    #[cfg(feature = "editor")]
-    crate::editor::web::restore();
 }
 
 /// [`fetch_assets`]' downloads: the pack, else the files in the index.
