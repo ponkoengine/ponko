@@ -41,7 +41,7 @@ pixels per world unit). Its methods do the usual jobs:
 | follow something | `ctx.camera.look_at(hero)` every frame, or a [rig](#camera-rigs) |
 | zoom toward the mouse | `ctx.camera.zoom_at(ctx.input.mouse_pos(), 1.1)` |
 | know what the mouse points at | `ctx.mouse_world()` |
-| put a label on a unit | `ctx.camera.world_to_screen(unit)` |
+| keep a name over a unit | [`pin_to`](ui.md#names-and-bars-over-things) |
 | skip work for things off screen | `ctx.camera.visible_rect().contains(p)` |
 
 For looking around a big world, add the ready-made system:
