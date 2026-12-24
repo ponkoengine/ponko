@@ -1,0 +1,22 @@
+{
+  "format": "ponko-terrain",
+  "version": 1,
+  "size": 128.0,
+  "heights": "meadow-heights.png",
+  "low": 2.0,
+  "high": 15.0,
+  "layers": [
+    {
+      "texture": "grass.png",
+      "size": 3.0
+    },
+    {
+      "texture": "earth.png",
+      "size": 3.5
+    }
+  ],
+  "weights": [
+    "meadow-weights.png"
+  ],
+  "roughness": 0.95
+}

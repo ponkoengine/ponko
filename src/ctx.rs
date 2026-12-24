@@ -822,6 +822,7 @@ impl Ctx {
             crate::three::follow_terrain_files(self);
             crate::three::follow_scatters(self);
             crate::three::draw_terrain_files(self);
+            crate::three::grass::draw(self);
             crate::three::draw_scatters(self);
             #[cfg(feature = "3d")]
             crate::blocks::follow(self);

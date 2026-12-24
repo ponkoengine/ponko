@@ -85,6 +85,7 @@
 - [3D navigation meshes](navigation3d.md)
 - [Crowds: thousands of animated characters](crowds.md)
 - [Water: lakes, rivers and seas](water.md)
+- [Grass and flowers](grass.md)
 - [VR and XR: where the engine stands](xr.md)
 
 # Sound and video

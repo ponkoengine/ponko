@@ -90,6 +90,8 @@ pub const ALL: &[About] = &[
     about("TerrainFile", "Look", Solid, "Shows the ground of a terrain file", &[]),
     about("BlockMap", "Look", Solid, "Rooms, walls and ramps of blocks, solid too; Tab builds them in the view", &[]),
     about("Water", "Look", Solid, "A lake, a river or the sea, with waves", &[]),
+    about("Grass", "Look", Solid, "Grass or flowers on a terrain, where a layer is painted, or on a flat patch", &[]),
+    about("PushesGrass", "Look", Solid, "Bends the grass it walks through", &[]),
     about("RenderLayers", "Look", Any, "Which cameras see it", &[]),
     about("PointLight2D", "Light", Flat, "Shines to all sides: a lamp, a fire", &[]),
     about("SpotLight2D", "Light", Flat, "Shines in a cone: a torch, a headlight", &[]),
