@@ -354,8 +354,8 @@ pub(in crate::reflect) mod tests {
             check!(crate::render::ShadowOnly, crate::render::ShadowOnly);
             check!(crate::d3::HeldItem, crate::d3::HeldItem::default());
             check!(
-                crate::three::view_model::HeldLayers,
-                crate::three::view_model::HeldLayers::default()
+                crate::three::held_item::HeldLayers,
+                crate::three::held_item::HeldLayers::default()
             );
             check!(
                 crate::three::TerrainFile,

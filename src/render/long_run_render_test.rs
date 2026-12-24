@@ -14,9 +14,9 @@ use super::gpu_textures::GpuTextures;
 use super::gpu3d::*;
 use super::memory::{MemoryClass as C, MemoryTally};
 use super::render_test_support as support;
+use super::report::GpuMemory;
 use crate::d3::Transform as Transform3D;
 use crate::d3::{Effect, ScreenEffect};
-use crate::perf::GpuMemory;
 use crate::prelude::*;
 use crate::render::{
     Compute, ComputePass, GpuBuffer, InstanceBatch, InstanceCell, Material, MaterialDesc, Mesh, MeshData, Model,

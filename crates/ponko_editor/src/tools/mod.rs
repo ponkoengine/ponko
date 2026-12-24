@@ -16,6 +16,7 @@ mod guides;
 mod handles;
 pub mod motion;
 pub mod nudge;
+pub mod path;
 pub mod pick;
 mod ruler;
 mod select;
@@ -71,6 +72,8 @@ pub struct View<'a> {
     pub scales: bool,
     /// The icons of entities without a picture.
     pub marks: &'a [Mark],
+    /// The lines of its paths.
+    pub paths: &'a [path::Shown],
     /// Whether this is the level in front, and whether the keys are for the
     /// tool in it.
     pub active: bool,
@@ -197,6 +200,11 @@ pub trait Tool {
         false
     }
 
+    /// Whether it is done, and the tool before it goes on.
+    fn ends(&mut self) -> bool {
+        false
+    }
+
     /// Puts back what it is in the middle of.
     fn cancel(&mut self, _view: &mut View) {}
 
@@ -231,6 +239,16 @@ impl ToolDef {
             crate::painter::TILES => kind == Kind::Flat,
             _ => true,
         }
+    }
+}
+
+/// The tool that Tab and a double click take for entity `id`: the one that
+/// made it.
+pub fn made_with(doc: &Document, id: Id) -> Option<&'static str> {
+    if crate::painter::file_of(doc, id).is_some() {
+        Some(crate::painter::TILES)
+    } else {
+        path::is_path(doc, id).then_some(path::PATH)
     }
 }
 

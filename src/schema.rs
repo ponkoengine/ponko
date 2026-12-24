@@ -617,6 +617,9 @@ impl ValueSchema {
     }
 }
 
+/// The name serde has for the type of a field that names a collision layer.
+#[cfg(any(feature = "physics", feature = "physics3d"))]
+pub(crate) const LAYER_TYPE: &str = "CollisionLayer";
 /// The `format` of the name of a collision layer in a JSON Schema.
 const COLLISION_LAYER: &str = "collision-layer";
 

@@ -9,12 +9,16 @@ use serde_json::{Map, Value};
 use super::file_text::{self, Spot};
 use crate::color::Color;
 use crate::error::{Error, ErrorKind};
-use crate::reflect::ValueSchema;
+use crate::reflect::parts::Part;
+use crate::reflect::{ValueSchema, schema_item};
 use crate::schema::FieldNotes;
 
 /// What a file says first, to be known as a UI.
 pub(crate) const FORMAT: &str = "ponko-ui";
 pub(crate) const VERSION: u64 = 1;
+
+::inventory::submit! { Part::File(|| schema_item(FORMAT, Some(&schema()), None)) }
+
 /// How deep nodes may be in each other.
 const DEEPEST: usize = 48;
 

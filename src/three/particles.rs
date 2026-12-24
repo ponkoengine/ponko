@@ -3,11 +3,14 @@ use super::{Camera3D, Transform3D, linear};
 use crate::color::Color;
 use crate::error::OrPanic as _;
 use crate::particle_noise::{Field, unit_vector};
-use crate::particles::{ParticleCurve, ParticleGradient, ParticleSpace as ParticleSpace3D};
-use crate::particles2d::{Emission, ParticleSpawn, Timing, advance, sheet_frame, tint, validate, warm_up};
+use crate::particles2d::warm_up;
 use crate::render::{InstanceBatch, InstanceBatchOptions, Mesh};
 use crate::{random::Rng, texture::Texture};
 use glam::{Mat4, Quat, Vec3};
+use ponko_base::particles::{
+    Emission, ParticleCurve, ParticleGradient, ParticleSpace as ParticleSpace3D, ParticleSpawn, Timing, advance,
+    sheet_frame, tint, validate,
+};
 use ponko_ecs::{Component, World};
 use std::sync::Arc;
 
@@ -474,7 +477,7 @@ impl ParticleSettings3D {
     }
 }
 
-type Particle = crate::particles2d::Particle<Vec3>;
+type Particle = ponko_base::particles::Particle<Vec3>;
 
 /// A CPU particle pool component, paired with `Transform3D`. Simulation runs
 /// after frame systems; no meshes are required.
@@ -925,7 +928,7 @@ pub(crate) struct ParticleFrame {
     /// Ribbons and lines, drawn with the particles.
     pub strips: super::strips::StripFrame,
     /// 3D text, drawn after them (collected by `Ctx::collect_text3d`).
-    pub texts: super::text3d::TextFrame,
+    pub texts: super::text_frame::TextFrame,
     /// Each emitter's particles, emitter by emitter, and where they are.
     staged: Vec<ParticleInstance>,
     emitters: Vec<Staged>,

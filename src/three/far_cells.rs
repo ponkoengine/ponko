@@ -404,7 +404,7 @@ fn linear(c: Color) -> [f32; 3] {
 
 /// Linear light back to sRGB, opaque.
 fn srgb(c: [f32; 3]) -> Color {
-    let encode = |v: f32| super::gltf::to_srgb(v.clamp(0.0, 1.0));
+    let encode = |v: f32| super::to_srgb(v.clamp(0.0, 1.0));
     Color::rgb(encode(c[0]), encode(c[1]), encode(c[2]))
 }
 

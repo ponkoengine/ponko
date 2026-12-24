@@ -22,6 +22,7 @@ mod layers;
 mod list;
 pub mod number;
 mod object;
+mod path;
 pub mod pick;
 mod plain;
 mod spread;
@@ -94,6 +95,8 @@ pub enum Ask {
     Text(String),
     /// Copy the picked fields.
     Copy,
+    /// Draw what the entity is in the view, with the tool that made it.
+    Draw,
     /// Draw the field at a path of a component over time.
     Watch(String, String),
     /// Give what is other in a component at a path to one of the prefabs in

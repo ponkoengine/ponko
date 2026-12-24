@@ -46,7 +46,7 @@ pub fn remove_point(editor: &mut Editor) -> bool {
         .and_then(|level| DOTS.with_borrow_mut(|dots| dots.remove_chosen(&mut level.doc, &catalog)));
     editor.catalog = catalog;
     if done == Some(false) {
-        editor.toast(Weight::Info, "A polygon has three points or more");
+        editor.toast(Weight::Info, "It needs the points that are left");
     }
     done.is_some()
 }
@@ -142,12 +142,12 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
     }
     // The arrows move what is selected, not the focus.
     let paints = editor.tool == painter::TILES;
+    let made_with = level
+        .selection
+        .primary()
+        .and_then(|id| tools::made_with(&level.doc, id));
     let own = EventFilter {
-        tab: paints
-            || level
-                .selection
-                .primary()
-                .is_some_and(|id| painter::file_of(&level.doc, id).is_some()),
+        tab: paints || made_with.is_some(),
         horizontal_arrows: true,
         vertical_arrows: true,
         escape: true,
@@ -155,6 +155,11 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
     let tab = own.tab && !ui.ctx().text_edit_focused() && editor.level_is_active(&level.name);
     if tab && ui.input(|i| i.key_pressed(Key::Tab)) {
         response.request_focus();
+        // The tiles have the key for themselves.
+        if let Some(tool) = made_with.filter(|tool| *tool != painter::TILES) {
+            level.selection.primary().into_iter().for_each(tools::path::go_on);
+            editor.tool = if editor.tool == tool { "select" } else { tool };
+        }
     }
     ui.memory_mut(|memory| memory.set_focus_lock_filter(response.id, own));
     level.seen = ui.ctx().cumulative_frame_nr();
@@ -223,6 +228,7 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
     }
     let is_prefab = level.doc.is_prefab();
     let around = around(level, &t);
+    let paths = level.paths.update(&level.doc, &level.hidden, camera.kind);
     let mut icons = std::mem::take(&mut level.marks);
     let mut play = std::mem::take(&mut level.effects);
     let mut parts = level.at_hand();
@@ -306,6 +312,7 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
         theme: t,
         scales: editor.tool == "scale",
         marks: &marks,
+        paths: &paths,
         active,
         keys: active && keys_are_free,
     };
@@ -328,6 +335,7 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
     }
     missing(&view);
     marks::draw(&view, paints, night);
+    tools::path::draw_all(&view);
     let picks = crate::fields::picking(view.ui.ctx());
     let listed = if let Some(what) = &picks {
         pick_for_field(&mut view, what);
@@ -464,15 +472,17 @@ fn use_tool(view: &mut View, editor: &mut Editor, window: Vec2, flying: bool, ac
         if view.doc.entity(id).is_some_and(|e| e.prefab().is_some()) {
             let alone = view.ui.input(|i| i.modifiers.alt);
             editor.request(Request::Enter(id, pick::part(view, at, id), alone));
-        } else if painter::file_of(view.doc, id).is_some() {
+        } else if let Some(tool) = tools::made_with(view.doc, id) {
             view.selection.set([id]);
-            editor.tool = painter::TILES;
+            tools::path::go_on(id);
+            editor.tool = tool;
         }
     }
     if quiet && !busy && !flying && view.response.has_focus() {
         nudge::nudge(view);
     }
-    if escape && !cancelled {
+    let ends = with_tool(editor.tool, |tool| tool.ends()).unwrap_or(false);
+    if ends || escape && !cancelled {
         if !basic {
             editor.tool = "select";
         } else {

@@ -116,9 +116,9 @@ impl crate::gfx::Graphics {
         // game already holds it from `load_mesh`.
         self.residency.set_mut(ResidencyKind::Mesh).forget(path);
         // Already in the load cache: the game holds it from `load_mesh`.
-        let cached = self.assets3d.loaded.len();
+        let cached = self.files3d.loaded.len();
         let (mesh, file) = self.load_reserved(path, |gfx| gfx.load_mesh_from(path))?;
-        let shared = self.assets3d.loaded.len() == cached;
+        let shared = self.files3d.loaded.len() == cached;
         self.add_resident_mesh(path, mesh, file, shared);
         Ok(mesh)
     }
@@ -168,7 +168,7 @@ impl crate::gfx::Graphics {
         for (name, entry) in evicted {
             let mesh = Mesh { id: entry.handle };
             // Freed elsewhere since: its id may be another mesh's now.
-            if self.assets3d.loaded.get(&entry.file) == Some(&mesh) {
+            if self.files3d.loaded.get(&entry.file) == Some(&mesh) {
                 self.free(mesh);
                 // Keep the id for this name: a handle the game kept reads
                 // as not live (models showing it draw nothing) until the
@@ -257,6 +257,6 @@ impl crate::gfx::Graphics {
     pub(crate) fn live_resident_mesh(&self, path: &str) -> Option<Mesh> {
         let entry = self.residency.set(ResidencyKind::Mesh).get(path)?;
         let mesh = Mesh { id: entry.handle };
-        (self.assets3d.loaded.get(&entry.file) == Some(&mesh)).then_some(mesh)
+        (self.files3d.loaded.get(&entry.file) == Some(&mesh)).then_some(mesh)
     }
 }
