@@ -57,7 +57,11 @@ impl Start {
             self.models = Some((project.revision, super::characters(project)));
         }
         let models = self.models.as_ref().map(|(_, all)| all.clone()).unwrap_or_default();
-        title(ui, "Who moves by it?", "Any other character with clips of the same names can use the graph too.");
+        title(
+            ui,
+            "Who moves by it?",
+            "Any other character with clips of the same names can use the graph too.",
+        );
         if !now.is_empty() {
             let text = format!("{now} has no clips to play.");
             crate::panels::sections::note(ui, icons::WARNING, theme(ui).warn, &text);
@@ -74,7 +78,10 @@ impl Start {
             card(ui, rect, response, false);
             let inner = rect.shrink(7.0);
             let picture = Rect::from_min_size(inner.min, Vec2::splat(inner.height()));
-            let made = editor.project.as_ref().and_then(|p| editor.thumbnails.get(ui.ctx(), p, model));
+            let made = editor
+                .project
+                .as_ref()
+                .and_then(|p| editor.thumbnails.get(ui.ctx(), p, model));
             match made {
                 Some(made) => made.paint(ui.painter(), picture, theme(ui).text),
                 None => glyph(ui, picture, icons::PERSON),
@@ -91,15 +98,7 @@ impl Start {
         }
     }
 
-    fn arrangements(
-        &mut self,
-        ui: &mut Ui,
-        editor: &mut Editor,
-        name: &str,
-        character: &str,
-        flat: bool,
-        cast: &Cast,
-    ) {
+    fn arrangements(&mut self, ui: &mut Ui, editor: &mut Editor, name: &str, character: &str, flat: bool, cast: &Cast) {
         let clips = cast.names();
         let all: Vec<&Arrangement> = ready::ALL.iter().filter(|a| a.flat || !flat).collect();
         let best = || all.iter().position(|a| a.fits(&clips)).unwrap_or(all.len() - 1);
@@ -162,8 +161,15 @@ impl Start {
                 let head = pick::head(ui, wide, shown, now.is_none());
                 let list = pick::List {
                     count: clips.len() + 1,
-                    now: Some(now.as_ref().and_then(|now| clips.iter().position(|c| c == now)).map_or(0, |i| i + 1)),
-                    name: &|i| i.checked_sub(1).map_or("Has none".into(), |i| file::plain(&clips[i]).to_string()),
+                    now: Some(
+                        now.as_ref()
+                            .and_then(|now| clips.iter().position(|c| c == now))
+                            .map_or(0, |i| i + 1),
+                    ),
+                    name: &|i| {
+                        i.checked_sub(1)
+                            .map_or("Has none".into(), |i| file::plain(&clips[i]).to_string())
+                    },
                     about: &|_| String::new(),
                     icon: None,
                 };
@@ -193,7 +199,10 @@ impl Start {
         });
         // The arms' layer is for everything above the hips.
         let names: Vec<String> = cast.joints.iter().map(|(name, _)| name.clone()).collect();
-        if let (Some(layer), Some(joint)) = (file::list_mut(&mut made, "layers").first_mut(), ready::upper_body(&names)) {
+        if let (Some(layer), Some(joint)) = (
+            file::list_mut(&mut made, "layers").first_mut(),
+            ready::upper_body(&names),
+        ) {
             layer["joints"] = serde_json::json!([joint]);
         }
         if file::list(&made, "layers").is_empty() {
@@ -214,14 +223,23 @@ impl Start {
                 file::add_state(&mut made, Some(clip), [80.0, 120.0]);
             }
         }
-        change(editor, name, format!("Begin with {}", arrangement.title), None, |graph| *graph = made);
+        change(
+            editor,
+            name,
+            format!("Begin with {}", arrangement.title),
+            None,
+            |graph| *graph = made,
+        );
         super::state(editor, name).framing = true;
     }
 }
 
 fn lower(text: &str) -> String {
     let mut letters = text.chars();
-    letters.next().map(|first| first.to_lowercase().chain(letters).collect()).unwrap_or_default()
+    letters
+        .next()
+        .map(|first| first.to_lowercase().chain(letters).collect())
+        .unwrap_or_default()
 }
 
 fn title(ui: &mut Ui, title: &str, text: &str) {
@@ -261,7 +279,8 @@ fn card(ui: &Ui, rect: Rect, response: &egui::Response, on: bool) {
 
 fn glyph(ui: &Ui, rect: Rect, icon: &str) {
     let font = theme::regular(24.0);
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, icon, font, theme(ui).text_dim);
+    ui.painter()
+        .text(rect.center(), Align2::CENTER_CENTER, icon, font, theme(ui).text_dim);
 }
 
 /// A name and what it is, from `left` on.

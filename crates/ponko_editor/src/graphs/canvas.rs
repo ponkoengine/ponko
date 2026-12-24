@@ -96,7 +96,9 @@ pub struct Canvas {
 /// Where every state is, as the file says or in rows.
 pub fn places(machine: &Value) -> Vec<(String, Vec2)> {
     let states = file::names(&machine["states"]);
-    let any = file::list(machine, "transitions").iter().any(|t| t.get("from").is_none());
+    let any = file::list(machine, "transitions")
+        .iter()
+        .any(|t| t.get("from").is_none());
     let mut free = 0;
     let mut out: Vec<(String, Vec2)> = states
         .into_iter()
@@ -252,7 +254,7 @@ impl Canvas {
             self.view = View::default();
             return;
         }
-        let all = all.expand2(vec2(40.0, 44.0));
+        let all = all.expand2(vec2(28.0, 40.0));
         self.view = View {
             center: all.center().to_vec2(),
             zoom: (room.x / all.width()).min(room.y / all.height()).clamp(0.25, 1.15),
@@ -325,13 +327,16 @@ impl Canvas {
         let pointer = ui.input(|i| i.pointer.latest_pos()).filter(|at| rect.contains(*at));
         let on = |at: Pos2| {
             let mut hit = places.iter().rev();
-            hit.find(|(name, _)| rects[name].contains(at)).map(|(name, _)| name.clone())
+            hit.find(|(name, _)| rects[name].contains(at))
+                .map(|(name, _)| name.clone())
         };
         let under = pointer.filter(|_| response.contains_pointer()).and_then(on);
-        let arrow = pointer.filter(|_| under.is_none() && response.contains_pointer()).and_then(|at| {
-            let near = arrows.iter().map(|a| (a, a.near(at))).filter(|(_, d)| *d < 7.0);
-            near.min_by(|a, b| a.1.total_cmp(&b.1)).map(|(a, _)| a)
-        });
+        let arrow = pointer
+            .filter(|_| under.is_none() && response.contains_pointer())
+            .and_then(|at| {
+                let near = arrows.iter().map(|a| (a, a.near(at))).filter(|(_, d)| *d < 7.0);
+                near.min_by(|a, b| a.1.total_cmp(&b.1)).map(|(a, _)| a)
+            });
         let at_edge = |name: &String, at: Pos2| *name == ANY || !rects[name].shrink(EDGE * zoom.min(1.0)).contains(at);
 
         self.press(ui, &response, rect, &places, &rects, &under, &at_edge, picked);
@@ -396,7 +401,8 @@ impl Canvas {
                 t.text_dim.lerp_to_gamma(t.view_2d, 0.2)
             };
             let ends = |i: &usize| {
-                fits(transitions[*i]["from"].as_str().unwrap_or(ANY)) && fits(transitions[*i]["to"].as_str().unwrap_or(""))
+                fits(transitions[*i]["from"].as_str().unwrap_or(ANY))
+                    && fits(transitions[*i]["to"].as_str().unwrap_or(""))
             };
             if !one.all.iter().any(ends) {
                 color = color.gamma_multiply(0.3);
@@ -488,7 +494,9 @@ impl Canvas {
         if !response.drag_started_by(PointerButton::Primary) || space {
             return;
         }
-        let Some(at) = ui.input(|i| i.pointer.press_origin()) else { return };
+        let Some(at) = ui.input(|i| i.pointer.press_origin()) else {
+            return;
+        };
         let hit = places.iter().rev().find(|(name, _)| rects[name].contains(at));
         self.drag = match hit {
             Some((name, _)) if at_edge(name, at) => Drag::Pull(name.clone()),
@@ -516,7 +524,8 @@ impl Canvas {
         acts: &mut Vec<Act>,
         picked: &mut Picked,
     ) {
-        if ui.input_mut(|i| !matches!(self.drag, Drag::None) && i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+        if ui.input_mut(|i| !matches!(self.drag, Drag::None) && i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
             self.drag = Drag::None;
         }
         if !response.drag_stopped() && ui.input(|i| i.pointer.any_down()) {
@@ -542,9 +551,15 @@ impl Canvas {
             }
             (Drag::Frame(from), Some(at)) => {
                 let frame = Rect::from_two_pos(self.view.out(rect, from), at);
-                let inside = places.iter().filter(|(name, _)| name != ANY && rects[name].intersects(frame));
+                let inside = places
+                    .iter()
+                    .filter(|(name, _)| name != ANY && rects[name].intersects(frame));
                 let inside: Vec<String> = inside.map(|(name, _)| name.clone()).collect();
-                *picked = if inside.is_empty() { Picked::Nothing } else { Picked::States(inside) };
+                *picked = if inside.is_empty() {
+                    Picked::Nothing
+                } else {
+                    Picked::States(inside)
+                };
             }
             _ => {}
         }
@@ -567,13 +582,7 @@ impl Canvas {
         true
     }
 
-    fn pointer(
-        &self,
-        ui: &Ui,
-        under: &Option<String>,
-        at: Option<Pos2>,
-        at_edge: &impl Fn(&String, Pos2) -> bool,
-    ) {
+    fn pointer(&self, ui: &Ui, under: &Option<String>, at: Option<Pos2>, at_edge: &impl Fn(&String, Pos2) -> bool) {
         let icon = match (&self.drag, under, at) {
             (Drag::Move { .. }, ..) => CursorIcon::Grabbing,
             (Drag::Pull(_), ..) => CursorIcon::Crosshair,
@@ -607,7 +616,9 @@ impl Canvas {
             let all = file::list(machine, "transitions");
             let line = |i: &usize| {
                 let when = file::when(&all[*i]);
-                flaws.of_transition(*i).map_or_else(|| format!("When {when}"), |why| format!("When {when}\n{why}"))
+                flaws
+                    .of_transition(*i)
+                    .map_or_else(|| format!("When {when}"), |why| format!("When {when}\n{why}"))
             };
             arrow.all.iter().map(line).collect::<Vec<_>>().join("\n")
         } else {
@@ -620,29 +631,34 @@ impl Canvas {
         let at = [self.menu.x, self.menu.y];
         response.context_menu(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
-            let mut item = |ui: &mut Ui, icon: &str, name: &str, keys: Option<&str>, act: Act| {
-                if crate::widgets::menu_item(ui, icon, name, keys, true).clicked() {
+            let mut item = |ui: &mut Ui, icon: &str, name: &str, act: Act| {
+                let keys = match &act {
+                    Act::Run(command) => crate::keys::of(command),
+                    Act::Paste(_) => crate::keys::of("edit.paste"),
+                    _ => None,
+                };
+                if crate::widgets::menu_item(ui, icon, name, keys.as_ref(), true).clicked() {
                     acts.push(act);
                     ui.close();
                 }
             };
             match picked {
                 Picked::Nothing => {
-                    item(ui, icons::PLUS, "New State", None, Act::New(at));
-                    item(ui, icons::CLIPBOARD, "Paste", None, Act::Paste(at));
+                    item(ui, icons::PLUS, "New State", Act::New(at));
+                    item(ui, icons::CLIPBOARD, "Paste", Act::Paste(at));
                 }
-                Picked::Transition(_) => item(ui, icons::TRASH, "Delete", None, Act::Run("edit.delete")),
+                Picked::Transition(_) => item(ui, icons::TRASH, "Delete", Act::Run("edit.delete")),
                 Picked::States(all) => {
                     if let [one] = all.as_slice() {
-                        item(ui, icons::PLAY, "Show It", None, Act::Try(one.clone()));
+                        item(ui, icons::PLAY, "Show It", Act::Try(one.clone()));
                         if file::initial(machine) != Some(one) {
-                            item(ui, icons::FLAG_BANNER, "Begin with It", None, Act::Begin(one.clone()));
+                            item(ui, icons::FLAG_BANNER, "Begin with It", Act::Begin(one.clone()));
                         }
                         ui.separator();
                     }
-                    item(ui, icons::COPY, "Copy", None, Act::Run("edit.copy"));
-                    item(ui, icons::COPY_SIMPLE, "Duplicate", None, Act::Run("edit.duplicate"));
-                    item(ui, icons::TRASH, "Delete", None, Act::Run("edit.delete"));
+                    item(ui, icons::COPY, "Copy", Act::Run("edit.copy"));
+                    item(ui, icons::COPY_SIMPLE, "Duplicate", Act::Run("edit.duplicate"));
+                    item(ui, icons::TRASH, "Delete", Act::Run("edit.delete"));
                 }
             }
         });
@@ -687,7 +703,12 @@ impl Node<'_> {
         } else {
             Stroke::new(1.0, t.line)
         };
-        painter.rect_stroke(rect, round, Stroke::new(line.width, dim(line.color)), StrokeKind::Inside);
+        painter.rect_stroke(
+            rect,
+            round,
+            Stroke::new(line.width, dim(line.color)),
+            StrokeKind::Inside,
+        );
         if zoom < 0.35 {
             return;
         }

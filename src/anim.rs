@@ -22,11 +22,12 @@
 #[cfg(feature = "3d")]
 pub use crate::three::{
     AnimatedProperty, AnimationClip, AnimationGraph, AnimationLayer, AnimationState, AnimationTrack, Animator,
-    AttachToJoint, CharacterAnimator, GraphNow, GraphValue, HumanBone, HumanoidMap, Interpolation, JointAnimation, JointMask, LayerBlend,
-    LayerId, MaterialProperty, MorphAnimation, MorphFrame, MorphTarget, MorphWeights, Motion, MotionChild, PlayOnce,
-    PropertyAnimation, RetargetError, Retargeter, RootMotion, Skeleton, SkeletonJoint, SkeletonPose, SkinOf,
-    look_at_joint, two_bone_ik,
+    AttachToJoint, CharacterAnimator, GraphNow, GraphValue, HumanBone, HumanoidMap, Interpolation, JointAnimation,
+    JointMask, LayerBlend, LayerId, MaterialProperty, MorphAnimation, MorphFrame, MorphTarget, MorphWeights, Motion,
+    MotionChild, PlayOnce, PropertyAnimation, RetargetError, Retargeter, RootMotion, Skeleton, SkeletonJoint,
+    SkeletonPose, SkinOf, look_at_joint, two_bone_ik,
 };
+#[doc(hidden)]
 pub use graph::file::GraphFile;
 pub use graph::{
     AnimationCondition, AnimationEvent, AnimationGraphError, AnimationParameter, AnimationTransition, ParamId, StateId,

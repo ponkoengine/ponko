@@ -188,7 +188,8 @@ impl Ctx {
         {
             let key = graph.clone();
             let read = move |world: &mut ponko_ecs::World, text: &str| {
-                let wrong = |e: String| crate::error::Error::new(crate::error::ErrorKind::Decode, format!("{key}: {e}"));
+                let wrong =
+                    |e: String| crate::error::Error::new(crate::error::ErrorKind::Decode, format!("{key}: {e}"));
                 ponko_anim::graph::file::GraphFile::from_json(text).map_err(wrong)?;
                 let library = library(world);
                 library.graphs.insert(key.clone(), text.to_string());

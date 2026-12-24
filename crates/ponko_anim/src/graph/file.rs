@@ -1,5 +1,8 @@
 //! An animation graph as a file: states, transitions, values and layers by
-//! name, the same for 3D characters and 2D skeletons.
+//! name, the same for 3D characters and 2D skeletons. For the engine and its
+//! editor: a game loads one by its name.
+
+#![allow(missing_docs)]
 
 use std::sync::Arc;
 
@@ -335,7 +338,9 @@ impl GraphFile {
             }
             if let Some(from) = p.from.filter(|f| f.kind() != p.kind()) {
                 let (name, kind) = (&p.name, from.kind());
-                return Err(format!("the value \"{name}\" follows something that needs it to be a {kind}"));
+                return Err(format!(
+                    "the value \"{name}\" follows something that needs it to be a {kind}"
+                ));
             }
         }
         let values = Values(&self.parameters);
@@ -398,7 +403,9 @@ fn state(values: &Values, s: &StateJson) -> Result<State, String> {
             }
         }
         _ => {
-            return Err(format!("{of} needs one of \"clip\", \"blend1d\" and \"blend2d\", not several"));
+            return Err(format!(
+                "{of} needs one of \"clip\", \"blend1d\" and \"blend2d\", not several"
+            ));
         }
     };
     if !(s.speed.is_finite() && s.speed >= 0.0) {
@@ -408,7 +415,10 @@ fn state(values: &Values, s: &StateJson) -> Result<State, String> {
         if (0.0..1.0).contains(&e.at) {
             Ok(AnimationEvent::new(e.at, e.name.as_str()))
         } else {
-            Err(format!("{of} has the event \"{}\" at {}: it must be from 0 to below 1", e.name, e.at))
+            Err(format!(
+                "{of} has the event \"{}\" at {}: it must be from 0 to below 1",
+                e.name, e.at
+            ))
         }
     });
     Ok(State {

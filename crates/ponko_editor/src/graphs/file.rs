@@ -18,7 +18,13 @@ pub fn names(list: &Value) -> Vec<String> {
 pub fn fresh(base: &str, taken: &[String]) -> String {
     let base = if base.trim().is_empty() { "state" } else { base.trim() };
     (1..)
-        .map(|i| if i == 1 { base.to_string() } else { format!("{base} {i}") })
+        .map(|i| {
+            if i == 1 {
+                base.to_string()
+            } else {
+                format!("{base} {i}")
+            }
+        })
         .find(|name| !taken.contains(name) && name != ANY)
         .unwrap_or_default()
 }
@@ -100,7 +106,10 @@ pub fn plain(clip: &str) -> &str {
 /// A new state that plays `clip`; its name.
 pub fn add_state(machine: &mut Value, clip: Option<&str>, at: [f32; 2]) -> String {
     let taken = names(&machine["states"]);
-    let name = fresh(&clip.map_or("state".into(), |c| plain(c).to_lowercase().replace('_', " ")), &taken);
+    let name = fresh(
+        &clip.map_or("state".into(), |c| plain(c).to_lowercase().replace('_', " ")),
+        &taken,
+    );
     let mut state = json!({ "name": name });
     if let Some(clip) = clip {
         state["clip"] = plain(clip).into();
@@ -238,7 +247,12 @@ fn each_value(graph: &mut Value, mut change: impl FnMut(&mut Value)) {
             }
         }
         for transition in list_mut(machine, "transitions") {
-            for c in transition.get_mut("when").and_then(Value::as_array_mut).into_iter().flatten() {
+            for c in transition
+                .get_mut("when")
+                .and_then(Value::as_array_mut)
+                .into_iter()
+                .flatten()
+            {
                 for of in c.as_object_mut().into_iter().flat_map(Map::values_mut) {
                     match of {
                         Value::Array(pair) if !pair.is_empty() => change(&mut pair[0]),
@@ -249,7 +263,12 @@ fn each_value(graph: &mut Value, mut change: impl FnMut(&mut Value)) {
         }
     };
     of_machine(graph);
-    for layer in graph.get_mut("layers").and_then(Value::as_array_mut).into_iter().flatten() {
+    for layer in graph
+        .get_mut("layers")
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+    {
         of_machine(layer);
     }
 }
@@ -291,12 +310,20 @@ pub fn remove_value(graph: &mut Value, gone: &str) {
         }
     };
     clean(graph);
-    graph.get_mut("layers").and_then(Value::as_array_mut).into_iter().flatten().for_each(clean);
+    graph
+        .get_mut("layers")
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+        .for_each(clean);
 }
 
 /// The value called `name`, made if there is none of the kind.
 pub fn need_value(graph: &mut Value, name: &str, kind: &str) -> String {
-    if list(graph, "parameters").iter().any(|v| v["name"] == name && self::kind(v) == kind) {
+    if list(graph, "parameters")
+        .iter()
+        .any(|v| v["name"] == name && self::kind(v) == kind)
+    {
         return name.into();
     }
     let name = fresh(name, &names(&graph["parameters"]));
@@ -328,10 +355,101 @@ pub fn blend_in(graph: &mut Value, at: Option<usize>, state: &str, clip: &str) {
         take(state, "loop");
     }
     let line = list_mut(&mut state["blend1d"], "clips");
-    let last = line.iter().filter_map(|c| c[0].as_f64()).fold(f64::NEG_INFINITY, f64::max);
-    let gap = if line.len() > 1 { last - line[line.len() - 2][0].as_f64().unwrap_or(0.0) } else { 1.0 };
-    let next = if last.is_finite() { last + gap.abs().max(0.5) } else { 0.0 };
+    let last = line
+        .iter()
+        .filter_map(|c| c[0].as_f64())
+        .fold(f64::NEG_INFINITY, f64::max);
+    let gap = if line.len() > 1 {
+        last - line[line.len() - 2][0].as_f64().unwrap_or(0.0)
+    } else {
+        1.0
+    };
+    let next = if last.is_finite() {
+        last + gap.abs().max(0.5)
+    } else {
+        0.0
+    };
     line.push(json!([next, clip]));
+}
+
+/// Takes clip `i` out of what `state` mixes. The last one is played alone.
+pub fn take_out(state: &mut Value, i: usize) {
+    let (key, name) = if state.get("blend2d").is_some() {
+        ("blend2d", 2)
+    } else {
+        ("blend1d", 1)
+    };
+    let line = list_mut(&mut state[key], "clips");
+    if i < line.len() {
+        line.remove(i);
+    }
+    if line.len() > 1 {
+        return;
+    }
+    let left = line.first().map(|clip| clip[name].clone());
+    take(state, key);
+    if let Some(left) = left {
+        if !left.as_str().is_none_or(loops) {
+            state["loop"] = false.into();
+        }
+        state["clip"] = left;
+    }
+}
+
+/// Makes a field by two values of a line by one, or the other way round.
+pub fn turn_blend(graph: &mut Value, at: Option<usize>, state: &str) {
+    let is_field = self::state(machine(graph, at), state).is_some_and(|s| s.get("blend2d").is_some());
+    let other = if is_field {
+        String::new()
+    } else {
+        need_value(graph, "sideways", "float")
+    };
+    let Some(state) = state_mut(machine_mut(graph, at), state) else {
+        return;
+    };
+    if is_field {
+        let field = take(state, "blend2d").unwrap_or_default();
+        let mut line: Vec<(f64, Value)> = Vec::new();
+        for clip in list(&field, "clips") {
+            // No two may be at one place of the line.
+            let mut place = clip[1].as_f64().unwrap_or(0.0);
+            while line.iter().any(|(at, _)| (at - place).abs() < 1e-6) {
+                place += 0.5;
+            }
+            line.push((place, clip[2].clone()));
+        }
+        line.sort_by(|a, b| a.0.total_cmp(&b.0));
+        state["blend1d"] = json!({ "parameter": field["y"], "clips": line });
+    } else {
+        let line = take(state, "blend1d").unwrap_or_default();
+        let clips: Vec<Value> = list(&line, "clips").iter().map(|c| json!([0.0, c[0], c[1]])).collect();
+        state["blend2d"] = json!({ "x": other, "y": line["parameter"], "clips": clips });
+    }
+}
+
+/// Has every state that plays `from` play `to`.
+pub fn rename_clip(graph: &mut Value, from: &str, to: &str) {
+    let of_machine = |machine: &mut Value| {
+        for state in list_mut(machine, "states") {
+            let change = |clip: &mut Value| {
+                if *clip == from {
+                    *clip = to.into();
+                }
+            };
+            if let Some(clip) = state.get_mut("clip") {
+                change(clip);
+            }
+            for (key, name) in [("blend1d", 1), ("blend2d", 2)] {
+                let clips = state.get_mut(key).and_then(|blend| blend.get_mut("clips"));
+                for clip in clips.and_then(Value::as_array_mut).into_iter().flatten() {
+                    change(&mut clip[name]);
+                }
+            }
+        }
+    };
+    of_machine(graph);
+    let layers = graph.get_mut("layers").and_then(Value::as_array_mut);
+    layers.into_iter().flatten().for_each(of_machine);
 }
 
 /// The graph itself, or its layer `at`.
@@ -412,7 +530,10 @@ mod tests {
     fn a_clip_becomes_a_state_that_loops_by_its_name() {
         let graph = walker();
         assert_eq!(graph["states"][0], json!({ "name": "idle", "clip": "Idle" }));
-        assert_eq!(graph["states"][1], json!({ "name": "jump", "clip": "Jump", "loop": false }));
+        assert_eq!(
+            graph["states"][1],
+            json!({ "name": "jump", "clip": "Jump", "loop": false })
+        );
         assert_eq!(initial(&graph), Some("idle"));
     }
 
@@ -436,7 +557,10 @@ mod tests {
         blend_in(&mut graph, None, "idle", "Run");
         let state = state(&graph, "idle").unwrap();
         assert_eq!(state["blend1d"]["parameter"], "speed");
-        assert_eq!(state["blend1d"]["clips"], json!([[0.0, "Idle"], [1.0, "Walk"], [2.0, "Run"]]));
+        assert_eq!(
+            state["blend1d"]["clips"],
+            json!([[0.0, "Idle"], [1.0, "Walk"], [2.0, "Run"]])
+        );
         assert_eq!(clips(state), ["Idle", "Walk", "Run"]);
         turn_blend(&mut graph, None, "idle");
         rename_clip(&mut graph, "Run", "Sprint");

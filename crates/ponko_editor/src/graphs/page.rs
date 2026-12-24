@@ -1,7 +1,9 @@
 //! The page of an animation graph: its states in the middle, and beside
 //! them the character that moves by it, what is picked, and the values.
 
-use eframe::egui::{self, Align2, CornerRadius, Popup, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui, vec2};
+use eframe::egui::{
+    self, Align2, CornerRadius, Popup, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui, vec2,
+};
 use serde_json::{Value, json};
 
 use super::canvas::{Act, Canvas};
@@ -13,6 +15,7 @@ use super::start::Start;
 use super::{Cast, Picked, change, of, state, tidy};
 use crate::editor::{Editor, Request};
 use crate::editors::{AssetEditor, EditorDef};
+use crate::overlay::island;
 use crate::panels::sections::{self, Part, body};
 use crate::project::AssetKind;
 use crate::theme::{self, size, space, theme};
@@ -201,7 +204,10 @@ impl Page {
         });
         if editor.level().is_some() && super::entity(&self.name, whole).is_some() {
             let hint = "The character, moved by this graph. Dragging the file into the view does the same";
-            if widgets::small_button(ui, &format!("{}  Put into the Level", icons::PLUS)).on_hover_text(hint).clicked() {
+            if widgets::small_button(ui, &format!("{}  Put into the Level", icons::PLUS))
+                .on_hover_text(hint)
+                .clicked()
+            {
                 super::put_into_level(editor, &self.name);
             }
         }
@@ -236,7 +242,8 @@ impl Page {
             Act::Clip(clip, Some(onto), _) => {
                 let label = format!("Mix {} into {onto}", file::plain(&clip));
                 change(editor, &name, label, None, |graph| {
-                    let alone = file::state(file::machine(graph, layer), &onto).is_some_and(|s| file::clips(s).is_empty());
+                    let alone =
+                        file::state(file::machine(graph, layer), &onto).is_some_and(|s| file::clips(s).is_empty());
                     if let (true, Some(state)) = (alone, file::state_mut(file::machine_mut(graph, layer), &onto)) {
                         state["clip"] = file::plain(&clip).into();
                         if !file::loops(&clip) {
@@ -293,23 +300,20 @@ impl Page {
             });
             return;
         }
-        let corner = Rect::from_min_size(rect.left_bottom() + vec2(5.0, -31.0), vec2(64.0, 26.0));
-        ui.scope_builder(egui::UiBuilder::new().max_rect(corner), |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 1.0;
-                let (icon, hint) = if self.preview.paused {
-                    (icons::PLAY, "Go on")
-                } else {
-                    (icons::PAUSE, "Hold it")
-                };
-                if widgets::icon_button(ui, icon, false, hint).clicked() {
-                    self.preview.paused = !self.preview.paused;
-                }
-                let hint = "From the start, with the values as the game begins";
-                if widgets::icon_button(ui, icons::ARROW_COUNTER_CLOCKWISE, false, hint).clicked() {
-                    self.preview.start_over();
-                }
-            });
+        let at = Rect::from_min_size(rect.left_bottom() + vec2(6.0, -38.0), vec2(70.0, 32.0));
+        island(ui, at, false, |ui| {
+            let (icon, hint) = if self.preview.paused {
+                (icons::PLAY, "Go on")
+            } else {
+                (icons::PAUSE, "Hold it")
+            };
+            if widgets::icon_button(ui, icon, false, hint).clicked() {
+                self.preview.paused = !self.preview.paused;
+            }
+            let hint = "From the start, with the values as the game begins";
+            if widgets::icon_button(ui, icons::ARROW_COUNTER_CLOCKWISE, false, hint).clicked() {
+                self.preview.start_over();
+            }
         });
         let text = match (&self.preview.now, game) {
             (_, true) => "In the game".to_string(),
@@ -319,9 +323,16 @@ impl Page {
             },
             _ => return,
         };
-        let color = if game { t.ok } else { t.text_dim };
-        let at = rect.right_bottom() - vec2(9.0, 9.0);
-        ui.painter().text(at, Align2::RIGHT_BOTTOM, text, theme::regular(size::SMALL), color);
+        let at = Rect::from_min_max(
+            pos2(rect.left() + 84.0, rect.bottom() - 38.0),
+            rect.max - vec2(6.0, 6.0),
+        );
+        island(ui, at, true, |ui| {
+            ui.add_space(space::XS);
+            let color = if game { t.ok } else { t.text };
+            ui.label(RichText::new(text).size(size::SMALL).color(color));
+            ui.add_space(space::XS);
+        });
     }
 
     /// The parts beside the picture.
@@ -352,7 +363,13 @@ impl Page {
             body(ui, |ui| detail::picked(ui, editor, shown, &mut self.preview));
         }
         let title = if game.is_some() { "Values in the Game" } else { "Try It" };
-        if sections::head(ui, &mut open, &part("graph/values", icons::SLIDERS_HORIZONTAL, title, true)).open {
+        if sections::head(
+            ui,
+            &mut open,
+            &part("graph/values", icons::SLIDERS_HORIZONTAL, title, true),
+        )
+        .open
+        {
             body(ui, |ui| detail::values(ui, editor, shown, &mut self.preview, game));
         }
         if clips && sections::head(ui, &mut open, &part("graph/clips", icons::FILM_STRIP, "Clips", true)).open {
@@ -414,7 +431,8 @@ impl AssetEditor for Page {
                     widgets::command_button(ui, editor, "edit.redo", false);
                 });
             }
-            self.start.ui(ui, editor, &self.name, &whole, cast.as_ref().filter(|_| !nobody));
+            self.start
+                .ui(ui, editor, &self.name, &whole, cast.as_ref().filter(|_| !nobody));
             return;
         }
         let layer = state(editor, &self.name).layer;
@@ -422,7 +440,9 @@ impl AssetEditor for Page {
         let names = cast.as_ref().map(Cast::names);
         let flaws = checks::of(machine, names.as_deref(), layer.is_none());
         self.tools(ui, editor, &whole, &flaws);
-        let layer = state(editor, &self.name).layer.filter(|i| *i < file::list(graph, "layers").len());
+        let layer = state(editor, &self.name)
+            .layer
+            .filter(|i| *i < file::list(graph, "layers").len());
         let machine = file::machine(graph, layer);
         let game = in_game(editor, &self.name).cloned();
         let game_now = game.as_ref().filter(|_| layer.is_none()).map(|game| Now {
@@ -445,10 +465,14 @@ impl AssetEditor for Page {
         let own_clips = room.x > WITH_CLIPS;
         let panel = if beside {
             let wide = (room.x * 0.34).clamp(270.0, 340.0);
-            egui::Panel::right(id).default_size(wide).size_range(250.0..=room.x - 220.0)
+            egui::Panel::right(id)
+                .default_size(wide)
+                .size_range(250.0..=room.x - 220.0)
         } else {
             let high = room.y * 0.55;
-            egui::Panel::bottom(id).default_size(high).size_range(90.0..=(room.y - 110.0).max(95.0))
+            egui::Panel::bottom(id)
+                .default_size(high)
+                .size_range(90.0..=(room.y - 110.0).max(95.0))
         };
         panel.resizable(true).frame(frame).show(ui, |ui| {
             let room = ui.available_size();
@@ -467,7 +491,9 @@ impl AssetEditor for Page {
             });
         });
         if own_clips {
-            let panel = egui::Panel::left(id.with("clips")).default_size(180.0).size_range(130.0..=320.0);
+            let panel = egui::Panel::left(id.with("clips"))
+                .default_size(180.0)
+                .size_range(130.0..=320.0);
             panel.resizable(true).frame(frame).show(ui, |ui| {
                 ui.add_space(space::S);
                 let head = RichText::new("Clips").font(theme::medium(size::BODY)).color(t.text);
@@ -505,7 +531,10 @@ impl AssetEditor for Page {
 fn refused(ui: &Ui, rect: Rect, why: &str) {
     let t = theme(ui);
     let painter = ui.painter_at(rect);
-    let text = format!("{}  The character goes on with the graph as it was: {why}", icons::WARNING);
+    let text = format!(
+        "{}  The character goes on with the graph as it was: {why}",
+        icons::WARNING
+    );
     let text = painter.layout(text, theme::regular(size::SMALL), t.warn, rect.width() - 44.0);
     let at = rect.left_top() + vec2(12.0, 12.0);
     let card = Rect::from_min_size(at, text.size() + vec2(20.0, 12.0));

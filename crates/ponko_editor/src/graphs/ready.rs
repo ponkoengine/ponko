@@ -34,20 +34,48 @@ const fn role(
     }
 }
 
-const AWAY: &[&str] = &["left", "right", "back", "strafe", "crouch", "sneak", "gun", "sword", "injured", "carry"];
+const AWAY: &[&str] = &[
+    "left", "right", "back", "strafe", "crouch", "sneak", "gun", "sword", "injured", "carry",
+];
 const IDLE: Role = role("idle", "Stands", &["idle", "stand", "rest", "breath"], AWAY, true);
 const WALK: Role = role("walk", "Walks", &["walk", "crawl", "move", "stroll"], AWAY, false);
 const RUN: Role = role("run", "Runs", &["run", "jog", "sprint"], AWAY, false);
 const BACK: Role = role("back", "Goes back", &["walkback", "backward", "back"], &["run"], false);
-const LEFT: Role = role("left", "To its left", &["strafeleft", "walkleft", "left"], &["turn", "run"], false);
-const RIGHT: Role = role("right", "To its right", &["straferight", "walkright", "right"], &["turn", "run"], false);
-const JUMP: Role = role("jump", "Jumps", &["jumpstart", "jumpup", "takeoff", "jump", "hop"], &["land", "fall"], false);
-const FALL: Role = role("fall", "Falls", &["jumploop", "fall", "jumpidle", "inair", "air"], &["land"], false);
+const LEFT: Role = role(
+    "left",
+    "To its left",
+    &["strafeleft", "walkleft", "left"],
+    &["turn", "run"],
+    false,
+);
+const RIGHT: Role = role(
+    "right",
+    "To its right",
+    &["straferight", "walkright", "right"],
+    &["turn", "run"],
+    false,
+);
+const JUMP: Role = role(
+    "jump",
+    "Jumps",
+    &["jumpstart", "jumpup", "takeoff", "jump", "hop"],
+    &["land", "fall"],
+    false,
+);
+const FALL: Role = role(
+    "fall",
+    "Falls",
+    &["jumploop", "fall", "jumpidle", "inair", "air"],
+    &["land"],
+    false,
+);
 const LAND: Role = role("land", "Lands", &["jumpland", "land", "jumpend"], &[], false);
 const ACTION: Role = role(
     "action",
     "Uses its arms",
-    &["attack", "punch", "slash", "pulse", "shoot", "wave", "throw", "swing", "use"],
+    &[
+        "attack", "punch", "slash", "pulse", "shoot", "wave", "throw", "swing", "use",
+    ],
     &[],
     true,
 );
@@ -117,7 +145,10 @@ pub const ALL: [Arrangement; 5] = [
 /// The letters of a name, small, without what is between them.
 fn letters(name: &str) -> String {
     let name = file::plain(name);
-    name.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+    name.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
 }
 
 /// Which of `clips` is likely the one for `role`.
@@ -184,11 +215,14 @@ fn ground(graph: &mut Value, clip: Clip) {
         }
     }
     let range = if clip("run").is_some() { 6.0 } else { 2.0 };
-    value(graph, json!({ "name": "speed", "float": 0.0, "range": [0.0, range], "from": "speed" }));
+    value(
+        graph,
+        json!({ "name": "speed", "float": 0.0, "range": [0.0, range], "from": "speed" }),
+    );
     state(
         graph,
         json!({ "name": "move", "blend1d": { "parameter": "speed", "clips": line } }),
-        [80.0, 120.0],
+        [60.0, 120.0],
     );
 }
 
@@ -206,12 +240,15 @@ fn directions(graph: &mut Value, clip: Clip) {
         }
     }
     for name in ["sideways", "forward"] {
-        value(graph, json!({ "name": name, "float": 0.0, "range": [-2.0, 2.0], "from": name }));
+        value(
+            graph,
+            json!({ "name": name, "float": 0.0, "range": [-2.0, 2.0], "from": name }),
+        );
     }
     state(
         graph,
         json!({ "name": "move", "blend2d": { "x": "sideways", "y": "forward", "clips": field } }),
-        [80.0, 120.0],
+        [60.0, 120.0],
     );
 }
 
@@ -227,8 +264,15 @@ fn air(graph: &mut Value, clip: Clip) {
     let down = if land.is_some() { "land" } else { "move" };
     if let Some(clip) = jump {
         value(graph, json!({ "name": "jump", "trigger": false }));
-        value(graph, json!({ "name": "rising", "float": 0.0, "range": [-10.0, 10.0], "from": "rising" }));
-        state(graph, json!({ "name": "jump", "clip": clip, "loop": false }), [320.0, 20.0]);
+        value(
+            graph,
+            json!({ "name": "rising", "float": 0.0, "range": [-10.0, 10.0], "from": "rising" }),
+        );
+        state(
+            graph,
+            json!({ "name": "jump", "clip": clip, "loop": false }),
+            [260.0, 20.0],
+        );
         way(graph, "move", "jump", json!([{ "trigger": "jump" }]), None, 0.1);
         let up = json!([{ "bool": ["on_floor", false] }, { "greater": ["rising", 1.0] }]);
         way(graph, "move", "jump", up, None, 0.1);
@@ -236,7 +280,7 @@ fn air(graph: &mut Value, clip: Clip) {
         way(graph, "jump", down, on.clone(), Some(0.5), 0.1);
     }
     if let Some(clip) = fall {
-        state(graph, json!({ "name": "fall", "clip": clip }), [560.0, 120.0]);
+        state(graph, json!({ "name": "fall", "clip": clip }), [460.0, 120.0]);
         if file::state(graph, "jump").is_some() {
             way(graph, "jump", "fall", off.clone(), Some(0.9), FADE);
         }
@@ -244,9 +288,20 @@ fn air(graph: &mut Value, clip: Clip) {
         way(graph, "fall", down, on, None, 0.1);
     }
     if let Some(clip) = land {
-        state(graph, json!({ "name": "land", "clip": clip, "loop": false }), [320.0, 220.0]);
+        state(
+            graph,
+            json!({ "name": "land", "clip": clip, "loop": false }),
+            [260.0, 220.0],
+        );
         way(graph, "land", "move", json!([]), Some(0.7), FADE);
-        way(graph, "land", "move", json!([{ "greater": ["speed", 1.0] }]), Some(0.2), FADE);
+        way(
+            graph,
+            "land",
+            "move",
+            json!([{ "greater": ["speed", 1.0] }]),
+            Some(0.2),
+            FADE,
+        );
     }
 }
 
@@ -256,8 +311,12 @@ fn arms(graph: &mut Value, clip: Clip) {
     let name = clip.to_lowercase();
     value(graph, json!({ "name": name, "trigger": false }));
     let mut layer = json!({ "name": "arms", "joints": [], "states": [] });
-    state(&mut layer, json!({ "name": "nothing" }), [80.0, 120.0]);
-    state(&mut layer, json!({ "name": name, "clip": clip, "loop": false }), [320.0, 120.0]);
+    state(&mut layer, json!({ "name": "nothing" }), [60.0, 120.0]);
+    state(
+        &mut layer,
+        json!({ "name": name, "clip": clip, "loop": false }),
+        [300.0, 120.0],
+    );
     way(&mut layer, "nothing", &name, json!([{ "trigger": name }]), None, 0.1);
     way(&mut layer, &name, "nothing", json!([]), Some(0.85), FADE);
     file::list_mut(graph, "layers").push(layer);
@@ -265,10 +324,12 @@ fn arms(graph: &mut Value, clip: Clip) {
 
 /// The joint from which a body is above its legs, by its name.
 pub fn upper_body(joints: &[String]) -> Option<&str> {
-    ["spine", "abdomen", "torso", "chest", "upperbody"].iter().find_map(|word| {
-        let is = |joint: &&String| letters(joint).contains(word);
-        joints.iter().find(is).map(String::as_str)
-    })
+    ["spine", "abdomen", "torso", "chest", "upperbody"]
+        .iter()
+        .find_map(|word| {
+            let is = |joint: &&String| letters(joint).contains(word);
+            joints.iter().find(is).map(String::as_str)
+        })
 }
 
 #[cfg(test)]
@@ -282,7 +343,13 @@ mod tests {
     #[test]
     fn clips_are_known_by_what_people_call_them() {
         let of = |role: &Role, names: &[&str]| guess(role, &clips(names)).map(str::to_string);
-        let mixamo = ["mixamo.com|Walking_Left", "Armature|Walking", "Breathing Idle", "Jump_Land", "Jump_Start"];
+        let mixamo = [
+            "mixamo.com|Walking_Left",
+            "Armature|Walking",
+            "Breathing Idle",
+            "Jump_Land",
+            "Jump_Start",
+        ];
         assert_eq!(of(&WALK, &mixamo).unwrap(), "Armature|Walking");
         assert_eq!(of(&IDLE, &mixamo).unwrap(), "Breathing Idle");
         assert_eq!(of(&JUMP, &mixamo).unwrap(), "Jump_Start");
@@ -290,7 +357,10 @@ mod tests {
         assert_eq!(of(&LEFT, &mixamo).unwrap(), "mixamo.com|Walking_Left");
         assert!(of(&FALL, &mixamo).is_none());
         assert_eq!(of(&BACK, &["Walk", "WalkBack", "RunBack"]).unwrap(), "WalkBack");
-        assert_eq!(of(&WALK, &["CharacterArmature|Walk_Gun", "CharacterArmature|Walk"]).unwrap(), "CharacterArmature|Walk");
+        assert_eq!(
+            of(&WALK, &["CharacterArmature|Walk_Gun", "CharacterArmature|Walk"]).unwrap(),
+            "CharacterArmature|Walk"
+        );
     }
 
     #[test]

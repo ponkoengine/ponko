@@ -26,11 +26,36 @@ const LABEL: f32 = 84.0;
 
 /// What a graph can follow by itself: the word in the file, and for people.
 const FOLLOWS: [(&str, &str, &str, &str); 5] = [
-    ("speed", "Its speed", "float", "How fast it goes over the ground, in meters per second"),
-    ("forward", "Speed forward", "float", "How fast it goes where it looks; below 0 it goes back"),
-    ("sideways", "Speed sideways", "float", "How fast it goes to its right; below 0 to its left"),
-    ("rising", "Speed upward", "float", "How fast it goes up; below 0 it falls"),
-    ("on_floor", "It stands on something", "bool", "Whether there is ground under it"),
+    (
+        "speed",
+        "Its speed",
+        "float",
+        "How fast it goes over the ground, in meters per second",
+    ),
+    (
+        "forward",
+        "Speed forward",
+        "float",
+        "How fast it goes where it looks; below 0 it goes back",
+    ),
+    (
+        "sideways",
+        "Speed sideways",
+        "float",
+        "How fast it goes to its right; below 0 to its left",
+    ),
+    (
+        "rising",
+        "Speed upward",
+        "float",
+        "How fast it goes up; below 0 it falls",
+    ),
+    (
+        "on_floor",
+        "It stands on something",
+        "bool",
+        "Whether there is ground under it",
+    ),
 ];
 
 /// The page's file and what is known of it.
@@ -56,12 +81,16 @@ impl Shown<'_> {
             key.finish()
         });
         let layer = self.layer;
-        change(editor, self.name, label, joins, |graph| edit(file::machine_mut(graph, layer)));
+        change(editor, self.name, label, joins, |graph| {
+            edit(file::machine_mut(graph, layer))
+        });
     }
 
     /// The names of the values of one kind.
     fn values(&self, kind: &str) -> Vec<String> {
-        let all = file::list(self.graph, "parameters").iter().filter(|v| file::kind(v) == kind);
+        let all = file::list(self.graph, "parameters")
+            .iter()
+            .filter(|v| file::kind(v) == kind);
         all.filter_map(|v| Some(v["name"].as_str()?.to_string())).collect()
     }
 }
@@ -91,7 +120,12 @@ fn number(ui: &mut Ui, width: f32, now: f64, speed: f64, least: f64, unit: &'sta
         .custom_formatter(move |x, _| format!("{}{unit}", short((x * 1e3).round() / 1e3)))
         .custom_parser(|text| {
             let digits = |c: &char| c.is_ascii_digit() || "+-.,e".contains(*c);
-            text.chars().filter(digits).collect::<String>().replace(',', ".").parse().ok()
+            text.chars()
+                .filter(digits)
+                .collect::<String>()
+                .replace(',', ".")
+                .parse()
+                .ok()
         });
     let changed = ui.add_sized(Vec2::new(width, space::ROW), field).changed();
     let value = (value * 1e3).round() / 1e3;
@@ -121,7 +155,9 @@ fn choose(ui: &mut Ui, width: f32, now: Option<&str>, none: &str, all: &[String]
 /// A name to type; what it is changed to, once that is done.
 fn name_field(ui: &mut Ui, id: egui::Id, width: f32, now: &str, focus: bool) -> Option<String> {
     let mut typed = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| now.to_string());
-    let edit = egui::TextEdit::singleline(&mut typed).id(id.with("edit")).desired_width(width - 8.0);
+    let edit = egui::TextEdit::singleline(&mut typed)
+        .id(id.with("edit"))
+        .desired_width(width - 8.0);
     let response = ui.add(edit);
     if focus {
         widgets::go_to(ui, &response, &typed);
@@ -143,7 +179,10 @@ pub fn picked(ui: &mut Ui, editor: &mut Editor, shown: &Shown, preview: &mut Pre
         Picked::States(all) => match all.as_slice() {
             [one] => one_state(ui, editor, shown, preview, one),
             many => {
-                let text = format!("{} states are picked: they move, are copied and deleted together.", many.len());
+                let text = format!(
+                    "{} states are picked: they move, are copied and deleted together.",
+                    many.len()
+                );
                 hint(ui, &text);
             }
         },
@@ -180,7 +219,9 @@ fn one_state(ui: &mut Ui, editor: &mut Editor, shown: &Shown, preview: &mut Prev
         if let Some(new) = name_field(ui, id, wide, name, focus) {
             let taken = file::names(&machine["states"]);
             let new = file::fresh(&new, &taken);
-            shown.edit(editor, &format!("Rename {name}"), None, |m| file::rename_state(m, name, &new));
+            shown.edit(editor, &format!("Rename {name}"), None, |m| {
+                file::rename_state(m, name, &new)
+            });
             state(editor, shown.name).picked = Picked::States(vec![new]);
         }
     });
@@ -252,7 +293,10 @@ fn one_state(ui: &mut Ui, editor: &mut Editor, shown: &Shown, preview: &mut Prev
         }
         if file::initial(machine) != Some(name) {
             let button = widgets::small_button(ui, &format!("{}  Begin with It", icons::FLAG_BANNER));
-            if button.on_hover_text("The character is in this state at first").clicked() {
+            if button
+                .on_hover_text("The character is in this state at first")
+                .clicked()
+            {
                 begin(editor, shown, name);
             }
         }
@@ -260,7 +304,9 @@ fn one_state(ui: &mut Ui, editor: &mut Editor, shown: &Shown, preview: &mut Prev
 }
 
 pub fn begin(editor: &mut Editor, shown: &Shown, name: &str) {
-    shown.edit(editor, &format!("Begin with {name}"), None, |m| m["initial"] = name.into());
+    shown.edit(editor, &format!("Begin with {name}"), None, |m| {
+        m["initial"] = name.into()
+    });
 }
 
 /// Clips that are gone, with the ones likely meant.
@@ -271,7 +317,10 @@ fn lost(ui: &mut Ui, editor: &mut Editor, shown: &Shown, now: &Value) {
         ui.horizontal(|ui| {
             ui.add_space(26.0);
             let button = widgets::small_button(ui, &format!("\"{clip}\" is now \"{near}\""));
-            if button.on_hover_text("Puts the new name wherever the old one is").clicked() {
+            if button
+                .on_hover_text("Puts the new name wherever the old one is")
+                .clicked()
+            {
                 change(editor, shown.name, format!("Use {near} for {clip}"), None, |graph| {
                     file::rename_clip(graph, clip, near);
                 });
@@ -298,7 +347,9 @@ fn mix_button(ui: &mut Ui, editor: &mut Editor, shown: &Shown, name: &str, clips
 pub fn mix(editor: &mut Editor, shown: &Shown, name: &str, clip: &str) {
     let layer = shown.layer;
     let label = format!("Mix {} into {name}", file::plain(clip));
-    change(editor, shown.name, label, None, |graph| file::blend_in(graph, layer, name, clip));
+    change(editor, shown.name, label, None, |graph| {
+        file::blend_in(graph, layer, name, clip)
+    });
 }
 
 /// The clips a state mixes: on a line by one value, or in a field by two.
@@ -347,7 +398,9 @@ fn blend(
         .collect();
     let value_of = |axis: &str| {
         let value = now[key][axis].as_str()?;
-        let of = file::list(shown.graph, "parameters").iter().find(|v| v["name"] == value)?;
+        let of = file::list(shown.graph, "parameters")
+            .iter()
+            .find(|v| v["name"] == value)?;
         match preview.values.get(value).copied().unwrap_or_else(|| start(of)) {
             GraphValue::Number(v) => Some((value.to_string(), v)),
             GraphValue::Flag(_) => None,
@@ -357,15 +410,20 @@ fn blend(
     let drawn = plane(ui, &places, x.as_ref().map(|v| v.1), field, y.as_ref().map(|v| v.1));
     match drawn {
         Some(Plane::Place(i, at)) => {
-            shown.edit(editor, &format!("Move {}", file::plain(&places[i].1)), Some("place"), |m| {
-                if let Some(state) = file::state_mut(m, name) {
-                    let clip = &mut file::list_mut(&mut state[key], "clips")[i];
-                    clip[0] = json!(round(at.x));
-                    if field {
-                        clip[1] = json!(round(at.y));
+            shown.edit(
+                editor,
+                &format!("Move {}", file::plain(&places[i].1)),
+                Some("place"),
+                |m| {
+                    if let Some(state) = file::state_mut(m, name) {
+                        let clip = &mut file::list_mut(&mut state[key], "clips")[i];
+                        clip[0] = json!(round(at.x));
+                        if field {
+                            clip[1] = json!(round(at.y));
+                        }
                     }
-                }
-            });
+                },
+            );
         }
         Some(Plane::Try(at)) => {
             for (value, at) in [(x, at.x), (y, at.y)] {
@@ -427,13 +485,21 @@ fn blend(
         ui.horizontal(|ui| {
             ui.add_space(8.0);
             let (text, help) = if field {
-                ("Mix by one value", "The clips on a line again, like stand, walk and run by the speed")
+                (
+                    "Mix by one value",
+                    "The clips on a line again, like stand, walk and run by the speed",
+                )
             } else {
-                ("Mix by two values", "The clips in a field, like the four directions one can walk in")
+                (
+                    "Mix by two values",
+                    "The clips in a field, like the four directions one can walk in",
+                )
             };
             if widgets::small_button(ui, text).on_hover_text(help).clicked() {
                 let layer = shown.layer;
-                change(editor, shown.name, text, None, |graph| file::turn_blend(graph, layer, name));
+                change(editor, shown.name, text, None, |graph| {
+                    file::turn_blend(graph, layer, name)
+                });
             }
         });
     }
@@ -458,7 +524,8 @@ fn plane(ui: &mut Ui, places: &[(Vec2, String)], x: Option<f32>, field: bool, y:
     let (whole, _) = ui.allocate_exact_size(vec2(ui.available_width(), high), Sense::hover());
     let rect = Rect::from_min_max(whole.min + vec2(8.0, 2.0), whole.max - vec2(8.0, 2.0));
     let round = CornerRadius::same(space::ROUND);
-    ui.painter().rect(rect, round, t.field, Stroke::new(1.0, t.line), StrokeKind::Inside);
+    ui.painter()
+        .rect(rect, round, t.field, Stroke::new(1.0, t.line), StrokeKind::Inside);
     let mut low = Vec2::splat(f32::INFINITY);
     let mut top = Vec2::splat(f32::NEG_INFINITY);
     for (at, _) in places {
@@ -476,11 +543,18 @@ fn plane(ui: &mut Ui, places: &[(Vec2, String)], x: Option<f32>, field: bool, y:
     let room = rect.shrink2(vec2(if field { 26.0 } else { 30.0 }, if field { 20.0 } else { 0.0 }));
     let out = |at: Vec2| {
         let part = (at - low) / span;
-        let y = if field { room.bottom() - part.y * room.height() } else { rect.top() + 28.0 };
+        let y = if field {
+            room.bottom() - part.y * room.height()
+        } else {
+            rect.top() + 28.0
+        };
         pos2(room.left() + part.x * room.width(), y)
     };
     let back = |at: Pos2| {
-        let part = vec2((at.x - room.left()) / room.width(), (room.bottom() - at.y) / room.height().max(1.0));
+        let part = vec2(
+            (at.x - room.left()) / room.width(),
+            (room.bottom() - at.y) / room.height().max(1.0),
+        );
         low + part * span
     };
     let painter = ui.painter_at(rect);
@@ -493,12 +567,19 @@ fn plane(ui: &mut Ui, places: &[(Vec2, String)], x: Option<f32>, field: bool, y:
     }
     let ground = ui.interact(rect, ui.scope_id().with("plane"), Sense::click_and_drag());
     let mut done = None;
-    if let Some(at) = ground.interact_pointer_pos().filter(|_| ground.dragged() || ground.clicked()) {
+    if let Some(at) = ground
+        .interact_pointer_pos()
+        .filter(|_| ground.dragged() || ground.clicked())
+    {
         done = Some(Plane::Try(back(at).clamp(low, top)));
     }
     for (i, (at, clip)) in places.iter().enumerate() {
         let at = out(*at);
-        let dot = ui.interact(Rect::from_center_size(at, Vec2::splat(18.0)), ui.scope_id().with(("dot", i)), Sense::drag());
+        let dot = ui.interact(
+            Rect::from_center_size(at, Vec2::splat(18.0)),
+            ui.scope_id().with(("dot", i)),
+            Sense::drag(),
+        );
         if dot.dragged()
             && let Some(to) = dot.interact_pointer_pos()
         {
@@ -506,11 +587,26 @@ fn plane(ui: &mut Ui, places: &[(Vec2, String)], x: Option<f32>, field: bool, y:
         }
         let lit = dot.hovered() || dot.dragged();
         if lit {
-            ui.ctx().set_cursor_icon(if field { CursorIcon::Move } else { CursorIcon::ResizeHorizontal });
+            ui.ctx().set_cursor_icon(if field {
+                CursorIcon::Move
+            } else {
+                CursorIcon::ResizeHorizontal
+            });
         }
-        painter.circle(at, 5.0, if lit { t.accent } else { t.text_dim }, Stroke::new(2.0, t.field));
+        painter.circle(
+            at,
+            5.0,
+            if lit { t.accent } else { t.text_dim },
+            Stroke::new(2.0, t.field),
+        );
         let font = theme::regular(size::SMALL);
-        painter.text(at - vec2(0.0, 8.0), Align2::CENTER_BOTTOM, file::plain(clip), font, t.text_dim);
+        painter.text(
+            at - vec2(0.0, 8.0),
+            Align2::CENTER_BOTTOM,
+            file::plain(clip),
+            font,
+            t.text_dim,
+        );
     }
     if let Some(x) = x {
         let at = out(vec2(x, y.unwrap_or(0.0)).clamp(low, top));
@@ -523,47 +619,57 @@ fn events(ui: &mut Ui, editor: &mut Editor, shown: &Shown, name: &str, now: &Val
     let all = file::list(now, "events");
     for (i, event) in all.iter().enumerate() {
         ui.push_id(("event", i), |ui| {
-            row(ui, if i == 0 { "Tells" } else { "" }, "What the game hears, and when: a step, a hit", |ui| {
-                let part = event["at"].as_f64().unwrap_or(0.0) * 100.0;
-                if let Some(new) = number(ui, 52.0, part, 0.5, 0.0, " %") {
-                    shown.edit(editor, "Move Event", Some("event"), |m| {
-                        if let Some(state) = file::state_mut(m, name) {
-                            file::list_mut(state, "events")[i]["at"] = json!((new / 100.0).min(0.99));
-                        }
-                    });
-                }
-                let word = event["name"].as_str().unwrap_or("");
-                let id = egui::Id::unique(("event's name", shown.name, name, i));
-                let wide = ui.available_width() - 34.0;
-                if let Some(new) = name_field(ui, id, wide, word, false) {
-                    shown.edit(editor, "Rename Event", None, |m| {
-                        if let Some(state) = file::state_mut(m, name) {
-                            file::list_mut(state, "events")[i]["name"] = new.into();
-                        }
-                    });
-                }
-                if widgets::icon_button(ui, icons::X, false, "Take it away").clicked() {
-                    shown.edit(editor, "Delete Event", None, |m| {
-                        if let Some(state) = file::state_mut(m, name) {
-                            file::list_mut(state, "events").remove(i);
-                            if file::list(state, "events").is_empty() {
-                                file::take(state, "events");
+            row(
+                ui,
+                if i == 0 { "Tells" } else { "" },
+                "What the game hears, and when: a step, a hit",
+                |ui| {
+                    let part = event["at"].as_f64().unwrap_or(0.0) * 100.0;
+                    if let Some(new) = number(ui, 52.0, part, 0.5, 0.0, " %") {
+                        shown.edit(editor, "Move Event", Some("event"), |m| {
+                            if let Some(state) = file::state_mut(m, name) {
+                                file::list_mut(state, "events")[i]["at"] = json!((new / 100.0).min(0.99));
                             }
-                        }
-                    });
-                }
-            });
+                        });
+                    }
+                    let word = event["name"].as_str().unwrap_or("");
+                    let id = egui::Id::unique(("event's name", shown.name, name, i));
+                    let wide = ui.available_width() - 34.0;
+                    if let Some(new) = name_field(ui, id, wide, word, false) {
+                        shown.edit(editor, "Rename Event", None, |m| {
+                            if let Some(state) = file::state_mut(m, name) {
+                                file::list_mut(state, "events")[i]["name"] = new.into();
+                            }
+                        });
+                    }
+                    if widgets::icon_button(ui, icons::X, false, "Take it away").clicked() {
+                        shown.edit(editor, "Delete Event", None, |m| {
+                            if let Some(state) = file::state_mut(m, name) {
+                                file::list_mut(state, "events").remove(i);
+                                if file::list(state, "events").is_empty() {
+                                    file::take(state, "events");
+                                }
+                            }
+                        });
+                    }
+                },
+            );
         });
     }
-    row(ui, if all.is_empty() { "Tells" } else { "" }, "What the game hears, and when: a step, a hit", |ui| {
-        if widgets::small_button(ui, &format!("{}  Event", icons::PLUS)).clicked() {
-            shown.edit(editor, "Add Event", None, |m| {
-                if let Some(state) = file::state_mut(m, name) {
-                    file::list_mut(state, "events").push(json!({ "at": 0.5, "name": "step" }));
-                }
-            });
-        }
-    });
+    row(
+        ui,
+        if all.is_empty() { "Tells" } else { "" },
+        "What the game hears, and when: a step, a hit",
+        |ui| {
+            if widgets::small_button(ui, &format!("{}  Event", icons::PLUS)).clicked() {
+                shown.edit(editor, "Add Event", None, |m| {
+                    if let Some(state) = file::state_mut(m, name) {
+                        file::list_mut(state, "events").push(json!({ "at": 0.5, "name": "step" }));
+                    }
+                });
+            }
+        },
+    );
 }
 
 /// What leads from state `name` on, in the order it is waited for.
@@ -577,28 +683,42 @@ fn ways(ui: &mut Ui, editor: &mut Editor, shown: &Shown, name: &str) {
     ui.add_space(space::S);
     for (n, i) in own.iter().enumerate() {
         ui.push_id(("way", i), |ui| {
-            row(ui, if n == 0 { "Goes to" } else { "" }, "The first whose time has come is taken", |ui| {
-                let wide = ui.available_width() - if own.len() > 1 { 36.0 } else { 8.0 };
-                let (rect, response) = ui.allocate_exact_size(vec2(wide, 34.0), Sense::click());
-                let round = CornerRadius::same(space::ROUND);
-                let fill = if response.hovered() { t.hover } else { t.field };
-                ui.painter().rect_filled(rect, round, fill);
-                let to = all[*i]["to"].as_str().unwrap_or("");
-                let color = if shown.flaws.of_transition(*i).is_some() { t.warn } else { t.text_dim };
-                let line = |y: f32| Rect::from_min_size(rect.min + vec2(8.0, y), vec2(wide - 14.0, 16.0));
-                field_text(ui, line(2.0), to, t.text);
-                let when = RichText::new(format!("when {}", file::when(&all[*i]))).size(size::SMALL).color(color);
-                ui.put(line(17.0), egui::Label::new(when).truncate().selectable(false).halign(Align::Min));
-                if response.clicked() {
-                    state(editor, shown.name).picked = Picked::Transition(*i);
-                }
-                if n > 0 && widgets::icon_button(ui, icons::ARROW_UP, false, "Before the others").clicked() {
-                    let other = own[n - 1];
-                    shown.edit(editor, "Change the Order", None, |m| {
-                        file::list_mut(m, "transitions").swap(*i, other);
-                    });
-                }
-            });
+            row(
+                ui,
+                if n == 0 { "Goes to" } else { "" },
+                "The first whose time has come is taken",
+                |ui| {
+                    let wide = ui.available_width() - if own.len() > 1 { 36.0 } else { 8.0 };
+                    let (rect, response) = ui.allocate_exact_size(vec2(wide, 34.0), Sense::click());
+                    let round = CornerRadius::same(space::ROUND);
+                    let fill = if response.hovered() { t.hover } else { t.field };
+                    ui.painter().rect_filled(rect, round, fill);
+                    let to = all[*i]["to"].as_str().unwrap_or("");
+                    let color = if shown.flaws.of_transition(*i).is_some() {
+                        t.warn
+                    } else {
+                        t.text_dim
+                    };
+                    let line = |y: f32| Rect::from_min_size(rect.min + vec2(8.0, y), vec2(wide - 14.0, 16.0));
+                    field_text(ui, line(2.0), to, t.text);
+                    let when = RichText::new(format!("when {}", file::when(&all[*i])))
+                        .size(size::SMALL)
+                        .color(color);
+                    ui.put(
+                        line(17.0),
+                        egui::Label::new(when).truncate().selectable(false).halign(Align::Min),
+                    );
+                    if response.clicked() {
+                        state(editor, shown.name).picked = Picked::Transition(*i);
+                    }
+                    if n > 0 && widgets::icon_button(ui, icons::ARROW_UP, false, "Before the others").clicked() {
+                        let other = own[n - 1];
+                        shown.edit(editor, "Change the Order", None, |m| {
+                            file::list_mut(m, "transitions").swap(*i, other);
+                        });
+                    }
+                },
+            );
         });
     }
     ui.add_space(space::S);
@@ -620,7 +740,9 @@ fn transition(ui: &mut Ui, editor: &mut Editor, shown: &Shown, i: usize) {
     row(ui, "To", "", |ui| {
         let wide = ui.available_width() - 8.0;
         if let Some(at) = choose(ui, wide, now["to"].as_str(), "", &states) {
-            edit(editor, "Lead Elsewhere", None, &mut |t| t["to"] = states[at].clone().into());
+            edit(editor, "Lead Elsewhere", None, &mut |t| {
+                t["to"] = states[at].clone().into()
+            });
         }
     });
     states.insert(0, ANY.into());
@@ -673,7 +795,9 @@ fn transition(ui: &mut Ui, editor: &mut Editor, shown: &Shown, i: usize) {
         if let Some(exit) = exit
             && let Some(new) = number(ui, 62.0, exit * 100.0, 0.5, 0.0, " %")
         {
-            edit(editor, "Change Waiting", Some("exit"), &mut |t| t["exit_time"] = json!(new / 100.0));
+            edit(editor, "Change Waiting", Some("exit"), &mut |t| {
+                t["exit_time"] = json!(new / 100.0)
+            });
         }
     });
     let fade = now["duration"].as_f64().unwrap_or(0.0);
@@ -688,17 +812,26 @@ fn transition(ui: &mut Ui, editor: &mut Editor, shown: &Shown, i: usize) {
         }
     });
     if let Some(bars) = bars(ui, shown, machine, now) {
-        edit(editor, bars.label, Some(bars.label), &mut |t| t[bars.key] = json!(bars.to));
+        edit(editor, bars.label, Some(bars.label), &mut |t| {
+            t[bars.key] = json!(bars.to)
+        });
     }
 }
 
 /// One condition as a sentence of fields.
 fn condition(ui: &mut Ui, c: &Value, values: &[Value]) -> Option<Value> {
     let (kind, name, wanted) = file::condition(c)?;
-    let names: Vec<String> = values.iter().filter_map(|v| Some(v["name"].as_str()?.to_string())).collect();
+    let names: Vec<String> = values
+        .iter()
+        .filter_map(|v| Some(v["name"].as_str()?.to_string()))
+        .collect();
     let room = ui.available_width() - 34.0;
     let is_number = matches!(kind, "greater" | "less");
-    let first = if is_number { room - 58.0 - 54.0 - 8.0 } else { room - 76.0 - 4.0 };
+    let first = if is_number {
+        room - 58.0 - 54.0 - 8.0
+    } else {
+        room - 76.0 - 4.0
+    };
     let mut new = None;
     if let Some(i) = choose(ui, first, Some(name), "", &names) {
         let same = file::kind(&values[i]) == if is_number { "float" } else { kind };
@@ -823,7 +956,9 @@ fn bars(ui: &mut Ui, shown: &Shown, machine: &Value, now: &Value) -> Option<Bars
     let painter = ui.painter_at(rect);
     let round = CornerRadius::same(space::ROUND);
     painter.rect_filled(rect, round, t.field);
-    let bar = |y: f32, from: f32, to: f32| Rect::from_min_max(pos2(x(from), rect.top() + y), pos2(x(to), rect.top() + y + 21.0));
+    let bar = |y: f32, from: f32, to: f32| {
+        Rect::from_min_max(pos2(x(from), rect.top() + y), pos2(x(to), rect.top() + y + 21.0))
+    };
     let (upper, lower) = (bar(4.0, 0.0, from), bar(29.0, at, at + to * (1.0 - offset)));
     painter.rect_filled(upper, round, t.active);
     painter.rect_filled(lower, round, t.active);
@@ -832,9 +967,19 @@ fn bars(ui: &mut Ui, shown: &Shown, machine: &Value, now: &Value) -> Option<Bars
     let slope = |a: Rect, down: bool| {
         let (left, right) = (x(at), x(at + fade));
         let points = if down {
-            vec![a.left_top(), pos2(left, a.top()), pos2(right, a.bottom()), a.left_bottom()]
+            vec![
+                a.left_top(),
+                pos2(left, a.top()),
+                pos2(right, a.bottom()),
+                a.left_bottom(),
+            ]
         } else {
-            vec![pos2(left, a.bottom()), pos2(right, a.top()), a.right_top(), a.right_bottom()]
+            vec![
+                pos2(left, a.bottom()),
+                pos2(right, a.top()),
+                a.right_top(),
+                a.right_bottom(),
+            ]
         };
         painter.add(egui::Shape::convex_polygon(points, strong, Stroke::NONE));
     };
@@ -844,12 +989,18 @@ fn bars(ui: &mut Ui, shown: &Shown, machine: &Value, now: &Value) -> Option<Bars
     let title = |r: Rect, name: &Value| {
         let clip = painter.with_clip_rect(r.intersect(rect));
         let name = name.as_str().unwrap_or(ANY);
-        clip.text(r.left_center() + vec2(7.0, 0.0), Align2::LEFT_CENTER, name, font.clone(), t.text);
+        clip.text(
+            r.left_center() + vec2(7.0, 0.0),
+            Align2::LEFT_CENTER,
+            name,
+            font.clone(),
+            t.text,
+        );
     };
     title(upper, &now["from"]);
     title(lower.with_min_x(x(at + fade).min(lower.right() - 30.0)), &now["to"]);
     let mut done = None;
-    let mut handle = |name: &'static str, area: Rect, help: &str| {
+    let handle = |name: &'static str, area: Rect, help: &str| {
         let response = ui.interact(area, ui.scope_id().with(name), Sense::drag());
         if response.hovered() || response.dragged() {
             ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
@@ -902,7 +1053,10 @@ fn one_layer(ui: &mut Ui, editor: &mut Editor, shown: &Shown, i: usize) {
     let edit = |editor: &mut Editor, label: &str, joins: Option<&str>, edit: &mut dyn FnMut(&mut Value)| {
         shown.edit(editor, label, joins, |layer| edit(layer));
     };
-    hint(ui, "A layer plays over the rest, on a part of the body: the arms strike while the legs walk.");
+    hint(
+        ui,
+        "A layer plays over the rest, on a part of the body: the arms strike while the legs walk.",
+    );
     row(ui, "Name", "", |ui| {
         let id = egui::Id::unique(("layer's name", shown.name, i));
         let wide = ui.available_width() - 8.0;
@@ -1018,20 +1172,28 @@ pub fn values(ui: &mut Ui, editor: &mut Editor, shown: &Shown, preview: &mut Pre
                 ui.add_space(4.0);
                 let (rect, button) = ui.allocate_exact_size(vec2(LABEL + 8.0, space::ROW), Sense::click());
                 if button.hovered() {
-                    ui.painter().rect_filled(rect, CornerRadius::same(space::ROUND), t.hover);
+                    ui.painter()
+                        .rect_filled(rect, CornerRadius::same(space::ROUND), t.hover);
                 }
                 let inside = rect.shrink2(vec2(4.0, 0.0));
-                let mut color = t.text;
                 if let Some(from) = value["from"].as_str() {
                     let help = FOLLOWS.iter().find(|f| f.0 == from).map_or("", |f| f.3);
-                    color = t.accent;
-                    let text = format!("{help}: it follows that by itself in a game. Here it can be tried.\nClick to change it");
+                    let text = format!(
+                        "{help}: it follows that by itself in a game. Here it can be tried.\nClick to change it"
+                    );
                     button.clone().on_hover_text(text);
                 } else {
-                    button.clone().on_hover_text(format!("{}\nClick to change it", code(name, kind)));
+                    button
+                        .clone()
+                        .on_hover_text(format!("{}\nClick to change it", code(name, kind)));
                 }
-                field_text(ui, inside, name, color);
-                about_value(ui, editor, shown, &button, value);
+                field_text(ui, inside, name, t.text);
+                if value["from"].is_string() {
+                    let (at, font) = (inside.right_center(), theme::regular(size::SMALL));
+                    ui.painter()
+                        .text(at, Align2::RIGHT_CENTER, icons::PERSON, font, t.text_faint);
+                }
+                about_value(editor, shown, &button, value);
                 if let Some(now) = game.map(|game| &game["values"][name]) {
                     let text = match now {
                         Value::Number(n) => short((n.as_f64().unwrap_or(0.0) * 100.0).round() / 100.0),
@@ -1061,7 +1223,9 @@ pub fn values(ui: &mut Ui, editor: &mut Editor, shown: &Shown, preview: &mut Pre
                         let end = |i: usize| range[i].as_f64().map(|v| v as f32);
                         let (low, high) = (end(0).unwrap_or(0.0), end(1).unwrap_or(1.0));
                         ui.spacing_mut().slider_width = (ui.available_width() - 62.0).max(40.0);
-                        let slider = egui::Slider::new(&mut to, low..=high.max(low + 1e-3)).show_value(true).max_decimals(2);
+                        let slider = egui::Slider::new(&mut to, low..=high.max(low + 1e-3))
+                            .show_value(true)
+                            .max_decimals(2);
                         if ui.add(slider).changed() {
                             preview.values.insert(name.to_string(), GraphValue::Number(to));
                         }
@@ -1112,7 +1276,9 @@ pub fn values(ui: &mut Ui, editor: &mut Editor, shown: &Shown, preview: &mut Pre
 /// Has a value follow something about the character.
 fn follow(graph: &mut Value, name: &str, from: Option<&str>) {
     let mut values = file::list_mut(graph, "parameters").iter_mut();
-    let Some(value) = values.find(|v| v["name"] == name) else { return };
+    let Some(value) = values.find(|v| v["name"] == name) else {
+        return;
+    };
     file::take(value, "from");
     if let Some(from) = from {
         value["from"] = from.into();
@@ -1135,7 +1301,7 @@ fn code(name: &str, kind: &str) -> String {
     }
 }
 
-fn about_value(ui: &Ui, editor: &mut Editor, shown: &Shown, button: &egui::Response, value: &Value) {
+fn about_value(editor: &mut Editor, shown: &Shown, button: &egui::Response, value: &Value) {
     let name = value["name"].as_str().unwrap_or("").to_string();
     let kind = file::kind(value);
     let popup = Popup::menu(button).close_behavior(PopupCloseBehavior::CloseOnClickOutside);
@@ -1170,7 +1336,9 @@ fn about_value(ui: &Ui, editor: &mut Editor, shown: &Shown, button: &egui::Respo
                 let wide = ui.available_width() - 8.0;
                 if let Some(i) = choose(ui, wide, Some(&all[now]), "", &all) {
                     let from = i.checked_sub(1).map(|i| fits[i].0);
-                    change(editor, shown.name, "Change What It Follows", None, |graph| follow(graph, &name, from));
+                    change(editor, shown.name, "Change What It Follows", None, |graph| {
+                        follow(graph, &name, from)
+                    });
                 }
             });
         }
@@ -1190,22 +1358,25 @@ fn about_value(ui: &Ui, editor: &mut Editor, shown: &Shown, button: &egui::Respo
             });
         }
         if kind != "trigger" {
-            row(ui, "Begins as", "What it is until somebody says it", |ui| match start(value) {
-                GraphValue::Number(v) => {
-                    if let Some(new) = number(ui, 62.0, f64::from(v), 0.02, -1e5, "") {
-                        set(editor, "Change Start", "float", json!(new));
+            row(ui, "Begins as", "What it is until somebody says it", |ui| {
+                match start(value) {
+                    GraphValue::Number(v) => {
+                        if let Some(new) = number(ui, 62.0, f64::from(v), 0.02, -1e5, "") {
+                            set(editor, "Change Start", "float", json!(new));
+                        }
                     }
-                }
-                GraphValue::Flag(on) => {
-                    if tick(ui, on, if on { "on" } else { "off" }) {
-                        set(editor, "Change Start", "bool", json!(!on));
+                    GraphValue::Flag(on) => {
+                        if tick(ui, on, if on { "on" } else { "off" }) {
+                            set(editor, "Change Start", "bool", json!(!on));
+                        }
                     }
                 }
             });
         }
         ui.separator();
         ui.spacing_mut().item_spacing.y = 0.0;
-        if value["from"].is_null() && widgets::menu_item(ui, icons::CODE, "Copy the Line of Code", None, true).clicked() {
+        if value["from"].is_null() && widgets::menu_item(ui, icons::CODE, "Copy the Line of Code", None, true).clicked()
+        {
             ui.ctx().copy_text(code(&name, kind));
             ui.close();
         }
@@ -1216,7 +1387,9 @@ fn about_value(ui: &Ui, editor: &mut Editor, shown: &Shown, button: &egui::Respo
             many => format!("Delete, with {many} Uses"),
         };
         if widgets::menu_item(ui, icons::TRASH, &text, None, true).clicked() {
-            change(editor, shown.name, format!("Delete {name}"), None, |graph| file::remove_value(graph, &name));
+            change(editor, shown.name, format!("Delete {name}"), None, |graph| {
+                file::remove_value(graph, &name)
+            });
             ui.close();
         }
     });
@@ -1238,7 +1411,10 @@ pub fn clips(ui: &mut Ui, shown: &Shown, preview: &mut Preview, search: &mut Str
     }
     let words = search.to_lowercase();
     let machines = std::iter::once(shown.graph).chain(file::list(shown.graph, "layers"));
-    let used: Vec<String> = machines.flat_map(|m| file::list(m, "states")).flat_map(file::clips).collect();
+    let used: Vec<String> = machines
+        .flat_map(|m| file::list(m, "states"))
+        .flat_map(file::clips)
+        .collect();
     ui.spacing_mut().item_spacing.y = 0.0;
     for (clip, long) in &cast.clips {
         if !clip.to_lowercase().contains(&words) {
@@ -1250,23 +1426,40 @@ pub fn clips(ui: &mut Ui, shown: &Shown, preview: &mut Preview, search: &mut Str
         }
         if response.hovered() {
             let inner = rect.shrink2(vec2(4.0, 1.0));
-            ui.painter().rect_filled(inner, CornerRadius::same(space::ROUND), t.hover);
+            ui.painter()
+                .rect_filled(inner, CornerRadius::same(space::ROUND), t.hover);
             ui.ctx().set_cursor_icon(CursorIcon::Grab);
         }
         let is_used = used.iter().any(|u| super::checks::has(std::slice::from_ref(clip), u));
         let color = if is_used { t.text_dim } else { t.text };
         let font = theme::regular(size::ICON);
         let at = rect.left_center() + vec2(18.0, 0.0);
-        ui.painter().text(at, Align2::CENTER_CENTER, icons::FILM_STRIP, font, color_of(is_used, &t));
+        ui.painter().text(
+            at,
+            Align2::CENTER_CENTER,
+            icons::FILM_STRIP,
+            font,
+            color_of(is_used, &t),
+        );
         let name = Rect::from_min_max(rect.min + vec2(32.0, 0.0), rect.max - vec2(50.0, 0.0));
         field_text(ui, name, file::plain(clip), color);
         let long = format!("{} s", short((f64::from(*long) * 100.0).round() / 100.0));
         let font = theme::regular(size::SMALL);
-        ui.painter().text(rect.right_center() - vec2(10.0, 0.0), Align2::RIGHT_CENTER, long, font, t.text_faint);
+        ui.painter().text(
+            rect.right_center() - vec2(10.0, 0.0),
+            Align2::RIGHT_CENTER,
+            long,
+            font,
+            t.text_faint,
+        );
         if response.double_clicked() {
             // Whichever state plays it shows it.
             let states = file::list(shown.machine(), "states").iter();
-            let state = states.clone().find(|s| file::clips(s).iter().any(|c| super::checks::has(std::slice::from_ref(clip), c)));
+            let state = states.clone().find(|s| {
+                file::clips(s)
+                    .iter()
+                    .any(|c| super::checks::has(std::slice::from_ref(clip), c))
+            });
             if let Some(name) = state.and_then(|s| s["name"].as_str()) {
                 preview.say.push(Say::Go(name.to_string()));
             }
@@ -1282,7 +1475,13 @@ pub fn clips(ui: &mut Ui, shown: &Shown, preview: &mut Preview, search: &mut Str
         let text = format!("{}  {}", icons::FILM_STRIP, file::plain(&clip.0));
         let text = painter.layout_no_wrap(text, theme::regular(size::BODY), t.text);
         let card = Rect::from_min_size(at + vec2(14.0, 8.0), text.size() + vec2(16.0, 8.0));
-        painter.rect(card, CornerRadius::same(space::ROUND), t.raised, Stroke::new(1.0, t.line), StrokeKind::Inside);
+        painter.rect(
+            card,
+            CornerRadius::same(space::ROUND),
+            t.raised,
+            Stroke::new(1.0, t.line),
+            StrokeKind::Inside,
+        );
         painter.galley(card.min + vec2(8.0, 4.0), text, t.text);
     }
 }

@@ -508,7 +508,9 @@ impl CharacterAnimator {
 
     /// Tells the graph a value: `anim.set("speed", 3.0)`, or
     /// `anim.set("armed", true)`. Call it every tick. A name the graph
-    /// doesn't have, or one of the other kind, is told once.
+    /// doesn't have, or one of the other kind, is told once. A value that
+    /// followed how the character moves is the game's from then on (until
+    /// [`follow_movement`](Self::follow_movement)).
     pub fn set(&mut self, name: &str, value: impl Into<GraphValue>) {
         let value = value.into();
         if matches!(value, GraphValue::Number(v) if !v.is_finite()) {
@@ -547,6 +549,7 @@ impl CharacterAnimator {
         match self.live.as_ref()?.looping.parameter(i)? {
             AnimationParameter::Float(v) => Some(GraphValue::Number(v)),
             AnimationParameter::Bool(v) | AnimationParameter::Trigger(v) => Some(GraphValue::Flag(v)),
+            _ => None,
         }
     }
 
@@ -582,19 +585,22 @@ impl CharacterAnimator {
     /// What its graph asks for and this character doesn't have: sentences
     /// for a tool.
     pub fn missing(&self) -> impl Iterator<Item = &str> {
-        self.machine().into_iter().flat_map(|m| m.missing.iter().map(String::as_str))
+        self.machine()
+            .into_iter()
+            .flat_map(|m| m.missing.iter().map(String::as_str))
     }
 
-    /// Whether the values of its graph that follow how it moves do so; they
-    /// do. Off, they are what [`set`](Self::set) says: for a scene that is
-    /// told, or a tool.
-    pub fn follow_movement(&mut self, on: bool) {
-        self.moves.off = !on;
+    /// Has the values of its graph that follow how it moves do so again, once
+    /// [`set`](Self::set) took them over, as in a scene that is told.
+    pub fn follow_movement(&mut self) {
+        if let Some(machine) = self.live.as_ref().and_then(|l| l.library.graph.1.as_ref()) {
+            self.values.retain(|(name, _)| !machine.does_follow(name));
+        }
     }
 
     /// Whether its graph has values that follow how it moves.
     pub(crate) fn follows(&self) -> bool {
-        !self.moves.off && self.machine().is_some_and(Machine::follows)
+        self.machine().is_some_and(Machine::follows)
     }
 
     /// How it moved in the last `dt` seconds, for those values.
@@ -872,9 +878,7 @@ impl CharacterAnimator {
         } = live;
         let machine = library.graph.1.as_ref();
         if let Some(machine) = machine {
-            if !self.moves.off {
-                machine.follow(looping, &self.moves);
-            }
+            machine.follow(looping, &self.moves, &self.values);
         } else if looping.state != *index {
             looping.crossfade(StateId(*index), self.fade, 0.0);
         }
@@ -1153,7 +1157,8 @@ impl Live {
                 Some(AnimationParameter::Bool(_)) => ("a yes or no", format!("set({name:?}, true)")),
                 _ => ("something that happens", format!("fire({name:?})")),
             };
-            self.library.say(name, || format!("the graph's value \"{name}\" is {is}: {call}"));
+            self.library
+                .say(name, || format!("the graph's value \"{name}\" is {is}: {call}"));
             return;
         }
         for layer in &mut self.looping.layers {
@@ -1183,7 +1188,12 @@ impl Live {
     }
 
     fn no_value(&self, name: &str) {
-        let known: Vec<String> = self.machine().iter().flat_map(|m| &m.values).map(|v| v.to_string()).collect();
+        let known: Vec<String> = self
+            .machine()
+            .iter()
+            .flat_map(|m| &m.values)
+            .map(|v| v.to_string())
+            .collect();
         self.library.tell("value", name, &known);
     }
 }
@@ -1292,12 +1302,13 @@ struct SavedOnce {
 impl From<CharacterAnimator> for Saved {
     fn from(mut a: CharacterAnimator) -> Self {
         a.reload();
+        let values = a.saved_values();
         let mut files = a.files.into_iter();
         Self {
             file: files.next().unwrap_or_default().to_string(),
             clips: files.map(|f| f.to_string()).collect(),
             graph: a.graph.as_deref().unwrap_or_default().to_string(),
-            values: a.saved_values(),
+            values,
             play: a.clip.to_string(),
             time: a.time,
             once: a
@@ -1505,14 +1516,15 @@ impl crate::ctx::Ctx {
     pub fn reload_graph(&mut self, path: &str) -> Result<(), Error> {
         let text = self.gfx.read_graph(path)?;
         self.gfx.files3d.graphs.insert(path.to_string(), text);
-        self.gfx.files3d.characters.retain(|l| l.graph.0.as_deref() != Some(path));
-        self.world
-            .query::<&mut CharacterAnimator>()
-            .for_each(|a| {
-                if a.graph() == Some(path) {
-                    a.reload();
-                }
-            });
+        self.gfx
+            .files3d
+            .characters
+            .retain(|l| l.graph.0.as_deref() != Some(path));
+        self.world.query::<&mut CharacterAnimator>().for_each(|a| {
+            if a.graph() == Some(path) {
+                a.reload();
+            }
+        });
         Ok(())
     }
 }
@@ -1558,12 +1570,14 @@ impl crate::ctx::Ctx {
                 // The body often hangs from who walks.
                 let mut at = Some(e);
                 for _ in 0..4 {
-                    let Some(now) = at.filter(|_| walk.is_none()) else { break };
+                    let Some(now) = at.filter(|_| walk.is_none()) else {
+                        break;
+                    };
                     walk = (world.get::<crate::d3::Character>(now)).map(|c| (c.velocity, c.grounded));
                     at = world.get::<Attached3D>(now).map(|a| a.to);
                 }
             }
-            let Some(mut animator) = world.get_mut::<CharacterAnimator>(e) else {
+            let Some(animator) = world.get_mut::<CharacterAnimator>(e) else {
                 continue;
             };
             let was = animator.was_at(place.position);

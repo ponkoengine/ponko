@@ -6,12 +6,12 @@ use std::sync::Arc;
 use glam::{Quat, Vec3};
 use ponko_anim::graph::file::{self, From, GraphFile, Plays};
 
-use crate::three::pose::Joints;
-use super::character::find;
+use super::character::{GraphValue, find};
 use super::{AnimationClip, AnimationGraph, AnimationLayer, AnimationState, Animator, JointMask, LayerBlend};
 use super::{Motion, MotionChild};
 use crate::anim::graph::{AnimationCondition, AnimationParameter, ParamId, StateId};
 use crate::anim::{AnimationEvent, Skeleton};
+use crate::three::pose::Joints;
 
 /// The states of a graph file, over the clips of one model.
 #[derive(Debug)]
@@ -75,7 +75,11 @@ fn graph(
         let mut there = |name: &str| {
             let found = clips.find(name);
             if found.is_none() {
-                missing.push(format!("the state \"{}\" plays \"{name}\"{}", s.name, clips.meant(name)));
+                missing.push(format!(
+                    "the state \"{}\" plays \"{name}\"{}",
+                    s.name,
+                    clips.meant(name)
+                ));
             }
             found
         };
@@ -89,7 +93,10 @@ fn graph(
             Plays::Blend1D { parameter, clips: line } => {
                 let found: Vec<_> = line.iter().filter_map(|(at, c)| Some((*at, there(c)?))).collect();
                 from = found.iter().map(|(_, i)| *i).find(|i| !clips.events[*i].is_empty());
-                let children = found.into_iter().map(|(at, i)| (at, clips.motion(i))).collect::<Vec<_>>();
+                let children = found
+                    .into_iter()
+                    .map(|(at, i)| (at, clips.motion(i)))
+                    .collect::<Vec<_>>();
                 (!children.is_empty()).then(|| Motion::blend_1d(*parameter, children))
             }
             Plays::Blend2D { x, y, clips: field } => {
@@ -119,7 +126,8 @@ fn graph(
         state
     });
     let states = states.collect();
-    AnimationGraph::new(values.to_vec(), states, machine.transitions.clone(), machine.initial).map_err(|e| e.to_string())
+    AnimationGraph::new(values.to_vec(), states, machine.transitions.clone(), machine.initial)
+        .map_err(|e| e.to_string())
 }
 
 impl Machine {
@@ -147,7 +155,7 @@ impl Machine {
                 name: layer.name.clone(),
                 graph: graph_of(&layer.machine, &mut missing).map_err(&mut of)?,
                 states: names(&layer.machine),
-                mask: mask(skeleton.shared(), &layer.joints, &layer.name, &mut missing),
+                mask: mask(skeleton.shared_joints(), &layer.joints, &layer.name, &mut missing),
                 weight: layer.weight,
                 mode: if layer.additive {
                     LayerBlend::Additive
@@ -198,10 +206,19 @@ impl Machine {
         self.follows.iter().any(Option::is_some)
     }
 
-    /// Gives those values what `moves` says.
-    pub fn follow(&self, animator: &mut Animator, moves: &Moves) {
+    /// Whether the value `name` does.
+    pub fn does_follow(&self, name: &str) -> bool {
+        self.value(name).is_some_and(|i| self.follows[i.0].is_some())
+    }
+
+    /// Gives those values what `moves` says, but for the ones that the game
+    /// `told`.
+    pub fn follow(&self, animator: &mut Animator, moves: &Moves, told: &[(Arc<str>, GraphValue)]) {
         for (i, from) in self.follows.iter().enumerate() {
             let Some(from) = from else { continue };
+            if told.iter().any(|(name, _)| *name == self.values[i]) {
+                continue;
+            }
             let value = match from {
                 From::Speed => AnimationParameter::Float(moves.speed),
                 From::Forward => AnimationParameter::Float(moves.forward),
@@ -277,8 +294,6 @@ pub(super) struct Moves {
     /// How long it hasn't stood on something.
     air: f32,
     pub at: Option<Vec3>,
-    /// The game says those values itself.
-    pub off: bool,
 }
 
 impl Moves {

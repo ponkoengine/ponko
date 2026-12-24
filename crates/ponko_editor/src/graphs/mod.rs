@@ -18,9 +18,8 @@ use std::collections::BTreeMap;
 use serde_json::{Value, json};
 
 use crate::editor::Editor;
-use crate::fields::number::serial;
-use crate::project::{AssetKind, Project};
 use crate::live;
+use crate::project::{AssetKind, Project};
 
 /// What a file with a graph says its format is.
 pub const FORMAT: &str = "ponko-graph";
@@ -110,7 +109,10 @@ pub fn state<'e>(editor: &'e mut Editor, name: &str) -> &'e mut State {
 }
 
 fn json(editor: &mut Editor, name: &str) -> Value {
-    editor.sheet(name).map(|sheet| sheet.value().clone()).unwrap_or_default()
+    editor
+        .sheet(name)
+        .map(|sheet| sheet.value().clone())
+        .unwrap_or_default()
 }
 
 /// Changes graph `name`; whether anything did.
@@ -151,7 +153,12 @@ impl Cast {
             return Some(Self::flat(&json));
         }
         let contents = crate::pieces::Contents::read(&file)?;
-        let said = crate::asset_settings::said(project, &editor.asset_settings, crate::asset_settings::In::Use, character);
+        let said = crate::asset_settings::said(
+            project,
+            &editor.asset_settings,
+            crate::asset_settings::In::Use,
+            character,
+        );
         let said = said.map(|said| said.all).unwrap_or_default();
         Some(Self {
             clips: crate::editors::clips(&contents, &said),
@@ -318,7 +325,11 @@ pub fn run(editor: &mut Editor, id: &str) -> bool {
             let json = json(editor, &name);
             let state = state(editor, &name);
             let all = file::names(&file::machine(of(&json), state.layer)["states"]);
-            state.picked = if all.is_empty() { Picked::Nothing } else { Picked::States(all) };
+            state.picked = if all.is_empty() {
+                Picked::Nothing
+            } else {
+                Picked::States(all)
+            };
         }
         "entity.rename" => state(editor, &name).renaming = true,
         "view.frame" | "view.frame_all" => state(editor, &name).framing = true,
@@ -343,7 +354,9 @@ fn copy(editor: &mut Editor, name: &str) {
 /// Puts what was copied into graph `name`: at a place, or beside where it
 /// was.
 fn paste(editor: &mut Editor, name: &str, at: Option<[f32; 2]>) {
-    let Some(copied) = &mut editor.graphs.copied else { return };
+    let Some(copied) = &mut editor.graphs.copied else {
+        return;
+    };
     copied.pasted += 1;
     let states = file::names(&copied.states["states"]);
     let by = match at.zip(states.first().and_then(|first| file::placed(&copied.states, first))) {
@@ -356,7 +369,9 @@ fn paste(editor: &mut Editor, name: &str, at: Option<[f32; 2]>) {
         1 => format!("Paste {}", states[0]),
         many => format!("Paste {many} States"),
     };
-    if let Some(new) = change(editor, name, label, None, |graph| file::paste(graph, layer, &copy, &values, by)) {
+    if let Some(new) = change(editor, name, label, None, |graph| {
+        file::paste(graph, layer, &copy, &values, by)
+    }) {
         state(editor, name).picked = Picked::States(new);
     }
 }
@@ -404,9 +419,4 @@ fn tidy(editor: &mut Editor, name: &str, graph: &Value) {
         Picked::Transition(i) if *i >= file::list(machine, "transitions").len() => state.picked = Picked::Nothing,
         _ => {}
     }
-}
-
-/// A number that joins the changes of one drag.
-fn step() -> u64 {
-    serial()
 }

@@ -49,7 +49,9 @@ impl Now {
             .or_else(|| {
                 let from_here = |t: &Value| t["from"].as_str().is_none_or(|f| f == from || f == ANY);
                 let all = file::list(machine, "transitions").iter();
-                all.enumerate().find(|(_, t)| t["to"] == *self.state && from_here(t)).map(|(i, _)| i)
+                all.enumerate()
+                    .find(|(_, t)| t["to"] == *self.state && from_here(t))
+                    .map(|(i, _)| i)
             });
         self
     }
@@ -129,7 +131,11 @@ impl Preview {
         // A flat one has its graph with all the rest in its file.
         let anew = self.of != of || self.drawn != editor.drawn || flat && self.shown != *graph;
         if anew || self.table.is_none() {
-            let camera = self.table.take().and_then(Result::ok).filter(|t| t.framed && self.of == of);
+            let camera = self
+                .table
+                .take()
+                .and_then(Result::ok)
+                .filter(|t| t.framed && self.of == of);
             let camera = camera.map(|t| t.camera);
             (self.of, self.drawn) = (of, editor.drawn);
             let mut table = self.set_table(editor, whole);
@@ -160,7 +166,10 @@ impl Preview {
             .filter(|v| file::kind(v) != "trigger")
             .filter_map(|v| {
                 let name = v["name"].as_str()?;
-                Some((name.to_string(), self.values.get(name).copied().unwrap_or_else(|| start(v))))
+                Some((
+                    name.to_string(),
+                    self.values.get(name).copied().unwrap_or_else(|| start(v)),
+                ))
             })
             .collect();
         let say = std::mem::take(&mut self.say);
@@ -169,8 +178,7 @@ impl Preview {
         if let Some(id) = table.doc.ids().first() {
             let entity = ponko::prelude::Entity::from_bits(*id);
             let world = table.stage.world();
-            if let Some(mut animator) = world.get_mut::<CharacterAnimator>(entity) {
-                animator.follow_movement(false);
+            if let Some(animator) = world.get_mut::<CharacterAnimator>(entity) {
                 for (name, value) in &values {
                     animator.set(name, *value);
                 }
@@ -267,7 +275,12 @@ fn refused(graph: &Value) -> Option<String> {
 fn without_layout(graph: &Value) -> Value {
     let mut graph = graph.clone();
     file::take(&mut graph, "layout");
-    for layer in graph.get_mut("layers").and_then(Value::as_array_mut).into_iter().flatten() {
+    for layer in graph
+        .get_mut("layers")
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+    {
         file::take(layer, "layout");
     }
     graph

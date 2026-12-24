@@ -33,11 +33,17 @@ fn run(ticks: u64, graph: &'static str, script: fn(&mut Ctx, Entity, u64)) -> Wo
         .headless_frames(true)
         .sim_system(move |ctx: &mut Ctx| {
             let tick = ctx.time.sim_tick();
-            let hero = ctx.world.query::<(Entity, &CharacterAnimator)>().iter().next().map(|(e, _)| e);
+            let hero = ctx
+                .world
+                .query::<(Entity, &CharacterAnimator)>()
+                .iter()
+                .next()
+                .map(|(e, _)| e);
             script(ctx, hero.expect("it was spawned"), tick);
         })
         .run_headless_with(ticks, move |ctx| {
-            ctx.assets.add_source(MemorySource::new("graphs").with("moves.json", graph));
+            ctx.assets
+                .add_source(MemorySource::new("graphs").with("moves.json", graph));
             let hero = CharacterAnimator::new(HERO).with_graph("moves.json");
             ctx.world.spawn((d3::Transform::default(), hero));
         })
@@ -45,7 +51,7 @@ fn run(ticks: u64, graph: &'static str, script: fn(&mut Ctx, Entity, u64)) -> Wo
 
 fn animator<R>(world: &mut World, with: impl FnOnce(&mut CharacterAnimator) -> R) -> R {
     let mut all = world.query::<&mut CharacterAnimator>();
-    with(all.iter_mut().next().expect("there is one"))
+    with(all.iter().next().expect("there is one"))
 }
 
 fn state(world: &mut World) -> String {
@@ -65,7 +71,9 @@ fn a_character_walks_by_how_fast_it_moves_and_jumps_when_told() {
         match tick {
             38 => {
                 assert_eq!(state.as_deref(), Some("ground"));
-                let Some(GraphValue::Number(speed)) = speed else { panic!("it has a speed") };
+                let Some(GraphValue::Number(speed)) = speed else {
+                    panic!("it has a speed")
+                };
                 assert!((speed - 3.0).abs() < 0.2, "{speed}");
             }
             44 => assert_eq!(state.as_deref(), Some("jump")),
@@ -92,9 +100,11 @@ fn a_clip_it_lacks_is_named_and_leaves_the_pose_it_had() {
     }"#;
     let turned = |world: &mut World| {
         let mut all = world.query::<&Skeleton>();
-        let skeleton = all.iter_mut().next().expect("it has one");
+        let skeleton = all.iter().next().expect("it has one");
         let rest = skeleton.joints().iter().map(|j| j.rest.rotation);
-        let away = rest.zip(&skeleton.pose.local).map(|(rest, now)| rest.angle_between(now.rotation));
+        let away = rest
+            .zip(skeleton.pose.iter())
+            .map(|(rest, now)| rest.angle_between(now.rotation));
         away.fold(0.0, f32::max)
     };
     let mut world = run(60, LOST, |ctx, _, tick| {
@@ -110,39 +120,58 @@ fn a_clip_it_lacks_is_named_and_leaves_the_pose_it_had() {
 
 #[test]
 fn a_changed_graph_is_taken_in_and_a_broken_one_is_not() {
-    let mut world = run(60, MOVES, |ctx, _, tick| {
-        let with = |ctx: &mut Ctx, text: &str| {
-            let source = MemorySource::new("graphs").with("moves.json", text);
-            ctx.assets.add_source(source);
-            ctx.reload_graph("moves.json").map_err(|e| e.to_string())
-        };
-        match tick {
-            20 => {
-                let error = with(ctx, &MOVES.replace("\"to\": \"ground\"", "\"to\": \"grund\"")).unwrap_err();
-                assert!(error.contains("grund"), "{error}");
+    let dir = std::env::temp_dir().join(format!("ponko-graphs-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("moves.json");
+    std::fs::write(&path, MOVES).unwrap();
+    let name = path.to_str().unwrap().to_string();
+    let file = name.clone();
+    let mut world = Game::new("character graph", 1, 1)
+        .headless_frames(true)
+        .sim_system(move |ctx: &mut Ctx| {
+            let with = |ctx: &mut Ctx, from: &str, to: &str| {
+                std::fs::write(&path, MOVES.replace(from, to)).unwrap();
+                ctx.reload_graph(&file).map_err(|e| e.to_string())
+            };
+            match ctx.time.sim_tick() {
+                20 => {
+                    let error = with(ctx, "\"to\": \"ground\"", "\"to\": \"grund\"").unwrap_err();
+                    assert!(error.contains("grund"), "{error}");
+                }
+                22 => assert_eq!(state(&mut ctx.world), "ground", "the good one goes on"),
+                30 => with(ctx, "ground", "on foot").unwrap(),
+                _ => {}
             }
-            22 => assert_eq!(state(&mut ctx.world), "ground", "the good one goes on"),
-            30 => with(ctx, &MOVES.replace("ground", "on foot")).unwrap(),
-            _ => {}
-        }
-    });
+        })
+        .run_headless_with(60, move |ctx| {
+            let hero = CharacterAnimator::new(HERO).with_graph(&*name);
+            ctx.world.spawn((d3::Transform::default(), hero));
+        });
     assert_eq!(state(&mut world), "on foot");
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]
 fn a_saved_character_has_its_graph_and_values_again() {
     let mut world = run(30, MOVES, |ctx, _, tick| {
-        if tick == 1 {
-            animator(&mut ctx.world, |a| {
-                a.follow_movement(false);
-                a.set("speed", 1.5);
-            });
+        let (speed, saved) = (animator(&mut ctx.world, |a| a.value("speed")), ctx.world.save());
+        match tick {
+            5 => animator(&mut ctx.world, |a| a.set("speed", 1.5)),
+            // What the game said counts, though it doesn't move.
+            10 => {
+                assert_eq!(speed, Some(GraphValue::Number(1.5)));
+                ctx.world.load(&saved.unwrap()).unwrap();
+            }
+            20 => {
+                assert_eq!(speed, Some(GraphValue::Number(1.5)));
+                animator(&mut ctx.world, CharacterAnimator::follow_movement);
+            }
+            _ => {}
         }
     });
-    let saved = world.save().unwrap();
-    let text = saved.to_string();
-    assert!(text.contains("moves.json") && text.contains("1.5"), "{text}");
-    let mut again = World::new();
-    again.load(&saved).unwrap();
-    animator(&mut again, |a| assert_eq!(a.graph(), Some("moves.json")));
+    assert_eq!(state(&mut world), "ground");
+    assert_eq!(
+        animator(&mut world, |a| a.value("speed")),
+        Some(GraphValue::Number(0.0))
+    );
 }

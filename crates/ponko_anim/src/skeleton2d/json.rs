@@ -1347,11 +1347,16 @@ fn graph(data: &SkeletonData, g: &GraphFile) -> Result<Arc<SkeletonGraph>, Skele
     let wrong = |e: String| err(format!("graph: {e}"));
     let read = g.read().map_err(wrong)?;
     if let Some(layer) = read.layers.first() {
-        let e = format!("the layer \"{}\" can't be: a 2D skeleton's graph has no layers", layer.name);
+        let e = format!(
+            "the layer \"{}\" can't be: a 2D skeleton's graph has no layers",
+            layer.name
+        );
         return Err(wrong(e));
     }
     if read.follows.iter().any(Option::is_some) {
-        return Err(wrong("its values can't follow how it moves: that is for 3D characters".into()));
+        return Err(wrong(
+            "its values can't follow how it moves: that is for 3D characters".into(),
+        ));
     }
     let states = read.base.states.iter().map(|s| {
         let clip = |name: &str| {
@@ -1374,7 +1379,10 @@ fn graph(data: &SkeletonData, g: &GraphFile) -> Result<Arc<SkeletonGraph>, Skele
             }
         };
         if !s.events.is_empty() || s.speed_by.is_some() {
-            let e = format!("state \"{}\" has events or \"speed_by\": those are for 3D characters", s.name);
+            let e = format!(
+                "state \"{}\" has events or \"speed_by\": those are for 3D characters",
+                s.name
+            );
             return Err(wrong(e));
         }
         let mut state = SkeletonState::new(&s.name, motion).with_speed(s.speed);

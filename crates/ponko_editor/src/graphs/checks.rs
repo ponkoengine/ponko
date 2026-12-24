@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 
-use super::file::{self, ANY};
+use super::file;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Flaws {
@@ -30,7 +30,11 @@ impl Flaws {
 
     /// The first state or transition with one.
     pub fn first(&self) -> Option<super::Picked> {
-        let state = self.states.keys().next().map(|name| super::Picked::States(vec![name.clone()]));
+        let state = self
+            .states
+            .keys()
+            .next()
+            .map(|name| super::Picked::States(vec![name.clone()]));
         state.or_else(|| self.transitions.keys().next().map(|i| super::Picked::Transition(*i)))
     }
 }
@@ -87,7 +91,9 @@ fn never(machine: &Value, all: &[Value], i: usize, t: &Value) -> Option<String> 
     let when = file::list(t, "when");
     // Over and under that leave nothing between them.
     for a in when {
-        let Some(("greater", name, low)) = file::condition(a) else { continue };
+        let Some(("greater", name, low)) = file::condition(a) else {
+            continue;
+        };
         for b in when {
             if let Some(("less", other, high)) = file::condition(b)
                 && other == name
@@ -101,7 +107,11 @@ fn never(machine: &Value, all: &[Value], i: usize, t: &Value) -> Option<String> 
     for a in when.iter().filter(|c| on(c)) {
         let of = |c: &Value| file::condition(c).map(|(kind, name, v)| (kind.to_string(), name.to_string(), v));
         let (kind, name, wanted) = of(a)?;
-        if when.iter().filter_map(of).any(|(k, n, v)| k == kind && n == name && v != wanted) {
+        if when
+            .iter()
+            .filter_map(of)
+            .any(|(k, n, v)| k == kind && n == name && v != wanted)
+        {
             return Some(format!("It never happens: {name} can't be on and off"));
         }
     }
@@ -136,11 +146,6 @@ fn meant(clips: &[String], clip: &str) -> Option<String> {
     let close = clips.iter().filter(|c| of(c).contains(&gone) || gone.contains(&of(c)));
     let found = close.min_by_key(|c| c.len());
     found.map(|c| file::plain(c).to_string())
-}
-
-/// What a state is called in a list.
-pub fn title(name: Option<&str>) -> &str {
-    name.unwrap_or(ANY)
 }
 
 #[cfg(test)]
