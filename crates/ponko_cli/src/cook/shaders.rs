@@ -52,6 +52,8 @@ const MATERIAL: &str = include_str!("shaders/material.wgsl");
 const SPRITE: &str = include_str!("shaders/sprite.wgsl");
 const SKY: &str = include_str!("shaders/sky.wgsl");
 const EFFECT: &str = include_str!("shaders/effect.wgsl");
+/// The engine's `post2d_prelude.wgsl` and `post2d_effect.wgsl`.
+const EFFECT2D: &str = include_str!("shaders/effect2d.wgsl");
 const COMPUTE: &str = include_str!("shaders/compute.wgsl");
 const COMPUTE_UPDATE: &str = include_str!("shaders/compute_update.wgsl");
 
@@ -129,7 +131,14 @@ pub fn kind_of(source: &str) -> Option<ShaderKind> {
     } else if defines(&code, "sky") {
         Some(ShaderKind::Sky)
     } else if defines(&code, "effect") {
-        Some(ShaderKind::Effect)
+        // One of a 2D game gives back the opacity too.
+        let head = code.split("fn effect").nth(1).and_then(|rest| rest.split('{').next());
+        let gives = head.and_then(|head| head.rsplit("->").next());
+        Some(if gives.is_some_and(|gives| gives.contains("vec4")) {
+            ShaderKind::Effect2d
+        } else {
+            ShaderKind::Effect
+        })
     } else if defines(&code, "compute") || defines(&code, "update") {
         Some(ShaderKind::Compute)
     } else {
@@ -146,6 +155,7 @@ pub fn compose(kind: ShaderKind, user: &str) -> (String, usize) {
         ShaderKind::Sprite => SPRITE,
         ShaderKind::Sky => SKY,
         ShaderKind::Effect => EFFECT,
+        ShaderKind::Effect2d => EFFECT2D,
         ShaderKind::Compute if defines(&code, "update") => COMPUTE_UPDATE,
         ShaderKind::Compute => COMPUTE,
         ShaderKind::Module | ShaderKind::Keep => return (user.to_string(), 0),
@@ -206,6 +216,7 @@ pub fn validate(name: &str, source: &str, kind: Option<ShaderKind>) -> Result<Sh
         ShaderKind::Material => Some(&values::MESH),
         ShaderKind::Sprite => Some(&values::SPRITE),
         ShaderKind::Effect => Some(&values::EFFECT),
+        ShaderKind::Effect2d => Some(&values::EFFECT2D),
         _ => None,
     };
     let expanded = place.map(|place| values::expanded(source, place)).transpose();
@@ -280,6 +291,23 @@ mod tests {
             checked += 1;
         }
         assert!(checked >= 8, "the corpus is in {}", dir.display());
+    }
+
+    #[test]
+    fn a_screen_effect_of_a_2d_game_is_checked_as_one() {
+        let source = repo_shader("shock.wgsl");
+        assert_eq!(validate("shock.wgsl", &source, None), Ok(ShaderKind::Effect2d));
+    }
+
+    /// The part file is the engine's two, with the game's code between.
+    #[test]
+    fn the_2d_effect_is_the_engines() {
+        let read = |name: &str| {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src/render").join(name);
+            std::fs::read_to_string(path).unwrap()
+        };
+        let engine = [read("post2d_prelude.wgsl"), GAME.into(), read("post2d_effect.wgsl")].concat();
+        assert!(engine == EFFECT2D, "copy post2d_prelude.wgsl and post2d_effect.wgsl to effect2d.wgsl");
     }
 
     #[test]
