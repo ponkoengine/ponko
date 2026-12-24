@@ -59,7 +59,11 @@ pub type Rgba = [f32; 4];
 const RECENT: usize = 20;
 const WIDTH: f32 = 236.0;
 
+/// The colour of a file, as its four parts or as text (`"#ffe9a8"`).
 pub fn read(value: &Value) -> Rgba {
+    if let Some(color) = value.as_str().and_then(parse) {
+        return color;
+    }
     ["r", "g", "b", "a"].map(|c| value[c].as_f64().unwrap_or(1.0) as f32)
 }
 
@@ -635,6 +639,8 @@ mod tests {
         assert_eq!(parse("01020304").map(hex).as_deref(), Some("#01020304"));
         assert_eq!(parse("#ff88"), None);
         assert_eq!(parse("héllo!"), None);
+        assert_eq!(hex(read(&json!("#ffe9a8"))), "#ffe9a8");
+        assert_eq!(hex(read(&json!({ "r": 1.0, "g": 0.0, "b": 0.0, "a": 1.0 }))), "#ff0000");
     }
 
     #[test]

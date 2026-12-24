@@ -20,7 +20,7 @@ use crate::stage::{Place, Stage};
 use crate::{components, transform};
 
 /// The components with a `z`.
-const WITH_Z: [&str; 3] = ["Sprite", "Skeleton2D", "ParticleEmitter2D"];
+const WITH_Z: [&str; 4] = ["Sprite", "Text2D", "Skeleton2D", "ParticleEmitter2D"];
 
 /// How far around its place something without a picture counts, in pixels.
 const AROUND: f32 = 8.0;
