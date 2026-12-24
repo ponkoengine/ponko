@@ -113,6 +113,7 @@ mod skeleton2d;
 mod skin;
 mod sounds_ended;
 mod sounds_started;
+mod sprite_mask;
 mod sprite_material;
 mod sprite_slice;
 mod steam;
@@ -330,6 +331,7 @@ pub use shader_status::*;
 pub use skin::*;
 pub use sounds_ended::*;
 pub use sounds_started::*;
+pub use sprite_mask::*;
 pub use sprite_material::*;
 pub use sprite_slice::*;
 pub use steam::*;
@@ -826,6 +828,10 @@ pub(crate) fn component(world: &World, id: u32) -> Result<(ComponentId, Kind), F
         // or 1) and PonkoParallax.
         Some(t) if t == TypeId::of::<ponko::d2::SpriteSlice>() => Kind::Plain,
         Some(t) if t == TypeId::of::<ponko::tilemap::Parallax>() => Kind::Plain,
+        // repr(C), layouts checked against PonkoSpriteMask and PonkoMaskedBy
+        // (`shown` and `outside` must be 0 or 1).
+        Some(t) if t == TypeId::of::<ponko::d2::SpriteMask>() => Kind::Plain,
+        Some(t) if t == TypeId::of::<ponko::d2::MaskedBy>() => Kind::Plain,
         Some(t) if t == TypeId::of::<Sprite>() => Kind::Mirror(&SPRITE),
         // repr(C), layout checked against PonkoTransform3D / PonkoModel;
         // any bits are a valid value (unknown meshes draw nothing).

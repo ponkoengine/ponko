@@ -495,12 +495,23 @@ impl Ctx {
         let mut text = std::mem::take(&mut ui.draw_cache.text);
         // Groups fading as one image draw into layers of their own.
         let layered = self.begin_fade_layers(ui, viewport);
+        let mut masked = false;
         for order in 0..ui.visible.len() {
+            // A layer's own quad: what is drawn into it is masked already.
+            self.gfx.ui_list.set_mask(0);
             if layered {
                 self.enter_fade_layer(order);
             }
             let id = ui.visible[order];
             let Some(n) = ui.node(id) else { continue };
+            // What it is masked by, once a node has a mask: its parents come
+            // before it.
+            masked |= n.paint.mask.is_some();
+            if masked {
+                let chain = masks_of(ui, id, &self.gfx.resized);
+                let chain = self.gfx.masks.add(chain);
+                self.gfx.ui_list.set_mask(chain);
+            }
             // Scrolled out of its scroll area or its window, or inside a
             // collapsed one: every sprite it draws is clipped away (a modal
             // root's backdrop aside), so it pushes none. It keeps what it
@@ -544,6 +555,7 @@ impl Ctx {
         if layered {
             self.end_fade_layers(ui);
         }
+        self.gfx.ui_list.set_mask(0);
         ui.draw_cache.text = text;
         let still = !layered && !turning && !ui.fading();
         let cache = &mut ui.draw_cache;
@@ -1563,6 +1575,20 @@ pub(super) struct DrawCache {
     off: bool,
     /// The tooltip's and a dragged item's text, laid out.
     overlays: super::widgets_draw::OverlayText,
+}
+
+/// The masks over node `id`: its own and its parents'.
+fn masks_of(ui: &crate::ui::Ui, id: UiId, resized: &crate::texture::Resized) -> crate::sprite_mask::Chain {
+    let mut chain = crate::sprite_mask::Chain::default();
+    let mut at = Some(id);
+    while let Some(n) = at.and_then(|id| ui.node(id)) {
+        if let Some(mask) = n.paint.mask {
+            let (texture, shape) = crate::sprite_mask::ui_mask(resized.now(mask), n.motion.xf.map_rect(n.rect), n.turn);
+            chain = chain.with(texture, shape);
+        }
+        at = n.parent;
+    }
+    chain
 }
 
 /// Whether everything node `n` (`id`) draws is clipped away: its sprites

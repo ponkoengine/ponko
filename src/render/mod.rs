@@ -105,6 +105,8 @@ mod shader_status;
 #[cfg(all(feature = "window", feature = "3d"))]
 mod smaa;
 #[cfg(feature = "window")]
+mod sprite_masks;
+#[cfg(feature = "window")]
 mod sprite_pipelines;
 #[cfg(feature = "window")]
 mod srgb_output;

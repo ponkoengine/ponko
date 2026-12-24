@@ -510,6 +510,8 @@ impl Ctx {
         crate::reflect::WorldReflect::reflect::<crate::timers::Lifetime>(&mut world);
         crate::reflect::reflect_sprite(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::sprite_slice::SpriteSlice>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::sprite_mask::SpriteMask>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::sprite_mask::MaskedBy>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::tilemap::Parallax>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::tilemap::TileMapFile>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::light2d::PointLight2D>(&mut world);
@@ -731,6 +733,7 @@ impl Ctx {
                 &self.gfx.lights2d,
                 &self.gfx.cameras2d,
                 (&self.gfx.post2d, self.time.elapsed() as f32),
+                &self.gfx.masks,
             ),
             None => FrameStatus::Skipped,
         };
@@ -771,6 +774,7 @@ impl Ctx {
         }
         self.gfx.draw_list.clear();
         self.gfx.ui_list.clear();
+        self.gfx.masks.clear();
         if let Some(shot) = self.gfx.renderer.as_mut().and_then(Renderer::take_screenshot) {
             for req in self.gfx.screenshots.drain(..) {
                 let result = match req.claimed {
@@ -1203,6 +1207,7 @@ impl Ctx {
         use crate::sprite_material::{BlendMode, SpriteMaterial};
         use crate::tilemap::Parallax;
         use ponko_ecs::Without;
+        self.follow_masks();
         let (draw_list, resized) = (&mut self.gfx.draw_list, &self.gfx.resized);
         // Plain sprites first, on the same path as before blend modes and
         // materials existed; then the (usually few) sprites with either.
@@ -1212,6 +1217,8 @@ impl Ctx {
             Without<RenderLayers>,
             Without<Parallax>,
             Without<crate::sprite_slice::SpriteSlice>,
+            Without<crate::sprite_mask::Masked>,
+            Without<crate::sprite_mask::SpriteMask>,
             Without<Hidden>,
         )>();
         let n = query.count();
@@ -1253,6 +1260,8 @@ impl Ctx {
             .filter::<(
                 ponko_ecs::Without<crate::tilemap::Parallax>,
                 ponko_ecs::Without<crate::sprite_slice::SpriteSlice>,
+                ponko_ecs::Without<crate::sprite_mask::Masked>,
+                ponko_ecs::Without<crate::sprite_mask::SpriteMask>,
                 ponko_ecs::Without<crate::hierarchy::Hidden>,
             )>();
         if layered.count() == 0 {
@@ -1291,6 +1300,8 @@ impl Ctx {
                 )>()
                 .filter::<(
                     ponko_ecs::Without<crate::sprite_slice::SpriteSlice>,
+                    ponko_ecs::Without<crate::sprite_mask::Masked>,
+                    ponko_ecs::Without<crate::sprite_mask::SpriteMask>,
                     ponko_ecs::Without<crate::hierarchy::Hidden>,
                 )>();
             if query.count() == 0 {
@@ -1312,13 +1323,19 @@ impl Ctx {
     }
 
     /// The sprites with a [`SpriteSlice`](crate::sprite_slice::SpriteSlice),
-    /// with any look: for each camera the parts it sees, at their place for
-    /// it. Most games have few.
+    /// those of masks and the masked ones, with any look: for each camera at
+    /// their place for it, of slices the parts it sees. Most games have few.
     #[inline(never)]
     fn draw_sliced_sprites(&mut self) {
+        use crate::sprite_mask::{Masked, SpriteMask};
         use crate::sprite_material::{BlendMode, SpriteMaterial, style_key};
         use crate::sprite_slice::SpriteSlice;
         use crate::tilemap::Parallax;
+        use ponko_ecs::{Or, With, Without};
+        type Ours = (
+            Or<(With<SpriteSlice>, With<Masked>, With<SpriteMask>)>,
+            Without<crate::hierarchy::Hidden>,
+        );
         let before = self.gfx.draw_list.layers();
         let mut index = 0;
         while let Some((views, camera)) = self.view2d(index) {
@@ -1330,27 +1347,35 @@ impl Ctx {
                 .query::<(
                     &Transform2D,
                     &Sprite,
-                    &SpriteSlice,
+                    (Option<&SpriteSlice>, Option<&Masked>, Option<&SpriteMask>),
                     Option<&Parallax>,
                     Option<&RenderLayers>,
                     Option<&BlendMode>,
                     Option<&SpriteMaterial>,
                 )>()
-                .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>();
+                .filter::<Ours>();
             if query.count() == 0 {
                 return;
             }
             draw_list.set_views(views);
-            query.for_each(|(t, s, slice, parallax, layers, blend, material)| {
+            query.for_each(|(t, s, (slice, masked, mask), parallax, layers, blend, material)| {
+                if mask.is_some_and(|mask| !mask.shown) {
+                    return;
+                }
                 draw_list.set_layers(layers.map_or(before, |l| l.0));
+                draw_list.set_mask(masked.map_or(0, |m| m.chain));
                 let style = style_key(blend.copied().unwrap_or_default(), material.copied());
                 let shown = Transform2D {
                     position: t.position + parallax.map_or(Vec2::ZERO, |p| p.shift(seen.center())),
                     ..*t
                 };
-                crate::sprite_slice::push(draw_list, resized, (&shown, s, slice), style, seen);
+                match slice {
+                    Some(slice) => crate::sprite_slice::push(draw_list, resized, (&shown, s, slice), style, seen),
+                    None => draw_list.push_styled(s.texture.id, style, s.z, sprite_instance(resized, &shown, s)),
+                }
             });
             draw_list.set_layers(before);
+            draw_list.set_mask(0);
         }
         self.gfx.draw_list.set_views(crate::render::batch::ALL_VIEWS);
     }
@@ -1371,6 +1396,8 @@ impl Ctx {
                 Without<crate::camera::RenderLayers>,
                 Without<crate::tilemap::Parallax>,
                 Without<crate::sprite_slice::SpriteSlice>,
+                Without<crate::sprite_mask::Masked>,
+                Without<crate::sprite_mask::SpriteMask>,
                 Without<crate::hierarchy::Hidden>,
             )>();
         let n = styled.count();

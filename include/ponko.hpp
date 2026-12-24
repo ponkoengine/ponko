@@ -146,6 +146,21 @@ using sprite_slice = PonkoSpriteSlice;
 inline sprite_slice slice_of(vec2 size, float border = 0.0f, bool tiled = false) {
     return {size, border, border, border, border, tiled};
 }
+/// The built-in `SpriteMask` component (Rust `d2::SpriteMask`): the entity's sprite isn't drawn; what is masked_by it
+/// shows only inside (or outside) its picture. `cutoff` cuts at one alpha instead of keeping soft edges. Same layout as
+/// Rust, so it is a query column.
+using sprite_mask = PonkoSpriteMask;
+/// The built-in `MaskedBy` component (Rust `d2::MaskedBy`): shows an entity, and everything attached to it, only inside
+/// a sprite mask; see inside_mask and outside_mask. Same layout as Rust, so it is a query column.
+using masked_by = PonkoMaskedBy;
+/// Shown only inside `mask`, an entity with a sprite_mask.
+inline masked_by inside_mask(std::uint64_t mask) {
+    return {{static_cast<std::uint32_t>(mask), static_cast<std::uint32_t>(mask >> 32)}, false};
+}
+/// Shown everywhere but inside `mask`.
+inline masked_by outside_mask(std::uint64_t mask) {
+    return {{static_cast<std::uint32_t>(mask), static_cast<std::uint32_t>(mask >> 32)}, true};
+}
 /// The built-in `Parallax` component (Rust `tilemap::Parallax`): an entity's sprite follows only `factor` of the
 /// camera's movement ({1, 1}: moves with the world, {0, 0}: stays on the screen). Same layout as Rust, so it is a
 /// query column.
@@ -2663,6 +2678,8 @@ protected:
         if constexpr (std::is_same<T, transform2d>::value) status = ponko_transform_component(world, &id);
         else if constexpr (std::is_same<T, sprite>::value) status = ponko_sprite_component(world, &id);
         else if constexpr (std::is_same<T, sprite_slice>::value) status = ponko_sprite_slice_component(world, &id);
+        else if constexpr (std::is_same<T, sprite_mask>::value) status = ponko_sprite_mask_component(world, &id);
+        else if constexpr (std::is_same<T, masked_by>::value) status = ponko_masked_by_component(world, &id);
         else if constexpr (std::is_same<T, parallax>::value) status = ponko_parallax_component(world, &id);
         else if constexpr (std::is_same<T, sprite_blend>::value) status = ponko_blend_mode_component(world, &id);
         else if constexpr (std::is_same<T, sprite_material>::value) status = ponko_sprite_material_component(world, &id);
@@ -5344,6 +5361,8 @@ public:
     paint& image(ponko::texture t, float slice = 0.0f) { c_.has_texture = true; c_.texture = t; c_.slice = slice; return *this; }
     /// Its image repeats instead of being stretched: all of it, or with a slice what is between the corners.
     paint& tiled(bool on = true) { c_.tiled = on; return *this; }
+    /// Shows the node, and everything in it, only inside `picture`: a round portrait.
+    paint& mask(PonkoTexture picture) { c_.has_mask = true; c_.mask = picture; return *this; }
     /// The C paint.
     PonkoUiPaint raw() const { return c_; }
 };

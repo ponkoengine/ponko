@@ -4097,6 +4097,8 @@ typedef struct PonkoUiPaint {
   struct PonkoTexture texture;
   float slice;
   bool tiled;
+  bool has_mask;
+  struct PonkoTexture mask;
   float radius[4];
   struct PonkoTextEdges edges;
 } PonkoUiPaint;
@@ -5322,6 +5324,16 @@ typedef struct PonkoParallax {
   struct PonkoVec2 factor;
   struct PonkoVec2 origin;
 } PonkoParallax;
+
+typedef struct PonkoSpriteMask {
+  float cutoff;
+  bool shown;
+} PonkoSpriteMask;
+
+typedef struct PonkoMaskedBy {
+  struct PonkoEntity mask;
+  bool outside;
+} PonkoMaskedBy;
 
 #ifdef __cplusplus
 extern "C" {
@@ -9511,6 +9523,10 @@ enum PonkoStatus ponko_ctx_sounds_started(struct PonkoCtx *ctx, size_t *out_coun
 enum PonkoStatus ponko_ctx_sound_started(struct PonkoCtx *ctx,
                                          size_t index,
                                          struct PonkoSoundStarted *out_started);
+
+enum PonkoStatus ponko_sprite_mask_component(struct PonkoWorld *world, uint32_t *out_id);
+
+enum PonkoStatus ponko_masked_by_component(struct PonkoWorld *world, uint32_t *out_id);
 
 struct PonkoSpriteMaterialDesc ponko_sprite_material_desc_default(void);
 
