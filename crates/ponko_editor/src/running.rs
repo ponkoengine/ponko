@@ -559,8 +559,9 @@ impl Editor {
         self.running.mine = None;
     }
 
-    /// Writes changed values into `home`, as one step to undo.
-    pub fn keep(&mut self, changes: &[Change], home: &Home) {
+    /// Writes changed values into `home`, as one step to undo. Whether that
+    /// went well.
+    pub fn keep(&mut self, changes: &[Change], home: &Home) -> bool {
         match self.try_keep(changes, home) {
             Ok(()) => {
                 self.running.changes.retain(|c| !changes.contains(c));
@@ -569,8 +570,12 @@ impl Editor {
                     many => format!("{} values", many.len()),
                 };
                 self.toast(Weight::Info, format!("{what} kept in {}", home.title()));
+                true
             }
-            Err(why) => self.toast(Weight::Error, why),
+            Err(why) => {
+                self.toast(Weight::Error, why);
+                false
+            }
         }
     }
 

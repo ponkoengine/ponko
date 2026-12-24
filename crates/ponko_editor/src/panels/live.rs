@@ -776,7 +776,8 @@ pub fn left(ctx: &egui::Context, editor: &mut Editor) {
     let t = theme::of(ctx);
     let mut keep = false;
     let mut close = false;
-    let away = widgets::modal(ctx, "left changes", 520.0, |ui| {
+    // Escape or a click beside it is no answer: nothing is lost by accident.
+    widgets::modal(ctx, "left changes", 520.0, |ui| {
         ui.label(RichText::new("Changed while playing").font(theme::medium(size::TITLE)));
         ui.add_space(space::S);
         let text = "Tick what the level or the prefab is to have from now on. The rest is let go.";
@@ -811,12 +812,14 @@ pub fn left(ctx: &egui::Context, editor: &mut Editor) {
                 None => done.push((home, vec![change])),
             }
         }
+        let mut failed = Vec::new();
         for (home, changes) in done {
-            editor.keep(&changes, &home);
+            if !editor.keep(&changes, &home) {
+                failed.extend(changes.into_iter().map(|change| (change, false)));
+            }
         }
+        editor.running.left = Some(failed).filter(|failed| !failed.is_empty());
     } else if !close {
-        // A click beside it isn't an answer: nothing is lost by accident.
-        let _ = away;
         editor.running.left = Some(left);
     }
 }
