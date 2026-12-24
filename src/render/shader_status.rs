@@ -37,6 +37,8 @@ pub enum ShaderKind {
     Compute,
     /// A sprite shader ([`Graphics::create_sprite_shader`](crate::gfx::Graphics::create_sprite_shader), [`Graphics::load_sprite_shader`](crate::gfx::Graphics::load_sprite_shader)).
     Sprite,
+    /// A full-screen effect for 2D ([`Graphics::create_effect2d`](crate::gfx::Graphics::create_effect2d), [`Graphics::load_effect2d`](crate::gfx::Graphics::load_effect2d)).
+    Effect2D,
     #[cfg_attr(
         feature = "3d",
         doc = " A sky shader ([`Graphics::create_sky_shader`](crate::gfx::Graphics::create_sky_shader), [`Graphics::load_sky_shader`](crate::gfx::Graphics::load_sky_shader))."

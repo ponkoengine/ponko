@@ -2334,7 +2334,7 @@ impl Game {
             ctx.net.replication = replication;
             ctx.net.replication.prepare(&mut ctx.world);
         }
-        ctx.net.lockstep.begin(ctx.seed);
+        ctx.net.lockstep.begin(ctx.seed, &crate::net::EngineWorld);
         ctx.net.lockstep.pace(self.fixed_hz);
     }
 

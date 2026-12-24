@@ -12,7 +12,7 @@
 //!
 //! What fails is shortened to the fewest steps that still fail, and printed.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -25,6 +25,7 @@ use ponko::{d2, d3};
 use serde_json::{Map, Value, json};
 
 use crate::document::{Document, Entity, Id};
+use crate::ids::Ids;
 use crate::level::Level;
 use crate::many::Began;
 use crate::options::Options;
@@ -609,7 +610,7 @@ impl Desk {
 
 /// The stage shows what one made anew from the same document does, and
 /// things are where a click finds them.
-fn like_a_fresh_one(stage: &mut Stage, doc: &mut Document, hidden: &HashSet<Id>, assets: &Path) -> Result<(), String> {
+fn like_a_fresh_one(stage: &mut Stage, doc: &mut Document, hidden: &Ids, assets: &Path) -> Result<(), String> {
     let gpu = gpu().as_ref()?;
     let mut again = Document::parse(&doc.text())?;
     settle(stage, doc, hidden)?;
@@ -653,7 +654,7 @@ fn like_a_fresh_one(stage: &mut Stage, doc: &mut Document, hidden: &HashSet<Id>,
 }
 
 /// Goes on until everything is loaded, drawing as a window does.
-fn settle(stage: &mut Stage, doc: &mut Document, hidden: &HashSet<Id>) -> Result<(), String> {
+fn settle(stage: &mut Stage, doc: &mut Document, hidden: &Ids) -> Result<(), String> {
     let look = stage::Look {
         background: Color::BLACK,
         options: Options::default(),
@@ -872,7 +873,7 @@ fn what_is_undone_leaves_nothing_in_the_view() {
         let mut doc = Document::new();
         let id = doc.edit("Add", |tx| tx.spawn(Entity::new(start.clone())));
         let mut stage = Stage::new(gpu, Some(&assets)).unwrap();
-        let none = HashSet::new();
+        let none = Ids::default();
         settle(&mut stage, &mut doc, &none).unwrap();
         doc.edit("Give", |tx| {
             for (name, value) in more.as_object().unwrap() {
@@ -899,7 +900,7 @@ fn ground_comes_when_its_file_is_repaired() {
     let ground = json!({ "Transform3D": {}, "TerrainFile": { "path": "ground.json" } });
     let id = doc.edit("Add", |tx| tx.spawn(Entity::new(ground)));
     let mut stage = Stage::new(gpu, Some(&assets)).unwrap();
-    let none = HashSet::new();
+    let none = Ids::default();
     settle(&mut stage, &mut doc, &none).unwrap();
     assert!(stage.problem(id, "TerrainFile").is_some());
     for (from, to) in [("bump-heights.png", "bump-heights.png"), ("bump.json", "ground.json")] {

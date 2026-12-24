@@ -29,6 +29,7 @@ use ponko::prelude::*;
 
 use crate::document::{Document, Id};
 use crate::editor::Editor;
+use crate::ids::Ids;
 use crate::level::Selection;
 use crate::marks::Mark;
 use crate::options::Options;
@@ -51,7 +52,7 @@ pub struct View<'a> {
     pub selection: &'a mut Selection,
     pub stage: &'a mut Stage,
     /// Entities a click goes through.
-    pub locked: &'a std::collections::HashSet<Id>,
+    pub locked: &'a Ids,
     /// What the pointer is over: it gets a faint outline.
     pub hover: &'a mut Option<Id>,
     /// Where a click only met something locked, and when.
