@@ -21,6 +21,7 @@ use serde_json::Value;
 use super::tree::{self, Path};
 use super::{file_from, kinds};
 use crate::editor::Editor;
+use crate::editors::controls;
 use crate::project::Project;
 use crate::stage::{Folder, Gpu};
 use crate::{live, manifest};
@@ -180,6 +181,8 @@ pub struct Preview {
     known: (u64, u64),
     /// The texts and the language it has.
     speaks: (u64, String),
+    /// The file of actions it has.
+    bound: u64,
     /// Of images and the like.
     drawn: u64,
     /// Frames still to draw although nothing changes.
@@ -234,6 +237,7 @@ impl Preview {
             texts: BTreeMap::new(),
             known: (editor.sheets.changes, project.revision),
             speaks: (u64::MAX, String::new()),
+            bound: 0,
             drawn: editor.drawn,
             frames: 0,
             placed: Vec::new(),
@@ -250,7 +254,22 @@ impl Preview {
         };
         preview.set(project, look);
         preview.speak(editor);
+        preview.bind(editor, project);
         Ok(preview)
+    }
+
+    /// Gives the game the project's actions: texts show their buttons.
+    fn bind(&mut self, editor: &Editor, project: &Project) {
+        let text = controls::file_of(editor).and_then(|file| read(project, &file));
+        let now = hash(&text);
+        if std::mem::replace(&mut self.bound, now) == now {
+            return;
+        }
+        let json = text.and_then(|text| serde_json::from_str(&text).ok());
+        if let Some(Ok(map)) = json.as_ref().map(controls::read) {
+            self.game.ctx().input.set_actions(map);
+            self.frames = SETTLES;
+        }
     }
 
     pub fn texture(&self) -> Option<egui::TextureId> {
@@ -424,6 +443,7 @@ impl Preview {
             return;
         }
         self.known = now;
+        self.bind(editor, project);
         let mut changed = false;
         for (file, was) in &mut self.texts {
             let text = read(project, file);
