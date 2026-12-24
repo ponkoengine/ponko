@@ -128,7 +128,8 @@ impl Piece {
                 }
                 let corners: Vec<Vec2> = (0..ELLIPSE_CORNERS)
                     .map(|i| {
-                        let (sin, cos) = (i as f32 / ELLIPSE_CORNERS as f32 * std::f32::consts::TAU).sin_cos();
+                        let (sin, cos) =
+                            ponko_base::same_maths::sin_cos(i as f32 / ELLIPSE_CORNERS as f32 * std::f32::consts::TAU);
                         center + a * cos + b * sin
                     })
                     .collect();
