@@ -3319,7 +3319,8 @@ impl Game {
     /// the same way in both.
     fn build_ctx(&mut self, headless: bool) -> Box<Ctx> {
         let fixed_dt = Clock::new(self.fixed_hz).fixed_dt();
-        let device = crate::device::asked().or(self.device);
+        self.device = crate::device::asked().or(self.device);
+        let device = self.device;
         if let Some(device) = device {
             (self.width, self.height) = (device.width as u32, device.height as u32);
             self.fullscreen = false;
@@ -3810,6 +3811,10 @@ impl Game {
         headless: bool,
     ) -> crate::window::WindowSettings {
         let defaults = self.default_window_settings();
+        // Neither the player nor the game decides the size of another device.
+        if self.device.is_some() {
+            return defaults;
+        }
         let title = defaults.title.clone();
         let settings = if self.player_part.is_some() && (!headless || self.own_folder()) {
             let saved = crate::settings::Settings::window_over(storage, &defaults);
