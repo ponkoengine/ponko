@@ -173,6 +173,26 @@ fn plural_rules_follow_cldr_for_the_built_in_languages() {
         ("lt", 12.0, Other),
         ("lv", 0.0, Zero),
         ("lv", 31.0, One),
+        ("sl", 1.0, One),
+        ("sl", 102.0, Two),
+        ("sl", 4.0, Few),
+        ("sl", 1.5, Few),
+        ("sl", 5.0, Other),
+        ("is", 21.0, One),
+        ("is", 11.0, Other),
+        ("is", 1.5, Other),
+        ("mk", 31.0, One),
+        ("mk", 0.1, One),
+        ("cy", 0.0, Zero),
+        ("cy", 6.0, Many),
+        ("cy", 4.0, Other),
+        ("ga", 6.0, Few),
+        ("ga", 10.0, Many),
+        ("ga", 11.0, Other),
+        ("mt", 0.0, Few),
+        ("mt", 110.0, Few),
+        ("mt", 12.0, Many),
+        ("mt", 20.0, Other),
         ("ja", 1.0, Other),
         ("zh-Hant", 1.0, Other),
     ];
@@ -183,13 +203,21 @@ fn plural_rules_follow_cldr_for_the_built_in_languages() {
 }
 
 #[test]
+fn a_text_of_the_reference_language_takes_its_plural_forms() {
+    let mut strings = tables();
+    strings.insert(StringTable::from_json(r#"{"language": "ja", "strings": {}}"#).unwrap());
+    strings.set_language("ja");
+    assert_eq!(strings.format("hud.coins", &count(1)), "1 coin");
+}
+
+#[test]
 fn missing_lists_keys_plural_forms_and_arguments_a_language_lacks() {
     let mut strings = tables();
     strings.insert(
         StringTable::from_json(
             r#"{"language": "ru", "strings": {
                 "menu.play": "Играть", "menu.quit": "Выйти",
-                "hud.coins": {"one": "{count} монета", "other": "{count} монет"},
+                "hud.coins": {"one": "{count} монета", "two": "{count} монеты", "other": "{count} монет"},
                 "hud.time": "Время"}}"#,
         )
         .unwrap(),
@@ -208,6 +236,7 @@ fn missing_lists_keys_plural_forms_and_arguments_a_language_lacks() {
         [
             ("hud.coins".to_string(), MissingKind::PluralForm(PluralCategory::Few)),
             ("hud.coins".to_string(), MissingKind::PluralForm(PluralCategory::Many)),
+            ("hud.coins".to_string(), MissingKind::UnusedForm(PluralCategory::Two)),
             ("hud.time".to_string(), MissingKind::Argument("seconds".into())),
         ]
     );
@@ -218,7 +247,7 @@ fn missing_lists_keys_plural_forms_and_arguments_a_language_lacks() {
         "{report}"
     );
     assert!(report.contains("ru: \"hud.time\" doesn't use {seconds}"), "{report}");
-    assert_eq!(report.lines().count(), 4);
+    assert_eq!(report.lines().count(), 5);
 }
 
 #[test]
@@ -236,6 +265,17 @@ fn the_pseudo_locale_accents_and_lengthens_the_reference_text() {
     assert_eq!(strings.get("menu.nothing"), "menu.nothing", "unknown keys stay plain");
     assert!(strings.set_language("en"));
     assert_eq!(strings.get("menu.play"), "Play");
+}
+
+#[test]
+fn the_other_pseudo_locale_runs_from_right_to_left() {
+    let mut strings = tables();
+    assert!(strings.set_language(Strings::PSEUDO_RTL));
+    assert!(strings.is_rtl());
+    let shown = |text: &str| text.chars().filter(char::is_ascii).collect::<String>();
+    let coins = strings.format("hud.coins", &count(21));
+    assert_eq!(shown(&coins), "21 coins");
+    assert!(coins.starts_with("21 \u{200f}\u{202e}coins"), "the number isn't turned: {coins:?}");
 }
 
 #[test]

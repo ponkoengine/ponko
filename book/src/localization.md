@@ -162,6 +162,10 @@ plain, and text that a longer translation would push out of its box loses
 its closing bracket. Coin Dash's tests measure every screen's lines in the
 pseudo-locale and check they still fit.
 
+`Strings::PSEUDO_RTL` (`"ar-XB"`) shows the reference language written from
+right to left, with `is_rtl` set: whether a menu turns around is seen before
+there is an Arabic translation.
+
 ## From C and C++
 
 `ponko_ctx_load_strings` and `ponko_ctx_strings_insert_json` add tables;
