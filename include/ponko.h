@@ -35,7 +35,7 @@
  *
  * Enums (PonkoKey, PonkoMouseButton, PonkoGamepadButton, PonkoGamepadAxis,
  * PonkoControllerFamily, PonkoDeviceKind, PonkoGlyphKind, PonkoConsoleType,
- * PonkoTextAlign3D, PonkoBodyKind, PonkoShapeKind, PonkoShape3DKind, PonkoNetState, PonkoPhase, PonkoService, PonkoHandleKind, PonkoAssetClass, PonkoAssetOwner, PonkoResidencyKind, PonkoAssetState, PonkoAssetGroupState, PonkoAssetGroupKind, PonkoGpuTier, PonkoGpuFeature, PonkoScenarioStatus, PonkoWaterQuality, PonkoWaterReflection, PonkoHookKind, PonkoCloudQuality, PonkoJointChannel, PonkoEventTarget, PonkoCrashReportsMode, PonkoCrashKind, PonkoNavAgentStatus, PonkoNavPathResult, PonkoGltfPlay, PonkoToastKind, PonkoToastPlace, PonkoSequenceControl, and the
+ * PonkoTextAlign3D, PonkoBodyKind, PonkoShapeKind, PonkoShape3DKind, PonkoNetState, PonkoPhase, PonkoService, PonkoHandleKind, PonkoAssetClass, PonkoAssetOwner, PonkoResidencyKind, PonkoAssetState, PonkoAssetGroupState, PonkoAssetGroupKind, PonkoGpuTier, PonkoGpuFeature, PonkoScenarioStatus, PonkoWaterQuality, PonkoWaterReflection, PonkoHookKind, PonkoCloudQuality, PonkoJointChannel, PonkoEventTarget, PonkoCrashReportsMode, PonkoCrashKind, PonkoNavAgentStatus, PonkoNavPathResult, PonkoGltfPlay, PonkoToastKind, PonkoToastPlace, PonkoSequenceControl, PonkoPlayerAway, and the
  * PonkoUi* layout and paint enums) are passed as uint32_t.
  * Last-error text is thread-local, borrowed until the next failed call;
  * successful calls leave it unchanged.
@@ -117,6 +117,14 @@
 #define PONKO_ACTION_NONE UINT32_MAX
 
 #define PONKO_AI_EVERY_BRAIN UINT64_MAX
+
+#define PONKO_AWAY_IGNORE_FOCUS 1
+
+#define PONKO_AWAY_HOLD_MUSIC 2
+
+#define PONKO_AWAY_GO_ON_BY_ITSELF 4
+
+#define PONKO_AWAY_ALSO_ONLINE 8
 
 #define PONKO_SINCE_LAST_RUN UINT64_MAX
 
@@ -1748,10 +1756,11 @@ typedef enum PonkoHookKind {
 } PonkoHookKind;
 
 typedef enum PonkoCloudQuality {
-  PONKO_CLOUDS_FLAT = 0,
-  PONKO_CLOUDS_LOW = 1,
-  PONKO_CLOUDS_MEDIUM = 2,
-  PONKO_CLOUDS_HIGH = 3,
+  PONKO_CLOUDS_AUTO = 0,
+  PONKO_CLOUDS_FLAT = 1,
+  PONKO_CLOUDS_LOW = 2,
+  PONKO_CLOUDS_MEDIUM = 3,
+  PONKO_CLOUDS_HIGH = 4,
 } PonkoCloudQuality;
 
 typedef enum PonkoJointChannel {
@@ -1886,6 +1895,14 @@ typedef enum PonkoSequenceControl {
   PONKO_SEQUENCE_STOP = 2,
   PONKO_SEQUENCE_SKIP = 3,
 } PonkoSequenceControl;
+
+typedef enum PonkoPlayerAway {
+  PONKO_PLAYER_AWAY_NONE = 0,
+  PONKO_PLAYER_AWAY_FOCUS = 1,
+  PONKO_PLAYER_AWAY_CONTROLLER = 2,
+  PONKO_PLAYER_AWAY_OVERLAY = 3,
+  PONKO_PLAYER_AWAY_SUSPENDED = 4,
+} PonkoPlayerAway;
 
 typedef struct PonkoAccess PonkoAccess;
 
@@ -3749,6 +3766,10 @@ typedef struct PonkoGraphicsQuality {
   uint32_t shadow_filter;
   float ssr;
   bool gi;
+  bool ssr_thin_objects;
+  uint32_t msaa;
+  uint32_t anisotropic_filtering;
+  uint32_t cloud_quality;
 } PonkoGraphicsQuality;
 
 typedef struct PonkoTerrainHeightMapDesc {
@@ -6458,6 +6479,15 @@ enum PonkoStatus ponko_ctx_render_audio_offline(struct PonkoCtx *ctx,
 enum PonkoStatus ponko_ctx_set_audio_source3d_spatial_blend(struct PonkoCtx *ctx,
                                                             uint64_t entity_bits,
                                                             float spatial_blend);
+
+enum PonkoStatus ponko_game_pause_when_away(struct PonkoGame *game,
+                                            const uint32_t *playing,
+                                            const uint32_t *paused,
+                                            uint32_t flags);
+
+enum PonkoStatus ponko_ctx_paused_because(struct PonkoCtx *ctx,
+                                          uint32_t *out_why,
+                                          uint32_t *out_slot);
 
 struct PonkoQueryOptions ponko_query_options_default(void);
 
@@ -10180,6 +10210,8 @@ enum PonkoStatus ponko_ctx_graphics_quality(struct PonkoCtx *ctx,
 
 enum PonkoStatus ponko_ctx_set_graphics_quality(struct PonkoCtx *ctx,
                                                 const struct PonkoGraphicsQuality *quality);
+
+enum PonkoStatus ponko_ctx_set_auto_graphics_quality(struct PonkoCtx *ctx);
 
 enum PonkoStatus ponko_ctx_reset_temporal_history(struct PonkoCtx *ctx);
 

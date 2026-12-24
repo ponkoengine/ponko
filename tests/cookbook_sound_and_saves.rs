@@ -58,7 +58,7 @@ fn footsteps(ctx: &mut Ctx) {
         if stride.walked >= 40.0 {
             stride.walked -= 40.0;
             // A little different each time, so it doesn't sound like a machine.
-            let pitch = random.range(0.9, 1.1);
+            let pitch = random.around(1.0, 0.1);
             ctx.audio.play_ex(
                 step,
                 SoundParams::default()

@@ -626,7 +626,7 @@ enum class anti_aliasing : uint32_t { none = 0, fxaa = 1, smaa = 2, taa = 3 };
 using graphics_quality = PonkoGraphicsQuality;
 /// The presets (Rust `GraphicsQuality`); `custom` is what graphics_quality_level()
 /// says of settings that are none of them (Rust `SceneSettings::quality` is `None`).
-enum class quality_level : uint32_t { low = 0, medium = 1, high = 2, ultra = 3, custom = 4 };
+enum class quality_level : uint32_t { minimal = 0, low = 1, medium = 2, high = 3, ultra = 4, custom = 5 };
 /// A class of GPU (Rust `GpuTier`), from the weakest the engine runs on:
 /// WebGL2 (no compute), baseline (compute: every screen-space effect and GPU
 /// culling) and desktop (also GPU skinning, decals and global illumination).
@@ -1491,7 +1491,7 @@ public:
     /// 0 <= x < 1.
     float f32() { return float(u64() >> 40) * (1.0f / float(1u << 24)); }
     /// `low` <= x < `high`.
-    float range(float low, float high) { return low + (high - low) * f32(); }
+    float range(float low, float high) { return low + times(high - low, f32()); }
     /// 0 <= x < n.
     std::uint32_t below(std::uint32_t n) { return std::uint32_t(((u64() >> 32) * std::uint64_t(n)) >> 32); }
     /// True with probability `p` (0..1).
@@ -1512,6 +1512,134 @@ public:
                 return {float(double(x) / d), float(double(y) / d)};
             }
         }
+    }
+    /// A whole number from `low` to `high`, both included: int_between(1, 6) is a die. `low` if `high` is below it.
+    std::int32_t int_between(std::int32_t low, std::int32_t high) {
+        const std::uint64_t bits = u64() >> 32;
+        if (high < low) return low;
+        const std::uint64_t count = std::uint64_t(std::int64_t(high) - std::int64_t(low) + 1);
+        return std::int32_t(std::int64_t(low) + std::int64_t((bits * count) >> 32));
+    }
+    /// A number at most `spread` away from `center`: a pitch or some damage that isn't the same every time.
+    float around(float center, float spread) { return range(center - spread, center + spread); }
+    /// A number from a bell curve: two of three are within `deviation` of `mean`, none further than six times that.
+    float normal(float mean, float deviation) {
+        float sum = 0;
+        for (int i = 0; i < 12; ++i) sum += f32();
+        return mean + times(deviation, sum - 6.0f);
+    }
+    /// Puts `items` in a random order, every order equally likely.
+    template <class T> void shuffle(std::vector<T>& items) {
+        for (std::size_t i = items.size(); i > 1; --i) std::swap(items[i - 1], items[below(std::uint32_t(i))]);
+    }
+    /// One of `items`, each equally likely; null if there are none. It points into `items`.
+    template <class T> const T* pick(const std::vector<T>&&) = delete; // it would point into a list that is gone
+    template <class T> const T* pick(const std::vector<T>& items) {
+        const std::uint32_t at = below(std::uint32_t(items.size()));
+        return items.empty() ? nullptr : &items[at];
+    }
+    /// `count` of `items`, none of them twice, in random order; all of them if there are fewer.
+    template <class T> std::vector<T> pick_many(std::vector<T> items, std::size_t count) {
+        count = std::min(count, items.size());
+        for (std::size_t i = 0; i < count; ++i) std::swap(items[i], items[i + below(std::uint32_t(items.size() - i))]);
+        items.erase(items.begin() + std::ptrdiff_t(count), items.end());
+        return items;
+    }
+    /// One of `items` by its weight: what weighs 6 comes six times as often as what weighs 1. Weights that are 0,
+    /// negative or no number never come; null if nothing is left. It points into `items`.
+    template <class T> const T* weighted(const std::vector<std::pair<T, float>>&&) = delete;
+    template <class T> const T* weighted(const std::vector<std::pair<T, float>>& items) {
+        const auto weight = [](float w) { return std::isfinite(w) && w > 0 ? double(w) : 0.0; };
+        double total = 0;
+        for (const auto& i : items) total += weight(i.second);
+        double at = times(double(f32()), total);
+        const T* last = nullptr;
+        for (const auto& i : items) {
+            if (weight(i.second) <= 0) continue;
+            last = &i.first;
+            at -= weight(i.second);
+            if (at < 0) break;
+        }
+        return last;
+    }
+    /// A direction in space, every one equally likely.
+    vec3 unit_vec3() { return cap(-1.0f); }
+    /// A point in a circle around zero, even over its area.
+    vec2 in_circle(float radius) {
+        const float distance = std::sqrt(f32()) * radius;
+        const vec2 v = direction();
+        return {v.x * distance, v.y * distance};
+    }
+    /// A point in the rectangle.
+    vec2 in_rect(rect area) {
+        const float x = range(area.min.x, area.max.x);
+        return {x, range(area.min.y, area.max.y)};
+    }
+    /// A point in a ball around zero, even over its volume.
+    vec3 in_sphere(float radius) {
+        const float a = f32(), b = f32(), c = f32();
+        const float distance = std::max(std::max(a, b), c) * radius;
+        const vec3 v = unit_vec3();
+        return {v.x * distance, v.y * distance, v.z * distance};
+    }
+    /// A direction at most `half_angle` radians off `towards`, even over the cap: the spread of a shotgun. A
+    /// `towards` of zero is any direction.
+    vec3 in_cone(vec3 towards, float half_angle) {
+        const float d = 1.0f / std::sqrt(dot(towards, towards));
+        const bool some = std::isfinite(d) && d > 0;
+        const vec3 v = cap(some ? float(cosine(half_angle)) : -1.0f);
+        const vec3 n = some ? vec3{towards.x * d, towards.y * d, towards.z * d} : vec3{0, 0, 1};
+        const float sign = std::copysign(1.0f, n.z), a = -1.0f / (sign + n.z), b = n.x * n.y * a;
+        const vec3 right{1.0f + times(sign * n.x * n.x, a), sign * b, -sign * n.x};
+        const vec3 up{b, sign + times(n.y * n.y, a), -n.y};
+        return {dot({right.x, up.x, n.x}, v), dot({right.y, up.y, n.y}, v), dot({right.z, up.z, n.z}, v)};
+    }
+    /// `c` with red, green and blue each at most `spread` away, and the same alpha.
+    color color_near(color c, float spread) {
+        const auto near = [&](float v) { return std::min(std::max(around(v, spread), 0.0f), 1.0f); };
+        const float r = near(c.r), g = near(c.g), b = near(c.b);
+        return {r, g, b, c.a};
+    }
+
+private:
+    /// a * b as a number of its own. Compilers may add to a product before they round it (one instruction on ARM and
+    /// newer x86), and then the last bit isn't the one Rust and other machines get.
+    template <class T> static T times(T a, T b) {
+        T product = a * b;
+#if defined(__GNUC__) && !defined(__clang__) && defined(__aarch64__)
+        __asm__("" : "+w"(product));
+#elif defined(__GNUC__) && !defined(__clang__) && defined(__FMA__)
+        __asm__("" : "+x"(product));
+#endif
+        return product;
+    }
+    static float dot(vec3 a, vec3 b) { return times(a.x, b.x) + times(a.y, b.y) + times(a.z, b.z); }
+    vec3 cap(float lowest) {
+        const float z = range(lowest, 1.0f);
+        const float across = std::sqrt(std::max(1.0f - times(z, z), 0.0f));
+        const vec2 v = direction();
+        return {v.x * across, v.y * across, z};
+    }
+    vec2 direction() {
+        const double quarters = double(f32()) * 4.0, whole = std::floor(quarters);
+        const double angle = (quarters - whole) * 1.57079632679489661923;
+        const float c = float(cosine(angle)), s = float(sine(angle));
+        if (whole == 0) return {c, s};
+        if (whole == 1) return {-s, c};
+        if (whole == 2) return {-c, -s};
+        return {s, -c};
+    }
+    static double sine(double x) {
+        double term = x, sum = x;
+        for (int n = 2; n <= 16; n += 2) {
+            term = times(term, times(-x, x) / (double(n) * (n + 1.0)));
+            sum += term;
+        }
+        return sum;
+    }
+    static double cosine(double angle) {
+        const double half = sine(std::min(std::max(angle, 0.0), 3.14159265358979323846) * 0.5);
+        return 1.0 - times(2.0 * half, half);
     }
 };
 /// This tick and system's random streams (Rust `Random`): `of(e)` per entity,
@@ -2099,7 +2227,7 @@ template<> struct field_type<bool> { static constexpr PonkoFieldType value = PON
 template<> struct field_type<PonkoVec2> { static constexpr PonkoFieldType value = PONKO_FIELD_VEC2; };
 template<> struct field_type<PonkoColor> { static constexpr PonkoFieldType value = PONKO_FIELD_COLOR; };
 }
-/// The settings of a quality preset (low, medium, high or ultra; throws for
+/// The settings of a quality preset (minimal, low, medium, high or ultra; throws for
 /// quality_level::custom). Change single fields before applying them.
 inline graphics_quality graphics_quality_preset(quality_level level) {
     graphics_quality q{}; detail::check(ponko_graphics_quality_preset(uint32_t(level), &q)); return q;
@@ -11920,6 +12048,9 @@ public:
     /// resolution scale and shadow map sizes. Throws, changing nothing, for a field
     /// outside its range.
     void set_graphics_quality(const ponko::graphics_quality& q) { detail::check(ponko_ctx_set_graphics_quality(raw_, &q)); }
+    /// Lets the engine choose the graphics quality again, as every game starts: a preset the
+    /// graphics card can be expected to draw, corrected once if the first frames take too long.
+    void set_auto_graphics_quality() { detail::check(ponko_ctx_set_auto_graphics_quality(raw_)); }
     /// The GPU report as JSON (Rust `ctx.gpu_capabilities()`): adapter, limits,
     /// tier, forced_tier and one {feature, available, fallback, reason} entry per
     /// feature. Empty before a GPU opens (headless, before the window).
@@ -12823,6 +12954,12 @@ public:
     template<class S> void push_state(S s) { detail::check(ponko_ctx_push_state(raw_, static_cast<std::uint32_t>(s))); }
     /// Asks to leave the current state for the one it was pushed over.
     void pop_state() { detail::check(ponko_ctx_pop_state(raw_)); }
+    /// Why the game paused by itself (game::pause_when_away), until it goes on.
+    PonkoPlayerAway paused_because() {
+        std::uint32_t why = PONKO_PLAYER_AWAY_NONE;
+        detail::check(ponko_ctx_paused_because(raw_, &why, nullptr));
+        return static_cast<PonkoPlayerAway>(why);
+    }
     /// Runs `fn(ctx&)` once, the next time the game leaves `s` (Rust `Ctx::on_exit`): for what belongs to
     /// the state and isn't an entity, such as the rain it started or its asset group. Entities go by
     /// themselves with world::despawn_on_exit.
@@ -14472,6 +14609,15 @@ public:
     /// Runs `fn` each time the game leaves `s`, before it changes.
     template<class S, class F> game& on_exit(S s, F fn) {
         return check(ponko_game_on_exit(raw_, static_cast<std::uint32_t>(s), trampoline, keep(std::move(fn))));
+    }
+    /// Pauses the game by itself when the player is away (Rust `Game::pause_when_away`): the window loses the
+    /// focus, the controller they play with is unplugged, the Steam overlay opens, the phone rings. It goes on
+    /// when the player presses something. `flags`: PONKO_AWAY_*; `ctx::paused_because` says why.
+    game& pause_when_away(std::uint32_t flags = 0) { return check(ponko_game_pause_when_away(raw_, nullptr, nullptr, flags)); }
+    /// The same with the game's own pause screen, pushed over `playing`. Call state() first.
+    template<class S> game& pause_when_away(S playing, S paused, std::uint32_t flags = 0) {
+        const auto from = static_cast<std::uint32_t>(playing), to = static_cast<std::uint32_t>(paused);
+        return check(ponko_game_pause_when_away(raw_, &from, &to, flags));
     }
     /// Pauses the `buses` named (made if missing) while state `s` is on the stack (Rust
     /// `Game::pause_audio_in`): a pause menu pushed over play pauses the world's sound. Call state() first.

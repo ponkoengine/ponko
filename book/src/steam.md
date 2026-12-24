@@ -115,8 +115,8 @@ removes a key; `clear_rich_presence()` removes them all.
 ### The overlay
 
 Shift+Tab (or the Steam button) opens the Steam overlay over the game.
-`overlay_open()` says whether it's open, as of the last `update()`: pause the
-game while it is (`ctx.time.pause()`). `update()` runs Steam's callbacks;
+[`Game::pause_when_away`](states.md#when-the-player-is-away) pauses the game then,
+and `overlay_open()` says whether it's open, as of the last `update()`. `update()` runs Steam's callbacks;
 call it once a frame. The [Steam transports](lockstep.md#over-steam) run
 the same callbacks, and calling both is fine.
 

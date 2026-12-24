@@ -93,6 +93,7 @@ impl Stage {
         ctx.scene3d.post.tonemap = Tonemap::None;
         ctx.scene3d.post.anti_aliasing = AntiAliasing::None;
         ctx.scene3d.post.bloom = 0.0;
+        ctx.scene3d.post.ssr = 0.0;
         ctx.scene3d.lighting.sun_direction = vec3(-0.5, -1.0, -0.6).normalize();
         ctx.gfx.clear_color = Color::rgb(0.1, 0.1, 0.3);
         ctx.scene3d.camera.position = vec3(1.2, 1.8, 4.4);

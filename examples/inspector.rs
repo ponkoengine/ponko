@@ -60,10 +60,10 @@ fn main() {
             let crab = ctx.gfx.load_texture("crab.png");
             let mut rng = Rng::new(7);
             for _ in 0..12 {
-                let at = vec2(rng.range(100.0, 1180.0), rng.range(100.0, 620.0));
+                let at = rng.in_rect(Rect::new(100.0, 100.0, 1080.0, 520.0));
                 let walker = Walker {
                     speed: rng.range(30.0, 90.0),
-                    heading: rng.range(0.0, std::f32::consts::TAU),
+                    heading: rng.angle(),
                 };
                 ctx.world.spawn((d2::Transform::at(at), Sprite::new(crab), walker));
             }

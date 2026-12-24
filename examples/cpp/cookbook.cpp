@@ -1943,7 +1943,7 @@ static void footsteps(ponko::ctx& ctx) {
         stride.walked -= 40;
         auto params = ponko::sound_defaults();
         params.volume = 0.6f;
-        params.speed = random.range(0.9f, 1.1f); // a little different each time, so it doesn't sound like a machine
+        params.speed = random.around(1.0f, 0.1f); // a little different each time, so it doesn't sound like a machine
         ctx.play_sound(step, params);
     });
 }

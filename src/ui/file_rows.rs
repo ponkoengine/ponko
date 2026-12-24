@@ -182,6 +182,7 @@ impl Ui {
             }
         };
         let filled = &mut self.files.fills[at];
+        let was_changed = std::mem::take(&mut filled.changed);
         let old_keys = std::mem::take(&mut filled.keys);
         let old_len = filled.len;
         filled.keys.reserve(old_keys.len());
@@ -218,10 +219,23 @@ impl Ui {
             self.rows_moved(at, old_keys);
         }
         self.set_list_len(list, len);
+        self.rows_wait(at, was_changed);
         if moved && let Some(e) = self.extra_mut(list) {
             e.list.shown = usize::MAX;
         }
         self.show_empty(at);
+    }
+
+    /// The rows of a list say something else, which the next layout shows: a
+    /// UI at rest has to be told that there is one to do. `known`: it was
+    /// told before.
+    fn rows_wait(&mut self, at: usize, known: bool) {
+        let filled = &mut self.files.fills[at];
+        if filled.changed || filled.go.is_some() {
+            let list = filled.list;
+            self.node_mut(list);
+        }
+        self.files.fills[at].changed |= known;
     }
 
     /// In which row of a list the player used something with the action
@@ -483,6 +497,7 @@ impl Ui {
             control,
             step: next as isize - item as isize,
         });
+        self.rows_wait(at, false);
         true
     }
 
@@ -521,6 +536,7 @@ impl Ui {
             control,
             step,
         });
+        self.rows_wait(at, false);
         true
     }
 

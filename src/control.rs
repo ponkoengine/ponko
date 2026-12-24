@@ -1362,6 +1362,10 @@ pub(crate) const METHODS: &[(&str, &str)] = &[
     ("sim.step", "run extra simulation ticks; params: ticks? (default 1)"),
     ("sim.speed", "set simulation speed; params: speed"),
     (
+        "texts.language",
+        "the language the game shows and those it has, original first; changes it with language (a code; `en-XA` is the original in longer words, `ar-XB` from right to left); params: language?",
+    ),
+    (
         "input.scenario.load",
         "start a tick-indexed input scenario (versioned JSON: input steps fed through the real input path, and checks), replacing a running one; its tick 0 is the next simulation tick; params: scenario (the object), bind_connection? (cancel it when this connection closes), keep_input_when_done? (by default the keys it holds are released when it ends; with this they stay held, owned by the scenario's owner until cancelled), max_ticks? (refuse a longer scenario before touching the running one), queue_ticks? (paused games: queue the scenario's own ticks as steps; a failed check or a cancel takes back only those that haven't run). Refused unless the game allows input injection (PONKO_INPUT_INJECTION=1 or Game::input_injection). Returns the report",
     ),
@@ -1437,7 +1441,7 @@ pub(crate) const METHODS: &[(&str, &str)] = &[
     ),
     (
         "quality.set",
-        "switch the 3D graphics quality preset; params: level (low, medium, high, ultra or recommended)",
+        "switch the 3D graphics quality preset; params: level (minimal, low, medium, high, ultra or recommended)",
     ),
     ("game.quit", "ask the game to exit"),
 ];
@@ -1549,10 +1553,7 @@ fn quality_set(ctx: &mut Ctx, params: &Value) -> Result<Value, String> {
     let level = str_param(params, "level")?;
     let caps = ctx.gfx.gpu_capabilities().cloned();
     let wanted = match level {
-        "low" => Some(GraphicsQuality::Low),
-        "medium" => Some(GraphicsQuality::Medium),
-        "high" => Some(GraphicsQuality::High),
-        "ultra" => Some(GraphicsQuality::Ultra),
+        level if GraphicsQuality::from_name(level).is_some() => GraphicsQuality::from_name(level),
         "recommended" if caps.is_some() => None,
         "recommended" if ctx.headless => return Err("`recommended` needs a GPU: this game runs headless".into()),
         "recommended" => {
@@ -1562,7 +1563,7 @@ fn quality_set(ctx: &mut Ctx, params: &Value) -> Result<Value, String> {
         }
         other => {
             return Err(format!(
-                "unknown quality level `{other}` (low, medium, high, ultra or recommended)"
+                "unknown quality level `{other}` (minimal, low, medium, high, ultra or recommended)"
             ));
         }
     };
@@ -2111,6 +2112,18 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
             ctx.time.set_speed(speed as f32);
             json!({ "speed": ctx.time.speed() })
         }
+        "texts.language" => {
+            let strings = ctx.world.get_resource_mut::<crate::locale::Strings>();
+            let strings = strings.ok_or("this game has loaded no texts (see `Assets::load_strings`)")?;
+            if let Some(language) = params.get("language").filter(|v| !v.is_null()) {
+                let code = language.as_str().ok_or("`language` must be a code like \"de\"")?;
+                if !strings.set_language(code) {
+                    let all = strings.languages().join(", ");
+                    return Err(format!("no texts in `{code}` are loaded; there are {all}"));
+                }
+            }
+            json!({ "language": strings.language(), "languages": strings.languages() })
+        }
         "input.scenario.load" => {
             let mut scenario =
                 crate::scenario::InputScenario::from_value(param(params, "scenario")?).map_err(|e| e.to_string())?;
@@ -2570,18 +2583,18 @@ mod tests {
     fn list_pages_and_filters() {
         let mut ctx = ctx();
         #[derive(Component)]
-        struct Hidden;
+        struct Unlisted;
         for i in 0..10 {
             ctx.world.spawn((Transform2D::at(vec2(i as f32, 0.0)),));
         }
-        ctx.world.spawn((Hidden, Transform2D::default()));
+        ctx.world.spawn((Unlisted, Transform2D::default()));
         let page = handle(&mut ctx, "entities.list", &json!({ "limit": 3, "offset": 9 })).unwrap();
         assert_eq!(page["total"], 11);
         let got = page["entities"].as_array().unwrap();
         assert_eq!(got.len(), 2, "pages cross archetypes");
-        assert_eq!(got[1]["other_components"], json!(["Hidden"]));
+        assert_eq!(got[1]["other_components"], json!(["Unlisted"]));
         assert!(got[1]["components"].get("Transform2D").is_some());
-        let hidden = handle(&mut ctx, "entities.list", &json!({ "with": ["Hidden"] })).unwrap();
+        let hidden = handle(&mut ctx, "entities.list", &json!({ "with": ["Unlisted"] })).unwrap();
         assert_eq!(hidden["total"], 1, "filters accept unreflected names too");
         let none = handle(&mut ctx, "entities.list", &json!({ "with": ["Nope"] })).unwrap();
         assert_eq!(none["total"], 0);
@@ -2594,6 +2607,18 @@ mod tests {
         assert!(ctx.time.is_paused());
         handle(&mut ctx, "sim.step", &json!({ "ticks": 3 })).unwrap();
         assert_eq!(ctx.take_pending_steps(), 3);
+        assert!(handle(&mut ctx, "texts.language", &json!({})).is_err());
+        let mut strings = crate::locale::Strings::default();
+        strings.insert(crate::locale::StringTable::new("en"));
+        strings.insert(crate::locale::StringTable::new("de"));
+        ctx.world.insert_resource(strings);
+        let set = |ctx: &mut _, code: &str| handle(ctx, "texts.language", &json!({ "language": code }));
+        assert_eq!(
+            set(&mut ctx, "de"),
+            Ok(json!({ "language": "de", "languages": ["en", "de"] }))
+        );
+        assert!(set(&mut ctx, "fr").unwrap_err().contains("en, de"));
+        assert!(set(&mut ctx, "en-XA").is_ok());
         handle(&mut ctx, "sim.speed", &json!({ "speed": 4.0 })).unwrap();
         assert_eq!(ctx.time.speed(), 4.0);
         assert!(handle(&mut ctx, "sim.speed", &json!({ "speed": -1.0 })).is_err());

@@ -1747,3 +1747,47 @@ fn exporting_a_part_again_keeps_the_body_where_it_went_at_its_speed() {
         assert!((speed - Vec3::Z).length() < 1e-3, "{speed}");
     }
 }
+
+/// A file of several nodes: its parts are numbered in the order the nodes use
+/// the materials, a node, then its children, top to bottom, whatever order
+/// the materials have in the file.
+#[test]
+fn the_parts_of_a_file_are_in_the_order_of_its_nodes() {
+    let named = |name: &str, mesh: u32| json!({ "name": name, "mesh": mesh });
+    let mut nodes = vec![
+        json!({ "name": "body", "mesh": 0, "children": [2, 3] }),
+        named("wheels", 1),
+        named("glass", 2),
+        named("lamps", 3),
+    ];
+    let names = ["Lamps", "Paint", "Rubber", "Glass"]; // the file's materials
+    let of_mesh = [1, 2, 3, 0]; // the body is painted, the wheels are rubber, ...
+    let load = |nodes: &[Value]| {
+        let mut file: Value = serde_json::from_str(&gltf(json!(nodes), json!([]))).unwrap();
+        file["materials"] = names.iter().map(|n| json!({ "name": n })).collect();
+        let mesh = file["meshes"][0].clone();
+        file["meshes"] = of_mesh
+            .iter()
+            .map(|material| {
+                let mut mesh = mesh.clone();
+                mesh["primitives"][0]["material"] = json!(material);
+                mesh
+            })
+            .collect();
+        let mut out = Vec::new();
+        Game::new("parts", 1, 1).run_headless_with(0, |ctx| {
+            let mut memory = ponko::assets::MemorySource::new("car");
+            memory.insert("car.gltf", file.to_string().into_bytes());
+            ctx.assets.add_source(memory);
+            let parts = ctx.gfx.try_load_mesh_parts("car.gltf").unwrap();
+            out = parts.into_iter().map(|(_, name)| name).collect::<Vec<_>>();
+            let car = ctx.gfx.load_mesh("car.gltf");
+            assert_eq!(ctx.gfx.mesh_parts(car), out, "the same as the loaded mesh has");
+        });
+        out
+    };
+    assert_eq!(load(&nodes), ["Paint", "Glass", "Lamps", "Rubber"]);
+    // One more thing at the end of the file leaves the numbers as they were.
+    nodes.push(named("spare wheel", 1));
+    assert_eq!(load(&nodes), ["Paint", "Glass", "Lamps", "Rubber"]);
+}

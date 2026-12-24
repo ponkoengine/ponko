@@ -579,8 +579,8 @@ fn quality_and_volume_settings_apply_and_persist() {
     let dir = data_dir("settings");
     let world = scripted(&dir, |ctx| match ctx.time.sim_tick() {
         1 => ctx.events.send(Menu::Settings),
-        2 => ctx.events.send(Menu::CycleQuality), // Low -> Medium
-        3 => ctx.events.send(Menu::CycleQuality), // -> High
+        2 => ctx.events.send(Menu::CycleQuality), // Auto -> Minimal
+        3 => ctx.events.send(Menu::CycleQuality), // -> Low
         4 => ctx.events.send(Menu::CycleVolume),
         5 => ctx.events.send(Menu::Back),
         _ => {}
@@ -588,7 +588,7 @@ fn quality_and_volume_settings_apply_and_persist() {
     .run_headless(6);
     assert_eq!(screen(&world), Screen::Title);
     let settings = *world.resource::<Settings>();
-    assert_eq!(settings.quality, Some(2));
+    assert_eq!(settings.quality, Some(1));
     assert_eq!(settings.volume, 1.0, "80% steps up to 100%");
     let saved: Settings = serde_json::from_slice(&std::fs::read(dir.join(SETTINGS_FILE)).unwrap()).unwrap();
     assert_eq!(saved, settings);
@@ -598,20 +598,21 @@ fn quality_and_volume_settings_apply_and_persist() {
         .data_dir(&dir)
         .plugin(ShardGrove)
         .run_headless_with(1, |ctx| {
-            assert_eq!(ctx.scene3d.quality(), Some(GraphicsQuality::High));
-            assert_eq!(quality_name(ctx), "High");
+            assert_eq!(ctx.scene3d.quality(), Some(GraphicsQuality::Low));
+            assert_eq!(quality_name(ctx), "Low");
         });
 }
 
 #[test]
-fn without_a_choice_the_quality_is_the_recommended_one() {
+fn without_a_choice_the_engine_picks_the_quality() {
     let dir = data_dir("quality-default");
     Game::new("quality", 64, 64)
         .data_dir(&dir)
         .plugin(ShardGrove)
         .run_headless_with(1, |ctx| {
-            // No GPU in a headless run: the middle preset.
-            assert_eq!(ctx.scene3d.quality(), Some(GraphicsQuality::Medium));
+            // No GPU in a headless run: what every game starts with.
+            assert_eq!(ctx.scene3d.quality(), Some(GraphicsQuality::High));
+            assert_eq!(quality_name(ctx), "Auto");
             assert_eq!(ctx.world.resource::<Settings>().quality, None);
         });
 }

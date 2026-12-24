@@ -68,17 +68,11 @@ fn settings() -> Result<Settings, String> {
             .ok_or_else(|| format!("PONKO_RENDER_SCALE={scale} is not a positive number"))?;
     }
     let quality = match env("PONKO_RENDER_QUALITY").as_deref().map(str::trim) {
-        None | Some("high") => (GraphicsQuality::High, "high"),
-        Some("low") => (GraphicsQuality::Low, "low"),
-        Some("medium") => (GraphicsQuality::Medium, "medium"),
-        Some("ultra") => (GraphicsQuality::Ultra, "ultra"),
-        Some(other) => {
-            return Err(format!(
-                "PONKO_RENDER_QUALITY={other} is not low, medium, high or ultra"
-            ));
-        }
+        None => GraphicsQuality::High,
+        Some(name) => GraphicsQuality::from_name(name)
+            .ok_or_else(|| format!("PONKO_RENDER_QUALITY={name} is not minimal, low, medium, high or ultra"))?,
     };
-    setup.quality = quality.0;
+    setup.quality = quality;
     setup.matched = match env("PONKO_RENDER_MATCHED").as_deref().map(str::trim) {
         None | Some("0") => false,
         Some("1") => true,
@@ -102,9 +96,9 @@ fn settings() -> Result<Settings, String> {
         warmup: number("PONKO_RENDER_WARMUP", 120)?,
         setup,
         quality: if setup.matched {
-            format!("{} (matched)", quality.1)
+            format!("{} (matched)", quality.name())
         } else {
-            quality.1.to_owned()
+            quality.name().to_owned()
         },
     })
 }
