@@ -13,6 +13,7 @@ mod components;
 mod dock;
 mod document;
 mod dots;
+mod effects;
 mod editor;
 mod editors;
 mod elsewhere;

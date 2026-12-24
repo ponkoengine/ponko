@@ -16,6 +16,7 @@ pub mod asset;
 pub mod choice;
 pub mod color;
 mod entity;
+mod groups;
 mod keys;
 mod layers;
 mod list;

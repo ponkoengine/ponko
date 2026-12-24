@@ -108,6 +108,7 @@ impl App {
         palette::ui(&ctx, &mut self.editor);
         rearrange::window(&ctx, &mut self.editor);
         new_component::ui(&ctx, &mut self.editor);
+        crate::effects::gallery::ui(&ctx, &mut self.editor);
         playing::code_question(&ctx, &mut self.editor);
         panels::live::left(&ctx, &mut self.editor);
         toasts(&ctx, &mut self.editor);

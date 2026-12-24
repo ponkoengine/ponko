@@ -21,6 +21,8 @@ use crate::{icons, manifest, pieces};
 pub enum AssetKind {
     Level,
     Prefab,
+    /// A prefab of nothing but particles.
+    Effect,
     Material,
     /// The light and sky that levels share.
     Look,
@@ -45,9 +47,10 @@ pub enum AssetKind {
 }
 
 impl AssetKind {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::Level,
         Self::Prefab,
+        Self::Effect,
         Self::Material,
         Self::Look,
         Self::Project,
@@ -70,6 +73,7 @@ impl AssetKind {
         match self {
             Self::Level => icons::MAP_TRIFOLD,
             Self::Prefab => icons::PACKAGE,
+            Self::Effect => icons::FIRE,
             Self::Material => icons::PALETTE,
             Self::Look => icons::SUN,
             Self::Project => icons::GEAR,
@@ -93,6 +97,7 @@ impl AssetKind {
         match self {
             Self::Level => "Level",
             Self::Prefab => "Prefab",
+            Self::Effect => "Effect",
             Self::Material => "Material",
             Self::Look => "Look",
             Self::Project => "Project Settings",
@@ -110,6 +115,16 @@ impl AssetKind {
             Self::Code => "Code",
             Self::Other => "File",
         }
+    }
+
+    /// Whether it can be spawned into a level.
+    pub fn is_prefab(self) -> bool {
+        matches!(self, Self::Prefab | Self::Effect)
+    }
+
+    /// Whether there are entities in it.
+    pub fn has_entities(self) -> bool {
+        self == Self::Level || self.is_prefab()
     }
 
     /// The one a JSON file with this `format` is.
@@ -417,7 +432,12 @@ fn kind_of_json(path: &Path) -> AssetKind {
     let file = std::fs::File::open(path).ok();
     let format = file.and_then(|file| format_of(std::io::BufReader::new(file)));
     let kind = format.and_then(|format| AssetKind::of_format(&format));
-    kind.unwrap_or(AssetKind::Text)
+    // Told apart by all that is in it; a prefab is never large.
+    let is_effect = || std::fs::read_to_string(path).is_ok_and(|text| crate::effects::is_effect_file(&text));
+    match kind {
+        Some(AssetKind::Prefab) if is_effect() => AssetKind::Effect,
+        kind => kind.unwrap_or(AssetKind::Text),
+    }
 }
 
 /// The heights in a terrain file.

@@ -13,6 +13,7 @@ use crate::d2;
 #[cfg(feature = "3d")]
 use crate::d3;
 use crate::error::{Error, ErrorKind};
+use crate::hierarchy::WorldHierarchy as _;
 use crate::scene::Placement;
 
 /// The emitters of an effect file, placed relative to its root.
@@ -78,40 +79,50 @@ impl Ctx {
     }
 
     fn read_effect(&mut self, path: &str) -> Result<Rc<EffectFile>, Error> {
-        let (apart, root) = self.prefab_apart(path)?;
+        let (mut apart, root) = self.prefab_apart(path)?;
+        // The root's own turn and size are kept apart: the parts, also those
+        // that are attached, are placed relative to it.
+        let root2d = apart.get::<d2::Transform>(root).copied().unwrap_or_default();
+        #[cfg(feature = "3d")]
+        let root3d = apart.get::<d3::Transform>(root).copied().unwrap_or_default();
+        if let Some(at) = apart.get_mut::<d2::Transform>(root) {
+            *at = d2::Transform::default();
+        }
+        #[cfg(feature = "3d")]
+        if let Some(at) = apart.get_mut::<d3::Transform>(root) {
+            *at = d3::Transform::default();
+        }
+        apart.update_hierarchy();
         let mut parts = Vec::new();
-        // The root's own transform is kept apart: the parts are relative to it.
         let flat = apart.query_ref::<(Entity, &d2::ParticleEmitter, Option<&d2::Transform>)>();
         for (e, emitter, at) in flat.iter() {
-            let at = at.copied().filter(|_| e != root).unwrap_or_default();
-            parts.push(Part::Flat(emitter.settings().clone(), at));
+            let at = at.copied().unwrap_or_default();
+            parts.push((e, Part::Flat(emitter.settings().clone(), at)));
         }
         #[cfg(feature = "3d")]
         {
             let solid = apart.query_ref::<(Entity, &d3::ParticleEmitter, Option<&d3::Transform>)>();
             for (e, emitter, at) in solid.iter() {
-                let at = at.copied().filter(|_| e != root).unwrap_or_default();
-                parts.push(Part::Solid(emitter.settings().clone(), at));
+                let at = at.copied().unwrap_or_default();
+                parts.push((e, Part::Solid(emitter.settings().clone(), at)));
             }
         }
+        // As they are in the file, however the world keeps them.
+        parts.sort_by_key(|(e, _)| *e);
         if parts.is_empty() {
             return Err(Error::new(ErrorKind::Unsupported, "nothing in it gives off particles").with_path(path));
         }
         Ok(Rc::new(EffectFile {
-            root2d: apart
-                .get::<d2::Transform>(root)
-                .map_or_else(Default::default, |t| d2::Transform {
-                    position: Vec2::ZERO,
-                    ..*t
-                }),
+            root2d: d2::Transform {
+                position: Vec2::ZERO,
+                ..root2d
+            },
             #[cfg(feature = "3d")]
-            root3d: apart
-                .get::<d3::Transform>(root)
-                .map_or_else(Default::default, |t| d3::Transform {
-                    position: Vec3::ZERO,
-                    ..*t
-                }),
-            parts,
+            root3d: d3::Transform {
+                position: Vec3::ZERO,
+                ..root3d
+            },
+            parts: parts.into_iter().map(|(_, part)| part).collect(),
         }))
     }
 

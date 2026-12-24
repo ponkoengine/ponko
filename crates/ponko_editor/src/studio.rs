@@ -11,6 +11,7 @@ use ponko::prelude::*;
 use serde_json::json;
 
 use crate::document::{Document, Entity, Id};
+use crate::effects::player;
 use crate::options::Options;
 use crate::project::AssetKind;
 use crate::stage::{Gpu, Look, Place, Stage};
@@ -149,13 +150,14 @@ impl Studio {
         stage.draw(&job.camera, [side, side], 1.0, &look, Vec::new());
         match &mut job.step {
             Step::Loading if stage.progress().is_none() => {
+                player::stand_still(stage);
                 let size = Vec2::splat(side as f32);
                 let seen = match job.map {
                     Some((_, map)) => {
                         fit_flat(&mut job.camera, Vec2::ZERO, map, size);
                         true
                     }
-                    None => fit(&mut job.camera, stage, self.doc.ids(), size),
+                    None => fit(&mut job.camera, stage, self.doc.ids(), size) || fit_particles(&mut job.camera, stage, size),
                 };
                 if !seen {
                     return Some(Err("nothing in it can be seen".into()));
@@ -234,7 +236,7 @@ pub fn put_on(
             let text = std::fs::read_to_string(file).map_err(|e| e.to_string())?;
             *doc = Document::parse(&text)?;
         }
-        AssetKind::Prefab => {
+        AssetKind::Prefab | AssetKind::Effect => {
             let link = stage
                 .link_for(name, Place::Solid(Vec3::ZERO))
                 .or_else(|| stage.link_for(name, Place::Flat(Vec2::ZERO)));
@@ -295,6 +297,19 @@ pub fn is_for_sprites(file: &Path) -> bool {
 
 pub fn is_solid(doc: &Document) -> bool {
     doc.ids().iter().any(|&id| doc.component(id, "Transform3D").is_some())
+}
+
+/// Points `camera` at the particles on `stage`; whether there are any.
+pub fn fit_particles(camera: &mut Camera, stage: &mut Stage, size: Vec2) -> bool {
+    let Some([min, max]) = player::bounds(stage.world(), |_| true) else {
+        return false;
+    };
+    if camera.kind == Kind::Flat {
+        fit_flat(camera, min.truncate(), max.truncate(), size);
+    } else {
+        camera.frame(min, max, size);
+    }
+    true
 }
 
 /// The file of asset `name`, if that stays in the folder.

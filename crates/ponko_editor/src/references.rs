@@ -249,7 +249,7 @@ impl Reader<'_> {
             (Some("project.json"), _) => {
                 matches!(keys[..], ["physics", "layers", ""] | ["physics", "apart", "", ""]).then_some(Sure::Yes)?
             }
-            (_, AssetKind::Level | AssetKind::Prefab) => {
+            (_, AssetKind::Level | AssetKind::Prefab | AssetKind::Effect) => {
                 let (name, fields) = component(way)?;
                 let schema = self.catalog.get(name)?.schema.as_ref()?;
                 let is_layer = |schema: &Value| schema["format"] == "collision-layer";
@@ -268,7 +268,7 @@ impl Reader<'_> {
         let known = match kind {
             AssetKind::Material | AssetKind::Terrain | AssetKind::Model | AssetKind::Shader => true,
             AssetKind::Tilemap => true,
-            AssetKind::Level | AssetKind::Prefab => self.is_known(way),
+            AssetKind::Level | AssetKind::Prefab | AssetKind::Effect => self.is_known(way),
             _ => {
                 format.starts_with("ponko-")
                     || path.ends_with(".atlas")

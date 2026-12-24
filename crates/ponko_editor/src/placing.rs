@@ -750,7 +750,7 @@ fn thing(stage: &mut Stage, camera: &Camera, project: &Project, name: &str) -> R
             json!({ "TerrainFile": { "path": name } })
         }
         AssetKind::Terrain => return only_3d("A terrain"),
-        AssetKind::Prefab => {
+        AssetKind::Prefab | AssetKind::Effect => {
             let (own, other) = (Place::Solid(Vec3::ZERO), Place::Flat(Vec2::ZERO));
             let (own, other) = if solid { (own, other) } else { (other, own) };
             let entity = match stage.link_for(name, own) {

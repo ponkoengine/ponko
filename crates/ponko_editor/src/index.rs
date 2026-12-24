@@ -540,7 +540,7 @@ fn read(path: &Path, file: &Asset) -> Facts {
     }
     let mut seen: HashMap<String, usize> = HashMap::new();
     let gltf = is_gltf(&file.name);
-    let holds_entities = matches!(file.kind, AssetKind::Level | AssetKind::Prefab);
+    let holds_entities = file.kind.has_entities();
     for mut literal in literals(&text, lang) {
         if gltf && literal.text.contains('%') {
             literal.text = from_address(&literal.text);

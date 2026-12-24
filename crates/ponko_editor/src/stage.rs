@@ -169,9 +169,11 @@ enum Loading {
 }
 
 /// Components that name an asset, with the field.
-const ASSET_FIELDS: [(&str, &str, AssetKind); 6] = [
+const ASSET_FIELDS: [(&str, &str, AssetKind); 8] = [
     ("Sprite", "texture", AssetKind::Texture),
     ("ParticleEmitter2D", "texture", AssetKind::Texture),
+    ("ParticleEmitter3D", "texture", AssetKind::Texture),
+    ("ParticleEmitter3D", "mesh", AssetKind::Mesh),
     ("Animation", "texture", AssetKind::Texture),
     ("ModelMaterial", "texture", AssetKind::Texture),
     ("Model", "mesh", AssetKind::Mesh),
@@ -1552,6 +1554,11 @@ impl Stage {
     pub fn engine(&mut self) -> &mut Ctx {
         self.frames = self.frames.max(2);
         self.game.ctx()
+    }
+
+    /// The entities, for what only looks or says itself what is to be drawn.
+    pub fn world(&mut self) -> &mut World {
+        &mut self.game.ctx().world
     }
 
     /// The picture last drawn, to copy it.

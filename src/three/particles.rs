@@ -196,7 +196,7 @@ pub enum ParticleBlend3D {
 /// living 1 to 2 s with a speed of 1 to 2 units/s from a point, pulled down
 /// by a gravity of 9.81 units/s², 0.1 to 0.2 units wide, alpha blended, with
 /// a pool of 1024 slots and soft particles off. The pool is allocated once
-/// when the emitter is made: 40 bytes per slot, so 40 KiB at the default,
+/// when the emitter is made: 52 bytes per slot, so 52 KiB at the default,
 /// whatever the rate. Each live particle is one camera-facing quad in an
 /// instanced draw; a particle that stands still costs no upload. Alpha
 /// particles are sorted far to near together; `softness` above 0 reads the
@@ -514,7 +514,7 @@ impl Default for ParticleEmitter3D {
     }
 }
 impl ParticleEmitter3D {
-    /// Allocates the entire particle pool (`max_particles` slots, 40 bytes
+    /// Allocates the entire particle pool (`max_particles` slots, 52 bytes
     /// each) up front, so emitting never allocates.
     ///
     /// # Panics
@@ -665,17 +665,33 @@ impl ParticleEmitter3D {
 
     /// Moves world-space particles by `-delta` (see `origin::shift`);
     /// local ones follow their entity already.
-    #[cfg(test)]
-    pub(crate) fn positions(&self) -> impl Iterator<Item = Vec3> + '_ {
-        self.particles.iter().map(|p| p.position)
-    }
-
     pub(crate) fn shift_origin(&mut self, delta: Vec3) {
         if self.settings.space == ParticleSpace3D::World {
             for p in &mut self.particles {
                 p.position -= delta;
             }
         }
+    }
+
+    /// Where the living particles are, in the coordinates of the emitter's
+    /// [`space`](ParticleSettings3D::space).
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::d3::{ParticleEmitter, ParticleSettings, Transform};
+    /// let mut e = ParticleEmitter::new(ParticleSettings::default().with_rate(0.0).with_burst(5));
+    /// e.update(0.0, &Transform::default());
+    /// assert!(e.positions().all(|at| at == Vec3::ZERO));
+    /// ```
+    pub fn positions(&self) -> impl Iterator<Item = Vec3> + '_ {
+        self.particles.iter().map(|p| p.position)
+    }
+
+    /// Seconds it has run. 0 for one that is new, and an emitter that was
+    /// put in the place of another begins at 0 again.
+    #[must_use]
+    pub fn elapsed(&self) -> f64 {
+        self.clock
     }
 
     /// Number of currently living particles.

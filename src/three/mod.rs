@@ -2655,6 +2655,15 @@ mod c_api_mirror {
             softness: _,
             direction: _,
             turbulence: _,
+            // Not bound in C yet, as in 2D.
+            delay: _,
+            burst_every: _,
+            prewarm: _,
+            spin: _,
+            speed_over_life: _,
+            stretch: _,
+            colors: _,
+            mesh: _,
         } = ParticleSettings3D::default();
         let texture = TextureArray {
             id: 0,

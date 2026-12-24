@@ -121,7 +121,7 @@ pub fn hex(color: Rgba) -> String {
     }
 }
 
-fn parse(text: &str) -> Option<Rgba> {
+pub fn parse(text: &str) -> Option<Rgba> {
     let digits = text.trim().trim_start_matches('#');
     if !digits.is_ascii() {
         return None;

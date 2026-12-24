@@ -78,6 +78,22 @@ inventory::submit! {
 
 inventory::submit! {
     NewFile {
+        name: "Effect",
+        icon: icons::FIRE,
+        order: 23,
+        file: "effect",
+        ending: ".json",
+        opens: true,
+        make: |name, editor| {
+            let solid = editor.project.as_ref().is_some_and(|p| p.solid);
+            let name = crate::document::words(&name.replace('-', "_"));
+            vec![("", crate::effects::gallery::blank(&name, solid).text().into_bytes())]
+        },
+    }
+}
+
+inventory::submit! {
+    NewFile {
         name: "Menu",
         icon: icons::LAYOUT,
         order: 24,

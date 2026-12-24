@@ -366,25 +366,29 @@ impl Timing {
         self.burst > 0 && self.burst_every > 0.0
     }
 
-    /// The bursts between `from` and `to`, seconds after the start: the
-    /// first when the delay is over.
-    fn bursts(&self, from: f64, to: f64) -> usize {
-        if self.burst == 0 {
+    /// How many bursts there are in all.
+    fn bursts(&self) -> u64 {
+        match self.burst {
+            0 => 0,
+            _ if !self.repeats() => 1,
+            _ if self.looping => u64::MAX,
+            _ => (self.duration / self.burst_every).ceil().max(1.0) as u64,
+        }
+    }
+
+    /// How many bursts there were `at` seconds after the start: the first
+    /// comes when the delay is over.
+    fn bursts_by(&self, at: f64) -> u64 {
+        let on = at - f64::from(self.delay);
+        if on < 0.0 {
             return 0;
         }
-        let start = f64::from(self.delay);
-        let first = usize::from(from <= start && start < to);
-        if !self.repeats() {
-            return first;
-        }
-        let end = if self.looping {
-            f64::INFINITY
+        let again = if self.repeats() {
+            (on / f64::from(self.burst_every)) as u64
         } else {
-            start + f64::from(self.duration)
+            0
         };
-        // How many there were before a moment.
-        let until = |t: f64| ((t.min(end) - start) / f64::from(self.burst_every)).ceil().max(0.0);
-        (until(to) - until(from)) as usize
+        self.bursts().min(again.saturating_add(1))
     }
 
     /// The most particles that are alive at once, which live `lifetime`.
@@ -409,6 +413,10 @@ pub(crate) struct Emission {
     elapsed: f64,
     fraction: f64,
     stopped: bool,
+    /// Bursts of the settings so far.
+    bursts: u64,
+    /// The same as the simulation counts them.
+    ticked: u64,
     /// Its entity goes when the effect is over: see [`tick`](Self::tick).
     pub then_despawn: bool,
     /// Simulation seconds so far.
@@ -447,8 +455,7 @@ impl Emission {
 
     /// Whether nothing more comes by itself.
     pub fn is_over(&self, t: &Timing) -> bool {
-        let first = t.burst > 0 && self.elapsed <= f64::from(t.delay);
-        let more = first || ((t.rate > 0.0 || t.repeats()) && t.emits(self.elapsed));
+        let more = self.bursts < t.bursts() || (t.rate > 0.0 && t.emits(self.elapsed));
         self.pending == 0 && (self.stopped || !more)
     }
 
@@ -458,8 +465,10 @@ impl Emission {
     /// same tick on every machine, whatever its frame rate, with or without
     /// a window: entity ids are reused, and lockstep needs the same ones.
     pub fn tick(&mut self, dt: f64, t: &Timing, lifetime: f32) -> bool {
-        let first = t.burst > 0 && self.age <= f64::from(t.delay);
-        let emits = !self.stopped && (first || ((t.rate > 0.0 || t.repeats()) && t.emits(self.age)));
+        let bursts = t.bursts_by(self.age);
+        let bursting = bursts > self.ticked || bursts < t.bursts();
+        self.ticked = bursts;
+        let emits = !self.stopped && (bursting || (t.rate > 0.0 && t.emits(self.age)));
         self.age += dt;
         if emits {
             self.quiet = Some(0.0);
@@ -498,7 +507,10 @@ impl Emission {
             self.fraction += (end - from.max(start)).max(0.0) * f64::from(t.rate);
             count = count.saturating_add(self.fraction.floor() as usize);
             self.fraction -= self.fraction.floor();
-            count = count.saturating_add(t.burst.saturating_mul(t.bursts(from, to)));
+            let bursts = t.bursts_by(to);
+            let new = usize::try_from(bursts.saturating_sub(self.bursts)).unwrap_or(usize::MAX);
+            count = count.saturating_add(t.burst.saturating_mul(new));
+            self.bursts = bursts;
         }
         count.min(free)
     }
@@ -1159,6 +1171,27 @@ impl ParticleEmitter2D {
         self.emission.then_despawn && self.emission.tick(dt, &s.timing(), s.lifetime.1)
     }
 
+    /// Where the living particles are, in the coordinates of the emitter's
+    /// [`space`](ParticleSettings2D::space).
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::d2::{ParticleEmitter, ParticleSettings, Transform};
+    /// let mut e = ParticleEmitter::new(ParticleSettings::default().with_rate(0.0).with_burst(5));
+    /// e.update(0.0, &Transform::default());
+    /// assert!(e.positions().all(|at| at == Vec2::ZERO));
+    /// ```
+    pub fn positions(&self) -> impl Iterator<Item = Vec2> + '_ {
+        self.particles.iter().map(|p| p.position)
+    }
+
+    /// Seconds it has run. 0 for one that is new, and an emitter that was
+    /// put in the place of another begins at 0 again.
+    #[must_use]
+    pub fn elapsed(&self) -> f64 {
+        self.clock
+    }
+
     /// Number of currently living particles.
     /// ```
     /// assert_eq!(ponko::d2::ParticleEmitter::default().live_count(), 0);
@@ -1420,13 +1453,63 @@ mod tests {
 
     #[test]
     fn emission_counts_rate_bursts_and_one_shot_end() {
-        let mut e = Emission::new(2, 100);
-        assert_eq!(e.take(0.5, 20.0, 0.25, false, 100), 7);
-        assert_eq!(e.take(0.5, 20.0, 0.25, false, 100), 0);
+        let once = ParticleSettings2D::default()
+            .with_rate(20.0)
+            .with_burst(2)
+            .with_duration(0.25)
+            .with_looping(false)
+            .timing();
+        let mut e = Emission::new();
+        assert_eq!(e.take(0.5, &once, 100), 7);
+        assert_eq!(e.take(0.5, &once, 100), 0);
+        assert!(e.is_over(&once));
         e.burst(3, 100);
-        assert_eq!(e.take(0.0, 20.0, 0.25, false, 100), 3);
+        assert_eq!(e.take(0.0, &once, 100), 3);
+        let idle = ParticleSettings2D::default().with_rate(0.0).timing();
         e.burst(usize::MAX, 10);
-        assert_eq!(e.take(0.0, 0.0, 1.0, true, 4), 4);
+        assert_eq!(e.take(0.0, &idle, 4), 4);
+    }
+
+    #[test]
+    fn a_delayed_burst_comes_again_until_the_end() {
+        let puffs = ParticleSettings2D::default()
+            .with_rate(0.0)
+            .with_burst(5)
+            .with_burst_every(0.5)
+            .with_delay(1.0)
+            .with_duration(1.2)
+            .with_looping(false)
+            .timing();
+        let mut e = Emission::new();
+        let counts: Vec<usize> = (0..12).map(|_| e.take(0.25, &puffs, 100)).collect();
+        // After 1, 1.5 and 2 seconds; 2.5 is past the end.
+        assert_eq!(counts, [0, 0, 0, 5, 0, 5, 0, 5, 0, 0, 0, 0]);
+        assert!(e.is_over(&puffs));
+        assert_eq!(puffs.needed(0.6, 100), 5 * 3 + 2);
+    }
+
+    #[test]
+    fn single_particles_start_as_asked_and_respect_the_limit() {
+        let settings = ParticleSettings2D::default().with_rate(0.0).with_max_particles(1);
+        let mut e = ParticleEmitter2D::new(settings.with_gravity(Vec2::ZERO));
+        let shell = ParticleSpawn::at(Vec2::new(5.0, 6.0))
+            .with_velocity(Vec2::X)
+            .with_size(3.0)
+            .with_spin(2.0);
+        assert!(!e.emit(shell.with_lifetime(0.0)), "it would never be seen");
+        assert!(e.emit(shell));
+        assert!(!e.emit(shell), "the pool is full");
+        e.update(0.5, &Transform2D::default());
+        let p = e.particles[0];
+        assert_eq!((p.position, p.size, p.rotation), (Vec2::new(5.5, 6.0), 3.0, 1.0));
+    }
+
+    #[test]
+    fn a_prewarmed_emitter_is_full_at_once() {
+        let settings = ParticleSettings2D::default().with_rate(50.0).with_lifetime(1.0, 1.0);
+        let mut e = ParticleEmitter2D::new(settings.with_prewarm(true));
+        e.update(0.0, &Transform2D::default());
+        assert!(e.live_count() >= 45, "{}", e.live_count());
     }
 
     #[test]
@@ -1715,11 +1798,11 @@ mod tests {
         assert_eq!(live, 0);
     }
 
-    /// Adding a settings field breaks this on purpose: give it to
-    /// `PonkoParticleSettings2D` (crates/ponko_ffi/src/particles2d.rs), the
-    /// C++ `particle_settings2d` and the reflected JSON too.
+    /// Adding a settings field breaks this on purpose: give it to the
+    /// reflected JSON too, and to the C API (which has none of those after
+    /// `seed` yet: `PonkoParticleSettings2D`, crates/ponko_ffi).
     #[test]
-    fn the_c_api_and_json_mirror_every_settings_field() {
+    fn the_json_mirrors_every_settings_field() {
         let ParticleSettings2D {
             rate: _,
             burst: _,
@@ -1742,6 +1825,15 @@ mod tests {
             max_particles: _,
             space: _,
             seed: _,
+            direction: _,
+            turbulence: _,
+            delay: _,
+            burst_every: _,
+            prewarm: _,
+            spin: _,
+            speed_over_life: _,
+            stretch: _,
+            colors: _,
         } = ParticleSettings2D::default();
     }
 
