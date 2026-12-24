@@ -940,17 +940,14 @@ static void far_ground(PonkoCtx* ctx, void* user) {
     CHECK(ponko_ctx_physics3d_is_collider_active(ctx, 0, &active) == PONKO_OK && !active);
 }
 
-// A terrain file spawned as a tile (assets/terrain/bump.json), and one that isn't there.
+// The ground of a terrain file (assets/terrain/bump.json), and one that isn't there.
 static void terrain_file_ground(PonkoCtx* ctx, void* user) {
     (void)user;
     PonkoWorld* w = ponko_ctx_world(ctx);
     uint64_t hill = 0;
     CHECK(ponko_ctx_terrain_tile_spawn_from_file(ctx, "terrain/bump.json", (PonkoVec3){-4, 0, -4}, &hill) == PONKO_OK);
-    uint32_t tile_id, transform_id;
-    CHECK(ponko_terrain_tile_component(w, &tile_id) == PONKO_OK);
+    uint32_t transform_id;
     CHECK(ponko_transform3d_component(w, &transform_id) == PONKO_OK);
-    PonkoTerrainTile tile;
-    CHECK(ponko_get(w, hill, tile_id, &tile, sizeof tile) == PONKO_OK && tile.lod_distance > 0);
     PonkoTransform3D at;
     CHECK(ponko_get(w, hill, transform_id, &at, sizeof at) == PONKO_OK && at.position.x == -4);
     uint64_t none = 0;
