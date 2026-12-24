@@ -904,7 +904,7 @@ pub fn icon(entity: &Entity) -> (&'static str, Look) {
     } else if has("TerrainFile") {
         (i::MOUNTAINS, Look::Solid)
     } else if has("Grass") {
-        (i::PLANT, Look::Solid)
+        (i::FLOWER, Look::Solid)
     } else if particles {
         (i::SPARKLE, solid())
     } else if entity
@@ -1047,7 +1047,7 @@ presets! {
     30 "Effects" "Particles" SPARKLE Some(Kind::Solid) => {
         "ParticleEmitter3D": crate::effects::gallery::spray(true),
     };
-    31 "Effects" "Grass" PLANT Some(Kind::Solid) => { "Grass": {} };
+    31 "Effects" "Grass" FLOWER Some(Kind::Solid) => { "Grass": {} };
     35 "Text and sound" "Text" TEXT_T Some(Kind::Flat) => { "Text2D": { "text": "Text", "size": 48.0 } };
     35 "Text and sound" "Text" TEXT_T Some(Kind::Solid) => { "Text3D": { "text": "Text" } };
     36 "Text and sound" "Sound" SPEAKER_HIGH Some(Kind::Flat) => { "AudioSource2D": { "looping": true } };

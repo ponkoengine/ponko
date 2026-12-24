@@ -127,6 +127,7 @@ not measured again.
 | `navigation3d.md` | 0.2.1 | `9ea329d7` | an agent | defaults, tile limits (16,384 tiles, 8..=255 cells, 0.8/6.5 km), query caps (8192, 1M samples), endpoint tolerance, crowd (1.3 radius margin, 60 Hz/64 substeps, 16383 agents, 2.5 s horizon), carving detail every 6 cells, 16-gon cylinder, file magic/version message all match; bench numbers not re-measured |  |
 | `crowds.md` | — | | | | |
 | `water.md` | — | | | | |
+| `grass.md` | — | | | | |
 | `xr.md` | — | | | | |
 | `audio.md` | 0.2.1 | `9ea329d7` | an agent | effect defaults and clamps, voice limit 64 (1-256), priority 128, Ducking::MAX_KEYS 4, threshold 0.01, 64 MB decoded estimate match; "at most 1.6 MB more" streamed on the web not re-measured |  |
 | `video.md` | — | | | | |

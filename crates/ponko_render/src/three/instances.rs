@@ -79,7 +79,8 @@ pub struct InstanceCell {
 /// a finite one drops far instances before they cost a draw. `cast_shadows`
 /// adds the batch to every shadow view that reaches it (the sun's cascades
 /// and each shadow-casting light), so turning it off for small props saves
-/// shadow draws.
+/// shadow draws. `bounced_light` is on; off, the batch costs nothing in
+/// global illumination's probes.
 #[derive(Clone, Copy, Debug)]
 pub struct InstanceBatchOptions {
     /// Width of each spatial cell in world units. Must be finite and positive.
