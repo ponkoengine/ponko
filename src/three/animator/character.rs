@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use ponko_ecs::Entity;
 
+use crate::assets::named::by_data;
 use crate::error::{Error, ErrorKind, OrPanic};
 use crate::gfx::Graphics;
 use crate::three::{Model, Skeleton};
@@ -237,7 +238,8 @@ impl crate::ctx::Ctx {
                 if !a.waits() {
                     return;
                 }
-                match gfx.character_library(&a.files, &a.events, a.graph.as_ref()) {
+                let library = by_data(|| gfx.character_library(&a.files, &a.events, a.graph.as_ref()));
+                match library {
                     Ok(library) => {
                         a.attach(library);
                         loaded.push(e);

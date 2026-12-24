@@ -2329,7 +2329,8 @@ mod tests {
         assert_eq!(resolve("levels/one.tmx", "./ground.tsx"), "levels/ground.tsx");
         assert_eq!(resolve("one.tmx", "ground.png"), "ground.png");
         assert_eq!(resolve("/tmp/x/one.tmx", "../t.png"), "/tmp/t.png");
-        assert_eq!(resolve("a/b.tmx", "../../t.png"), "../t.png");
+        // A file of the game's names only others of the game's.
+        assert_eq!(resolve("a/b.tmx", "../../t.png"), "t.png");
     }
 
     #[test]
