@@ -107,6 +107,11 @@ pub(super) struct FrameUniform {
     pub(super) weather_map: [[f32; 4]; 2],
     /// Its amounts, 16 to a row (`MapWindow::amounts`).
     pub(super) weather_amounts: [[f32; 4]; 64],
+    /// The grid of roofs that surfaces are dry under
+    /// (`LightTextures::shelter`): [0] its corner's x and z, 1 / cell (0:
+    /// none), over how many cells it ends; [1] its columns and rows, what is
+    /// added to its heights, its first word in the light lists.
+    pub(super) weather_shelter: [[f32; 4]; 2],
     /// Baked lighting's lowest probe (xyz; w 0), measured from the render
     /// origin as every position here is (see `baked.wgsl`).
     pub(super) baked_probes: [f32; 4],
@@ -147,7 +152,7 @@ pub struct Relative {
 /// `abs`, the main view's frame in absolute coordinates, measured from
 /// `rel.origin` instead: the camera's matrices from `rel`, every shadow
 /// view's from [`from_origin`], and every position (camera, probes, the
-/// terrain map's corner, the weather map's corner, the cloud shadows'
+/// terrain map's corner, the weather map's corner, the roofs' grid, the cloud shadows'
 /// centre) less the origin; the clouds' drift takes it, so the weather
 /// stays where it is. Global illumination's grid stays in probe cells from
 /// zero: `gi_light` takes the render origin off it itself, as whole cells
@@ -183,6 +188,11 @@ pub(super) fn relative_frame(abs: &FrameUniform, rel: &Relative, kit: bool) -> F
     if f.weather_map[0][3] != 0.0 {
         f.weather_map[0][0] -= o.x;
         f.weather_map[0][1] -= o.z;
+    }
+    if f.weather_shelter[0][2] != 0.0 {
+        f.weather_shelter[0][0] -= o.x;
+        f.weather_shelter[0][1] -= o.z;
+        f.weather_shelter[1][2] -= o.y;
     }
     if kit {
         f.sky_kit[1][2] += o.x;
@@ -317,6 +327,7 @@ mod tests {
             weather,
             weather_map,
             weather_amounts,
+            weather_shelter,
             baked_probes,
             land,
             toon,

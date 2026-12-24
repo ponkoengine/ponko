@@ -102,7 +102,7 @@ fn surface(s: Surface) -> Surface {
     }
     // Rain darkens earth and grass but soaks in: they don't mirror the sky
     // as `ponko_weathered` makes a street or a floor do after this.
-    let wet = ponko_weather_at(s.world).y * material.uv_transform[1].w;
+    let wet = ponko_weather_on(s.world, n).y * material.uv_transform[1].w;
     if wet > 0.0 {
         let shine = mix(0.45, 0.15, smoothstep(0.3, 0.85, n.y));
         out.roughness *= mix(1.0, 0.75, wet) / mix(1.0, shine, wet); // rough while dry

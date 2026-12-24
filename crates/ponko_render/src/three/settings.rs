@@ -164,6 +164,10 @@ pub struct SceneSettings {
     /// in the level's solid things.
     #[doc(hidden)]
     pub roofs: Vec<super::PrecipitationCover>,
+    /// The same grids with only what has air under it, for what lies on
+    /// surfaces.
+    #[doc(hidden)]
+    pub shelters: Vec<super::PrecipitationCover>,
     /// Automatic quality's policy, freeze and pins (the running controller
     /// lives on the context).
     #[doc(hidden)]
@@ -191,6 +195,7 @@ impl SceneSettings {
             passes: RenderPasses::default(),
             views: Vec::new(),
             roofs: Vec::new(),
+            shelters: Vec::new(),
             view_model: None,
             precipitation: None,
             wind: super::Wind::default(),

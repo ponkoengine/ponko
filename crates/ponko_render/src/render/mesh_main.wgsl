@@ -354,14 +354,15 @@ fn ponko_weather_noise(xz: vec2<f32>, cell: f32) -> f32 {
 // faces, where water lies; snow settles on its upward faces, in patches
 // while thin, filling in the surface's bumps. `geometric`: the face's
 // normal before any normal map. Each amount is scaled by the
-// precipitation's map at the surface (`ponko_weather_at`).
+// precipitation's map at the surface, and none of it is under a roof
+// (`ponko_weather_on`).
 fn ponko_weathered(s_in: Surface, geometric: vec3<f32>) -> Surface {
     var s = s_in;
     let k = material.uv_transform[1].w;
     if k <= 0.0 || drawing_shadows() || s.unlit || (frame.weather.y <= 0.0 && frame.weather.z <= 0.0) {
         return s;
     }
-    let weather = ponko_weather_at(s.world) * k;
+    let weather = ponko_weather_on(s.world, geometric) * k;
     let up = smoothstep(0.3, 0.85, geometric.y);
     // Patches first in hollows of the noise, then everywhere.
     let lumps = 0.65 * ponko_weather_noise(s.world.xz, 1.7) + 0.35 * ponko_weather_noise(s.world.xz, 0.37);

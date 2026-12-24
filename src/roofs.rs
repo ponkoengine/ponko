@@ -2,7 +2,9 @@
 //! this looks down on the level's solid things from above, a few rays each
 //! frame, and keeps how high the topmost is over each quarter of a metre
 //! around the camera: the [`PrecipitationCover`] a game would have to make
-//! by hand.
+//! by hand. The same keeps wetness and snow off what is under a roof, but
+//! there only what has air under it is one: the box a game puts around a
+//! rock or a whole house is higher than they are, and snow lies on both.
 
 use glam::{IVec2, Vec2, Vec3};
 
@@ -27,6 +29,9 @@ const AGAIN: usize = 1_500;
 /// What isn't known yet counts as under a roof: rain that comes a moment
 /// late isn't noticed, rain in a room is.
 const UNKNOWN: f32 = f32::INFINITY;
+/// How many cells next to a roof still are under it if they are solid all
+/// the way down: the walls it lies on.
+const WALL: usize = 2;
 
 /// The roofs around the camera.
 pub(crate) struct Roofs {
@@ -34,6 +39,8 @@ pub(crate) struct Roofs {
     first: IVec2,
     cell: f32,
     heights: Vec<f32>,
+    /// Which of them have air under them.
+    roofs: Vec<bool>,
     /// What moves, as it was when its cells were looked at last.
     movers: Vec<Mover>,
     now: Vec<Mover>,
@@ -46,6 +53,8 @@ pub(crate) struct Roofs {
     seen: u64,
     /// `heights` as they are drawn.
     shown: PrecipitationCover,
+    /// Those that keep what lies under them dry.
+    shelter: PrecipitationCover,
     changed: bool,
 }
 
@@ -59,11 +68,14 @@ impl Roofs {
         };
         order.sort_by_key(middle);
         let heights = vec![UNKNOWN; cells];
+        let shown = PrecipitationCover::new(Vec2::ZERO, cell, SIDE as u32, &heights[..]);
         Self {
             first: IVec2::MAX,
             cell,
-            shown: PrecipitationCover::new(Vec2::ZERO, cell, SIDE as u32, &heights[..]),
+            shelter: shown.clone(),
+            shown,
             heights,
+            roofs: vec![false; cells],
             movers: Vec::new(),
             now: Vec::new(),
             order,
@@ -90,6 +102,7 @@ impl Roofs {
         self.first = first;
         self.changed = true;
         let old = std::mem::replace(&mut self.heights, vec![UNKNOWN; (SIDE * SIDE) as usize]);
+        let roofs = std::mem::replace(&mut self.roofs, vec![false; (SIDE * SIDE) as usize]);
         self.unknown = self.heights.len();
         for z in 0..SIDE {
             for x in 0..SIDE {
@@ -97,8 +110,10 @@ impl Roofs {
                 if from.min_element() < 0 || from.max_element() >= SIDE {
                     continue;
                 }
-                let height = old[(from.y * SIDE + from.x) as usize];
-                self.heights[(z * SIDE + x) as usize] = height;
+                let (from, to) = ((from.y * SIDE + from.x) as usize, (z * SIDE + x) as usize);
+                let height = old[from];
+                self.heights[to] = height;
+                self.roofs[to] = roofs[from];
                 self.unknown -= usize::from(height != UNKNOWN);
             }
         }
@@ -109,11 +124,37 @@ impl Roofs {
         let cell = IVec2::new(i as i32 % SIDE, i as i32 / SIDE) + self.first;
         let at = (cell.as_vec2() + 0.5) * self.cell;
         let from = Vec3::new(at.x, eye.y + ABOVE, at.y);
-        let height = physics.topmost(from, ABOVE + BELOW).unwrap_or(f32::NEG_INFINITY);
+        let top = physics.topmost(from, ABOVE + BELOW);
+        let roof = top.is_some_and(|y| physics.is_roof(Vec3::new(at.x, y, at.y), y - (eye.y - BELOW)));
+        let height = top.unwrap_or(f32::NEG_INFINITY);
         let known = &mut self.heights[i];
         self.unknown -= usize::from(*known == UNKNOWN);
-        self.changed |= *known != height;
+        self.changed |= *known != height || self.roofs[i] != roof;
         *known = height;
+        self.roofs[i] = roof;
+    }
+
+    /// The heights of the roofs and of the walls they lie on, and nothing
+    /// anywhere else.
+    fn sheltering(&self) -> std::sync::Arc<[f32]> {
+        let side = SIDE as usize;
+        let mut near = self.roofs.clone();
+        for (step, line) in [(1, side), (side, 1)] {
+            let before = near.clone();
+            for k in 0..side * side {
+                let (start, at) = (k / side * line, k % side);
+                let around = at.saturating_sub(WALL)..=(at + WALL).min(side - 1);
+                near[start + at * step] = around.into_iter().any(|at| before[start + at * step]);
+            }
+        }
+        let known = |(&height, &near): (&f32, &bool)| {
+            if near && height != UNKNOWN {
+                height
+            } else {
+                f32::NEG_INFINITY
+            }
+        };
+        self.heights.iter().zip(&near).map(known).collect()
     }
 
     /// Looks again where something moved. A large one is left to the round
@@ -175,24 +216,33 @@ impl Roofs {
         if changed {
             self.shown.corner = self.first.as_vec2() * self.cell;
             self.shown.heights = self.heights[..].into();
+            self.shelter.corner = self.shown.corner;
+            self.shelter.heights = self.sheltering();
         }
         changed
     }
 }
 
 /// Once a frame, before it is drawn: what is under a roof around the camera
-/// and around each window view's. Nothing is done where nothing falls,
-/// nothing is solid, or the game says itself where roofs are.
+/// and around each window view's. Nothing is done where nothing falls or
+/// lies, nothing is solid, or the game says itself where roofs are.
 pub(crate) fn update(ctx: &mut Ctx) {
     let scene = &mut ctx.scene3d;
     let falls = scene.precipitation.as_ref();
-    let falls = falls.filter(|p| p.cover.is_none() && (p.intensity > 0.0 || scene.weather.intensity > 0.0));
-    let (Some(falls), true) = (falls, ctx.physics3d.fixed_changes() > 0) else {
+    let own = falls.is_some_and(|p| p.cover.is_some());
+    let weather = &scene.weather;
+    let any = falls.is_some_and(|p| p.intensity > 0.0)
+        || weather.intensity > 0.0
+        || weather.wetness > 0.0
+        || weather.snow_cover > 0.0;
+    if own || !any || ctx.physics3d.fixed_changes() == 0 {
         scene.roofs.clear();
+        scene.shelters.clear();
         ctx.roofs.clear();
         return;
-    };
-    let cell = (2.0 * falls.radius / (SIDE - 2 * STEP) as f32).max(CELL);
+    }
+    let radius = falls.map_or(0.0, |p| p.radius);
+    let cell = (2.0 * radius / (SIDE - 2 * STEP) as f32).max(CELL);
     let cell = if cell.is_finite() { cell } else { CELL };
     let mut count = 0;
     for k in 0..=scene.views.len() {
@@ -215,11 +265,14 @@ pub(crate) fn update(ctx: &mut Ctx) {
         let changed = roofs.keep(&ctx.physics3d, eye);
         if count == scene.roofs.len() {
             scene.roofs.push(roofs.shown.clone());
+            scene.shelters.push(roofs.shelter.clone());
         } else if changed {
             scene.roofs[count] = roofs.shown.clone();
+            scene.shelters[count] = roofs.shelter.clone();
         }
         count += 1;
     }
     ctx.roofs.truncate(count);
     scene.roofs.truncate(count);
+    scene.shelters.truncate(count);
 }

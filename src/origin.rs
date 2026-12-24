@@ -281,6 +281,7 @@ pub fn shift(ctx: &mut Ctx, delta: Vec3) {
         ctx.physics3d.shift_origin(delta);
         ctx.roofs.clear(); // looked for again from the new origin
         ctx.scene3d.roofs.clear();
+        ctx.scene3d.shelters.clear();
     }
     crate::hierarchy::shift_drawn(&mut ctx.world, delta);
     crate::smooth::shift_origin(&mut ctx.world, delta);
