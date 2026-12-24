@@ -24,7 +24,7 @@ target and `wasm-bindgen-cli` at the version in `Cargo.lock`, see the guide's
 | `--pages-only` | Rewrite the pages without building (after editing `examples.json` or the page code). |
 
 The site is about 20 MB per example uncompressed (the game's `.wasm` and a
-copy of `assets/`); the 50 examples come to about 1.1 GB in 4,855 files, the
+copy of `assets/`); the 52 examples come to about 1.1 GB in 4,855 files, the
 largest a 23.2 MiB `.wasm` (`shard_grove`), on `main` in November 2026.
 
 ## Adding an example: one line
@@ -56,7 +56,7 @@ its required features, and sits on one line.
 Every example with a window that shows something on its own or with a
 mouse and keyboard is listed. Left out: those without a picture (`headless`,
 `ecs`, `action_map`, `net_messages`, `net_replication`, `net_prediction`,
-`navmesh3d`, `ffi_bench`, `validation_bundle`; `navmesh3d_bake` prints how
+`navmesh3d`, `ffi_bench`; `navmesh3d_bake` prints how
 long a bake took and reads and writes a `.nav` file with `std::fs`, which a
 browser doesn't have; `audio3d` and `audio_mixer` are sounds with an empty
 scene; `window` draws nothing), those that need

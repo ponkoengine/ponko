@@ -808,7 +808,7 @@ pub struct Physics3D {
     /// by mesh id and scale, while a collider holds them.
     scaled_meshes: std::collections::HashMap<(u32, [u32; 3]), std::sync::Weak<dyn rapier3d::parry::shape::Shape>>,
     /// The id each mesh slot was last given out as, and the freed ones.
-    mesh_ids: crate::handle::SlotIds,
+    mesh_ids: ponko_base::slots::SlotIds,
     /// Reused by the character controller.
     character: character::Scratch,
     /// Reused when posing ragdolls.
@@ -959,7 +959,7 @@ impl Physics3D {
             events: Vec::new(),
             meshes: Vec::new(),
             scaled_meshes: std::collections::HashMap::new(),
-            mesh_ids: crate::handle::SlotIds::default(),
+            mesh_ids: ponko_base::slots::SlotIds::default(),
             character: character::Scratch::default(),
             ragdolls: Vec::new(),
             contact_table: Vec::new(),
@@ -1536,7 +1536,7 @@ impl Physics3D {
 
     fn add_shape(&mut self, shape: rp::SharedShape, offset: Vec3) -> CollisionMesh {
         let id = self.mesh_ids.make(self.meshes.len(), "collision mesh");
-        let slot = (id & crate::handle::INDEX_MASK) as usize;
+        let slot = (id & ponko_base::slots::INDEX_MASK) as usize;
         let made = MeshSlot {
             shape: Some(shape),
             offset,

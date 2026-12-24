@@ -26,8 +26,6 @@ mod own_settings;
 mod plugin;
 mod project;
 pub(crate) use own_settings::OwnSettings;
-#[cfg(feature = "window")]
-pub(crate) mod refresh_range;
 mod server;
 #[cfg(test)]
 mod startup_stack_tests;
@@ -570,6 +568,7 @@ fn run_setups(setups: Vec<SetupFn>, ctx: &mut Ctx) -> Result<Vec<SystemFn>, crat
     project::before_setups(ctx);
     let there = ctx.world.len();
     for setup in setups {
+        ctx.follow_save_version();
         frame_fns.extend(setup(ctx)?);
         ctx.apply_commands();
         ctx.follow_settings();
@@ -872,6 +871,7 @@ fn before_tick(ctx: &mut Ctx, tick: u64) {
     let time = ctx.net.replication.level_time();
     let time = time.unwrap_or_else(|| tick as f64 * f64::from(dt));
     crate::moving_platform::before_tick(&mut ctx.world, time, dt);
+    crate::path::before_tick(ctx, dt);
 }
 
 /// Predicted steps are about to run: the level they ask is what the last
@@ -2364,7 +2364,7 @@ impl Game {
         mode: crate::ui::ScreenMode,
         build: impl FnMut(&mut Ctx) -> crate::ui::UiId + 'static,
     ) -> Self {
-        let work = crate::state::state_screen(state.clone(), mode, build);
+        let work = crate::state::state_screen(state.clone(), Some(mode), build);
         self.on_enter(state.clone(), work.enter)
             .on_exit(state, work.exit)
             .system(work.frame)
@@ -2393,6 +2393,34 @@ impl Game {
     pub fn state_screen_file<S: crate::state::States>(self, state: S, path: &str, mode: crate::ui::ScreenMode) -> Self {
         let path = path.to_string();
         self.state_screen(state, mode, move |ctx| ctx.ui.load(&path))
+    }
+
+    /// A HUD from a UI file ([`Ui::open_hud`](crate::ui::Ui::open_hud)): up
+    /// as long as the game is in `state`, also under a pause menu that was
+    /// pushed over it. It takes no input, so Escape and the arrow keys are the
+    /// game's. [`Ui::file_screen`](crate::ui::Ui::file_screen) gives it to the
+    /// system that puts its values in.
+    ///
+    /// ```no_run
+    /// use ponko::prelude::*;
+    /// # #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+    /// # enum Screen { Title, Playing }
+    /// Game::new("t", 800, 600)
+    ///     .state(Screen::Title)
+    ///     .state_hud(Screen::Playing, "ui/hud.json")
+    ///     .run();
+    /// ```
+    ///
+    /// # Panics
+    /// If the game has no state of type `S` yet: call [`state`](Self::state)
+    /// first.
+    #[track_caller]
+    pub fn state_hud<S: crate::state::States>(self, state: S, path: &str) -> Self {
+        let path = path.to_string();
+        let work = crate::state::state_screen(state.clone(), None, move |ctx| ctx.ui.load(&path));
+        self.on_enter(state.clone(), work.enter)
+            .on_exit(state, work.exit)
+            .system(work.frame)
     }
 
     /// Whether [`state`](Self::state) gave the game a state of type `S`:
@@ -4484,7 +4512,7 @@ impl Game {
                 observe(&mut ctx, tick_start.elapsed());
             }
         }
-        ctx.save_settings();
+        ctx.before_leaving();
         let report = warmup.map(|_| ctx.perf.report());
         Ok((std::mem::take(&mut ctx.world), report))
     }

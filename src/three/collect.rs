@@ -329,7 +329,7 @@ pub(crate) struct Frame3D {
     /// skinned models.
     pub override_base: u32,
     /// `ctx.debug`'s 3D lines this frame (only the main frame has these).
-    pub debug_lines: crate::debug::GpuLines,
+    pub debug_lines: crate::render::line_lists::GpuLines,
     /// Each view's instances, and what they were collected from.
     lists: Lists,
     tracked: Tracked,
@@ -874,7 +874,7 @@ impl Frame3D {
         }
         self.decals.records.clear();
         self.decals.lists.clear();
-        self.decal_array = assets.decal_array.map(|a| a.id & crate::handle::INDEX_MASK);
+        self.decal_array = assets.decal_array.map(|a| a.id & ponko_base::slots::INDEX_MASK);
         if assets.decals_supported && !self.models_only {
             self.decals.collect(
                 world,

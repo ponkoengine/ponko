@@ -14,10 +14,11 @@ use std::sync::Arc;
 use super::OrmMaps;
 use glam::{Mat3, Mat4, Quat, Vec2, Vec3};
 
-use super::gltf_ext::{self, ModelCamera, ModelLight, UvMapping};
+use super::gltf_ext::{self, ModelCamera, UvMapping};
 use super::gltf_levels;
 use super::gltf_motion::{FileMotion, NodeSkin};
 use super::{Blend, MeshData, MorphTarget, SkeletonJoint, Transform3D};
+use super::{ModelLight, to_srgb};
 use crate::assets::beside;
 use crate::color::Color;
 use crate::import::ModelSettings;
@@ -2773,17 +2774,6 @@ pub(super) fn char_boundary(text: &str, at: usize) -> usize {
         at += 1;
     }
     at
-}
-
-pub(super) fn to_srgb(linear: f32) -> f32 {
-    // Exact for white, which the formula misses by a rounding step.
-    if linear == 1.0 {
-        1.0
-    } else if linear <= 0.003_130_8 {
-        linear * 12.92
-    } else {
-        1.055 * linear.powf(1.0 / 2.4) - 0.055
-    }
 }
 
 #[cfg(test)]

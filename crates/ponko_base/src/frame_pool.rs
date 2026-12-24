@@ -14,32 +14,18 @@
 /// result: here natively (and on a web worker, or a page without threads),
 /// through the web runner from the page's thread.
 #[inline]
-pub(crate) fn run<R: Send>(op: impl FnOnce() -> R + Send) -> R {
+pub fn run<R: Send>(op: impl FnOnce() -> R + Send) -> R {
     #[cfg(feature = "bench-internals")]
     SHARED_RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    #[cfg(all(target_arch = "wasm32", target_feature = "atomics"))]
-    return crate::web_threads::on_frame_pool(op);
-    #[cfg(not(all(target_arch = "wasm32", target_feature = "atomics")))]
-    op()
+    ponko_ecs::pool::run(op)
 }
 
 /// The threads a pass started on this thread gets through [`run`]: rayon's
 /// natively, the frame pool's on a web page with threads, 1 on a web page
 /// without. A pass cuts its work into pieces for this many.
 #[inline]
-pub(crate) fn threads() -> usize {
-    #[cfg(not(target_arch = "wasm32"))]
-    return rayon::current_num_threads();
-    #[cfg(all(target_arch = "wasm32", target_feature = "atomics"))]
-    return if crate::web_threads::on_worker() {
-        rayon::current_num_threads()
-    } else {
-        crate::web_threads::frame_threads().max(1)
-    };
-    // Without threads rayon isn't asked: that would set up a pool of the
-    // page's own thread for nothing.
-    #[cfg(all(target_arch = "wasm32", not(target_feature = "atomics")))]
-    return 1;
+pub fn threads() -> usize {
+    ponko_ecs::pool::threads()
 }
 
 /// Whether the engine's passes with a size threshold share their work out
@@ -76,9 +62,9 @@ pub fn set_sharing(sharing: Sharing) {
 }
 
 /// Whether a pass shares its work out: `by_threshold`, the pass's own
-/// decision, unless a benchmark forced it ([`set_sharing`]).
+/// decision, unless a benchmark forced it (`set_sharing`).
 #[inline]
-pub(crate) fn share(by_threshold: impl FnOnce() -> bool) -> bool {
+pub fn share(by_threshold: impl FnOnce() -> bool) -> bool {
     #[cfg(feature = "bench-internals")]
     match SHARING.load(std::sync::atomic::Ordering::Relaxed) {
         1 => return false,

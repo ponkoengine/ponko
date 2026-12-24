@@ -355,7 +355,7 @@ fn a_material_reading_a_freed_texture_stays_white_after_its_slot_is_reused() {
     assert!(grey(freed), "white (lit grey) once freed: {freed:?}");
 
     let green = rig.texture([0, 255, 0, 255]);
-    let slot = crate::handle::INDEX_MASK;
+    let slot = ponko_base::slots::INDEX_MASK;
     assert_eq!(green.id & slot, red.id & slot, "the new texture takes the slot");
     assert_ne!(green, red);
     rig.renderer

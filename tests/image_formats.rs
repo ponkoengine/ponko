@@ -76,6 +76,17 @@ fn png_always_loads() {
     assert_eq!((texture.width(), texture.height()), (5, 3));
 }
 
+#[cfg(feature = "image-exr")]
+#[test]
+fn an_openexr_picture_loads_as_a_texture() {
+    let mut bytes = Vec::new();
+    image::Rgb32FImage::from_pixel(5, 3, image::Rgb([0.5; 3]))
+        .write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::OpenExr)
+        .unwrap();
+    let texture = load("a.exr", &bytes).unwrap();
+    assert_eq!((texture.width(), texture.height()), (5, 3));
+}
+
 #[test]
 fn garbage_is_a_decode_error_not_a_missing_feature() {
     let err = load("a.png", b"this is not an image").unwrap_err();

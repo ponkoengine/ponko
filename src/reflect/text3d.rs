@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::names::Names;
+use super::parts::{Part, share};
 use super::{ByFile, add_by_file};
 use crate::color::Color;
 use crate::d3::Text as Text3D;
@@ -18,6 +19,8 @@ pub(crate) const NAME: &str = "Text3D";
 
 /// The file names of the fonts loaded with `Graphics::load_font`.
 pub(crate) type FontNames = Names<Font>;
+
+::inventory::submit! { Part::Shared(share::<FontNames>) }
 
 #[derive(Describe, Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
 #[serde(rename_all = "lowercase")]

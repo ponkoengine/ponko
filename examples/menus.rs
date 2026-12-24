@@ -65,14 +65,9 @@ fn main() {
         .state(Screen::Title)
         .state_screen_file(Screen::Title, TITLE, ScreenMode::Modeless)
         .state_screen_file(Screen::Paused, PAUSE, ScreenMode::Modal)
+        .state_hud(Screen::Playing, HUD)
         .on_enter(Screen::Playing, |ctx: &mut Ctx| {
             ctx.world.insert_resource(Round::default());
-            ctx.ui.open_hud(HUD);
-        })
-        .on_exit(Screen::Playing, |ctx: &mut Ctx| {
-            if let Some(hud) = ctx.ui.file_screen(HUD) {
-                ctx.ui.close(hud);
-            }
         })
         .setup(setup)
         .sim_system(play)

@@ -159,6 +159,7 @@ impl Rig {
         let ctx = &mut self.ctx;
         let mut skins = std::mem::take(&mut self.frame.skins);
         skins.motion = self.keep_poses;
+        crate::three::joints::pose_skeletons(&mut ctx.world, &mut skins, &ctx.gfx.assets3d);
         skins.collect(&mut ctx.world, &ctx.gfx.assets3d);
         self.frame.motion.enabled = true;
         // What `Graphics::reset_motion` asked for since the last frame.

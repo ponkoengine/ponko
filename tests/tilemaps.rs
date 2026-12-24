@@ -313,6 +313,18 @@ fn spawned(name: &str, options: LevelOptions, at: Vec2) -> World {
 }
 
 #[test]
+fn a_line_drawn_on_an_object_layer_is_a_path_to_go_along() {
+    let mut world = spawned("level.tmj", LevelOptions::default(), Vec2::ZERO);
+    let mut lines = world.query::<(&LevelObject, &Path)>();
+    let (object, path) = lines.iter().find(|(o, _)| o.name == "Path").expect("the line");
+    let ObjectShape::Polyline(points) = &object.shape else {
+        panic!("{:?}", object.shape)
+    };
+    let own: Vec<Vec2> = path.points().iter().map(|p| p.truncate()).collect();
+    assert_eq!((&own, path.is_closed()), (points, false));
+}
+
+#[test]
 fn spawned_tmx_layers_become_tile_maps_stacked_by_z() {
     let mut world = spawned("level.tmx", LevelOptions::default(), vec2(100.0, 0.0));
     let mut maps: Vec<(String, f32, Vec2, Vec2)> = world
