@@ -194,7 +194,8 @@ impl Router {
             let place = (at - seat.placed.corner) / seat.placed.per_point.max(0.001);
             self.picked.push((player, place));
             self.picks = false;
-            self.ctx.request_repaint();
+            // What comes next is in the inspector.
+            self.give(None);
             return Press::Pick;
         }
         if self.focus != Some(player) {

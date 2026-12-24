@@ -15,6 +15,7 @@ mod document;
 mod dots;
 mod editor;
 mod editors;
+mod elsewhere;
 mod entities;
 mod fields;
 mod files;

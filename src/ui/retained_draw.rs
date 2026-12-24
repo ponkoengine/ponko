@@ -166,6 +166,13 @@ impl Ctx {
                     if self.gfx.font_fallbacks(font).is_empty() {
                         self.gfx.set_font_fallbacks(font, &[crate::text::Font::DEFAULT]);
                     }
+                    // Text of the language that has no key (a player's name, the
+                    // engine's own menus) is drawn with the built-in font.
+                    let mut others = self.gfx.font_fallbacks(crate::text::Font::DEFAULT).to_vec();
+                    if font != crate::text::Font::DEFAULT && !others.contains(&font) {
+                        others.push(font);
+                        self.gfx.set_font_fallbacks(crate::text::Font::DEFAULT, &others);
+                    }
                     strings.set_font(&language, font);
                 }
                 Err(e) => eprintln!("ponko: the {language} string table's font: {e}"),

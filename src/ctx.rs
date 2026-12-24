@@ -475,6 +475,8 @@ pub struct Ctx {
     /// # }
     /// ```
     pub settings: crate::settings::Settings,
+    /// The options page, while it is open.
+    pub(crate) options: Option<Box<crate::options::Open>>,
 }
 
 impl Ctx {
@@ -495,6 +497,7 @@ impl Ctx {
         crate::reflect::WorldReflect::reflect::<crate::d2::Transform>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::attach::Attached>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::scene::PrefabParts>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::level_memory::BelongsToLevel>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::net::Shared>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::Children>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::EntityName>(&mut world);
@@ -685,6 +688,7 @@ impl Ctx {
             debug: crate::debug::DebugDraw::default(),
             storage: crate::storage::Storage::default(),
             settings: Default::default(),
+            options: None,
         };
         ctx.gfx.ui_files.lend(&mut ctx.ui);
         ctx.window.set_logical_size(window_size);

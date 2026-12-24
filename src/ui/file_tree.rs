@@ -231,6 +231,8 @@ pub(super) struct Opened {
     untold: Vec<String>,
     /// Its nodes go once it is closed ([`Ui::open`]).
     goes: bool,
+    /// The nodes that its file names neighbours of.
+    routed: Vec<UiId>,
     /// Frames it has been up, and has been closed again.
     up: u32,
     gone: u32,
@@ -360,7 +362,7 @@ impl UiFiles {
 
     /// The text of file `path`; a game is also told when it changes.
     pub(super) fn read(&self, path: &str) -> Result<String, Error> {
-        HOMES.with_borrow(|homes| match homes.iter().find(|h| Some(h.id) == self.home) {
+        let found = HOMES.with_borrow(|homes| match homes.iter().find(|h| Some(h.id) == self.home) {
             Some(home) => {
                 if let Some(place) = crate::assets::place_of(&home.sources, path) {
                     home.watcher.watch(path, place, crate::hot_reload::Asset::UiFile);
@@ -368,7 +370,18 @@ impl UiFiles {
                 home.sources.find(path)?.into_text(path)
             }
             None => Sources::default().find(path)?.into_text(path),
-        })
+        });
+        // The engine's own, which a game can have instead.
+        match crate::options::ready_file(path) {
+            Some(ready)
+                if found
+                    .as_ref()
+                    .is_err_and(|e| e.kind() == crate::error::ErrorKind::NotFound) =>
+            {
+                Ok(ready.to_string())
+            }
+            _ => found,
+        }
     }
 }
 
@@ -496,6 +509,7 @@ impl Ui {
             told: Vec::new(),
             untold: Vec::new(),
             goes: false,
+            routed: Vec::new(),
             up: 0,
             gone: 0,
         });
@@ -639,6 +653,13 @@ impl Ui {
         }
     }
 
+    /// [`find_in`](Self::find_in) for a name that a file may well not have.
+    pub(crate) fn find_if_there(&self, screen: UiId, name: &str) -> Option<UiId> {
+        let file = self.files.open.iter().find(|f| f.root == screen)?;
+        let id = file.named(name)?.id;
+        self.node(id).map(|_| id)
+    }
+
     /// The node named `name` in a screen from a file. `None` if you removed
     /// it, or if there is none, which is told once with the names there are.
     /// ```no_run
@@ -649,11 +670,14 @@ impl Ui {
     /// # }
     /// ```
     pub fn find_in(&mut self, screen: UiId, name: &str) -> Option<UiId> {
-        let at = self.files.open.iter().position(|f| f.root == screen)?;
-        if let Some(b) = self.files.open[at].named(name) {
-            return self.node(b.id).map(|_| b.id);
+        if let Some(found) = self.find_if_there(screen, name) {
+            return Some(found);
         }
+        let at = self.files.open.iter().position(|f| f.root == screen)?;
         let file = &mut self.files.open[at];
+        if file.named(name).is_some() {
+            return None; // removed since
+        }
         if !file.told.iter().any(|t| t == name) {
             file.told.push(name.to_string());
             // One in a part with no name has none for code.
@@ -757,6 +781,7 @@ impl Ui {
                 n.initial_focus = first;
             }
         }
+        self.route(at);
         for name in other {
             self.show_name(at, &name);
         }
@@ -772,6 +797,33 @@ impl Ui {
             .collect();
         self.locale.dirty = true;
         self.refill(root);
+    }
+
+    /// Has the focus go the ways that opened file `at` names.
+    fn route(&mut self, at: usize) {
+        use super::UiDirection::{Down, Left, Right, Up};
+        for id in std::mem::take(&mut self.files.open[at].routed) {
+            for way in [Up, Down, Left, Right] {
+                self.set_neighbor(id, way, None);
+            }
+        }
+        let file = &self.files.open[at];
+        let mut ways = Vec::new();
+        for b in &file.built {
+            for (way, name) in b.node.neighbors() {
+                let way = match way {
+                    "up" => Up,
+                    "down" => Down,
+                    "left" => Left,
+                    _ => Right,
+                };
+                ways.extend(file.named(name).map(|near| (b.id, way, near.id)));
+            }
+        }
+        for (id, way, near) in ways {
+            self.set_neighbor(id, way, Some(near));
+            self.files.open[at].routed.push(id);
+        }
     }
 
     /// Stands for a file that can't be read, so that a menu isn't just

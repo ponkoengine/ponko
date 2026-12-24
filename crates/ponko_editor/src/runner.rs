@@ -81,6 +81,8 @@ pub enum Event {
     /// The list of `ponko::reflect::component_list`.
     Components(Value),
     GameStarted,
+    /// A game that somebody else started can be looked into; its name.
+    Attached(String),
     GameLine(usize, String),
     /// What `live.look` answered to a player's [`Sight`].
     Looked(usize, Value),
@@ -138,6 +140,8 @@ struct Running {
     handle: Handle,
     /// It was asked to end.
     leaving: bool,
+    /// Its name, if somebody else started it.
+    elsewhere: Option<String>,
 }
 
 /// What belongs to the open project.
@@ -358,7 +362,51 @@ impl Runner {
         }
     }
 
-    /// Ends the games, and the wait for a new one.
+    /// Looks into the game that says in `file` how it is reached. Whether it
+    /// could: not while another one runs.
+    pub fn attach(&mut self, file: &Path, name: &str) -> bool {
+        if self.is_playing() {
+            return false;
+        }
+        let (id, handle) = (id(), Handle::default());
+        let (orders, inbox) = channel();
+        let sight = Arc::default();
+        let worker = Worker {
+            sight: Arc::clone(&sight),
+            id,
+            player: 0,
+            root: PathBuf::new(),
+            run: PathBuf::new(),
+            send: self.send.clone(),
+            ctx: self.ctx.clone(),
+            handle: handle.clone(),
+            elsewhere: Some(file.to_path_buf()),
+        };
+        spawn("game", move || {
+            worker.stay(&inbox);
+            worker.tell(Report::Ended(worker.id, None));
+        });
+        self.games.push(Running {
+            id,
+            game: Game::default(),
+            orders,
+            sight,
+            handle,
+            leaving: false,
+            elsewhere: Some(name.to_string()),
+        });
+        self.events.push(Event::Attached(name.to_string()));
+        true
+    }
+
+    /// The name of the game that is looked into, if somebody else started it.
+    pub fn attached(&self) -> Option<&str> {
+        let mut games = self.games.iter().filter(|r| !r.leaving);
+        games.find_map(|r| r.elsewhere.as_deref())
+    }
+
+    /// Ends the games, and the wait for a new one. One that somebody else
+    /// started goes on by itself.
     pub fn stop(&mut self) {
         // A build that only Play asked for goes on: it is needed next time.
         self.next = None;
@@ -547,6 +595,7 @@ impl Runner {
                 send: self.send.clone(),
                 ctx: self.ctx.clone(),
                 handle: handle.clone(),
+                elsewhere: None,
             };
             spawn("game", move || worker.play(command, &inbox));
             self.games.push(Running {
@@ -559,6 +608,7 @@ impl Runner {
                 sight,
                 handle,
                 leaving: false,
+                elsewhere: None,
             });
         }
     }
@@ -769,7 +819,7 @@ impl Drop for Runner {
     }
 }
 
-fn spawn(name: &str, work: impl FnOnce() + Send + 'static) {
+pub fn spawn(name: &str, work: impl FnOnce() + Send + 'static) {
     if let Err(error) = std::thread::Builder::new().name(name.into()).spawn(work) {
         eprintln!("ponko editor: can't start a thread: {error}");
     }
@@ -861,6 +911,8 @@ struct Worker {
     ctx: egui::Context,
     handle: Handle,
     sight: Arc<Mutex<Option<Sight>>>,
+    /// The file of a game that somebody else started.
+    elsewhere: Option<PathBuf>,
 }
 
 impl Worker {
@@ -941,8 +993,12 @@ impl Worker {
         let started = Instant::now();
         let mut leave: Option<Instant> = None;
         let mut asked = Asked::default();
+        // Whether a game that isn't ours was paused before.
+        let mut was_paused = None;
         loop {
-            if let Some(status) = self.handle.ended() {
+            if self.elsewhere.is_none()
+                && let Some(status) = self.handle.ended()
+            {
                 return status;
             }
             if leave.is_some_and(|since| since.elapsed() > PATIENCE) {
@@ -950,7 +1006,13 @@ impl Worker {
                 return None;
             }
             if remote.is_none() {
-                remote = Remote::find(&self.run);
+                remote = match &self.elsewhere {
+                    Some(file) => Remote::open(file),
+                    None => Remote::find(&self.run),
+                };
+                if remote.is_none() && self.elsewhere.is_some() {
+                    return Some(0);
+                }
             }
             let ready = remote.is_some() && leave.is_none();
             let sight = self.sight.lock().unwrap_or_else(PoisonError::into_inner).clone();
@@ -972,10 +1034,18 @@ impl Worker {
                     }
                     asked = Asked::default();
                     if quit {
+                        if self.elsewhere.is_some() {
+                            self.let_go(remote, was_paused);
+                            return Some(0);
+                        }
                         leave = Some(Instant::now());
                         self.ask_to_quit(&mut remote);
                         continue;
                     }
+                }
+                Ok(Order::Quit) | Err(RecvTimeoutError::Disconnected) if self.elsewhere.is_some() => {
+                    self.let_go(remote, was_paused);
+                    return Some(0);
                 }
                 Ok(Order::Quit) | Err(RecvTimeoutError::Disconnected) if leave.is_none() => {
                     leave = Some(Instant::now());
@@ -1014,6 +1084,7 @@ impl Worker {
                         time: info["sim_time"].as_f64().unwrap_or(0.0),
                         silent: None,
                     };
+                    was_paused.get_or_insert(last.paused);
                     self.tell(Report::Info(self.id, last.clone()));
                 }
                 Some(Err(Silence::Late)) => {
@@ -1039,6 +1110,15 @@ impl Worker {
             && !why.contains("does not exist")
         {
             self.tell(Report::Refused(self.id, why));
+        }
+    }
+
+    /// Leaves a game as it was found: whoever plays it can't resume it.
+    fn let_go(&self, remote: Option<Remote>, was_paused: Option<bool>) {
+        let Some(mut remote) = remote else { return };
+        let _ = remote.call("live.look", &json!({ "pick": false }));
+        if was_paused == Some(false) {
+            let _ = remote.call("sim.resume", &json!({}));
         }
     }
 

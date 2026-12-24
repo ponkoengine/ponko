@@ -23,6 +23,7 @@ ponko_steam_lobby_metadata        # same
 ponko_steam_start                 # starts the real Steam client; the services before it are tested in tests/steam_services.rs
 
 # No test yet: they run headless, so write one when you work on them.
+ponko_backdrop_component                 # no test yet
 ponko_behind_character                   # no test yet
 ponko_behind_vehicle                     # no test yet
 ponko_class_object_i64                   # no test yet

@@ -345,7 +345,7 @@ Pages).
 - More levels: make another map in Tiled and spawn it when the flag is
   reached; `LevelOptions` can turn objects into [prefabs](scenes.md).
 - Animation: a [sprite sheet](tiles.md#sprite-sheets) for the crab's walk.
-- A settings screen with volume and key rebinding: the reference game
-  [Coin Dash](packaging.md#ui-scaling-rebinding-and-navigation) has one.
+- A settings screen with volume, language and keys: the engine has one, see
+  [Options page](options-page.md).
 - A bigger platformer, start to finish: [Ember Hop](ember-hop.md).
 - [Tutorial: a first 3D game](tutorial-3d.md) builds a 3D game the same way.

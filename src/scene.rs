@@ -18,7 +18,7 @@ use glam::Vec2;
 use ponko_ecs::{Component, Entity};
 
 mod level;
-pub(crate) use level::came_back;
+pub(crate) use level::{came_back, changes, leave_out_placed, placed_by_parent};
 mod prefab;
 mod text;
 pub(crate) use prefab::{PrefabEntry, PrefabFile, PrefabFiles};
@@ -340,6 +340,7 @@ impl Ctx {
         #[cfg(feature = "3d")]
         self.gltf_before_world_load(save);
         crate::timers::before_world_load(&mut self.world, save);
+        self.levels_before_world_load(save);
         // Migrated first, so the assets are found under the current names.
         let save = crate::reflect::migrate_save(&self.world, save)?;
         self.load_assets_named(&save, Missing::StandsIn)?;
@@ -395,6 +396,7 @@ impl Ctx {
             code.follow(&self.world);
             self.world.insert_resource(code);
         }
+        self.open_saved_levels(&save);
         self.net.replication.world_replaced(&mut self.world);
         self.dress_replicas();
         match change.seconds {
@@ -584,6 +586,10 @@ impl Ctx {
         let mut todo = vec![root];
         while let Some(e) = todo.pop() {
             todo.extend(self.world.children(e));
+            if self.world.has::<crate::tilemap::LevelRoot>(e) || self.world.has::<crate::level_memory::Entered>(e) {
+                let belong = self.world.query_ref::<(Entity, &crate::level_memory::BelongsToLevel)>();
+                todo.extend(belong.iter().filter(|(_, of)| of.0 == e).map(|(e, _)| e));
+            }
             if let Some(level) = self.world.get::<crate::tilemap::LevelRoot>(e) {
                 todo.extend(&level.entities);
             }
@@ -965,7 +971,7 @@ fn field_names(json: &Value, component: &str, field: &str, out: &mut Vec<String>
 /// there's none).
 /// Whether `path` names a glTF file (`.gltf` or `.glb`), which
 /// [`Ctx::spawn_prefab`](crate::ctx::Ctx::spawn_prefab) spawns as a scene.
-fn is_gltf(path: &str) -> bool {
+pub(crate) fn is_gltf(path: &str) -> bool {
     let ext = std::path::Path::new(path).extension().and_then(|e| e.to_str());
     ext.is_some_and(|e| e.eq_ignore_ascii_case("gltf") || e.eq_ignore_ascii_case("glb"))
 }

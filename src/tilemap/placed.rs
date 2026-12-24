@@ -83,7 +83,7 @@ impl TileMapFile {
 /// let door = LevelTile::new(0, 12); // tile 12 of the level's first tileset
 /// let mirrored = LevelTile { flip: TileMap::FLIP_X, ..door };
 /// ```
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct LevelTile {
     /// Index into [`Level::tilesets`].
     pub tileset: u16,
@@ -132,6 +132,9 @@ struct Cells {
     grids: HashMap<usize, Grid>,
     /// Layers whose colliders are out of date.
     stale: BTreeSet<usize>,
+    /// The cells changed since the level was spawned, by layer, if somebody
+    /// wants to know.
+    changed: Option<HashMap<(usize, IVec2), Option<LevelTile>>>,
 }
 
 impl LevelCells {
@@ -142,7 +145,12 @@ impl LevelCells {
             }
         }
         let (grids, stale) = Default::default();
-        Self(Some(Box::new(Cells { level, grids, stale })))
+        Self(Some(Box::new(Cells {
+            level,
+            grids,
+            stale,
+            changed: None,
+        })))
     }
 }
 
@@ -375,6 +383,9 @@ impl Cells {
             }
             let tile = tile.map(|t| LevelTile { flip: t.flip & 7, ..t });
             grid.tiles[i] = tile.unwrap_or(LevelTile::NONE);
+            if let Some(changed) = &mut self.changed {
+                changed.insert((layer, cell), tile);
+            }
             cells.push(((cell - of.origin).as_uvec2(), tile));
         }
         if !grid.under.is_empty() {
@@ -464,7 +475,8 @@ impl Ctx {
     /// past the edge of the map; one that is infinite in Tiled gets larger.
     ///
     /// The file stays as it is: spawning it again gives the level as it was
-    /// drawn.
+    /// drawn. A level that was [entered](Self::enter_level) remembers its
+    /// changed cells.
     ///
     /// ```no_run
     /// # use ponko::prelude::*;
@@ -485,6 +497,43 @@ impl Ctx {
     pub fn set_level_tiles(&mut self, root: Entity, layer: usize, tiles: &[(IVec2, Option<LevelTile>)]) -> bool {
         self.with_cells(root, |cells, ctx| cells.set(ctx, root, layer, tiles))
             .unwrap_or(false)
+    }
+
+    /// From now on, notes which cells of the level at `root` change.
+    pub(crate) fn log_level_tiles(&mut self, root: Entity) {
+        self.with_cells(root, |cells, _| cells.changed = Some(HashMap::new()));
+    }
+
+    /// The cells noted since [`log_level_tiles`](Self::log_level_tiles), with
+    /// their layers' names.
+    pub(crate) fn changed_level_tiles(&self, root: Entity) -> Vec<(String, [i32; 2], Option<LevelTile>)> {
+        let Some(cells) = self.level_cells(root) else {
+            return Vec::new();
+        };
+        let mut out: Vec<_> = cells
+            .changed
+            .iter()
+            .flatten()
+            .filter_map(|(&(layer, cell), tile)| {
+                Some((cells.level.layers.get(layer)?.name.clone(), cell.to_array(), *tile))
+            })
+            .collect();
+        out.sort_unstable_by(|a, b| (&a.0, a.1).cmp(&(&b.0, b.1)));
+        out
+    }
+
+    /// Puts `tiles` back that [`changed_level_tiles`](Self::changed_level_tiles)
+    /// gave.
+    pub(crate) fn bring_level_tiles(&mut self, root: Entity, tiles: &[(String, [i32; 2], Option<LevelTile>)]) {
+        for layer in tiles.chunk_by(|a, b| a.0 == b.0) {
+            if let Some(index) = self.level_layer(root, &layer[0].0) {
+                let cells: Vec<_> = layer
+                    .iter()
+                    .map(|(_, cell, t)| (IVec2::from_array(*cell), *t))
+                    .collect();
+                self.set_level_tiles(root, index, &cells);
+            }
+        }
     }
 
     /// Makes the colliders of the layers of the level at `root` that changed

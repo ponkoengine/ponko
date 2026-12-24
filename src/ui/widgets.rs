@@ -525,6 +525,8 @@ impl Ui {
             UiWidget::Panel,
             UiLayout::unstable_custom(Style {
                 flex_direction: FlexDirection::Row,
+                // More rows of tabs in a narrow window.
+                flex_wrap: FlexWrap::Wrap,
                 gap: Size::length(spacing * 0.5),
                 flex_shrink: 0.0,
                 ..Default::default()

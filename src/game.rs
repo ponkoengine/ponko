@@ -3733,7 +3733,7 @@ impl Game {
         let now = ctx.time.elapsed();
         ctx.net
             .begin_frame(now, &mut ctx.world, &mut ctx.events, &mut ctx.storage);
-        ctx.enter_level();
+        ctx.enter_shared_level();
         ctx.dress_replicas();
         ctx.frame_begin_services();
         self.begin_timings(ctx);
@@ -3782,6 +3782,7 @@ impl Game {
             .run_list(&mut self.draw_systems, 3, ctx, n_sim + n_frame + n_late, None);
         // Input the last system fed reaches the UI in this frame too.
         ctx.feed_ui_same_frame();
+        ctx.drive_options();
         ctx.settings_frame();
         if ctx.time.sim_tick() == first_tick {
             ctx.input
@@ -3985,6 +3986,8 @@ impl Game {
             .run_list(&mut self.draw_systems, 3, ctx, n_sim + n_frame + n_late, None);
         // Input the last system fed reaches the UI in this frame too.
         ctx.feed_ui_same_frame();
+        ctx.drive_options();
+        ctx.settings_frame();
         end_timings(ctx);
         let frame = self.systems.iter().chain(&self.late_systems).chain(&self.draw_systems);
         forget_seen_removals(ctx, self.sim_systems.iter().chain(frame));
@@ -4387,7 +4390,7 @@ impl Game {
             let now = ctx.time.elapsed();
             ctx.net
                 .begin_frame(now, &mut ctx.world, &mut ctx.events, &mut ctx.storage);
-            ctx.enter_level();
+            ctx.enter_shared_level();
             ctx.dress_replicas();
             if let Some(control) = &control {
                 control.poll(&mut ctx);

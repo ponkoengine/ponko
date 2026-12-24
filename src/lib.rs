@@ -295,11 +295,13 @@ pub mod math;
 #[cfg_attr(not(feature = "3d"), allow(dead_code))] // the game's limit is for 3D textures
 mod mip_limit;
 pub mod mods;
+pub mod options;
 pub mod pointer;
 
 pub mod import;
 #[cfg(feature = "inspector")]
 mod inspector;
+pub mod level_memory;
 mod light2d;
 mod logs;
 mod material_file;

@@ -29,7 +29,7 @@ are written in `STABILITY.md`; here they are again:
   `python3 scripts/maturity.py` fails when a chapter or a top-level module
   has no level, and regenerates the list and the module docs (`--write`).
 
-Chapters: 0 proven, 94 tested, 11 experimental.
+Chapters: 0 proven, 94 tested, 12 experimental.
 
 ## Chapters
 
@@ -99,7 +99,8 @@ Chapters: 0 proven, 94 tested, 11 experimental.
 | [From Blender to the game](blender.md) | **tested** | Shard Grove's glTF level and characters, headless only | Shard Grove's package played on each OS |
 | [Importing from Unity](unity.md) | **tested** | none | a game built from an imported project |
 | [Saves and settings](storage.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) (their saves and progress files, from the package) | browser storage is not part of a recorded browser run. Also missing: a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
-| [Player settings](player-settings.md) | **experimental** | none | a recorded run in a window and in a browser. Rust only |
+| [Player settings](player-settings.md) | **experimental** | Coin Dash uses them | a recorded run in a window and in a browser. Rust only |
+| [Options page](options-page.md) | **experimental** | Coin Dash uses it | a recorded run with a controller, a phone and a screen reader. Rust only |
 | [Reflection: components as JSON](reflection.md) | **tested** | none | a reference game that uses it |
 | [Randomness, determinism and saving](determinism.md) | **tested** | Ember Hop's autopilot gives the same result on Linux, macOS and Windows with `physics-determinism` | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
 | [Spatial queries](spatial.md) | **tested** | none (the Legions showcase uses it) | a reference game that uses it |
@@ -177,6 +178,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::input` | **tested** | [Input: keyboard, mouse, gamepads](input.md) |
 | `ponko::interact` | **tested** | its own rustdoc |
 | `ponko::inventory` | **tested** | [Handles: freeing what you made](handles.md) |
+| `ponko::level_memory` | **tested** | [Sprite sheets, animation, tilemaps](tiles.md) |
 | `ponko::locale` | **tested** | [Localization](localization.md) |
 | `ponko::look` | **tested** | [The look of a level](looks.md) |
 | `ponko::math` | **tested** | its own rustdoc |
@@ -184,6 +186,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::moving_platform` | **tested** | its own rustdoc |
 | `ponko::nav` | **tested** | [3D navigation meshes](navigation3d.md) |
 | `ponko::net` | **tested** | [Multiplayer: pick a model](multiplayer.md) |
+| `ponko::options` | **experimental** | [Options page](options-page.md) |
 | `ponko::origin` | **tested** | its own rustdoc |
 | `ponko::particles` | **tested** | [Drawing](drawing.md) |
 | `ponko::perf` | **tested** | [Performance and profiling](profiling.md) |

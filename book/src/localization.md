@@ -130,7 +130,9 @@ drawn on its own, left to right. Coin Dash offers Arabic only when it is
 built with the feature, and its packages and web build are. A language's
 font comes from the table's `font` (characters it lacks come from the
 built-in font, so key names in Latin letters still draw) or from
-`Strings::set_font`; draw your own text with `strings.font()`.
+`Strings::set_font`. The built-in font takes letters it lacks from the tables'
+fonts too, so plain text such as a player's name shows in every language.
+Draw your own text with `strings.font()`.
 
 With [hot reload](data-files.md) on, an edited table is applied while the
 game runs and keyed labels change at once; a table that doesn't parse keeps
