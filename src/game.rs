@@ -508,6 +508,8 @@ pub struct Game {
     inspector: bool,
     /// From `debug_draw`: `None` keeps the build's default.
     debug_draw: Option<bool>,
+    /// From `on_screen_messages`.
+    on_screen_messages: bool,
     /// Scheduled input from `input_scenario`, fed at the start of sim ticks.
     input_scenario: Option<crate::scenario::InputScenario>,
     /// Whether tools may start input scenarios through the control endpoint.
@@ -1217,6 +1219,7 @@ impl Game {
             level_classes: Default::default(),
             image_limits: None,
             inspector: cfg!(debug_assertions),
+            on_screen_messages: cfg!(debug_assertions),
             debug_draw: None,
             input_scenario: None,
             input_injection: false,
@@ -2519,7 +2522,7 @@ impl Game {
         if let Some(link) = std::env::var("PONKO_NET_LINK").ok().filter(|l| !l.is_empty()) {
             match link.parse() {
                 Ok(quality) => ctx.net.simulate_link(Some(quality)),
-                Err(why) => eprintln!("ponko: PONKO_NET_LINK: {why}"),
+                Err(why) => ponko_base::say!(Warn, "PONKO_NET_LINK: {why}"),
             }
         }
         if let Some(replication) = self.replication.take() {
@@ -3322,6 +3325,21 @@ impl Game {
         self
     }
 
+    /// Whether what the engine and [`warn!`](crate::warn) have to say is
+    /// also shown at the bottom left of the window ([`crate::messages`]).
+    /// On by default in debug builds, off in release builds. The environment
+    /// variable `PONKO_MESSAGES=0` (or `1`) overrides this.
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// // For a trailer, recorded from a debug build.
+    /// Game::new("Crabs", 1280, 720).on_screen_messages(false).run();
+    /// ```
+    pub fn on_screen_messages(mut self, on: bool) -> Self {
+        self.on_screen_messages = on;
+        self
+    }
+
     /// Whether debug drawing ([`ctx.debug`](crate::ctx::Ctx::debug)) draws
     /// when the game starts. On by default in debug builds, off in release
     /// builds, where every debug drawing call is then one branch that
@@ -3414,8 +3432,9 @@ impl Game {
             return None;
         }
         if cfg!(target_arch = "wasm32") {
-            eprintln!(
-                "ponko: the native control endpoint is unavailable in web builds; use the web-control feature with ponko-mcp --web-bridge"
+            ponko_base::say!(
+                Warn,
+                "the native control endpoint is unavailable in web builds; use the web-control feature with ponko-mcp --web-bridge"
             );
             return None;
         }
@@ -3425,7 +3444,7 @@ impl Game {
                 Some(c)
             }
             Err(e) => {
-                eprintln!("ponko: could not open the control endpoint: {e}");
+                ponko_base::say!(Warn, "could not open the control endpoint: {e}");
                 None
             }
         }
@@ -3827,8 +3846,9 @@ impl Game {
                 if crate::window::valid_settings(&decided) {
                     decided
                 } else {
-                    eprintln!(
-                        "ponko: first_window gave unusable settings (a size that isn't positive and finite); using the others"
+                    ponko_base::say!(
+                        Warn,
+                        "first_window gave unusable settings (a size that isn't positive and finite); using the others"
                     );
                     settings
                 }
@@ -4475,7 +4495,7 @@ impl Game {
             let settings = self.first_window_settings(&ctx.storage, &ctx.window.monitors(), true);
             ctx.set_window_size(settings.size);
             if let Err(e) = ctx.window.request(crate::window::WindowRequest::Settings(settings)) {
-                eprintln!("ponko: opening the window with its default settings: {e}");
+                ponko_base::say!(Warn, "opening the window with its default settings: {e}");
             }
         }
         let control = self.start_control(&mut ctx, true);
@@ -4747,7 +4767,7 @@ impl Game {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(ticks) = smoke_ticks(std::env::var(ENV_SMOKE).ok().as_deref()) {
             let world = self.headless_frames(true).try_run_headless(ticks)?;
-            eprintln!("ponko: smoke run passed: {ticks} ticks, {} entities", world.len());
+            ponko_base::say!(Info, "smoke run passed: {ticks} ticks, {} entities", world.len());
             return Ok(());
         }
         #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
@@ -4811,14 +4831,15 @@ impl Game {
         let mut written = Ok(());
         let run = crate::crash::caught(|| self.try_run_headless_with(0, |ctx| written = ctx.write_schema(out)));
         if !matches!(run, Ok(Ok(_))) {
-            eprintln!(
-                "ponko: the game's setup failed, so the schema misses what it registers itself (events, and \
+            ponko_base::say!(
+                Warn,
+                "the game's setup failed, so the schema misses what it registers itself (events, and \
                  components without a derive)"
             );
             Game::new("Schema", 1, 1).try_run_headless_with(0, |ctx| written = ctx.write_schema(out))?;
         }
         written?;
-        eprintln!("ponko: wrote the schema to {}", out.display());
+        ponko_base::say!(Info, "wrote the schema to {}", out.display());
         Ok(())
     }
 }
@@ -4844,7 +4865,7 @@ fn leave_schema(ctx: &Ctx, project: &std::path::Path) {
         std::fs::write(&file, &schema)
     };
     if let Err(e) = write() {
-        eprintln!("ponko: can't write {} for the Blender add-on: {e}", file.display());
+        ponko_base::say!(Warn, "can't write {} for the Blender add-on: {e}", file.display());
     }
 }
 
@@ -4863,7 +4884,7 @@ fn smoke_ticks(value: Option<&str>) -> Option<u64> {
         Ok(ticks) => Some(ticks),
         Err(_) if value.is_empty() => None,
         Err(_) => {
-            eprintln!("ponko: ignoring {ENV_SMOKE}={value:?}: it takes a number of ticks");
+            ponko_base::say!(Warn, "ignoring {ENV_SMOKE}={value:?}: it takes a number of ticks");
             None
         }
     }

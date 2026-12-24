@@ -37,7 +37,7 @@ pub(crate) fn app() -> Option<&'static AndroidApp> {
 pub fn android_main(app: AndroidApp) {
     send_output_to_logcat();
     if APP.set(app.clone()).is_err() {
-        eprintln!("ponko: the activity started a second time in one process; ending it");
+        ponko_base::say!(Info, "the activity started a second time in one process; ending it");
         finish_and_exit(&app, 0);
     }
     use_app_folders(&app);
@@ -65,7 +65,10 @@ fn finish_and_exit(app: &AndroidApp, code: c_int) -> ! {
         });
     }
     if !destroyed {
-        eprintln!("ponko: Android did not end the activity in 10 s; ending the process anyway");
+        ponko_base::say!(
+            Warn,
+            "Android did not end the activity in 10 s; ending the process anyway"
+        );
     }
     std::process::exit(code);
 }
@@ -83,7 +86,7 @@ fn run_main() -> c_int {
     unsafe {
         let mut info: libc::Dl_info = std::mem::zeroed();
         if libc::dladdr(android_main as *const c_void, &mut info) == 0 || info.dli_fname.is_null() {
-            eprintln!("ponko: can't find the game's library");
+            ponko_base::say!(Error, "can't find the game's library");
             return 1;
         }
         let library = libc::dlopen(info.dli_fname, libc::RTLD_NOW | libc::RTLD_NOLOAD);
@@ -93,8 +96,9 @@ fn run_main() -> c_int {
             libc::dlsym(library, c"main".as_ptr())
         };
         if main.is_null() {
-            eprintln!(
-                "ponko: {} has no `main`: build the game's program as a shared library with `ponko package --target android`",
+            ponko_base::say!(
+                Error,
+                "{} has no `main`: build the game's program as a shared library with `ponko package --target android`",
                 CStr::from_ptr(info.dli_fname).to_string_lossy()
             );
             return 1;
@@ -193,7 +197,7 @@ fn with_activity_of<R>(
     match result {
         Ok(value) => Some(value),
         Err(e) => {
-            eprintln!("ponko: Android {what} failed: {e}");
+            ponko_base::say!(Warn, "Android {what} failed: {e}");
             None
         }
     }
