@@ -36,6 +36,11 @@ pub(crate) trait KindAccess: Send + Sync {
     fn is_interpolated(&self) -> bool {
         false
     }
+    /// Whether what it shows at server time `remote_now` is the newest value
+    /// that came.
+    fn shows_newest(&self, _world: &World, _e: Entity, _remote_now: f64) -> bool {
+        true
+    }
     /// Client: forgets the entity's buffered values (it became ours, or the
     /// component went away).
     fn unbuffer(&self, _world: &mut World, _e: Entity) {}
@@ -180,6 +185,13 @@ impl<T: Replicate + Component + Copy> KindAccess for Interpolated<T> {
     }
     fn is_interpolated(&self) -> bool {
         true
+    }
+    fn shows_newest(&self, world: &World, e: Entity, remote_now: f64) -> bool {
+        let Some(NetBuffer { buffer }) = world.get::<NetBuffer<T>>(e) else {
+            return true;
+        };
+        let shown = remote_now - buffer.config().delay;
+        buffer.latest_time().is_none_or(|newest| newest <= shown)
     }
     fn unbuffer(&self, world: &mut World, e: Entity) {
         world.remove::<NetBuffer<T>>(e);

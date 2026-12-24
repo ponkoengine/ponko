@@ -865,7 +865,8 @@ impl Client {
     ) {
         let mut near = std::mem::take(&mut self.near);
         let news = (seq, self.input_ack, self.server_tick);
-        near.end(world, reaches, kinds, news, time, |id| {
+        let shown = self.clock.to_remote(time.0);
+        near.end(world, reaches, kinds, news, (time.0, time.1, shown), |id| {
             let row = self.row(id.0)?;
             let slot = &self.slots[row];
             let from = (row * HISTORY + self.baseline(row, slot.seq?)?) * stride;

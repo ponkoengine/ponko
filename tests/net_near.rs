@@ -381,12 +381,7 @@ fn a_barrel_a_player_walks_into_moves_at_once_and_ends_where_the_server_has_it()
         if now.jump > 0.08 {
             println!("{}", now.around);
         }
-        if now.way < 1.0
-            || now.late > 3
-            || now.inside > 0.15
-            || now.end > 0.01
-            || now.jump > now.kick.max(now.own).max(0.06) + 0.02
-        {
+        if now.way < 1.0 || now.late > 3 || now.inside > 0.15 || now.end > 0.01 || now.jump > 0.08 {
             bad.push(ping);
         }
     }

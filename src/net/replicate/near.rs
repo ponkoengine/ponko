@@ -234,6 +234,8 @@ struct Thing {
     /// Seconds since it was in reach, and since it moved.
     away: f32,
     still: f32,
+    /// The input it lies still since.
+    rests_since: u16,
     /// What the game changed here, by kind, and after which input: the
     /// server has yet to agree.
     changed: Vec<(usize, u16)>,
@@ -371,7 +373,7 @@ impl Near {
 
     /// After the systems of a tick, before the input `seq` is made: notes
     /// where things are and what the game changed, and lets go of those that
-    /// are done. `record` has the server's newest word of an id, as of its
+    /// are done. `shown` is the server's time now; `record` has the server's newest word of an id, as of its
     /// tick `tick`.
     pub(super) fn end<'a>(
         &mut self,
@@ -379,7 +381,7 @@ impl Near {
         (reaches, mine): (&[Reach], &[Vec3]),
         kinds: &[Kind],
         (seq, ack, tick): (u16, Option<u16>, u64),
-        (now, dt): (f64, f32),
+        (now, dt, shown): (f64, f32, Option<f64>),
         record: impl Fn(NetId) -> Option<Record<'a>>,
     ) {
         // What the game put in reach just now: a thing that is thrown.
@@ -443,8 +445,19 @@ impl Near {
             let speed = speed(world, e);
             thing.trace.step(Step { seq, pose, speed });
             let slow = speed.length() < thing.trace.radius * 0.02;
+            if !slow || thing.still == 0.0 {
+                thing.rests_since = seq;
+            }
             thing.still = if slow { thing.still + dt } else { 0.0 };
-            let done = thing.away > FLIGHT || thing.still > STILL || thing.trace.off > STILL;
+            // The server's news are late, and what is shown of them later
+            // still: there it may be on its way to where it lies here.
+            let heard_of_it = ack.is_some_and(|ack| seq_diff(ack, thing.rests_since) >= 0);
+            let shows_it = kinds
+                .iter()
+                .filter(|k| k.is_transform())
+                .all(|k| shown.is_none_or(|now| k.access.shows_newest(world, e, now)));
+            let done =
+                thing.away > FLIGHT || (thing.still > STILL && heard_of_it && shows_it) || thing.trace.off > STILL;
             if thing.away == 0.0 || !done || !thing.changed.is_empty() {
                 return true;
             }
@@ -502,6 +515,7 @@ impl Thing {
             ahead: false,
             away: 0.0,
             still: 0.0,
+            rests_since: 0,
             changed: Vec::new(),
             present: 0,
             words: Vec::new(),
