@@ -67,16 +67,20 @@ pub fn diagnose(name: &str, kind: ShaderKind, variant: &str, composed: &str) -> 
             // A parse error's first label is its main one.
             let mut notes: Vec<String> = e.notes().map(str::to_string).collect();
             notes.extend(spans.iter().skip(1).filter(|s| !s.1.is_empty()).map(|s| s.1.clone()));
-            let primary = spans.first().cloned();
-            return Err(build(
-                name,
-                kind,
-                variant,
-                composed,
-                e.message().to_string(),
-                primary,
-                notes,
-            ));
+            let mut primary = spans.first().cloned();
+            let mut message = e.message().to_string();
+            // A name that the engine's code has too: the line that can be
+            // changed is the game's, whichever comes first.
+            if let Some(what) = message.strip_prefix("redefinition of ") {
+                let game = game_range(composed).unwrap_or_default();
+                let (own, others): (Vec<_>, Vec<_>) = spans.iter().partition(|s| game.contains(&s.0.start));
+                if let (Some((at, _)), false) = (own.first(), others.is_empty()) {
+                    message = format!("the engine has its own {what}: give this one another name");
+                    primary = Some((at.clone(), String::new()));
+                    notes.clear();
+                }
+            }
+            return Err(build(name, kind, variant, composed, message, primary, notes));
         }
     };
     // Sprite shaders and 2D effects run on every GPU the engine supports, WebGL2
@@ -354,7 +358,8 @@ fn build(
     let line_start = composed[..at].rfind('\n').map_or(0, |i| i + 1);
     let line_end = composed[at..].find('\n').map_or(composed.len(), |i| at + i);
     let column = composed[line_start..at].chars().count() as u32 + 1;
-    diagnostic.source_line = Some(composed[line_start..line_end].trim_end().to_string());
+    let (written, column) = super::shader_values::as_written(composed[line_start..line_end].trim_end(), column);
+    diagnostic.source_line = Some(written);
     match game_range(composed) {
         Some(game) if game.contains(&at) || (at == game.end && !game.is_empty()) => {
             let line = composed[game.start..line_start].matches('\n').count() as u32 + 1;
@@ -389,6 +394,22 @@ mod cook_rules {
             std::fs::read_to_string(&path).ok().as_deref() == Some(engine),
             "ponko cook's copy of the shader rules is out of date: run \
              PONKO_UPDATE_COOK_SHADERS=1 cargo test --lib the_cooks_shader_rules_are_the_engines"
+        );
+    }
+
+    /// `ponko cook` reads the values of a shader as the engine does.
+    #[test]
+    fn the_cooks_shader_values_are_the_engines() {
+        const VALUES: &str = include_str!("shader_values.rs");
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/ponko_cli/src/cook/shaders/values.rs");
+        if std::env::var_os("PONKO_UPDATE_COOK_SHADERS").is_some() {
+            std::fs::write(&path, VALUES).unwrap();
+        }
+        assert!(
+            std::fs::read_to_string(&path).unwrap_or_default().replace("\r\n", "\n") == VALUES.replace("\r\n", "\n"),
+            "the cook's shader values differ from the engine's; write them again with \
+             PONKO_UPDATE_COOK_SHADERS=1 cargo test --lib the_cooks_shader_values_are_the_engines"
         );
     }
 
@@ -676,6 +697,14 @@ mod tests {
             d.to_string().starts_with(&format!("red.wgsl:{}:", d.line.unwrap())),
             "{d}"
         );
+    }
+
+    #[test]
+    fn a_name_the_engine_has_too_is_an_error_at_the_games_line() {
+        let user = "// a comment\nvar<private> shade: f32 = 0.5;\nfn surface(s: Surface) -> Surface { return s; }";
+        let d = diagnose("red.wgsl", ShaderKind::Material, "material", &compose_shader(user)).unwrap_err();
+        assert_eq!((d.line, d.in_engine_code), (Some(2), false), "{d}");
+        assert_eq!(d.message, "the engine has its own `shade`: give this one another name");
     }
 
     #[test]

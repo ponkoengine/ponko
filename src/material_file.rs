@@ -4,7 +4,7 @@
 //! is [based on](MaterialFile::based_on). What draws it is made in
 //! `three::material_file` (models) and `sprite_material` (sprites).
 
-use glam::{Vec2, Vec4};
+use glam::Vec2;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -12,6 +12,7 @@ use crate::color::Color;
 use crate::error::{Error, ErrorKind};
 use crate::reflect::parts::Part;
 use crate::reflect::{Form, schema_item};
+pub use crate::render::ParamValue;
 
 /// What a file says first, to be known as a material.
 pub(crate) const FORMAT: &str = "ponko-material";
@@ -179,11 +180,13 @@ pub struct MaterialFile {
     #[field(asset = "shader")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shader: Option<String>,
-    /// The values the shader reads as `material.custom[0]` to `[3]` (for a
-    /// sprite, `params[0]` to `[3]`), in this order.
+    /// The values the shader declares, by name: what isn't here is as the
+    /// shader has it. A shader that declares none reads them in this order,
+    /// as `material.custom[0]` to `[3]` (for a sprite, `params[0]` to `[3]`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub params: Vec<MaterialParam>,
-    /// The images the shader reads: at most two.
+    /// The images the shader reads, in the order it declares them: at most
+    /// two. An empty name is none (white).
     #[field(asset = "image")]
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub shader_textures: Vec<String>,
@@ -208,69 +211,13 @@ pub enum MaterialBlend {
 #[derive(ponko_macros::Describe, Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MaterialParam {
-    /// What it is called in an editor.
+    /// What the shader calls it.
     pub name: String,
-    /// The value: one to four numbers, or a colour.
+    /// The value: one to four numbers, `true` or `false`, or a colour.
     pub value: ParamValue,
 }
 
-/// What a [`MaterialParam`] holds. A shader reads it as a `vec4f`, with 0 in
-/// the numbers it doesn't have.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum ParamValue {
-    /// One number.
-    Number(f32),
-    /// Two to four numbers.
-    Numbers(Vec<f32>),
-    /// A colour, as `#rrggbb` or `#rrggbbaa`.
-    Color(#[serde(with = "hex_color")] Color),
-}
-
-impl ParamValue {
-    /// As the shader reads it.
-    ///
-    /// ```
-    /// use ponko::assets::ParamValue;
-    /// use ponko::prelude::*;
-    /// assert_eq!(ParamValue::Number(2.0).vec4(), vec4(2.0, 0.0, 0.0, 0.0));
-    /// ```
-    #[must_use]
-    pub fn vec4(&self) -> Vec4 {
-        match self {
-            Self::Number(x) => Vec4::new(*x, 0.0, 0.0, 0.0),
-            Self::Numbers(list) => {
-                let mut out = Vec4::ZERO;
-                for (i, x) in list.iter().take(4).enumerate() {
-                    out[i] = *x;
-                }
-                out
-            }
-            Self::Color(c) => Vec4::new(c.r, c.g, c.b, c.a),
-        }
-    }
-}
-
-/// `#rrggbb` in a file.
-mod hex_color {
-    use serde::{Deserialize, Deserializer, Serializer, de::Error as _};
-
-    use crate::color::Color;
-
-    /// By its name [`shape_of`](crate::reflect::shape::shape_of) knows it.
-    #[derive(Deserialize)]
-    struct ColorCode(String);
-
-    pub fn serialize<S: Serializer>(c: &Color, s: S) -> Result<S::Ok, S::Error> {
-        s.collect_str(c)
-    }
-
-    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Color, D::Error> {
-        ColorCode::deserialize(d)?.0.parse().map_err(D::Error::custom)
-    }
-}
-
-/// [`hex_color`], or nothing.
+/// A colour as text, or nothing.
 pub(crate) mod hex {
     use serde::{Deserialize, Deserializer, Serializer};
 
@@ -278,14 +225,14 @@ pub(crate) mod hex {
 
     pub fn serialize<S: Serializer>(c: &Option<Color>, s: S) -> Result<S::Ok, S::Error> {
         match c {
-            Some(c) => super::hex_color::serialize(c, s),
+            Some(c) => crate::render::shader_inputs::hex_color::serialize(c, s),
             None => s.serialize_none(),
         }
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Color>, D::Error> {
         #[derive(Deserialize)]
-        struct Hex(#[serde(with = "super::hex_color")] Color);
+        struct Hex(#[serde(with = "crate::render::shader_inputs::hex_color")] Color);
         Ok(Option::<Hex>::deserialize(d)?.map(|h| h.0))
     }
 }

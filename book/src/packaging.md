@@ -446,7 +446,8 @@ defaults above.
 `optimize` and `quantize` (both on by default) and `lods` (0 to 8, off
 by default) are for models; `layers`
 (off by default) exports an Aseprite file's layers each on its own; `shader`
-names a kind, `module` for a file with its own entry points, or `keep`. A
+names a kind (`material`, `sprite`, `sky`, `effect`, `effect2d`, `compute`), `module`
+for a file with its own entry points, or `keep`. A
 `textures.json` (see [`ponko textures`](drawing.md#compressed-textures))
 gives image kinds too, so a project that has one keeps its settings.
 An image your code loads itself is cooked as a `color`. Used as a normal,

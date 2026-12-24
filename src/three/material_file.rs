@@ -130,6 +130,12 @@ impl Graphics {
         images.into_iter().flatten().collect()
     }
 
+    /// The file `material` was made from, if it was.
+    pub(crate) fn path_of_material(&self, material: Material) -> Option<String> {
+        let mut made = self.files3d.material_files.made.iter();
+        made.find(|(_, m)| m.material == material).map(|(path, _)| path.clone())
+    }
+
     pub(crate) fn has_file_material(&self, path: &str) -> bool {
         self.files3d.material_files.made.contains_key(path)
     }
@@ -246,7 +252,8 @@ impl Graphics {
                 look.problems.push(what.to_string());
             }
         }
-        self.shader_inputs(file, &mut desc.custom, &mut desc.custom_textures, look);
+        let shader = desc.shader.map(crate::render::DeclaresValues::key);
+        self.shader_inputs(file, shader, &mut desc.custom, &mut desc.custom_textures, look);
         desc
     }
 

@@ -559,6 +559,9 @@ impl Studio {
                     .levels()
                     .filter_map(|l| Some(format!("{}: {}", l.name, l.stage_now()?.busy_with()?)))
                     .collect();
+                if editor.page_loads {
+                    what.push("the page in front".into());
+                }
                 if editor.thumbnails.is_busy() {
                     what.push("pictures of files".into());
                 }
