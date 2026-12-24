@@ -1763,7 +1763,7 @@ fn window_views_collect_without_allocating_once_warm() {
         camera.look_at(Vec3::ZERO);
         settings.views.push(crate::d3::View::new(camera));
     }
-    let line = crate::debug::LineInstance {
+    let line = crate::render::line_lists::LineInstance {
         a: [0.0; 3],
         width: 2.0,
         b: [1.0; 3],

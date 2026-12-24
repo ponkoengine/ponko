@@ -107,7 +107,7 @@ fn inspector_overlay(ctx: &mut crate::ctx::Ctx) {
         .renderer
         .as_mut()
         .unwrap()
-        .set_overlay(crate::inspector::Overlay {
+        .set_overlay(super::egui_overlay::Overlay {
             primitives,
             textures: out.textures_delta,
             pixels_per_point: out.pixels_per_point,

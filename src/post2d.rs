@@ -229,7 +229,7 @@ impl ScreenEffect2D {
 #[derive(Default)]
 pub(crate) struct EffectAssets {
     made: u32,
-    pub(crate) live: crate::handle::LiveSet,
+    pub(crate) live: ponko_base::slots::LiveSet,
     loaded: std::collections::HashMap<crate::assets::Origin, Effect2D>,
 }
 

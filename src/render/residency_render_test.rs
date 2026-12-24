@@ -92,7 +92,7 @@ fn freed_meshes_and_buffers_leave_no_gpu_memory() {
 }
 
 /// Everything the renderer holds, by class (`perf::GpuMemory`).
-fn gpu_memory(renderer: &Renderer3D) -> crate::perf::GpuMemory {
+fn gpu_memory(renderer: &Renderer3D) -> super::report::GpuMemory {
     let mut t = crate::render::memory::MemoryTally::default();
     renderer.tally_memory(&mut t);
     t.finish()

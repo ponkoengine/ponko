@@ -645,6 +645,7 @@ impl SkyTable {
     }
 
     /// The light row by row, each around from +X towards +Z.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // Only bakes read it.
     pub fn texels(&self) -> &[Vec3] {
         &self.light
     }

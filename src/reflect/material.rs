@@ -7,6 +7,7 @@ use ponko_ecs::World;
 use serde::Serialize;
 use serde_json::Value;
 
+use super::parts::{Part, share};
 use super::{from_json, to_json};
 
 /// The components that name materials.
@@ -18,6 +19,8 @@ pub(crate) const MATERIALS: [&str; 2] = ["ModelMaterial", "ModelMaterials"];
 /// the graphics service, like [`Names`].
 #[derive(Default, Clone)]
 pub(crate) struct MaterialNames(Arc<std::sync::Mutex<MaterialTable>>);
+
+::inventory::submit! { Part::Shared(share::<MaterialNames>) }
 
 #[derive(Default)]
 struct MaterialTable {

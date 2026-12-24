@@ -267,11 +267,11 @@ pub(crate) fn split_style(key: u32) -> (BlendMode, Option<u32>) {
 pub(crate) struct SpriteAssets {
     /// Shaders made so far; ids are `0..shaders`.
     shaders: u32,
-    pub(crate) shaders_live: crate::handle::LiveSet,
+    pub(crate) shaders_live: ponko_base::slots::LiveSet,
     loaded_shaders: std::collections::HashMap<crate::assets::Origin, SpriteShader>,
     /// Every material made, by id (freed ones too).
     materials: Vec<SpriteMaterialDesc>,
-    pub(crate) materials_live: crate::handle::LiveSet,
+    pub(crate) materials_live: ponko_base::slots::LiveSet,
 }
 
 /// The game's WGSL between the engine's code: what is compiled.

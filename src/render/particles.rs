@@ -10,7 +10,7 @@ use crate::render::shader_code::ShaderDevice as _;
 use crate::render::traffic::{MAX_WRITES, Synced, Upload};
 use crate::three::particles::{ParticleFrame, ParticleInstance, ParticleRun};
 use crate::three::strips::{StripRun, StripVertex};
-use crate::three::text3d::TextVertex;
+use crate::three::text_frame::TextVertex;
 
 const SHADER: &str = include_str!("particles.wgsl");
 const STRIP_SHADER: &str = include_str!("strips.wgsl");
@@ -873,6 +873,7 @@ mod tests {
         let mut renderer = Renderer3D::new(&device, &layout, output.format(), 0, &white, 4, true);
         let draw = |ctx: &mut Ctx, renderer: &mut Renderer3D| -> Vec<u8> {
             let mut skins = SkinFrame::default();
+            crate::three::joints::pose_skeletons(&mut ctx.world, &mut skins, &ctx.gfx.assets3d);
             skins.collect(&mut ctx.world, &ctx.gfx.assets3d);
             let mut frame = Frame3D::default();
             frame.collect(

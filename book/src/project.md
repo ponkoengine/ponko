@@ -143,7 +143,8 @@ fn setup(ctx: &mut Ctx) -> Result<(), ponko::error::Error> {
 # fn main() { Game::from_project(ponko::project!("../../assets/coin_dash/project.json")).try_setup(setup).run(); }
 ```
 
-The editor's Play starts in the level that is open there.
+The editor's Play starts in the level that is open there. A game with a title menu says
+[in one line](states.md#a-title-and-play-in-the-editor) how to go past it.
 
 ## Changing it
 

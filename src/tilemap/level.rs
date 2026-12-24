@@ -19,6 +19,7 @@ use crate::error::{Error, ErrorKind};
 use crate::hot_reload::Asset;
 use crate::light2d::{Occluder2D, TileShadows};
 use crate::particles2d::ParticleEmitter2D;
+use crate::path::Path;
 use crate::reflect::{NotSaved, WorldReflect};
 use crate::scene::PrefabParts;
 use crate::sheet::SpriteSheet;
@@ -258,7 +259,12 @@ pub enum ObjectShape {
 ///     }
 /// }
 /// ```
+///
+/// A world save holds a prefab object without this component, which is the
+/// level file's: the level gives it back when it is spawned around the loaded
+/// world ([`LevelOptions::without_saved_objects`]).
 #[derive(Clone, Debug, PartialEq, Component)]
+#[component(no_reflect)]
 #[non_exhaustive]
 pub struct LevelObject {
     /// Tiled's object id, or LDtk's `iid` in [`properties`](Self::properties)
@@ -293,6 +299,37 @@ pub struct LevelObject {
     /// A Tiled object that shows a tile also has the tile's properties, where
     /// it doesn't set them itself.
     pub properties: Properties,
+}
+
+impl LevelObject {
+    /// What tells it from the level's other objects.
+    pub(crate) fn key(&self) -> String {
+        let iid = self.properties.str("iid");
+        iid.map_or_else(|| self.id.to_string(), str::to_string)
+    }
+}
+
+/// Which object of which level a prefab was spawned for. A save holds it in
+/// place of the [`LevelObject`].
+#[derive(Clone, Debug, PartialEq, Component, serde::Serialize, serde::Deserialize)]
+pub(crate) struct FromLevel {
+    /// The level's file, and its name in a file of several.
+    level: String,
+    object: String,
+}
+
+impl FromLevel {
+    fn new(level: &Level, object: &LevelObject) -> Self {
+        Self {
+            level: Self::level(level),
+            object: object.key(),
+        }
+    }
+
+    fn level(level: &Level) -> String {
+        let file = level.files.first().map_or("", String::as_str);
+        format!("{file}#{}", level.name)
+    }
 }
 
 /// A part of a tileset's image that a [`LevelObject`] shows.
@@ -1725,6 +1762,16 @@ impl Ctx {
         };
         let parallax_origin = at + level.parallax_origin;
         let mut unknown = std::collections::BTreeMap::new();
+        // The prefab objects that a loaded save brought.
+        let mut saved = std::collections::HashMap::<String, Vec<Entity>>::new();
+        if options.no_saved_objects {
+            let name = FromLevel::level(level);
+            for (e, from) in self.world.query::<(Entity, &FromLevel)>().iter() {
+                if from.level == name {
+                    saved.entry(from.object.clone()).or_default().push(e);
+                }
+            }
+        }
         for (index, layer) in level.layers.iter().enumerate() {
             let z = level.layer_z(index, options);
             let info = LevelLayer::of(index, layer);
@@ -1811,6 +1858,11 @@ impl Ctx {
                         {
                             *unknown.entry(obj.class.as_str()).or_default() += 1;
                         }
+                        if !saved.is_empty() {
+                            for e in saved.remove(&obj.key()).unwrap_or_default() {
+                                self.world.insert(e, obj.clone());
+                            }
+                        }
                         if let Some(e) = self.spawn_level_object(level, obj, origin, &look, options, &mut sheet)? {
                             spawned.push(e);
                             let own = |t: &Transform2D| level.object_shadow(layer, obj, t.scale, options);
@@ -1892,6 +1944,7 @@ impl Ctx {
             };
             self.raise_prefab(e, look, &obj.layer);
             self.world.insert(e, obj.clone());
+            self.world.insert(e, FromLevel::new(level, obj));
             return Ok(Some(e));
         }
         let transform = Transform2D {
@@ -1940,6 +1993,16 @@ impl Ctx {
             transform.scale = scale;
         }
         let e = self.world.spawn((transform, obj.clone(), NotSaved));
+        // Something to go along.
+        match &obj.shape {
+            ObjectShape::Polyline(points) => {
+                self.world.insert(e, Path::straight(points.iter().copied()));
+            }
+            ObjectShape::Polygon(points) => {
+                self.world.insert(e, Path::straight(points.iter().copied()).closed());
+            }
+            _ => {}
+        }
         if let Some(sprite) = sprite {
             self.world.insert(e, sprite);
             if let Some(slice) = slice {

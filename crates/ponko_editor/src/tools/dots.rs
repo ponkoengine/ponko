@@ -277,27 +277,22 @@ impl Dots {
                         None if shape.ring && corners.len() > 2 => &corners[0],
                         None => continue,
                     };
-                    let ends = [dot.at, next.0.at].map(|p| view.project_point(shape.frame.put(p)));
-                    let [Some(a), Some(b)] = ends else { continue };
-                    let along = b - a;
-                    let part = (at - a).dot(along) / along.length_squared().max(1e-6);
-                    let far = (a + along * part.clamp(0.0, 1.0)).distance(at);
-                    if !(0.0..=1.0).contains(&part) || far > NEAR || best.as_ref().is_some_and(|b| b.0 <= far) {
-                        continue;
-                    }
-                    let at = dot.at.lerp(next.0.at, part);
-                    let list = list.to_string();
-                    let after = *after;
-                    best = Some((
-                        far,
-                        Hot::Line {
+                    for w in way(shape, dot.at, next.0.at).windows(2) {
+                        let Some((far, on)) = beside(view, &shape.frame, [w[0], w[1]], at) else {
+                            continue;
+                        };
+                        if far > NEAR || best.as_ref().is_some_and(|b| b.0 <= far) {
+                            continue;
+                        }
+                        let hot = Hot::Line {
                             of,
                             form,
-                            list,
-                            after,
-                            at,
-                        },
-                    ));
+                            list: list.to_string(),
+                            after: *after,
+                            at: on,
+                        };
+                        best = Some((far, hot));
+                    }
                 }
             }
         }
@@ -361,7 +356,7 @@ impl Dots {
                 let Hot::Dot(i, j, k) = hot else { continue };
                 let (of, forms) = &self.list[i];
                 let same = *of == drag.of && forms[j].dots[k].does == drag.dot.does;
-                circle(view, at, color(&t, of), same, false);
+                circle(view, at, color(&t, of), same, false, &forms[j].dots[k]);
             }
             if let Some(at) = view.pointer() {
                 let typed = !drag.typed.is_empty() && !drag.done;
@@ -382,7 +377,7 @@ impl Dots {
             let chosen = self.chosen.as_ref().is_some_and(|(chosen, list, i)| {
                 chosen == of && dot.corner().is_some_and(|(other, at)| other == list && at == *i)
             });
-            circle(view, at, color(&t, of), self.hot.as_ref() == Some(&hot), chosen);
+            circle(view, at, color(&t, of), self.hot.as_ref() == Some(&hot), chosen, dot);
         }
         match &self.hot {
             Some(Hot::Dot(i, j, k)) => {
@@ -412,12 +407,38 @@ impl Dots {
     }
 }
 
+/// The way from one point of a form to the next: straight, or along its
+/// first line if that goes through both.
+fn way(form: &Form, from: Vec3, to: Vec3) -> Vec<Vec3> {
+    let line = form.lines.first().map_or(&[][..], |line| &line.points);
+    let find = |at: Vec3, start: usize| {
+        let there = line.iter().skip(start).position(|p| p.distance(at) < 1e-3);
+        there.map(|i| i + start)
+    };
+    let ends = find(from, 0).and_then(|a| Some((a, find(to, a + 1)?)));
+    ends.map_or_else(|| vec![from, to], |(a, b)| line[a..=b].to_vec())
+}
+
+/// How far point `at` of the view is from the piece of a line between
+/// `ends`, and the place there; `None` if it lies before or behind it.
+pub(super) fn beside(view: &View, frame: &Frame, ends: [Vec3; 2], at: Vec2) -> Option<(f32, Vec3)> {
+    let [a, b] = ends.map(|p| view.project_point(frame.put(p)));
+    let (a, along) = (a?, b? - a?);
+    let part = (at - a).dot(along) / along.length_squared().max(1e-6);
+    let far = (a + along * part.clamp(0.0, 1.0)).distance(at);
+    (0.0..=1.0).contains(&part).then(|| (far, ends[0].lerp(ends[1], part)))
+}
+
 fn unit(view: &View) -> &'static str {
     if view.is_solid() { "m" } else { "px" }
 }
 
-fn circle(view: &View, at: Vec2, color: Color32, hot: bool, chosen: bool) {
+fn circle(view: &View, at: Vec2, color: Color32, hot: bool, chosen: bool, dot: &Dot) {
     let t = view.theme;
+    // A handle is less than the point it belongs to.
+    let handle = matches!(dot.does, Does::Bend { .. });
+    let radius = if handle { RADIUS - 1.5 } else { RADIUS };
+    let chosen = chosen || handle;
     let fill = match (hot, chosen) {
         (true, _) => handles::HOT,
         (_, true) => color,
@@ -425,8 +446,8 @@ fn circle(view: &View, at: Vec2, color: Color32, hot: bool, chosen: bool) {
     };
     let at = view.on_screen(at);
     let painter = view.painter();
-    painter.circle(at, RADIUS + 1.5, t.view_2d.gamma_multiply(0.7), Stroke::NONE);
-    painter.circle(at, RADIUS, fill, Stroke::new(1.75, color));
+    painter.circle(at, radius + 1.5, t.view_2d.gamma_multiply(0.7), Stroke::NONE);
+    painter.circle(at, radius, fill, Stroke::new(1.75, color));
 }
 
 /// Writes `value`; as part of the step `merge`, if there is one.
@@ -475,7 +496,7 @@ fn place(view: &View, frame: &Frame, dot: &Dot) -> Option<Vec2> {
     Some(from + out.try_normalize()? * APART)
 }
 
-fn draw_form(view: &View, form: &Form, color: Color32) {
+pub(super) fn draw_form(view: &View, form: &Form, color: Color32) {
     let painter = view.painter();
     // Dark under light, so that it can be seen on anything.
     let under = Stroke::new(3.0, Color32::BLACK.gamma_multiply(0.25));
@@ -494,10 +515,42 @@ fn draw_form(view: &View, form: &Form, color: Color32) {
         }
         for part in parts.into_iter().filter(|part| part.len() > 1) {
             if !line.faint {
+                let more = if line.goes { 1.0 } else { 0.0 };
+                let under = Stroke::new(under.width + more, under.color);
                 painter.add(Shape::line(part.clone(), under));
             }
-            painter.add(Shape::line(part, Stroke::new(1.5, color)));
+            if line.goes {
+                arrows(view, &part, color);
+            }
+            let width = if line.goes { 2.25 } else { 1.5 };
+            painter.add(Shape::line(part, Stroke::new(width, color)));
         }
+    }
+}
+
+/// Heads of arrows along a line, some way from each other.
+pub(super) fn arrows(view: &View, line: &[Pos2], color: Color32) {
+    const EVERY: f32 = 90.0;
+    let long: f32 = line.windows(2).map(|w| w[0].distance(w[1])).sum();
+    if long < 30.0 {
+        return;
+    }
+    let count = (long / EVERY).round().clamp(1.0, 200.0);
+    let mut next = long / count / 2.0;
+    let mut gone = 0.0;
+    for w in line.windows(2) {
+        let way = w[1] - w[0];
+        let far = way.length();
+        while far > 0.0 && next <= gone + far {
+            let along = way / far;
+            let at = w[0] + along * (next - gone);
+            let side = along.rot90() * 5.0;
+            let head = [at + along * 6.0, at - along * 4.0 + side, at - along * 4.0 - side];
+            view.painter()
+                .add(Shape::convex_polygon(head.to_vec(), color, Stroke::NONE));
+            next += long / count;
+        }
+        gone += far;
     }
 }
 

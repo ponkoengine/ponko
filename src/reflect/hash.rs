@@ -15,6 +15,7 @@ use ponko_ecs::{ComponentId, Entity, World};
 use serde::Serialize;
 use serde::ser::{self, SerializeMap};
 
+use super::parts::{self, Part};
 use super::{FieldLayout, FieldType, Reflected, Registry, registry};
 
 /// Hashes every value of one component (or a resource) with the seed of
@@ -87,7 +88,7 @@ pub(super) fn name_seed(name: &str) -> u64 {
 
 /// The start of one entity's value of one component.
 #[inline(always)]
-fn entity_words(seed: u64, e: Entity) -> Words {
+pub(super) fn entity_words(seed: u64, e: Entity) -> Words {
     Words::new(seed ^ e.to_bits().wrapping_mul(K))
 }
 
@@ -136,52 +137,6 @@ pub(super) fn of_played<T: ponko_ecs::Component>(words: fn(&T, &mut Words)) -> H
                 }
                 let mut h = entity_words(seed, e);
                 words(value, &mut h);
-                sum = sum.wrapping_add(h.finish());
-            });
-        sum
-    })
-}
-
-/// [`HashFn`] of sprites: the texture by id, then the rest field by field.
-/// The image and the region of an animated one are its animation's: frames
-/// write them, so what it plays is hashed instead.
-pub(super) fn of_sprites() -> HashFn {
-    Arc::new(|world: &World, seed: u64| {
-        let mut sum = 0u64;
-        world
-            .query_ref::<(
-                Entity,
-                &crate::d2::Sprite,
-                Option<&crate::sheet::Animation>,
-                Option<&crate::sheet::SpriteAnimator>,
-            )>()
-            .include_disabled()
-            .for_each(|(e, s, strip, animator)| {
-                if e.is_derived() {
-                    return;
-                }
-                let mut h = entity_words(seed, e);
-                // What animates it is hashed as the component it is.
-                let region = if strip.is_none() && animator.is_none() {
-                    h.word(u64::from(s.texture.id));
-                    s.region
-                } else {
-                    None
-                };
-                h.value(&s.color);
-                h.word(u64::from(s.z.to_bits()));
-                h.value(&s.pivot);
-                match region {
-                    None => h.word(0),
-                    Some(r) => {
-                        h.word(1);
-                        h.value(&r);
-                    }
-                }
-                // Only flipped sprites add a word, so unflipped worlds hash as before.
-                if s.flip_x || s.flip_y {
-                    h.word(2 | u64::from(s.flip_x) << 2 | u64::from(s.flip_y) << 3);
-                }
                 sum = sum.wrapping_add(h.finish());
             });
         sum
@@ -257,6 +212,17 @@ impl FieldLayout {
                 FieldType::Color => {
                     for channel in 0..4 {
                         h.word(unsafe { word_at(p, f.offset + channel * 4, 4) });
+                    }
+                }
+                FieldType::Text(n) => {
+                    // What is behind the end of the text is no part of it.
+                    let bytes = unsafe { std::slice::from_raw_parts(p.add(f.offset), n as usize) };
+                    let text = super::text_in(bytes);
+                    h.word(text.len() as u64);
+                    for part in text.chunks(8) {
+                        let mut word = [0; 8];
+                        word[..part.len()].copy_from_slice(part);
+                        h.word(u64::from_le_bytes(word));
                     }
                 }
                 ty => h.word(unsafe { word_at(p, f.offset, ty.size()) }),
@@ -461,9 +427,14 @@ fn each_part_of(world: &World, which: Parts, f: &mut dyn FnMut(PartName<'_>, u64
     if which == Parts::Components {
         return;
     }
+    let unhashed: Vec<&str> = parts::all()
+        .filter_map(|part| match part {
+            Part::Unhashed(name) => Some(name()),
+            _ => None,
+        })
+        .collect();
     for r in &reg.resources {
-        // How a level looks is each player's own: one may fade to another.
-        if r.type_name == std::any::type_name::<crate::look::LevelLook>() {
+        if unhashed.contains(&r.type_name.as_str()) {
             continue;
         }
         let seed = name_seed(&r.name) ^ 0x5245_534F_5552_4345;

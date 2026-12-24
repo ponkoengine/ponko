@@ -34,6 +34,8 @@ use wasm_bindgen_futures::{JsFuture, future_to_promise};
 use winit::platform::web::WindowAttributesExtWebSys;
 use winit::window::{Window, WindowAttributes};
 
+use ponko_base::log;
+
 use crate::error::{Error, ErrorKind};
 
 type StartupCallback = Box<dyn FnOnce(Result<(), Error>)>;
@@ -121,7 +123,7 @@ pub(crate) fn finish_startup(result: Result<(), Error>) {
         std::mem::take(&mut startup.callbacks)
     });
     if let Err(error) = &result {
-        log_error(&error.to_string());
+        log::error(&error.to_string());
         crate::crash::report_error(error);
     }
     for callback in callbacks {
@@ -267,14 +269,14 @@ async fn fetch_files() {
                 crate::assets::set_web_pack(pack);
                 return;
             }
-            Err(e) => log_error(&format!(
+            Err(e) => log::error(&format!(
                 "ponko: could not load the asset pack {url}: {e}; trying assets/index.json"
             )),
         }
     }
     let names: Vec<String> = match bytes(window.fetch_with_str(INDEX)).await {
         Ok(json) => serde_json::from_slice(&json).unwrap_or_else(|e| {
-            log_error(&format!("ponko: {INDEX} isn't a JSON list of file names: {e}"));
+            log::error(&format!("ponko: {INDEX} isn't a JSON list of file names: {e}"));
             Vec::new()
         }),
         Err(_) => return,
@@ -287,7 +289,7 @@ async fn fetch_files() {
         let request = future_to_promise(async move {
             match bytes(window.fetch_with_str(&format!("assets/{name}"))).await {
                 Ok(data) => crate::assets::insert_web_file(name, data),
-                Err(e) => log_error(&format!("ponko: could not fetch assets/{name}: {e}")),
+                Err(e) => log::error(&format!("ponko: could not fetch assets/{name}: {e}")),
             }
             Ok(JsValue::UNDEFINED)
         });
@@ -382,10 +384,6 @@ async fn body(response: web_sys::Response) -> Result<Vec<u8>, String> {
 
 fn describe(value: JsValue) -> String {
     value.as_string().unwrap_or_else(|| format!("{value:?}"))
-}
-
-pub(crate) fn log_error(message: &str) {
-    web_sys::console::error_1(&JsValue::from_str(message));
 }
 
 /// Whether the browser holds the mouse for the page.

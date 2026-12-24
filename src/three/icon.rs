@@ -399,11 +399,11 @@ impl Graphics {
         camera.look_at(center);
         camera.near = (distance - radius * 1.1).max(distance * 1e-3);
         camera.far = distance + radius * 1.1;
-        let effect = match self.assets3d.icon_effect {
+        let effect = match self.files3d.icon_effect {
             Some(e) => e,
             None => {
                 let e = self.try_create_effect("icon tone mapping", &tone_mapping_source())?;
-                self.assets3d.icon_effect = Some(e);
+                self.files3d.icon_effect = Some(e);
                 e
             }
         };

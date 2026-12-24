@@ -97,6 +97,40 @@ fn the_2d_wheel_zooms_to_the_pointer_and_the_map_stays_in_its_bounds() {
     assert!(level.contains(middle) && middle.x < 700.0, "{middle}");
 }
 
+#[test]
+fn a_drag_goes_on_over_a_panel_and_ends_when_a_menu_opens() {
+    use ponko::d2::MapCamera;
+    let dragged = |menu: bool| {
+        run(
+            60,
+            1.0,
+            |ctx| {
+                let mut map = MapCamera::new(Vec2::ZERO);
+                map.edge = 0.0;
+                ctx.world.insert_resource(map);
+            },
+            move |ctx, frame| {
+                let at = vec2(900.0 - 10.0 * frame as f32, 300.0);
+                ctx.input.feed(InputEvent::MouseMove(at));
+                if frame == 5 {
+                    ctx.input.feed(InputEvent::Mouse(MouseButton::Middle, true));
+                }
+                if frame == 20 {
+                    let page = ctx.ui.root().layout(ponko::ui::UiLayout::fill()).id();
+                    ctx.ui.panel(page).layout(ponko::ui::UiLayout::fill());
+                    if menu {
+                        ctx.ui.push_modal(page);
+                    }
+                }
+            },
+            |ctx, _| ctx.camera.center().x,
+        )
+    };
+    let (panel, menu) = (dragged(false), dragged(true));
+    assert!((panel - 550.0).abs() < 25.0, "over a panel: {panel}");
+    assert!((menu - 150.0).abs() < 25.0, "under a menu: {menu}");
+}
+
 #[cfg(feature = "3d")]
 mod three {
     use super::*;

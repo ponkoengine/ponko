@@ -510,6 +510,9 @@ It works in 3D with the `d3` components. Where it is depends only on the time
 sends nothing for it, and they ride it exactly. In other network games, spawn it
 on the server only and replicate its transform.
 
+For curves, drawn in the editor, and for things that turn on their way, have a
+kinematic body [follow a path](paths.md).
+
 ## Rays, overlaps and pushes
 
 `ctx.physics` answers questions about the world as of the last step, and

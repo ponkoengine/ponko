@@ -6,9 +6,9 @@ use std::collections::HashMap;
 
 use super::gpu::GpuTexture;
 use super::gpu_textures::TextureTable;
+use super::masks::{Chain, MOST, MaskShape};
 use super::traffic::{Counted, Upload};
 use crate::render::shader_code::{ShaderCode, ShaderDevice as _};
-use crate::sprite_mask::{Chain, MOST, MaskShape};
 
 /// `PonkoMasks` in `sprite_masked.wgsl`.
 #[repr(C)]

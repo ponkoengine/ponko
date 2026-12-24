@@ -318,7 +318,7 @@ entity is. The first save that leaves one out names most of them in the log.
 | `UiPanel3D` | It owns widgets that code makes. |
 | 3D `Skeleton`, `Animator`, `MorphWeights`, `Ragdoll`, `StreamedLod`, `Lightmapped`, `Unbaked` | They belong to a model's data or a bake, by handles that hold for one run. |
 | `GltfRoot`, `GltfNode`, `GltfAnimation`, `SpawnPoint` | They come with a glTF scene: spawn it again. |
-| `TileMap`, `LevelRoot`, `LevelLayer`, `LevelObject` | They come with a level file: load it again. |
+| `TileMap`, `LevelRoot`, `LevelLayer`, `LevelObject` | They come with a level file: spawn it again. A saved prefab object [gets its `LevelObject` back](tiles.md#saves-of-a-level-that-doesnt-remember) then. |
 | `TerrainTile`, and the entities of streamed ground, a water's surface and played effects | The terrain, the water and the effect make them ([derived entities](ecs.md#derived-entities)). |
 | A `SpriteAnimator` whose clips, and a `SpriteMaterial` that code made | They refer to a sheet or a shader by a handle that holds for one run. A sprite material from [a file](materials.md#sprites) is saved. |
 | `Line3D`, `Trail3D`, `ModelEmissive`, `ModelFade` | Looks that code sets, often every frame: saved, they would count in the lockstep checksum. |
