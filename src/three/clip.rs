@@ -1,7 +1,9 @@
 //! Animation tracks and allocation-free steady-state pose sampling.
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
+use super::pose::{Sampled, Want};
+use super::skin::MorphPose;
 use super::{Material, Skeleton, SkeletonJoint};
 use crate::anim::AnimationEvent;
 use crate::error::{Error, ErrorKind};
@@ -133,6 +135,18 @@ impl AnimationTrack {
             i
         }]
     }
+    /// No smaller than what `size` says of any value [`sample`](Self::sample)
+    /// can give.
+    fn most(&self, size: impl Fn(Vec4) -> f32) -> f32 {
+        let most = |values: &mut dyn Iterator<Item = &Vec4>| values.map(|v| size(*v)).fold(0.0, f32::max);
+        if self.interpolation != Interpolation::CubicSpline {
+            return most(&mut self.values.iter());
+        }
+        // A spline leaves its keys by at most 4/27 of each tangent.
+        let longest = self.times.windows(2).map(|t| t[1] - t[0]).fold(0.0, f32::max);
+        let part = |k: usize| most(&mut self.values.iter().skip(k).step_by(3));
+        part(1) + (part(0) + part(2)) * longest * (4.0 / 27.0)
+    }
     pub(super) fn sample(&self, time: f32, rotation: bool) -> Vec4 {
         let end = self.times.partition_point(|t| *t <= time);
         if end == 0 {
@@ -260,7 +274,7 @@ impl JointAnimation {
 #[non_exhaustive]
 pub struct MorphAnimation {
     /// Mesh target name; unrelated targets are untouched.
-    pub name: String,
+    pub name: Arc<str>,
     /// Scalar keys in x.
     pub track: AnimationTrack,
 }
@@ -273,7 +287,7 @@ impl MorphAnimation {
     /// assert_eq!(blink.track.times(), &[0.0]);
     /// ```
     #[must_use]
-    pub fn new(name: impl Into<String>, track: AnimationTrack) -> Self {
+    pub fn new(name: impl Into<Arc<str>>, track: AnimationTrack) -> Self {
         Self {
             name: name.into(),
             track,
@@ -413,6 +427,13 @@ impl PropertyAnimation {
 /// frame doesn't look for animated materials at all.
 static MATERIAL_CLIPS: AtomicUsize = AtomicUsize::new(0);
 
+/// How many clips were replaced by newer ones from their changed files: what
+/// was worked out from clips holds for as long as this stays.
+pub(super) fn reloads() -> u64 {
+    RELOADS.load(Ordering::Relaxed)
+}
+static RELOADS: AtomicU64 = AtomicU64::new(0);
+
 /// Whether a live clip animates a material.
 pub(crate) fn any_material_clips() -> bool {
     MATERIAL_CLIPS.load(Ordering::Relaxed) > 0
@@ -534,6 +555,7 @@ impl AnimationClip {
     pub(crate) fn replace(&self, new: AnimationClip) {
         // Nobody else sets it: reloads run on the game's thread.
         let _ = self.data().newer.set(new.0);
+        RELOADS.fetch_add(1, Ordering::Relaxed);
     }
 
     /// Whether `other` is a clone of this clip.
@@ -788,13 +810,6 @@ impl AnimationClip {
     }
 
     /// Samples the property tracks into `skeleton` at `time`, by `weight`.
-    fn sample_properties(&self, time: f32, weight: f32, skeleton: &mut Skeleton) {
-        for p in &self.data().properties {
-            skeleton
-                .morphs
-                .set_property(p.target, p.track.sample(time, false), weight);
-        }
-    }
     /// Named morph tracks, in weight units (1 is full weight).
     /// ```
     /// # use ponko::prelude::*;
@@ -802,11 +817,6 @@ impl AnimationClip {
     /// ```
     pub fn morph_tracks(&self) -> &[MorphAnimation] {
         &self.data().morphs
-    }
-    pub(crate) fn sample_morphs(&self, time: f32, weight: f32, skeleton: &mut Skeleton) {
-        for t in &self.data().morphs {
-            skeleton.morphs.set(&t.name, t.track.sample(time, false).x, weight);
-        }
     }
     /// Clip name (unnamed glTF clips use `animation N`, with zero-based N).
     /// ```
@@ -859,20 +869,64 @@ impl AnimationClip {
         } else {
             time.clamp(0.0, self.duration())
         };
-        self.sample_morphs(time, weight, skeleton);
-        self.sample_properties(time, weight, skeleton);
-        let binding = self.binding(skeleton);
-        self.apply(time, weight, skeleton, binding.as_deref());
+        self.key(time, weight, skeleton.pose.morphs_mut());
+        let binding = self.binding(skeleton.shared_joints());
+        self.apply(time, weight, &mut skeleton.pose, binding.as_deref(), Want::Joints);
+    }
+    /// [`sample`](Self::sample) into a pose of `joints` that is being worked out.
+    pub(super) fn sample_into(&self, time: f32, joints: &Arc<[SkeletonJoint]>, want: Want, out: &mut Sampled) {
+        let time = if time.is_nan() {
+            0.0
+        } else {
+            time.clamp(0.0, self.duration())
+        };
+        if want.morphs() {
+            self.key(time, 1.0, &mut out.morphs);
+        }
+        if want.joints() {
+            let binding = self.binding(joints);
+            self.apply(time, 1.0, &mut out.joints, binding.as_deref(), want);
+        }
+    }
+    /// What it keys besides joints.
+    fn key(&self, time: f32, weight: f32, out: &mut MorphPose) {
+        let data = self.data();
+        for t in &data.morphs {
+            out.set(&t.name, t.track.sample(time, false).x, weight);
+        }
+        for p in &data.properties {
+            out.set_property(p.target, p.track.sample(time, false), weight);
+        }
+    }
+    pub(super) fn keys_more_than_joints(&self) -> bool {
+        let data = self.data();
+        !(data.morphs.is_empty() && data.properties.is_empty())
+    }
+    /// Raises each joint's entry to the furthest this clip moves it from its
+    /// parent and the most it scales it.
+    pub(super) fn raise_reach(&self, joints: &Arc<[SkeletonJoint]>, reach: &mut [(f32, f32)]) {
+        let binding = self.binding(joints);
+        for (i, track) in self.data().tracks.iter().enumerate() {
+            let joint = binding.as_ref().map_or(Some(track.joint), |b| b[i]);
+            let Some(reach) = joint.and_then(|j| reach.get_mut(j)) else {
+                continue;
+            };
+            if let Some(t) = &track.translation {
+                reach.0 = reach.0.max(t.most(|v| v.truncate().length()));
+            }
+            if let Some(t) = &track.scale {
+                reach.1 = reach.1.max(t.most(|v| v.truncate().abs().max_element()));
+            }
+        }
     }
     /// Per track: the joint of `skeleton` it moves, by name; `None` on the
     /// clip's own skeleton, where tracks know their joints. The lock is only
     /// held to find it, so animators can sample a shared clip at the same time.
-    fn binding(&self, skeleton: &Skeleton) -> Option<Arc<[Option<usize>]>> {
+    fn binding(&self, joints: &Arc<[SkeletonJoint]>) -> Option<Arc<[Option<usize>]>> {
         let data = self.data();
-        if skeleton.shares_joints(&data.joints) {
+        if Arc::ptr_eq(joints, &data.joints) {
             return None;
         }
-        let joints = skeleton.shared_joints();
         let mut bindings = data.bindings.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(b) = bindings
             .iter()
@@ -881,7 +935,11 @@ impl AnimationClip {
             return Some(b.indices.clone());
         }
         bindings.retain(|b| b.joints.strong_count() > 0);
-        let indices: Arc<[Option<usize>]> = data.tracks.iter().map(|t| skeleton.find(&t.name)).collect();
+        let indices: Arc<[Option<usize>]> = data
+            .tracks
+            .iter()
+            .map(|t| joints.iter().position(|j| j.name == t.name))
+            .collect();
         bindings.push(Binding {
             joints: Arc::downgrade(joints),
             indices: indices.clone(),
@@ -891,8 +949,8 @@ impl AnimationClip {
     /// One joint's local transform at clamped `time`, starting from its rest
     /// pose (root motion). Tracks bind by index on the clip's own skeleton,
     /// otherwise by joint name.
-    pub(crate) fn sample_joint(&self, time: f32, skeleton: &Skeleton, joint: usize) -> crate::d3::Transform {
-        let Some(j) = skeleton.joints().get(joint) else {
+    pub(crate) fn sample_joint(&self, time: f32, joints: &Arc<[SkeletonJoint]>, joint: usize) -> crate::d3::Transform {
+        let Some(j) = joints.get(joint) else {
             return crate::d3::Transform::default();
         };
         let mut pose = j.rest;
@@ -901,7 +959,7 @@ impl AnimationClip {
         } else {
             time.clamp(0.0, self.duration())
         };
-        let binding = self.binding(skeleton);
+        let binding = self.binding(joints);
         for (i, track) in self.data().tracks.iter().enumerate() {
             if binding.as_ref().map_or(Some(track.joint), |b| b[i]) != Some(joint) {
                 continue;
@@ -915,12 +973,22 @@ impl AnimationClip {
         }
         pose
     }
-    fn apply(&self, time: f32, weight: f32, skeleton: &mut Skeleton, mapping: Option<&[Option<usize>]>) {
+    fn apply(
+        &self,
+        time: f32,
+        weight: f32,
+        poses: &mut [crate::d3::Transform],
+        mapping: Option<&[Option<usize>]>,
+        want: Want,
+    ) {
         for (i, track) in self.data().tracks.iter().enumerate() {
             let Some(joint) = mapping.map_or(Some(track.joint), |m| m[i]) else {
                 continue;
             };
-            let Some(pose) = skeleton.pose.get_mut(joint) else {
+            if !want.joint(joint) {
+                continue;
+            }
+            let Some(pose) = poses.get_mut(joint) else {
                 continue;
             };
             if let Some(t) = &track.translation {
