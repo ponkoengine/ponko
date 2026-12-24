@@ -168,7 +168,7 @@ impl Game {
             let now = ctx.time.elapsed();
             ctx.net
                 .begin_frame(now, &mut ctx.world, &mut ctx.events, &mut ctx.storage);
-            ctx.enter_level();
+            ctx.enter_shared_level();
             ctx.dress_replicas();
             network.watch(&ctx.net);
             if let Some(control) = &control {
@@ -195,7 +195,7 @@ impl Game {
                 let now = ctx.time.elapsed();
                 ctx.net
                     .begin_frame(now, &mut ctx.world, &mut ctx.events, &mut ctx.storage);
-                ctx.enter_level();
+                ctx.enter_shared_level();
                 ctx.dress_replicas();
                 network.watch(&ctx.net);
             }

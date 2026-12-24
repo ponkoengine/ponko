@@ -119,6 +119,8 @@ const SECTIONS: [Section; 5] = [
             "resizable",
             "closable",
             "collapsible",
+            "neighbors",
+            "fine",
         ],
         open: true,
     },
@@ -194,6 +196,7 @@ fn label(key: &str) -> String {
         "hover" => "Under the Mouse",
         "disabled" => "Switched Off",
         "turn" => "Turned",
+        "fine" => "Is Fine",
         "clip" => "Cut at Its Edge",
         "accessible_name" => "Is Called",
         "accessible_name_key" => "The Same by Name",
@@ -214,6 +217,8 @@ struct Panel<'p, 'e> {
     schema: &'p Value,
     layout: &'p Value,
     colors: &'p [(String, Color32)],
+    /// The names of what a controller can stand on.
+    controls: &'p [String],
     edit: Option<Edit>,
 }
 
@@ -272,6 +277,7 @@ fn node_settings(ui: &mut Ui, editor: &mut Editor, name: &str, json: &Value, pat
         .and_then(|(_, up)| state(editor, name).placed(up))
         .map(|p| p.room);
     let colors = state(editor, name).colors.clone();
+    let controls = super::route::controls(json);
     let parent = path.split_last().and_then(|(_, up)| tree::node(json, up));
     let properties = &schema["properties"];
     let mut kept = std::mem::take(&mut editor.workspace.fields);
@@ -282,6 +288,7 @@ fn node_settings(ui: &mut Ui, editor: &mut Editor, name: &str, json: &Value, pat
         schema: properties,
         layout: &fields::optional(&properties["layout"]).unwrap_or(&properties["layout"])["properties"],
         colors: &colors,
+        controls: &controls,
         edit: None,
     };
     // The box of a whole screen is as large as the window.
@@ -1018,6 +1025,14 @@ fn plain_row(ui: &mut Ui, panel: &mut Panel, key: &str, value: Value) {
             style_row(ui, panel, &value);
             return;
         }
+        "neighbors" => {
+            neighbors(ui, panel, &value);
+            return;
+        }
+        "fine" => {
+            fine(ui, panel, &value);
+            return;
+        }
         "file" | "row" => json!({ "type": "string", "x-ponko-asset": "ui" }),
         _ => crate::schema::always(own),
     };
@@ -1090,6 +1105,63 @@ fn plain_row(ui: &mut Ui, panel: &mut Panel, key: &str, value: Value) {
     }
 }
 
+/// Where the arrow keys and a controller lead from it.
+fn neighbors(ui: &mut Ui, panel: &mut Panel, value: &Value) {
+    let help = help_of(panel, "neighbors");
+    let own = panel.node["name"].as_str();
+    let mut all = vec![String::new()];
+    all.extend(panel.controls.iter().filter(|name| Some(name.as_str()) != own).cloned());
+    for (key, title) in [
+        ("up", "Up To"),
+        ("down", "Down To"),
+        ("left", "Left To"),
+        ("right", "Right To"),
+    ] {
+        let now = value[key].as_str();
+        if let Some(new) = choice(ui, title, &help, &all, now, "The nearest") {
+            let mut ways = value.as_object().cloned().unwrap_or_default();
+            match new {
+                Some(new) => drop(ways.insert(key.to_string(), new)),
+                None => drop(ways.remove(key)),
+            }
+            let ways = (!ways.is_empty()).then_some(Value::Object(ways));
+            panel.edit = Some(Edit::once("Change Where a Controller Goes", vec![("neighbors", ways)]));
+        }
+    }
+}
+
+/// What the page doesn't warn of any more.
+fn fine(ui: &mut Ui, panel: &mut Panel, value: &Value) {
+    let help = help_of(panel, "fine");
+    let words = value.as_array().cloned().unwrap_or_default();
+    if words.is_empty() {
+        return;
+    }
+    row(ui, "Is Fine", true, &help, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::splat(4.0);
+            for (i, word) in words.iter().enumerate() {
+                let title = match word.as_str().unwrap_or("") {
+                    "cut" => "Text Cut",
+                    "outside" => "Sticks Out",
+                    "covered" => "Under the Camera",
+                    "letters" => "Small Letters",
+                    "unreachable" => "Not Reached",
+                    "target" => "Small for a Finger",
+                    other => other,
+                };
+                let button = widgets::small_button(ui, &format!("{title}  {}", icons::X));
+                if button.on_hover_text("Warn of it again").clicked() {
+                    let mut left = words.clone();
+                    left.remove(i);
+                    let left = (!left.is_empty()).then_some(Value::Array(left));
+                    panel.edit = Some(Edit::once("Warn Again", vec![("fine", left)]));
+                }
+            }
+        });
+    });
+}
+
 /// Where the lines of a text are.
 fn text_align(ui: &mut Ui, panel: &mut Panel, value: &Value) {
     let help = help_of(panel, "text_align");
@@ -1157,7 +1229,7 @@ fn style_row(ui: &mut Ui, panel: &mut Panel, value: &Value) {
     let t = theme(ui);
     let now = value.as_str().unwrap_or("").to_string();
     let theme_json = panel.env.project.and_then(|project| {
-        let file = super::page::theme_of(project)?;
+        let file = super::frames::theme_of(project)?;
         Some(preview::json(project, &file))
     });
     let own = theme_json.as_ref().and_then(|json| json["styles"].as_object());
@@ -1437,12 +1509,7 @@ fn menu_settings(ui: &mut Ui, editor: &mut Editor, name: &str, json: &Value) {
     let names = names(json);
     if open(ui, &mut kept, "file", icons::SLIDERS_HORIZONTAL, "This Menu") {
         body(ui, |ui| {
-            let mut acting = Vec::new();
-            tree::each(json, &mut |_, node| {
-                if kinds::acts(tree::kind(node)) {
-                    acting.extend(node["name"].as_str().map(str::to_string));
-                }
-            });
+            let acting = super::route::controls(json);
             let help = "What a controller stands on when the menu opens";
             let choices: Vec<String> = std::iter::once(String::new()).chain(acting).collect();
             if let Some(value) = choice(
@@ -1477,7 +1544,13 @@ fn menu_settings(ui: &mut Ui, editor: &mut Editor, name: &str, json: &Value) {
         });
     }
     let wanted = preview::wanted(json);
-    if !wanted.is_empty() && open(ui, &mut kept, "examples", icons::SPARKLE, "Example Values") {
+    let mut lists = Vec::new();
+    tree::each(json, &mut |_, node| {
+        if tree::kind(node) == "list" && node["row"].is_string() {
+            lists.extend(node["name"].as_str().map(str::to_string));
+        }
+    });
+    if !(wanted.is_empty() && lists.is_empty()) && open(ui, &mut kept, "examples", icons::SPARKLE, "Example Values") {
         body(ui, |ui| {
             let mut env = Env::new(None, editor.project.as_ref(), &mut editor.thumbnails, &mut kept);
             env.line_up(ui);
@@ -1498,6 +1571,35 @@ fn menu_settings(ui: &mut Ui, editor: &mut Editor, name: &str, json: &Value) {
                         true,
                         format!("examples.{value}"),
                         Some(now),
+                    ));
+                }
+            }
+            for list in &lists {
+                let given = &json["examples"][list];
+                let mut now = json!(
+                    given
+                        .as_array()
+                        .map_or_else(|| given.as_u64().unwrap_or(5), |r| r.len() as u64)
+                );
+                let schema = json!({ "type": "integer", "minimum": 0, "maximum": 500,
+                    "description": "How many rows of the list are shown here" });
+                let mut field = Field::new("examples", &schema, None, &mut env);
+                field.path.clone_from(list);
+                field.label = Some(format!("Rows of {list}"));
+                if fields::show(ui, &mut field, &mut now) {
+                    let count = now.as_u64().unwrap_or(0).min(500) as usize;
+                    let value = match given.as_array() {
+                        // Rows that say something are kept, and go on.
+                        Some(rows) if !rows.is_empty() && count > 0 => {
+                            Value::Array(rows.iter().cycle().take(count.max(1)).cloned().collect())
+                        }
+                        _ => json!(count),
+                    };
+                    set = Some((
+                        format!("Change Rows of {list}"),
+                        true,
+                        format!("examples.{list}"),
+                        Some(value),
                     ));
                 }
             }
