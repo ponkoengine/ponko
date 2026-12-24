@@ -531,6 +531,24 @@ impl Ctx {
         self.prefab_terrain(root).map_err(in_prefab)
     }
 
+    /// Prefab `path` put together in a world of its own, its parts placed
+    /// relative to its root, and that root.
+    pub(crate) fn prefab_apart(&mut self, path: &str) -> Result<(ponko_ecs::World, Entity), crate::error::Error> {
+        self.load_prefab(path)?;
+        let mut world = crate::reflect::scratch(&self.world);
+        let mut new = |world: &mut ponko_ecs::World| world.spawn((Spawning,));
+        let mut spawner = Spawner::new(&self.assets.prefabs, &mut new);
+        let members = spawner
+            .file(&mut world, path)
+            .map_err(|e| e.context(path).with_path(path))?;
+        // Relative to the root only when nothing else moves them: the root
+        // is composed last.
+        let root = members[0].1;
+        spawner.relative.retain(|&(_, parent)| parent != root);
+        spawner.compose(&mut world);
+        Ok((world, root))
+    }
+
     /// Gives the entities of the prefab just spawned at `root` that name a
     /// terrain file their tiles, placed where the prefab put them; if a file
     /// doesn't load, the prefab goes again and the error names the file.

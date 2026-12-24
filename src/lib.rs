@@ -324,6 +324,7 @@ pub mod __fuzz {
     pub use crate::nav3d::fuzz_navmesh as navmesh;
     pub use crate::net::fuzz::{lockstep_packets, message_packets, replication_packets};
 }
+mod particle_noise;
 pub mod particles;
 mod particles2d;
 

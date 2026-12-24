@@ -1354,6 +1354,8 @@ impl Ctx {
     /// Reads prefab file `path` again, because it changed, and brings its
     /// instances up to date. On an error everything stays as it was.
     pub(crate) fn reload_prefab(&mut self, path: &str) -> Result<(), String> {
+        // Effects are played from what they are now, also one that was broken.
+        self.effects.files.clear();
         let Some(old) = self.assets.prefabs.get(path).cloned() else {
             return Ok(());
         };

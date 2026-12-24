@@ -4,6 +4,7 @@
 #![deny(missing_docs)]
 
 use crate::error::OrPanic as _;
+use crate::particle_noise::Field;
 use std::ops::{Add, AddAssign, Mul};
 use std::sync::Arc;
 
@@ -16,6 +17,17 @@ use crate::random::Rng;
 use crate::sprite_material::{BlendMode, SpriteMaterial};
 use crate::texture::Texture;
 use crate::time::{Passed, RealTime};
+
+macro_rules! with_field {
+    ($($(#[$doc:meta])* $field:ident: $ty:ty => $name:ident;)*) => {$(
+        $(#[$doc])*
+        #[must_use]
+        pub fn $name(mut self, $field: $ty) -> Self {
+            self.$field = $field;
+            self
+        }
+    )*};
+}
 
 // ---------------------------------------------------------------- curves
 
@@ -71,6 +83,10 @@ impl ParticleCurve {
     #[must_use]
     pub fn keys(&self) -> &[(f32, f32)] {
         &self.0
+    }
+    /// Whether it changes nothing.
+    pub(crate) fn is_one(&self) -> bool {
+        self.0.iter().all(|k| k.1 == 1.0)
     }
 }
 impl Default for ParticleCurve {
@@ -199,22 +215,190 @@ pub(crate) struct Particle<V> {
     pub lifetime: f32,
     pub size: f32,
     pub rotation: f32,
+    /// Radians a second.
+    pub spin: f32,
+    /// Its own color, by which the one over its life is multiplied.
+    pub tint: [u8; 4],
+    /// Tells a mesh particle which way it tumbles.
+    pub salt: u32,
 }
 
-/// Ages and moves every particle by `dt`, then drops the expired ones
-/// (keeping the others in order and the pool's storage).
-pub(crate) fn advance<V>(particles: &mut Vec<Particle<V>>, dt: f32, gravity: V, drag: f32)
+/// A particle of its own, for [`emit`](crate::d2::ParticleEmitter::emit): where
+/// it starts (`Vec2` or `Vec3`), and how. It is in the emitter's
+/// [`space`](crate::d2::ParticleSettings::space), and the emitter's gravity,
+/// drag, curves and colors work on it as on the others.
+///
+/// ```
+/// use ponko::prelude::*;
+/// use ponko::d2::ParticleEmitter;
+/// use ponko::particles::ParticleSpawn;
+///
+/// let mut shells = ParticleEmitter::default();
+/// let shell = ParticleSpawn::at(vec2(40.0, 10.0))
+///     .with_velocity(vec2(120.0, -200.0))
+///     .with_size(6.0)
+///     .with_color(Color::rgb(0.9, 0.7, 0.2));
+/// assert!(shells.emit(shell), "there was room for it");
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct ParticleSpawn<V> {
+    /// Where it starts.
+    pub position: V,
+    /// How it moves at first, per second.
+    pub velocity: V,
+    /// Seconds it lives.
+    pub lifetime: f32,
+    /// How big it is; `None` for a size of the emitter's.
+    pub size: Option<f32>,
+    /// How far it is turned, in radians.
+    pub rotation: f32,
+    /// How fast it turns, in radians a second.
+    pub spin: f32,
+    /// Its color, by which the emitter's color over life is multiplied.
+    pub color: Color,
+}
+
+impl<V: Default> ParticleSpawn<V> {
+    /// One that stands still at `position` for a second.
+    #[must_use]
+    pub fn at(position: V) -> Self {
+        Self {
+            position,
+            velocity: V::default(),
+            lifetime: 1.0,
+            size: None,
+            rotation: 0.0,
+            spin: 0.0,
+            color: Color::WHITE,
+        }
+    }
+
+    with_field! {
+        /// Sets [`velocity`](Self::velocity).
+        velocity: V => with_velocity;
+        /// Sets [`lifetime`](Self::lifetime).
+        lifetime: f32 => with_lifetime;
+        /// Sets [`rotation`](Self::rotation).
+        rotation: f32 => with_rotation;
+        /// Sets [`spin`](Self::spin).
+        spin: f32 => with_spin;
+        /// Sets [`color`](Self::color).
+        color: Color => with_color;
+    }
+
+    /// Sets [`size`](Self::size).
+    #[must_use]
+    pub fn with_size(mut self, size: f32) -> Self {
+        self.size = Some(size);
+        self
+    }
+
+    /// It as a living particle; `None` if it could never be seen.
+    pub(crate) fn born(self, rng: &mut Rng, sizes: (f32, f32), finite: bool) -> Option<Particle<V>> {
+        let good = finite && self.lifetime.is_finite() && self.lifetime > 0.0;
+        (good && self.rotation.is_finite() && self.spin.is_finite()).then(|| Particle {
+            position: self.position,
+            velocity: self.velocity,
+            age: 0.0,
+            lifetime: self.lifetime,
+            size: self.size.unwrap_or_else(|| rng.range(sizes.0, sizes.1)),
+            rotation: self.rotation,
+            spin: self.spin,
+            tint: self.color.to_rgba8(),
+            salt: rng.u64() as u32,
+        })
+    }
+}
+
+/// Ages, turns and moves every particle by `dt`, then drops the expired ones
+/// (keeping the others in order and the pool's storage). `pace` is by how
+/// much their speed is multiplied over their life.
+pub(crate) fn advance<V>(particles: &mut Vec<Particle<V>>, dt: f32, gravity: V, drag: f32, pace: &ParticleCurve)
 where
     V: Copy + Add<Output = V> + Mul<f32, Output = V> + AddAssign,
 {
     let damping = (-drag * dt).exp();
     let pull = gravity * dt;
+    let steady = pace.is_one();
     for p in particles.iter_mut() {
         p.age += dt;
+        p.rotation += p.spin * dt;
         p.velocity = (p.velocity + pull) * damping;
-        p.position += p.velocity * dt;
+        let part = if steady {
+            dt
+        } else {
+            dt * pace.sample(p.age / p.lifetime)
+        };
+        p.position += p.velocity * part;
     }
     particles.retain(|p| p.age < p.lifetime);
+}
+
+/// One of `colors`, or white.
+pub(crate) fn tint(colors: &[Color], rng: &mut Rng) -> [u8; 4] {
+    match colors {
+        [] => [255; 4],
+        [one] => one.to_rgba8(),
+        many => many[(rng.f32() * many.len() as f32) as usize % many.len()].to_rgba8(),
+    }
+}
+
+/// The settings that say when an emitter gives off how many particles.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Timing {
+    pub rate: f32,
+    pub burst: usize,
+    pub burst_every: f32,
+    pub delay: f32,
+    pub duration: f32,
+    pub looping: bool,
+}
+
+impl Timing {
+    /// Whether it gives off something `at` seconds after its start.
+    fn emits(&self, at: f64) -> bool {
+        self.looping || at < f64::from(self.delay) + f64::from(self.duration)
+    }
+
+    /// Whether the burst comes again and again.
+    fn repeats(&self) -> bool {
+        self.burst > 0 && self.burst_every > 0.0
+    }
+
+    /// The bursts between `from` and `to`, seconds after the start: the
+    /// first when the delay is over.
+    fn bursts(&self, from: f64, to: f64) -> usize {
+        if self.burst == 0 {
+            return 0;
+        }
+        let start = f64::from(self.delay);
+        let first = usize::from(from <= start && start < to);
+        if !self.repeats() {
+            return first;
+        }
+        let end = if self.looping {
+            f64::INFINITY
+        } else {
+            start + f64::from(self.duration)
+        };
+        // How many there were before a moment.
+        let until = |t: f64| ((t.min(end) - start) / f64::from(self.burst_every)).ceil().max(0.0);
+        (until(to) - until(from)) as usize
+    }
+
+    /// The most particles that are alive at once, which live `lifetime`.
+    pub fn needed(&self, lifetime: f32, max: usize) -> usize {
+        let long = self.duration.min(lifetime);
+        let steady = (self.rate * long).ceil() as usize;
+        let times = if self.repeats() {
+            (long / self.burst_every).ceil() as usize + 1
+        } else {
+            1
+        };
+        let bursts = self.burst.saturating_mul(times);
+        bursts.saturating_add(steady).saturating_add(2).min(max)
+    }
 }
 
 /// How many particles an emitter spawns: queued bursts plus the rate's
@@ -239,13 +423,9 @@ pub(crate) struct Emission {
 const ENDED: f64 = 0.1;
 
 impl Emission {
-    /// The first frame's burst, capped at the pool size.
-    pub fn new(burst: usize, max: usize) -> Self {
-        Self {
-            pending: burst.min(max),
-            quiet: (burst.min(max) > 0).then_some(0.0),
-            ..Self::default()
-        }
+    /// One that hasn't begun.
+    pub fn new() -> Self {
+        Self::default()
     }
 
     /// The same for an entity that goes when the effect is over.
@@ -260,9 +440,16 @@ impl Emission {
         self.pending = 0;
     }
 
+    /// Whether it hasn't begun.
+    pub fn is_new(&self) -> bool {
+        self.elapsed == 0.0
+    }
+
     /// Whether nothing more comes by itself.
-    pub fn is_over(&self, rate: f32, duration: f32, looping: bool) -> bool {
-        self.pending == 0 && (self.stopped || rate <= 0.0 || (!looping && self.elapsed >= f64::from(duration)))
+    pub fn is_over(&self, t: &Timing) -> bool {
+        let first = t.burst > 0 && self.elapsed <= f64::from(t.delay);
+        let more = first || ((t.rate > 0.0 || t.repeats()) && t.emits(self.elapsed));
+        self.pending == 0 && (self.stopped || !more)
     }
 
     /// Counts one simulation tick of `dt` seconds, and says whether the
@@ -270,8 +457,9 @@ impl Emission {
     /// Counted in ticks and not seen in the pool, so the entity goes in the
     /// same tick on every machine, whatever its frame rate, with or without
     /// a window: entity ids are reused, and lockstep needs the same ones.
-    pub fn tick(&mut self, dt: f64, rate: f32, duration: f32, looping: bool, lifetime: f32) -> bool {
-        let emits = rate > 0.0 && !self.stopped && (looping || self.age < f64::from(duration));
+    pub fn tick(&mut self, dt: f64, t: &Timing, lifetime: f32) -> bool {
+        let first = t.burst > 0 && self.age <= f64::from(t.delay);
+        let emits = !self.stopped && (first || ((t.rate > 0.0 || t.repeats()) && t.emits(self.age)));
         self.age += dt;
         if emits {
             self.quiet = Some(0.0);
@@ -289,41 +477,50 @@ impl Emission {
         }
     }
 
+    /// A particle came from elsewhere.
+    pub fn emitted(&mut self) {
+        self.quiet = Some(0.0);
+    }
+
     /// The particles to spawn after `dt` seconds, at most `free`.
-    pub fn take(&mut self, dt: f32, rate: f32, duration: f32, looping: bool, free: usize) -> usize {
-        let active = if self.stopped {
-            0.0
-        } else if looping {
-            f64::from(dt)
-        } else {
-            f64::from(dt).min((f64::from(duration) - self.elapsed).max(0.0))
-        };
-        self.elapsed += f64::from(dt);
-        self.fraction += active * f64::from(rate);
-        let rate_count = self.fraction.floor() as usize;
-        self.fraction -= self.fraction.floor();
-        let count = self.pending.saturating_add(rate_count).min(free);
-        self.pending = 0;
-        count
+    pub fn take(&mut self, dt: f32, t: &Timing, free: usize) -> usize {
+        let (from, dt) = (self.elapsed, f64::from(dt));
+        let to = from + dt;
+        self.elapsed = to;
+        let mut count = std::mem::take(&mut self.pending);
+        if !self.stopped {
+            let start = f64::from(t.delay);
+            let end = if t.looping {
+                to
+            } else {
+                to.min(start + f64::from(t.duration))
+            };
+            self.fraction += (end - from.max(start)).max(0.0) * f64::from(t.rate);
+            count = count.saturating_add(self.fraction.floor() as usize);
+            self.fraction -= self.fraction.floor();
+            count = count.saturating_add(t.burst.saturating_mul(t.bursts(from, to)));
+        }
+        count.min(free)
     }
 }
 
 /// The settings both emitters reject: unordered or nonfinite ranges
-/// (lifetime, speed, size, rotation), a lifetime that isn't positive,
+/// (lifetime, speed, size, rotation, spin), a lifetime that isn't positive,
 /// negative speed or size, bad rate, duration, drag or gravity, and empty
 /// sprite sheets. The emitters panic with the message.
 pub(crate) fn validate(
-    ranges: [(f32, f32); 4],
-    rate: f32,
-    duration: f32,
+    ranges: [(f32, f32); 5],
+    t: &Timing,
     drag: f32,
+    stretch: f32,
     gravity_finite: bool,
     sheet: (u32, u32),
 ) -> Result<(), &'static str> {
+    let Timing { rate, duration, .. } = *t;
     if !ranges.iter().all(|&(a, b)| a.is_finite() && b.is_finite() && a <= b) {
         return Err("particle ranges must be finite and ordered");
     }
-    let [lifetime, speed, size, _] = ranges;
+    let [lifetime, speed, size, ..] = ranges;
     if !(lifetime.0 > 0.0
         && speed.0 >= 0.0
         && size.0 >= 0.0
@@ -336,6 +533,12 @@ pub(crate) fn validate(
         && gravity_finite)
     {
         return Err("invalid particle settings");
+    }
+    if !(t.delay.is_finite() && t.delay >= 0.0 && t.burst_every.is_finite() && t.burst_every >= 0.0) {
+        return Err("a particle delay and the time between bursts must be finite and not negative");
+    }
+    if !(stretch.is_finite() && stretch >= 0.0) {
+        return Err("particle stretch must be finite and not negative");
     }
     if !(sheet.0 > 0 && sheet.1 > 0 && sheet.0.checked_mul(sheet.1).is_some()) {
         return Err("invalid particle sheet");
@@ -382,6 +585,78 @@ pub enum ParticleShape2D {
     },
 }
 
+/// Which way particles start moving, independent of the [`ParticleShape2D`]
+/// they spawn from. Directions are in the entity's coordinates, like the
+/// shape's.
+/// ```
+/// use ponko::prelude::*;
+/// // Rain: anywhere in a wide strip, straight down.
+/// let settings = ponko::d2::ParticleSettings::default()
+///     .with_shape(ponko::d2::ParticleShape::Rect { size: vec2(1280.0, 10.0) })
+///     .with_direction(ponko::d2::ParticleDirection::Axis(Vec2::Y));
+/// # let _ = settings;
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[non_exhaustive]
+pub enum ParticleDirection2D {
+    /// The shape's own direction: up for a point or a rectangle, outward for
+    /// a circle, into the cone for a cone.
+    #[default]
+    Shape,
+    /// All of them along this vector (any length but zero).
+    Axis(Vec2),
+    /// Any way.
+    Random,
+    /// Away from the origin; one born right there takes the shape's.
+    Outward,
+}
+
+/// Swirls that push particles off their paths: smoke, embers, magic. Off
+/// while `strength` is 0.
+/// ```
+/// use ponko::d2::{ParticleSettings, ParticleTurbulence};
+/// let smoke = ParticleSettings::default().with_turbulence(ParticleTurbulence::new(40.0, 120.0));
+/// # let _ = smoke;
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct ParticleTurbulence2D {
+    /// The fastest the swirls push a particle, in pixels per second.
+    pub strength: f32,
+    /// How large the swirls are, in pixels.
+    pub size: f32,
+    /// How fast the swirls themselves move, like wind, in pixels per second.
+    pub scroll: Vec2,
+}
+impl Default for ParticleTurbulence2D {
+    fn default() -> Self {
+        Self {
+            strength: 0.0,
+            size: 100.0,
+            scroll: Vec2::ZERO,
+        }
+    }
+}
+impl ParticleTurbulence2D {
+    /// Swirls `size` pixels large that push with up to `strength` pixels per
+    /// second, and stay where they are.
+    #[must_use]
+    pub fn new(strength: f32, size: f32) -> Self {
+        Self {
+            strength,
+            size,
+            ..Self::default()
+        }
+    }
+
+    /// Sets [`scroll`](Self::scroll).
+    #[must_use]
+    pub fn with_scroll(mut self, scroll: Vec2) -> Self {
+        self.scroll = scroll;
+        self
+    }
+}
+
 /// Settings copied into a [`ParticleEmitter2D`]; change them by making a
 /// new emitter. The same vocabulary as the 3D emitter's, in pixels.
 /// All numeric inputs must be finite; ranges must be ordered and
@@ -393,8 +668,8 @@ pub enum ParticleShape2D {
 /// [`Default`] emits 10 particles per second, looping, in world space, each
 /// living 1 to 2 s with a speed of 50 to 100 px/s from a point, pulled down by
 /// a gravity of 200 px/s², alpha blended, at `z` 0, with a pool of 1024 slots.
-/// The pool is allocated once when the emitter is made: 32 bytes per slot, so
-/// 32 KiB at the default, whatever the rate. Each frame costs a CPU update of
+/// The pool is allocated once when the emitter is made: 44 bytes per slot, so
+/// 44 KiB at the default, whatever the rate. Each frame costs a CPU update of
 /// the live particles, and each live particle is one sprite in the batch (no
 /// extra pass or draw call beyond a blend mode or material change).
 /// ```
@@ -416,7 +691,8 @@ pub struct ParticleSettings2D {
     pub burst: usize,
     /// Seconds of continuous emission before stopping or looping.
     pub duration: f32,
-    /// Repeat continuous emission after `duration`; the initial burst does not repeat.
+    /// Go on after `duration`. The burst comes again only with
+    /// [`burst_every`](Self::burst_every).
     pub looping: bool,
     /// Particle lifetime in seconds, minimum strictly positive.
     pub lifetime: (f32, f32),
@@ -456,6 +732,30 @@ pub struct ParticleSettings2D {
     pub space: ParticleSpace,
     /// Independent RNG seed; equal seeds and frame steps give equal simulation.
     pub seed: u64,
+    /// Which way particles start, apart from where they do.
+    pub direction: ParticleDirection2D,
+    /// Swirls that push particles off their paths. Default off.
+    pub turbulence: ParticleTurbulence2D,
+    /// Seconds before it begins: smoke that follows a flash. Default 0.
+    pub delay: f32,
+    /// Seconds after which the burst comes again, for as long as the
+    /// emitter goes on. 0 (the default): it comes once.
+    pub burst_every: f32,
+    /// Begin a looping emitter as if it had run for a while: smoke is there
+    /// at once. Default off.
+    pub prewarm: bool,
+    /// How fast particles turn, in radians per second. Default 0.
+    pub spin: (f32, f32),
+    /// Speed multiplier over normalized lifetime.
+    pub speed_over_life: ParticleCurve,
+    /// Draws particles longer along their way, by the distance they cover
+    /// in this many seconds: sparks, rain, tracers. The top of the image
+    /// goes first. 0 (the default) is off.
+    pub stretch: f32,
+    /// Each particle takes one of these colors by chance, and
+    /// [`color_over_life`](Self::color_over_life) is multiplied by it:
+    /// confetti. Empty (the default) for white.
+    pub colors: Arc<[Color]>,
 }
 
 impl Default for ParticleSettings2D {
@@ -482,19 +782,17 @@ impl Default for ParticleSettings2D {
             max_particles: 1024,
             space: ParticleSpace::World,
             seed: 1,
+            direction: ParticleDirection2D::Shape,
+            turbulence: ParticleTurbulence2D::default(),
+            delay: 0.0,
+            burst_every: 0.0,
+            prewarm: false,
+            spin: (0.0, 0.0),
+            speed_over_life: ParticleCurve::default(),
+            stretch: 0.0,
+            colors: Arc::default(),
         }
     }
-}
-
-macro_rules! with_field {
-    ($($(#[$doc:meta])* $field:ident: $ty:ty => $name:ident;)*) => {$(
-        $(#[$doc])*
-        #[must_use]
-        pub fn $name(mut self, $field: $ty) -> Self {
-            self.$field = $field;
-            self
-        }
-    )*};
 }
 
 impl ParticleSettings2D {
@@ -527,6 +825,20 @@ impl ParticleSettings2D {
         space: ParticleSpace => with_space;
         /// Sets [`seed`](Self::seed).
         seed: u64 => with_seed;
+        /// Sets [`direction`](Self::direction).
+        direction: ParticleDirection2D => with_direction;
+        /// Sets [`turbulence`](Self::turbulence).
+        turbulence: ParticleTurbulence2D => with_turbulence;
+        /// Sets [`delay`](Self::delay): seconds before it begins.
+        delay: f32 => with_delay;
+        /// Sets [`burst_every`](Self::burst_every): seconds after which the burst comes again.
+        burst_every: f32 => with_burst_every;
+        /// Sets [`prewarm`](Self::prewarm): begin as if it had run for a while.
+        prewarm: bool => with_prewarm;
+        /// Sets [`speed_over_life`](Self::speed_over_life).
+        speed_over_life: ParticleCurve => with_speed_over_life;
+        /// Sets [`stretch`](Self::stretch): seconds of their way particles are drawn along.
+        stretch: f32 => with_stretch;
     }
 
     /// Sets [`texture`](Self::texture).
@@ -624,6 +936,31 @@ impl ParticleSettings2D {
         self.sheet = (columns, rows);
         self
     }
+
+    /// Sets [`spin`](Self::spin): radians per second, from `min` to `max`.
+    #[must_use]
+    pub fn with_spin(mut self, min: f32, max: f32) -> Self {
+        self.spin = (min, max);
+        self
+    }
+
+    /// Sets [`colors`](Self::colors), of which each particle takes one.
+    #[must_use]
+    pub fn with_colors(mut self, colors: impl Into<Arc<[Color]>>) -> Self {
+        self.colors = colors.into();
+        self
+    }
+
+    pub(crate) fn timing(&self) -> Timing {
+        Timing {
+            rate: self.rate,
+            burst: self.burst,
+            burst_every: self.burst_every,
+            delay: self.delay,
+            duration: self.duration,
+            looping: self.looping,
+        }
+    }
 }
 
 /// A 2D particle pool component, paired with a
@@ -651,6 +988,8 @@ pub struct ParticleEmitter2D {
     pub(crate) particles: Vec<Particle<Vec2>>,
     rng: Rng,
     emission: Emission,
+    /// Seconds it ran, for the swirls.
+    clock: f64,
 }
 
 impl Clone for ParticleEmitter2D {
@@ -662,6 +1001,7 @@ impl Clone for ParticleEmitter2D {
             particles,
             rng: self.rng.clone(),
             emission: self.emission.clone(),
+            clock: self.clock,
         }
     }
 }
@@ -673,7 +1013,7 @@ impl Default for ParticleEmitter2D {
 }
 
 impl ParticleEmitter2D {
-    /// Allocates the entire particle pool (`max_particles` slots, 32 bytes
+    /// Allocates the entire particle pool (`max_particles` slots, 44 bytes
     /// each) up front, so emitting never allocates.
     ///
     /// # Panics
@@ -695,7 +1035,8 @@ impl ParticleEmitter2D {
         Self {
             particles: Vec::with_capacity(s.max_particles),
             rng: Rng::new(s.seed),
-            emission: Emission::new(s.burst, s.max_particles),
+            emission: Emission::new(),
+            clock: 0.0,
             settings,
         }
     }
@@ -703,10 +1044,10 @@ impl ParticleEmitter2D {
     /// Why [`new`](Self::new) would panic for `s`, if it would.
     pub(crate) fn check(s: &ParticleSettings2D) -> Result<(), &'static str> {
         validate(
-            [s.lifetime, s.speed, s.size, s.rotation],
-            s.rate,
-            s.duration,
+            [s.lifetime, s.speed, s.size, s.rotation, s.spin],
+            &s.timing(),
             s.drag,
+            s.stretch,
             s.gravity.is_finite(),
             s.sheet,
         )?;
@@ -718,6 +1059,17 @@ impl ParticleEmitter2D {
         };
         if !shape_ok {
             return Err("invalid particle shape");
+        }
+        if let ParticleDirection2D::Axis(axis) = s.direction
+            && !(axis.is_finite() && axis != Vec2::ZERO)
+        {
+            return Err("particle direction axis must be finite and not zero; \
+                        use ParticleDirection::Shape for the shape's own direction");
+        }
+        let t = &s.turbulence;
+        if !(t.strength.is_finite() && t.strength >= 0.0 && t.size.is_finite() && t.size > 0.0 && t.scroll.is_finite())
+        {
+            return Err("particle turbulence must be finite, its strength not negative and its size above 0");
         }
         if !s.z.is_finite() {
             return Err("particle z must be finite");
@@ -754,7 +1106,7 @@ impl ParticleEmitter2D {
     #[must_use]
     pub fn is_finished(&self) -> bool {
         let s = &self.settings;
-        self.particles.is_empty() && self.emission.is_over(s.rate, s.duration, s.looping)
+        self.particles.is_empty() && self.emission.is_over(&s.timing())
     }
 
     /// Despawns the entity, with its children, once the effect is over: when
@@ -790,7 +1142,8 @@ impl ParticleEmitter2D {
         Self {
             particles: pool,
             rng: Rng::new(settings.seed ^ seed),
-            emission: Emission::new(settings.burst, settings.max_particles).despawning(),
+            emission: Emission::new().despawning(),
+            clock: 0.0,
             settings,
         }
     }
@@ -803,7 +1156,7 @@ impl ParticleEmitter2D {
     /// Whether the entity is to go, one simulation tick of `dt` seconds on.
     pub(crate) fn ends(&mut self, dt: f64) -> bool {
         let s = &self.settings;
-        self.emission.then_despawn && self.emission.tick(dt, s.rate, s.duration, s.looping, s.lifetime.1)
+        self.emission.then_despawn && self.emission.tick(dt, &s.timing(), s.lifetime.1)
     }
 
     /// Number of currently living particles.
@@ -840,13 +1193,55 @@ impl ParticleEmitter2D {
         if !dt.is_finite() || dt < 0.0 {
             return;
         }
+        if self.settings.prewarm && self.settings.looping && self.emission.is_new() {
+            let (steps, step) = warm_up(self.settings.delay + self.settings.lifetime.1);
+            for _ in 0..steps {
+                self.step(step, transform);
+            }
+        }
+        self.step(dt, transform);
+    }
+
+    /// Adds one particle that starts as `particle` says, now; false if the
+    /// pool is full, or for one that couldn't be seen.
+    pub fn emit(&mut self, particle: ParticleSpawn<Vec2>) -> bool {
+        let finite = particle.position.is_finite() && particle.velocity.is_finite();
+        let born = particle.born(&mut self.rng, self.settings.size, finite);
+        let Some(born) = born.filter(|_| self.particles.len() < self.settings.max_particles) else {
+            return false;
+        };
+        self.particles.push(born);
+        // An effect that goes when it is over waits for it.
+        self.emission.emitted();
+        true
+    }
+
+    fn step(&mut self, dt: f32, transform: &Transform2D) {
         let s = &self.settings;
-        advance(&mut self.particles, dt, s.gravity, s.drag);
+        advance(&mut self.particles, dt, s.gravity, s.drag, &s.speed_over_life);
+        self.clock += f64::from(dt);
+        let turbulence = &s.turbulence;
+        if turbulence.strength > 0.0 {
+            // The swirls change while they stay: a slice through ones that
+            // move through the screen.
+            let scroll = turbulence.scroll.extend(turbulence.size * 0.3);
+            let field = Field::new(1.0 / turbulence.size, scroll, self.clock, s.seed);
+            let push = turbulence.strength * dt;
+            for p in &mut self.particles {
+                p.position += field.sample(p.position.extend(0.0)).truncate() * push;
+            }
+        }
         let free = s.max_particles - self.particles.len();
-        let count = self.emission.take(dt, s.rate, s.duration, s.looping, free);
+        let count = self.emission.take(dt, &s.timing(), free);
         let turn = Vec2::from_angle(transform.rotation);
         for _ in 0..count {
-            let (position, direction) = spawn_shape2d(s.shape, &mut self.rng);
+            let (position, shape) = spawn_shape2d(s.shape, &mut self.rng);
+            let direction = match s.direction {
+                ParticleDirection2D::Shape => shape,
+                ParticleDirection2D::Axis(axis) => axis.normalize_or(shape),
+                ParticleDirection2D::Random => Vec2::from_angle(self.rng.angle()),
+                ParticleDirection2D::Outward => position.normalize_or(shape),
+            };
             let velocity = direction * self.rng.range(s.speed.0, s.speed.1);
             let (position, velocity) = match s.space {
                 ParticleSpace::World => (
@@ -862,6 +1257,9 @@ impl ParticleEmitter2D {
                 lifetime: self.rng.range(s.lifetime.0, s.lifetime.1),
                 size: self.rng.range(s.size.0, s.size.1),
                 rotation: self.rng.range(s.rotation.0, s.rotation.1),
+                spin: self.rng.range(s.spin.0, s.spin.1),
+                tint: tint(&s.colors, &mut self.rng),
+                salt: 0,
             });
         }
     }
@@ -911,13 +1309,18 @@ impl ParticleEmitter2D {
                 p.position
             };
             let width = (p.size * s.size_over_life.sample(age) * scale).max(0.0);
-            let mut sprite = SpriteInstance::new(
-                position.into(),
-                [width, width * aspect],
-                [0.5, 0.5],
-                p.rotation + spin,
-                s.color_over_life.sample(age).to_rgba8(),
-            );
+            let mut color = s.color_over_life.sample(age);
+            if p.tint != [255; 4] {
+                let [r, g, b, a] = p.tint.map(|part| f32::from(part) / 255.0);
+                color = Color::rgba(color.r * r, color.g * g, color.b * b, color.a * a);
+            }
+            let (mut height, mut angle) = (width * aspect, p.rotation + spin);
+            let way = p.velocity * s.speed_over_life.sample(age);
+            if s.stretch > 0.0 && way != Vec2::ZERO {
+                height += way.length() * s.stretch * scale;
+                angle = way.to_angle() + std::f32::consts::FRAC_PI_2 + spin;
+            }
+            let mut sprite = SpriteInstance::new(position.into(), [width, height], [0.5, 0.5], angle, color.to_rgba8());
             if animated {
                 let frame = sheet_frame(age, s.sheet);
                 let min = [
@@ -929,6 +1332,12 @@ impl ParticleEmitter2D {
             out(sprite);
         }
     }
+}
+
+/// How many steps of how many seconds make up for `seconds` that passed.
+pub(crate) fn warm_up(seconds: f32) -> (u32, f32) {
+    let steps = (seconds * 30.0).ceil().clamp(1.0, 300.0);
+    (steps as u32, seconds / steps)
 }
 
 /// A start position and unit direction for `shape`.

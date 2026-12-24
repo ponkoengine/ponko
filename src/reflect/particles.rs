@@ -11,7 +11,8 @@ use serde_json::Value;
 use super::{ByFile, TextureNames, add_by_file};
 use crate::color::Color;
 use crate::particles2d::{
-    ParticleCurve, ParticleEmitter2D, ParticleGradient, ParticleSettings2D, ParticleShape2D, ParticleSpace,
+    ParticleCurve, ParticleDirection2D, ParticleEmitter2D, ParticleGradient, ParticleSettings2D, ParticleShape2D,
+    ParticleSpace, ParticleTurbulence2D,
 };
 use crate::render::BlendMode;
 use ponko_base::floats::{self, from_json};
@@ -41,6 +42,44 @@ pub(super) enum ShapeJson {
         #[field(range = 0.0..=1000.0, unit = "px", handle = "box")]
         size: Vec2,
     },
+}
+
+#[derive(Describe, Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
+#[serde(rename_all = "lowercase", deny_unknown_fields)]
+pub(super) enum DirectionJson {
+    /// As the shape says.
+    Shape,
+    /// All of them this way.
+    Axis(Vec2),
+    /// Every way.
+    Random,
+    /// Away from the middle.
+    Outward,
+}
+
+#[derive(Describe, Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub(super) struct TurbulenceJson {
+    /// How fast the swirls push particles; 0 is off.
+    #[field(range = 0.0..=500.0, unit = "px/s")]
+    pub strength: f32,
+    /// How large the swirls are.
+    #[field(range = 1.0..=1000.0, unit = "px")]
+    pub size: f32,
+    /// How fast the swirls themselves move, like wind.
+    #[field(unit = "px/s")]
+    pub scroll: Vec2,
+}
+
+impl Default for TurbulenceJson {
+    fn default() -> Self {
+        let t = ParticleTurbulence2D::default();
+        Self {
+            strength: t.strength,
+            size: t.size,
+            scroll: t.scroll,
+        }
+    }
 }
 
 #[derive(Describe, Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
@@ -123,6 +162,28 @@ pub(super) struct EmitterJson {
     pub seed: u64,
     /// Take the entity away once the last particle is gone.
     pub then_despawn: bool,
+    /// Which way particles start.
+    pub direction: DirectionJson,
+    /// Swirls that bend the paths of particles.
+    pub turbulence: TurbulenceJson,
+    /// Seconds before it begins.
+    #[field(range = 0.0..=10.0, unit = "s")]
+    pub delay: f32,
+    /// Seconds after which the burst comes again; 0 for only once.
+    #[field(range = 0.0..=10.0, unit = "s")]
+    pub burst_every: f32,
+    /// Begin as if it had run for a while, so smoke is there at once.
+    pub prewarm: bool,
+    /// How fast particles turn, from and to.
+    #[field(angle, range = -12.0..=12.0)]
+    pub spin: (f32, f32),
+    /// Points of a curve that the speed is multiplied by: at which part of the life (0 to 1), by how much.
+    pub speed_over_life: Vec<(f32, f32)>,
+    /// Makes particles long in the way they fly, by how far they get in this time: sparks and rain. 0 is off.
+    #[field(range = 0.0..=0.5, unit = "s")]
+    pub stretch: f32,
+    /// Each particle takes one of these colors by chance, like confetti; none is white.
+    pub colors: Vec<Color>,
 }
 
 impl Default for EmitterJson {
@@ -174,6 +235,24 @@ fn to_json(s: &ParticleSettings2D, texture: Option<String>) -> Option<EmitterJso
         },
         seed: s.seed,
         then_despawn: false,
+        direction: match s.direction {
+            ParticleDirection2D::Shape => DirectionJson::Shape,
+            ParticleDirection2D::Axis(axis) => DirectionJson::Axis(axis),
+            ParticleDirection2D::Random => DirectionJson::Random,
+            ParticleDirection2D::Outward => DirectionJson::Outward,
+        },
+        turbulence: TurbulenceJson {
+            strength: s.turbulence.strength,
+            size: s.turbulence.size,
+            scroll: s.turbulence.scroll,
+        },
+        delay: s.delay,
+        burst_every: s.burst_every,
+        prewarm: s.prewarm,
+        spin: s.spin,
+        speed_over_life: s.speed_over_life.keys().to_vec(),
+        stretch: s.stretch,
+        colors: s.colors.to_vec(),
     })
 }
 
@@ -190,7 +269,7 @@ fn emitter_json(world: &World, e: &ParticleEmitter2D) -> Option<Result<Value, St
     Some(floats::to_json(&json))
 }
 
-fn emitter_from_json(world: &World, value: Value) -> Result<ParticleEmitter2D, String> {
+pub(crate) fn settings_from_json(world: &World, value: Value) -> Result<ParticleSettings2D, String> {
     let j: EmitterJson = from_json(value)?;
     let texture = match j.texture {
         Some(name) => Some(
@@ -200,11 +279,6 @@ fn emitter_from_json(world: &World, value: Value) -> Result<ParticleEmitter2D, S
                 .ok_or_else(|| format!("texture \"{name}\" isn't loaded: ctx.gfx.load_texture(\"{name}\") first"))?,
         ),
         None => None,
-    };
-    let size_over_life = if j.size_over_life.is_empty() {
-        ParticleCurve::default()
-    } else {
-        ParticleCurve::try_new(j.size_over_life)?
     };
     let color_over_life = if j.color_over_life.is_empty() {
         ParticleGradient::default()
@@ -229,7 +303,7 @@ fn emitter_from_json(world: &World, value: Value) -> Result<ParticleEmitter2D, S
         drag: j.drag,
         size: j.size,
         rotation: j.rotation,
-        size_over_life,
+        size_over_life: curve(j.size_over_life)?,
         color_over_life,
         texture,
         sheet: j.sheet,
@@ -247,6 +321,21 @@ fn emitter_from_json(world: &World, value: Value) -> Result<ParticleEmitter2D, S
             SpaceJson::Local => ParticleSpace::Local,
         },
         seed: j.seed,
+        direction: match j.direction {
+            DirectionJson::Shape => ParticleDirection2D::Shape,
+            DirectionJson::Axis(axis) => ParticleDirection2D::Axis(axis),
+            DirectionJson::Random => ParticleDirection2D::Random,
+            DirectionJson::Outward => ParticleDirection2D::Outward,
+        },
+        turbulence: ParticleTurbulence2D::new(j.turbulence.strength, j.turbulence.size)
+            .with_scroll(j.turbulence.scroll),
+        delay: j.delay,
+        burst_every: j.burst_every,
+        prewarm: j.prewarm,
+        spin: j.spin,
+        speed_over_life: curve(j.speed_over_life)?,
+        stretch: j.stretch,
+        colors: j.colors.into(),
     };
     // A pool is allocated up front: refuse sizes a scene file could use
     // to exhaust memory.
@@ -254,12 +343,22 @@ fn emitter_from_json(world: &World, value: Value) -> Result<ParticleEmitter2D, S
         return Err(format!("particle max_particles is above {MAX_POOL}"));
     }
     ParticleEmitter2D::check(&settings)?;
-    let emitter = ParticleEmitter2D::new(settings);
-    Ok(if j.then_despawn {
-        emitter.then_despawn()
+    Ok(settings)
+}
+
+fn emitter_from_json(world: &World, value: Value) -> Result<ParticleEmitter2D, String> {
+    let then_despawn = value["then_despawn"] == Value::Bool(true);
+    let emitter = ParticleEmitter2D::new(settings_from_json(world, value)?);
+    Ok(if then_despawn { emitter.then_despawn() } else { emitter })
+}
+
+/// A curve of `keys`; without any it changes nothing.
+pub(super) fn curve(keys: Vec<(f32, f32)>) -> Result<ParticleCurve, &'static str> {
+    if keys.is_empty() {
+        Ok(ParticleCurve::default())
     } else {
-        emitter
-    })
+        ParticleCurve::try_new(keys)
+    }
 }
 
 /// The largest pool a scene may ask for.
@@ -296,7 +395,16 @@ mod tests {
             .with_space(ParticleSpace::Local)
             .with_size_over_life(ParticleCurve::new(vec![(0.0, 1.0), (1.0, 0.0)]))
             .with_z(3.0)
-            .with_seed(7);
+            .with_seed(7)
+            .with_direction(ParticleDirection2D::Axis(Vec2::Y))
+            .with_turbulence(ParticleTurbulence2D::new(30.0, 80.0).with_scroll(Vec2::X))
+            .with_delay(0.5)
+            .with_burst_every(2.0)
+            .with_prewarm(true)
+            .with_spin(-1.0, 1.0)
+            .with_speed_over_life(ParticleCurve::new(vec![(0.0, 1.0), (1.0, 0.0)]))
+            .with_stretch(0.1)
+            .with_colors([Color::WHITE, Color::BLACK]);
         let e = world.spawn((ParticleEmitter2D::new(settings.clone()),));
         let json = world.get_json(e, NAME).expect("reflected");
         assert_eq!(json["shape"], serde_json::json!({"cone": {"angle": 0.5}}));

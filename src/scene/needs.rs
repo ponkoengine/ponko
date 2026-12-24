@@ -167,6 +167,7 @@ impl Ctx {
         {
             reflect::asset_names(json, "Model", "mesh", &mut names);
             reflect::asset_names(json, "ShadowMesh", "mesh", &mut names);
+            reflect::asset_names(json, "ParticleEmitter3D", "mesh", &mut names);
             reflect::mesh_names_within(json, &mut names);
             names.sort_unstable();
             names.dedup();

@@ -48,7 +48,11 @@
 #![deny(missing_docs)]
 
 #[doc(inline)]
-pub use crate::particles2d::{ParticleCurve, ParticleGradient, ParticleSpace};
+pub use crate::particles2d::{ParticleCurve, ParticleGradient, ParticleSpace, ParticleSpawn};
+
+mod file;
+#[doc(inline)]
+pub use file::EffectDirection;
 
 use glam::Vec2;
 use ponko_ecs::{Component, Entity};
@@ -76,6 +80,17 @@ pub(crate) struct Effects {
     riding2d: Vec<(Entity, On<d2::Transform>)>,
     #[cfg(feature = "3d")]
     riding3d: Vec<(Entity, On<d3::Transform>)>,
+    /// The effect files played so far; `None` for one that can't be. Emptied
+    /// when a prefab file changes.
+    pub(crate) files: std::collections::HashMap<String, Option<std::rc::Rc<file::EffectFile>>>,
+    /// The emitters of the file played last.
+    placed: Vec<file::Placed>,
+    /// Files played in the wrong dimension, which was said.
+    #[cfg(feature = "3d")]
+    said: std::collections::HashSet<String>,
+    /// The particles that are models.
+    #[cfg(feature = "3d")]
+    pub(crate) models: crate::three::particles::ModelParticles,
 }
 
 /// Room for `needed` particles: a pool of an effect that is over, or a new one.
@@ -91,12 +106,6 @@ fn give_pool<P>(pools: &mut Vec<Vec<P>>, mut pool: Vec<P>) {
         pool.clear();
         pools.push(pool);
     }
-}
-
-/// The most particles an effect has alive at once.
-fn needed(burst: usize, rate: f32, duration: f32, lifetime: f32, max: usize) -> usize {
-    let steady = (rate * duration.min(lifetime)).ceil() as usize;
-    burst.saturating_add(steady).saturating_add(2).min(max)
 }
 
 /// An effect that follows an entity: not an `Attached`, which goes away
@@ -132,7 +141,7 @@ use sealed::Sealed;
 
 /// The settings [`Ctx::play_effect`] plays:
 /// [`d2::ParticleSettings`](crate::d2::ParticleSettings) and
-/// `d3::ParticleSettings`.
+/// `d3::ParticleSettings`, and the name of an effect file.
 pub trait EffectSettings: Sealed {}
 impl EffectSettings for d2::ParticleSettings {}
 #[cfg(feature = "3d")]
@@ -150,13 +159,7 @@ macro_rules! effects_in {
                 crate::error::OrPanic::or_panic($d::ParticleEmitter::check(self));
                 ctx.effects.played += 1;
                 let seed = ctx.effects.played.wrapping_mul(0x9E37_79B9_7F4A_7C15);
-                let room = needed(
-                    self.burst,
-                    self.rate,
-                    self.duration,
-                    self.lifetime.1,
-                    self.max_particles,
-                );
+                let room = self.timing().needed(self.lifetime.1, self.max_particles);
                 let pool = take_pool(&mut ctx.effects.$pools, room);
                 let emitter = $d::ParticleEmitter::effect(self, seed, pool);
                 ctx.world.spawn_derived((at, emitter, NotSaved))
@@ -279,8 +282,25 @@ pub(crate) fn end_effects(ctx: &mut Ctx) {
 impl Ctx {
     /// Plays a particle effect once, at a point or a transform: dust on
     /// landing, sparks on a hit. Its entity goes away by itself when the
-    /// last particle is gone. The settings say what it looks like; keep them
-    /// in a resource, as you keep textures.
+    /// last particle is gone. What it looks like is in an effect file, made
+    /// in the editor:
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx, feet: Vec2, wall: Vec2, hero: Entity) {
+    /// ctx.play_effect("effects/dust.json", feet);
+    /// ctx.play_effect("effects/sparks.json", feet).facing(wall);
+    /// ctx.play_effect("effects/glow.json", Vec2::ZERO).attached_to(hero);
+    /// # }
+    /// ```
+    ///
+    /// An effect file is a prefab whose entities have emitters; all of them
+    /// play. It is read once ([`load_effect`](Self::load_effect) does so
+    /// ahead), and again when it changes while the game runs. For one that is
+    /// missing nothing is played, and the console says so once.
+    ///
+    /// Or it is in settings made in code; keep them in a resource, as you
+    /// keep textures.
     ///
     /// ```
     /// use ponko::prelude::*;
@@ -318,7 +338,11 @@ impl Ctx {
     /// # Panics
     /// For settings `ParticleEmitter::new` refuses.
     #[track_caller]
-    pub fn play_effect<S: EffectSettings>(&mut self, settings: &S, at: impl Into<S::At>) -> PlayedEffect<'_, S> {
+    pub fn play_effect<S: EffectSettings + ?Sized>(
+        &mut self,
+        settings: &S,
+        at: impl Into<S::At>,
+    ) -> PlayedEffect<'_, S> {
         let at = at.into();
         let entity = settings.spawn(self, at);
         PlayedEffect {
@@ -332,14 +356,14 @@ impl Ctx {
 
 /// An effect that [`Ctx::play_effect`] has just begun: turn it, attach it,
 /// or let it be.
-pub struct PlayedEffect<'a, S: EffectSettings> {
+pub struct PlayedEffect<'a, S: EffectSettings + ?Sized> {
     ctx: &'a mut Ctx,
     entity: Entity,
     at: S::At,
     to: Option<Entity>,
 }
 
-impl<S: EffectSettings> PlayedEffect<'_, S> {
+impl<S: EffectSettings + ?Sized> PlayedEffect<'_, S> {
     /// Turns the effect so that its "up" points along `direction`: the way
     /// a cone sprays, such as a wall's normal for sparks. A direction of
     /// length 0 turns nothing.
@@ -352,8 +376,8 @@ impl<S: EffectSettings> PlayedEffect<'_, S> {
     /// ctx.play_effect(&sparks, vec2(10.0, 10.0)).facing(Vec2::X); // to the right
     /// # });
     /// ```
-    pub fn facing(mut self, direction: S::Direction) -> Self {
-        self.at = S::turned(self.at, direction);
+    pub fn facing(mut self, direction: impl Into<S::Direction>) -> Self {
+        self.at = S::turned(self.at, direction.into());
         S::place(self.ctx, self.entity, self.at, self.to);
         self
     }
@@ -368,7 +392,8 @@ impl<S: EffectSettings> PlayedEffect<'_, S> {
     }
 
     /// The effect's entity, to [stop](crate::d2::ParticleEmitter::stop) it
-    /// or despawn it early.
+    /// or despawn it early. That of the first emitter for a file, and
+    /// [`Entity::NOBODY`] for a file that can't be played.
     #[must_use]
     pub fn entity(&self) -> Entity {
         self.entity
