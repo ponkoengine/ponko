@@ -1,0 +1,9 @@
+{
+  "format": "ponko-prefab",
+  "version": 1,
+  "components": {
+    "Transform2D": {},
+    "Pickup": {"kind": "Heart"},
+    "Sprite": {"texture": "art/heart.png", "region": {"min": [0, 0], "max": [12, 12]}, "z": -0.05}
+  }
+}

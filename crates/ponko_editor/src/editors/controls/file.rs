@@ -41,7 +41,10 @@ pub fn groups(json: &Value, map: &ActionMap) -> Vec<(Option<String>, Vec<String>
 
 /// Binds `name` to `action`.
 pub fn set(json: &mut Value, name: &str, action: &Action) {
-    if let Ok(action) = serde_json::to_value(action) {
+    // As text first, which has 0.15 where a `Value` would get the double
+    // 0.15000000596046448.
+    let written = serde_json::to_string(action).and_then(|text| serde_json::from_str(&text));
+    if let Ok(action) = written {
         json["bindings"][name] = action;
     }
 }
@@ -141,6 +144,14 @@ pub fn remove_group(json: &mut Value, name: &str) {
 mod tests {
     use super::*;
     use ponko::input::Key;
+
+    #[test]
+    fn numbers_have_the_digits_somebody_would_write() {
+        let mut json = json!({ "bindings": {} });
+        let axis: Action = serde_json::from_value(json!({ "Axis2": [{ "Drag": { "scale": 0.004 } }] })).unwrap();
+        set(&mut json, "look", &axis);
+        assert_eq!(json["bindings"]["look"]["Axis2"][0]["Drag"]["scale"], json!(0.004));
+    }
 
     #[test]
     fn changes_keep_what_else_is_in_the_file() {

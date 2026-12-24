@@ -7,6 +7,7 @@ use ponko::d3::NavAgent as NavAgent3D;
 use ponko::d3::NavAgentStatus;
 use ponko::d3::NavMesh as NavMesh3D;
 use ponko::d3::NavObstacle as NavObstacle3D;
+use ponko::flow::{Arrangement, Formation, OrderId};
 use ponko::nav::NavBakeSettings;
 use ponko::nav::NavPathError;
 use ponko::nav::NavSource;
@@ -686,9 +687,11 @@ pub unsafe extern "C" fn ponko_ctx_remove_nav(ctx: *mut PonkoCtx, entity_bits: u
     })
 }
 
-/// Enables crowd avoidance and sets nonnegative separation weight and positive
-/// neighbour distance. Disabled agents use the original follower and are ignored
-/// by the crowd. The collision time horizon is Detour's default 2.5 seconds.
+/// Whether an agent walks around the others instead of through them, which it
+/// does unless this turns it off, with its nonnegative separation weight and
+/// positive neighbour distance (2 and 3.6 by default). Those without it are
+/// ignored by the others and cost less. The collision time horizon is Detour's
+/// default 2.5 seconds.
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_set_nav_avoidance(std::ptr::null_mut(), 0, true, 2.0, 3.6) } as u32, 1);
 /// ```
@@ -721,6 +724,117 @@ pub unsafe extern "C" fn ponko_ctx_set_nav_avoidance(
             Ok(())
         })
     })
+}
+
+/// How a group stands at the end of `ponko_ctx_order_move` (Rust
+/// `Formation`).
+/// ```
+/// assert_eq!(ponko_ffi::PonkoFormation::PONKO_FORMATION_LOOSE as u32, 0);
+/// ```
+#[repr(C)]
+#[allow(non_camel_case_types)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PonkoFormation {
+    /// Around the target, close together, the big ones in the middle.
+    PONKO_FORMATION_LOOSE = 0,
+    /// Lines of `columns` units across the direction they go in, the first
+    /// one at the front.
+    PONKO_FORMATION_ROWS = 1,
+    /// The shape they stand in now, moved.
+    PONKO_FORMATION_KEEP = 2,
+}
+
+/// Sends `count` agents to `target` (Rust `Ctx::order_move`): each gets a
+/// place of its own, on ground that leads there, and stands still on it. A
+/// destination set later takes an agent out of the order.
+///
+/// `formation` is a `PonkoFormation`; `columns` counts for rows only.
+/// `facing` turns the formation (x and z), null: the way they come.
+/// `at_one_speed` makes all walk as fast as the slowest until the first is
+/// there. `*out_order` gets the order's name for `ponko_ctx_order_done`.
+///
+/// `PONKO_NOT_FOUND`, and nobody moves, when nothing is baked, `target` is
+/// more than 5 m from the navmesh, or none of `units` is an agent with a
+/// transform.
+///
+/// Ownership: `units` and `facing` are read during the call only.
+/// ```
+/// let to = ponko_ffi::PonkoVec3::default();
+/// let bad = unsafe {
+///     ponko_ffi::ponko_ctx_order_move(std::ptr::null_mut(), std::ptr::null(), 0, to, 0, 0, std::ptr::null(), false, std::ptr::null_mut())
+/// };
+/// assert_eq!(bad as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `units` readable for `count` ids (or null with count
+/// 0); `facing` null or readable; `out_order` null or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_order_move(
+    ctx: *mut PonkoCtx,
+    units: *const u64,
+    count: usize,
+    target: PonkoVec3,
+    formation: u32,
+    columns: u32,
+    facing: *const PonkoVec3,
+    at_one_speed: bool,
+    out_order: *mut u64,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            if units.is_null() && count > 0 {
+                return Err(invalid("units is null"));
+            }
+            let formation = match formation {
+                f if f == PonkoFormation::PONKO_FORMATION_LOOSE as u32 => Formation::Loose,
+                f if f == PonkoFormation::PONKO_FORMATION_ROWS as u32 && columns > 0 => Formation::Rows { columns },
+                f if f == PonkoFormation::PONKO_FORMATION_KEEP as u32 => Formation::Keep,
+                f if f == PonkoFormation::PONKO_FORMATION_ROWS as u32 => {
+                    return Err(invalid("rows need at least one column"));
+                }
+                _ => return Err(invalid("unknown formation")),
+            };
+            let mut arrangement = Arrangement::from(formation);
+            if let Some(d) = facing.as_ref() {
+                let d: Vec3 = to_c(*d);
+                arrangement = arrangement.facing(d);
+            }
+            if at_one_speed {
+                arrangement = arrangement.at_one_speed();
+            }
+            let units: Vec<Entity> = if count == 0 {
+                Vec::new()
+            } else {
+                let ids = std::slice::from_raw_parts(units, count);
+                ids.iter().map(|&bits| Entity::from_bits(bits)).collect()
+            };
+            let order = c.order_move(&units, to_c(target), arrangement).ok_or_else(|| {
+                error(
+                    PonkoStatus::PONKO_NOT_FOUND,
+                    "no navmesh within 5 m of the target, or no agents to send",
+                )
+            })?;
+            if !out_order.is_null() {
+                out_order.write(order.id.to_bits());
+            }
+            Ok(())
+        })
+    })
+}
+
+/// Whether nobody of an order is on the way any more: all stand on their
+/// places or as near as they get, were sent elsewhere, or are gone (Rust
+/// `Ctx::order_done`).
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_order_done(std::ptr::null_mut(), 0, std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `out_done` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_order_done(ctx: *mut PonkoCtx, order: u64, out_done: *mut bool) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe { ctx_access(ctx, |c| out(out_done, c.order_done(OrderId::from_bits(order)))) })
 }
 
 /// The version of `PonkoNavCrowdStats` this header describes.

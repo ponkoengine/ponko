@@ -5,6 +5,7 @@ use ponko::net::{
     HostOptions, NetStatus, PeerId, PlayerJoined, PlayerLeft, Replica, Replicate, Replicated, Replication, SpawnPlayer,
 };
 use ponko::prelude::*;
+use std::path::Path;
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -149,6 +150,102 @@ fn a_guest_joins_leaves_and_comes_back_as_the_same_player() {
     let (joined, left) = host.join().unwrap();
     assert_eq!(joined, ["Mara", "mara 2", "mara 2"]);
     assert_eq!(left.first().map(String::as_str), Some("mara 2"));
+}
+
+/// A dedicated server whose crabs wait for their players. The guest's game
+/// crashes (nobody hears a goodbye) and is back at once; then it is closed
+/// and started once more. Meanwhile a second window of it plays along.
+#[test]
+fn who_starts_the_game_again_has_their_crab_and_a_second_window_is_somebody_else() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("net_players_restart");
+    let _ = std::fs::remove_dir_all(&dir);
+    let (port, ports) = mpsc::channel();
+    let (stop, stopped) = mpsc::channel::<()>();
+    let server = thread::spawn(move || {
+        #[derive(Default)]
+        struct Asked(Vec<PeerId>);
+        let world = Game::new("players", 1, 1)
+            .replication(Replication::new().component::<Crab>())
+            .setup(move |ctx: &mut Ctx| {
+                ctx.net.set_dedicated(true);
+                ctx.net.host(HostOptions::new().port(0)).unwrap();
+                let at = ctx.net.messages.as_ref().unwrap().local_addr().unwrap();
+                port.send(at.port()).unwrap();
+                ctx.world.insert_resource(Asked::default());
+            })
+            .sim_system(move |ctx: &mut Ctx| {
+                for new in ctx.events.read::<SpawnPlayer>().to_vec() {
+                    let asked = &mut ctx.world.resource_mut::<Asked>().0;
+                    asked.push(new.player);
+                    let crab = Crab(asked.len() as u8);
+                    ctx.world.spawn((crab, Replicated::owned_by(new.player).stays()));
+                }
+                assert!(count::<Crab>(ctx) <= 2, "a crab too many");
+                thread::sleep(Duration::from_millis(1));
+                if stopped.try_recv() != Err(mpsc::TryRecvError::Empty) {
+                    ctx.quit();
+                }
+            })
+            .run_headless(120_000);
+        world.get_resource::<Asked>().unwrap().0.clone()
+    });
+    let to = format!("127.0.0.1:{}", ports.recv().unwrap());
+    // One run of the game: who they are, and which crab is theirs.
+    let run = |name: &str, crash: bool, meanwhile: Option<mpsc::Receiver<()>>| {
+        let (seen, sees) = mpsc::channel();
+        let (dir, to, name) = (dir.clone(), to.clone(), name.to_string());
+        let playing = thread::spawn(move || {
+            let begun = Instant::now();
+            let mut told = false;
+            Game::new("players", 1, 1)
+                .data_dir(&dir)
+                .replication(Replication::new().component::<Crab>())
+                .setup(move |ctx: &mut Ctx| ctx.net.join(&to, &name).unwrap())
+                .sim_system(move |ctx: &mut Ctx| {
+                    assert!(begun.elapsed() < Duration::from_secs(60), "{:?}", ctx.net.status());
+                    thread::sleep(Duration::from_millis(1));
+                    let mut mine = Vec::new();
+                    ctx.world
+                        .query::<(&Crab, &Replica)>()
+                        .for_each(|(c, r)| mine.extend(r.is_mine().then_some(c.0)));
+                    let (&[crab], Some(me)) = (&mine[..], ctx.net.me().map(|p| p.id)) else {
+                        assert!(mine.len() < 2, "one crab each");
+                        return;
+                    };
+                    if !std::mem::replace(&mut told, true) {
+                        seen.send((me, crab)).unwrap();
+                    }
+                    let wait = meanwhile.as_ref().map(mpsc::Receiver::try_recv);
+                    if wait == Some(Err(mpsc::TryRecvError::Empty)) {
+                        return;
+                    }
+                    if crash {
+                        std::mem::forget(ctx.net.messages.take());
+                    }
+                    ctx.quit();
+                })
+                .run_headless(120_000);
+        });
+        (playing, sees)
+    };
+    let (go, wait) = mpsc::channel::<()>();
+    let (first, sees) = run("Jo", true, Some(wait));
+    let jo = sees.recv_timeout(Duration::from_secs(60)).unwrap();
+    let (leave, stays) = mpsc::channel::<()>();
+    let (window, sees) = run("Jo", false, Some(stays));
+    let other = sees.recv_timeout(Duration::from_secs(60)).unwrap();
+    assert!(jo.0 != other.0 && jo.1 != other.1, "{jo:?} {other:?}");
+    drop(go);
+    first.join().unwrap();
+    for name in ["Jo", "Captain"] {
+        let (again, sees) = run(name, false, None);
+        assert_eq!(sees.recv_timeout(Duration::from_secs(60)).unwrap(), jo);
+        again.join().unwrap();
+    }
+    drop(leave);
+    window.join().unwrap();
+    drop(stop);
+    assert_eq!(server.join().unwrap(), [jo.0, other.0], "who had none");
 }
 
 #[test]

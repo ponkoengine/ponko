@@ -18,6 +18,7 @@ pub mod sections;
 mod settings;
 mod size_row;
 pub mod texts;
+mod unseen;
 mod uses;
 
 use eframe::egui::Ui;

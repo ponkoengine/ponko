@@ -601,7 +601,7 @@
     {
       "default": {
         "color": { "a": 1.0, "b": 1.0, "g": 1.0, "r": 1.0 },
-        "inner_angle": 0.30000001192092896,
+        "inner_angle": 0.3,
         "intensity": 1.0,
         "outer_angle": 0.5,
         "range": 10.0,
@@ -676,7 +676,7 @@
     },
     {
       "default": {
-        "angle_fade_end": 1.4500000476837158,
+        "angle_fade_end": 1.45,
         "angle_fade_start": 1.0,
         "color": { "a": 1.0, "b": 1.0, "g": 1.0, "r": 1.0 },
         "depth_fade": 0.25,
@@ -976,7 +976,7 @@
     {
       "default": {
         "offset": {
-          "position": [0.25, -0.20000000298023224, -0.5],
+          "position": [0.25, -0.2, -0.5],
           "rotation": [0.0, 0.0, 0.0, 1.0],
           "scale": [1.0, 1.0, 1.0]
         }
@@ -1323,14 +1323,14 @@
     },
     {
       "default": {
-        "outer_angle": 0.5235987901687622,
+        "outer_angle": 0.5235988,
         "color": { "a": 1.0, "b": 1.0, "g": 1.0, "r": 1.0 },
         "falloff": 2.0,
         "height": 64.0,
         "intensity": 1.0,
         "range": 300.0,
         "shadows": false,
-        "softness": 0.20000000298023224
+        "softness": 0.2
       },
       "name": "SpotLight2D",
       "schema": {
@@ -1404,7 +1404,7 @@
       "default": {
         "color": { "a": 1.0, "b": 1.0, "g": 1.0, "r": 1.0 },
         "direction": [0.0, 1.0],
-        "elevation": 0.7853981852531433,
+        "elevation": 0.7853982,
         "intensity": 1.0,
         "shadows": false
       },
@@ -1769,7 +1769,7 @@
         "direction": "shape",
         "drag": 0.0,
         "duration": 1.0,
-        "gravity": [0.0, -9.8100004196167, 0.0],
+        "gravity": [0.0, -9.81, 0.0],
         "lifetime": [1.0, 2.0],
         "looping": true,
         "max_particles": 1024,
@@ -1778,7 +1778,7 @@
         "seed": 1,
         "shape": "point",
         "sheet": [1, 1],
-        "size": [0.10000000149011612, 0.20000000298023224],
+        "size": [0.1, 0.2],
         "size_over_life": [[0.0, 1.0]],
         "softness": 0.0,
         "space": "world",

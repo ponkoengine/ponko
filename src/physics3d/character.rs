@@ -211,6 +211,10 @@ pub(super) struct Capsule {
 /// The gap kept between a character and the ground or walls.
 pub(super) const SKIN: f32 = 0.01;
 
+/// A slope as steep as the limit counts as one it walks up, however the last
+/// digit is rounded: a ramp of 45° for a character of 45°.
+const ROUNDING: f32 = 0.005;
+
 impl Capsule {
     /// The capsule of `c` on an entity with this `scale`.
     pub(super) fn of(c: &Character3D, scale: Vec3) -> Self {
@@ -394,8 +398,8 @@ fn plan_from(
             min_width: CharacterLength::Absolute(capsule.radius),
             include_dynamic_bodies: false,
         }),
-        max_slope_climb_angle: c.max_slope,
-        min_slope_slide_angle: c.max_slope,
+        max_slope_climb_angle: c.max_slope + ROUNDING,
+        min_slope_slide_angle: c.max_slope + ROUNDING,
         snap_to_ground: (c.snap_distance > 0.0).then_some(CharacterLength::Absolute(c.snap_distance)),
         ..KinematicCharacterController::default()
     };

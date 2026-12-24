@@ -513,6 +513,17 @@ using nav_crowd_stats = PonkoNavCrowdStats;
 /// How a nav agent got on in the last navigation step (Rust `NavAgent::status` and its neighbours), from
 /// ctx::nav_state: a PonkoNavAgentStatus, its velocity and the distance left.
 using nav_agent_state = PonkoNavAgentState;
+/// How a group goes to its places and stands there (Rust `Formation` and `Arrangement`), for ctx::order_move.
+struct arrangement {
+    /// PONKO_FORMATION_LOOSE (around the target), PONKO_FORMATION_ROWS or PONKO_FORMATION_KEEP (as they stand).
+    PonkoFormation formation = PONKO_FORMATION_LOOSE;
+    /// Units in a line, for rows.
+    std::uint32_t columns = 5;
+    /// Where the formation faces (x and z). std::nullopt: the way they come.
+    std::optional<PonkoVec3> facing = std::nullopt;
+    /// All walk as fast as the slowest until the first is there.
+    bool at_one_speed = false;
+};
 /// What a path search found: a path, no route, or that it gave up (Rust `NavPathError`).
 using nav_path_result = PonkoNavPathResult;
 /// Heap allocations counted while profiling was on (Rust `AllocCounts`), from thread_alloc_counts.
@@ -11064,8 +11075,8 @@ public:
         corners.resize(len);
         return corners;
     }
-    /// Makes `e` (with a transform3d) an agent, which the game moves every tick.
-    /// Opt into sampled crowd avoidance; weight controls separation steering.
+    /// Whether agent `e` walks around the others instead of through them, which it does unless this turns it
+    /// off; `weight` controls how far they keep apart.
     void set_nav_avoidance(entity e, bool enabled = true, float weight = 2, float neighbour_distance = 3.6f) {
         detail::check(ponko_ctx_set_nav_avoidance(raw_, e, enabled, weight, neighbour_distance));
     }
@@ -11164,6 +11175,26 @@ public:
     /// Sends `e`'s agent to `destination`; std::nullopt stops it.
     void set_nav_destination(entity e, std::optional<vec3> destination) {
         detail::check(ponko_ctx_set_nav_destination(raw_, e, destination ? &*destination : nullptr));
+    }
+    /// Sends a group of agents to `target` (Rust `Ctx::order_move`): each gets a place of its own, on ground
+    /// that leads there, and stands still on it. A destination set later takes an agent out of the order.
+    /// Returns the order's name for order_done; std::nullopt, and nobody moves, when `target` is more than
+    /// 5 m from the navmesh or none of `units` is an agent.
+    std::optional<std::uint64_t> order_move(const std::vector<entity>& units, vec3 target,
+                                            const arrangement& how = {}) {
+        std::uint64_t order = 0;
+        auto status = ponko_ctx_order_move(raw_, units.data(), units.size(), target, how.formation, how.columns,
+                                           how.facing ? &*how.facing : nullptr, how.at_one_speed, &order);
+        if (status == PONKO_NOT_FOUND) return std::nullopt;
+        detail::check(status);
+        return order;
+    }
+    /// Whether nobody of an order is on the way any more: all stand on their places or as near as they get,
+    /// were sent elsewhere, or are gone.
+    bool order_done(std::uint64_t order) {
+        bool done = false;
+        detail::check(ponko_ctx_order_done(raw_, order, &done));
+        return done;
     }
     /// How `e`'s agent got on in the last navigation step (Rust `NavAgent::status`, `velocity` and
     /// `remaining_distance`): its `status` is a PonkoNavAgentStatus. std::nullopt if `e` is not an agent.

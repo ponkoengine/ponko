@@ -143,7 +143,7 @@ impl Ui {
                 // None at all: the game hasn't set them yet.
                 if shown.wrong.is_none() && map.iter().len() > 0 {
                     let (name, near) = (&shown.name, meant(&shown.name, map));
-                    eprintln!("ponko: [action={name}] in a text: no action is called \"{name}\"{near}");
+                    ponko_base::say!(Warn, "[action={name}] in a text: no action is called \"{name}\"{near}");
                     shown.wrong = Some(near);
                 }
             } else {

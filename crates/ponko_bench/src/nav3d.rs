@@ -38,6 +38,7 @@ pub fn run(b: &mut Bench) {
                             let at = vec3(x * 0.8 - 40.0, 0.0, z * 0.8 - 40.0);
                             let agent = NavAgent3D {
                                 destination: Some(vec3(-at.x, 0.0, -at.z)),
+                                avoidance: false,
                                 ..Default::default()
                             };
                             ctx.world.spawn((Transform3D::at(at), agent));

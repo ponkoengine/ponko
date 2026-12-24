@@ -1,19 +1,24 @@
-//! How a host knows a player again who comes back to a saved game.
+//! How a host knows a player again who comes back, to the same round or to
+//! a saved game.
 //!
 //! Every player has a secret, made the first time it is needed and kept in
-//! the game's [`Storage`]. It never leaves their machine: each saved world
-//! has a number of its own, and is shown a key made from the secret and
-//! that number. What one host is shown is of no use in another world. The
-//! save holds only what the key turns into ([`kept`]), so who has the file
-//! can't show the key either.
+//! the game's [`Storage`]. It never leaves their machine: the player proves
+//! to each world who they are there, with a key made for that world alone
+//! (`identity.rs` in `ponko_net`). A save holds the public half.
+//!
+//! Two windows of a game share its storage and are two players all the same:
+//! the first one takes seat 0, the next one seat 1, and each seat has a
+//! secret of its own. A seat is a locked file, so it is free again however
+//! the program ended, and who starts the game again gets their seat back.
 
+use std::fs::File;
 use std::hash::Hasher;
 
 use siphasher::sip128::{Hasher128, SipHasher24};
 
 use crate::storage::Storage;
 
-/// A player's secret, what a world is shown of it, or a world's number.
+/// A player's secret, or a world's number.
 pub(crate) type Key = [u8; 16];
 
 /// Where the secret is, in the game's storage.
@@ -26,17 +31,49 @@ fn mac(key: &Key, what: &[u8], data: &[u8]) -> Key {
     mac.finish128().as_bytes()
 }
 
-/// What the player with `secret` shows the world numbered `world`.
-pub(crate) fn shown(secret: &Key, world: &Key) -> Key {
-    mac(secret, b"world", world)
+/// The player at this machine, as long as the game runs.
+#[derive(Debug)]
+pub(crate) struct Me {
+    pub(crate) secret: Key,
+    /// Locked while this is there.
+    _seat: Option<File>,
 }
 
-/// What a save holds of a key it was shown.
-pub(crate) fn kept(shown: &Key) -> String {
-    to_text(&mac(shown, b"kept", &[]))
+impl Me {
+    pub(crate) fn new(storage: &mut Storage) -> Self {
+        let (seat, file) = take_seat(storage);
+        let mut key = secret(storage);
+        if seat > 0 {
+            key = mac(&key, b"seat", &[seat]);
+        }
+        Self {
+            secret: key,
+            _seat: file,
+        }
+    }
 }
 
-pub(crate) fn to_text(key: &Key) -> String {
+/// The first seat no other running copy of the game has.
+fn take_seat(storage: &Storage) -> (u8, Option<File>) {
+    let Some(dir) = storage.dir().map(|d| d.join("ponko")) else {
+        return (0, None); // a browser: the host tells two pages apart
+    };
+    if std::fs::create_dir_all(&dir).is_err() {
+        return (0, None);
+    }
+    for seat in 0..64 {
+        let Ok(file) = File::create(dir.join(format!("player{seat}.lock"))) else {
+            break;
+        };
+        match file.try_lock() {
+            Err(std::fs::TryLockError::WouldBlock) => {}
+            _ => return (seat, Some(file)),
+        }
+    }
+    (0, None)
+}
+
+pub(crate) fn to_text(key: &[u8]) -> String {
     key.iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -77,16 +114,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_key_opens_one_world_and_a_save_doesnt_give_it_away() {
-        let (jo, mo, a, b) = ([1; 16], [2; 16], [3; 16], [4; 16]);
-        assert_eq!(shown(&jo, &a), shown(&jo, &a));
-        assert_ne!(shown(&jo, &a), shown(&jo, &b));
-        assert_ne!(shown(&jo, &a), shown(&mo, &a));
-        assert_ne!(kept(&shown(&jo, &a)), to_text(&shown(&jo, &a)));
+    fn keys_are_written_as_text() {
+        let jo = [1; 16];
         assert_eq!(from_text(&to_text(&jo)), Some(jo));
         for bad in ["", "12", "zz", &"g".repeat(32), &"é".repeat(16)] {
             assert_eq!(from_text(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn two_windows_are_two_players_and_each_is_who_they_were_after_a_restart() {
+        let dir = std::env::temp_dir().join(format!("ponko-player-seat-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let start = || Me::new(&mut Storage::in_folder(&dir));
+        let (one, two) = (start(), start());
+        let (first, second) = (one.secret, two.secret);
+        assert_ne!(first, second);
+        drop(one);
+        let again = start();
+        assert_eq!(again.secret, first);
+        drop(two);
+        assert_eq!(start().secret, second);
+        drop(again);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
