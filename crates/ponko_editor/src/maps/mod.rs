@@ -9,8 +9,10 @@
 
 pub mod cells;
 pub mod guess;
+pub mod look;
 pub mod sets;
 mod stand_in;
+pub mod terrain;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::path::{Component, Path, PathBuf};

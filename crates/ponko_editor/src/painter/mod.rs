@@ -5,6 +5,7 @@ mod areas;
 mod panel;
 mod sheet;
 pub mod start;
+mod terrain;
 mod tile;
 mod tool;
 
@@ -14,6 +15,7 @@ use std::path::{Path, PathBuf};
 
 use eframe::egui::Key;
 use ponko::prelude::*;
+use ponko::tilemap::{TerrainCell, TileMap};
 
 use crate::document::{Document, Id};
 use crate::editor::{Editor, Request};
@@ -54,6 +56,15 @@ impl Mode {
 /// Tiles by the files of their tilesets, so they mean the same in any map.
 pub type Clip = (IVec2, Vec<(IVec2, Option<PathBuf>, u32)>);
 
+/// A terrain: the place of its tileset in the map, that of its set there,
+/// and its number in the set, counted from 1.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ground {
+    pub tileset: usize,
+    pub set: usize,
+    pub terrain: u8,
+}
+
 /// What the tool and the panel know.
 #[derive(Default)]
 pub struct Painter {
@@ -67,8 +78,13 @@ pub struct Painter {
     pub locked: HashMap<PathBuf, HashSet<u32>>,
     /// The tiles in hand, by their numbers in the map.
     pub stamp: Stamp,
+    /// The terrain in hand instead of them.
+    pub terrain: Option<Ground>,
+    /// Cells of a map's layer for which there was no tile that fits, and the
+    /// one they got.
+    unfit: HashMap<(PathBuf, u32), HashMap<IVec2, u32>>,
     /// Those of the number keys.
-    pub kept: BTreeMap<u8, Stamp>,
+    pub kept: BTreeMap<u8, (Stamp, Option<Ground>)>,
     /// Paints one of the tiles in hand at a time, whichever comes.
     pub dice: bool,
     /// The layers that aren't painted are seen as clearly as the one that is.
@@ -162,9 +178,10 @@ impl Painter {
         let (old, new) = (maps::sets(&from_map, from), maps::sets(&to_map, to));
         let clip = |stamp: &Stamp| named(stamp, &old);
         self.stamp = numbered(&clip(&self.stamp), &new).unwrap_or_default();
+        self.terrain = None;
         let kept = std::mem::take(&mut self.kept).into_iter();
         self.kept = kept
-            .filter_map(|(key, stamp)| Some((key, numbered(&clip(&stamp), &new)?)))
+            .filter_map(|(key, (stamp, _))| Some((key, (numbered(&clip(&stamp), &new)?, None))))
             .collect();
     }
 
@@ -227,9 +244,49 @@ impl Painter {
     /// Takes tiles in hand, to paint with them.
     pub fn take(&mut self, stamp: Stamp) {
         self.stamp = stamp;
+        self.terrain = None;
         if matches!(self.mode, Mode::Eraser | Mode::Select) {
             self.mode = Mode::Brush;
         }
+    }
+
+    /// Takes a terrain in hand; `stamp` is the tile that stands for it.
+    pub fn take_ground(&mut self, ground: Ground, stamp: Stamp) {
+        self.take(stamp);
+        self.dice = false;
+        self.terrain = Some(ground);
+    }
+
+    /// What `cells` and those around them get when the terrain in hand is
+    /// painted there, or taken away: their tiles and whether these fit.
+    fn grounded(
+        &self,
+        map: &Map,
+        sets: &[Set],
+        layer: u32,
+        cells: &[IVec2],
+        erase: bool,
+        alone: bool,
+    ) -> Option<Vec<(IVec2, u32, bool)>> {
+        let ground = self.terrain?;
+        let set = sets.iter().find(|set| set.index == ground.tileset)?;
+        let terrains = maps::terrain::of(set);
+        let terrains = terrains.get(ground.set)?;
+        let grid = map.grids.get(&layer)?;
+        let ends = !map.is_infinite();
+        let changes = terrains.paint(cells, if erase { 0 } else { ground.terrain }, alone, |cell| {
+            if ends && !grid.contains(cell) {
+                return TerrainCell::Outside;
+            }
+            match grid.get(cell) {
+                0 => TerrainCell::Empty,
+                gid if set.has(gid) => TerrainCell::Tile(cells::tile(gid) - set.first, stage_flips(gid)),
+                _ => TerrainCell::Other,
+            }
+        });
+        let gid = |(id, flip): (u32, u8)| (set.first + id) | map_flips(flip);
+        let list = changes.into_iter();
+        Some(list.map(|c| (c.cell, c.tile.map_or(0, gid), c.fits)).collect())
     }
 
     /// What cell `cell` gets of the tiles in hand, in an area painted from
@@ -256,6 +313,21 @@ impl Painter {
         }
         last
     }
+}
+
+/// The flips of a number in a map, as the engine has them.
+fn stage_flips(gid: u32) -> u8 {
+    let one = |on: u32, flip: u8| if gid & on == 0 { 0 } else { flip };
+    one(cells::FLIP_X, TileMap::FLIP_X)
+        | one(cells::FLIP_Y, TileMap::FLIP_Y)
+        | one(cells::FLIP_D, TileMap::FLIP_DIAGONAL)
+}
+
+fn map_flips(flip: u8) -> u32 {
+    let one = |on: u8, bit: u32| if flip & on == 0 { 0 } else { bit };
+    one(TileMap::FLIP_X, cells::FLIP_X)
+        | one(TileMap::FLIP_Y, cells::FLIP_Y)
+        | one(TileMap::FLIP_DIAGONAL, cells::FLIP_D)
 }
 
 /// A number from 0 to 1 that is always the same for a cell and a `seed`.

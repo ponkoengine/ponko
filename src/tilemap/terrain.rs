@@ -26,6 +26,39 @@ pub enum TerrainKind {
     Both,
 }
 
+impl TerrainKind {
+    /// What a tile with this border ([`TerrainMarks::around`]) is itself,
+    /// unless the set says something else.
+    #[must_use]
+    pub fn middle(self, around: &[u8; 8]) -> u8 {
+        let count = |mark: u8, step: usize| (step..8).step_by(2).filter(|&i| around[i] == mark).count();
+        let most = |step: usize| {
+            let marks = (step..8).step_by(2).map(|i| around[i]).filter(|&mark| mark != 0);
+            marks.max_by_key(|&mark| (count(mark, step), std::cmp::Reverse(mark)))
+        };
+        match self {
+            Self::Corners => most(1),
+            Self::Edges => most(0),
+            Self::Both => {
+                // It is in a corner only where it is at both sides of it too.
+                let can = |mark: u8| {
+                    (1..8)
+                        .step_by(2)
+                        .filter(|&i| around[i] == mark)
+                        .all(|i| around[i - 1] == mark && around[(i + 1) % 8] == mark)
+                };
+                let sides = || (0..8).step_by(2).map(|i| around[i]).filter(|&mark| mark != 0);
+                sides()
+                    .filter(|&mark| can(mark))
+                    .min()
+                    .or_else(|| most(0))
+                    .or_else(|| most(1))
+            }
+        }
+        .unwrap_or(0)
+    }
+}
+
 /// One ground of a [`TerrainSet`].
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -232,7 +265,7 @@ impl TerrainSet {
                     *mark = 0;
                 }
             }
-            let middle = middle_of(kind, &around);
+            let middle = kind.middle(&around);
             tiles.insert(id as u32, TerrainMarks { middle, around });
         }
         let property = |name: &str| {
@@ -424,35 +457,6 @@ impl TerrainSet {
         }
         before
     }
-}
-
-/// What a tile with this border is itself.
-fn middle_of(kind: TerrainKind, around: &[u8; 8]) -> u8 {
-    let count = |mark: u8, step: usize| (step..8).step_by(2).filter(|&i| around[i] == mark).count();
-    let most = |step: usize| {
-        let marks = (step..8).step_by(2).map(|i| around[i]).filter(|&mark| mark != 0);
-        marks.max_by_key(|&mark| (count(mark, step), std::cmp::Reverse(mark)))
-    };
-    match kind {
-        TerrainKind::Corners => most(1),
-        TerrainKind::Edges => most(0),
-        TerrainKind::Both => {
-            // It is in a corner only where it is at both sides of it too.
-            let can = |mark: u8| {
-                (1..8)
-                    .step_by(2)
-                    .filter(|&i| around[i] == mark)
-                    .all(|i| around[i - 1] == mark && around[(i + 1) % 8] == mark)
-            };
-            let sides = || (0..8).step_by(2).map(|i| around[i]).filter(|&mark| mark != 0);
-            sides()
-                .filter(|&mark| can(mark))
-                .min()
-                .or_else(|| most(0))
-                .or_else(|| most(1))
-        }
-    }
-    .unwrap_or(0)
 }
 
 /// A number from 0 up to 1 that depends on the cell alone.
