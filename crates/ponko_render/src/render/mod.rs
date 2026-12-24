@@ -28,8 +28,6 @@ mod compile_hold;
 #[cfg(all(feature = "window", feature = "3d"))]
 #[doc(hidden)]
 pub mod debug_lines;
-#[cfg(feature = "dlss")]
-pub(crate) mod dlss;
 #[cfg(feature = "window")]
 #[doc(hidden)]
 pub mod dx12_compiler;
@@ -41,9 +39,6 @@ pub mod dx12_shaders;
 pub mod egui_overlay;
 #[cfg(all(feature = "window", feature = "3d"))]
 mod frame_gen;
-#[cfg(all(feature = "window", feature = "3d"))]
-#[doc(hidden)]
-pub mod fsr;
 #[cfg(all(feature = "window", feature = "3d"))]
 #[doc(hidden)]
 pub mod fsr_fg;
@@ -183,9 +178,7 @@ pub mod views;
 pub use crate::sprite_material::{BlendMode, SpriteMaterial, SpriteMaterialDesc, SpriteShader};
 #[cfg(feature = "3d")]
 pub use crate::three::{QualityAutotune, QualityAutotuneReason, QualityAutotuneStatus, QualityChange};
-pub use capabilities::{
-    GpuAdapter, GpuBatchLimits, GpuCapabilities, GpuFeature, GpuFeatureStatus, GpuLimits, GpuTier, RenderScaleRange,
-};
+pub use capabilities::{GpuAdapter, GpuBatchLimits, GpuCapabilities, GpuFeature, GpuFeatureStatus, GpuLimits, GpuTier};
 #[cfg(feature = "window")]
 #[doc(hidden)]
 pub use gpu::Renderer;

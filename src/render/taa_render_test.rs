@@ -77,6 +77,8 @@ impl Rig {
         ctx.scene3d.sky.atmosphere = false;
         ctx.scene3d.post.bloom = 0.0;
         ctx.scene3d.post.tonemap = Tonemap::None;
+        // TAA at the render size: the temporal upscaler has its own tests.
+        ctx.scene3d.post.upscaler = crate::render::Upscaler::Bilinear;
         Some(Self {
             device,
             queue,

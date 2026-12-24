@@ -1925,20 +1925,24 @@ fn screen_space_reflections_are_on_for_smooth_surfaces() {
 }
 
 #[test]
-fn the_temporal_upscaler_is_a_post_setting_off_by_default() {
+fn a_render_scale_below_one_is_rebuilt_over_frames_unless_asked_otherwise() {
     Game::new("upscaler settings", 64, 64).run_headless_with(0, |ctx| {
         use ponko::render::Upscaler;
-        assert_eq!(ctx.scene3d.post.upscaler, Upscaler::Bilinear);
         // ANCHOR: upscaler
         // Two thirds of the pixels across, rebuilt to the window's resolution over frames.
-        let post = &mut ctx.scene3d.post;
-        post.render_scale = 0.67;
-        post.anti_aliasing = AntiAliasing::Taa; // it builds on TAA
-        post.upscaler = Upscaler::Temporal;
+        ctx.scene3d.post.render_scale = 0.67;
         // ANCHOR_END: upscaler
-        assert_eq!(ctx.scene3d.quality(), None, "no preset sets it");
+        assert_eq!(ctx.scene3d.post.upscaler, Upscaler::Temporal);
+        ctx.scene3d.set_quality(GraphicsQuality::Low);
+        assert_eq!(ctx.scene3d.post.upscaler, Upscaler::Temporal);
+        ctx.scene3d.set_quality(GraphicsQuality::Minimal);
+        assert_eq!(
+            ctx.scene3d.post.upscaler,
+            Upscaler::Bilinear,
+            "the cheapest on the weakest"
+        );
         let back = ponko::d3::Post::lerp(&ctx.scene3d.post, &ponko::d3::Post::default(), 0.25);
-        assert_eq!(back.upscaler, Upscaler::Temporal, "a choice switches halfway");
+        assert_eq!(back.upscaler, Upscaler::Bilinear, "a choice switches halfway");
     });
 }
 

@@ -77,7 +77,8 @@ struct TaaUniform {
     output_size: [f32; 4],
     params: [f32; 4],
     /// The temporal upscaler's: x, y the jitter in input pixels; z one over
-    /// the weight a frame's samples give an output pixel on average.
+    /// the weight a frame's samples give an output pixel on average; w 1
+    /// where the frame made a reactive mask.
     upscale: [f32; 4],
 }
 
@@ -97,6 +98,11 @@ pub struct Resolve {
     pub sharpness: f32,
     /// Ignore the history (first frame, camera cut, resize).
     pub reset: bool,
+    /// Whether anything drew into the motion image this frame.
+    pub moved: bool,
+    /// Whether the frame made a reactive mask (read by the temporal
+    /// upscaler only).
+    pub reactive: bool,
 }
 
 /// How much of a still frame is blended into the history each frame.
@@ -159,6 +165,11 @@ impl UpscaleTargets {
     /// declare.
     pub fn history(&self) -> &wgpu::TextureView {
         &self.history[0]
+    }
+
+    /// Both history images, for targets of another render size to go on from.
+    pub(super) fn histories(&self) -> [wgpu::TextureView; 2] {
+        self.history.clone()
     }
 
     /// Counts both histories as frame targets (see `memory.rs`).
@@ -269,6 +280,7 @@ impl Taa {
                     },
                     count: None,
                 },
+                texture(6, false),
             ],
         });
         let shader = crate::render::shader_code::ShaderCode::new(
@@ -377,16 +389,8 @@ impl Taa {
         self.upscale = Some((format, pipeline));
     }
 
-    /// Two histories of `size` (`label`), and a bind group reading each
-    /// along with `input`, `velocity` and `depth`.
-    fn histories(
-        &self,
-        device: &wgpu::Device,
-        (label, size): (&'static str, (u32, u32)),
-        input: &wgpu::TextureView,
-        velocity: &wgpu::TextureView,
-        depth: &wgpu::TextureView,
-    ) -> ([wgpu::TextureView; 2], [wgpu::BindGroup; 2]) {
+    /// Two new histories of `size`.
+    fn new_histories(device: &wgpu::Device, label: &'static str, size: (u32, u32)) -> [wgpu::TextureView; 2] {
         let history = || {
             device
                 .create_texture(&wgpu::TextureDescriptor {
@@ -405,7 +409,22 @@ impl Taa {
                 })
                 .create_view(&Default::default())
         };
-        let history = [history(), history()];
+        [history(), history()]
+    }
+
+    /// A bind group for each history, reading it along with `input`,
+    /// `velocity`, `depth` and the `reactive` mask.
+    #[allow(clippy::too_many_arguments)]
+    fn history_groups(
+        &self,
+        device: &wgpu::Device,
+        label: &'static str,
+        history: &[wgpu::TextureView; 2],
+        input: &wgpu::TextureView,
+        velocity: &wgpu::TextureView,
+        depth: &wgpu::TextureView,
+        reactive: &wgpu::TextureView,
+    ) -> [wgpu::BindGroup; 2] {
         let group = |history: &wgpu::TextureView| {
             device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(label),
@@ -435,25 +454,31 @@ impl Taa {
                         binding: 5,
                         resource: self.uniform.as_entire_binding(),
                     },
+                    wgpu::BindGroupEntry {
+                        binding: 6,
+                        resource: wgpu::BindingResource::TextureView(reactive),
+                    },
                 ],
             })
         };
-        let groups = [group(&history[0]), group(&history[1])];
-        (history, groups)
+        [group(&history[0]), group(&history[1])]
     }
 
-    /// The temporal upscaler's histories for an output of `size`, reading
-    /// `input` (the tone mapped frame at the render size), and the render
-    /// size's `velocity` and multisampled `depth`.
+    /// The temporal upscaler's histories for an output of `size` (the ones
+    /// `kept` from other targets of that size, or new ones), reading `input` (the tone mapped frame at the render size), and the render
+    /// size's `velocity`, multisampled `depth` and `reactive` mask.
     pub fn upscale_targets(
         &self,
         device: &wgpu::Device,
-        size: (u32, u32),
+        (size, kept): ((u32, u32), Option<[wgpu::TextureView; 2]>),
         input: &wgpu::TextureView,
         velocity: &wgpu::TextureView,
         depth: &wgpu::TextureView,
+        reactive: &wgpu::TextureView,
     ) -> UpscaleTargets {
-        let (history, groups) = self.histories(device, ("upscale history", size), input, velocity, depth);
+        let label = "upscale history";
+        let history = kept.unwrap_or_else(|| Self::new_histories(device, label, size));
+        let groups = self.history_groups(device, label, &history, input, velocity, depth, reactive);
         UpscaleTargets { history, groups, size }
     }
 
@@ -508,7 +533,9 @@ impl Taa {
             view_formats: &[],
         });
         let input_view = input.create_view(&Default::default());
-        let (history, groups) = self.histories(device, ("TAA history", size), &input_view, velocity, depth);
+        let history = Self::new_histories(device, "TAA history", size);
+        // The resolve reads no reactive mask: any image fills its slot.
+        let groups = self.history_groups(device, "TAA history", &history, &input_view, velocity, depth, velocity);
         TaaTargets {
             input,
             input_view,
@@ -537,7 +564,7 @@ impl Taa {
                     resolve.sharpness.clamp(0.0, 1.0),
                     STILL_BLEND,
                     f32::from(resolve.reset),
-                    0.0,
+                    f32::from(resolve.moved),
                 ],
                 upscale: {
                     // An input pixel covers 1 / scale² output pixels; the
@@ -548,7 +575,7 @@ impl Taa {
                         resolve.jitter[0],
                         resolve.jitter[1],
                         1.0 / (SAMPLE_WEIGHT * scale * scale).max(1e-3),
-                        0.0,
+                        f32::from(resolve.reactive),
                     ]
                 },
             }),

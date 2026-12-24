@@ -65,6 +65,7 @@ fn each_post_link_replaces_images_and_counts_draws_as_its_own() {
         .spawn((Transform3D::at(vec3(0.0, 0.0, -4.0)), Model::new(cube)));
     rig.ctx.scene3d.post.bloom = 0.0;
     rig.ctx.scene3d.post.anti_aliasing = AntiAliasing::None;
+    rig.ctx.scene3d.post.upscaler = crate::render::Upscaler::Bilinear;
     rig.ctx.scene3d.post.render_scale = 1.0;
     let (made, plain) = frame(&mut rig);
     assert!(made, "the first frame makes the images");

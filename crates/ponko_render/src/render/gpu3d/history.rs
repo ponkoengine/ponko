@@ -119,7 +119,9 @@ pub struct HistoryReset {
     /// scene the camera can't tell apart from motion.
     pub requested: bool,
     /// The targets are made again (a resize, a render scale change or an
-    /// effect/sample count switched, or presentation interrupted/recreated):
+    /// effect/sample count switched, or presentation interrupted/recreated)
+    /// and no history of the window's size outlives them (the temporal
+    /// upscaler's does a change of scale):
     /// old history images have incompatible dimensions/samples or describe a
     /// scene from before presentation stopped. Render-scale controllers write
     /// `Post::render_scale`; prepare_view computes the size before this check.

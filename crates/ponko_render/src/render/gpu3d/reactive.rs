@@ -1,9 +1,9 @@
-//! The reactive mask a temporal platform upscaler reads: how much each
+//! The reactive mask the temporal upscaler (`taa.wgsl`) reads: how much each
 //! pixel changed under see-through surfaces (particles, glass, water,
 //! anything drawn in the transparent pass), from 0 (opaque: trust the
 //! history) to 1 (ignore it).
 //!
-//! See-through surfaces write no depth and no motion, so a temporal
+//! See-through surfaces write no depth and no motion, so the
 //! upscaler reprojects what is behind them, and anything that moves on its
 //! own in front (smoke, sparks, a window passing the camera) smears into a
 //! trail. Where the mask is high the upscaler takes more of this frame.
@@ -14,10 +14,12 @@
 //! copy. Both are squashed into 0..1 first (`c / (1 + max(c))`), so a
 //! bright sky behind faint smoke counts no more than a dark wall behind
 //! it; the largest channel difference is then mapped through a ramp: under
-//! 0.02 (noise, and the faint tint of thin glass) nothing, 0.30 and over
-//! the full 0.9 (never 1, so even a fully covered pixel keeps some
-//! history and doesn't flicker). It costs one read of two render-sized
-//! images and one 8-bit write, only while such an upscaler runs.
+//! 0.02 (noise, and the faint tint of thin glass) nothing, 0.15 and over 1.
+//! The upscaler still keeps the history of a marked pixel that agrees with
+//! this frame, so a still pane or the middle of a cloud doesn't flicker.
+//! It costs the scene copy, one read of two
+//! render-sized images and one 8-bit write, only while the upscaler runs
+//! and something see-through is drawn.
 
 use crate::render::shader_code::ShaderDevice as _;
 /// The mask's format: one 8-bit channel.
@@ -27,9 +29,7 @@ pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
 /// Below this squashed difference a pixel isn't reactive at all.
 const LOW: f32 = 0.02;
 /// At this squashed difference and above, a pixel is fully reactive.
-const HIGH: f32 = 0.30;
-/// The mask's largest value.
-const MAX: f32 = 0.9;
+const HIGH: f32 = 0.15;
 
 /// The comparison, one pixel per fragment.
 fn shader() -> String {
@@ -54,7 +54,7 @@ fn fs_reactive(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {{
     let p = vec2<i32>(at.xy);
     let d = abs(squash(textureLoad(lit, p, 0).rgb) - squash(textureLoad(opaque, p, 0).rgb));
     let change = max(d.r, max(d.g, d.b));
-    let r = smoothstep({LOW:?}, {HIGH:?}, change) * {MAX:?};
+    let r = smoothstep({LOW:?}, {HIGH:?}, change);
     return vec4<f32>(r, 0.0, 0.0, 1.0);
 }}
 "
@@ -241,11 +241,11 @@ mod tests {
         let (a, b) = (squash(opaque), squash(lit));
         let change = (0..3).map(|i| (a[i] - b[i]).abs()).fold(0.0, f32::max);
         let t = ((change - super::LOW) / (super::HIGH - super::LOW)).clamp(0.0, 1.0);
-        t * t * (3.0 - 2.0 * t) * super::MAX
+        t * t * (3.0 - 2.0 * t)
     }
 
     #[test]
-    fn opaque_pixels_keep_their_history_and_covered_ones_mostly_drop_it() {
+    fn opaque_pixels_are_not_marked_and_covered_ones_are() {
         assert_eq!(mask([0.4, 0.5, 0.6], [0.4, 0.5, 0.6]), 0.0, "nothing drawn over it");
         assert_eq!(
             mask([0.4, 0.5, 0.6], [0.41, 0.5, 0.6]),
@@ -254,7 +254,7 @@ mod tests {
         );
         let smoke = mask([0.1, 0.1, 0.1], [0.8, 0.8, 0.8]);
         assert!(
-            smoke > 0.8 && smoke <= 0.9,
+            smoke > 0.9 && smoke <= 1.0,
             "a bright particle over a dark wall: {smoke}"
         );
         // A bright sky behind the same particle counts for less, not more.

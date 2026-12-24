@@ -7,7 +7,7 @@ use super::collect::MAX_CASCADES;
 use super::{
     AntiAliasing, CloudQuality, Lighting, MAX_LIGHT_SHADOW_ATLAS, MAX_LIGHT_SHADOW_RESOLUTION, MAX_LIGHT_SHADOW_VIEWS,
     MAX_RENDER_SCALE, MAX_SHADOW_RESOLUTION, MIN_LIGHT_SHADOW_ATLAS, MIN_LIGHT_SHADOW_RESOLUTION, MIN_RENDER_SCALE,
-    MIN_SHADOW_RESOLUTION, Post, SceneSettings, ShadowFilter,
+    MIN_SHADOW_RESOLUTION, Post, SceneSettings, ShadowFilter, Upscaler,
 };
 
 /// A graphics quality preset: a ready-made set of the settings that decide
@@ -29,6 +29,7 @@ use super::{
 /// | | `Minimal` | `Low` | `Medium` | `High` | `Ultra` |
 /// |---|---|---|---|---|---|
 /// | `post.render_scale` | 0.5 | 0.67 | 1 | 1 | 1 |
+/// | `post.upscaler` | `Bilinear` | `Temporal` | `Temporal` | `Temporal` | `Temporal` |
 /// | `post.sharpen` | 0.5 | 0.5 | 0 | 0 | 0 |
 /// | `post.msaa` | 1 | 1 | 1 | 4 | 4 |
 /// | `post.anti_aliasing` | FXAA | FXAA | FXAA | none | SMAA |
@@ -65,11 +66,12 @@ use super::{
 #[non_exhaustive]
 pub enum GraphicsQuality {
     /// For machines without a graphics card worth the name: the scene is
-    /// drawn at half the window's size and sharpened on the way up, one
-    /// 1024² shadow map reaches 20 units, the clouds are a flat layer.
+    /// drawn at half the window's size, stretched and sharpened, one 1024²
+    /// shadow map reaches 20 units, the clouds are a flat layer.
     Minimal,
     /// For weak GPUs: the scene is drawn at two thirds of the window's size
-    /// and sharpened on the way up, two 1024² shadow cascades reach 30 units
+    /// and rebuilt over several frames ([`Upscaler::Temporal`]; stretched
+    /// and sharpened on WebGL2), two 1024² shadow cascades reach 30 units
     /// (the far one redrawn every fourth frame), point and spot lights cast
     /// no shadows, no AO, FXAA instead of multisampling.
     Low,
@@ -141,6 +143,7 @@ impl GraphicsQuality {
     pub fn preset(self) -> Preset {
         let low = Preset {
             render_scale: 0.67,
+            upscaler: Upscaler::Temporal,
             sharpen: 0.5,
             msaa: 1,
             anti_aliasing: AntiAliasing::Fxaa,
@@ -187,6 +190,7 @@ impl GraphicsQuality {
         match self {
             Self::Minimal => Preset {
                 render_scale: 0.5,
+                upscaler: Upscaler::Bilinear,
                 anisotropic_filtering: 2,
                 shadow_distance: 20.0,
                 shadow_cascades: 1,
@@ -287,6 +291,7 @@ macro_rules! preset {
 
 preset! {
     render_scale: f32 = post.render_scale,
+    upscaler: Upscaler = post.upscaler,
     sharpen: f32 = post.sharpen,
     msaa: u32 = post.msaa,
     anti_aliasing: AntiAliasing = post.anti_aliasing,

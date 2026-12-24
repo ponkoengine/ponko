@@ -253,8 +253,7 @@ impl RecordBench {
         ctx.scene3d.camera.position.x = (self.frames as f32 * 0.01).sin();
         let mut frame = std::mem::take(&mut self.frame);
         frame.lod = ctx.scene3d.lod;
-        frame.motion.enabled = ctx.scene3d.post.anti_aliasing == AntiAliasing::Taa
-            || (ctx.scene3d.post.ao_temporal && ctx.scene3d.post.ambient_occlusion.enabled);
+        frame.motion.enabled = ctx.scene3d.post.reads_motion(1.0);
         frame.collect(
             &mut ctx.world,
             &ctx.gfx.assets3d,

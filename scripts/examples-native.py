@@ -82,7 +82,6 @@ EXAMPLES = {
     "compute": {"keys": []},
     "console": {"keys": ["F8", "F8"]},
     "crowd": {"keys": []},
-    "dlss_probe": {"mode": "cli", "timeout": 120},
     "ecs": {"keys": ["Num2", "Num1", "Mouse:Left"], "pause": "Space", "keys_at": 300},
     "inspector": {"keys": []},
     "ember_hop": {"keys": ["Enter", "Right", "Space", "X", "Escape", "Escape"], "quit": "control"},

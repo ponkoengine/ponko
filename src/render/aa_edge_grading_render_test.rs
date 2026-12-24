@@ -68,7 +68,6 @@ fn picture(look: Look, mode: Mode, bloom: f32) -> Option<support::Image> {
         Mode::Smaa => post.anti_aliasing = AntiAliasing::Smaa,
         Mode::Taa => post.anti_aliasing = AntiAliasing::Taa,
         Mode::Upscaled => {
-            post.anti_aliasing = AntiAliasing::Taa;
             post.upscaler = Upscaler::Temporal;
             post.render_scale = 0.67;
         }

@@ -50,6 +50,7 @@ pub(super) fn frame(stage: &mut Stage, windows: &mut WindowViews, shared_shadows
         &mut ctx.gfx.frame3d,
         &ctx.scene3d,
         &skins,
+        1.0,
     );
     ctx.gfx.frame3d.skins = skins;
     let rgb = |c| {

@@ -66,114 +66,43 @@ pub enum AntiAliasing {
 
 /// How a 3D frame drawn below the window's size ([`Post::render_scale`]
 /// under 1) is brought up to it ([`Post::upscaler`]).
+///
 /// ```
 /// use ponko::d3::Post;
-/// use ponko::render::{AntiAliasing, Upscaler};
-/// assert_eq!(Upscaler::default(), Upscaler::Bilinear);
-/// let mut post = Post::default();
+/// use ponko::render::Upscaler;
 /// // Draw two thirds of the pixels across and rebuild the rest over time.
-/// (post.render_scale, post.anti_aliasing, post.upscaler) = (0.67, AntiAliasing::Taa, Upscaler::Temporal);
+/// let post = Post { render_scale: 0.67, ..Post::default() };
+/// assert_eq!(post.upscaler, Upscaler::Temporal);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 #[repr(u32)]
 pub enum Upscaler {
-    /// One pass stretches the finished frame to the window, sharpened by
-    /// [`Post::sharpen`]: cheap, and as soft as the lower resolution is.
-    /// Detail smaller than a drawn pixel is lost.
-    #[default]
-    Bilinear = 0,
-    /// Temporal upscaling, built on [`AntiAliasing::Taa`]: the frame is
-    /// drawn at the render size with a sub-pixel jitter that differs every
-    /// frame, and each window pixel collects the samples that land near it
-    /// over several frames, reprojected along the motion vectors and
-    /// clipped to the colors nearby as TAA's are. A still or slowly moving
-    /// picture converges on detail close to the window's resolution; what
-    /// was just uncovered or moves fast starts from a smooth stretch of the
-    /// drawn frame. It replaces TAA's own resolve, so it costs about what
-    /// TAA does at the render size, plus two history images of the
-    /// window's size. [`Post::taa_sharpness`] sharpens it.
+    /// Rebuilt over several frames: each frame is drawn with a different
+    /// sub-pixel jitter, and each window pixel collects the samples that
+    /// land near it, reprojected along the motion vectors and clipped to
+    /// the colors nearby. A still or slowly moving picture converges on
+    /// detail close to the window's resolution; what was just uncovered or
+    /// moves fast starts from a smooth stretch of the drawn frame.
     ///
-    /// Only used with [`AntiAliasing::Taa`] and a
-    /// [`render_scale`](Post::render_scale) below 1; otherwise the frame is
-    /// stretched as with [`Bilinear`](Self::Bilinear) (WebGL2, which has
-    /// no TAA, included). It runs after tone mapping, so bloom, depth of
-    /// field and grading work at the render size, and the lens effects
+    /// It smooths edges as it upscales, so
+    /// [`anti_aliasing`](Post::anti_aliasing) doesn't run while it does
+    /// (it does again at a [`render_scale`](Post::render_scale) of 1 or
+    /// more). It costs a motion pass, one full-screen pass and two history
+    /// images of the window's size. [`Post::taa_sharpness`] sharpens it.
+    /// It runs after tone mapping, so bloom, depth of field and grading
+    /// work at the render size, and the lens effects
     /// ([`Post::lens_distortion`], [`Post::chromatic_aberration`]) blur a
     /// little more near the edges of the picture.
-    Temporal = 1,
-    /// Apple's MetalFX spatial scaler: the tone mapped frame at the render
-    /// size is scaled to the window by the system's edge-aware upscaler,
-    /// which keeps edges and text in the scene sharper than the stretch.
-    /// One frame at a time, so no jitter, motion vectors or history; any
-    /// antialiasing mode works with it (TAA or FXAA before it smooth the
-    /// edges it then scales). The UI is drawn after it, at the window's
-    /// resolution.
     ///
-    /// macOS only, on GPUs MetalFX supports (Apple silicon and recent
-    /// AMD GPUs): see
-    /// [`GpuFeature::MetalFxSpatialUpscaling`](crate::render::GpuFeature::MetalFxSpatialUpscaling)
-    /// in `Graphics::gpu_capabilities`. Elsewhere, and while
-    /// [`render_scale`](Post::render_scale) is 1 or more, the frame is
+    /// Where the GPU has no compute shaders (WebGL2), the frame is
     /// stretched as with [`Bilinear`](Self::Bilinear).
-    MetalFxSpatial = 2,
-    /// Apple's MetalFX temporal scaler: the frame is drawn at the render
-    /// size with a sub-pixel jitter that differs every frame, and MetalFX
-    /// rebuilds the window's resolution from this frame, its depth, its
-    /// motion and the frames before, as [`Temporal`](Self::Temporal) does
-    /// with the engine's own reconstruction. It antialiases as it
-    /// upscales, so it takes the place of
-    /// [`anti_aliasing`](Post::anti_aliasing) (TAA's resolve, FXAA and
-    /// SMAA don't run), and textures are sampled with the same negative
-    /// mip bias as the temporal upscaler's. The UI is drawn after it, at
-    /// the window's resolution; the history starts over after a camera cut
-    /// (`Graphics::reset_temporal_history`), a resize or a change of scale.
-    ///
-    /// macOS only, on GPUs MetalFX supports, at a render scale within the
-    /// range it reports: see
-    /// [`GpuFeature::MetalFxTemporalUpscaling`](crate::render::GpuFeature::MetalFxTemporalUpscaling).
-    /// Where it can't run, the frame is upscaled by the engine's
-    /// [`Temporal`](Self::Temporal) upscaler instead (and stretched where
-    /// that can't run either, as on WebGL2). At a render scale of 1 or
-    /// more it changes nothing.
-    MetalFxTemporal = 3,
-    /// AMD FidelityFX Super Resolution 3.1, the temporal upscaler of AMD's
-    /// FSR SDK, its shaders ported to WGSL: it runs on every backend with
-    /// compute shaders (Vulkan, Direct3D 12, Metal) and any vendor's GPU,
-    /// with no library to ship. Like [`MetalFxTemporal`](Self::MetalFxTemporal)
-    /// it rebuilds the window's resolution from the jittered frame, its
-    /// depth, motion and reactive mask (see-through surfaces) and the frames
-    /// before, replaces [`anti_aliasing`](Post::anti_aliasing), samples
-    /// textures with the temporal upscaler's negative mip bias, sharpens the
-    /// result (RCAS), and draws the UI after it at full resolution. Its
-    /// history starts over after a camera cut, a resize or a change of
-    /// scale. It upscales by up to 3x (render scales 1/3 to 1: FSR's
-    /// Quality, Balanced, Performance and Ultra Performance are 1/1.5,
-    /// 1/1.7, 1/2 and 1/3).
-    ///
-    /// Where the GPU has no compute shaders
-    /// ([`GpuFeature::FsrUpscaling`](crate::render::GpuFeature::FsrUpscaling)
-    /// unavailable, as on WebGL2), the engine's [`Temporal`](Self::Temporal)
-    /// upscaler stands in (and the stretch where that can't run either). At
-    /// a render scale of 1 or more it changes nothing.
-    Fsr = 4,
-    /// NVIDIA DLSS Super Resolution (**experimental**, cargo feature
-    /// `dlss`, untested on supported hardware): NVIDIA's temporal upscaler,
-    /// run by NGX in NVIDIA's driver on Vulkan, from the same inputs as
-    /// [`Fsr`](Self::Fsr) (the jittered frame, its depth and motion, a reset
-    /// on camera cuts and size changes); the UI is drawn after it at full
-    /// resolution. It needs an NVIDIA RTX GPU, NVIDIA's DLSS runtime
-    /// library next to the game (the engine doesn't ship it) and a build
-    /// with the `dlss` feature: see
-    /// [`GpuFeature::DlssSuperResolution`](crate::render::GpuFeature::DlssSuperResolution)
-    /// and the book's "NVIDIA DLSS (experimental)", which lists what a game
-    /// using it must do. It upscales by up to 3x, at the render sizes NGX
-    /// reports for its quality modes.
-    ///
-    /// Wherever DLSS can't run (another GPU, Direct3D 12, a build without the
-    /// feature, a render scale it doesn't take), [`Fsr`](Self::Fsr) upscales
-    /// instead.
-    Dlss = 5,
+    #[default]
+    Temporal = 0,
+    /// One pass stretches the finished frame to the window, sharpened by
+    /// [`Post::sharpen`]: the cheapest, and as soft as the lower resolution
+    /// is. Detail smaller than a drawn pixel is lost.
+    Bilinear = 1,
 }
 
 /// Smallest [`Post::render_scale`]: [`Post::MIN_RENDER_SCALE`].
@@ -630,12 +559,13 @@ pub struct Post {
     /// can reduce this scale further.
     pub render_scale: f32,
     /// How much the scaled image is sharpened, 0 to 1 (an adaptive
-    /// contrast filter that only touches soft edges). Only used with a
-    /// `render_scale` other than 1. Default 0.
+    /// contrast filter that only touches soft edges). Only used where the
+    /// image is stretched: with [`Upscaler::Bilinear`], and at a
+    /// `render_scale` above 1. Default 0.
     pub sharpen: f32,
     /// How a `render_scale` below 1 is brought up to the window's size:
-    /// stretched ([`Upscaler::Bilinear`], the default) or rebuilt over
-    /// frames ([`Upscaler::Temporal`], with [`AntiAliasing::Taa`]).
+    /// rebuilt over frames ([`Upscaler::Temporal`], the default) or
+    /// stretched ([`Upscaler::Bilinear`]).
     pub upscaler: Upscaler,
     /// Ambient-only GTAO, before opaque lighting.
     pub ambient_occlusion: AmbientOcclusion,
@@ -895,7 +825,7 @@ impl Default for Post {
         Self {
             render_scale: 1.0,
             sharpen: 0.0,
-            upscaler: Upscaler::Bilinear,
+            upscaler: Upscaler::Temporal,
             ambient_occlusion: AmbientOcclusion::default(),
             ao_half_resolution: true,
             ao_temporal: false,
@@ -970,6 +900,16 @@ impl Post {
     #[doc(hidden)]
     pub fn anisotropy_level(&self) -> u32 {
         1 << (31 - self.anisotropic_filtering.clamp(1, 16).leading_zeros())
+    }
+
+    /// Whether drawing with these settings reads how far each model moved
+    /// since the last frame: with TAA, with ambient occlusion kept over
+    /// frames, and where [`Upscaler::Temporal`] rebuilds a frame drawn below
+    /// the window's size. `cap`: the largest render scale the window allows.
+    #[doc(hidden)]
+    pub fn reads_motion(&self, cap: f32) -> bool {
+        let rebuilt = self.upscaler == Upscaler::Temporal && self.retro.is_none() && self.render_scale.min(cap) < 1.0;
+        self.anti_aliasing == AntiAliasing::Taa || (self.ao_temporal && self.ambient_occlusion.enabled) || rebuilt
     }
 
     /// Whether the motion blur pass runs: a finite strength above zero.

@@ -76,22 +76,13 @@ fn tier_features_match_the_documented_table() {
     ] {
         assert!(!has(1, f) && has(2, f), "{f:?}");
     }
-    assert!(!has(0, PONKO_GPU_FEATURE_FSR_UPSCALING));
-    assert!(has(1, PONKO_GPU_FEATURE_FSR_UPSCALING));
     // Frame generation (AMD's back end): five storage buffers, the desktop
     // tier's floor, not the baseline's.
     assert!(!has(0, PONKO_GPU_FEATURE_FRAME_GENERATION) && !has(1, PONKO_GPU_FEATURE_FRAME_GENERATION));
     assert!(has(2, PONKO_GPU_FEATURE_FRAME_GENERATION));
-    // These features need a real device report at every tier.
-    for f in [
-        PONKO_GPU_FEATURE_TIMESTAMPS,
-        PONKO_GPU_FEATURE_METALFX_SPATIAL_UPSCALING,
-        PONKO_GPU_FEATURE_METALFX_TEMPORAL_UPSCALING,
-        PONKO_GPU_FEATURE_DLSS_SUPER_RESOLUTION,
-    ] {
-        for tier in 0..=2 {
-            assert!(!has(tier, f), "{f:?} at tier {tier}");
-        }
+    // Timestamps need a real device report at every tier.
+    for tier in 0..=2 {
+        assert!(!has(tier, PONKO_GPU_FEATURE_TIMESTAMPS), "at tier {tier}");
     }
 }
 
@@ -101,7 +92,7 @@ fn bad_tiers_features_and_outputs_are_refused() {
     let mut len = 0usize;
     unsafe {
         assert_eq!(ponko_gpu_tier_feature(3, 0, &mut on), PONKO_INVALID_ARGUMENT);
-        for bad_id in [18, u32::MAX] {
+        for bad_id in [14, u32::MAX] {
             assert_eq!(ponko_gpu_tier_feature(0, bad_id, &mut on), PONKO_INVALID_ARGUMENT);
             assert_eq!(ponko_ctx_gpu_feature(null(), bad_id, &mut on), PONKO_INVALID_ARGUMENT);
         }

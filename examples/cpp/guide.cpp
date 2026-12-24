@@ -2800,10 +2800,8 @@ static void transparent_reflections(ponko::ctx& ctx) {
 // ANCHOR: upscaler
 /// Two thirds of the pixels across, rebuilt to the window's resolution over frames.
 static void temporal_upscaling(ponko::ctx& ctx) {
-    auto post = ctx.post_ex(); // version 3 has the upscaler
+    auto post = ctx.post_ex();
     post.post.render_scale = 0.67f;
-    post.post.anti_aliasing = uint32_t(ponko::anti_aliasing::taa); // it builds on TAA
-    post.upscaler = uint32_t(ponko::upscaler::temporal);
     ctx.set_post(post);
 }
 // ANCHOR_END: upscaler

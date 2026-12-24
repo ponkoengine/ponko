@@ -51,33 +51,6 @@ pub struct GpuCapabilities {
     pub instance_batches: GpuBatchLimits,
 }
 
-/// The render scales an upscaler supports: `Post::render_scale` from `min`
-/// to `max`, both finite and above 0.
-///
-/// ```
-/// use ponko::render::RenderScaleRange;
-/// let range = RenderScaleRange { min: 0.5, max: 1.0 };
-/// assert!(range.contains(0.67) && !range.contains(0.4));
-/// ```
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct RenderScaleRange {
-    /// The smallest render scale.
-    pub min: f32,
-    /// The largest render scale.
-    pub max: f32,
-}
-
-// The engine only makes ranges of finite numbers.
-impl Eq for RenderScaleRange {}
-
-impl RenderScaleRange {
-    /// Whether `scale` is in the range (a thousandth of slack each way).
-    #[must_use]
-    pub fn contains(self, scale: f32) -> bool {
-        (self.min - 1e-3..=self.max + 1e-3).contains(&scale)
-    }
-}
-
 impl GpuCapabilities {
     /// The entry for `feature`.
     ///
@@ -288,7 +261,8 @@ pub enum GpuFeature {
     GpuSkinning,
     /// Hiding models behind others with the previous frame's depth.
     OcclusionCulling,
-    /// Temporal antialiasing (`AntiAliasing::Taa`).
+    /// Temporal antialiasing (`AntiAliasing::Taa`) and the temporal
+    /// upscaler (`Upscaler::Temporal`).
     TemporalAntialiasing,
     /// Ground-truth ambient occlusion.
     AmbientOcclusion,
@@ -302,25 +276,10 @@ pub enum GpuFeature {
     Decals,
     /// The game's multisampling count for the 3D frame.
     Multisampling,
-    /// Apple's MetalFX spatial scaler (`Upscaler::MetalFxSpatial`): macOS,
-    /// on a GPU MetalFX supports.
-    MetalFxSpatialUpscaling,
-    /// Apple's MetalFX temporal scaler (`Upscaler::MetalFxTemporal`): macOS,
-    /// on a GPU MetalFX supports; the render scales it takes are
-    /// `Graphics::metalfx_temporal_render_scale`.
-    MetalFxTemporalUpscaling,
     /// Frame generation (`Graphics::set_frame_generation`): MetalFX's frame
     /// interpolation on macOS 26 or later on a GPU it supports, else AMD's
     /// FSR frame generation on every GPU with compute shaders.
     FrameGeneration,
-    /// AMD FSR 3.1's temporal upscaler (`Upscaler::Fsr`): every GPU with
-    /// compute shaders.
-    FsrUpscaling,
-    /// NVIDIA DLSS Super Resolution could run here (cargo feature `dlss`,
-    /// experimental, untested on supported hardware): an NVIDIA RTX GPU
-    /// with NGX in its driver, asked on Vulkan or Direct3D 12. It upscales
-    /// (`Upscaler::Dlss`) on Vulkan only; on Direct3D 12 it is only detected.
-    DlssSuperResolution,
 }
 
 impl GpuFeature {
@@ -333,7 +292,7 @@ impl GpuFeature {
     /// ```
     #[must_use]
     pub fn all() -> &'static [GpuFeature] {
-        const EVERY: [GpuFeature; 18] = [
+        const EVERY: [GpuFeature; 14] = [
             GpuFeature::Timestamps,
             GpuFeature::Compute,
             GpuFeature::StorageBuffers,
@@ -347,11 +306,7 @@ impl GpuFeature {
             GpuFeature::GlobalIllumination,
             GpuFeature::Decals,
             GpuFeature::Multisampling,
-            GpuFeature::MetalFxSpatialUpscaling,
-            GpuFeature::MetalFxTemporalUpscaling,
             GpuFeature::FrameGeneration,
-            GpuFeature::FsrUpscaling,
-            GpuFeature::DlssSuperResolution,
         ];
         &EVERY
     }
@@ -366,25 +321,6 @@ impl GpuFeature {
     #[must_use]
     pub fn is_3d(self) -> bool {
         !matches!(self, GpuFeature::Timestamps | GpuFeature::Compute)
-    }
-
-    /// Whether the feature is one platform's own (MetalFX on macOS): only a
-    /// real device can be asked, so a [`GpuTier`]'s report lists it
-    /// unavailable and [`GpuTier::unavailable_features`] leaves it out.
-    ///
-    /// ```
-    /// use ponko::render::{GpuFeature, GpuTier};
-    /// assert!(GpuFeature::MetalFxSpatialUpscaling.is_platform());
-    /// assert!(!GpuTier::Desktop.unavailable_features().contains(&GpuFeature::MetalFxSpatialUpscaling));
-    /// ```
-    #[must_use]
-    pub fn is_platform(self) -> bool {
-        matches!(
-            self,
-            GpuFeature::MetalFxSpatialUpscaling
-                | GpuFeature::MetalFxTemporalUpscaling
-                | GpuFeature::DlssSuperResolution
-        )
     }
 }
 
@@ -588,7 +524,7 @@ impl GpuTier {
         self.report()
             .features
             .iter()
-            .filter(|f| !f.available && !f.feature.is_platform())
+            .filter(|f| !f.available)
             .map(|f| f.feature)
             .collect()
     }
@@ -938,40 +874,16 @@ pub fn report(
                         ),
                     ),
                     GpuFeature::Multisampling => multisampling(msaa.0, msaa.1),
-                    GpuFeature::FsrUpscaling => (
-                        limits.compute(),
-                        "the engine's temporal upscaler (Upscaler::Temporal) scales the frame".into(),
-                        no_compute.into(),
-                    ),
-                    // A real device's report asks NGX (`of_device`).
-                    GpuFeature::DlssSuperResolution => (
-                        false,
-                        "no DLSS: FSR upscales instead (Upscaler::Dlss)".into(),
-                        if cfg!(feature = "dlss") {
-                            "only a real Vulkan or Direct3D 12 device can be asked".into()
-                        } else {
-                            "the engine was built without the `dlss` feature".into()
-                        },
-                    ),
                     // A real device's report asks MetalFX (`of_device`).
                     // AMD's generator where MetalFX's isn't: compute shaders.
                     // Not in a browser: it shows one image per animation frame.
                     GpuFeature::FrameGeneration => (
                         limits.frame_generation() && !cfg!(target_arch = "wasm32"),
-                        metalfx_fallback(feature).into(),
+                        NO_GENERATED_FRAMES.into(),
                         if cfg!(target_arch = "wasm32") {
                             BROWSER_ONE_IMAGE.into()
                         } else {
                             storage_reason(&limits, FRAME_GENERATION_STORAGE_BUFFERS, no_compute)
-                        },
-                    ),
-                    GpuFeature::MetalFxSpatialUpscaling | GpuFeature::MetalFxTemporalUpscaling => (
-                        false,
-                        metalfx_fallback(feature).into(),
-                        if cfg!(target_os = "macos") {
-                            "only a real Metal device can be asked".into()
-                        } else {
-                            "MetalFX exists only on macOS".into()
                         },
                     ),
                 }
@@ -1106,57 +1018,15 @@ pub fn of_device(info: &wgpu::AdapterInfo, device: &wgpu::Device, msaa: (u32, u3
     #[cfg(feature = "3d")]
     {
         caps.set_available(
-            GpuFeature::MetalFxSpatialUpscaling,
-            crate::render::metalfx::spatial_support(device),
-        );
-        let temporal = crate::render::metalfx::temporal_support(device);
-        caps.set_available(GpuFeature::MetalFxTemporalUpscaling, temporal.map(|_| ()));
-        caps.set_available(
             GpuFeature::FrameGeneration,
             crate::render::metalfx::interpolation_support(device).or_else(|_| crate::render::fsr_fg::support(device)),
         );
-        #[cfg(feature = "dlss")]
-        caps.set_available(GpuFeature::DlssSuperResolution, crate::render::dlss::support(device));
     }
     caps
 }
 
-/// The render scales MetalFX's temporal scaler takes on `device`; `None`
-/// where it can't run there (its `GpuFeature::MetalFxTemporalUpscaling`
-/// entry is then unavailable). Kept out of [`GpuCapabilities`], whose
-/// fields are fixed since 0.2.0, and read with
-/// `Graphics::metalfx_temporal_render_scale`.
-#[cfg(feature = "window")]
-#[doc(hidden)]
-pub fn metalfx_temporal_render_scale(device: &wgpu::Device) -> Option<RenderScaleRange> {
-    #[cfg(feature = "3d")]
-    {
-        // MetalFX states output-to-input factors; the render scale is the
-        // inverse.
-        crate::render::metalfx::temporal_support(device)
-            .ok()
-            .map(|(low, high)| RenderScaleRange {
-                min: 1.0 / high.max(1.0),
-                max: 1.0 / low.max(1.0),
-            })
-    }
-    #[cfg(not(feature = "3d"))]
-    {
-        let _ = device;
-        None
-    }
-}
-
-/// What the renderer does where MetalFX can't scale the frame.
-fn metalfx_fallback(feature: GpuFeature) -> &'static str {
-    if feature == GpuFeature::MetalFxTemporalUpscaling {
-        "the engine's temporal upscaler (Upscaler::Temporal) scales the frame"
-    } else if feature == GpuFeature::FrameGeneration {
-        "every frame shown is a drawn one"
-    } else {
-        "the frame is stretched as with Upscaler::Bilinear"
-    }
-}
+/// What a game with frame generation on gets where it can't run.
+const NO_GENERATED_FRAMES: &str = "every frame shown is a drawn one";
 
 impl GpuCapabilities {
     /// Marks `feature` available (`Ok`) or not, with the reason.
@@ -1164,7 +1034,7 @@ impl GpuCapabilities {
     fn set_available(&mut self, feature: GpuFeature, support: Result<(), &'static str>) {
         if let Some(status) = self.features.iter_mut().find(|f| f.feature == feature) {
             status.available = support.is_ok();
-            status.fallback = support.is_err().then(|| metalfx_fallback(feature).into());
+            status.fallback = support.is_err().then(|| NO_GENERATED_FRAMES.into());
             status.reason = support.err().map(Into::into);
         }
     }
@@ -1305,14 +1175,10 @@ mod tests {
             GpuFeature::GlobalIllumination => 10,
             GpuFeature::Decals => 11,
             GpuFeature::Multisampling => 12,
-            GpuFeature::MetalFxSpatialUpscaling => 13,
-            GpuFeature::MetalFxTemporalUpscaling => 14,
-            GpuFeature::FrameGeneration => 15,
-            GpuFeature::FsrUpscaling => 16,
-            GpuFeature::DlssSuperResolution => 17,
+            GpuFeature::FrameGeneration => 13,
         }
     }
-    const VARIANT_COUNT: usize = 18;
+    const VARIANT_COUNT: usize = 14;
 
     #[test]
     fn all_lists_every_variant_once_in_declaration_order() {
@@ -1381,7 +1247,7 @@ mod tests {
     #[test]
     fn default_texture_slots_leave_out_decals_and_gi_only() {
         let r = caps(webgpu(16), true);
-        for f in GpuFeature::all().iter().copied().filter(|f| !f.is_platform()) {
+        for f in GpuFeature::all().iter().copied() {
             let expected = !matches!(f, GpuFeature::Decals | GpuFeature::GlobalIllumination);
             assert_eq!(r.available(f), expected, "{f:?}");
         }
@@ -1554,14 +1420,13 @@ mod tests {
             GpuFeature::all()
                 .iter()
                 .copied()
-                .filter(|f| !f.is_platform())
                 .filter(|f| documented.contains(f) || (f.is_3d() && !cfg!(feature = "3d")))
                 .collect()
         };
         let all_but_msaa: Vec<F> = GpuFeature::all()
             .iter()
             .copied()
-            .filter(|f| *f != F::Multisampling && !f.is_platform())
+            .filter(|f| *f != F::Multisampling)
             .collect();
         assert_eq!(GpuTier::WebGl2.unavailable_features(), expect(&all_but_msaa));
         assert_eq!(
@@ -1715,11 +1580,11 @@ mod tests {
         for (label, value) in limits {
             table += &format!("| {label} | {} | {} |\n", value(&webgpu.limits), value(&webgl2.limits));
         }
-        for feature in GpuFeature::all().iter().copied().filter(|f| !f.is_platform()) {
+        for feature in GpuFeature::all().iter().copied() {
             // The browser's own limit, which the tier's limits don't show
             // (the report says so on wasm32).
             let webgpu_cell = if feature == GpuFeature::FrameGeneration {
-                format!("no, {} ({BROWSER_ONE_IMAGE})", metalfx_fallback(feature))
+                format!("no, {} ({BROWSER_ONE_IMAGE})", NO_GENERATED_FRAMES)
             } else {
                 cell(&webgpu, feature)
             };

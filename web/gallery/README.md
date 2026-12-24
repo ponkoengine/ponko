@@ -70,9 +70,7 @@ for the same reason; `hdr_display`: an HDR display and an HDR surface, which
 a browser page doesn't get, so there it would show the SDR picture only;
 `large_terrain`: a 256 km world streamed on worker threads, which has not
 been run in a browser yet; `phone`: a phone's insets and keyboard;
-`dlss_probe`: NVIDIA's DLSS, which exists on Windows with Direct3D 12 only,
-so in a browser it builds but only prints "not available" to a console the
-page doesn't show; `light_shafts`: the scene the shafts' cost is measured
+`light_shafts`: the scene the shafts' cost is measured
 on, seen through three glass panes fixed to the camera, a worst case for a
 benchmark and not a demonstration: `3d` shows the shafts), the
 smoke-test fixtures (`web_smoke`, `web_smoke_3d`,
