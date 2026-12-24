@@ -4667,6 +4667,10 @@ mod tests {
             .remove(Systems::UPDATE_SKELETONS2D)
             .remove(Systems::UPDATE_CAMERA_RIGS)
             .remove(Systems::UPDATE_AUDIO3D)
+            .remove(Systems::EXPIRE_LIFETIMES)
+            .remove(Systems::PLAY_TWEENS)
+            .remove(Systems::PLAY_SEQUENCES)
+            .remove(Systems::PLAY_REAL_TIME_TWEENS)
     }
     fn frame_b(ctx: &mut Ctx) {
         log(ctx, "frame_b");
@@ -4912,7 +4916,8 @@ mod tests {
                 .unwrap_or_else(|| panic!("{name}: {listed:?}"))
         };
         let user_animate = listed.iter().position(|n| n.contains("closure")).unwrap();
-        assert!(user_animate < at("update_animators"));
+        assert!(user_animate < at("play_real_time_tweens"));
+        assert!(at("play_real_time_tweens") < at("update_animators"));
         assert!(at("update_animators") < at("update_skeletons2d"));
         assert!(at("update_skeletons2d") < at("update_particles"));
         assert!(at("update_particles") < at("update_camera_rigs"));
@@ -4929,6 +4934,7 @@ mod tests {
             phases,
             [
                 (Phase::Animate, false),
+                (Phase::Animate, true),
                 (Phase::Animate, true),
                 (Phase::Animate, true),
                 (Phase::Animate, true),
@@ -5011,7 +5017,6 @@ mod tests {
         game.run_systems(&mut ctx, 0);
         let order: Vec<_> = ctx.perf.system_timings().iter().map(|t| t.name).collect();
         let at = |name: &str| order.iter().position(|n| n.ends_with(name)).unwrap();
-        assert!(order[0].ends_with("move_right"), "{order:?}");
         assert!(at("move_right") < at("draw_sprites"), "{order:?}");
     }
 

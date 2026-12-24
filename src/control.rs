@@ -2586,18 +2586,18 @@ mod tests {
     fn list_pages_and_filters() {
         let mut ctx = ctx();
         #[derive(Component)]
-        struct Hidden;
+        struct Unlisted;
         for i in 0..10 {
             ctx.world.spawn((Transform2D::at(vec2(i as f32, 0.0)),));
         }
-        ctx.world.spawn((Hidden, Transform2D::default()));
+        ctx.world.spawn((Unlisted, Transform2D::default()));
         let page = handle(&mut ctx, "entities.list", &json!({ "limit": 3, "offset": 9 })).unwrap();
         assert_eq!(page["total"], 11);
         let got = page["entities"].as_array().unwrap();
         assert_eq!(got.len(), 2, "pages cross archetypes");
-        assert_eq!(got[1]["other_components"], json!(["Hidden"]));
+        assert_eq!(got[1]["other_components"], json!(["Unlisted"]));
         assert!(got[1]["components"].get("Transform2D").is_some());
-        let hidden = handle(&mut ctx, "entities.list", &json!({ "with": ["Hidden"] })).unwrap();
+        let hidden = handle(&mut ctx, "entities.list", &json!({ "with": ["Unlisted"] })).unwrap();
         assert_eq!(hidden["total"], 1, "filters accept unreflected names too");
         let none = handle(&mut ctx, "entities.list", &json!({ "with": ["Nope"] })).unwrap();
         assert_eq!(none["total"], 0);
