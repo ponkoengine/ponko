@@ -52,10 +52,13 @@ fn every_template_generates_a_project_that_builds_against_this_engine() {
         ("--headless", "e2e-headless"),
         ("--server", "e2e-server"),
         ("--plugin", "e2e-plugin"),
+        ("--kit platformer", "e2e-platformer"),
     ] {
         let made = Command::new(env!("CARGO_BIN_EXE_ponko"))
             .current_dir(&projects)
-            .args(["new", name, flag, "--path"])
+            .args(["new", name])
+            .args(flag.split(' '))
+            .arg("--path")
             .arg(&root)
             .output()
             .unwrap();
@@ -75,7 +78,6 @@ fn every_template_generates_a_project_that_builds_against_this_engine() {
                 ".mcp.json",
                 "AGENTS.md",
                 "assets/project.json",
-                "assets/settings.json",
                 "src/lib.rs",
                 "src/main.rs",
             ]

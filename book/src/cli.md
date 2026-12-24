@@ -40,7 +40,8 @@ output and exits with 1.
 ## `ponko new`
 
 ```sh
-ponko new <path> [--2d | --3d | --headless | --server | --plugin] [--path <engine> | --git <url>]
+ponko new <path> [--2d | --3d | --headless | --server | --plugin | --kit <name>]
+                 [--path <engine> | --git <url>]
 ```
 
 Makes a project in the folder `<path>` (it must not exist, or be empty),
@@ -54,6 +55,7 @@ walks through what it holds.
 | `--headless` | A simulation without a window, GPU or sound |
 | `--server` | A [dedicated server](servers.md): headless, a bot client, a Dockerfile |
 | `--plugin` | A [plugin crate](plugins.md#making-a-plugin-crate) for other people's games |
+| `--kit <name>` | A [starter kit](kits.md), a small finished game to change into your own: `platformer` |
 | `--path <engine>` | Depend on an engine checkout on this machine |
 | `--git <url>` | Depend on an engine Git repository (its default branch) |
 

@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use eframe::egui::{
     self, Align2, CornerRadius, Frame, Margin, RichText, ScrollArea, Sense, Stroke, TextEdit, Ui, Vec2,
 };
-use ponko_cli::templates::Kind;
+use ponko_cli::templates::{Kind, Kit};
 
 use crate::editor::{Editor, Request};
 use crate::log::Level as Weight;
@@ -24,7 +24,13 @@ pub struct Start {
 }
 
 /// The templates offered, with what they are for.
-const TEMPLATES: [(Kind, &str, &str, &str); 3] = [
+const TEMPLATES: [(Kind, &str, &str, &str); 4] = [
+    (
+        Kind::Kit(Kit::Platformer),
+        "Platformer",
+        "A small finished game to change: three levels and a boss",
+        icons::GAME_CONTROLLER,
+    ),
     (
         Kind::TwoD,
         "2D game",

@@ -76,9 +76,11 @@ let game = Game::new("Arena", 800, 600)
 | `#[replicate(skip)]` | not sent: each side keeps its own value | 0 |
 
 Fields of type `f32`, `bool`, `u8`, `u16`, `u32`, `i8`, `i16`, `i32`,
-`Vec2`, `Vec3`, `Quat` and `NetId` work as they are; implement
-`ReplicateField` for your own (an enum, say), or write `Replicate::fields`
-by hand. `ponko::net::replicated_bits::<T>()` says what a value costs. The
+`Vec2`, `Vec3`, `Quat` and `NetId` work as they are. So do your own structs and
+enums that derive `Replicate` too, and arrays of all these: `slips: [Slip; 5]`.
+An enum's variants have no data; it takes as few bits as they need (two for
+four). For anything else implement `ReplicateField`, or write
+`Replicate::fields` by hand. `ponko::net::replicated_bits::<T>()` says what a value costs. The
 engine's `d2::Transform` and `d3::Transform` replicate exactly, so the
 simplest declaration is `Replication::new().interpolated::<Transform>()`.
 
