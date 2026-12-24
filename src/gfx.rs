@@ -187,6 +187,9 @@ pub struct Graphics {
     pub(crate) watcher: crate::hot_reload::SharedWatcher,
     /// The same two for the UIs, which can't hold them.
     pub(crate) ui_files: crate::ui::UiFilesHome,
+    /// The buttons that text shows for actions, each with the label it was
+    /// drawn with.
+    pub(crate) glyph_pictures: Vec<(crate::input::Glyph, String, Texture)>,
     /// Textures loaded from files, by where they came from.
     pub(crate) loaded_textures: AssetCache<Texture>,
     /// The textures of level tilesets with a margin or spacing, by the
@@ -236,6 +239,9 @@ pub struct Graphics {
     pub(crate) masked: Vec<ponko_ecs::Entity>,
     /// 2D lighting: the ambient light, normal maps and this frame's lights.
     pub(crate) lights2d: crate::light2d::Lighting2D,
+    /// What the 2D cameras see, noted before the world's sprites, skeletons
+    /// and particles are drawn (`Ctx::note_seen2d`).
+    pub(crate) seen2d: crate::camera2d::Seen2D,
     pub(crate) backdrops: BackdropView,
     /// The latest compile of each of the game's shaders (`Graphics::shader_status`).
     pub(crate) shader_statuses: Vec<crate::render::ShaderStatus>,
@@ -1687,7 +1693,7 @@ impl Graphics {
 
     /// How many sprites have been drawn so far this frame, in the world and
     /// on the screen. Shapes such as [`draw_rect`](Self::draw_rect) count
-    /// as one sprite each.
+    /// as one sprite each; entities that no camera sees don't count.
     ///
     /// ```
     /// use ponko::prelude::*;
@@ -1766,6 +1772,7 @@ impl Graphics {
             repeating: Default::default(),
             limited: Default::default(),
             asset_ledger: Default::default(),
+            glyph_pictures: Vec::new(),
             ui_files: crate::ui::UiFilesHome::new(asset_sources.clone(), watcher.clone()),
             asset_sources,
             watcher,
@@ -1795,6 +1802,7 @@ impl Graphics {
             masks: Default::default(),
             masked: Vec::new(),
             lights2d: Default::default(),
+            seen2d: Default::default(),
             backdrops: Default::default(),
             shader_statuses: Vec::new(),
             screenshots: Vec::new(),

@@ -673,3 +673,26 @@ fn the_focus_goes_the_ways_that_the_file_names() {
     let problems = ui.file_problems(&path).join("\n");
     assert!(problems.contains("no node is named \"d\""), "{problems}");
 }
+
+#[test]
+fn a_value_in_a_rich_text_is_shown_as_it_is() {
+    let folder = Folder::new("rich");
+    let path = folder.write(
+        "chat.json",
+        r#"{ "kind": "column", "children": [
+  { "kind": "label", "name": "line", "rich": true, "text": "[b]{who}[/b] says hello" },
+  { "kind": "label", "name": "sign", "rich": true, "text": "{hint}" } ] }"#,
+    );
+    let mut ui = Ui::default();
+    let chat = ui.open(&path, ScreenMode::Modeless);
+    ui.set(chat, "who", "[i]Ann");
+    ui.set(chat, "hint", "[b]Mind[/b] the gap");
+    still(&mut ui);
+    let says = |ui: &Ui, name: &str| ui.accessible_name(ui.find(name).unwrap()).map(str::to_string);
+    assert_eq!(says(&ui, "line").as_deref(), Some("[i]Ann says hello"));
+    assert_eq!(
+        says(&ui, "sign").as_deref(),
+        Some("Mind the gap"),
+        "the game's own text"
+    );
+}

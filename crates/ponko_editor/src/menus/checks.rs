@@ -219,6 +219,7 @@ fn row(ui: &mut Ui, editor: &mut Editor, name: &str, i: usize, line: &Line, fram
         Some(UiFlawKind::Letters) => icons::TEXT_AA,
         Some(UiFlawKind::Unreachable) => icons::GAME_CONTROLLER,
         Some(UiFlawKind::Target) => icons::HAND,
+        Some(UiFlawKind::Action) => icons::KEYBOARD,
         _ => icons::TRANSLATE,
     };
     let painter = ui.painter();

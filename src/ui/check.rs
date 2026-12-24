@@ -12,7 +12,15 @@ use super::{Ui, UiDirection, UiId};
 use crate::camera::Rect;
 
 /// What [`Ui::check`] calls each flaw, in the order of [`UiFlawKind`].
-pub(super) const WORDS: &[&str] = &["cut", "outside", "covered", "letters", "unreachable", "target"];
+pub(super) const WORDS: &[&str] = &[
+    "cut",
+    "outside",
+    "covered",
+    "letters",
+    "unreachable",
+    "target",
+    "action",
+];
 /// How much of a font's size a capital letter is high.
 const CAPITAL: f32 = 0.7;
 /// Less than this nobody sees.
@@ -35,6 +43,8 @@ pub enum UiFlawKind {
     Unreachable,
     /// It is too small for a finger.
     Target,
+    /// Its text shows the buttons of an action that the game doesn't have.
+    Action,
 }
 
 impl UiFlawKind {
@@ -169,6 +179,12 @@ impl Ui {
             if says && high < limits.letters - 0.05 {
                 let what = format!("has letters {high:.1} high, {} are needed", short(limits.letters));
                 found(UiFlawKind::Letters, what);
+            }
+            if n.rich.is_some()
+                && let Some((name, near)) = self.wrong_action(&n.text)
+            {
+                let what = format!("asks for an action that isn't there: \"{name}\"{near}");
+                found(UiFlawKind::Action, what);
             }
             let size = n.rect.size();
             if control && n.widget != UiWidget::Splitter && size.min_element() < limits.target - NOTHING {
