@@ -576,6 +576,11 @@ pub struct PonkoUiPaint {
     /// The image, or with a `slice` what is between its corners, repeats
     /// instead of being stretched.
     pub tiled: bool,
+    /// Show the node, and everything in it, only inside `mask`.
+    pub has_mask: bool,
+    /// A picture laid over the whole node: where it is see-through, so is
+    /// the node. Ignored unless `has_mask`.
+    pub mask: PonkoTexture,
     /// How round the corners are, clockwise from the top left; below zero
     /// takes the theme's radius.
     pub radius: [f32; 4],
@@ -1159,17 +1164,16 @@ pub(crate) unsafe fn style_or_default(layout: *const PonkoUiLayout) -> Result<St
 }
 
 fn paint_to_c(p: &UiPaint) -> PonkoUiPaint {
-    let (has_texture, texture) = match p.texture {
-        Some(t) => (true, texture_to_c(t)),
-        None => (
-            false,
-            PonkoTexture {
-                id: 0,
-                width: 0,
-                height: 0,
-            },
-        ),
+    let texture_or_none = |t: Option<ponko::prelude::Texture>| {
+        let none = PonkoTexture {
+            id: 0,
+            width: 0,
+            height: 0,
+        };
+        (t.is_some(), t.map_or(none, texture_to_c))
     };
+    let (has_texture, texture) = texture_or_none(p.texture);
+    let (has_mask, mask) = texture_or_none(p.mask);
     PonkoUiPaint {
         background: to_c(p.background),
         hover: to_c(p.hover),
@@ -1187,6 +1191,8 @@ fn paint_to_c(p: &UiPaint) -> PonkoUiPaint {
         texture,
         slice: p.slice,
         tiled: p.tiled,
+        has_mask,
+        mask,
         radius: p
             .radius
             .map_or([-1.0; 4], |r| [r.top_left, r.top_right, r.bottom_right, r.bottom_left]),
@@ -1216,6 +1222,7 @@ fn paint_from_c(p: &PonkoUiPaint) -> Result<UiPaint, Failure> {
         texture: p.has_texture.then(|| texture_from_c(p.texture)),
         slice,
         tiled: p.tiled,
+        mask: p.has_mask.then(|| texture_from_c(p.mask)),
         radius: corners_from_c(p.radius)?,
         text_outline,
         text_shadow,

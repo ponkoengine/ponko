@@ -4206,9 +4206,12 @@ impl Game {
             }
             if self.headless_frames {
                 self.run_headless_frame(&mut ctx);
-                // As before a drawn frame, so a test finds them in the UI.
-                crate::interact::show_prompts(&mut ctx);
-                crate::ui::follow_world(&mut ctx, true);
+                // As before a drawn frame, so a test finds them in the UI; one
+                // that is drawn does it itself.
+                if !self.draw_offscreen {
+                    crate::interact::show_prompts(&mut ctx);
+                    crate::ui::follow_world(&mut ctx, true);
+                }
             } else {
                 self.begin_timings(&mut ctx);
                 ctx.set_in_sim(true);
