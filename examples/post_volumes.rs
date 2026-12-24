@@ -32,8 +32,10 @@ struct Walk {
 }
 
 fn looks() -> Looks {
-    let mut outdoors = Post::default();
-    outdoors.bloom = 0.05;
+    let outdoors = Post {
+        bloom: 0.05,
+        ..default()
+    };
     let mut cave = outdoors;
     cave.exposure = 1.2; // eyes adjusted to the dark
     cave.saturation = 0.55;

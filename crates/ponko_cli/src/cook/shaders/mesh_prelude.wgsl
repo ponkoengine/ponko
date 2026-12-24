@@ -608,8 +608,9 @@ fn fog(color: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
 // coordinates' own bits, so nothing is rounded away as a product with a
 // fraction would be.
 fn hash2(p: vec2<f32>) -> f32 {
-    // -0 is the same point as 0.
-    let bits = select(bitcast<vec2<u32>>(p), vec2<u32>(0u), p == vec2<f32>(0.0));
+    // -0 is the same point as 0. One number at a time: WebGL2 has no way to
+    // choose between vectors of integers.
+    let bits = vec2<u32>(select(bitcast<u32>(p.x), 0u, p.x == 0.0), select(bitcast<u32>(p.y), 0u, p.y == 0.0));
     var h = (bits.x ^ (bits.x >> 16u)) * 0x27d4eb2du;
     h = (h ^ (h >> 15u)) + bits.y + 0x9e3779b9u;
     h = (h ^ (h >> 16u)) * 0x2c1b3c6du;

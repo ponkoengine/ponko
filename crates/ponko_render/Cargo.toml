@@ -1,0 +1,113 @@
+[package]
+name = "ponko_render"
+version = "0.2.0"
+description = "The renderer of the Ponko engine: 2D batches, 3D models, light and effects, with wgpu. Use it through `ponko`."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/ponko_render/"
+
+[lib]
+# The examples in its docs are games, which need the whole engine:
+# `scripts/check-render-docs.py` compiles them with `ponko`.
+doctest = false
+
+[dependencies]
+ponko_base = { path = "../ponko_base", version = "0.2.0" }
+ponko_anim = { path = "../ponko_anim", version = "0.2.0" }
+ponko_ecs = { path = "../ponko_ecs", version = "0.2.0", features = ["serde", "derive"] }
+# `#[derive(..Desc)]` style builders the types share with the engine.
+ponko_macros = { path = "../ponko_macros", version = "0.2.0" }
+bytemuck = { version = "1.25.2", features = ["derive"] }
+glam = { version = "0.34.2", features = ["serde"] }
+half = { version = "2.7.1", optional = true }
+rustfft = { version = "6.4.1", optional = true }
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+# Baked lighting is kept compressed.
+lz4_flex = "0.13.1"
+rayon = "1.12.0"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+smallvec = "1.16.4"
+web-time = "1.1.0"
+# `glsl` (naga's GLSL reader and `pp-rs`, about a second of the first build)
+# is for SMAA, whose published shader is a GLSL file (src/render/smaa/shader.rs).
+wgpu = { version = "30.0.1", optional = true, features = ["glsl"] }
+winit = { version = "0.30.13", optional = true }
+egui = { version = "0.37", default-features = false, features = ["default_fonts"], optional = true }
+# What the offscreen tests compare pictures with, and what the shaders are
+# translated with (feature `test-support`).
+naga = { version = "30.0.1", features = ["wgsl-in", "glsl-out"], optional = true }
+ponko_image_diff = { path = "../ponko_image_diff", version = "0.2.0", optional = true }
+egui-wgpu = { version = "0.37", default-features = false, optional = true }
+
+# Waits for the GPU on desktop (feature `window`); the web build awaits it.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+pollster = { version = "1.0.1", optional = true }
+
+[target.'cfg(any(unix, windows))'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# MetalFX upscaling (src/render/metalfx): its classes are reached by name with
+# Objective-C messages, so no MetalFX binding crate is needed. The objc2
+# release wgpu's Metal backend already uses: nothing new is built.
+objc2_06 = { package = "objc2", version = "0.6.3", optional = true }
+# Frame generation's paced presentation (src/render/paced_present.rs): the
+# drawables' presented handlers are blocks.
+block2 = { version = "0.6.2", optional = true }
+
+# Vulkan's memory budget (src/render/memory.rs), on the Vulkan device wgpu
+# opened. The release wgpu's Vulkan backend already uses.
+[target.'cfg(any(windows, target_os = "linux", target_os = "android", target_os = "freebsd"))'.dependencies]
+ash = { version = "0.38", optional = true, default-features = false, features = ["std"] }
+
+[target.'cfg(target_vendor = "apple")'.dependencies]
+# The Metal device's own allocated size, for the GPU memory report.
+objc2-metal = { version = "0.3.2", optional = true, default-features = false, features = ["std", "MTLDevice", "MTLTexture", "MTLResource", "MTLPixelFormat", "MTLCommandBuffer"] }
+# HDR10 metadata on the window's layer (`CAMetalLayer.EDRMetadata`).
+objc2-quartz-core = { version = "0.3.2", optional = true, default-features = false, features = ["std", "CALayer", "CAMetalLayer", "CAEDRMetadata", "objc2-metal"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+# HDR10 metadata on the window's swap chain, the display's EDID for its
+# variable refresh range, and the Direct3D 12 shader cache's DXC calls
+# (src/render/dx12_shaders). The release wgpu's DX12 backend already uses.
+windows = { version = "0.62.2", optional = true, default-features = false, features = ["Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D12", "Win32_Graphics_Direct3D_Dxc", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_UI_WindowsAndMessaging"] }
+libloading = { version = "0.8", optional = true }
+wgpu-naga-bridge = { version = "30.0.1", optional = true }
+xxhash-rust = { version = "0.8.19", optional = true, features = ["xxh3"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wgpu = { version = "30.0.1", optional = true, features = ["webgl"] }
+wasm-bindgen = "0.2.130"
+wasm-bindgen-futures = "0.4.80"
+js-sys = "0.3.107"
+web-sys = { version = "0.3.107", features = ["Navigator", "Window", "Document", "HtmlCanvasElement", "OffscreenCanvas", "console", "Event", "EventTarget"] }
+
+[dev-dependencies]
+ponko_image_diff = { path = "../ponko_image_diff", version = "0.2.0" }
+# The tests translate the shaders to GLSL ES 3.0, as wgpu does for WebGL2
+# (src/render/gpu3d/webgl2_shaders_test.rs). The naga wgpu already uses.
+naga = { version = "30.0.1", features = ["wgsl-in", "glsl-out"] }
+# The GPU timers' tests count the timestamp query sets a device really holds
+# (`Device::get_internal_counters`), which wgpu only counts with this feature.
+wgpu = { version = "30.0.1", features = ["counters"] }
+
+[features]
+# The GPU renderer. Without it, one that draws nothing stands in.
+window = ["dep:wgpu", "dep:ash", "dep:winit", "dep:pollster", "dep:objc2-metal", "dep:objc2-quartz-core", "dep:objc2_06", "dep:block2", "dep:windows", "dep:libloading", "dep:wgpu-naga-bridge", "dep:xxhash-rust"]
+3d = ["dep:half", "dep:rustfft", "image/hdr"]
+inspector = ["window", "dep:egui", "dep:egui-wgpu"]
+embed = ["window"]
+dlss = ["3d", "window", "dep:ash"]
+compressed-textures = []
+video = []
+# Unstable: what the engine's benchmarks measure.
+bench-internals = ["ponko_base/bench-internals"]
+# Unstable: what the unit tests of `ponko` look into.
+test-support = ["dep:ponko_image_diff", "dep:naga"]
+# The offscreen tests of `ponko` that draw.
+gpu-tests = ["3d", "window", "test-support"]

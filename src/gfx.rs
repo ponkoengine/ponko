@@ -715,6 +715,7 @@ impl Graphics {
     /// });
     /// ```
     pub fn try_load_texture(&mut self, path: &str) -> Result<Texture, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_texture", path);
         let texture = match self
             .loaded_textures
             .lookup(&self.asset_sources, path, AssetKind::Texture)?
@@ -842,6 +843,7 @@ impl Graphics {
     /// });
     /// ```
     pub fn try_load_font(&mut self, path: &str) -> Result<Font, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_font", path);
         let found = match self.loaded_fonts.lookup(&self.asset_sources, path, AssetKind::Font)? {
             assets::Lookup::Cached(_, font) => return Ok(font),
             assets::Lookup::Found(found) => found,
@@ -938,6 +940,7 @@ impl Graphics {
     /// });
     /// ```
     pub fn try_load_system_font(&mut self, family: &str) -> Result<Font, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_system_font", family);
         self.text.system_font(family)
     }
 
@@ -1651,20 +1654,15 @@ impl Graphics {
     /// how many frames the window gets for each one drawn.
     #[cfg(feature = "3d")]
     pub fn frame_generation_stats(&mut self) -> crate::render::FrameGenerationStats {
+        #[allow(unused_mut)] // without a window there is nothing to fill in
+        let mut stats = crate::render::FrameGenerationStats::default();
         #[cfg(feature = "window")]
         if let Some(renderer) = &mut self.renderer {
-            let (drawn, shown, generating) = renderer.frame_generation_counts();
-            let shown_intervals_ms = renderer.frame_generation_shown_intervals();
-            let generation_gpu_ms = renderer.frame_generation_gpu_ms();
-            return crate::render::FrameGenerationStats {
-                drawn,
-                shown,
-                generating,
-                shown_intervals_ms,
-                generation_gpu_ms,
-            };
+            (stats.drawn, stats.shown, stats.generating) = renderer.frame_generation_counts();
+            stats.shown_intervals_ms = renderer.frame_generation_shown_intervals();
+            stats.generation_gpu_ms = renderer.frame_generation_gpu_ms();
         }
-        crate::render::FrameGenerationStats::default()
+        stats
     }
 
     /// The intervals between the last frames that reached the screen, in
@@ -1973,12 +1971,17 @@ impl Graphics {
                 continue;
             }
             let (color, offset) = layers[usize::from(q.layer)];
-            // `SpriteInstance::new` with a top-left pivot, whose `f16`
-            // bits are zeros.
+            // A top-left pivot. What is under the letters isn't marked as
+            // one: a shadow stays as soft as it is.
+            let pivot = if q.layer == 0 {
+                crate::render::batch::LETTER
+            } else {
+                [0; 2]
+            };
             let instance = SpriteInstance {
                 pos: ((origin + q.pos + offset) / scale).into(),
                 size: q.size,
-                pivot: [0; 2],
+                pivot,
                 rotation: 0.0,
                 color,
                 uv: q.uv,
@@ -2861,7 +2864,12 @@ mod tests {
         let (sprites, _) = ctx.gfx.ui_list.finish();
         assert!(sprites.len() >= 5, "{} glyphs", sprites.len());
         for s in sprites {
-            let made = crate::render::batch::SpriteInstance::new(s.pos, s.size, [0.0, 0.0], 0.0, s.color).with_uv(s.uv);
+            let mut made =
+                crate::render::batch::SpriteInstance::new(s.pos, s.size, [0.0, 0.0], 0.0, s.color).with_uv(s.uv);
+            // The white letters are marked for the shader, their dark halo isn't.
+            if s.color[0] == 255 {
+                made.pivot = crate::render::batch::LETTER;
+            }
             assert_eq!(*s, made, "as SpriteInstance::new makes it");
         }
     }

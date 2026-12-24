@@ -12,11 +12,11 @@ use crate::render::{InstanceBatchOptions, Material, MaterialDesc, Mesh, MeshData
 const SIZE: (u32, u32) = (96, 64);
 
 fn glow(color: Color) -> MaterialDesc {
-    MaterialDesc {
+    literal!(MaterialDesc {
         color: Color::BLACK,
         emissive: color,
         ..Default::default()
-    }
+    })
 }
 
 /// `data` moved by `x` along X.

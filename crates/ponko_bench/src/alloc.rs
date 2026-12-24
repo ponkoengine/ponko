@@ -126,7 +126,8 @@ pub mod sites {
     }
 
     fn engine(name: &str) -> bool {
-        name.starts_with("ponko::") || name.starts_with("<ponko::")
+        let name = name.strip_prefix('<').unwrap_or(name);
+        name.starts_with("ponko::") || name.starts_with("ponko_render::")
     }
 
     /// The innermost frame past the allocator: what really allocated.
@@ -158,10 +159,11 @@ pub mod sites {
         let inner = frames.iter().find(|f| !allocator(f)).copied().unwrap_or("?");
         let inner = if inner.len() > 160 { &inner[..160] } else { inner };
         // Rayon jobs name the engine closure they run inside their own frames.
-        let at = frames
-            .iter()
-            .position(|f| engine(f))
-            .or_else(|| frames.iter().position(|f| f.contains("ponko::")));
+        let at = frames.iter().position(|f| engine(f)).or_else(|| {
+            frames
+                .iter()
+                .position(|f| f.contains("ponko::") || f.contains("ponko_render::"))
+        });
         let Some(at) = at else {
             // The outermost library call, or the outermost frame.
             let outer = frames

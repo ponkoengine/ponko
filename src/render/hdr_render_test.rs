@@ -133,7 +133,8 @@ fn choice(encoding: HdrEncoding, relative: bool) -> OutputChoice {
         ),
         HdrEncoding::ExtendedSrgb => (wgpu::TextureFormat::Rgba16Float, wgpu::SurfaceColorSpace::ExtendedSrgb),
         HdrEncoding::Pq => (wgpu::TextureFormat::Rgb10a2Unorm, wgpu::SurfaceColorSpace::Bt2100Pq),
-        HdrEncoding::Sdr => (wgpu::TextureFormat::Rgba8UnormSrgb, wgpu::SurfaceColorSpace::Srgb),
+        // `HdrEncoding::Sdr`.
+        _ => (wgpu::TextureFormat::Rgba8UnormSrgb, wgpu::SurfaceColorSpace::Srgb),
     };
     OutputChoice {
         format,
@@ -235,7 +236,7 @@ pub(super) fn tonemap_texels(gpu: &TestGpu, input: &[[f32; 4]], uniform: PostUni
     let f16 = wgpu::TextureFormat::Rgba16Float;
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("post"),
-        source: wgpu::ShaderSource::Wgsl(include_str!("post.wgsl").into()),
+        source: wgpu::ShaderSource::Wgsl(include_str!("../../crates/ponko_render/src/render/post.wgsl").into()),
     });
     let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("tone mapping"),
@@ -386,10 +387,10 @@ fn each_tonemapper_keeps_its_sdr_curve_below_the_knee_and_reaches_the_peak_in_hd
     let headroom = 5.0;
     let knee = super::hdr::HIGHLIGHT_KNEE;
     for tonemap in [Tonemap::Aces, Tonemap::AgX, Tonemap::Neutral, Tonemap::None] {
-        let post = crate::d3::Post {
+        let post = literal!(crate::d3::Post {
             tonemap,
             ..Default::default()
-        };
+        });
         let sdr = tonemap_row(&gpu, &grey, &post, None);
         let hdr = tonemap_row(&gpu, &grey, &post, Some(headroom));
         // The negative control: headroom 1 is the SDR frame exactly.
@@ -439,10 +440,10 @@ fn each_tonemapper_keeps_its_sdr_curve_below_the_knee_and_reaches_the_peak_in_hd
     }
     // A colored highlight keeps its hue: the channels' ratios of the SDR
     // picture (the expansion scales all three by one factor).
-    let post = crate::d3::Post {
+    let post = literal!(crate::d3::Post {
         tonemap: Tonemap::Neutral,
         ..Default::default()
-    };
+    });
     let orange = [[6.0, 2.0, 0.5]];
     let (s, h) = (
         tonemap_row(&gpu, &orange, &post, None)[0],

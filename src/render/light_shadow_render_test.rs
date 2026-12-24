@@ -146,11 +146,11 @@ fn local_shadow_levels(batch: bool, point: bool, compute: bool, casts: bool, cam
 
     // A white ground, a box 3 up, and a spot light 6 up pointing down.
     let mut ctx = Ctx::new(1.0 / 60.0, Vec2::new(SIZE as f32, SIZE as f32));
-    let matte = MaterialDesc {
+    let matte = literal!(MaterialDesc {
         color: Color::WHITE,
         roughness: 1.0,
         ..Default::default()
-    };
+    });
     let material = ctx.gfx.create_material(matte);
     let ground = MeshData::plane(20.0);
     let cube = MeshData::cube(1.0);
@@ -217,11 +217,11 @@ fn local_shadow_levels(batch: bool, point: bool, compute: bool, casts: bool, cam
             ctx.gfx.create_instance_batch(
                 cube_mesh,
                 &[Mat4::from_translation(vec3(0.0, 3.0, 0.0))],
-                InstanceBatchOptions {
+                literal!(InstanceBatchOptions {
                     max_distance: 4.0,
                     cast_shadows: casts,
                     ..Default::default()
-                },
+                }),
             )
         };
         renderer.set_instance_batch(

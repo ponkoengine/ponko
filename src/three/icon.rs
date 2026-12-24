@@ -244,7 +244,7 @@ pub(crate) struct PendingIcon {
 /// The tone mapping curves of the main view's post pass, renamed so no
 /// effect prelude name clashes with them.
 fn curves() -> String {
-    let post = include_str!("../render/post.wgsl");
+    let post = include_str!("../../crates/ponko_render/src/render/post.wgsl");
     let start = post.find("// Narkowicz's fit").expect("post.wgsl has its ACES curve");
     let end = post.find("fn tonemap(").expect("post.wgsl has its tonemap function");
     post[start..end]

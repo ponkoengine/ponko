@@ -180,6 +180,7 @@ impl Ctx {
         path: &str,
         options: CollisionMeshOptions,
     ) -> Result<CollisionMesh, Error> {
+        let _loading = crate::slow_frames::loading("load_collision_mesh", path);
         // Described as a scene would: only what differs from the defaults.
         let mut file = serde_json::json!({ "file": path });
         if options.scale != Vec3::ONE {

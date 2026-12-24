@@ -2240,6 +2240,7 @@ impl Audio {
     /// });
     /// ```
     pub fn try_load_sound(&mut self, path: &str) -> Result<Sound, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_sound", path);
         let found = match self
             .loaded
             .lookup(&self.asset_sources, path, crate::asset_cache::AssetKind::Sound)?

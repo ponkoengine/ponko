@@ -58,6 +58,7 @@ mod globals;
 mod inputs;
 mod kinds;
 mod level;
+mod next_host;
 mod pace;
 mod prefabs;
 mod raw;
@@ -71,6 +72,7 @@ mod wire;
 
 pub use globals::on_server;
 pub use level::{LevelStart, LevelStarted, Shared};
+pub use next_host::HostLeft;
 pub use smoothing::Corrected;
 pub use walk::LevelView;
 #[cfg(feature = "physics")]
@@ -727,6 +729,10 @@ struct Inner {
     broken: std::collections::HashSet<String>,
     /// The game says where its entities are ([`Replication::position`]).
     placed: bool,
+    host_left: HostLeft,
+    /// Client: the host is gone and the next one isn't there yet: all stays
+    /// as it was.
+    held: bool,
 }
 
 impl std::fmt::Debug for Replication {
@@ -791,6 +797,8 @@ impl Inner {
             level_start: LevelStart::WhenAllReady(10.0),
             broken: std::collections::HashSet::new(),
             placed: false,
+            host_left: HostLeft::default(),
+            held: false,
         }
     }
 
@@ -847,7 +855,8 @@ impl Inner {
         // 5: packets say which level they are about.
         // 6: resources and states.
         // 7: acknowledgements of up to 1024 packets, large events in pieces.
-        h.str("ponko-replication-7");
+        // 8: records say what the next host needs of an entity.
+        h.str("ponko-replication-8");
         for (name, _) in &self.states {
             h.str("state");
             h.str(name);
@@ -923,6 +932,7 @@ impl Inner {
         self.hash = self.schema_hash();
         self.role = role;
         self.over = false;
+        self.held = false;
     }
 
     fn deliver(&mut self, events: &mut Events) {
@@ -1109,7 +1119,8 @@ impl Inner {
             }
         }
         self.let_go(world);
-        self.server.refresh(world, &mut self.looks.arrived);
+        self.server
+            .refresh(world, &mut self.looks.arrived, &self.returning.characters);
         self.returning.follow(self.server.found(), world);
         if let Some(inputs) = &mut self.inputs {
             inputs.server_tick(world, self.server.owned(), self.time, self.hz.max(1.0));
@@ -1177,7 +1188,7 @@ impl Inner {
     // Client.
 
     fn client_begin(&mut self, m: &mut NetMessages, world: &mut World, events: &mut Events) {
-        if self.client.joined && m.peer_ids().next().is_none() {
+        if self.client.joined && !self.held && m.peer_ids().next().is_none() {
             // The server is gone: so are its entities.
             self.client
                 .reset(world, self.inputs.as_deref_mut(), &mut self.looks.gone);
@@ -1226,11 +1237,16 @@ impl Inner {
             wire::HELLO if rest.len() >= 24 => {
                 let word = |at: usize| u64::from_le_bytes(rest[at..at + 8].try_into().unwrap_or([0; 8]));
                 let (hash, me, hz) = (word(0), PeerId::from_bits(word(8)), f64::from_bits(word(16)));
-                if self.client.joined {
+                if self.held {
+                    // The next host: its level comes at once, and what is
+                    // here stays on the screen until then.
+                    self.client.pieces.clear();
+                } else if self.client.joined {
                     // A new session on the same endpoint.
                     self.client
                         .reset(world, self.inputs.as_deref_mut(), &mut self.looks.gone);
                 }
+                self.held = false;
                 self.client.me = Some(me);
                 self.client.hz = if hz.is_finite() && hz > 0.0 { hz } else { 60.0 };
                 self.message.clear();
@@ -1280,6 +1296,9 @@ impl Inner {
 
     fn client_end(&mut self, m: &mut NetMessages, world: &mut World) {
         self.follow_world(world);
+        if self.held {
+            return;
+        }
         if !self.client.joined {
             // Events wait for the join, if there can be one.
             if self.client.error.is_some() {

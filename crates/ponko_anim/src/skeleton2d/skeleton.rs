@@ -18,6 +18,7 @@ use crate::graph::{
     MAX_EVENTS, Played, check_command, consume_triggers, select_transition, set_bool, set_float, set_trigger,
 };
 use ponko_base::color::Color;
+use ponko_base::rect::Rect;
 use ponko_base::transform::Transform2D as Transform;
 
 /// What plays: a clip by index, or a state of the graph.
@@ -837,6 +838,44 @@ impl Skeleton {
         } else {
             None
         }
+    }
+
+    /// The box around everything it shows as last posed, in the skeleton's
+    /// space; `None` if it shows nothing. A deform that a clip keys doesn't
+    /// count.
+    #[must_use]
+    pub fn bounds(&self) -> Option<Rect> {
+        let mut around: Option<Rect> = None;
+        let mut take = |p: Vec2| {
+            let all = around.get_or_insert(Rect { min: p, max: p });
+            *all = Rect {
+                min: all.min.min(p),
+                max: all.max.max(p),
+            };
+        };
+        for slot in 0..self.slots.len() {
+            let Some(named) = self.shown(slot).map(|a| &self.data.attachments[a]) else {
+                continue;
+            };
+            match &named.attachment {
+                Attachment::Sprite(part) => {
+                    let to = self.world[self.data.slots[slot].bone] * part.offset.matrix();
+                    for corner in [Vec2::ZERO, Vec2::X, Vec2::Y, Vec2::ONE] {
+                        take(to.transform_point2((corner - part.pivot) * part.size));
+                    }
+                }
+                Attachment::Mesh(_) => {
+                    for binds in named.binds.chunks(4) {
+                        let at = |&(bone, local, weight): &(u16, Vec2, f32)| {
+                            self.world[usize::from(bone)].transform_point2(local) * weight
+                        };
+                        take(binds.iter().map(at).sum());
+                    }
+                }
+                Attachment::Clipping(_) | Attachment::Path(_) => {}
+            }
+        }
+        around
     }
 
     /// The deform offsets of the mesh slot `slot` shows (data index

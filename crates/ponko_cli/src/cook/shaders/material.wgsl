@@ -1121,6 +1121,26 @@ fn fs_transparent_fade(in: VertexOut, @builtin(front_facing) front: bool) -> @lo
     return transparent_color(in, front);
 }
 
+// The part of a material with `InFront::Faint` that something hides: the
+// same color at the share it asks for.
+@fragment
+fn ponko_fs_covered(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    return ponko_covered_color(in, front);
+}
+
+@fragment
+fn ponko_fs_covered_fade(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    if !fade_keeps(in.fade, in.clip.xy) {
+        discard;
+    }
+    return ponko_covered_color(in, front);
+}
+
+fn ponko_covered_color(in: VertexOut, front: bool) -> vec4<f32> {
+    let share = f32((material.layer_info.z >> 8u) & 255u) / 255.0;
+    return transparent_color(in, front) * share;
+}
+
 fn transparent_color(in: VertexOut, front: bool) -> vec4<f32> {
     let s = surface_at(in, front);
     ponko_shaft_pass_share = ponko_light_shaft_read(s.world, false);

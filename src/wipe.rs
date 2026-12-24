@@ -446,7 +446,7 @@ impl Ctx {
             Some(material) if self.gfx.is_live(material) => {
                 let shader = self.gfx.sprite_material_desc(material).and_then(|d| d.shader);
                 self.gfx
-                    .update_sprite_material(material, SpriteMaterialDesc { shader, ..desc });
+                    .update_sprite_material(material, literal!(SpriteMaterialDesc { shader, ..desc }));
                 material
             }
             _ => {
@@ -454,7 +454,9 @@ impl Ctx {
                     .gfx
                     .create_sprite_shader("ponko: screen wipe", include_str!("wipe.wgsl"));
                 let shader = Some(shader);
-                let material = self.gfx.create_sprite_material(SpriteMaterialDesc { shader, ..desc });
+                let material = self
+                    .gfx
+                    .create_sprite_material(literal!(SpriteMaterialDesc { shader, ..desc }));
                 self.wipes.material = Some(material);
                 material
             }

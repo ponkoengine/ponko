@@ -87,10 +87,10 @@ fn run(count: usize, path: BatchPath, mode: Mode) -> Option<(Route, Measured)> {
     }
     let mesh = rig.mesh(
         &box_mesh,
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::WHITE,
             ..Default::default()
-        },
+        }),
     );
     rig.ctx.scene3d.lighting.shadows = true;
     rig.ctx.scene3d.lighting.shadow_distance = 80.0;
@@ -131,9 +131,9 @@ fn run(count: usize, path: BatchPath, mode: Mode) -> Option<(Route, Measured)> {
     for k in 1..=WARM_UP + FRAMES {
         let time = k as f64 * DT;
         let start = Instant::now();
-        let (_, [_, _, allocations]) = crate::three::lights::tests::count_marked_allocations(|| {
+        let (_, [_, _, allocations]) = crate::three::test_alloc::count_marked_allocations(|| {
             // Ours: wgpu's own staging for a write doesn't count.
-            let _ours = crate::three::lights::tests::marked();
+            let _ours = crate::three::test_alloc::marked();
             match mode {
                 Mode::Paths => {
                     // What `begin_frame` does.

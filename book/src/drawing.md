@@ -843,7 +843,9 @@ its memory is used again for the next effects. Settings that loop play for one
 or a `d3::Transform` (+Y points along the normal). If the entity an effect
 follows goes away, the effect finishes where it was. In C++:
 `ctx.play_effect(puff, feet)`, `ctx.play_effect(puff, wall, normal)` and
-`ctx.play_effect_on(torch, puff)`.
+`ctx.play_effect_on(torch, puff)`, with the path of an effect file in place of
+`puff` too. The newer settings (delay, spin, trails along the way, changing speed
+and more) are only in effect files there, not in the settings structs.
 
 An emitter you spawn yourself does the same with
 `ParticleEmitter::new(settings).then_despawn()`; `stop()` ends its emission and

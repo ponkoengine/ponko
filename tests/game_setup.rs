@@ -1,4 +1,4 @@
-use ponko::prelude::{Component, Game};
+use ponko::prelude::{Component, Ctx, Game};
 
 #[derive(Component)]
 struct Marker;

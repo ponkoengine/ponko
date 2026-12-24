@@ -217,12 +217,12 @@ fn a_frame_draws_the_same_when_unseen_characters_are_left_unposed() {
         camera.position = rng.vec(40.0) * Vec3::new(1.0, 0.3, 1.0) + Vec3::Y * 8.0;
         camera.look_at(rng.vec(30.0) * Vec3::new(1.0, 0.1, 1.0));
         camera.far = 60.0;
-        let mut lighting = Lighting {
+        let mut lighting = literal!(Lighting {
             shadows: step % 4 != 0,
             shadow_distance: 30.0,
             shadow_refresh: 1,
             ..Default::default()
-        };
+        });
         lighting.sun_direction = Vec3::new(rng.signed(), -0.4, rng.signed());
         let lit_from = rng.vec(20.0);
         let frames = [0, 1].map(|k| {

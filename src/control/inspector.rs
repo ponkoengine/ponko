@@ -177,7 +177,7 @@ pub(super) fn render_inspector(inputs: &Inputs<'_>) -> Value {
     let (gpu_timing, cpu_ms, gpu_ms, counts, upload_bytes) = match inputs.source {
         Source::Headless | Source::NotDrawn => {
             let why = match inputs.source {
-                Source::Headless => "headless runs draw nothing",
+                Source::Headless => "headless runs draw nothing (with PONKO_OFFSCREEN=1 they do)",
                 _ => "no frame has been drawn yet",
             };
             for path in ["cpu_ms", "gpu_ms", "counts", "upload_bytes"] {
@@ -457,7 +457,7 @@ mod tests {
     }
 
     fn stats(gpu_ms: Option<f32>) -> RenderStats {
-        RenderStats {
+        literal!(RenderStats {
             sprites: 3,
             draw_calls: 7,
             cpu_ms: 4.0,
@@ -471,14 +471,14 @@ mod tests {
             shadow_triangles: 300,
             occluded: 2,
             pipelines_built: 0,
-            uploads: crate::render::GpuUploads {
+            uploads: literal!(crate::render::GpuUploads {
                 instances: 640,
                 uniforms: 256,
                 textures: 4096,
                 ..Default::default()
-            },
+            }),
             ..Default::default()
-        }
+        })
     }
 
     const PASSES: [GpuPass; 2] = [
@@ -537,28 +537,33 @@ mod tests {
             passes: &PASSES,
             passes_not_timed: not_timed,
             quality: Some(json!({ "level": "high" })),
-            pipelines: PipelineStats {
+            pipelines: literal!(PipelineStats {
                 misses: 2,
                 hits: 40,
                 ..Default::default()
-            },
-            memory: matches!(source, Source::Drawn(_)).then(|| crate::inventory::GpuResidency {
-                textures: 3,
-                texture_bytes: 4096,
-                meshes: 2,
-                mesh_bytes: 1000,
-                mesh_cpu_bytes: 0,
-                gpu_buffers: 1,
-                gpu_buffer_bytes: 24,
             }),
-            gpu_memory: matches!(source, Source::Drawn(_)).then(|| crate::perf::GpuMemory {
-                textures: 4096,
-                frame_targets: 8000,
-                shadows: 2000,
-                total: 14096,
-                adapter_bytes: None,
-                adapter_note: "no figure here".into(),
-                ..Default::default()
+            memory: matches!(source, Source::Drawn(_)).then(|| {
+                literal!(crate::inventory::GpuResidency {
+                    textures: 3,
+                    texture_bytes: 4096,
+                    meshes: 2,
+                    mesh_bytes: 1000,
+                    mesh_cpu_bytes: 0,
+                    gpu_buffers: 1,
+                    gpu_buffer_bytes: 24,
+                    ..Default::default()
+                })
+            }),
+            gpu_memory: matches!(source, Source::Drawn(_)).then(|| {
+                literal!(crate::perf::GpuMemory {
+                    textures: 4096,
+                    frame_targets: 8000,
+                    shadows: 2000,
+                    total: 14096,
+                    adapter_bytes: None,
+                    adapter_note: "no figure here".into(),
+                    ..Default::default()
+                })
             }),
             adapter: None,
             history: &HISTORY,

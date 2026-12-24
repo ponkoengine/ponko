@@ -2053,10 +2053,10 @@ pub(crate) fn spectrum_materials(field: &spectrum::SpectrumField, start: RenderT
     for along in [0.0, 1.0] {
         let mut ns = 1;
         while ns < field.n {
-            out.push(MaterialDesc {
+            out.push(literal!(MaterialDesc {
                 custom: [Vec4::new(n, ns as f32, along, 0.0), Vec4::ZERO, Vec4::ZERO, Vec4::ZERO],
                 ..Default::default()
-            });
+            }));
             ns *= 2;
         }
     }
@@ -2067,7 +2067,7 @@ pub(crate) fn spectrum_materials(field: &spectrum::SpectrumField, start: RenderT
 /// the period, see [`drawn_steps`]).
 pub(crate) fn spectrum_material(field: &spectrum::SpectrumField, start: RenderTarget, t: f32) -> MaterialDesc {
     let s = field.settings;
-    MaterialDesc {
+    literal!(MaterialDesc {
         custom: [
             Vec4::new(field.n as f32, s.tile.max(1.0), s.choppiness.max(0.0), SPECTRUM_PERIOD),
             Vec4::new(t, 0.0, 0.0, 0.0),
@@ -2076,7 +2076,7 @@ pub(crate) fn spectrum_material(field: &spectrum::SpectrumField, start: RenderTa
         ],
         custom_textures: [Some(start.texture()), None],
         ..Default::default()
-    }
+    })
 }
 
 /// Despawns water body `entity` and frees what draws it. Returns false if `entity` has no [`Water`].
@@ -2494,7 +2494,7 @@ pub(crate) fn surface_material(
 ) -> MaterialDesc {
     let region = desc.ripple_region(desc.center);
     let max_flow = desc.flow_map.as_ref().map_or(0.0, FlowMap::max_speed);
-    let mut out = MaterialDesc {
+    let mut out = literal!(MaterialDesc {
         color: Color::WHITE,
         roughness: 0.03,
         shader: Some(shader),
@@ -2509,7 +2509,7 @@ pub(crate) fn surface_material(
         custom_textures: [reflection.map(|t| t.texture()), ripples.map(|t| t.texture())],
         custom_arrays: [flow, None, None],
         ..Default::default()
-    };
+    });
     set_look(&mut out, desc, glint);
     out
 }
@@ -2533,7 +2533,7 @@ fn set_look(m: &mut MaterialDesc, desc: &WaterDesc, glint: WaterGlint) {
 /// waves' time, which `Water::underwater_desc` adds).
 pub(crate) fn underwater_material(desc: &WaterDesc) -> MaterialDesc {
     let [r, g, b, _] = crate::three::linear(desc.scatter);
-    MaterialDesc {
+    literal!(MaterialDesc {
         custom: [
             desc.absorption.max(Vec3::ZERO).extend(desc.level),
             Vec4::new(r, g, b, 1.0),
@@ -2541,7 +2541,7 @@ pub(crate) fn underwater_material(desc: &WaterDesc) -> MaterialDesc {
             Vec4::ZERO,
         ],
         ..Default::default()
-    }
+    })
 }
 
 #[cfg(test)]

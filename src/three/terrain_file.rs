@@ -25,6 +25,7 @@ use glam::{Vec2, Vec3};
 use ponko_ecs::{Component, Entity};
 use serde::{Deserialize, Serialize};
 
+use super::terrain::TerrainFiles;
 use super::{Material, TerrainMaterialDesc, TerrainTile, TextureArray, TextureKind};
 use crate::color::Color;
 use crate::ctx::Ctx;
@@ -649,35 +650,13 @@ pub(crate) fn load_layers(ctx: &mut Ctx, path: &str, data: &TerrainData) -> Resu
     Ok(Some(ctx.gfx.try_load_texture_array(&names, TextureKind::Color)?))
 }
 
-impl TerrainTile {
-    /// Spawns the terrain tile of terrain file `path` (`"format":
-    /// "ponko-terrain"`: heights in a greyscale PNG, ground layers and
-    /// their weight maps) with its
-    /// corner at `at`: an entity with a [`d3::Transform`](crate::d3::Transform)
-    /// and a [`TerrainTile`], with the [`TerrainFile`] that saves it in a
-    /// scene. See [Terrain files](https://ponko.dev/guide/3d.html) in the guide
-    /// for the format.
-    ///
-    /// ```no_run
-    /// # use ponko::prelude::*;
-    /// # use ponko::terrain::TerrainTile;
-    /// # fn f(ctx: &mut Ctx) -> Result<(), ponko::error::Error> {
-    /// let hill = TerrainTile::spawn_from_file(ctx, "terrain/hill.json", vec3(-32.0, 0.0, -32.0))?;
-    /// # Ok(()) }
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// [`NotFound`](crate::error::ErrorKind::NotFound) for a file that isn't
-    /// there (the terrain file or an image it names), and
-    /// [`Decode`](crate::error::ErrorKind::Decode) for one that doesn't read
-    /// (the message says what's wrong). Nothing is spawned then.
-    pub fn spawn_from_file(ctx: &mut Ctx, path: &str, at: Vec3) -> Result<Entity, Error> {
-        let data = read_data(ctx, path)?;
-        let layers = load_layers(ctx, path, &data)?;
-        let built = build(ctx, &data, Vec2::new(at.x, at.z), layers)?;
-        note_tile(ctx, path, at, &built, &data);
-        Ok(ctx
+impl TerrainFiles for Ctx {
+    fn spawn_terrain(&mut self, path: &str, at: Vec3) -> Result<Entity, Error> {
+        let data = read_data(self, path)?;
+        let layers = load_layers(self, path, &data)?;
+        let built = build(self, &data, Vec2::new(at.x, at.z), layers)?;
+        note_tile(self, path, at, &built, &data);
+        Ok(self
             .world
             .spawn((crate::d3::Transform::at(at), built.tile, TerrainFile::new(path))))
     }

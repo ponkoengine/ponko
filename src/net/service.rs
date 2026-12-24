@@ -629,11 +629,19 @@ impl Networking {
             self.session.introduce(messages, storage);
         }
         self.message_error = self.messages.as_mut().and_then(|m| m.poll_frame(game_time).err());
+        if self.replication.goes_on() && self.messages.as_ref().is_some_and(NetMessages::is_host) {
+            self.session.world(storage); // the next host is told who we are
+        }
         self.session
             .update(self.messages.as_mut(), &self.replication, game_time, events);
         if self.messages.as_ref().is_none_or(NetMessages::is_host) {
+            for player in self.session.missed() {
+                self.replication.left(player);
+            }
             self.session.place_players(&mut self.replication, world, events);
         }
+        let connected = self.messages.as_ref().is_some_and(|m| m.is_connected(PeerId::HOST));
+        self.replication.hold(self.session.is_moving(), connected);
         // Also while the game is paused: leaving from a pause menu clears
         // the world.
         self.replication

@@ -202,3 +202,22 @@ fn built_in_systems_keep_their_names_when_added_from_systems() {
         assert!(!names.iter().any(|n| n == moved), "{names:?}");
     }
 }
+
+#[test]
+fn system_and_sim_system_take_run_conditions() {
+    struct Ran(u32, u32);
+    fn frame(ctx: &mut Ctx) {
+        ctx.world.resource_mut::<Ran>().0 += 1;
+    }
+    fn tick(ctx: &mut Ctx) {
+        ctx.world.resource_mut::<Ran>().1 += 1;
+    }
+    let world = Game::new("conditions", 1, 1)
+        .headless_frames(true)
+        .system(frame.run_if(|ctx: &Ctx| ctx.time.sim_tick() < 3))
+        .sim_system(tick.every(2))
+        .run_headless_with(10, |ctx| ctx.world.insert_resource(Ran(0, 0)));
+    let ran = world.resource::<Ran>();
+    assert!((1..=4).contains(&ran.0), "a frame system ran {} times", ran.0);
+    assert_eq!(ran.1, 5);
+}
