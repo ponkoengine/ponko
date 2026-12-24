@@ -4664,10 +4664,7 @@ impl Game {
                 observe(&mut ctx, tick_start.elapsed());
             }
             // Lockstep: the due tick waits for the others' input.
-            if frame_rate.is_some()
-                && timing.fixed_steps > 0
-                && ctx.time.fixed_steps() == 0
-                && !ctx.net.lockstep.wait()
+            if frame_rate.is_some() && timing.fixed_steps > 0 && ctx.time.fixed_steps() == 0 && !ctx.net.lockstep.wait()
             {
                 break;
             }
@@ -4806,7 +4803,12 @@ fn offscreen_rate() -> Option<f64> {
     let fps = asked.parse().ok().filter(|fps| usable_frame_rate(*fps));
     if fps.is_none() {
         static ONCE: std::sync::Once = std::sync::Once::new();
-        ONCE.call_once(|| eprintln!("ponko: PONKO_OFFSCREEN_FPS={asked:?} isn't a number of 4 or more; ignored"));
+        ONCE.call_once(|| {
+            ponko_base::say!(
+                Warn,
+                "PONKO_OFFSCREEN_FPS={asked:?} isn't a number of 4 or more; ignored"
+            )
+        });
     }
     fps
 }
