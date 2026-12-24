@@ -29,7 +29,7 @@ are written in `STABILITY.md`; here they are again:
   `python3 scripts/maturity.py` fails when a chapter or a top-level module
   has no level, and regenerates the list and the module docs (`--write`).
 
-Chapters: 0 proven, 98 tested, 14 experimental.
+Chapters: 0 proven, 99 tested, 14 experimental.
 
 ## Chapters
 
