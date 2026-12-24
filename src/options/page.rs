@@ -8,7 +8,7 @@ use crate::ctx::Ctx;
 use crate::input::{GamepadButton, LookSettings};
 use crate::locale::Strings;
 use crate::settings::{BindingDevice, BindingPart, RebindError};
-use crate::ui::{ScreenMode, UiId, UiLayout};
+use crate::ui::{ScreenMode, UiDirection, UiId, UiLayout};
 use crate::window::WindowMode;
 use std::ops::RangeInclusive;
 
@@ -69,6 +69,8 @@ enum Heading {
 
 struct Row {
     what: What,
+    /// The tabs there were when it was made: its own is the last of them.
+    tabs: usize,
     /// The nodes of its file.
     file: UiId,
     /// What the player uses, and for keys the one of the controller.
@@ -402,12 +404,48 @@ impl Open {
                 }
                 (None, None) => continue,
             };
+            let first = self.rows.len();
             for what in rows {
                 self.make_row(ctx, body, what);
+            }
+            if own_place.is_none() {
+                self.link(ctx, first);
             }
         }
         if let (Some(tabs), Some(chosen)) = (self.tabs, chosen) {
             ctx.ui.set_selected(tabs, self.strip.iter().position(|t| *t == chosen));
+        }
+        self.lead_back(ctx);
+    }
+
+    /// Up from "Defaults" is the last row of the open tab.
+    fn lead_back(&self, ctx: &mut Ctx) {
+        let Some(defaults) = ctx.ui.find_if_there(self.screen, "defaults") else {
+            return;
+        };
+        let mut rows = self.rows.iter().rev().filter(|row| row.tabs == self.chosen + 1);
+        let last = rows.find_map(|row| row.controls[0]);
+        ctx.ui.set_neighbor(defaults, UiDirection::Up, last);
+    }
+
+    /// The way from the newest tab, whose rows start at `first`, for arrows
+    /// and a controller. The nearest thing under a tab may well be a button
+    /// at the bottom of the page.
+    fn link(&self, ctx: &mut Ctx, first: usize) {
+        let Some(tabs) = self.tabs else { return };
+        let at = self.strip.len() - 1;
+        let Some(tab) = ctx.ui.tab_button(tabs, at) else { return };
+        let mut rows = self.rows[first..].iter();
+        if let Some(top) = rows.find(|row| row.controls[0].is_some()) {
+            ctx.ui.set_neighbor(tab, UiDirection::Down, top.controls[0]);
+            for control in top.controls.into_iter().flatten() {
+                ctx.ui.set_neighbor(control, UiDirection::Up, Some(tab));
+            }
+        }
+        // They can be in several lines.
+        if let Some(before) = at.checked_sub(1).and_then(|at| ctx.ui.tab_button(tabs, at)) {
+            ctx.ui.set_neighbor(before, UiDirection::Right, Some(tab));
+            ctx.ui.set_neighbor(tab, UiDirection::Left, Some(before));
         }
     }
 
@@ -434,7 +472,12 @@ impl Open {
             [Some("control").filter(|_| path != HEADING), None]
         };
         let controls = names.map(|name| ctx.ui.find_in(file, name?));
-        self.rows.push(Row { what, file, controls });
+        self.rows.push(Row {
+            what,
+            tabs: self.strip.len(),
+            file,
+            controls,
+        });
     }
 
     /// The tab that is open; `None` on a page without a strip.
@@ -563,7 +606,7 @@ impl Open {
             let (binding, instead) = match now {
                 Some(PressedInput::Button(button)) => (Some(Some(button)), String::new()),
                 // A stick: all of it moves, not a direction.
-                Some(stick) => (None, ctx.binding_label(stick)),
+                Some(stick) => (None, ctx.stick_label(stick)),
                 None if button_action => (Some(None), String::new()),
                 None => (None, "-".to_string()),
             };
@@ -776,6 +819,7 @@ impl Open {
             self.chosen = ctx.ui.selected(tabs).unwrap_or(0);
             if was != self.chosen {
                 self.message.clear();
+                self.lead_back(ctx);
             }
         }
         if self.ask.is_some() {
@@ -824,6 +868,7 @@ impl Open {
         ctx.ui.set_selected(tabs, Some(to));
         self.chosen = to;
         self.message.clear();
+        self.lead_back(ctx);
         if let Some(button) = ctx.ui.tab_button(tabs, to) {
             ctx.ui.set_focus(button);
         }
@@ -831,7 +876,9 @@ impl Open {
 
     /// Row `i`, if the player used it.
     fn used(&mut self, ctx: &mut Ctx, i: usize) {
-        let Row { what, file, controls } = &self.rows[i];
+        let Row {
+            what, file, controls, ..
+        } = &self.rows[i];
         let (what, file, controls) = (what.clone(), *file, *controls);
         if let What::Keys(action, part) = &what {
             for (name, control) in ["first", "second"].into_iter().zip(controls) {

@@ -203,6 +203,11 @@ fn a_controller_goes_from_tab_to_tab_and_closes_the_page() {
         |ctx| press(ctx, GamepadButton::DPadLeft),
         |ctx| {
             assert!(ctx.settings.volume("master") < 1.0, "{}", seen(ctx));
+            // Nothing to the side of the tab is on the way back.
+            press(ctx, GamepadButton::DPadUp);
+        },
+        |ctx| {
+            assert_eq!(ctx.ui.focus(), Some(control(ctx, "Sound")));
             press(ctx, GamepadButton::East);
         },
         |ctx| assert_eq!(ctx.ui.top_screen(), None),
