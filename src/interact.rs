@@ -368,6 +368,7 @@ struct Candidate {
     score: f32,
     thing: Thing,
     /// The part of it that is looked at, if it is known how high it is.
+    #[cfg_attr(not(feature = "physics3d"), allow(dead_code))]
     aim: Option<Vec3>,
 }
 
@@ -591,6 +592,7 @@ fn aim_at(ctx: &Ctx, e: Entity, thing: &Thing, stance: &Stance) -> Option<Vec3> 
     if !stance.view || !stance.deep {
         return None;
     }
+    #[cfg_attr(not(feature = "physics3d"), allow(unused_mut))]
     let (mut foot, mut top) = (thing.at, thing.at.y + thing.height);
     #[cfg(feature = "physics3d")]
     if let Some((min, max)) = ctx.physics3d.box_of(e) {
@@ -606,7 +608,8 @@ fn aim_at(ctx: &Ctx, e: Entity, thing: &Thing, stance: &Stance) -> Option<Vec3> 
     // goes past every height.
     let rise = stance.look.y / level(stance.look).max(1e-6);
     let y = stance.eye.y + rise * level(foot - stance.eye);
-    Some(foot.with_y(y.clamp(foot.y, top)))
+    // Not `clamp`, which panics on a height that isn't a number.
+    Some(foot.with_y(y.max(foot.y).min(top)))
 }
 
 /// The middle of `e`'s collider, or of a body of usual size at `at`.
