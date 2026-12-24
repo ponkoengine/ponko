@@ -1,9 +1,7 @@
 //! The page of an animation graph: its states in the middle, and beside
 //! them the character that moves by it, what is picked, and the values.
 
-use eframe::egui::{
-    self, Align2, CornerRadius, Popup, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui, vec2,
-};
+use eframe::egui::{self, CornerRadius, Popup, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
 use super::canvas::{Act, Canvas};

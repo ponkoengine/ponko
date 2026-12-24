@@ -821,8 +821,13 @@ fn thing(stage: &mut Stage, camera: &Camera, project: &Project, name: &str) -> R
         AssetKind::Tilemap => json!({ "TileMapFile": { "path": name } }),
         _ => return Err(format!("{title} can't be in a level")),
     };
+    // Somebody is called what the model is, not what the graph is.
+    let of = components["CharacterAnimator"]["file"]
+        .as_str()
+        .unwrap_or(name)
+        .to_string();
     Ok(Thing {
-        entity: named(Entity::new(components), name),
+        entity: named(Entity::new(components), &of),
         base,
         middle,
         kind,

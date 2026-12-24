@@ -65,6 +65,14 @@ ParticleSettings.sheet            sheet_columns          # columns and rows
 ParticleSettings.size_over_life   size_keys              # a pointer and a count
 ParticleSettings.color_over_life  color_keys             # same
 ParticleSettings.turbulence       turbulence_strength    # ParticleTurbulence's fields are the turbulence_* fields
+ParticleSettings.delay            ponko_ctx_play_effect_file3d # a setting of the effect file, made in the editor
+ParticleSettings.burst_every      ponko_ctx_play_effect_file3d # same
+ParticleSettings.prewarm          ponko_ctx_play_effect_file3d # same
+ParticleSettings.spin             ponko_ctx_play_effect_file3d # same
+ParticleSettings.speed_over_life  ponko_ctx_play_effect_file3d # same
+ParticleSettings.stretch          ponko_ctx_play_effect_file3d # same
+ParticleSettings.colors           ponko_ctx_play_effect_file3d # same
+ParticleSettings.mesh             ponko_ctx_play_effect_file3d # same
 
 struct Camera Camera3D src/three/mod.rs PonkoCamera3D,PonkoCamera3DEx
 Camera.near                near_plane              # windows.h defines `near` and `far` as macros
@@ -141,6 +149,15 @@ ParticleSettings2D.rotation         rotation_min         # same
 ParticleSettings2D.sheet            sheet_columns        # columns and rows
 ParticleSettings2D.size_over_life   size_keys            # a pointer and a count
 ParticleSettings2D.color_over_life  color_keys           # same
+ParticleSettings2D.direction        ponko_ctx_play_effect_file2d # a setting of the effect file, made in the editor
+ParticleSettings2D.turbulence       ponko_ctx_play_effect_file2d # same
+ParticleSettings2D.delay            ponko_ctx_play_effect_file2d # same
+ParticleSettings2D.burst_every      ponko_ctx_play_effect_file2d # same
+ParticleSettings2D.prewarm          ponko_ctx_play_effect_file2d # same
+ParticleSettings2D.spin             ponko_ctx_play_effect_file2d # same
+ParticleSettings2D.speed_over_life  ponko_ctx_play_effect_file2d # same
+ParticleSettings2D.stretch          ponko_ctx_play_effect_file2d # same
+ParticleSettings2D.colors           ponko_ctx_play_effect_file2d # same
 
 struct WindowSettings WindowSettings src/window.rs PonkoWindowPropertiesEx,PonkoWindowModeEx
 WindowSettings.mode ponko_ctx_window_set_mode_ex # fullscreen choice has its own versioned descriptor

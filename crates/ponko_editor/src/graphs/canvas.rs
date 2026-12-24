@@ -14,7 +14,7 @@ use super::file::{self, ANY};
 use super::preview::Now;
 use super::{DraggedClip, Picked};
 use crate::icons;
-use crate::theme::{self, Theme, size, space, theme};
+use crate::theme::{self, Mode, Theme, size, space, theme};
 
 /// How large a state is drawn.
 pub const NODE: Vec2 = Vec2::new(148.0, 44.0);
@@ -141,16 +141,16 @@ fn cut(ui: &Ui, text: &str, font: &egui::FontId, wide: f32, color: Color32) -> s
     ui.painter().layout_job(job)
 }
 
-/// Where the line from the middle of `rect` towards `to` leaves it.
-fn leaves(rect: Rect, to: Pos2) -> Pos2 {
-    let middle = rect.center();
-    let way = to - middle;
-    if way.length_sq() < 1e-3 {
-        return middle;
-    }
-    let half = rect.size() / 2.0;
-    let part = (half.x / way.x.abs().max(1e-3)).min(half.y / way.y.abs().max(1e-3));
-    middle + way * part.min(1.0)
+/// Where the line from `from`, in `rect`, towards `to` leaves it.
+fn leaves(rect: Rect, from: Pos2, to: Pos2) -> Pos2 {
+    let way = to - from;
+    let part = |at: f32, way: f32, low: f32, high: f32| {
+        let edge = if way > 0.0 { high } else { low };
+        if way.abs() < 1e-3 { 1.0 } else { (edge - at) / way }
+    };
+    let across = part(from.x, way.x, rect.left(), rect.right());
+    let down = part(from.y, way.y, rect.top(), rect.bottom());
+    from + way * across.min(down).clamp(0.0, 1.0)
 }
 
 fn distance(p: Pos2, a: Pos2, b: Pos2) -> f32 {
@@ -200,8 +200,8 @@ fn arrows(machine: &Value, rects: &HashMap<String, Rect>, zoom: f32) -> Vec<Arro
         let gap = 3.0 * zoom;
         out.push(Arrow {
             all,
-            a: leaves(a.translate(side).expand(gap), to),
-            b: leaves(b.translate(side).expand(gap), from),
+            a: leaves(a.expand(gap), from, to),
+            b: leaves(b.expand(gap), to, from),
             own: false,
         });
     }
@@ -419,10 +419,10 @@ impl Canvas {
         if let (Drag::Pull(from), Some(at)) = (&self.drag, pointer) {
             let from = rects[from];
             let to = under.as_ref().filter(|n| *n != ANY).map(|name| rects[name]);
-            let b = to.map_or(at, |r| leaves(r.expand(3.0), from.center()));
+            let b = to.map_or(at, |r| leaves(r.expand(3.0), r.center(), from.center()));
             let pulled = Arrow {
                 all: Vec::new(),
-                a: leaves(from.expand(3.0), b),
+                a: leaves(from.expand(3.0), from.center(), b),
                 b,
                 own: false,
             };
@@ -688,7 +688,8 @@ impl Node<'_> {
         let rect = self.rect;
         let round = CornerRadius::same((f32::from(space::ROUND_LARGE) * zoom.min(1.2)) as u8);
         let dim = |c: Color32| if self.faint { c.gamma_multiply(0.35) } else { c };
-        let fill = if self.state.is_none() { t.panel } else { t.raised };
+        let solid = if t.mode == Mode::Dark { t.raised } else { t.field };
+        let fill = if self.state.is_none() { t.panel } else { solid };
         let lit = t.ok.gamma_multiply(0.28 * self.share);
         painter.rect_filled(rect, round, dim(fill));
         painter.rect_filled(rect, round, lit);

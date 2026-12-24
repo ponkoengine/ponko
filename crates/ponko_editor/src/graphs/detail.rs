@@ -704,10 +704,10 @@ fn ways(ui: &mut Ui, editor: &mut Editor, shown: &Shown, name: &str) {
                     let when = RichText::new(format!("when {}", file::when(&all[*i])))
                         .size(size::SMALL)
                         .color(color);
-                    ui.put(
-                        line(17.0),
-                        egui::Label::new(when).truncate().selectable(false).halign(Align::Min),
-                    );
+                    let when = egui::WidgetText::from(when);
+                    let truncate = Some(egui::TextWrapMode::Truncate);
+                    let when = when.into_galley(ui, truncate, wide - 14.0, egui::TextStyle::Body);
+                    ui.painter().galley(line(17.0).min, when, color);
                     if response.clicked() {
                         state(editor, shown.name).picked = Picked::Transition(*i);
                     }
@@ -783,7 +783,7 @@ fn transition(ui: &mut Ui, editor: &mut Editor, shown: &Shown, i: usize) {
     row(ui, title, "", |ui| add_condition(ui, editor, shown, i, values));
     let exit = now["exit_time"].as_f64();
     row(ui, if when.is_empty() { "" } else { "and" }, "", |ui| {
-        if tick(ui, exit.is_some(), "the clip is played") {
+        if tick(ui, exit.is_some(), "the clip is through") {
             edit(editor, "Change Waiting", None, &mut |t| {
                 if exit.is_some() {
                     file::take(t, "exit_time");
@@ -875,7 +875,7 @@ fn condition(ui: &mut Ui, c: &Value, values: &[Value]) -> Option<Value> {
 }
 
 fn add_condition(ui: &mut Ui, editor: &mut Editor, shown: &Shown, i: usize, values: &[Value]) {
-    let button = widgets::small_button(ui, &format!("{}  Something is so", icons::PLUS));
+    let button = widgets::small_button(ui, &format!("{}  Condition", icons::PLUS));
     let button = button.on_hover_text("Asks for a value of the graph before it goes on");
     let layer = shown.layer;
     let mut add = |ui: &mut Ui, name: &str, kind: &str| {
