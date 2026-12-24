@@ -3,7 +3,8 @@
   "version": 1,
   "examples": {
     "heart0": "art/heart.png", "heart1": "art/heart.png", "heart2": "art/heart_empty.png",
-    "gems": 2, "keys": 1, "has_key": true, "watched": true, "noticed": 0.6, "hurt": false
+    "gems": 2, "keys": 1, "has_key": true, "watched": true, "noticed": 0.6, "hurt": false,
+    "has_hint": true, "hint": "[action=crouch] to crouch, and you fit under the table."
   },
   "root": {
     "kind": "column",
@@ -37,6 +38,11 @@
           { "kind": "image", "texture": "art/eye.png", "layout": { "width": 40, "height": 40 } },
           { "kind": "progress", "value": "{noticed}", "accent": "danger", "layout": { "width": 180, "height": 12 } }
         ]
+      },
+      {
+        "kind": "panel", "style": "hint", "shown": "{has_hint}",
+        "layout": { "pin": "bottom", "offset": [0, -72] },
+        "children": [{ "kind": "label", "text": "{hint}", "rich": true, "live": "polite" }]
       },
       { "kind": "image", "texture": "art/dot.png", "layout": { "pin": "center", "width": 12, "height": 12 } }
     ]

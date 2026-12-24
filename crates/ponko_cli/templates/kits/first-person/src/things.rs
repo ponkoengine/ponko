@@ -37,12 +37,31 @@ pub struct Exit {
     pub to: String,
 }
 
+/// Text for whoever comes near, at the bottom of the screen.
+/// `[action=jump]` in it shows the button.
+#[derive(Component, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Hint {
+    pub text: String,
+    pub within: f32,
+}
+
+impl Default for Hint {
+    fn default() -> Self {
+        Self {
+            text: String::new(),
+            within: 2.0,
+        }
+    }
+}
+
 pub struct Things;
 
 impl Plugin for Things {
     fn build(&self, game: Game) -> Game {
         game.add(Phase::AfterPhysics, take.run_if(in_state(Screen::Playing)))
             .add(Phase::AfterPhysics, open.run_if(in_state(Screen::Playing)))
+            .system(show_hint)
     }
 }
 
@@ -80,6 +99,18 @@ fn within_reach<T: Component>(ctx: &mut Ctx) -> Option<(Entity, Vec3)> {
 
 fn gems_left(ctx: &mut Ctx) -> usize {
     ctx.world.query::<Entity>().filter::<With<Gem>>().iter().count()
+}
+
+fn show_hint(ctx: &mut Ctx) {
+    let Some(hud) = ctx.ui.file_screen("ui/hud.json") else { return };
+    let mut text = String::new();
+    if let Some((_, player)) = player::find(ctx) {
+        let mut hints = ctx.world.query::<(&Transform, &Hint)>();
+        let near = hints.iter().find(|(t, hint)| t.position.distance(player) < hint.within);
+        text = near.map_or(String::new(), |(_, hint)| hint.text.clone());
+    }
+    ctx.ui.set(hud, "has_hint", !text.is_empty());
+    ctx.ui.set(hud, "hint", text);
 }
 
 /// What the player opens with the button "use".
