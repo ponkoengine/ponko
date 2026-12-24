@@ -196,9 +196,9 @@ mod tests {
     #[test]
     fn a_level_says_only_what_is_other_than_in_its_look() {
         let base = json!({ "sun": { "height": 45.0, "strength": 3.0 }, "background": null });
-        let said = json!({ "based_on": "look:noon" });
+        let said = json!({ "based_on": "look:sunny_day" });
         let low = with(&said, &base, "sun", "height", &json!(10));
-        assert_eq!(low, json!({ "based_on": "look:noon", "sun": { "height": 10 } }));
+        assert_eq!(low, json!({ "based_on": "look:sunny_day", "sun": { "height": 10 } }));
         assert_eq!(with(&low, &base, "sun", "height", &json!(45)), said);
         let red = with(&said, &base, "", "background", &json!("#ff0000"));
         assert_eq!(red["background"], "#ff0000");

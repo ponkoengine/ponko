@@ -5029,6 +5029,7 @@ typedef struct PonkoDayNight {
   struct PonkoColor sun_color;
   float sun_intensity;
   struct PonkoColor night_light;
+  bool looks;
 } PonkoDayNight;
 
 typedef struct PonkoVideoState {

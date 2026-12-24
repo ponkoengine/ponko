@@ -434,6 +434,14 @@ pub struct DayNight {
     /// The night's light under a full moon; a new moon leaves a fifth of
     /// it. Default as [`Sky::night_light`].
     pub night_light: Color,
+    /// Whether the picture goes with the hour, as the ready-made looks have
+    /// it ([`Look`](crate::look::Look)): a longer exposure and more light
+    /// from the sky at night, haze and a stronger sun in the evening. It
+    /// writes the sun's softness, [`Lighting::ambient_intensity`] and
+    /// [`ambient_saturation`](Lighting::ambient_saturation), [`Sky::haze`],
+    /// and [`Post`](crate::render::Post)'s exposure, bloom, contrast and
+    /// saturation. Default on; off leaves all of them to the game.
+    pub looks: bool,
 }
 
 impl DayNight {
@@ -456,6 +464,7 @@ impl DayNight {
             sun_color: lighting.sun_color,
             sun_intensity: lighting.sun_intensity,
             night_light: Sky::default().night_light,
+            looks: true,
         }
     }
 
@@ -498,8 +507,8 @@ impl DayNight {
     }
 
     /// Sets `scene` to this time: the sun's direction, color and brightness,
-    /// the moon's phase (and the kit on, if it was off), and the night
-    /// light for the moon.
+    /// the moon's phase (and the kit on, if it was off), the night light for
+    /// the moon, and the picture for the hour ([`looks`](Self::looks)).
     ///
     /// ```
     /// use ponko::render::{DayNight, SceneSettings};
@@ -519,6 +528,20 @@ impl DayNight {
         let moonlight = 0.2 + 0.8 * kit.moon.illumination();
         let n = self.night_light;
         sky.night_light = Color::rgba(n.r * moonlight, n.g * moonlight, n.b * moonlight, n.a);
+        if self.looks {
+            let height = (-lighting.sun_direction.y).clamp(-1.0, 1.0).asin().to_degrees();
+            let mood = crate::look::Mood::at(height, self.hour < 12.0);
+            lighting.sun_intensity *= mood.sun;
+            lighting.shadow_sun_size_degrees = mood.softness;
+            lighting.ambient_intensity = mood.light;
+            lighting.ambient_saturation = mood.light_tint;
+            sky.haze = mood.haze;
+            let post = &mut scene.post;
+            post.exposure = mood.exposure;
+            post.bloom = mood.glow;
+            post.contrast = mood.contrast;
+            post.saturation = mood.saturation;
+        }
     }
 
     /// [`advance`](Self::advance) by this frame's time, then
