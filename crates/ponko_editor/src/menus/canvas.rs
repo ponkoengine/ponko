@@ -85,6 +85,9 @@ pub struct Canvas {
     drag: Drag,
     /// The number typed while a size or a gap is dragged.
     typed: String,
+    /// Where all was when the drag of an edge began. What it is in line with
+    /// is measured there: a box grows with what is in it.
+    before: Vec<Placed>,
     /// The text being written, for this node, as one step.
     writing: Option<(Path, String, u64)>,
 }
@@ -280,6 +283,7 @@ impl Canvas {
 
     /// Everything over the picture: `whole` is the page, `window` the
     /// picture in it.
+    #[expect(clippy::too_many_arguments, reason = "the page and where its picture is")]
     pub fn ui(
         &mut self,
         ui: &mut Ui,
@@ -528,10 +532,8 @@ impl Canvas {
         let done = edit.has_focus() && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter));
         let back = crate::fields::escaped(ui, &edit);
         let text = text.clone();
-        if edit.changed() {
-            if key.is_none() {
-                super::write_text(editor, name, &path, &text, step);
-            }
+        if edit.changed() && key.is_none() {
+            super::write_text(editor, name, &path, &text, step);
         }
         if back && let Ok(sheet) = editor.sheet(name) {
             sheet.cancel();
@@ -605,6 +607,7 @@ impl Canvas {
         if let Some((own, side)) = edge {
             let offset = &tree::node(json, &own.path).map_or(Value::Null, |n| n["layout"]["offset"].clone());
             let number = |i: usize| offset[i].as_f64().unwrap_or(0.0) as f32;
+            self.before = placed.to_vec();
             self.drag = Drag::Size {
                 path: own.path.clone(),
                 side,
@@ -766,6 +769,7 @@ impl Canvas {
                         offset,
                         step,
                         typed,
+                        before: &self.before,
                     },
                     modifiers,
                 );
@@ -1080,7 +1084,7 @@ const fn cursor(side: [i8; 2]) -> CursorIcon {
     }
 }
 
-struct Sizing {
+struct Sizing<'a> {
     path: Path,
     side: [i8; 2],
     by: Vec2,
@@ -1089,6 +1093,8 @@ struct Sizing {
     step: u64,
     /// The size that was typed.
     typed: Option<f32>,
+    /// Where all was before.
+    before: &'a [Placed],
 }
 
 #[expect(clippy::too_many_arguments, reason = "one step of a drag, which knows all of this")]
@@ -1107,7 +1113,7 @@ fn resize(
     let around = of
         .path
         .split_last()
-        .and_then(|(_, up)| placed.iter().find(|p| p.path == up));
+        .and_then(|(_, up)| of.before.iter().find(|p| p.path == up));
     let parent = of.path.split_last().and_then(|(_, up)| tree::node(json, up));
     let pin = tree::pin(node).map(str::to_string);
     let part = pin.as_deref().map(part_of);
@@ -1143,20 +1149,22 @@ fn resize(
                 to = room;
                 value = Some(json!("fill"));
             } else {
-                let beside = placed.iter().filter(|p| {
+                let beside = of.before.iter().filter(|p| {
                     p.path.len() == of.path.len()
                         && p.path != of.path
                         && !p.path.is_empty()
                         && p.path[..p.path.len() - 1] == of.path[..of.path.len() - 1]
                 });
                 let same = beside
-                    .map(|p| (long(p.rect), p.rect))
+                    .map(|p| (long(p.rect), &p.path))
                     .filter(|(l, _)| (to - l).abs() < near);
-                if let Some((long, rect)) = same.min_by(|a, b| (to - a.0).abs().total_cmp(&(to - b.0).abs())) {
+                if let Some((long, path)) = same.min_by(|a, b| (to - a.0).abs().total_cmp(&(to - b.0).abs())) {
                     to = long;
                     let stroke = Stroke::new(1.0, t.guide);
-                    ui.painter()
-                        .rect_stroke(map.rect(rect), 0.0, stroke, StrokeKind::Outside);
+                    if let Some(now) = placed.iter().find(|p| p.path == *path) {
+                        ui.painter()
+                            .rect_stroke(map.rect(now.rect), 0.0, stroke, StrokeKind::Outside);
+                    }
                 }
             }
         }

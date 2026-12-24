@@ -354,6 +354,8 @@ puts one together without typing it. **New > Menu** in the **Files** panel makes
 one, and double-clicking any menu opens it. An empty one offers whole screens to
 begin with: title, pause, options, HUD, dialogue, list.
 
+![A title screen in the making](images/new-editor-menus.jpg)
+
 The picture is drawn by the engine, in a window of the size chosen above it.
 While it is in front, the hierarchy shows what is in the menu, with everything
 that can be put in under **Add**, and the inspector the settings of what is
@@ -366,13 +368,16 @@ picked.
 - **P** pins the picked thing to a corner, side or the middle of its box, or
   puts it back among the others. Dragging a pinned one offers the nearest place.
 - **Drag an edge** for the size and double-click it to leave the size to what is
-  inside. **Drag the space between** two things to make it larger.
+  inside. **Drag the space between** two things to make it larger. A number typed
+  while you drag counts instead.
 - **Double-click a text** to write in it. A new button is named after what it says,
   which is what the code asks for.
 - A click picks what is in front, and another one the box around it.
   **Command+G** puts a row or a column around what is picked, and
   **Shift+Command+G** takes it away. **Alt** shows how far it is to the
   sides.
+- Double-click another menu that is part of this one, or a list, to go into its
+  file. **Escape** leads back.
 - **Try It** (**F6**) lets you press, type and scroll as a player does, until
   **Escape**.
 

@@ -124,7 +124,7 @@ pub fn says(editor: &Editor, command: &Command) -> String {
     let what = match command.id {
         "edit.undo" | "edit.redo" => rearrange::last_label(editor, redo).or_else(|| {
             if let Some(sheet) = editor.sheets.in_front() {
-                return if redo { sheet.redo_label() } else { sheet.undo_label() }.map(Into::into);
+                return if redo { sheet.redo_label() } else { sheet.undo_label() };
             }
             let doc = &editor.level()?.doc;
             if redo { doc.redo_label() } else { doc.undo_label() }

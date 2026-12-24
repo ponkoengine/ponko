@@ -146,7 +146,7 @@ pub fn toolbar(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     let frame = egui::Frame::new()
         .fill(t.panel)
         .inner_margin(egui::Margin::symmetric(8, 4));
-    frame.show(ui, |ui| {
+    let bar = frame.show(ui, |ui| {
         ui.allocate_ui_with_layout(
             Vec2::new(ui.available_width(), space::TOOLBAR - 8.0),
             Layout::left_to_right(Align::Center),
@@ -157,7 +157,7 @@ pub fn toolbar(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
             },
         );
     });
-    let line = ui.min_rect().bottom();
+    let line = bar.response.rect.bottom();
     ui.painter()
         .hline(ui.max_rect().x_range(), line, Stroke::new(1.0, t.line));
 }
