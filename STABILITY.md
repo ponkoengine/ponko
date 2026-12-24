@@ -351,7 +351,9 @@ What gives the same world from the same seed and inputs:
   the standard library's `sin`, `cos`, `powf` and friends call the platform's
   math library, which may round differently. For lockstep between
   different platforms, keep them out of the simulation or use a pure-Rust
-  implementation such as the `libm` crate.
+  implementation such as the `libm` crate. With `physics-determinism` the
+  vectors and the engine's systems around physics do
+  (`book/src/determinism.md`, "Between a Mac and a PC").
 - Lockstep peers, and replays, must use the same game build and engine
   version. Lockstep packets carry a protocol version, and a peer with
   another version is ignored and times out.

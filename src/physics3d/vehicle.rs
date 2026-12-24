@@ -558,14 +558,14 @@ fn roll_along(
             wheel.contact_point = point;
             wheel.contact_normal = contact.normal.try_normalize().unwrap_or(up);
             wheel.compression = (travel + radius - contact.distance).clamp(0.0, travel);
-            let (sin, cos) = (-steer).sin_cos();
+            let (sin, cos) = ponko_base::same_maths::sin_cos(-steer);
             let pointing = forward * cos + up.cross(forward) * sin;
             let along = pointing
                 .reject_from_normalized(wheel.contact_normal)
                 .normalize_or(forward);
             let v_forward = velocity.dot(along);
             let v_side = velocity.dot(along.cross(wheel.contact_normal));
-            wheel.sideways_slip = v_side.atan2(v_forward.abs().max(MIN_SLIP_SPEED));
+            wheel.sideways_slip = ponko_base::same_maths::atan2(v_side, v_forward.abs().max(MIN_SLIP_SPEED));
             omega = v_forward / radius;
         }
         wheel.angular_velocity = omega;
@@ -719,7 +719,7 @@ fn step_one(
         let load = (sprung[i] * weight + wheel.spring * past_rest + wheel.damper * compression_speed).max(0.0);
 
         // The wheel's own axes on the ground.
-        let (sin, cos) = (-steer).sin_cos();
+        let (sin, cos) = ponko_base::same_maths::sin_cos(-steer);
         let pointing = forward * cos + up.cross(forward) * sin;
         let along = (pointing - normal * pointing.dot(normal)).normalize_or(forward);
         let across = along.cross(normal);
@@ -755,7 +755,7 @@ fn step_one(
             push += force;
         }
         let mut forward_force = push / SUBSTEPS as f32;
-        let sideways_slip = v_side.atan2(v_forward.abs().max(MIN_SLIP_SPEED));
+        let sideways_slip = ponko_base::same_maths::atan2(v_side, v_forward.abs().max(MIN_SLIP_SPEED));
         let most = share * v_side.abs() / dt;
         let mut side_force =
             (-wheel.sideways_friction.evaluate(sideways_slip) * load * v_side.signum()).clamp(-most, most);

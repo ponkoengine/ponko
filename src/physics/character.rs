@@ -495,7 +495,7 @@ pub(super) fn walk(physics: &Physics, who: &Who, c: &mut Character2D, dt: f32, p
         rotation: start.rotation,
         at: from_rp(start.translation),
         up: Vec2::new(0.0, if gravity == 0.0 { 0.0 } else { -gravity.signum() }),
-        steepest: c.max_slope.min(std::f32::consts::FRAC_PI_2).cos(),
+        steepest: ponko_base::same_maths::cos(c.max_slope.min(std::f32::consts::FRAC_PI_2)),
         step_height: c.step_height,
     };
     let up = walker.up;

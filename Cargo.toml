@@ -448,8 +448,15 @@ steam = ["ponko_net/steam"]
 dlss = ["3d", "window", "ponko_render/dlss"]
 # Physics that gives bit-identical results on every platform (for lockstep
 # networking and replays), a little slower: rapier's enhanced-determinism
-# (for 3D physics too, when `physics3d` is on).
-physics-determinism = ["physics", "rapier2d/enhanced-determinism", "rapier3d?/enhanced-determinism"]
+# (for 3D physics too, when `physics3d` is on), and glam's own sines without
+# SIMD, for the poses that go into physics and the game's maths.
+physics-determinism = [
+    "physics",
+    "rapier2d/enhanced-determinism",
+    "rapier3d?/enhanced-determinism",
+    "glam/libm",
+    "glam/scalar-math",
+]
 # A client for a lobby server (`ponko::net::lobby`): rooms with codes,
 # matchmaking queues, host migration and a relay, over the message
 # endpoint's UDP or WebSocket transport. The server is the `ponko_lobby`

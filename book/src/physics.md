@@ -725,8 +725,8 @@ The same start gives the same result, tick after tick, on one machine: the
 physics step runs inside the [simulation clock](sim-clock.md) with a fixed
 time step. For bit-identical results across different CPUs and operating
 systems (lockstep multiplayer, replays), use the `physics-determinism`
-feature instead, which turns on rapier's cross-platform determinism at a
-small speed cost.
+feature instead, which costs a little speed. [What it
+covers](determinism.md#between-a-mac-and-a-pc).
 
 Bodies cost only where they exist: entities without a `RigidBody` are never
 looked at, so the million-entity paths stay as fast as before. Compared with

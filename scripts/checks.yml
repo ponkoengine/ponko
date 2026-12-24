@@ -984,7 +984,9 @@ jobs:
       # autopilot clears both levels with the same physics on every OS.
       - name: Tests, physics with cross-platform determinism, and the platformer
         if: ${{ !cancelled() }}
-        run: cargo test -p ponko --no-fail-fast --features physics-determinism --test physics --test ember_hop
+        run: |
+          cargo test -p ponko --no-fail-fast --features physics-determinism --test physics --test ember_hop
+          cargo test -p ponko --no-fail-fast --no-default-features --features physics3d,physics-determinism --test same_everywhere
       # Steam itself isn't on the runners: this checks that the Steam library
       # links and loads on each OS, the address mapping, and the store
       # services (achievements, cloud saves, ...) against the fake and absent.
