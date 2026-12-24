@@ -119,7 +119,9 @@ ui/list`):
 | 10 000 | 0.050 ms |
 | 1 000 000 | 0.052 ms |
 
-When a dragged node is let go on a drop target, the UI raises
+A dragged node follows the pointer with all that is in it, a little
+see-through, and stays in its place until the game moves it. When it is let
+go on a drop target, the UI raises
 `Dropped(item, onto)` and moves nothing itself: the game decides. If it
 accepts the drop, it moves the node with `set_parent`, or with
 [`fly_to`](ui-animation.md#a-hand-of-cards), which lets it fly there from where it was

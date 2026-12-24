@@ -8,9 +8,6 @@ use super::theme_file::{State, StateStyle};
 use crate::{camera::Rect, color::Color, ctx::Ctx, gfx::TextPart, text::TextParams};
 use glam::{Vec2, vec2};
 
-/// How opaque the place is that a dragged node was taken from.
-pub(super) const LEFT_BEHIND: f32 = 0.35;
-
 impl Ui {
     /// Whether a key-binding field is listening (for the engine's input).
     pub(crate) fn capturing(&self) -> bool {
@@ -123,17 +120,6 @@ impl Ui {
         let start = n.rect.min.x + (edges.0 + SLIDER_END) * self.scale;
         let end = n.rect.max.x - (edges.1 + SLIDER_END) * self.scale;
         (start, (end - start).max(1.0))
-    }
-
-    /// The dragged node, and how far the pointer took it, when it is drawn
-    /// there with everything in it: one with a picture or with children. Of
-    /// a plain one, such as a row of a list, its text is.
-    pub(super) fn dragged_whole(&self) -> Option<(UiId, Vec2)> {
-        let (Some(item), Some(Drag::Item(_, start))) = (self.widgets.dragging, self.drag) else {
-            return None;
-        };
-        let n = self.node(item).filter(|_| self.is_where_taken(item))?;
-        (n.paint.texture.is_some() || !n.children.is_empty()).then(|| (item, self.pointer - start))
     }
 
     /// The state node `id` is drawn in now.
@@ -516,14 +502,13 @@ impl Ctx {
         }
     }
 
-    /// What goes over the whole tree at `z`: the item being dragged (and
-    /// where it would land), the item carried with the keyboard, the tooltip.
+    /// What goes over the whole tree at `z`: where the item being dragged
+    /// would land, the item carried with the keyboard, the tooltip.
     ///
-    /// Their text is laid out once and kept in `kept` while it, its font and
-    /// size, and the draw cache's `epoch` (what every node's drawing depends
-    /// on) hold; `None`: laid out each time. A tooltip following the
-    /// pointer, or an item dragged, places its glyphs again without laying
-    /// its text out.
+    /// The tooltip's text is laid out once and kept in `kept` while it, its
+    /// font and size, and the draw cache's `epoch` (what every node's drawing
+    /// depends on) hold; `None`: laid out each time. One that follows the
+    /// pointer places its glyphs again without laying its text out.
     pub(super) fn draw_widget_overlays(&mut self, ui: &Ui, z: f32, kept: &mut OverlayText, epoch: Option<u64>) {
         let scale = ui.scale();
         let theme = *ui.theme();
@@ -537,42 +522,10 @@ impl Ctx {
                 self.draw_outline(ui, target, ring, theme.accent, z);
             }
         }
-        if let Some(item) = ui.widgets.dragging
+        if let (Some(item), Some(Drag::Item(..))) = (ui.widgets.dragging, ui.drag)
             && let Some(target) = ui.drop_target_at(item, ui.pointer)
         {
             self.draw_outline(ui, target, ring, theme.accent, z);
-        }
-        if let (Some(item), Some(Drag::Item(_, start))) = (ui.widgets.dragging, ui.drag)
-            && let Some(n) = ui.node(item)
-            && ui.dragged_whole().is_none()
-        {
-            let pointer = ui.pointer;
-            // The item follows the pointer, a little see-through.
-            let offset = pointer - start;
-            let ghost = Rect {
-                min: n.rect.min + offset,
-                max: n.rect.max + offset,
-            };
-            let mut fill = n.paint.background;
-            if fill.a < 0.1 {
-                fill = theme.control;
-            }
-            fill.a *= 0.8;
-            self.gfx.ui_fill_rounded(ghost, fill, z + 0.1, ui.corners(item));
-            let params = TextParams {
-                font: n.paint.font,
-                size: n.paint.font_size * scale,
-                color: n.paint.color,
-                z: z + 0.3,
-                italic: false,
-                halo: false,
-                ..Default::default()
-            };
-            // Its text in the middle, as on the item.
-            let drag = kept.slot(epoch, |k| &mut k.drag);
-            let size = drag.lay_out(&mut self.gfx, epoch, &n.text, params);
-            self.gfx
-                .push_glyphs(&drag.quads, ghost.center() - size * 0.5, params, TextPart::All);
         }
         if let Some((id, rect)) = ui.shown_tooltip()
             && let Some(text) = ui.tooltip(id)
@@ -609,7 +562,6 @@ impl Ctx {
 #[derive(Default)]
 pub(super) struct OverlayText {
     tooltip: KeptText,
-    drag: KeptText,
     /// Text laid out with nothing kept, leaving the others as they were.
     scratch: KeptText,
 }

@@ -449,10 +449,7 @@ impl Ui {
     fn add_chart(&mut self, parent: UiId, options: UiChartOptions) -> UiBuilder<'_> {
         let builder = self.build(parent, UiWidget::Chart);
         let (ui, chart) = (builder.ui, builder.id);
-        let legend = ui.add_child(chart, UiWidget::Panel, UiLayout::auto());
-        if let Some(p) = ui.paint_mut(legend) {
-            p.background = Color::TRANSPARENT;
-        }
+        let legend = ui.add_bare(chart, UiLayout::auto());
         // A row of names along the top, whichever way the chart lays out
         // its children.
         let gap = ui.theme().spacing * 1.5;

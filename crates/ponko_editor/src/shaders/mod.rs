@@ -9,6 +9,7 @@ mod code;
 pub mod material;
 mod page;
 mod preview;
+pub use preview::base64;
 mod ready;
 pub mod values;
 mod words;

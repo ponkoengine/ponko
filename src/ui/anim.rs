@@ -1667,10 +1667,6 @@ impl Ui {
     /// `rect` (window units).
     pub(super) fn node_xf(&self, id: UiId, parent: Xf, rect: Rect) -> Xf {
         let Some(n) = self.node(id) else { return parent };
-        let mut parent = parent;
-        if self.dragged_whole().is_some_and(|(item, _)| item == id) {
-            parent.opacity *= super::widgets_draw::LEFT_BEHIND;
-        }
         let parent = match self.world_look(id, rect) {
             Some((scale, pivot, opacity)) => {
                 let look = Look {

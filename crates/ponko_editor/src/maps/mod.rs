@@ -25,6 +25,7 @@ use glam::{IVec2, Vec2, ivec2, vec2};
 use ponko::tilemap::{Decoration, TileShape};
 use serde_json::{Map as Object, Value, json};
 
+use crate::land::store as land;
 use crate::{json, recovery, settings};
 use cells::{Coding, Grid};
 use sets::Set;
@@ -87,6 +88,11 @@ pub enum Change {
         before: Arc<Value>,
         after: Arc<Value>,
     },
+    /// The ground of a terrain file, which is painted alike.
+    Ground {
+        file: PathBuf,
+        change: land::Change,
+    },
 }
 
 impl Change {
@@ -107,7 +113,30 @@ impl Change {
     pub fn file(&self) -> &Path {
         match self {
             Self::Cells { map, .. } | Self::Map { map, .. } => map,
-            Self::Set { file, .. } => file,
+            Self::Set { file, .. } | Self::Ground { file, .. } => file,
+        }
+    }
+}
+
+/// Adds `later` to the changes of a step.
+pub fn join(changes: &mut Vec<Change>, later: Vec<Change>) {
+    for change in later {
+        if let (
+            Some(Change::Ground {
+                file,
+                change: land::Change::Whole { after, .. },
+            }),
+            Change::Ground {
+                file: of,
+                change: land::Change::Whole { after: new, .. },
+            },
+        ) = (changes.last_mut(), &change)
+            && file == of
+        {
+            // Large ones: what was between isn't kept.
+            *after = new.clone();
+        } else {
+            changes.push(change);
         }
     }
 }
@@ -293,6 +322,7 @@ impl Store {
         let file = self.moved_to(change.file());
         let now = self.next();
         match change {
+            Change::Ground { change, .. } => land::apply(&file, change, forwards),
             Change::Cells { layer, cells, .. } => {
                 let Ok(open) = self.map(&file) else { return };
                 let grows = open.now.is_infinite();
@@ -410,6 +440,9 @@ pub fn since(file: &Path, then: u64) -> Since {
 /// What `file` has, or is about to have; `None` where the file itself says
 /// it. An image that is missing from a tileset is drawn as numbered boxes.
 pub fn read(file: &Path) -> Option<Vec<u8>> {
+    if let Some(ground) = land::read(file) {
+        return Some(ground);
+    }
     let mut store = store();
     if let Some(open) = store.maps.get(file).filter(|open| open.dirty) {
         let map = open.now.clone();
@@ -434,8 +467,8 @@ pub fn read(file: &Path) -> Option<Vec<u8>> {
     stand_in::draw(&set)
 }
 
-/// What `files` say now, where that isn't what is on the disk.
-pub fn unsaved(files: &BTreeSet<PathBuf>) -> Vec<(PathBuf, String)> {
+/// What `files` hold now, where that isn't what is on the disk.
+pub fn unsaved(files: &BTreeSet<PathBuf>) -> Vec<(PathBuf, Vec<u8>)> {
     let mut out = Vec::new();
     for file in files {
         let store = store();
@@ -443,9 +476,12 @@ pub fn unsaved(files: &BTreeSet<PathBuf>) -> Vec<(PathBuf, String)> {
         if let Some(open) = store.maps.get(&file).filter(|open| open.dirty) {
             let map = open.now.clone();
             drop(store);
-            out.push((file, map.text(false)));
+            out.push((file, map.text(false).into_bytes()));
         } else if let Some(open) = store.sets.get(&file).filter(|open| open.dirty) {
-            out.push((file, json::write(&open.now)));
+            out.push((file, json::write(&open.now).into_bytes()));
+        } else {
+            drop(store);
+            out.extend(land::unsaved(&file));
         }
     }
     out
@@ -457,18 +493,25 @@ pub fn unsaved(files: &BTreeSet<PathBuf>) -> Vec<(PathBuf, String)> {
 /// Names the first one that can't be written.
 pub fn save(files: &BTreeSet<PathBuf>) -> Result<Vec<PathBuf>, String> {
     let mut written = Vec::new();
-    for (file, text) in unsaved(files) {
-        settings::write_file(&file, &text).map_err(|e| format!("{}: {e}", title(&file)))?;
-        let known = settings::hash(text.as_bytes());
-        let mut store = store();
-        if let Some(open) = store.maps.get_mut(&file) {
-            (open.dirty, open.known) = (false, known);
-        } else if let Some(open) = store.sets.get_mut(&file) {
-            (open.dirty, open.known) = (false, known);
+    for file in files {
+        let file = store().moved_to(file);
+        let now = unsaved(&BTreeSet::from([file.clone()]));
+        for (file, bytes) in &now {
+            settings::write_bytes(file, bytes).map_err(|e| format!("{}: {e}", title(file)))?;
+            let known = settings::hash(bytes);
+            let mut store = store();
+            if let Some(open) = store.maps.get_mut(file) {
+                (open.dirty, open.known) = (false, known);
+            } else if let Some(open) = store.sets.get_mut(file) {
+                (open.dirty, open.known) = (false, known);
+            }
+            drop(store);
+            recovery::forget(file);
         }
-        drop(store);
-        recovery::forget(&file);
-        written.push(file);
+        if !now.is_empty() {
+            land::saved(&file, &now);
+            written.extend(now.into_iter().map(|(file, _)| file));
+        }
     }
     Ok(written)
 }
@@ -479,6 +522,7 @@ pub fn forget(files: &BTreeSet<PathBuf>) {
     for file in files {
         let file = store.moved_to(file);
         recovery::forget(&file);
+        land::forget(&file);
         if store.maps.get(&file).is_some_and(|open| open.dirty) {
             reread_map(&mut store, &file);
         }
@@ -491,6 +535,7 @@ pub fn forget(files: &BTreeSet<PathBuf>) {
 
 /// Forgets everything: another project is opened.
 pub fn close(assets: &Path) {
+    land::close(assets);
     let mut store = store();
     store.maps.retain(|file, _| !file.starts_with(assets));
     store.sets.retain(|file, _| !file.starts_with(assets));
@@ -510,6 +555,9 @@ fn reread_map(store: &mut Store, file: &Path) {
 /// Looks at `file`, which something else may have written. Whether that is
 /// so while there are changes here that aren't saved: they stay.
 pub fn look_at(file: &Path) -> bool {
+    if let Some(kept) = land::look_at(file) {
+        return kept;
+    }
     let mut store = store();
     let known = store.maps.get(file).map(|open| (open.known, open.dirty));
     let known = known.or_else(|| store.sets.get(file).map(|open| (open.known, open.dirty)));
@@ -531,6 +579,7 @@ pub fn look_at(file: &Path) -> bool {
 pub fn renamed(from: &Path, to: &Path) {
     let mut store = store();
     store.moved.push((from.to_path_buf(), to.to_path_buf()));
+    land::renamed(|file| store.moved_to(file));
     let maps: Vec<_> = store.maps.drain().collect();
     let sets: Vec<_> = store.sets.drain().collect();
     // What isn't saved goes on; the rest is read again, as files name each
@@ -565,16 +614,22 @@ pub fn keep_for_recovery(files: &BTreeSet<PathBuf>) {
         };
         if new {
             changed.insert(file);
+        } else {
+            land::keep_for_recovery(&file);
         }
     }
     drop(store);
-    for (file, text) in unsaved(&changed) {
-        let _ = recovery::keep(&file, &text);
+    for (file, bytes) in unsaved(&changed) {
+        let _ = recovery::keep(&file, &String::from_utf8_lossy(&bytes));
     }
 }
 
 /// The map in `file` as `text`, kept from an earlier run, says it.
 pub fn recovered(file: &Path, text: &str) -> Option<Change> {
+    if let Some(change) = land::recovered(file, text) {
+        let file = file.to_path_buf();
+        return Some(Change::Ground { file, change });
+    }
     let value = typed(file, text.as_bytes()).ok()?;
     if value["type"] == "tileset" {
         let before = set(file).ok()?;
