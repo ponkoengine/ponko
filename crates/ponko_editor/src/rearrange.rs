@@ -310,7 +310,8 @@ fn go_on(editor: &mut Editor, step: &Step, levels: Vec<(String, Vec<Renamed>)>) 
 }
 
 fn now(editor: &Editor) -> Option<(String, u64)> {
-    editor.level().map(|l| (l.name.clone(), l.doc.revision()))
+    let sheets = editor.sheets.changes;
+    editor.level().map(|l| (l.name.clone(), l.doc.revision() + sheets))
 }
 
 fn finished(editor: &mut Editor, step: Step, levels: Vec<(String, Vec<Renamed>)>) {

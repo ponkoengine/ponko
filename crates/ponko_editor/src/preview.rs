@@ -6,10 +6,10 @@ use std::path::Path;
 use std::sync::mpsc::{Receiver, channel};
 
 use eframe::egui::{
-    self, Align, Align2, Color32, ColorImage, CornerRadius, Frame, Id, Key, Layout, Margin, Modifiers, Order,
-    PointerButton, Pos2, Rect, RichText, ScrollArea, Sense, Stroke, TextureHandle, TextureOptions, Ui, UiBuilder, Vec2,
+    self, Align, Align2, Color32, ColorImage, CornerRadius, Frame, Id, Key, Layout, Margin, Modifiers, Order, Pos2,
+    Rect, RichText, ScrollArea, Sense, Stroke, TextureHandle, TextureOptions, Ui, UiBuilder, Vec2,
 };
-use ponko::prelude::{Color, Vec2 as Point};
+use ponko::prelude::Color;
 use serde_json::{Value, json};
 
 use crate::document::Document;
@@ -19,7 +19,8 @@ use crate::panels::files::bytes;
 use crate::project::{AssetKind, Project};
 use crate::stage::{Look, Stage};
 use crate::theme::{self, size, space};
-use crate::view::{Camera, Kind};
+use crate::turntable::Turntable;
+use crate::view::Camera;
 use crate::{files, icons, index, studio, thumbnails, widgets};
 
 /// The most of a text that is shown.
@@ -54,12 +55,7 @@ enum Read {
 }
 
 struct Scene {
-    stage: Stage,
-    doc: Document,
-    camera: Camera,
-    map: Option<Point>,
-    /// Whether the camera looks at it already.
-    framed: bool,
+    table: Turntable,
     clips: Vec<String>,
     /// The clip that plays.
     clip: Option<String>,
@@ -89,7 +85,7 @@ impl Preview {
     pub fn is_busy(&self) -> bool {
         match &self.show {
             Show::Reading(_) => true,
-            Show::Scene(scene) => scene.stage.is_busy() || !scene.framed,
+            Show::Scene(scene) => scene.table.is_busy(),
             _ => false,
         }
     }
@@ -275,11 +271,14 @@ impl Scene {
             Vec::new()
         };
         let mut scene = Self {
-            stage,
-            camera: studio::camera(studio::is_solid(&doc), kind == AssetKind::Terrain),
-            doc,
-            map: map.map(|(_, size)| size),
-            framed: false,
+            table: Turntable {
+                stage,
+                camera: studio::camera(studio::is_solid(&doc), kind == AssetKind::Terrain),
+                doc,
+                map: map.map(|(_, size)| size),
+                away: 1.0,
+                framed: false,
+            },
             clips,
             clip: None,
             plays: true,
@@ -294,8 +293,9 @@ impl Scene {
 
     /// Plays `clip` of model `name`, or has it stand still.
     fn play(&mut self, name: &str, clip: Option<String>) {
-        let Some(&id) = self.doc.ids().first() else { return };
-        self.doc.edit("Play", |tx| match &clip {
+        let doc = &mut self.table.doc;
+        let Some(&id) = doc.ids().first() else { return };
+        doc.edit("Play", |tx| match &clip {
             Some(clip) => tx.set(id, "CharacterAnimator", json!({ "file": name, "play": clip })),
             None => tx.remove(id, "CharacterAnimator"),
         });
@@ -304,85 +304,16 @@ impl Scene {
     }
 
     fn ui(&mut self, ui: &mut Ui, name: &str, back: Color32) -> Result<(), String> {
-        let t = theme::theme(ui);
         if !self.clips.is_empty() {
             self.clips(ui, name);
         }
-        let rect = ui.available_rect_before_wrap();
-        let scale = ui.ctx().pixels_per_point();
-        let pixels = [(rect.width() * scale) as u32, (rect.height() * scale) as u32];
-        if pixels[0] < 8 || pixels[1] < 8 {
-            return Ok(());
-        }
-        let size = Point::new(rect.width(), rect.height());
-        let response = ui.allocate_rect(rect, Sense::click_and_drag());
-        self.steer(ui, &response, rect);
-        self.stage.sync(&mut self.doc, &std::collections::HashSet::new());
-        if !self.framed && self.stage.progress().is_none() {
-            self.framed = true;
-            let seen = match self.map {
-                Some(map) => {
-                    studio::fit_flat(&mut self.camera, Point::ZERO, map, size);
-                    true
-                }
-                None => studio::fit(&mut self.camera, &self.stage, &self.doc, size),
-            };
-            if !seen {
-                let why = self.stage.problems().next().map(|(_, _, why)| why.to_string());
-                return Err(why.unwrap_or_else(|| "Nothing in it can be seen".into()));
-            }
-            // One small sprite isn't blown up to the whole window.
-            self.camera.zoom = self.camera.zoom.min(12.0);
-        }
-        if self.clip.is_some() && self.plays && self.framed {
-            self.stage.go_on(ui.input(|i| i.stable_dt).min(0.05));
-            ui.ctx().request_repaint();
-        }
-        let [r, g, b, _] = back.to_array().map(|c| f32::from(c) / 255.0);
-        let look = Look {
-            inset: None,
-            background: Color::rgb(r, g, b),
-            options: Options {
-                grid: false,
-                ..Options::default()
-            },
-            line: Color::WHITE,
-            axes: [Color::WHITE; 3],
-        };
-        let picture = self.stage.draw(&self.camera, pixels, scale, &look, Vec::new());
-        if self.stage.is_busy() {
-            ui.ctx().request_repaint();
-        }
-        if self.framed {
-            if let Some(picture) = picture {
-                let whole = Rect::from_min_max(Pos2::ZERO, egui::pos2(1.0, 1.0));
-                ui.painter().image(picture, rect, whole, Color32::WHITE);
-            }
+        let plays = self.clip.is_some() && self.plays;
+        let seconds = if plays {
+            ui.input(|i| i.stable_dt).min(0.05)
         } else {
-            let spin = Rect::from_center_size(rect.center(), Vec2::splat(22.0));
-            ui.put(spin, egui::Spinner::new().size(22.0).color(t.accent));
-        }
-        Ok(())
-    }
-
-    fn steer(&mut self, ui: &Ui, response: &egui::Response, rect: Rect) {
-        let by = ui.input(|i| i.pointer.delta());
-        let by = Point::new(by.x, by.y);
-        let solid = self.camera.kind == Kind::Solid;
-        if solid && response.dragged_by(PointerButton::Primary) {
-            self.camera.orbit(by);
-        } else if response.dragged() {
-            self.camera.pan(by, rect.height());
-        }
-        if response.hovered() {
-            let (scrolled, pinch) = ui.input(|i| (i.smooth_scroll_delta().y, i.zoom_delta()));
-            let factor = pinch * (scrolled * 0.004).exp();
-            if (factor - 1.0).abs() > 1e-4 {
-                let at = ui.input(|i| i.pointer.hover_pos()).unwrap_or(rect.center()) - rect.center();
-                self.camera.zoom_by(factor, Point::new(at.x, at.y));
-            }
-            ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
-        }
+            0.0
+        };
+        self.table.ui(ui, back, seconds)
     }
 
     /// The bar with the clips.
