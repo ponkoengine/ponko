@@ -29,7 +29,7 @@ are written in `STABILITY.md`; here they are again:
   `python3 scripts/maturity.py` fails when a chapter or a top-level module
   has no level, and regenerates the list and the module docs (`--write`).
 
-Chapters: 0 proven, 103 tested, 17 experimental.
+Chapters: 0 proven, 104 tested, 17 experimental.
 
 ## Chapters
 
@@ -87,6 +87,7 @@ Chapters: 0 proven, 103 tested, 17 experimental.
 | [Materials as files](materials.md) | **tested** | none | a reference game that uses it |
 | [The project file](project.md) | **tested** | Coin Dash and Ember Hop take their title, window and package from it | a reference game with a first level, layers and languages in it |
 | [The look of a level](looks.md) | **tested** | none | a reference game that uses it |
+| [Drawn and retro styles](styles.md) | **tested** | none | a reference game that uses it, and the same in C and C++ |
 | [3D physics: bodies, terrain, characters and vehicles](physics3d.md) | **tested** | Shard Grove (character controller), headless only | Shard Grove's package played on each OS |
 | [Block maps: levels to walk in, built of blocks](blocks.md) | **tested** | none yet | — |
 | [3D navigation meshes](navigation3d.md) | **tested** | Shard Grove (crawlers on the navmesh), headless only | Shard Grove's package played on each OS |

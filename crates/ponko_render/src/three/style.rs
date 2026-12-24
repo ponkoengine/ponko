@@ -128,8 +128,8 @@ impl Toon {
 /// [`MaterialDesc::outlined`](super::MaterialDesc::outlined) to false.
 /// Grass has none.
 ///
-/// **Cost:** one pass over the picture (0.2 to 0.4 ms at 1920 x 1080 with
-/// 4x multisampling on an Apple M4 Max) and a copy of it.
+/// **Cost:** one pass over the picture and a copy of it: 0.6 ms at
+/// 1920 x 1080 with 4x multisampling on an Apple M4 Max.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct Outline {
@@ -196,11 +196,16 @@ impl Outline {
         };
         let [r, g, b, _] = super::linear(o.color);
         let width = (o.width * lines as f32 / 1080.0).clamp(1.0, 24.0);
-        let fold = if o.edges.is_nan() { 40.0 } else { o.edges.clamp(1.0, 180.0) };
+        let fold = if o.edges.is_nan() {
+            40.0
+        } else {
+            o.edges.clamp(1.0, 180.0)
+        };
         [
             [r, g, b, width],
             [
-                fold.to_radians(),
+                // Full strength is at 1.35 times this, and there is nothing above 180.
+                fold.to_radians().min(2.3),
                 o.distance.max(0.0),
                 if large { 1.0 } else { 0.0 },
                 0.0,
@@ -344,7 +349,10 @@ mod tests {
             let retro = Retro::lines(200);
             let (pixel, size) = (retro.pixel(window.1), retro.size(window));
             assert!(size.0 * pixel >= window.0 && size.1 * pixel >= window.1, "{window:?}");
-            assert!((size.0 - 1) * pixel < window.0 && (size.1 - 1) * pixel < window.1, "{window:?}");
+            assert!(
+                (size.0 - 1) * pixel < window.0 && (size.1 - 1) * pixel < window.1,
+                "{window:?}"
+            );
         }
         assert_eq!(Retro::lines(0).size((640, 480)), (1, 1), "no lines is one");
     }

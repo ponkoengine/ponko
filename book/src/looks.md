@@ -116,6 +116,7 @@ under the resource `LevelLook`. Angles are in degrees, colours are
 | `fog` | On the ground: `density`, `height`, `falloff`. In the distance: `start`, `end`. `color` (under a flat sky), `sun_glow`, `beams` |
 | `weather` | `kind`: `"dry"`, `"rain"` or `"snow"`; `strength`; `wind` and `gusts`, which bend the [grass](grass.md) in dry weather too |
 | `picture` | `exposure`, `auto_exposure`, `curve`, `glow`, `contrast`, `saturation`, `temperature`, `tint`, `vignette`, `grain`, `colors` (a [LUT](3d.md#post-processing)) |
+| `style` | A [drawn or retro style](styles.md): `light_steps` and `rim`, `outline` and `outline_color`, `pixel_lines`, `pixel_colors`, `dither` and `wobble` |
 | `baked`, `baked_on` | The level's [baked light](3d.md#bake-a-level), and the best graphics quality that shows it |
 | `camera` | `position`, `look_at`, `view` (the angle from top to bottom) |
 | `background` | The colour behind everything, in 2D and under a flat sky |

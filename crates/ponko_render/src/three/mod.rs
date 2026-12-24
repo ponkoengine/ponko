@@ -126,8 +126,8 @@ pub mod precipitation;
 pub(crate) mod projected;
 mod style;
 mod wind;
-pub use style::{Outline, Retro, Toon};
 pub use projected::{Decal3D, ReceivesDecals};
+pub use style::{Outline, Retro, Toon};
 #[doc(hidden)]
 pub mod probe;
 pub use probe::{ProbeRefresh, ReflectionProbe3D, ReflectionRefresh3D};

@@ -33,7 +33,8 @@ impl AssetSource for Kit {
             env!("CARGO_MANIFEST_DIR"),
             "/crates/ponko_cli/templates/kits/adventure/assets"
         );
-        std::fs::read(std::path::Path::new(folder).join(name)).map_err(|e| Error::new(ErrorKind::NotFound, e.to_string()))
+        std::fs::read(std::path::Path::new(folder).join(name))
+            .map_err(|e| Error::new(ErrorKind::NotFound, e.to_string()))
     }
 }
 
@@ -83,7 +84,11 @@ struct Village {
 
 // ANCHOR: styles
 fn set_style(ctx: &mut Ctx, style: usize) {
-    (ctx.scene3d.lighting.toon, ctx.scene3d.post.outline, ctx.scene3d.post.retro) = (None, None, None);
+    (
+        ctx.scene3d.lighting.toon,
+        ctx.scene3d.post.outline,
+        ctx.scene3d.post.retro,
+    ) = (None, None, None);
     match style {
         2 => ctx.scene3d.lighting.toon = Some(Toon::default()),
         3 => ctx.scene3d.post.outline = Some(Outline::default()),
@@ -130,10 +135,12 @@ fn setup(ctx: &mut Ctx) {
     }
     // Lamps, and a glass ball to look through.
     let lamps = [vec3(3.4, 2.4, 5.6), vec3(-5.6, 2.4, 1.2), vec3(5.4, 2.4, -2.2)];
-    let glow = ctx.gfx.create_material(
-        MaterialDesc::color(Color::hex(0xFFD9A0)).with_emissive(Color::rgb(3.0, 1.9, 0.8)),
-    );
-    let wood = ctx.gfx.create_material(MaterialDesc::color(Color::hex(0x5A3B28)).with_roughness(0.9));
+    let glow = ctx
+        .gfx
+        .create_material(MaterialDesc::color(Color::hex(0xFFD9A0)).with_emissive(Color::rgb(3.0, 2.4, 1.7)));
+    let wood = ctx
+        .gfx
+        .create_material(MaterialDesc::color(Color::hex(0x5A3B28)).with_roughness(0.9));
     let bulb = ctx.gfx.create_mesh(&MeshData::sphere(0.2, 16), glow);
     let post = ctx.gfx.create_mesh(&MeshData::cylinder(2.3, 0.07), wood);
     for lamp in lamps {
@@ -162,11 +169,7 @@ fn setup(ctx: &mut Ctx) {
         "lamp" => Some((vec3(6.6, 2.2, 9.0), vec3(1.0, 1.0, 3.6))),
         _ => None,
     };
-    ctx.world.insert_resource(Village {
-        day,
-        style,
-        view,
-    });
+    ctx.world.insert_resource(Village { day, style, view });
     ctx.show_look(DAYS[day].1, 0.0);
     set_style(ctx, style);
 }
@@ -175,7 +178,10 @@ fn play(ctx: &mut Ctx) {
     if ctx.input.key_pressed(Key::Escape) {
         ctx.quit();
     }
-    for (style, key) in [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5].into_iter().enumerate() {
+    for (style, key) in [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5]
+        .into_iter()
+        .enumerate()
+    {
         if ctx.input.key_pressed(key) {
             ctx.world.resource_mut::<Village>().style = style + 1;
             set_style(ctx, style + 1);
