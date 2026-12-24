@@ -56,6 +56,9 @@ pub enum ScenarioCheck {
     Action {
         /// The action's name; an unknown name fails the check.
         name: String,
+        /// The player it is checked for ([`Input::player`](crate::input::Input::player));
+        /// `None` is everybody.
+        player: Option<usize>,
         /// Became held this frame.
         pressed: Option<bool>,
         /// Held now.
@@ -106,10 +109,25 @@ impl ScenarioCheck {
     pub fn action(name: impl Into<String>) -> Self {
         Self::Action {
             name: name.into(),
+            player: None,
             pressed: None,
             down: None,
             released: None,
         }
+    }
+
+    /// Checks an action for one player (from 0) of a shared screen, on their
+    /// own device (no effect on other checks).
+    /// ```
+    /// use ponko::scenario::ScenarioCheck;
+    /// let check = ScenarioCheck::action("jump").player(1).pressed(true);
+    /// ```
+    #[must_use]
+    pub fn player(mut self, of: usize) -> Self {
+        if let Self::Action { player, .. } = &mut self {
+            *player = Some(of);
+        }
+        self
     }
 
     /// Expects an action check's `pressed` edge (no effect on other checks).
@@ -685,7 +703,7 @@ impl InputScenario {
     /// (`text`) and `ime_disabled`.
     /// A safe area step ([`safe_insets`](Self::safe_insets)) is `safe_insets`
     /// (`top`, `right`, `bottom`, `left`, logical pixels; one left out is 0).
-    /// Check steps are `expect_action` (`action` and any of `pressed`, `down`,
+    /// Check steps are `expect_action` (`action`, a `player` if it is one's, and any of `pressed`, `down`,
     /// `released`), `expect_resource` (`resource`, `pointer`, `equals`),
     /// `expect_count` (`component`, `equals`) and `expect_ui` (`node` and any
     /// of `exists`, `shown`, `focused`, `text`). Every step has a `tick`.
@@ -1515,11 +1533,15 @@ fn evaluate(ctx: &Ctx, check: &ScenarioCheck) -> Result<(), Box<ScenarioFailure>
     match check {
         ScenarioCheck::Action {
             name,
+            player,
             pressed,
             down,
             released,
         } => {
-            let label = format!("action {name}");
+            let label = match player {
+                Some(player) => format!("action {name} of player {player}"),
+                None => format!("action {name}"),
+            };
             let id = ctx.input.actions.resolve(name).map_err(|e| {
                 failure(
                     &label,
@@ -1528,11 +1550,18 @@ fn evaluate(ctx: &Ctx, check: &ScenarioCheck) -> Result<(), Box<ScenarioFailure>
                     format!("no action `{name}` is bound ({e})"),
                 )
             })?;
-            let actual = [
-                ("pressed", ctx.input.action_pressed(id)),
-                ("down", ctx.input.action_down(id)),
-                ("released", ctx.input.action_released(id)),
-            ];
+            let actual = match player.map(|p| ctx.input.player(p)) {
+                Some(input) => [
+                    ("pressed", input.action_pressed(id)),
+                    ("down", input.action_down(id)),
+                    ("released", input.action_released(id)),
+                ],
+                None => [
+                    ("pressed", ctx.input.action_pressed(id)),
+                    ("down", ctx.input.action_down(id)),
+                    ("released", ctx.input.action_released(id)),
+                ],
+            };
             let wanted = [("pressed", pressed), ("down", down), ("released", released)];
             let mut expected = serde_json::Map::new();
             let mut seen = serde_json::Map::new();
@@ -1812,6 +1841,8 @@ enum StepWire {
         tick: u64,
         action: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        player: Option<usize>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         pressed: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         down: Option<bool>,
@@ -2044,12 +2075,14 @@ impl StepWire {
             } => Step::Input(InputEvent::Trackpad { gesture, phase, amount }),
             Self::ExpectAction {
                 action,
+                player,
                 pressed,
                 down,
                 released,
                 ..
             } => Step::Check(ScenarioCheck::Action {
                 name: action,
+                player,
                 pressed,
                 down,
                 released,
@@ -2188,12 +2221,14 @@ impl StepWire {
         match check.clone() {
             ScenarioCheck::Action {
                 name,
+                player,
                 pressed,
                 down,
                 released,
             } => Self::ExpectAction {
                 tick,
                 action: name,
+                player,
                 pressed,
                 down,
                 released,
