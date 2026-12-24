@@ -85,6 +85,8 @@ mod paced_present;
 #[cfg(all(feature = "window", feature = "3d"))]
 mod particles;
 mod pipeline_stats;
+#[cfg(feature = "window")]
+mod post2d;
 #[cfg(all(feature = "window", feature = "3d"))]
 mod precipitation;
 #[cfg(feature = "window")]

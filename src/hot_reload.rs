@@ -49,6 +49,8 @@ pub(crate) enum Asset {
     Data(usize),
     /// A sprite shader id.
     SpriteShader(u32),
+    /// A 2D screen effect id.
+    Effect2D(u32),
     /// A material file for sprites, one it is based on, or an image or
     /// shader it misses; the watched name is the material file's path.
     SpriteMaterial,

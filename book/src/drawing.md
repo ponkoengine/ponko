@@ -476,6 +476,79 @@ sprites with one material cost one draw call, and sprites without a blend
 mode or material draw as before. Each different material or blend mode in a
 row is its own draw call.
 
+## Full-screen looks
+
+`ctx.gfx.post2d` changes the finished picture of the 2D world: a glow around
+bright things, darker corners, other colors, an old television. Set a field
+and the next frame has it:
+
+<div class="lang-pair">
+
+```rust,no_run
+# use ponko::prelude::*;
+# fn f(ctx: &mut Ctx, night: Texture) {
+let look = &mut ctx.gfx.post2d;
+look.bloom = 0.6;                     // bright things glow
+look.vignette = 0.3;                  // dark corners
+look.saturation = 0.0;                // gray, on death
+look.lut = Some(night);               // a color table
+look.crt = Some(d2::Crt::default());  // scanlines, a bulging screen
+# }
+```
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:post2d}}
+```
+
+</div>
+
+The UI is drawn on top of it, sharp and in its own colors; `include_ui` puts
+it under the look too. Each camera of a [split screen](split-screen.md) gets
+the look for its own part. A frame without a look is drawn as if none of this
+existed; one with a look draws the world into an image as large as the window
+first and takes one full-screen pass over it, bloom about ten small ones more.
+The `looks2d` example switches each of them on and off.
+
+What glows is what is brighter than `bloom_threshold` (0.7). Sprites with
+`BlendMode::Additive` add up past white, so sparks and lasers drawn with it glow
+the most.
+
+A color table is a strip of squares: `d2::Post::neutral_lut(16)` makes one that
+changes nothing. Put it into a corner of a screenshot, grade the whole picture in
+a paint program, cut the strip out again and load it as a texture.
+
+### Effects of your own
+
+An effect is WGSL with one function, called for every pixel:
+
+```wgsl
+// A shock wave: params[0] is where it is in the world, how large, how strong.
+fn effect(p: Pixel) -> vec4<f32> {
+    let wave = material.params[0];
+    let away = p.world - wave.xy;
+    let ring = 1.0 - smoothstep(0.0, 30.0, abs(length(away) - wave.z));
+    return screen_color(world_to_uv(p.world - normalize(away + 0.001) * ring * wave.w));
+}
+```
+
+```rust,no_run
+# use ponko::prelude::*;
+# fn f(ctx: &mut Ctx, at: Vec2, radius: f32) {
+let shock = ctx.gfx.load_effect2d("shaders/shock.wgsl");
+ctx.gfx.post2d.effects = vec![d2::ScreenEffect::new(shock).with_param(0, [at.x, at.y, radius, 12.0])];
+# }
+```
+
+`p.color` is the picture so far, `p.uv` goes from 0 to 1 over the camera's part
+of the screen, `p.world` is the place in the world, `p.screen` and `p.size` count
+pixels and `p.time` is in seconds. `screen_color(uv)` reads the picture anywhere,
+`world_to_uv` and `uv_to_world` go between the two. The four `material.params`
+and `material_sample0(uv)` and `material_sample1(uv)` read what the
+`d2::ScreenEffect` brings. Colors are linear, with 1 as white and more where it
+will glow. Several effects run in the order of the list, before the looks above.
+Like sprite shaders, an effect reloads when its file is saved, and an error says
+the line.
+
 ## Particles
 
 Dust, sparks, smoke and pickup flashes come from one component: a

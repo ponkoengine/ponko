@@ -430,7 +430,7 @@ const PARAMS_BYTES: u64 = 64;
 /// browser's WebGPU answers later, and its rare late rejections (the
 /// shader was checked against every supported GPU before) show in the
 /// browser's console.
-fn end_scope(scope: wgpu::ErrorScopeGuard) -> Option<String> {
+pub(super) fn end_scope(scope: wgpu::ErrorScopeGuard) -> Option<String> {
     use std::future::Future;
     use std::task::{Context, Poll, Waker};
     let mut future = std::pin::pin!(scope.pop());
