@@ -362,3 +362,59 @@ fn prefab_objects_are_above_the_layers_below_theirs() {
     });
     assert_picture(&shown, &["GYGYGGGG"]);
 }
+
+#[test]
+fn tiles_that_ldtk_rules_move_off_the_grid_are_drawn_there() {
+    // On the grid; half a cell to the right; past the left and top edges.
+    let ldtk = r#"{"jsonVersion": "1.5.3", "defs": {
+        "layers": [{"uid": 1, "tilePivotX": 0, "tilePivotY": 0}],
+        "tilesets": [{"identifier": "T", "uid": 2, "relPath": "quad.png", "tileGridSize": 16, "__cWid": 1, "__cHei": 1}]},
+        "levels": [{"identifier": "L", "iid": "l", "layerInstances": [{"__identifier": "Walls", "__type": "IntGrid",
+        "__cWid": 3, "__cHei": 2, "__gridSize": 16, "layerDefUid": 1, "__tilesetDefUid": 2, "autoLayerTiles": [
+        {"px": [0, 16], "t": 0, "f": 0}, {"px": [24, 16], "t": 0, "f": 0}, {"px": [-8, -8], "t": 0, "f": 0}]}]}]}"#;
+    let files = MemorySource::new("maps")
+        .with("quad.png", image(&["RG", "BY"]))
+        .with("map.ldtk", ldtk);
+    let shown = draw((6, 4), files, |ctx| {
+        ctx.spawn_level("map.ldtk", Vec2::ZERO).unwrap();
+    });
+    assert_picture(&shown, &["Y.....", "......", "RG.RG.", "BY.BY."]);
+}
+
+#[test]
+fn tiled_render_orders_say_which_big_tile_covers_which() {
+    // Tiles twice as wide as the grid, side by side.
+    for (order, wanted) in [("right-down", "RRG"), ("left-down", "RGG"), ("", "RRG")] {
+        let tileset = r#"<tileset firstgid="1" name="t" tilewidth="16" tileheight="8" tilecount="1" columns="1">
+            <image source="wide.png" width="16" height="8"/></tileset>"#;
+        let map = format!(
+            r#"<map orientation="orthogonal" renderorder="{order}" width="2" height="1" tilewidth="8" tileheight="8">
+            {tileset}<layer name="Ground" width="2" height="1"><data encoding="csv">1,1</data></layer></map>"#
+        );
+        let files = MemorySource::new("maps")
+            .with("wide.png", image(&["RG"]))
+            .with("map.tmx", map);
+        let shown = draw((3, 1), files, |ctx| {
+            ctx.spawn_level("map.tmx", Vec2::ZERO).unwrap();
+        });
+        assert_picture(&shown, &[wanted]);
+    }
+}
+
+#[test]
+fn prefabs_follow_the_camera_as_their_layer_does() {
+    let coin = r#"<object id="1" type="Coin" x="8" y="0" width="8" height="8"/>"#;
+    let prefab = r#"{"format": "ponko-prefab", "version": 2, "entities": [
+        {"entity": 1, "components": {"Transform2D": {}, "Sprite": {"texture": "coin.png", "pivot": [0.0, 0.0]}}}]}"#;
+    let files = MemorySource::new("maps")
+        .with("tiles.png", image(&["RG"]))
+        .with("coin.png", image(&["Y"]))
+        .with("coin.json", prefab)
+        .with("map.tmx", over_ground(r#"parallaxx="0.5""#, coin));
+    let shown = draw((8, 1), files, |ctx| {
+        let options = ponko::tilemap::LevelOptions::default().prefab("Coin", "coin.json");
+        ctx.spawn_level_with("map.tmx", Vec2::ZERO, options).unwrap();
+    });
+    // The camera's middle is 32 pixels from the origin: half of that further.
+    assert_picture(&shown, &["GGGYGGGG"]);
+}

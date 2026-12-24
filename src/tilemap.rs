@@ -62,6 +62,31 @@ use crate::texture::{Texture, inside};
 use crate::time::RealTime;
 use ponko_ecs::Component;
 
+/// The order a [`TileMap`] draws its tiles in ([`TileMap::order`]): the later
+/// ones cover the earlier ones. As Tiled's "Tile Render Order".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TileOrder {
+    /// Row by row from the top, each from the left.
+    #[default]
+    RightDown,
+    /// Row by row from the bottom, each from the left.
+    RightUp,
+    /// Row by row from the top, each from the right.
+    LeftDown,
+    /// Row by row from the bottom, each from the right.
+    LeftUp,
+}
+
+impl TileOrder {
+    /// Whether rows are drawn from the right, and from the bottom up.
+    fn reversed(self) -> (bool, bool) {
+        (
+            matches!(self, Self::LeftDown | Self::LeftUp),
+            matches!(self, Self::RightUp | Self::LeftUp),
+        )
+    }
+}
+
 /// A grid of tiles, each a frame of `sheet` or empty. Put it on an entity
 /// with a [`d2::Transform`](crate::d2::Transform): its position is the map's top-left corner (the
 /// rotation and scale are ignored). The built-in [`draw_tilemaps`](crate::systems::draw_tilemaps) system
@@ -106,6 +131,10 @@ pub struct TileMap {
     /// show. One turned by [`FLIP_DIAGONAL`](Self::FLIP_DIAGONAL) keeps the
     /// image's bottom-left corner, as in Tiled.
     pub image_rect: Option<Rect>,
+    /// Which tile covers which, where pictures bigger than a cell overlap:
+    /// the order they are drawn in. Default row by row from the top, each
+    /// from the left.
+    pub order: TileOrder,
     /// Draw order. Default `0`: maps are drawn before sprites, so sprites
     /// with the same `z` are on top. (Keeping every `z` equal also keeps
     /// drawing on its fast path, with no sorting.)
@@ -288,6 +317,7 @@ impl TileMap {
             size: UVec2::new(width, height),
             tile_size: sheet.frame_size,
             image_rect: None,
+            order: TileOrder::RightDown,
             z: 0.0,
             color: Color::WHITE,
             tiles: vec![Self::EMPTY; width as usize * height as usize],
@@ -564,9 +594,12 @@ fn draw_tilemaps_in(ctx: &mut Ctx, view: Rect) {
                         }
                         continue;
                     }
+                    let (left, up) = map.order.reversed();
                     for y in ys {
+                        let y = if up { from.y + to.y - 1 - y } else { y };
                         let row = (y * map.size.x) as usize;
                         for x in xs.clone() {
+                            let x = if left { from.x + to.x - 1 - x } else { x };
                             let i = row + x as usize;
                             let mut tile = map.tiles[i];
                             if tile == TileMap::EMPTY {

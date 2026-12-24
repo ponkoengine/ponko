@@ -108,12 +108,17 @@ impl LevelTile {
     };
 }
 
+/// Stands for the tileset of a map whose tiles are moved from their cells:
+/// no tile is put there.
+const MOVED: u16 = u16::MAX;
+
 /// The cells of a tile layer, once one was asked for or changed.
 struct Grid {
     tiles: Vec<LevelTile>,
     /// What is under the tiles above, where several are in one cell (LDtk).
     under: Vec<PlacedTile>,
-    /// The maps that draw them, by tileset. A hidden layer has none.
+    /// The maps that draw them, by tileset, or [`MOVED`]. A hidden layer has
+    /// none.
     maps: Vec<(u16, Entity)>,
 }
 
@@ -176,6 +181,11 @@ impl Cells {
                 maps: Vec::new(),
             };
             let mut put = |t: PlacedTile| {
+                // One that is moved is drawn there, but isn't the cell's.
+                if t.offset != IVec2::ZERO {
+                    grid.under.push(t);
+                    return;
+                }
                 let Some(slot) = index(t.cell.as_ivec2(), IVec2::ZERO, size) else {
                     return;
                 };
@@ -187,14 +197,24 @@ impl Cells {
                 }
             };
             std::mem::take(&mut tiles.tiles).into_iter().for_each(&mut put);
+            let LayerKind::Tiles(tiles) = &self.level.layers.get(layer)?.kind else {
+                return None;
+            };
             let entities = &ctx.world.get::<LevelRoot>(root)?.entities;
-            let mut maps: Vec<(u16, Entity, &TileMap)> = entities
+            let mut maps: Vec<(TilesOf, Entity, &TileMap)> = entities
                 .iter()
                 .filter(|e| ctx.world.get::<LevelLayer>(**e).is_some_and(|l| l.index == layer))
-                .filter_map(|&e| Some((ctx.world.get::<TilesOf>(e)?.0, e, ctx.world.get::<TileMap>(e)?)))
+                .filter_map(|&e| Some((*ctx.world.get::<TilesOf>(e)?, e, ctx.world.get::<TileMap>(e)?)))
                 .collect();
             maps.sort_by(|a, b| a.2.z.total_cmp(&b.2.z));
-            for &(tileset, _, map) in &maps {
+            for &(TilesOf { tileset, moved }, _, map) in &maps {
+                // The cell and the picture's place together say how far.
+                let offset = match map.image_rect {
+                    Some(image) if moved => (image.min - self.level.tile_place(tileset, tiles).min)
+                        .round()
+                        .as_ivec2(),
+                    _ => IVec2::ZERO,
+                };
                 for (i, &tile) in map.tiles.iter().enumerate().filter(|(_, t)| **t != TileMap::EMPTY) {
                     let i = i as u32;
                     put(PlacedTile {
@@ -202,10 +222,14 @@ impl Cells {
                         tileset,
                         id: u32::from(tile),
                         flip: map.flips.get(i as usize).copied().unwrap_or(0),
+                        offset,
                     });
                 }
             }
-            grid.maps = maps.into_iter().map(|(set, e, _)| (set, e)).collect();
+            grid.maps = maps
+                .into_iter()
+                .map(|(of, e, _)| (if of.moved { MOVED } else { of.tileset }, e))
+                .collect();
             self.grids.insert(layer, grid);
         }
         self.grids.get_mut(&layer)
@@ -286,7 +310,7 @@ impl Cells {
             Transform2D::at(at + of.offset),
             map,
             LevelLayer::of(layer, of),
-            TilesOf(tileset),
+            TilesOf { tileset, moved: false },
             NotSaved,
         ));
         grid.maps.push((tileset, e));
@@ -493,6 +517,7 @@ impl Ctx {
                         tileset: t.tileset,
                         id: t.id,
                         flip: t.flip,
+                        offset: IVec2::ZERO,
                     }));
                 let bodies = ctx.level_bodies(&cells.level, at, &options, Some(layer));
                 if let LayerKind::Tiles(tiles) = &mut cells.level.layers[layer].kind {
