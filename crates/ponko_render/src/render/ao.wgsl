@@ -208,8 +208,10 @@ fn interleave(p: vec2<i32>) -> f32 {
             for (var step = 1u; step <= u32(settings.params.w); step++) {
                 let offset = direction * sign_side * max(1.0, pixel_radius * pow((f32(step) - nearer) / settings.params.w, 2.0));
                 let at = p + vec2<i32>(round(offset));
-                if any(at < vec2<i32>(0)) || any(at >= vec2<i32>(textureDimensions(depth))) || is_sky(z_at(at)) { continue; }
-                let delta = position(at) - center;
+                if any(at < vec2<i32>(0)) || any(at >= vec2<i32>(textureDimensions(depth))) { continue; }
+                let z = z_at(at);
+                if is_sky(z) { continue; }
+                let delta = position_at_depth(at, z) - center;
                 let dist = length(delta);
                 if dist < 0.001 || dist > radius { continue; }
                 // Fade distant occluders back to the open hemisphere.
@@ -260,6 +262,48 @@ fn surface_weight(tap: vec4<f32>, scale: i32, center: vec3<f32>, surface: Surfac
     let along = max(near, f32(scale * scale) * surface.footprint * surface.footprint);
     return exp(-off_plane * off_plane / near - dot(delta, delta) / along);
 }
+// Half resolution without accumulation: a still image has only this frame to
+// average the pattern of four (see `fs_ao`). Each traced pixel and the eight
+// around it, weighted 1 2 1 along each axis, count each of the four alike.
+// Stretched to full size (`resolve_ao`), that is a filter over the sixteen
+// traced pixels around each pixel, for a third of the depth reads.
+@fragment fn fs_average(in: Full) -> @location(0) vec4<f32> {
+    let p = vec2<i32>(in.at.xy);
+    let middle = traced(p);
+    if middle.w == 0.0 { return vec4<f32>(0.0); }
+    let center = middle.xyz;
+    let limit = vec2<i32>(textureDimensions(image)) - 1;
+    var taps: array<vec4<f32>, 9>;
+    for (var i = 0; i < 9; i++) {
+        let q = p + vec2<i32>(i % 3, i / 3) - 1;
+        // Off the image: no tap.
+        if all(q >= vec2<i32>(0)) && all(q <= limit) { taps[i] = traced(q); }
+    }
+    // The less discontinuous step along each axis, as `surface_at`.
+    var dx = vec3<f32>(0.0);
+    var dy = vec3<f32>(0.0);
+    dx = shorter(dx, center - taps[3].xyz, taps[3].w > 0.0);
+    dx = shorter(dx, taps[5].xyz - center, taps[5].w > 0.0);
+    dy = shorter(dy, center - taps[1].xyz, taps[1].w > 0.0);
+    dy = shorter(dy, taps[7].xyz - center, taps[7].w > 0.0);
+    let view = normalize(settings.camera.xyz - center);
+    var surface = Surface(view, 0.0);
+    if dot(dx, dx) > 0.0 && dot(dy, dy) > 0.0 {
+        // Two pixels apart: the footprint of one.
+        surface = Surface(plane_normal(dx, dy, view), 0.5 * sqrt(max(dot(dx, dx), dot(dy, dy))));
+    }
+    let near = max(settings.params.x * settings.params.x * 0.01, 0.000001);
+    var sum = 0.0;
+    var total = 0.0;
+    for (var i = 0; i < 9; i++) {
+        let step = vec2<i32>(i % 3, i / 3) - 1;
+        let w = f32((2 - abs(step.x)) * (2 - abs(step.y))) * surface_weight(taps[i], 2, center, surface, near);
+        // An empty tap weighs nothing, wherever it is read.
+        sum += textureLoad(image, clamp(p + step, vec2<i32>(0), limit), 0).r * w;
+        total += w;
+    }
+    return vec4<f32>(sum / max(total, 0.00001), 0.0, 0.0, 1.0);
+}
 // Blue 1 marks screen-space reflections in the target's second level, alpha
 // is their cone's spread (an RG8 target drops both; see ssr.rs).
 struct Resolved { @location(0) color: vec4<f32>, @location(1) history: vec4<f32> };
@@ -300,33 +344,33 @@ fn resolve_ao(in: Full) -> Resolved {
             // Two pixels apart: the footprint of one.
             surface = Surface(normal * select(-1.0, 1.0, dot(normal, view) >= 0.0), 0.5 * sqrt(max(dot(dx, dx), dot(dy, dy))));
         }
-        let w00 = neighbour_weight(p, q00, 2, t00, center, surface, near);
-        let w10 = neighbour_weight(p, q10, 2, t10, center, surface, near);
-        let w01 = neighbour_weight(p, q01, 2, t01, center, surface, near);
-        let w11 = neighbour_weight(p, q11, 2, t11, center, surface, near);
-        sum = textureLoad(image, q00, 0).rg * w00 + textureLoad(image, q10, 0).rg * w10
-            + textureLoad(image, q01, 0).rg * w01 + textureLoad(image, q11, 0).rg * w11;
-        total = w00 + w10 + w01 + w11;
+        var w = vec4<f32>(0.0);
         if settings.temporal.w == 0.0 {
-            // A still image has only this frame to average the pattern of
-            // four (see `fs_ao`): the sixteen traced pixels around, with
-            // weights that fall off evenly to two of them away, count each
-            // of the four alike wherever between them `p` lies.
-            sum = vec2<f32>(0.0);
-            total = 0.0;
+            // A still image: `fs_average` has evened out the pattern of four
+            // already, and between its pixels the image runs straight.
             let middle = (vec2<f32>(p) + 0.5) / 2.0 - 0.5;
-            for (var y = -1; y <= 2; y++) {
-                for (var x = -1; x <= 2; x++) {
-                    let q = vec2<i32>(floor(middle)) + vec2<i32>(x, y);
-                    if any(q < vec2<i32>(0)) || any(q > limit) { continue; }
-                    let tap = traced(q);
-                    let tent = max(2.0 - abs(vec2<f32>(q) - middle), vec2<f32>(0.0));
-                    let w = tent.x * tent.y * surface_weight(tap, 2, center, surface, near);
-                    sum += textureLoad(image, q, 0).rg * w;
-                    total += w;
-                }
-            }
+            let far = clamp(middle - vec2<f32>(base), vec2<f32>(0.0), vec2<f32>(1.0));
+            // Not quite 0 for the farther ones: where the nearest pixels are
+            // of another surface, they are all there is.
+            let x = max(vec2<f32>(1.0 - far.x, far.x), vec2<f32>(0.001));
+            let y = max(vec2<f32>(1.0 - far.y, far.y), vec2<f32>(0.001));
+            w = vec4<f32>(x.x * y.x, x.y * y.x, x.x * y.y, x.y * y.y) * vec4<f32>(
+                surface_weight(t00, 2, center, surface, near),
+                surface_weight(t10, 2, center, surface, near),
+                surface_weight(t01, 2, center, surface, near),
+                surface_weight(t11, 2, center, surface, near),
+            );
+        } else {
+            w = vec4<f32>(
+                neighbour_weight(p, q00, 2, t00, center, surface, near),
+                neighbour_weight(p, q10, 2, t10, center, surface, near),
+                neighbour_weight(p, q01, 2, t01, center, surface, near),
+                neighbour_weight(p, q11, 2, t11, center, surface, near),
+            );
         }
+        sum = textureLoad(image, q00, 0).rg * w.x + textureLoad(image, q10, 0).rg * w.y
+            + textureLoad(image, q01, 0).rg * w.z + textureLoad(image, q11, 0).rg * w.w;
+        total = w.x + w.y + w.z + w.w;
     } else {
         let surface = surface_at(p, center, view);
         let size = vec2<i32>(textureDimensions(image));

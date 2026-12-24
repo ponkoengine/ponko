@@ -140,6 +140,9 @@ pub enum Resource {
     LightShafts,
     /// Ambient occlusion before it is denoised.
     AoRaw,
+    /// Half-resolution ambient occlusion evened out at that size, before it
+    /// is stretched (without accumulation).
+    AoAverage,
     /// Temporal ambient occlusion's accumulated image.
     AoHistory,
     /// Ambient occlusion, as the opaque pass reads it without reflections.
@@ -281,7 +284,7 @@ pub struct Desc {
 impl Resource {
     /// Every resource, in declaration order.
     #[doc(hidden)]
-    pub const ALL: [Resource; 61] = {
+    pub const ALL: [Resource; 62] = {
         use Resource::*;
         [
             VisibleDraws,
@@ -321,6 +324,7 @@ impl Resource {
             ReactiveMask,
             LightShafts,
             AoRaw,
+            AoAverage,
             AoHistory,
             AmbientOcclusion,
             ScreenImage,
@@ -404,6 +408,7 @@ impl Resource {
             Resource::ReactiveMask => desc("reactive mask", Frame, F::Reactive, One),
             Resource::LightShafts => desc("light shafts", Frame, F::Shafts, One),
             Resource::AoRaw => desc("raw ambient occlusion", Frame, F::Occlusion, One),
+            Resource::AoAverage => desc("averaged ambient occlusion", Frame, F::Occlusion, One),
             Resource::AoHistory => desc("ambient occlusion history", Persistent, F::Hdr, One),
             Resource::AmbientOcclusion => desc("ambient occlusion", Frame, F::Occlusion, One),
             Resource::ScreenImage => desc("screen image", Frame, F::Screen, One),
@@ -598,6 +603,9 @@ features! {
     /// something see-through, in the transparent pass, and a step after it
     /// compares the frame with the scene copy.
     REACTIVE_MASK = 59, "reactive mask";
+    /// Half-resolution ambient occlusion without accumulation: a pass at
+    /// that size evens out the traced pattern.
+    AO_AVERAGE = 60, "averaged ambient occlusion";
 }
 
 impl Features {
@@ -626,6 +634,7 @@ impl Features {
         (Features::EFFECTS_ODD, Features::EFFECTS),
         (Features::AO_TEMPORAL, Features::AO),
         (Features::AO_TEMPORAL, Features::VELOCITY),
+        (Features::AO_AVERAGE, Features::AO),
         (Features::SSR_LEVELS, Features::SSR),
         (Features::SSR_SPREAD, Features::SSR),
         (Features::SSR_THIN, Features::SSR),
@@ -639,6 +648,7 @@ impl Features {
 
     /// No frame has both.
     const EXCLUDES: &'static [(Features, Features)] = &[
+        (Features::AO_AVERAGE, Features::AO_TEMPORAL),
         (Features::FXAA, Features::SMAA),
         (Features::FXAA, Features::TAA),
         (Features::SMAA, Features::TAA),
@@ -1376,10 +1386,16 @@ pub(crate) const FRAME_PASSES: [Pass; 8] = [
                 &[u(SceneDepth, A::SampleMs), u(AoRaw, A::Color)],
             ),
             step(
+                "ambient occlusion average",
+                on(F::AO_AVERAGE),
+                &[u(AoRaw, A::Sample), u(SceneDepth, A::SampleMs), u(AoAverage, A::Color)],
+            ),
+            step(
                 "ambient occlusion denoise",
                 on(F::AO),
                 &[
-                    u(AoRaw, A::Sample),
+                    u(AoRaw, A::Sample).off(F::AO_AVERAGE),
+                    u(AoAverage, A::Sample).on(F::AO_AVERAGE),
                     u(SceneDepth, A::SampleMs),
                     u(Velocity, A::Sample).on(F::VELOCITY),
                     u(AoHistory, A::SamplePrevious).on(F::AO_TEMPORAL),
