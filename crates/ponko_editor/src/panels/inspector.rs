@@ -13,6 +13,8 @@ use eframe::egui::{
 };
 use serde_json::{Map, Value};
 
+use super::level_look::LightAndSky;
+use super::sections::{body, note};
 use super::{Panel, PanelDef, Place};
 use crate::about::{icon, title};
 use crate::changes::{Answer, Changes};
@@ -56,6 +58,7 @@ struct Inspector {
     /// The fields picked to be copied together: component and path.
     picked: Vec<(String, String)>,
     changes: Changes,
+    light: LightAndSky,
 }
 
 struct Lock {
@@ -264,6 +267,8 @@ impl Panel for Inspector {
             None => self.level(ui, editor, &mut level),
         }
         editor.put_level(level);
+        // The view, which comes next, may name a file made here.
+        editor.write_files();
     }
 }
 
@@ -1125,8 +1130,9 @@ impl Inspector {
             ui.label(RichText::new(count).size(size::SMALL).color(t.text_dim));
         });
         line_under(ui);
-        let resources = level.doc.resources().clone();
-        if resources.is_empty() {
+        let mut resources = level.doc.resources().clone();
+        resources.remove(crate::mood::LOOK);
+        if level.doc.is_prefab() && resources.is_empty() {
             let text = "Click an entity in the view or in the hierarchy to change it here.";
             widgets::empty(ui, icons::CURSOR_CLICK, "Nothing selected", text, |_| {});
             return;
@@ -1135,6 +1141,9 @@ impl Inspector {
         let mut asks = Vec::new();
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
+            if !level.doc.is_prefab() {
+                self.light.ui(ui, editor, level, &mut kept, &mut asks);
+            }
             for (name, value) in &resources {
                 let known = editor.catalog.resource(name).cloned();
                 heading(ui, icons::GEAR, &title(name));
@@ -1194,31 +1203,6 @@ fn heading(ui: &mut Ui, icon: &str, text: &str) {
         .text(at(17.0), Align2::CENTER_CENTER, icon, font, t.text_faint);
     let font = theme::medium(size::SMALL);
     ui.painter().text(at(30.0), Align2::LEFT_CENTER, text, font, t.text_dim);
-}
-
-/// The place for the fields of a section.
-fn body(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
-    let margin = Margin {
-        left: 6,
-        right: 10,
-        top: 6,
-        bottom: 9,
-    };
-    Frame::new().inner_margin(margin).show(ui, |ui| {
-        ui.spacing_mut().item_spacing.y = 5.0;
-        ui.set_width(ui.available_width());
-        add(ui);
-    });
-}
-
-/// A line that says something about a component.
-fn note(ui: &mut Ui, icon: &str, color: egui::Color32, text: &str) {
-    ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
-        ui.add_space(8.0);
-        ui.label(RichText::new(icon).size(size::BODY).color(color));
-        ui.add(egui::Label::new(RichText::new(text).size(size::SMALL).color(color)).wrap());
-    });
 }
 
 /// Has a collider be as large as what its entity shows, in one of the

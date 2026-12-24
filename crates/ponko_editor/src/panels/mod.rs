@@ -9,7 +9,9 @@ pub mod files;
 pub mod hierarchy;
 mod inspector;
 mod layers;
+mod level_look;
 mod log;
+pub mod sections;
 mod uses;
 
 use eframe::egui::Ui;
