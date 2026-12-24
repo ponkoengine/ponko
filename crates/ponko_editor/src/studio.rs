@@ -12,6 +12,7 @@ use serde_json::json;
 
 use crate::document::{Document, Entity, Id};
 use crate::effects::player;
+use crate::mood::LOOK;
 use crate::options::Options;
 use crate::project::AssetKind;
 use crate::stage::{Gpu, Look, Place, Stage};
@@ -192,7 +193,11 @@ impl Studio {
             stage.engine().despawn_level(root);
         }
         let ids = self.doc.ids().to_vec();
-        self.doc.edit("Clear", |tx| tx.despawn(&ids));
+        self.doc.edit("Clear", |tx| {
+            tx.despawn(&ids);
+            // Else the next level with the same look had what `put_on` sets.
+            tx.set_resource(LOOK, None);
+        });
         stage.sync(&mut self.doc, &crate::ids::Ids::default());
     }
 }

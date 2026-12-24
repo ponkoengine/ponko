@@ -109,8 +109,8 @@ fn lockstep(data: &[u8]) -> Vec<Lockstep> {
 /// [`MessageEvent::decode`](super::MessageEvent::decode) does for games.
 pub fn message_packets(data: &[u8]) {
     let mut nets = NetMessages::loopback(2);
-    // The host checks address cookies, as a UDP host does.
-    let host = nets.remove(0).require_cookies();
+    // The host trusts no address, as a UDP host does.
+    let host = nets.remove(0).trust_no_address();
     nets.insert(0, host);
     // Returns how many connections it saw.
     let drain = |nets: &mut [NetMessages]| {
