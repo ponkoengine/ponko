@@ -831,37 +831,56 @@ pub fn add_language(editor: &mut Editor, folder: &str, code: &str) {
 /// Makes `text` one that can be translated; its key. A text that is there
 /// already is used again.
 pub fn translate(editor: &mut Editor, text: &str, wish: &str) -> Option<String> {
+    translate_all(editor, &[(text.to_string(), wish.to_string())])?.pop()
+}
+
+/// The same for several at once, each with the key it would like: their
+/// keys, in order.
+pub fn translate_all(editor: &mut Editor, texts: &[(String, String)]) -> Option<Vec<String>> {
     let project = editor.project.as_ref()?;
     editor.texts.look(project);
     let book = &editor.texts.book;
-    let is = |key: &&String| book.tables.first().and_then(|t| t.text(key)) == Some(&Text::One(text.to_string()));
-    if let Some(key) = book.keys.iter().find(is) {
-        return Some(key.clone());
+    let mut new: BTreeMap<String, String> = BTreeMap::new();
+    let mut keys = Vec::new();
+    for (text, wish) in texts {
+        let is = |key: &&String| book.tables.first().and_then(|t| t.text(key)) == Some(&Text::One(text.clone()));
+        let made = || new.iter().find(|(_, own)| *own == text).map(|(key, _)| key);
+        if let Some(key) = book.keys.iter().find(is).or_else(made) {
+            keys.push(key.clone());
+            continue;
+        }
+        let free = |key: &String| book.row(key).is_none() && !new.contains_key(key);
+        let mut names = std::iter::once(wish.clone()).chain((2..).map(|n| format!("{wish}_{n}")));
+        let key = names.find(free)?;
+        new.insert(key.clone(), text.clone());
+        keys.push(key);
     }
-    let free = |key: &String| book.row(key).is_none();
-    let mut names = std::iter::once(wish.to_string()).chain((2..).map(|n| format!("{wish}_{n}")));
-    let key = names.find(free)?;
-    let label = format!("{key} can be translated now");
+    let label = match new.first_key_value() {
+        None => return Some(keys),
+        Some((key, _)) if new.len() == 1 => format!("{key} can be translated now"),
+        Some(_) => format!("{} texts can be translated now", new.len()),
+    };
     if book.tables.is_empty() {
-        let sets = BTreeMap::from([(key.clone(), Some(json!(text)))]);
-        let new = patch::patch(&new_file("en"), "strings", &sets).ok()?;
-        let mut files = vec![("lang/en.json".to_string(), Some(new.into_bytes()))];
+        let sets = new.into_iter().map(|(key, text)| (key, Some(json!(text)))).collect();
+        let file = patch::patch(&new_file("en"), "strings", &sets).ok()?;
+        let mut files = vec![("lang/en.json".to_string(), Some(file.into_bytes()))];
         files.extend(listed_too(project, "lang", "en"));
         rearrange::write_files(editor, files, label);
     } else {
+        let sets: Vec<_> = new
+            .into_iter()
+            .map(|(key, text)| (0, key, Some(Text::One(text))))
+            .collect();
         let book = std::mem::take(&mut editor.texts.book);
-        set(
-            editor,
-            &book,
-            &[(0, key.clone(), Some(Text::One(text.to_string())))],
-            label,
-        );
+        set(editor, &book, &sets, label);
         editor.texts.book = book;
     }
     let project = editor.project.as_ref()?;
     editor.texts.look(project);
     // Not if the file couldn't be written.
-    editor.texts.book.row(&key).map(|_| key)
+    keys.iter()
+        .all(|key| editor.texts.book.row(key).is_some())
+        .then_some(keys)
 }
 
 /// `Shop Sign (2)` as a part of a key: `shop_sign_2`.

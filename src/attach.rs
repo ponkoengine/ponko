@@ -49,10 +49,12 @@ pub struct Attached {
     pub to: Entity,
     /// Where, in the followed entity's space: turned by its rotation and
     /// stretched by its scale (so a flipped sprite mirrors it).
+    #[serde(default)]
     pub offset: Vec2,
     /// Added to the followed entity's rotation (the other way round under
     /// one flipped by a negative scale, as in a mirror).
     #[field(angle)]
+    #[serde(default)]
     pub rotation: f32,
 }
 
@@ -181,6 +183,7 @@ pub struct Attached3D {
     /// The entity to follow.
     pub to: Entity,
     /// Where this entity sits in the followed entity's space.
+    #[serde(default)]
     pub offset: crate::d3::Transform,
 }
 

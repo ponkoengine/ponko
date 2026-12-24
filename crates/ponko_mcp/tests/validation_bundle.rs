@@ -2,7 +2,7 @@
 //! bounded step failures, secret and path redaction, and run comparison.
 //!
 //! The example's modules are compiled into this test, so the tests call the
-//! same code `cargo run --example validation_bundle` runs.
+//! same code `cargo run -p ponko_mcp --example validation_bundle` runs.
 
 #[path = "../examples/validation_bundle/bundle.rs"]
 mod bundle;
@@ -890,7 +890,8 @@ fn the_commit_and_compiler_are_found_when_they_are_not_supplied() {
     }
     let rustc = &m["build"]["rustc"];
     assert!(rustc["version"].as_str().unwrap().starts_with("rustc "), "{rustc}");
-    assert!(!m["build"]["features"].as_array().unwrap().is_empty() || !cfg!(feature = "window"));
+    let features = m["build"]["features"].as_array().unwrap();
+    assert!(features.contains(&json!("3d")), "{features:?}");
 
     // Supplied values win, and are kept as they were given.
     let mut o = Options::new(out_dir("identity-supplied"), Variant::Fixed);

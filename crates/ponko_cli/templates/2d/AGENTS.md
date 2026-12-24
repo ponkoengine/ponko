@@ -19,6 +19,8 @@
 - `src/main.rs`: starts it.
 - `assets/project.json`: title, window, gravity and the first level; the guide
   has every key: <https://ponko.dev/guide/project.html>.
+- `assets/input.json`: what the player presses for each action, such as
+  `"quit"`; the code asks `ctx.input.action_pressed("quit")`.
 - `assets/levels/main.json`: the level the game starts with, made in the
   editor (`ponko editor`): its entities and their components.
 - `assets/`: files the game loads by name (`settings.json` holds the numbers

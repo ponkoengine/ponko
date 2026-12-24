@@ -214,6 +214,13 @@ pub enum PonkoAssetGroupKind {
     /// The file's bytes, for your own decoder
     /// (`ponko_ctx_take_asset_group_bytes`).
     PONKO_GROUP_BYTES = 4,
+    /// A level or prefab file (`.json`) and everything it names; loading or
+    /// spawning it then reads no file. The group's `total` grows while the
+    /// file is read.
+    PONKO_GROUP_SCENE = 5,
+    /// A Tiled or LDtk map with the images of its tilesets and the prefabs
+    /// its objects name, spawned without `level` in its options.
+    PONKO_GROUP_LEVEL = 6,
 }
 
 /// Adds asset `path` (copied) to `group`, loaded as `kind` (a
@@ -246,6 +253,8 @@ pub unsafe extern "C" fn ponko_asset_group_add(
             2 => (declared.mesh(path), Ok(())),
             3 => (declared.sound(path), Ok(())),
             4 => (declared.bytes(path), Ok(())),
+            5 => (declared.scene(path), Ok(())),
+            6 => (declared.level(path, &ponko::tilemap::LevelOptions::default()), Ok(())),
             _ => (declared, Err(invalid("unknown asset group kind"))),
         };
         group.0 = Some(declared);

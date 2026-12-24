@@ -389,6 +389,93 @@ fn short_bindings_read_any_controller_and_save_like_the_long_ones() {
     });
 }
 
+/// A tester with these bindings, before its first frame.
+fn tester(map: ActionMap) -> ponko::input::InputTester {
+    let mut tester = ponko::input::InputTester::new();
+    tester.input().set_actions(map);
+    tester.begin_frame(0.0);
+    tester
+}
+
+/// Without a game, for a tool that shows what bindings do.
+#[test]
+fn a_tester_reads_the_mouse_and_a_wheel_step_with_a_key() {
+    let mut map = ActionMap::default();
+    map.axis2("look", MouseMotion);
+    let faster = ButtonBinding::Together {
+        hold: Box::new(Key::LeftCtrl.into()),
+        press: Box::new(WheelStep::Up.into()),
+    };
+    map.button("faster", faster);
+    let mut tester = tester(map);
+    tester.begin_frame(0.1);
+    tester.input().feed(InputEvent::MouseMotion(vec2(50.0, 0.0)));
+    assert!((tester.input().action_axis2("look") - vec2(0.5, 0.0)).length() < 1e-5);
+    tester.input().feed(InputEvent::MouseWheel(vec2(0.0, 1.0)));
+    assert!(!tester.input().action_pressed("faster"));
+    tester.begin_frame(0.2);
+    assert_eq!(tester.input().action_axis2("look"), Vec2::ZERO);
+    tester.input().feed(InputEvent::Key(Key::LeftCtrl, true));
+    tester.input().feed(InputEvent::MouseWheel(vec2(0.0, 1.0)));
+    assert!(tester.input().action_pressed("faster"));
+    tester.begin_frame(0.3);
+    assert!(!tester.input().action_down("faster"));
+}
+
+#[test]
+fn a_key_can_be_held_tapped_twice_or_pressed_with_another() {
+    let mut map = ActionMap::default();
+    let hold = ButtonBinding::Hold {
+        button: Box::new(Key::E.into()),
+        seconds: 0.5,
+    };
+    let save = ButtonBinding::Together {
+        hold: Box::new(Key::LeftCtrl.into()),
+        press: Box::new(Key::S.into()),
+    };
+    map.button("open", hold);
+    map.button("dash", ButtonBinding::DoubleTap(Box::new(Key::D.into())));
+    map.button("save", save);
+    let mut tester = tester(ActionMap::from_json(&map.to_json().unwrap()).unwrap());
+    let mut at = |now: f64, events: &[(Key, bool)]| {
+        tester.begin_frame(now);
+        for &(key, down) in events {
+            tester.input().feed(InputEvent::Key(key, down));
+        }
+        let input = tester.input();
+        ["open", "dash", "save"].map(|name| (input.action_down(name), input.action_pressed(name)))
+    };
+    let (no, held, new) = ((false, false), (true, false), (true, true));
+    assert_eq!(at(1.0, &[(Key::E, true), (Key::D, true), (Key::S, true)]), [no; 3]);
+    assert_eq!(at(1.1, &[(Key::D, false), (Key::S, false)]), [no; 3]);
+    assert_eq!(at(1.2, &[(Key::D, true), (Key::LeftCtrl, true)]), [no, new, no]);
+    assert_eq!(at(1.4, &[(Key::S, true)]), [no, held, new]);
+    assert_eq!(at(1.6, &[(Key::D, false), (Key::LeftCtrl, false)]), [new, no, no]);
+    assert_eq!(at(1.7, &[(Key::E, false)]), [no; 3]);
+    assert_eq!(at(3.0, &[(Key::D, true)]), [no; 3], "much later");
+}
+
+#[test]
+fn a_shared_key_is_one_of_the_same_group() {
+    let mut map = ActionMap::default();
+    map.axis2("move", (GamepadStick::Left, [Key::A, Key::D, Key::W, Key::S]));
+    map.button("attack", (Key::E, GamepadButton::South));
+    let first = ButtonBinding::Gamepad {
+        pad: Gamepad::from_slot(0).unwrap().into(),
+        button: GamepadButton::South,
+    };
+    map.button("use", (Key::E, first));
+    map.button("aim", Key::W);
+    map.button("confirm", (Key::E, GamepadButton::South));
+    map.group("Menu", ["confirm"]);
+    let shared = map.shared_bindings();
+    let named: Vec<_> = shared.iter().map(|shared| shared.actions.join(" ")).collect();
+    assert_eq!(map.actions_using(Key::E), ["attack", "confirm", "use"]);
+    assert_eq!(named, ["aim move", "attack use", "attack use"]);
+    map.remove("confirm");
+    assert!(map.groups().is_empty(), "no group without actions");
+}
+
 #[test]
 fn saved_bindings_lie_over_the_defaults_and_new_actions_keep_theirs() {
     let mut defaults = ActionMap::default();

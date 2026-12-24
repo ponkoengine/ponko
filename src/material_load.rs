@@ -40,6 +40,7 @@ pub(crate) struct Look {
     pub watch: Vec<String>,
 }
 
+/// # Material files
 impl Ctx {
     /// Loads a material file for sprites: one that names a [sprite
     /// shader](crate::render::SpriteShader), its values and images. For

@@ -59,6 +59,8 @@ its name, as the loads take it:
 | `with(path, decode)` | `decode(bytes)` on a worker: your own format | `ctx.assets.take_group_value::<T>(id, path)` |
 | `with_sliced(path, start)` | your own format, a bounded piece at a time ([below](#loaders-that-work-in-slices)) | `ctx.assets.take_group_value::<T>(id, path)` |
 | `bytes(path)` | the file's bytes | `take_group_value::<Vec<u8>>(id, path)` |
+| `scene(path)` | a level or prefab file and everything it names ([below](#levels-with-everything-in-them)) | `load_scene`, `spawn_scene`, `enter_level` or `spawn_prefab` of it |
+| `level(path, &options)` | a Tiled or LDtk map, its images and prefabs | `spawn_level_with` or `enter_level` with the same options |
 
 `with` takes the same shape as `ctx.assets.load_with`: a function from the
 file's bytes to your value or an `Error` (usually `ErrorKind::Decode`), so
@@ -66,6 +68,28 @@ any loader written that way plugs in, a level format, a tile map or a sprite
 sheet's data. It is an `Fn`, not an `FnOnce`: a [restart](#trying-again)
 runs it again for a file that failed. A value is taken once, by its type; `take_group_value` returns
 `None` before the group loaded it, after it was taken, or for another type.
+
+### Levels with everything in them
+
+`scene("levels/cave.json")` is all a loading screen for a level needs: the
+file is read first, then the prefabs it links to and every image, model,
+material, sound, font, skeleton and map they name. `load_scene` then reads and
+decodes nothing. The [cookbook](cookbook/world.md#load-a-level-behind-a-loading-screen)
+has the whole recipe.
+
+- What a level names is only known once it is read, so `total` grows while it
+  loads. `fraction()` counts assets then, and still never goes back.
+- An image, model or sound that is missing doesn't fail the group: the level
+  shows a stand-in, as with `load_scene` alone. A missing prefab does.
+- What was read of the level file itself is for one load; the next one reads
+  the (small) file again. Images, models, sounds and prefabs stay until the
+  group is freed. Materials, fonts, skeletons and the images materials are
+  made of stay longer, as they do without a group.
+- Images, models and sounds are read and decoded on workers. Materials,
+  animations, collision meshes and maps are made on the game thread, one at a
+  time within the frame budget: a very large map takes one long frame.
+- glTF files spawned as scenes, terrain tiles and the look files a level's
+  look is based on are still read by the load.
 
 ### Loaders that work in slices
 
@@ -382,8 +406,9 @@ ready.
 
 From C, `ponko_asset_group_new(name)` makes a group,
 `ponko_asset_group_add(group, kind, path)` adds an asset (`PONKO_GROUP_TEXTURE`,
-`PONKO_GROUP_STREAMED_TEXTURE`, `PONKO_GROUP_MESH`, `PONKO_GROUP_SOUND` or
-`PONKO_GROUP_BYTES`), and `ponko_ctx_start_asset_group` starts it (it takes
+`PONKO_GROUP_STREAMED_TEXTURE`, `PONKO_GROUP_MESH`, `PONKO_GROUP_SOUND`,
+`PONKO_GROUP_BYTES`, `PONKO_GROUP_SCENE` or `PONKO_GROUP_LEVEL`, which loads a
+map ahead for the default level options), and `ponko_ctx_start_asset_group` starts it (it takes
 the group; free one you don't start with `ponko_asset_group_free`). Group ids
 are `uint32_t`, never 0. `ponko_ctx_asset_group_state`,
 `ponko_ctx_asset_group_progress`, `ponko_ctx_find_asset_group`,

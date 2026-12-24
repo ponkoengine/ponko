@@ -2,14 +2,16 @@
 //! ([`TileMapFile`]), and changing the tiles of a spawned level while the
 //! game runs ([`Ctx::set_level_tile`]).
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use glam::{IVec2, UVec2, Vec2};
 use ponko_ecs::{Component, Entity};
 use serde::{Deserialize, Serialize};
 
 use super::level::{LayerKind, Level, LevelLayer, MAX_LAYER_CELLS, TilesOf, over, sheet_of};
-use super::{LevelOptions, LevelRoot, Parallax, PlacedTile, TileInfo, TileMap};
+use super::{
+    Decoration, LevelOptions, LevelRoot, Parallax, PlacedTile, TerrainCell, TerrainMarks, TerrainSet, TileInfo, TileMap,
+};
 use crate::ctx::Ctx;
 use crate::ecs::Transform2D;
 use crate::reflect::NotSaved;
@@ -83,7 +85,7 @@ impl TileMapFile {
 /// let door = LevelTile::new(0, 12); // tile 12 of the level's first tileset
 /// let mirrored = LevelTile { flip: TileMap::FLIP_X, ..door };
 /// ```
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct LevelTile {
     /// Index into [`Level::tilesets`].
     pub tileset: u16,
@@ -132,6 +134,9 @@ struct Cells {
     grids: HashMap<usize, Grid>,
     /// Layers whose colliders are out of date.
     stale: BTreeSet<usize>,
+    /// The cells changed since the level was spawned, by layer, if somebody
+    /// wants to know.
+    changed: Option<HashMap<(usize, IVec2), Option<LevelTile>>>,
 }
 
 impl LevelCells {
@@ -142,7 +147,12 @@ impl LevelCells {
             }
         }
         let (grids, stale) = Default::default();
-        Self(Some(Box::new(Cells { level, grids, stale })))
+        Self(Some(Box::new(Cells {
+            level,
+            grids,
+            stale,
+            changed: None,
+        })))
     }
 }
 
@@ -331,6 +341,119 @@ impl Cells {
         Some(e)
     }
 
+    /// Has `cells` of layer `layer` be terrain `name`, and mends the borders
+    /// around them; `None` takes away what is there.
+    fn paint(&mut self, ctx: &mut Ctx, root: Entity, layer: usize, at: &[IVec2], name: Option<&str>) -> bool {
+        if self.grid(ctx, root, layer).is_none() {
+            return false;
+        }
+        let LayerKind::Tiles(of) = &self.level.layers[layer].kind else {
+            return false;
+        };
+        let (infinite, tiles) = (self.level.infinite, &self.grids[&layer].tiles);
+        let holds = |cell: IVec2| match index(cell, of.origin, of.size) {
+            Some(i) => Some(tiles[i])
+                .filter(|t| *t != LevelTile::NONE)
+                .ok_or(TerrainCell::Empty),
+            None if infinite => Err(TerrainCell::Empty),
+            None => Err(TerrainCell::Outside),
+        };
+        let paint = |tileset: u16, set: &TerrainSet, cells: &[IVec2], terrain: u8| {
+            let changes = set.paint(cells, terrain, false, |cell| match holds(cell) {
+                Ok(tile) if tile.tileset == tileset => TerrainCell::Tile(tile.id, tile.flip),
+                Ok(_) => TerrainCell::Other,
+                Err(cell) => cell,
+            });
+            changes.into_iter().map(move |change| {
+                let tile = change.tile.map(|(id, flip)| LevelTile { tileset, id, flip });
+                (change.cell, tile)
+            })
+        };
+        let sets = || {
+            let tilesets = self.level.tilesets.iter().enumerate();
+            tilesets.flat_map(|(i, tileset)| tileset.terrains.iter().map(move |set| (i as u16, set)))
+        };
+        let mut all = true;
+        let changes: Vec<_> = if let Some(name) = name {
+            let Some((tileset, set, terrain)) = sets().find_map(|(i, set)| Some((i, set, set.terrain(name)?))) else {
+                return false;
+            };
+            all = !at.iter().any(|cell| holds(*cell) == Err(TerrainCell::Outside));
+            paint(tileset, set, at, terrain).collect()
+        } else {
+            let mut changes: HashMap<IVec2, Option<LevelTile>> = at.iter().map(|cell| (*cell, None)).collect();
+            for (tileset, set) in sets() {
+                let own =
+                    |cell: &IVec2| holds(*cell).is_ok_and(|t| t.tileset == tileset && set.tiles.contains_key(&t.id));
+                let cells: Vec<IVec2> = at.iter().copied().filter(own).collect();
+                if !cells.is_empty() {
+                    changes.extend(paint(tileset, set, &cells, 0));
+                }
+            }
+            changes.into_iter().collect()
+        };
+        let all = self.set(ctx, root, layer, &changes) && all;
+        self.decorate(ctx, root, layer, changes.iter().map(|(cell, _)| *cell));
+        all
+    }
+
+    /// Has the layer with the decorations of layer `layer`, if there is one,
+    /// be right around `cells`.
+    fn decorate(&mut self, ctx: &mut Ctx, root: Entity, layer: usize, cells: impl Iterator<Item = IVec2>) {
+        let id = i64::from(self.level.layers[layer].id);
+        let on = |of: &super::Layer| of.properties.i64(Decoration::ON) == Some(id);
+        let Some(to) = self.level.layers.iter().position(on).filter(|_| id != 0) else {
+            return;
+        };
+        if self.grid(ctx, root, to).is_none() {
+            return;
+        }
+        let LayerKind::Tiles(of) = &self.level.layers[layer].kind else {
+            return;
+        };
+        let tilesets = &self.level.tilesets;
+        let rules = || tilesets.iter().flat_map(|tileset| &tileset.decorations);
+        let tiles = &self.grids[&layer].tiles;
+        let shown = |cell: IVec2| {
+            let tile = Some(tiles[index(cell, of.origin, of.size)?]).filter(|tile| *tile != LevelTile::NONE)?;
+            let mut sets = tilesets.get(usize::from(tile.tileset))?.terrains.iter();
+            sets.find_map(|set| Some((set, set.tiles.get(&tile.id)?.flipped(tile.flip))))
+        };
+        let numbered = |(name, id): &(String, u32)| {
+            let tileset = tilesets.iter().position(|tileset| tileset.name == *name)?;
+            Some(LevelTile {
+                tileset: tileset as u16,
+                id: *id,
+                flip: 0,
+            })
+        };
+        let known: HashSet<LevelTile> = rules().flat_map(|rule| &rule.tiles).filter_map(numbered).collect();
+        let around = TerrainMarks::PLACES.into_iter().chain([IVec2::ZERO]);
+        let cells: HashSet<IVec2> = cells.flat_map(|cell| around.clone().map(move |by| cell + by)).collect();
+        let mut changes = Vec::new();
+        for cell in cells {
+            let now = self.held(to, cell);
+            // What was put there by hand stays.
+            if now.is_some_and(|now| !known.contains(&now)) {
+                continue;
+            }
+            let tile = Decoration::pick(rules(), cell, shown).and_then(numbered);
+            if tile != now {
+                changes.push((cell, tile));
+            }
+        }
+        self.set(ctx, root, to, &changes);
+    }
+
+    /// The tile in a cell of a layer that was read.
+    fn held(&self, layer: usize, cell: IVec2) -> Option<LevelTile> {
+        let LayerKind::Tiles(of) = &self.level.layers[layer].kind else {
+            return None;
+        };
+        let tile = self.grids.get(&layer)?.tiles[index(cell, of.origin, of.size)?];
+        (tile != LevelTile::NONE).then_some(tile)
+    }
+
     /// Puts `tiles` into layer `layer`; whether all of them are there now.
     fn set(&mut self, ctx: &mut Ctx, root: Entity, layer: usize, tiles: &[(IVec2, Option<LevelTile>)]) -> bool {
         if tiles.is_empty() {
@@ -375,6 +498,9 @@ impl Cells {
             }
             let tile = tile.map(|t| LevelTile { flip: t.flip & 7, ..t });
             grid.tiles[i] = tile.unwrap_or(LevelTile::NONE);
+            if let Some(changed) = &mut self.changed {
+                changed.insert((layer, cell), tile);
+            }
             cells.push(((cell - of.origin).as_uvec2(), tile));
         }
         if !grid.under.is_empty() {
@@ -397,6 +523,7 @@ impl Cells {
     }
 }
 
+/// # Tile levels
 impl Ctx {
     /// Lets `with` have the cells of the level at `root`.
     fn with_cells<R>(&mut self, root: Entity, with: impl FnOnce(&mut Cells, &mut Self) -> R) -> Option<R> {
@@ -464,7 +591,8 @@ impl Ctx {
     /// past the edge of the map; one that is infinite in Tiled gets larger.
     ///
     /// The file stays as it is: spawning it again gives the level as it was
-    /// drawn.
+    /// drawn. A level that was [entered](Self::enter_level) remembers its
+    /// changed cells.
     ///
     /// ```no_run
     /// # use ponko::prelude::*;
@@ -485,6 +613,76 @@ impl Ctx {
     pub fn set_level_tiles(&mut self, root: Entity, layer: usize, tiles: &[(IVec2, Option<LevelTile>)]) -> bool {
         self.with_cells(root, |cells, ctx| cells.set(ctx, root, layer, tiles))
             .unwrap_or(false)
+    }
+
+    /// Has `cells` of layer `layer` of the spawned level at `root` be of
+    /// terrain `name`, as it is called in the map's editor, with the borders
+    /// and corners that belong there: those of the cells around change too.
+    /// `None` takes away what is there, as when a wall is dug through.
+    ///
+    /// `false` if there is no such layer or terrain, or a cell is past the
+    /// edge of the map.
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn dig(ctx: &mut Ctx, level: Entity) {
+    /// let ground = ctx.level_layer(level, "Ground").expect("a layer called Ground");
+    /// ctx.paint_level_terrain(level, ground, &[ivec2(4, 7), ivec2(5, 7)], Some("grass"));
+    /// ctx.paint_level_terrain(level, ground, &[ivec2(9, 7)], None);
+    /// # }
+    /// ```
+    pub fn paint_level_terrain(&mut self, root: Entity, layer: usize, cells: &[IVec2], name: Option<&str>) -> bool {
+        self.with_cells(root, |level, ctx| level.paint(ctx, root, layer, cells, name))
+            .unwrap_or(false)
+    }
+
+    /// The terrain in `cell` of layer `layer` of the spawned level at `root`:
+    /// what somebody there walks on. `None` where there is no tile of one.
+    pub fn level_terrain(&mut self, root: Entity, layer: usize, cell: IVec2) -> Option<String> {
+        let tile = self.level_tile(root, layer, cell)?;
+        let tileset = self.level_cells(root)?.level.tilesets.get(usize::from(tile.tileset))?;
+        let mut of = tileset.terrains.iter().filter_map(|set| {
+            let at = set.tiles.get(&tile.id)?.middle.checked_sub(1)?;
+            Some(set.terrains.get(usize::from(at))?.name.clone())
+        });
+        of.next()
+    }
+
+    /// From now on, notes which cells of the level at `root` change.
+    pub(crate) fn log_level_tiles(&mut self, root: Entity) {
+        self.with_cells(root, |cells, _| cells.changed = Some(HashMap::new()));
+    }
+
+    /// The cells noted since [`log_level_tiles`](Self::log_level_tiles), with
+    /// their layers' names.
+    pub(crate) fn changed_level_tiles(&self, root: Entity) -> Vec<(String, [i32; 2], Option<LevelTile>)> {
+        let Some(cells) = self.level_cells(root) else {
+            return Vec::new();
+        };
+        let mut out: Vec<_> = cells
+            .changed
+            .iter()
+            .flatten()
+            .filter_map(|(&(layer, cell), tile)| {
+                Some((cells.level.layers.get(layer)?.name.clone(), cell.to_array(), *tile))
+            })
+            .collect();
+        out.sort_unstable_by(|a, b| (&a.0, a.1).cmp(&(&b.0, b.1)));
+        out
+    }
+
+    /// Puts `tiles` back that [`changed_level_tiles`](Self::changed_level_tiles)
+    /// gave.
+    pub(crate) fn bring_level_tiles(&mut self, root: Entity, tiles: &[(String, [i32; 2], Option<LevelTile>)]) {
+        for layer in tiles.chunk_by(|a, b| a.0 == b.0) {
+            if let Some(index) = self.level_layer(root, &layer[0].0) {
+                let cells: Vec<_> = layer
+                    .iter()
+                    .map(|(_, cell, t)| (IVec2::from_array(*cell), *t))
+                    .collect();
+                self.set_level_tiles(root, index, &cells);
+            }
+        }
     }
 
     /// Makes the colliders of the layers of the level at `root` that changed

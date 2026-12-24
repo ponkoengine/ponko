@@ -355,7 +355,11 @@ impl Editor {
         for name in shown.iter().filter(|name| !written.contains(name)) {
             if name == PROJECT {
                 self.know_project();
-            } else {
+            } else if self
+                .project
+                .as_ref()
+                .is_some_and(|p| p.kind(name) == AssetKind::Material)
+            {
                 self.material_shown(name);
             }
         }

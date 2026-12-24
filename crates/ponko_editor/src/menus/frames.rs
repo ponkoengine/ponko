@@ -79,7 +79,7 @@ pub fn screens(editor: &Editor) -> Vec<Screen> {
     let window = editor
         .project
         .as_ref()
-        .and_then(|p| p.window)
+        .and_then(|p| p.sizes.window)
         .unwrap_or([1280.0, 720.0]);
     let mut all = SCREENS.to_vec();
     all[0].size = window;

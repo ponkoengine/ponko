@@ -885,8 +885,9 @@ impl Inner {
         self.drawn_at = 0.0;
         // Only a game that was played leaves something behind.
         if self.role != ReplicationRole::Off {
-            self.resources.iter_mut().for_each(|r| r.restart(world));
-            self.states.iter_mut().for_each(|(_, s)| s.restart(world));
+            let followed = self.role == ReplicationRole::Client;
+            self.resources.iter_mut().for_each(|r| r.restart(world, followed));
+            self.states.iter_mut().for_each(|(_, s)| s.restart(world, followed));
         }
         self.mine.clear();
         self.outbox.clear();

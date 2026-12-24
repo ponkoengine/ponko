@@ -314,6 +314,8 @@ crates/ponko_bench/src/sparse_set.rs | dense_sset_iter | crates/ponko_bench/src/
 # Called by the engine through a trait object or a drop, not by name.
 crates/ponko_ffi/src/asset_sources.rs | CSource::read | crates/ponko_ffi/tests/asset_sources.rs::a_callback_source_is_asked_first_and_freed_once | sanitizers
 crates/ponko_ffi/src/asset_sources.rs | CSource::contains | crates/ponko_ffi/tests/asset_sources.rs::a_contains_callback_locates_gltf_images_without_reading_them | sanitizers
+crates/ponko_ffi/src/dimensions.rs | spawn_scene | examples/cpp/tests.cpp::levels_and_tilemaps | sanitizers
+crates/ponko_ffi/src/levels.rs | enter | examples/cpp/cookbook.cpp::rooms_are_as_they_were_left_also_in_a_save | sanitizers
 crates/ponko_ffi/src/states.rs | ExitCall::drop | crates/ponko_ffi/tests/states.rs::what_belongs_to_a_state_goes_with_it | sanitizers
 crates/ponko_ffi/src/physics3d_stream.rs | impl Send for Rebuild | crates/ponko_ffi/tests/physics3d_streaming.rs::a_c_terrain_rebuild_makes_loaded_tiles_solid_where_they_were | sanitizers
 crates/ponko_ffi/src/physics3d_stream.rs | impl Sync for Rebuild | crates/ponko_ffi/tests/physics3d_streaming.rs::a_c_terrain_rebuild_makes_loaded_tiles_solid_where_they_were | sanitizers
@@ -421,6 +423,7 @@ src/platform/ios.rs | set_pasteboard_text | scripts/ios-simulator.sh | ios
 src/platform/ios.rs | watch_keyboard | src/platform/ios.rs::the_keyboard_frame_follows_its_notifications_and_hiding_keeps_only_its_top | ios
 src/platform/ios.rs | keyboard_end_frame | src/platform/ios.rs::the_keyboard_frame_follows_its_notifications_and_hiding_keeps_only_its_top | ios
 src/platform/ios.rs | set_audio_category | src/platform/ios.rs::every_audio_session_category_is_accepted_by_the_system | ios
+src/platform/motion.rs | less_motion | src/platform/motion.rs::the_system_says_whether_it_reduces_motion | os
 src/platform/android.rs | run_main | scripts/android-emulator.sh | android
 src/platform/android.rs | with_activity_of | scripts/android-emulator.sh | android
 src/platform/android.rs | send_output_to_logcat | scripts/android-emulator.sh | android

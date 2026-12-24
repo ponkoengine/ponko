@@ -63,6 +63,7 @@ pub use crate::input::{
 };
 #[cfg(feature = "3d")]
 pub use crate::interact::{Usable, Used, Uses};
+pub use crate::level_memory::{BelongsToLevel, LevelMemory};
 pub use crate::look::{LevelLook, Look};
 pub use crate::math::Mat4;
 pub use crate::math::{IVec2, IVec3, Quat, UVec2, Vec2, Vec3, Vec4, ivec2, ivec3, uvec2, vec2, vec3, vec4};
@@ -71,7 +72,7 @@ pub use crate::pointer::{Clickable, Draggable};
 pub use crate::profile_scope;
 pub use crate::random::{Random, Rng};
 pub use crate::reflect::{Describe, WorldReflect};
-pub use crate::scene::{Placement, PrefabParts};
+pub use crate::scene::{Placement, PrefabParts, SceneRoot};
 pub use crate::sequence::{Sequence, SequenceDone, SequenceSignal};
 pub use crate::sheet::{SpriteAnimator, SpriteClips, SpriteEvent, SpriteSheet};
 pub use crate::smooth::SmoothMotion;

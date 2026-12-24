@@ -120,8 +120,9 @@ impl ActionMap {
     /// The actions that use `input`, by name: a rebinding page asks before it
     /// gives a key to another one. A key counts wherever it is, also as one
     /// of the four of a movement action, and a binding for any controller
-    /// uses that button of each. Bindings of [one
-    /// player](Self::for_player) don't count.
+    /// uses that button of each. So does a key that is held, tapped twice or
+    /// pressed with another. Bindings of [one player](Self::for_player) don't
+    /// count.
     /// ```
     /// use ponko::prelude::*;
     /// let mut map = ActionMap::default();
@@ -134,42 +135,38 @@ impl ActionMap {
     pub fn actions_using(&self, input: impl Into<PressedInput>) -> Vec<&str> {
         let input = one_name(input.into());
         self.iter()
-            .filter(|(_, action)| action.inputs().iter().any(|used| same(used, &input)))
+            .filter(|(_, action)| action.inputs().iter().any(|used| has(used, &input)))
             .map(|(name, _)| name)
             .collect()
     }
 
-    /// Every key, button and stick that two or more actions use, for a
-    /// rebinding page to point out. It may be what the game wants: one key
-    /// that opens a door and picks things up, or actions of a car and of a
-    /// person. Mouse movement isn't listed, and neither are bindings of [one
+    /// Every key, button and stick that two or more actions of the same
+    /// [`group`](Self::group) use, for a rebinding page to point out. It may
+    /// be what the game wants: one key that opens a door and picks things up.
+    /// A press, a [`Hold`](ButtonBinding::Hold) and a
+    /// [`DoubleTap`](ButtonBinding::DoubleTap) of one key are different
+    /// things. Mouse movement isn't listed, and neither are bindings of [one
     /// player](Self::for_player).
     ///
     /// See [`SharedBinding`] for an example.
     pub fn shared_bindings(&self) -> Vec<SharedBinding> {
-        let used: Vec<(&str, PressedInput)> = self
-            .iter()
-            .flat_map(|(name, action)| action.inputs().into_iter().map(move |input| (name, input)))
-            .collect();
-        let mut shared: Vec<SharedBinding> = Vec::new();
-        for (i, (name, input)) in used.iter().enumerate() {
-            if shared.iter().any(|s| same(&s.input, input)) {
-                continue;
-            }
-            let mut actions = vec![name.to_string()];
-            for (other, also) in &used[i + 1..] {
-                if same(input, also) && !actions.iter().any(|a| a == other) {
-                    actions.push(other.to_string());
+        let mut used: Vec<(Option<&str>, SharedBinding)> = Vec::new();
+        for (name, action) in self.iter() {
+            let group = self.group_of(name);
+            for input in action.inputs() {
+                let there = used.iter_mut().find(|(of, s)| *of == group && same(&s.input, &input));
+                match there {
+                    Some((_, shared)) if shared.actions.iter().any(|a| a == name) => {}
+                    Some((_, shared)) => shared.actions.push(name.to_string()),
+                    None => {
+                        let actions = vec![name.to_string()];
+                        used.push((group, SharedBinding { input, actions }));
+                    }
                 }
             }
-            if actions.len() > 1 {
-                shared.push(SharedBinding {
-                    input: input.clone(),
-                    actions,
-                });
-            }
         }
-        shared
+        let shared = used.into_iter().map(|(_, shared)| shared);
+        shared.filter(|shared| shared.actions.len() > 1).collect()
     }
 }
 
@@ -259,6 +256,17 @@ fn one_name(input: PressedInput) -> PressedInput {
         return PressedInput::Button(ButtonBinding::Gamepad { pad, button });
     }
     input
+}
+
+/// Whether `input` is what is read, or a part of it: `S` of `Ctrl+S`.
+fn has(used: &PressedInput, input: &PressedInput) -> bool {
+    let part = |button: &ButtonBinding| has(&PressedInput::Button(button.clone()), input);
+    same(used, input)
+        || match used {
+            PressedInput::Button(ButtonBinding::Together { hold, press }) => part(hold) || part(press),
+            PressedInput::Button(ButtonBinding::Hold { button, .. } | ButtonBinding::DoubleTap(button)) => part(button),
+            _ => false,
+        }
 }
 
 /// Whether both are read from the same key, button or stick, whatever their

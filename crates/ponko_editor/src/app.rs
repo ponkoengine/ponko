@@ -245,6 +245,7 @@ impl App {
                 self.editor.workspace.files.used(&name);
                 self.editor.preview = Some(preview::Preview::new(name));
             }
+            Request::Reveal(_) if !self.editor.opens_programs => {}
             Request::Reveal(path) => {
                 if let Err(error) = reveal(&path) {
                     self.editor

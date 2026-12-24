@@ -59,7 +59,9 @@ page](options-page.md).
 | `set_volume(bus, 0.0..=1.0)` | The player's slider for a [bus](audio.md), `"master"` for everything. It multiplies the game's own mix: `set_bus_volume` and fades go on as before. |
 | `set_language(code)` | [The language](localization.md) of the `Strings` resource, also when the game loads its tables later. |
 | `set_text_size(0.5..=3.0)` | How large the UI is, times the game's own `ctx.ui.set_scale`. Buttons and spacing grow with the text. `ctx.ui.scale()` is both together. |
-| `set_reduced_motion(Some(true))` | Less movement in menus and wipes. `None` leaves it to the game. |
+| `set_reduced_motion(Some(true))` | Less movement in menus and wipes. `None` leaves it to the game, and else to what they told their system. |
+| `set_captions(false)` | No [captions](captions.md). They are on at first. |
+| `set_press_once("run", true)` | One press starts the action and the next one stops it, for who can't hold a button. The game asks `action_down("run")` as before. |
 | `set_look(LookSettings { .. })` | [Speeds and inversion](actions.md) for looking around, by mouse, stick and finger. |
 | `rebind(action, key)` | [The player's keys](#the-players-keys). |
 | `ctx.set_window_mode(mode)` | [Windowed or full screen](window.md). Size and place are kept too, also when the player drags the window. |
@@ -122,8 +124,8 @@ match ctx.settings.rebind("jump", Key::K) {
 # });
 ```
 
-- A key that another action has is refused, so nobody loses an action without
-  noticing. The game's own default is always allowed, also when two actions
+- A key that another action of the same [group](actions.md#groups) has is
+  refused, so nobody loses an action without noticing. The game's own default is always allowed, also when two actions
   share it.
 - `ctx.settings.reserve(..)` keeps keys for the game: none of them can be given
   to an action.

@@ -260,7 +260,7 @@ of its image in `assets/` (`"texture": "crab.png"`), and setting one loads the
 image; a [sprite-sheet animation](tiles.md#animation) names its sheet's image
 the same way. Sprites of textures made in code (`create_texture`) have no
 file to name, so they're left out of saves. Whole entities with `NotSaved`
-are left out of `save()` too ([levels and saves](tiles.md#levels-and-saves)).
+are left out of `save()` too ([levels and saves](tiles.md#saves-of-a-level-that-doesnt-remember)).
 
 ## The methods
 

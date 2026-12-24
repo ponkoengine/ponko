@@ -6,6 +6,7 @@ use std::fmt::Write as _;
 use serde_json::{Map, Value, json};
 
 use crate::manifest;
+use crate::schema::guess;
 
 /// What a field holds, in the words of the form.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,16 +18,25 @@ pub enum Kind {
     /// A place, a direction or a size.
     Vector,
     Color,
+    // Files of the project, picked from a list.
+    Picture,
+    Sound,
+    Prefab,
+    Level,
 }
 
 impl Kind {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 10] = [
         Self::Number,
         Self::Whole,
         Self::Switch,
         Self::Text,
         Self::Vector,
         Self::Color,
+        Self::Picture,
+        Self::Sound,
+        Self::Prefab,
+        Self::Level,
     ];
 
     pub const fn name(self) -> &'static str {
@@ -37,7 +47,31 @@ impl Kind {
             Self::Text => "Text",
             Self::Vector => "Vector",
             Self::Color => "Color",
+            Self::Picture => "Picture",
+            Self::Sound => "Sound",
+            Self::Prefab => "Prefab",
+            Self::Level => "Level",
         }
+    }
+
+    /// What `#[field(asset = "..")]` calls the kind of file it names.
+    const fn asset(self) -> Option<&'static str> {
+        match self {
+            Self::Picture => Some("image"),
+            Self::Sound => Some("sound"),
+            Self::Prefab => Some("prefab"),
+            Self::Level => Some("level"),
+            _ => None,
+        }
+    }
+
+    /// What shows and sets a value of it in the form.
+    pub fn schema(self, solid: bool) -> Value {
+        let mut schema = guess(&self.start(solid));
+        if let Some(asset) = self.asset() {
+            schema["x-ponko-asset"] = json!(asset);
+        }
+        schema
     }
 
     /// What a new field of it starts as.
@@ -46,7 +80,7 @@ impl Kind {
             Self::Number => json!(1.0),
             Self::Whole => json!(1),
             Self::Switch => json!(true),
-            Self::Text => json!(""),
+            Self::Text | Self::Picture | Self::Sound | Self::Prefab | Self::Level => json!(""),
             Self::Vector if solid => json!([0.0, 0.0, 0.0]),
             Self::Vector => json!([0.0, 0.0]),
             Self::Color => json!({ "r": 1.0, "g": 1.0, "b": 1.0, "a": 1.0 }),
@@ -64,7 +98,9 @@ impl Kind {
             Self::Number => ("f32", number(value)),
             Self::Whole => ("i32", value.as_i64().unwrap_or(0).to_string()),
             Self::Switch => ("bool", (value == &json!(true)).to_string()),
-            Self::Text => ("String", format!("{:?}.into()", value.as_str().unwrap_or_default())),
+            Self::Text | Self::Picture | Self::Sound | Self::Prefab | Self::Level => {
+                ("String", format!("{:?}.into()", value.as_str().unwrap_or_default()))
+            }
             Self::Vector if solid => ("Vec3", format!("vec3({})", numbers(value))),
             Self::Vector => ("Vec2", format!("vec2({})", numbers(value))),
             Self::Color => {
@@ -247,7 +283,7 @@ impl Draft {
         let mut out = String::from("use ponko::prelude::*;\nuse serde::{Deserialize, Serialize};\n\n");
         let fields = self.fields.iter().map(|f| {
             let (kind, value) = f.kind.rust(&f.value, self.solid);
-            (snake(&f.name), kind, value)
+            (snake(&f.name), kind, value, f.kind.asset())
         });
         let fields: Vec<_> = fields.collect();
         // Writing to a `String` can't fail.
@@ -261,14 +297,17 @@ impl Draft {
                 out,
                 "#[derive(Component, Serialize, Deserialize)]\n#[serde(default)]\npub struct {name} {{"
             );
-            for (field, kind, _) in &fields {
+            for (field, kind, _, asset) in &fields {
+                if let Some(asset) = asset {
+                    let _ = writeln!(out, "    #[field(asset = \"{asset}\")]");
+                }
                 let _ = writeln!(out, "    pub {field}: {kind},");
             }
             let _ = writeln!(
                 out,
                 "}}\n\nimpl Default for {name} {{\n    fn default() -> Self {{\n        Self {{"
             );
-            for (field, _, value) in &fields {
+            for (field, _, value, _) in &fields {
                 let _ = writeln!(out, "            {field}: {value},");
             }
             out.push_str("        }\n    }\n}\n");
@@ -419,6 +458,8 @@ mod tests {
             "a_text: \"\".into(),",
             "a_vector: vec2(0.0, 0.0),",
             "a_color: Color::rgb(1.0, 1.0, 1.0),",
+            "    #[field(asset = \"level\")]\n    pub a_level: String,",
+            "a_level: \"\".into(),",
             "pub fn patrol(ctx: &mut Ctx) {",
         ] {
             assert!(code.contains(part), "{part} in\n{code}");

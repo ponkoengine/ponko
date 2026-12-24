@@ -26,6 +26,8 @@ pub enum AssetKind {
     Look,
     /// The project file: the settings of the whole game.
     Project,
+    /// The actions of the game and their keys.
+    Controls,
     Terrain,
     Tilemap,
     /// A menu or a HUD.
@@ -43,12 +45,13 @@ pub enum AssetKind {
 }
 
 impl AssetKind {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Level,
         Self::Prefab,
         Self::Material,
         Self::Look,
         Self::Project,
+        Self::Controls,
         Self::Terrain,
         Self::Tilemap,
         Self::Menu,
@@ -70,6 +73,7 @@ impl AssetKind {
             Self::Material => icons::PALETTE,
             Self::Look => icons::SUN,
             Self::Project => icons::GEAR,
+            Self::Controls => icons::KEYBOARD,
             Self::Terrain => icons::MOUNTAINS,
             Self::Tilemap => icons::GRID_NINE,
             Self::Menu => icons::LAYOUT,
@@ -92,6 +96,7 @@ impl AssetKind {
             Self::Material => "Material",
             Self::Look => "Look",
             Self::Project => "Project Settings",
+            Self::Controls => "Controls",
             Self::Terrain => "Terrain",
             Self::Tilemap => "Tilemap",
             Self::Menu => "Menu",
@@ -116,6 +121,7 @@ impl AssetKind {
             "ponko-look" => Self::Look,
             "ponko-project" => Self::Project,
             "ponko-terrain" => Self::Terrain,
+            ACTIONS => Self::Controls,
             "ponko-ui" => Self::Menu,
             "ponko-ui-theme" => Self::Theme,
             _ => return None,
@@ -205,9 +211,9 @@ pub struct Project {
     pub revision: u64,
     /// Whether the game uses the engine's 3D, for the view of new levels.
     pub solid: bool,
-    /// How much of the world the game's window shows, for the frame drawn in
-    /// 2D levels.
-    pub window: Option<[f32; 2]>,
+    /// The sizes of the game's window, and what its code says of them.
+    pub sizes: Sizes,
+    pub in_code: Sizes,
     /// The features of the engine it is built with, if its manifest says.
     pub engine_features: Option<BTreeSet<String>>,
     news: Receiver<News>,
@@ -237,12 +243,15 @@ impl Project {
             .unwrap_or_else(|| "Project".into());
         let folder = root.join("assets");
         let assets = scan(&folder, &[]);
-        let window = project_window(&folder).or_else(|| {
-            ["src/main.rs", "src/lib.rs"]
-                .iter()
-                .filter_map(|file| std::fs::read_to_string(root.join(file)).ok())
-                .find_map(|source| window_size(&source))
-        });
+        let sources: Vec<String> = ["src/main.rs", "src/lib.rs"]
+            .iter()
+            .filter_map(|file| std::fs::read_to_string(root.join(file)).ok())
+            .collect();
+        let in_code = Sizes {
+            window: sources.iter().find_map(|source| size_in(source, "Game::new(")),
+            art: sources.iter().find_map(|source| size_in(source, ".pixel_art(")),
+        };
+        let sizes = project_file(&folder).map_or(in_code, |(file, _)| in_code.with(&file));
         let open = Arc::new(());
         let (wake, woken) = channel();
         let news = watch(root.clone(), assets.clone(), Arc::downgrade(&open), woken, ctx.clone());
@@ -255,7 +264,8 @@ impl Project {
             solid: manifest
                 .lines()
                 .any(|l| l.trim_start().starts_with("ponko") && l.contains("\"3d\"")),
-            window,
+            sizes,
+            in_code,
             engine_features: manifest::engine_features(&manifest),
             news,
             wake,
@@ -428,14 +438,18 @@ pub fn read_ground(file: &Path) -> Option<ponko::terrain::Heightfield> {
     Some(ponko::terrain::Heightfield::new(&heights.collect::<Vec<_>>(), size))
 }
 
+/// What a file of actions counts as: it has no format, but `bindings`.
+const ACTIONS: &str = "bindings";
+
 /// The text called `format` at the top of a JSON file, wherever it stands
-/// there. Reads no further than that, and keeps nothing else of the file.
+/// there, or [`ACTIONS`]. Reads no further than that, and keeps nothing else of the file.
 fn format_of(file: impl std::io::BufRead) -> Option<String> {
     let mut depth = 0;
     // The text being read, and whether a backslash was before this byte.
     let mut text: Option<(Vec<u8>, bool)> = None;
     let mut last = Vec::new();
     let mut is_format = false;
+    let mut binds = false;
     for byte in file.bytes() {
         let byte = byte.ok()?;
         if let Some((read, escaped)) = &mut text {
@@ -461,12 +475,15 @@ fn format_of(file: impl std::io::BufRead) -> Option<String> {
             b'"' => text = Some((Vec::new(), false)),
             b'{' | b'[' => depth += 1,
             b'}' | b']' => depth -= 1,
-            b':' if depth == 1 => is_format = last == b"format",
+            b':' if depth == 1 => {
+                is_format = last == b"format";
+                binds |= last == ACTIONS.as_bytes();
+            }
             b',' if depth == 1 => is_format = false,
             _ => {}
         }
     }
-    None
+    binds.then(|| ACTIONS.to_string())
 }
 
 /// Looks at the project in `root` about every second and sends what is
@@ -557,19 +574,29 @@ pub fn project_file(assets: &Path) -> Option<(ProjectFile, bool)> {
     Some((project, problems.is_empty()))
 }
 
-/// How much of the world the game's window shows, in the project file of the
-/// folder `assets`: the window's size, or the size of the art for pixel art.
-fn project_window(assets: &Path) -> Option<[f32; 2]> {
-    let (project, _) = project_file(assets)?;
-    let window = project.window;
-    Some(window.pixel_art.or(window.size)?.as_vec2().to_array())
+/// How large the game's window is, as far as somebody said it.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Sizes {
+    /// In points: the room its menus have.
+    pub window: Option<[f32; 2]>,
+    /// The size its pixel art is made for.
+    pub art: Option<[f32; 2]>,
 }
 
-/// The same of a game without a project file: the size in
-/// `.pixel_art(320, 180)` or `Game::new("...", 800, 600)`, also from a
-/// constant.
-fn window_size(source: &str) -> Option<[f32; 2]> {
-    size_in(source, ".pixel_art(").or_else(|| size_in(source, "Game::new("))
+impl Sizes {
+    /// The same where `file` says nothing else.
+    pub fn with(self, file: &ProjectFile) -> Self {
+        Self {
+            window: file.window.size.map(|size| size.as_vec2().to_array()).or(self.window),
+            art: file.window.pixel_art.map(|size| size.as_vec2().to_array()).or(self.art),
+        }
+    }
+
+    /// How much of the world the window shows: with pixel art that much of
+    /// it, however large the window is.
+    pub fn world(self) -> Option<[f32; 2]> {
+        self.art.or(self.window)
+    }
 }
 
 /// The last two arguments of the first `call` that isn't in a comment.
@@ -627,31 +654,37 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_window_size_is_read_from_the_source() {
-        assert_eq!(window_size(r#"Game::new("A, b", 1280, 720)"#), Some([1280.0, 720.0]));
+    fn the_sizes_of_the_window_are_read_from_the_source() {
+        let window = |source: &str| size_in(source, "Game::new(");
+        assert_eq!(window(r#"Game::new("A, b", 1280, 720)"#), Some([1280.0, 720.0]));
         let template =
             "pub const ARENA: Vec2 = Vec2::new(800.0, 600.0);\nGame::new(TITLE, ARENA.x as u32, ARENA.y as u32)";
-        assert_eq!(window_size(template), Some([800.0, 600.0]));
-        assert_eq!(window_size("fn main() {}"), None);
-        // Pixel art: that much of the world, however large the window is.
+        assert_eq!(window(template), Some([800.0, 600.0]));
+        assert_eq!(window("fn main() {}"), None);
         let art = "const VIEW: Vec2 = vec2(320.0, 180.0);\nGame::new(\"A\", 1280, 720)\n    .pixel_art(VIEW.x as u32, VIEW.y as u32)";
-        assert_eq!(window_size(art), Some([320.0, 180.0]));
+        assert_eq!(size_in(art, ".pixel_art("), Some([320.0, 180.0]));
         let comment = "// Pixel art? Add `.pixel_art(320, 180)`\nGame::new(\"A\", 800, 600)";
-        assert_eq!(window_size(comment), Some([800.0, 600.0]));
+        assert_eq!(size_in(comment, ".pixel_art("), None);
     }
 
+    /// The level's frame shows as much of the world as the game does, and a
+    /// menu has the room of the window.
     #[test]
-    fn the_window_size_of_a_project_file_counts_more() {
-        let assets = std::env::temp_dir().join(format!("ponko-editor-window-{}", std::process::id()));
-        std::fs::create_dir_all(&assets).unwrap();
-        assert_eq!(project_window(&assets), None, "a game without one");
-        let text = r#"{ "format": "ponko-project", "version": 1, "window": { "size": [960, 540] } }"#;
-        std::fs::write(assets.join("project.json"), text).unwrap();
-        assert_eq!(project_window(&assets), Some([960.0, 540.0]));
-        let text = text.replace("[960, 540]", "[960, 540], \"pixel_art\": [320, 180]");
-        std::fs::write(assets.join("project.json"), text).unwrap();
-        assert_eq!(project_window(&assets), Some([320.0, 180.0]));
-        std::fs::remove_dir_all(&assets).unwrap();
+    fn pixel_art_changes_what_the_level_shows_and_not_the_room_for_menus() {
+        let read = |window: &str| {
+            let text = format!(r#"{{ "format": "ponko-project", "version": 1, "window": {window} }}"#);
+            ProjectFile::parse(&text).unwrap().0
+        };
+        let code = Sizes {
+            window: Some([800.0, 600.0]),
+            art: None,
+        };
+        let sizes = code.with(&read(r#"{ "size": [960, 540], "pixel_art": [320, 180] }"#));
+        assert_eq!(sizes.window, Some([960.0, 540.0]));
+        assert_eq!(sizes.world(), Some([320.0, 180.0]));
+        let sizes = code.with(&read(r#"{ "pixel_art": [320, 180] }"#));
+        assert_eq!(sizes.window, Some([800.0, 600.0]));
+        assert_eq!(code.with(&read("{}")).world(), Some([800.0, 600.0]));
     }
 
     #[test]
@@ -672,6 +705,11 @@ mod tests {
         assert_eq!(format(first).as_deref(), Some("ponko-prefab"));
         assert_eq!(format(r#"{ "name": "format", "a": "ponko-world" }"#.into()), None);
         assert_eq!(format(r#"{ "in": { "format": "ponko-world" } }"#.into()), None);
+        let actions = format(r#"{ "groups": [], "bindings": { "jump": 1 } }"#.into());
+        assert_eq!(
+            actions.as_deref().and_then(AssetKind::of_format),
+            Some(AssetKind::Controls)
+        );
     }
 
     #[test]

@@ -443,6 +443,7 @@ impl UiImmediateFrame<'_> {
     }
 }
 
+/// # Tool windows
 impl crate::ctx::Ctx {
     /// The immediate widgets (panel, label, button, toggle, slider, progress
     /// bar) for debug overlays and
