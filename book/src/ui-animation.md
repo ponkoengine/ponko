@@ -226,10 +226,17 @@ each frame; flex layouts copy nothing.)
 
 ## Reduced motion
 
-`ui.set_reduced_motion(true)` makes state and screen transitions happen at
-once, for players who ask for less movement; a settings screen can offer
-it. Tweens and timelines the game plays still run: check
-`ui.reduced_motion()` before playing decoration.
+Players who get sick from movement tell their system once: macOS, Windows, iOS,
+Android, GNOME, KDE and browsers have a switch for it. The engine follows it in
+a game with a window, and state and screen transitions happen at once then.
+Tweens and timelines the game plays still run: check `ui.reduced_motion()`
+before playing decoration.
+
+`ui.set_reduced_motion(on)` is the game's own word and goes before the
+system's. The player's word goes before both:
+`ctx.settings.set_reduced_motion(Some(on))`, which the
+[options page](options-page.md) offers. Tests and other headless runs don't ask
+the system.
 
 ## In tests
 

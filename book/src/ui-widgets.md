@@ -264,7 +264,8 @@ the names with `input.` and the name of the picture that goes with them:
 | `input.mouse.left`, `input.mouse.right` | Left Mouse, Right Mouse |
 | `input.pad.playstation.south`, `input.pad.xbox.south` | Cross, A |
 | `input.gesture.swipe_up` | Swipe Up |
-| `input.joystick.button` | Joystick {number} |
+| `input.joystick.button`, `input.joystick.hat` | Joystick {number}, Joystick hat {number} {direction} |
+| `input.joystick.up`, and `down`, `left`, `right` | up |
 
 [`ctx.binding_label`](actions.md#what-a-binding-is-called) gives the same name
 for a text of your own.

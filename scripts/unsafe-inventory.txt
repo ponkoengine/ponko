@@ -421,6 +421,7 @@ src/platform/ios.rs | set_pasteboard_text | scripts/ios-simulator.sh | ios
 src/platform/ios.rs | watch_keyboard | src/platform/ios.rs::the_keyboard_frame_follows_its_notifications_and_hiding_keeps_only_its_top | ios
 src/platform/ios.rs | keyboard_end_frame | src/platform/ios.rs::the_keyboard_frame_follows_its_notifications_and_hiding_keeps_only_its_top | ios
 src/platform/ios.rs | set_audio_category | src/platform/ios.rs::every_audio_session_category_is_accepted_by_the_system | ios
+src/platform/motion.rs | less_motion | src/platform/motion.rs::the_system_says_whether_it_reduces_motion | os
 src/platform/android.rs | run_main | scripts/android-emulator.sh | android
 src/platform/android.rs | with_activity_of | scripts/android-emulator.sh | android
 src/platform/android.rs | send_output_to_logcat | scripts/android-emulator.sh | android

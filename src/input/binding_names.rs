@@ -96,7 +96,7 @@ impl BindingNames {
         let text = |key: &str| strings.filter(|s| s.contains(key)).map(|s| s.get(key).into_owned());
         self.listening = text(LISTENING.0).unwrap_or_else(|| LISTENING.1.to_string());
         let gestures = super::Gesture::ALL.map(|g| gesture_name(g).0);
-        let others = ["joystick.button", "joystick.hat"].map(String::from);
+        let others = ["button", "hat", "up", "right", "down", "left"].map(|name| format!("joystick.{name}"));
         for name in Glyph::all().map(Glyph::name).chain(gestures).chain(others) {
             if let Some(word) = text(&format!("input.{name}")) {
                 self.words.insert(name, word);
@@ -138,10 +138,12 @@ impl BindingNames {
             ButtonBinding::Joystick { button, .. } => self
                 .word("joystick.button", "Joystick {number}")
                 .replace("{number}", &button.saturating_add(1).to_string()),
-            ButtonBinding::JoystickHat { hat, direction, .. } => self
-                .word("joystick.hat", "Joystick hat {number} {direction}")
-                .replace("{number}", &hat.saturating_add(1).to_string())
-                .replace("{direction}", ["↑", "→", "↓", "←"][direction as usize]),
+            ButtonBinding::JoystickHat { hat, direction, .. } => {
+                let way = ["up", "right", "down", "left"][direction as usize];
+                self.word("joystick.hat", "Joystick hat {number} {direction}")
+                    .replace("{number}", &hat.saturating_add(1).to_string())
+                    .replace("{direction}", &self.word(&format!("joystick.{way}"), way))
+            }
         }
     }
 

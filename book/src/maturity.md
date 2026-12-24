@@ -29,7 +29,7 @@ are written in `STABILITY.md`; here they are again:
   `python3 scripts/maturity.py` fails when a chapter or a top-level module
   has no level, and regenerates the list and the module docs (`--write`).
 
-Chapters: 0 proven, 94 tested, 12 experimental.
+Chapters: 0 proven, 94 tested, 13 experimental.
 
 ## Chapters
 
@@ -101,6 +101,7 @@ Chapters: 0 proven, 94 tested, 12 experimental.
 | [Saves and settings](storage.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) (their saves and progress files, from the package) | browser storage is not part of a recorded browser run. Also missing: a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
 | [Player settings](player-settings.md) | **experimental** | Coin Dash uses them | a recorded run in a window and in a browser. Rust only |
 | [Options page](options-page.md) | **experimental** | Coin Dash uses it | a recorded run with a controller, a phone and a screen reader. Rust only |
+| [Captions](captions.md) | **experimental** | none yet | a game that uses them. Rust only |
 | [Reflection: components as JSON](reflection.md) | **tested** | none | a reference game that uses it |
 | [Randomness, determinism and saving](determinism.md) | **tested** | Ember Hop's autopilot gives the same result on Linux, macOS and Windows with `physics-determinism` | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
 | [Spatial queries](spatial.md) | **tested** | none (the Legions showcase uses it) | a reference game that uses it |
@@ -157,6 +158,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::attach` | **tested** | [Attachments: things that follow things](attachments.md) |
 | `ponko::audio` | **tested** | [Sound](audio.md) |
 | `ponko::camera` | **tested** | [Several cameras: split screen and minimaps](viewports.md) |
+| `ponko::captions` | **experimental** | [Captions](captions.md) |
 | `ponko::collision` | **tested** | [3D physics: bodies, terrain, characters and vehicles](physics3d.md) |
 | `ponko::color` | **tested** | [Drawing](drawing.md) |
 | `ponko::console` | **tested** | [Tools and agents: the control endpoint](control.md) |

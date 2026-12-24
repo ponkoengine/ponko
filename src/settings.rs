@@ -42,7 +42,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use std::any::Any;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What belongs to the player, and may go with them to another computer.
 pub(crate) const PLAYER_FILE: &str = "settings.json";
@@ -103,6 +103,9 @@ struct Player {
     language: Option<String>,
     text_size: Option<f32>,
     reduced_motion: Option<bool>,
+    captions: Option<bool>,
+    /// Actions that a press starts and the next one stops.
+    press_once: BTreeSet<String>,
     look: Option<LookSettings>,
 }
 
@@ -145,7 +148,6 @@ impl<T: Copy + PartialEq> Laid<T> {
 /// What the game has where the player chose something else.
 #[derive(Default)]
 struct Under {
-    reduced_motion: Laid<bool>,
     look: Laid<LookSettings>,
     vsync: Laid<bool>,
     frame_limit: Laid<Option<f32>>,
@@ -277,6 +279,8 @@ impl Player {
             language: field(fields, "language"),
             text_size: field(fields, "text_size").map(text_size),
             reduced_motion: field(fields, "reduced_motion"),
+            captions: field(fields, "captions"),
+            press_once: field(fields, "press_once").unwrap_or_default(),
             look: field(fields, "look"),
         }
     }
@@ -287,6 +291,10 @@ impl Player {
         put(fields, "language", &self.language);
         put(fields, "text_size", &self.text_size);
         put(fields, "reduced_motion", &self.reduced_motion);
+        put(fields, "captions", &self.captions);
+        if !self.press_once.is_empty() {
+            put(fields, "press_once", &self.press_once);
+        }
         put(fields, "look", &self.look);
     }
 }
@@ -446,9 +454,54 @@ impl Settings {
 
     /// The player wants less movement in menus and wipes, or all of it
     /// ([`Ui::set_reduced_motion`](crate::ui::Ui::set_reduced_motion)).
-    /// `None` leaves it to the game.
+    /// `None` leaves it to the game, and else to what they told their system.
     pub fn set_reduced_motion(&mut self, reduced: Option<bool>) {
         self.player.reduced_motion = reduced;
+        self.touched();
+    }
+
+    /// Whether the player has [captions](crate::captions): yes, until they
+    /// turn them off.
+    pub fn captions(&self) -> bool {
+        self.player.captions.unwrap_or(true)
+    }
+
+    /// The player wants to read what a sound says, or not to.
+    /// ```
+    /// use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     assert!(ctx.settings.captions());
+    ///     ctx.settings.set_captions(false);
+    ///     assert!(!ctx.settings.captions());
+    /// });
+    /// ```
+    pub fn set_captions(&mut self, on: bool) {
+        self.player.captions = Some(on).filter(|on| !on);
+        self.touched();
+    }
+
+    /// Whether a press of `action` starts it and the next one stops it.
+    pub fn press_once(&self, action: &str) -> bool {
+        self.player.press_once.contains(action)
+    }
+
+    /// The player needs not hold the button of `action` (run, crouch, aim):
+    /// one press starts it and the next one stops it. The game reads
+    /// [`action_down`](crate::input::Input::action_down) as before.
+    /// ```
+    /// use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     ctx.input.set_action("run", Action::button(Key::LeftShift));
+    ///     ctx.settings.set_press_once("run", true);
+    ///     assert!(ctx.settings.press_once("run"));
+    /// });
+    /// ```
+    pub fn set_press_once(&mut self, action: &str, on: bool) {
+        if on {
+            self.player.press_once.insert(action.to_string());
+        } else {
+            self.player.press_once.remove(action);
+        }
         self.touched();
     }
 
@@ -672,12 +725,8 @@ impl Ctx {
         } = &mut self.settings;
         self.audio.set_player_volumes(&player.volume, MASTER);
         self.ui.set_player_scale(player.text_size.unwrap_or(1.0));
-        if let Some(on) = under
-            .reduced_motion
-            .over(self.ui.reduced_motion(), player.reduced_motion)
-        {
-            self.ui.set_reduced_motion(on);
-        }
+        self.ui.motion_wish(player.reduced_motion);
+        self.input.set_press_once(&player.press_once);
         if let Some(look) = under.look.over(self.input.look, player.look) {
             self.input.look = look;
         }
