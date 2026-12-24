@@ -17,7 +17,7 @@ use crate::render::Material;
 use crate::render::gpu_textures::TextureTable;
 use crate::render::gpu3d::material_input_rules::MaterialInputMode;
 use crate::render::traffic::{Counted, NewBuffer, Upload};
-use crate::three::{GpuMaterialDesc, GpuMaterialInputs, MaterialTextures, MeshData, linear};
+use crate::three::{GpuMaterialDesc, GpuMaterialInputs, InFront, MaterialTextures, MeshData, linear};
 use ponko_base::slots::{INDEX_MASK, write_slot};
 
 /// Reserved by the handle allocator. Draw-state caches use u32::MAX for
@@ -31,6 +31,8 @@ pub(super) struct Resources {
     pub(super) materials: Vec<GpuMaterial>,
     /// Live materials which need opaque HDR color.
     pub(super) refractors: usize,
+    /// Live materials that show through what is before them.
+    pub(super) in_front: usize,
     /// Whether some material can show a screen-space reflection, worked out
     /// again after a material or shader changed (`None`; see
     /// `Renderer3D::anything_glossy`).
@@ -752,6 +754,7 @@ impl Resources {
         shader: (u32, MaterialInputMode),
     ) {
         self.refractors += usize::from(desc.refracts);
+        self.in_front += usize::from(desc.in_front != InFront::No);
         self.glossy = None;
         self.noted.push(id & INDEX_MASK);
         let material = self.build_material(device, desc, textures, shader);
@@ -783,6 +786,7 @@ impl Resources {
             shader,
             transparent: desc.transparent,
             refracts: desc.refracts,
+            in_front: desc.in_front,
             glossy: desc.glossy(),
             cutout: desc.cutout,
             double_sided: desc.double_sided,
@@ -830,6 +834,8 @@ impl Resources {
         let new_extra = (old_mode != mode).then(|| self.extra_material(device, mode, desc.inputs.as_ref(), textures));
         let material = &self.materials[slot];
         self.refractors = self.refractors + usize::from(desc.refracts) - usize::from(material.refracts);
+        self.in_front =
+            self.in_front + usize::from(desc.in_front != InFront::No) - usize::from(material.in_front != InFront::No);
         self.glossy = None;
         self.noted.push(slot as u32);
         let changed_blend = material.transparent != desc.transparent;
@@ -887,6 +893,7 @@ impl Resources {
         material.shader = shader;
         material.transparent = desc.transparent;
         material.refracts = desc.refracts;
+        material.in_front = desc.in_front;
         material.glossy = desc.glossy();
         material.cutout = desc.cutout;
         material.double_sided = desc.double_sided;
@@ -900,7 +907,9 @@ impl Resources {
             return;
         }
         self.glossy = None;
-        self.refractors -= usize::from(self.materials[(id & INDEX_MASK) as usize].refracts);
+        let old = &self.materials[(id & INDEX_MASK) as usize];
+        self.refractors -= usize::from(old.refracts);
+        self.in_front -= usize::from(old.in_front != InFront::No);
         if self.freed_material.is_none() {
             let default = GpuMaterialDesc::new(&crate::three::MaterialDesc::default());
             self.freed_material = Some(self.build_material(device, &default, textures, (0, MaterialInputMode::Legacy)));
@@ -1324,6 +1333,7 @@ pub(super) struct GpuMaterial {
     pub(super) shader: u32,
     pub(super) transparent: bool,
     pub(super) refracts: bool,
+    pub(super) in_front: InFront,
     /// Whether its own values can make it smooth enough to show what is on
     /// screen in it (its shader may too: `ShaderPipelines::sets_roughness`).
     pub(super) glossy: bool,

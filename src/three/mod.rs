@@ -428,6 +428,34 @@ pub enum Blend {
     Additive = 3,
 }
 
+/// Whether a material shows through what stands before it
+/// ([`MaterialDesc::in_front`]): the preview of a road or a wall while the
+/// player places it behind trees and houses, an outline of what they picked.
+///
+/// ```
+/// use ponko::prelude::*;
+/// use ponko::render::{InFront, MaterialDesc};
+/// // Full strength where it is in the open, a third of it where a house
+/// // or a hill hides it.
+/// let preview = MaterialDesc::color(Color::hex(0x40D060A0))
+///     .with_unlit(true)
+///     .with_in_front(InFront::Faint(0.35));
+/// assert_eq!(preview.in_front, InFront::Faint(0.35));
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[non_exhaustive]
+pub enum InFront {
+    /// Hidden by whatever is before it, as everything else is.
+    #[default]
+    No,
+    /// Drawn whole over everything solid and see-through.
+    Always,
+    /// Drawn whole where nothing hides it, and at this share of its
+    /// strength (0 to 1) where something does, so it shows which part is
+    /// covered. Two draws instead of one.
+    Faint(f32),
+}
+
 /// Additional inputs for a 3D material shader that opts into custom inputs
 /// ([`MaterialDesc::custom_inputs`]).
 ///
@@ -565,6 +593,19 @@ pub struct MaterialDesc {
     /// Stencil test and writes; `None` (the default) is none. See
     /// [`Stencil`] for when they happen and the drawing order they keep.
     pub stencil: Option<Stencil>,
+    /// Whether it shows through what stands before it, for previews of what
+    /// is being placed. Default [`InFront::No`]. With another value the
+    /// material is drawn after everything solid and see-through and before
+    /// the interface, far to near among its like, and as a see-through one:
+    /// its alpha counts whatever its [`blend`](Self::blend), it casts no
+    /// shadow, and water and fog behind it don't see it. Models and instance
+    /// batches take it; a crowd and the first-person view model draw it as
+    /// `No`. It can't have a [`stencil`](Self::stencil) too. While the game
+    /// has such a material, the camera's
+    /// [`occlusion_culling`](Camera3D::occlusion_culling) rests, as it would
+    /// leave out what is hidden: free the material when nothing is being
+    /// placed if you use that.
+    pub in_front: InFront,
     /// The model's colour ([`Model::color`]) tints only part of the mesh:
     /// as far as each corner's vertex colour alpha says, 1 tinted, 0 not
     /// (the shirt of a character, the paint of a car), so one material
@@ -731,6 +772,7 @@ impl Default for MaterialDesc {
             custom_arrays: [None; 3],
             custom_inputs: None,
             stencil: None,
+            in_front: InFront::No,
             masked_tint: false,
             unlit: false,
             fog_limit: 1.0,
@@ -812,6 +854,9 @@ impl MaterialDesc {
         custom_inputs: Option<MaterialInputs> => with_custom_inputs;
         /// Sets [`stencil`](Self::stencil), the stencil test and writes.
         stencil: Option<Stencil> => with_stencil;
+        /// Sets [`in_front`](Self::in_front): shown through what stands
+        /// before it.
+        in_front: InFront => with_in_front;
         /// Sets [`masked_tint`](Self::masked_tint): the model's colour
         /// tints only where the vertex colour's alpha is 1.
         masked_tint: bool => with_masked_tint;
@@ -2001,6 +2046,9 @@ pub(crate) struct Assets3D {
     /// What each material was last made or updated with: what clips that
     /// animate a material start from.
     pub material_descs: std::collections::HashMap<u32, MaterialDesc>,
+    /// How many of them show through what stands before them
+    /// ([`MaterialDesc::in_front`]).
+    pub in_front: usize,
     pub shader_ids: ponko_base::slots::SlotCounter,
     pub compute_ids: ponko_base::slots::SlotCounter,
     pub effect_ids: ponko_base::slots::SlotCounter,
@@ -2077,6 +2125,14 @@ pub(crate) struct PartNames {
 }
 
 impl Assets3D {
+    /// Notes what material `id` is made of now.
+    pub(crate) fn keep_desc(&mut self, id: u32, desc: MaterialDesc) {
+        self.in_front += usize::from(desc.in_front != InFront::No);
+        if let Some(old) = self.material_descs.insert(id, desc) {
+            self.in_front -= usize::from(old.in_front != InFront::No);
+        }
+    }
+
     /// The names of the parts of the mesh in `slot`, to look up in a
     /// [`ModelMaterials`]; empty when none has a name.
     pub(crate) fn part_keys(&self, slot: u32) -> &[u32] {
