@@ -197,7 +197,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::sequence` | **tested** | [Sequences: one thing after another](sequences.md) |
 | `ponko::server` | **tested** | [Dedicated servers](servers.md) |
 | `ponko::sheet` | **tested** | [Sprite sheets, animation, tilemaps](tiles.md) |
-| `ponko::shown` | **experimental** | [Drawing inside another program](viewports.md#a-game-that-runs-on-its-own) |
+| `ponko::shown` | **experimental** | its own rustdoc |
 | `ponko::skeleton2d` | **tested** | [2D skeletons: bones, skinned sprites and blending](skeleton2d.md) |
 | `ponko::smooth` | **experimental** | its own rustdoc |
 | `ponko::spatial` | **tested** | [Spatial queries](spatial.md) |
