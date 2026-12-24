@@ -130,6 +130,13 @@ pub fn surface(doc: &Document, stage: &Stage, ray: &Ray, may: impl Fn(Id) -> boo
     Some((ray.at(hit.distance), hit.normal))
 }
 
+/// How high the terrain is above or below `at`, of those that `may` be.
+pub fn terrain(doc: &Document, stage: &Stage, at: Vec3, may: impl Fn(Id) -> bool) -> Option<f32> {
+    let down = Ray::new(at.with_y(at.y + 1000.0), Vec3::NEG_Y);
+    let ground = |id| doc.component(id, "TerrainFile").is_some() && may(id);
+    surface(doc, stage, &down, ground).map(|(at, _)| at.y)
+}
+
 /// The first of what `may` be that `ray` meets, and where.
 pub fn hit(doc: &Document, stage: &Stage, ray: &Ray, may: impl Fn(Id) -> bool) -> Option<(Id, Hit)> {
     let mut best: Option<(Id, Hit)> = None;
