@@ -772,6 +772,32 @@ fn games_build_and_move_3d_worlds_from_c() {
 }
 
 #[test]
+fn simple_shapes_have_the_measures_asked_for() {
+    unsafe {
+        for (data, half) in [
+            (ponko_mesh_data_cuboid(v3(4.0, 0.2, 2.0)), v3(2.0, 0.1, 1.0)),
+            (ponko_mesh_data_capsule(1.8, 0.35), v3(0.35, 0.9, 0.35)),
+            (ponko_mesh_data_cylinder(2.0, 0.25), v3(0.25, 1.0, 0.25)),
+            (ponko_mesh_data_cone(1.0, 0.5), v3(0.5, 0.5, 0.5)),
+            (ponko_mesh_data_torus(1.0, 0.2), v3(1.2, 0.2, 1.2)),
+        ] {
+            let mut view = std::mem::zeroed::<PonkoMeshView>();
+            assert_eq!(ponko_mesh_data_view(data, &mut view), PONKO_OK);
+            let points = std::slice::from_raw_parts(view.positions, view.vertex_count);
+            let most = |of: fn(&PonkoVec3) -> f32| points.iter().map(of).fold(0.0, f32::max);
+            for (got, want) in [
+                (most(|p| p.x), half.x),
+                (most(|p| p.y), half.y),
+                (most(|p| p.z), half.z),
+            ] {
+                assert!((got - want).abs() < 1e-5, "{got} for {want}");
+            }
+            ponko_mesh_data_free(data);
+        }
+    }
+}
+
+#[test]
 fn mesh_data_round_trips_and_is_checked() {
     let positions = [v3(0.0, 0.0, 0.0), v3(1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0)];
     unsafe {
