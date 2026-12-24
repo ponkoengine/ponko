@@ -1,7 +1,7 @@
 //! The Tiles panel: the layers of the map that is painted, the tiles to
 //! paint with, and what the chosen ones are.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 
 use eframe::egui::{
@@ -69,6 +69,8 @@ struct TilesPanel {
     renaming: Option<(u32, String, bool)>,
     /// The pictures there were before one was dropped.
     before: Option<Vec<String>>,
+    /// The pictures that got more rows, and how large they are now.
+    grown: HashSet<(PathBuf, IVec2)>,
     search: String,
 }
 
@@ -639,6 +641,16 @@ impl TilesPanel {
             let text = format!("{name} is missing. Its tiles are seen as numbers, and stay.");
             sections::note(ui, icons::WARNING, t.warn, &text);
         }
+        if let Some(size) = image
+            .as_ref()
+            .and_then(|image| sheet::picture(ui.ctx(), image))
+            .map(|p| p.size())
+        {
+            let size = ivec2(size[0] as i32, size[1] as i32);
+            if set.is_ours() && size != set.image_size() {
+                self.grown(ui, editor, target, set, size);
+            }
+        }
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = space::XS;
             ui.set_height(30.0);
@@ -667,6 +679,53 @@ impl TilesPanel {
                 self.zoom *= 1.5;
             }
         });
+    }
+
+    /// The picture has another size than it had. Rows below are taken in at
+    /// once: all tiles stay which they are.
+    fn grown(&mut self, ui: &mut Ui, editor: &mut Editor, target: &Target, set: &Set, size: IVec2) {
+        let by = Cuts {
+            tile: set.tile(),
+            margin: set.margin(),
+            spacing: set.spacing(),
+        };
+        let fits = sets::fits(size, by.tile, by.margin, by.spacing);
+        let same = fits.x == set.columns() && fits.y >= set.rows();
+        let next = maps::get(&target.file).ok().map(|map| maps::sets(&map, &target.file));
+        let next = next
+            .into_iter()
+            .flatten()
+            .map(|other| other.first)
+            .filter(|first| *first > set.first)
+            .min();
+        let room = next.is_none_or(|next| set.first + (fits.x * fits.y) as u32 <= next);
+        // Once, so that it can be undone.
+        if same && room && self.grown.insert((target.file.clone(), size)) {
+            if let (Some(change), Some(level)) =
+                (set.change(|json| sets::cut_again(json, size, by)), editor.level_mut())
+            {
+                level.doc.edit("Take In New Tiles", |tx| tx.map(change));
+            }
+            return;
+        }
+        if same && room {
+            let mut take = false;
+            ui.horizontal(|ui| {
+                ui.label("Its picture has more tiles now.");
+                take = widgets::small_button(ui, "Take Them In").clicked();
+            });
+            if take {
+                self.grown.remove(&(target.file.clone(), size));
+            }
+            return;
+        }
+        let text = if same {
+            "Its picture has more tiles than there are numbers for before the next picture."
+        } else {
+            "Its picture has another width: tiles that are painted would become others."
+        };
+        ui.add_space(6.0);
+        sections::note(ui, icons::WARNING, theme(ui).warn, text);
     }
 
     /// The picture of the tiles, to choose from.

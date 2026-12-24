@@ -48,9 +48,9 @@ fn a_map_keeps_what_the_editor_doesnt_know_and_changes_only_what_is_painted() {
     let files = BTreeSet::from([file.clone()]);
     let change = paint(&file, 2, &[(ivec2(1, 0), 7 | FLIP_X)]);
     apply(&change, true);
-    assert!(is_dirty(&files));
+    assert_eq!(unsaved(&files).len(), 1);
     save(&files).unwrap();
-    assert!(!is_dirty(&files));
+    assert!(unsaved(&files).is_empty());
     let mut before: Value = serde_json::from_str(TILED).unwrap();
     let mut after: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
     assert_eq!(

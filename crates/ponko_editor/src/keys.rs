@@ -504,6 +504,27 @@ pub fn of_tool(ctx: &Context, id: &str, solid: bool) -> Vec<(String, &'static st
             (command.to_string(), "Let go of corners and edges"),
             ("Esc".into(), "Put it away"),
         ]),
+        crate::painter::TILES => {
+            rows.extend([
+                ("B R L F S E".into(), "Brush, rectangle, line, fill, select, eraser"),
+                ("Right click".into(), "Pick a tile; a drag picks several"),
+                ("Shift click".into(), "A line from the last tile"),
+                (format!("{command} Shift drag"), "A rectangle, with any of them"),
+                ("X Y Z".into(), "Flip and turn; Shift Z the other way"),
+                ("D".into(), "Any of the chosen tiles, by chance"),
+                (format!("{command} 1 to 9"), "Keep the chosen tiles"),
+                ("1 to 9".into(), "Take them again"),
+                ("Alt wheel".into(), "The next layer"),
+                ("H".into(), "Other layers as clear as this one"),
+                ("W".into(), "Select equal tiles that touch"),
+                ("Shift, Alt".into(), "Select more, or less"),
+                (format!("{command} C X V"), "Copy, cut and paste the selected"),
+                ("Delete".into(), "Empty the selected cells"),
+                (format!("{} drag", key("view.hand")), "Move the view"),
+                ("Esc".into(), "Stop painting"),
+            ]);
+            return rows;
+        }
         "select" => rows.extend([
             ("Click".into(), "Select; again for what is behind"),
             ("Drag →".into(), "Select what is all inside"),

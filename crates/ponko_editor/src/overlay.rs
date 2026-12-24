@@ -14,7 +14,7 @@ use crate::options::{Options, Shading};
 use crate::panels::hierarchy;
 use crate::theme::{self, size, space, theme};
 use crate::view::{Camera, Kind};
-use crate::{entities, icons, keys, level_view, overrides, settings, stage, tools, widgets};
+use crate::{entities, icons, keys, level_view, overrides, painter, settings, stage, tools, widgets};
 
 /// A group of buttons that floats over the view.
 fn island(ui: &mut Ui, at: Rect, right: bool, add: impl FnOnce(&mut Ui)) -> Rect {
@@ -379,7 +379,14 @@ fn choice(ui: &mut Ui, editor: &mut Editor, text: &str, id: &str, on: bool, name
 fn steps_menu(ui: &mut Ui, editor: &mut Editor, kind: Kind) {
     // As wide as the rows of steps are.
     ui.set_max_width(310.0);
+    let tile = editor.level().and_then(|level| level.stage_now()?.tile_size());
     let options = &mut editor.workspace.options;
+    if let Some(tile) = tile.filter(|_| kind == Kind::Flat) {
+        let on = (options.step_2d - tile.x).abs() < 1e-4;
+        if word_button(ui, &format!("As Large as a Tile, {}", tile.x), on).clicked() {
+            options.step_2d = tile.x;
+        }
+    }
     match kind {
         Kind::Flat => row(ui, "Move", &mut options.step_2d, &[1.0, 4.0, 8.0, 16.0, 32.0, 64.0], ""),
         Kind::Solid => row(ui, "Move", &mut options.step_3d, &[0.1, 0.25, 0.5, 1.0, 2.0, 5.0], ""),
@@ -529,7 +536,10 @@ fn status(ui: &Ui, editor: &Editor, level: &Level, response: &Response, rect: Re
     }
     if let (Kind::Flat, Some(at)) = (camera.kind, response.hover_pos()) {
         let at = camera.to_world(vec2(at.x - rect.left(), at.y - rect.top()), size);
-        left.push(format!("pointer {:.0}, {:.0}", at.x, at.y));
+        match painter::with(|p| p.over).filter(|_| editor.tool == painter::TILES) {
+            Some(cell) => left.push(format!("cell {}, {}", cell.x, cell.y)),
+            None => left.push(format!("pointer {:.0}, {:.0}", at.x, at.y)),
+        }
     }
     let step = stage::grid_step(camera, &editor.workspace.options);
     let right = match camera.kind {

@@ -375,4 +375,72 @@ mod tests {
             .collect();
         assert!(row.contains(&1) && row.contains(&2) && !row.contains(&0));
     }
+
+    /// A project with a picture of 4 x 2 tiles, called `name`.
+    fn project(name: &str) -> crate::project::Project {
+        let root = crate::settings::folder().unwrap().join("painter").join(name);
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("assets/art")).unwrap();
+        std::fs::write(root.join("Cargo.toml"), "[package]\nname = \"tiles\"\n").unwrap();
+        for (file, light) in [("ground", 40), ("walls", 90)] {
+            let mut picture = image::RgbaImage::new(64, 32);
+            for (x, y, pixel) in picture.enumerate_pixels_mut() {
+                let edge = x % 16 == 0 || y % 16 == 0;
+                pixel.0 = [if edge { 255 } else { light + (x / 16 * 20) as u8 }, 60, 30, 255];
+            }
+            picture.save(root.join(format!("assets/art/{file}_16x16.png"))).unwrap();
+        }
+        crate::project::Project::open(&root, &eframe::egui::Context::default()).unwrap()
+    }
+
+    /// An empty map with the tiles of picture `art`.
+    fn map_of(project: &crate::project::Project, name: &str, art: &str) -> Target {
+        let (tiles, count) = start::tileset(project, art).unwrap();
+        assert_eq!(count, 8);
+        let file = project.file(name);
+        let mut map = Map::new(ivec2(16, 16));
+        assert_eq!(map.add_set(&file, &tiles, count), 1);
+        crate::settings::write_file(&file, &map.text(false)).unwrap();
+        let (name, at) = (name.to_string(), Vec2::ZERO);
+        Target { id: 1, file, name, at }
+    }
+
+    fn tiles(target: &Target) -> Vec<(IVec2, u32)> {
+        let map = maps::get(&target.file).unwrap();
+        let mut list: Vec<_> = map.grids[&map.layers()[0].id].tiles().collect();
+        list.sort_by_key(|(cell, _)| (cell.y, cell.x));
+        list
+    }
+
+    #[test]
+    fn an_area_is_moved_and_pasted_into_another_map_and_each_is_undone_in_one_step() {
+        let project = project("areas");
+        let one = map_of(&project, "maps/one.tmj", "art/ground_16x16.png");
+        let two = map_of(&project, "maps/two.tmj", "art/walls_16x16.png");
+        let mut doc = Document::new();
+        let layer = maps::get(&one.file).unwrap().layers()[0].id;
+        let cells = [(ivec2(0, 0), 3), (ivec2(1, 0), 4)];
+        let (change, _) = painted(&maps::get(&one.file).unwrap(), &one.file, layer, cells);
+        doc.edit("Paint", |tx| tx.map(change.unwrap()));
+
+        let mut painter = Painter {
+            chosen: cells.iter().map(|(cell, _)| *cell).collect(),
+            ..Painter::default()
+        };
+        painter.move_chosen(&mut doc, &one, layer, ivec2(1, 0), false);
+        assert_eq!(tiles(&one), [(ivec2(1, 0), 3), (ivec2(2, 0), 4)]);
+        assert!(painter.copy(&one, layer));
+        doc.undo();
+        assert_eq!(tiles(&one), cells);
+
+        // The other map gets the tileset, and other numbers for its tiles.
+        assert!(painter.paste(&mut doc, &two));
+        let map = maps::get(&two.file).unwrap();
+        let sets = maps::sets(&map, &two.file);
+        assert_eq!(sets.len(), 2);
+        assert_eq!(painter.stamp.cells, [sets[1].first + 2, sets[1].first + 3]);
+        drop(map);
+        doc.undo();
+        assert_eq!(maps::sets(&maps::get(&two.file).unwrap(), &two.file).len(), 1);
+    }
 }

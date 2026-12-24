@@ -671,6 +671,7 @@ impl Paint {
             return;
         }
         let line = Stroke::new(1.5, t.accent);
+        let copies = view.ui.input(|i| i.modifiers.alt);
         if lie.width(view) < 3.0 {
             let [a, b] = [
                 list.iter().copied().reduce(IVec2::min),
@@ -683,6 +684,10 @@ impl Paint {
         let mut fill = egui::Mesh::default();
         for cell in list {
             let rect = lie.rect(view, cell + by, cell + by);
+            if by != IVec2::ZERO && !copies {
+                // They won't be here any more.
+                fill.add_colored_rect(lie.rect(view, cell, cell), t.view_2d.gamma_multiply(0.75));
+            }
             fill.add_colored_rect(rect, t.accent.gamma_multiply(0.16));
             for (side, a, b) in [
                 (IVec2::NEG_Y, rect.left_top(), rect.right_top()),

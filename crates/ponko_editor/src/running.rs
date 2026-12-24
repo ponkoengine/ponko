@@ -16,9 +16,12 @@ use serde_json::{Map, Value, json};
 use crate::components::{self, Edit};
 use crate::document::{Document, Entity, Id, words};
 use crate::editor::{Editor, Request};
+use crate::level::Level;
 use crate::log::Level as Weight;
 use crate::many::{self, Began, How};
+use crate::maps;
 use crate::overrides;
+use crate::stage::maps::as_tile;
 
 /// How long what somebody set stands against what the game says.
 const MINE: Duration = Duration::from_millis(300);
@@ -153,6 +156,8 @@ pub struct Running {
     began: Levels,
     sent: Levels,
     loads: u64,
+    /// What of the tile maps the game has, by when it was painted.
+    painted: u64,
     /// The levels' changes seen so far.
     seen: HashMap<String, u64>,
     selected: Option<(String, Vec<Id>)>,
@@ -431,6 +436,41 @@ fn set(entity: Id, component: &str, path: &str, value: &Value) -> Value {
     json!({ "entity": entity, "component": component, "value": whole })
 }
 
+/// The parameters of `level.set_tiles` for what was painted in a level
+/// since `seen`. Other changes of a map reach the game when it is saved.
+fn maps_into_game(level: &Level, seen: &mut u64) -> Vec<Value> {
+    let now = maps::now();
+    if *seen == now {
+        return Vec::new();
+    }
+    let mut calls = Vec::new();
+    for &id in level.doc.ids() {
+        let Some(file) = level.stage_now().and_then(|stage| stage.map_file(id)) else {
+            continue;
+        };
+        let (maps::Since::Painted(list), Ok(map)) = (maps::since(file, *seen), maps::get(file)) else {
+            continue;
+        };
+        let firsts: Vec<u32> = maps::sets(&map, file).iter().map(|set| set.first).collect();
+        let layers = map.layers();
+        for painted in list {
+            let Some(layer) = layers.iter().find(|layer| layer.id == painted.layer) else {
+                continue;
+            };
+            let cell = |(cell, gid): &(ponko::prelude::IVec2, u32)| match as_tile(*gid, &firsts) {
+                Some(tile) => json!([cell.x, cell.y, tile.tileset, tile.id, tile.flip]),
+                None => json!([cell.x, cell.y]),
+            };
+            for some in painted.cells.chunks(10_000) {
+                let cells: Vec<Value> = some.iter().map(cell).collect();
+                calls.push(json!({ "entity": id, "layer": layer.index, "cells": cells }));
+            }
+        }
+    }
+    *seen = now;
+    calls
+}
+
 // The editor -------------------------------------------------------------
 
 impl Editor {
@@ -483,6 +523,7 @@ impl Editor {
             views: old.views,
             apart: old.apart,
             sent: old.began.clone(),
+            painted: maps::now(),
             began: old.began,
             selected: old.selected,
             ..Running::default()
@@ -661,6 +702,10 @@ impl Editor {
             return;
         };
         let doc = &level.doc;
+        let calls = maps_into_game(level, &mut self.running.painted);
+        for call in calls {
+            self.runner.call(self.running.player, "level.set_tiles", call);
+        }
         if self.running.seen.insert(name.clone(), doc.revision()) == Some(doc.revision()) {
             return;
         }

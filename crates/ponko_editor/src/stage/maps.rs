@@ -54,7 +54,7 @@ const CELLS: i32 = 2048;
 
 /// The tile of cell `gid` as the engine says it, by where the numbers of
 /// each tileset begin.
-fn as_tile(gid: u32, firsts: &[u32]) -> Option<LevelTile> {
+pub fn as_tile(gid: u32, firsts: &[u32]) -> Option<LevelTile> {
     let number = cells::tile(gid);
     if number == 0 {
         return None;
@@ -195,6 +195,33 @@ impl Stage {
     /// The file of the map that entity `id` shows.
     pub fn map_file(&self, id: Id) -> Option<&std::path::Path> {
         self.maps.shown.get(&id).map(|shown| shown.file.as_path())
+    }
+
+    /// The size of the tiles of the first map there is.
+    pub fn tile_size(&self) -> Option<Vec2> {
+        let shown = self.maps.shown.values().next()?;
+        Some(maps::get(&shown.file).ok()?.tile())
+    }
+
+    /// The corner of a tile of map `id` that is nearest to `at`.
+    pub fn tile_corner(&self, id: Id, at: Vec2) -> Option<Vec2> {
+        let shown = self.maps.shown.get(&id)?;
+        let from = self.spot(id)?.flat?.position;
+        let map = maps::get(&shown.file).ok()?;
+        let tile = map.tile();
+        let layers = map.layers();
+        let near = layers
+            .iter()
+            .filter(|layer| layer.parallax == Vec2::ONE)
+            .filter_map(|layer| {
+                let grid = map.grids.get(&layer.id)?;
+                let origin = from + layer.offset;
+                let corner = ((at - origin) / tile).round();
+                let first = corner.as_ivec2() - 1;
+                let there = cells::area(first, first + 1).any(|cell| grid.get(cell) != 0);
+                there.then_some(origin + corner * tile)
+            });
+        near.min_by(|a, b| a.distance(at).total_cmp(&b.distance(at)))
     }
 
     /// Has the layers of a map but one be faint, and some not seen at all.
