@@ -2341,11 +2341,10 @@ impl Game {
     /// If the game has no state of type `S` yet: call [`state`](Self::state) first.
     #[track_caller]
     pub fn play_from<S: crate::state::States>(self, state: S) -> Self {
-        let mut transitions = self.transitions::<S>("play_from").borrow_mut();
+        let transitions = self.transitions::<S>("play_from");
         if crate::played::asked(crate::played::LEVEL).is_some() {
-            transitions.begins = Some(state);
+            transitions.borrow_mut().begins = Some(state);
         }
-        drop(transitions);
         self
     }
 
