@@ -457,15 +457,17 @@ fn the_wheel_and_the_mouse_are_sources_of_actions() {
     let (mut frame, mut turned) = (0, Vec2::ZERO);
     Game::new("wheel", 320, 240)
         .headless_frames(true)
-        .insert_resource(Presses::default())
-        .setup(move |ctx: &mut Ctx| ctx.input.set_actions(map.clone()))
+        .setup(move |ctx: &mut Ctx| {
+            ctx.world.insert_resource(Presses::default());
+            ctx.input.set_actions(map.clone());
+        })
         .sim_system(|ctx: &mut Ctx| {
             if ctx.input.action_pressed("next") {
                 ctx.world.resource_mut::<Presses>().0 += 1;
             }
         })
         .system(move |ctx: &mut Ctx| {
-            turned += ctx.input.action_axis2("aim") * ctx.dt();
+            turned += ctx.input.action_axis2("aim") * ctx.time.dt();
             let presses = ctx.world.resource::<Presses>().0;
             let wheel = |ctx: &mut Ctx, x, y| ctx.input.feed(InputEvent::MouseWheel(vec2(x, y)));
             match frame {
@@ -491,7 +493,7 @@ fn the_wheel_and_the_mouse_are_sources_of_actions() {
                 6 => {
                     ctx.input.feed(InputEvent::MouseMotion(vec2(30.0, 10.0)));
                     let speed = ctx.input.action_axis2("aim");
-                    assert!((speed * ctx.dt() - vec2(0.06, -0.02)).length() < 1e-4, "{speed}");
+                    assert!((speed * ctx.time.dt() - vec2(0.06, -0.02)).length() < 1e-4, "{speed}");
                 }
                 7 => assert_eq!(ctx.input.action_axis2("aim"), Vec2::ZERO),
                 _ => {}

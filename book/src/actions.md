@@ -84,9 +84,9 @@ map.axis2("aim", (mouse, GamepadStick::Right));
 | --- | --- | --- |
 | `WheelStep` in a `button` | pressed in the frame the wheel turns a step; two steps in one frame are one press | `action_pressed` |
 | `WheelAxis` in an `axis` | the steps turned this frame, up or right positive: 0, 1, 2, or parts of a step from a trackpad | as an amount, without the frame's time |
-| `MouseMotion` in an `axis2` | a speed: 1 at 1000 mouse units a second, more when the hand is faster | like a stick, times `ctx.dt()` |
+| `MouseMotion` in an `axis2` | a speed: 1 at 1000 mouse units a second, more when the hand is faster | like a stick, times `ctx.time.dt()` |
 
-The mouse's movement is a speed so that `value * speed * ctx.dt()` turns a
+The mouse's movement is a speed so that `value * speed * ctx.time.dt()` turns a
 camera with the mouse and with a stick, and by the same angle at every frame
 rate. `scale` is the player's sensitivity. Keep each player's in the binding
 (`invert_x` and `invert_y` too), or for a camera use the

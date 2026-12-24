@@ -374,7 +374,7 @@ pub enum Axis2Binding {
     /// let mouse = Axis2Binding::Mouse { scale: 2.0, invert_x: false, invert_y: true };
     /// map.axis2("aim", (mouse, GamepadStick::Right));
     /// # fn aim(ctx: &mut Ctx, angles: &mut Vec2) {
-    /// *angles += ctx.input.action_axis2("aim") * 3.0 * ctx.dt();
+    /// *angles += ctx.input.action_axis2("aim") * 3.0 * ctx.time.dt();
     /// # }
     /// ```
     Mouse {

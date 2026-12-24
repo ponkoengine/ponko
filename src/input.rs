@@ -1202,7 +1202,8 @@ impl Input {
 
     /// Movement, wheel, text and gesture amounts for the next tick start now.
     fn drop_tick_movement(&mut self) {
-        let moved = std::mem::replace(&mut self.moved.tick, self.unmoved()).turned() && self.actions.reads_movement();
+        let moved = self.moved.tick.turned() && self.actions.reads_movement();
+        self.moved.tick = self.unmoved();
         self.typed_text.tick.clear();
         self.controllers.touchpad_events.tick.clear();
         if self.touch.end_tick_amounts() || moved {
