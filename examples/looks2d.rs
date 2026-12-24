@@ -107,6 +107,8 @@ fn main() {
             let mut wave: Option<(Vec2, f32)> = None;
             move |ctx: &mut Ctx| {
                 let key = |key| ctx.input.key_pressed(key);
+                let clicked = ctx.input.mouse_pressed(MouseButton::Left);
+                let mouse = ctx.mouse_world();
                 let look = &mut ctx.gfx.post2d;
                 if key(Key::Num1) {
                     look.bloom = 0.7 - look.bloom;
@@ -126,8 +128,8 @@ fn main() {
                 if key(Key::U) {
                     look.include_ui = !look.include_ui;
                 }
-                if ctx.input.mouse_pressed(MouseButton::Left) {
-                    wave = Some((ctx.mouse_world(), 0.0));
+                if clicked {
+                    wave = Some((mouse, 0.0));
                 }
                 look.effects.clear();
                 if let Some((at, age)) = &mut wave {
