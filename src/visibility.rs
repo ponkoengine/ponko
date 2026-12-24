@@ -1,9 +1,10 @@
 //! "I spawned it and I can't see it": why an entity isn't on the screen
 //! ([`Ctx::why_not_visible`]).
 //!
-//! **Maturity: experimental**, no guide chapter of its own (it is in "When something goes wrong").
-//! Game: none. Tests: `tests/why_not_visible.rs`. Platforms: Linux, macOS and Windows, headless (the
-//! workspace tests in the list of checks). Graphics: not involved. Missing: what a shader leaves out.
+//! **Maturity: experimental**, no guide chapter. The guide's "When something goes wrong" starts
+//! with it. Game: none. Tests: `tests/why_not_visible.rs`. Platforms: Linux, macOS and Windows,
+//! headless (the workspace tests in the list of checks). Graphics: not involved. Missing: what a
+//! shader leaves out.
 //!
 //! What the drawing code skips, it skips without a word, for speed. The
 //! checks here go through the same rules for one entity, when asked, so a new

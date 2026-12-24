@@ -3,7 +3,6 @@
 //! the hierarchy, which is only about the view.
 
 use eframe::egui::{self, RichText, Ui};
-use ponko::Entity;
 use ponko::visibility::Why;
 
 use crate::document::Id;
@@ -91,7 +90,7 @@ fn reasons(level: &mut Level, id: Id) -> Vec<(String, Option<Fix>)> {
     if !out.is_empty() {
         return out;
     }
-    let Some(seen) = level.engine().map(|ctx| ctx.why_not_visible(Entity::from_bits(id))) else {
+    let Some(seen) = level.why_not_visible(id) else {
         return out;
     };
     for reason in seen.reasons {
