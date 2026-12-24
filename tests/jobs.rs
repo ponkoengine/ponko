@@ -381,3 +381,24 @@ fn reloading_freed_geometry_reuses_materials_and_preserves_edits() {
         }
     });
 }
+
+/// One system starts the work, another takes what came out.
+#[test]
+fn a_job_can_wait_in_a_resource() {
+    #[derive(Default)]
+    struct Next(Option<ponko::streaming::Job<u32>>);
+
+    let world = Game::new("t", 1, 1)
+        .system(|ctx: &mut Ctx| {
+            if let Some(sum) = ctx.world.resource_mut::<Next>().0.as_mut().and_then(|job| job.take()) {
+                ctx.world.insert_resource(sum);
+                ctx.quit();
+            }
+        })
+        .headless_frames(true)
+        .run_headless_with(100_000, |ctx| {
+            ctx.world
+                .insert_resource(Next(Some(ponko::streaming::Job::spawn(|| (1..=10).sum()))));
+        });
+    assert_eq!(*world.resource::<u32>(), 55);
+}
