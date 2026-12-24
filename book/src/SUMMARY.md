@@ -13,6 +13,7 @@
   - [Platformer](kit-platformer.md)
   - [Top-down](kit-top-down.md)
   - [Adventure](kit-adventure.md)
+  - [First person](kit-first-person.md)
 - [A game of building](builder-games.md)
 - [Cookbook: small recipes](cookbook/index.md)
   - [Moving things](cookbook/moving.md)
@@ -96,6 +97,7 @@
 - [Loading screens: asset groups with progress](loading.md)
 - [Streaming: memory budgets and loading without waiting](streaming.md)
 - [Data files: tune without restarting](data-files.md)
+- [Tables from a spreadsheet](tables.md)
 - [Import settings: what an asset is meant to be](import.md)
 - [Asset sources: assets that don't live in `assets/`](asset-sources.md)
   - [Mods: what players can add and change](mods.md)
@@ -113,6 +115,7 @@
 
 - [Spatial queries](spatial.md)
 - [Pathfinding with flow fields](pathfinding.md)
+- [Fog of war](fog.md)
 - [Game AI: behaviour trees and utility scoring](ai.md)
 - [Declared system access](system-access.md)
 - [Parallel systems](parallel-systems.md)
@@ -120,6 +123,7 @@
 
 # Multiplayer
 
+- [A small game with friends](friends.md)
 - [Multiplayer: pick a model](multiplayer.md)
   - [Replication: the server owns the world](replication.md)
   - [Levels in multiplayer](shared-levels.md)

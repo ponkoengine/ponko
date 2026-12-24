@@ -335,7 +335,8 @@ impl Profiler {
             quit = true;
         }
         self.since_refresh += sample.frame_ms / 1000.0;
-        if self.since_refresh >= REFRESH || self.stats.frames == 0 || quit {
+        // The first frame has no time yet: there is none before it.
+        if self.since_refresh >= REFRESH || self.stats.avg_ms <= 0.0 || quit {
             self.since_refresh = 0.0;
             self.refresh(systems, gpu_passes, not_timed, render);
         }
@@ -1093,6 +1094,17 @@ mod tests {
         assert_eq!(step(&[("PONKO_BENCH", "100"), ("PONKO_BENCH_STEP", "0")]), None);
         assert_eq!(step(&[("PONKO_BENCH", "100"), ("PONKO_BENCH_STEP", "x")]), None);
         assert_eq!(step(&[("PONKO_BENCH_STEP", "20")]), None);
+    }
+
+    #[test]
+    fn a_game_that_just_started_has_frame_times() {
+        let mut p = settings(&[]);
+        for ms in [0.0, 4.0] {
+            p.record(sample(ms), &[], &[], &[], None, RenderStats::default());
+        }
+        let stats = p.stats();
+        assert_eq!((stats.frames, stats.max_ms), (2, 4.0));
+        assert!(stats.avg_ms > 0.0);
     }
 
     fn sample(ms: f32) -> FrameSample {

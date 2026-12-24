@@ -533,6 +533,21 @@ using nav_crowd_stats = PonkoNavCrowdStats;
 /// How a nav agent got on in the last navigation step (Rust `NavAgent::status` and its neighbours), from
 /// ctx::nav_state: a PonkoNavAgentStatus, its velocity and the distance left.
 using nav_agent_state = PonkoNavAgentState;
+/// How the fog of war looks (Rust `FogLook`): `ponko_fog_look_default()` is the usual one; see ctx::fog_show.
+using fog_look = PonkoFogLook;
+/// What an entity sees in the fog of war, and for whom (Rust `Sight` and `Team`): `range` world units far,
+/// `cone` degrees wide around where it faces, from `above` levels over the ground, for `team` (0 to 31).
+struct sight {
+    float range = 10;
+    float cone = 360;
+    std::uint32_t above = 0;
+    std::uint32_t team = 0;
+};
+/// What a team knows of a place in the fog of war: whether it sees it now, and whether it ever has.
+struct fog_known {
+    bool visible = true;
+    bool explored = true;
+};
 /// How a group goes to its places and stands there (Rust `Formation` and `Arrangement`), for ctx::order_move.
 struct arrangement {
     /// PONKO_FORMATION_LOOSE (around the target), PONKO_FORMATION_ROWS or PONKO_FORMATION_KEEP (as they stand).
@@ -1124,6 +1139,8 @@ struct query_filter3d {
     collision_groups groups = ponko_collision_groups_all();
     /// Sees sensors as well.
     bool sensors = false;
+    /// Meets characters with hit zones by those (filter3d::shots).
+    bool shots = false;
 };
 /// What a 3D ray or shape cast hit (Rust `Hit3D`): entity, point, normal and distance in meters.
 using hit3d = PonkoHit3D;
@@ -1131,6 +1148,15 @@ using hit3d = PonkoHit3D;
 using point_hit3d = PonkoPointHit3D;
 /// How deep a shape sinks into one 3D collider and the way out (ctx::penetrations3d; Rust `d3::Penetration`).
 using penetration3d = PonkoPenetration3D;
+/// The built-in `Car` component (Rust `d3::Car`): a car that drives, with the numbers of its kind. Make one with
+/// road_car, sports_car, kart_car or truck_car, spawn it with a transform3d on the ground, and set its `input`
+/// each tick. The physics step gives it its body, collider and wheels.
+using car = PonkoCar;
+/// What the driver of a car does: `throttle` and `steer` from -1 to 1, `handbrake`.
+using car_input = PonkoCarInput;
+/// The built-in `WheelModel` component (Rust `d3::WheelModel`): draws a wheel of the car its entity is attached
+/// to. Make one with wheel_model_of. Parts of a model named `wheel_fl` ... `wheel_rr` need none.
+using wheel_model = PonkoWheelModel;
 /// The built-in `Vehicle3D` component (Rust `Vehicle3D`): up to 8 raycast wheels holding up a dynamic body's
 /// chassis, facing -Z. Make one with vehicle().
 using vehicle3d = PonkoVehicle3D;
@@ -1515,8 +1541,69 @@ inline vehicle3d vehicle(std::initializer_list<wheel3d> wheels) {
         if (ponko_vehicle3d_add_wheel(&v, w) != PONKO_OK) throw std::invalid_argument("a vehicle has at most 8 wheels");
     return v;
 }
+/// An ordinary car: 1200 kg, front-wheel drive, 45 m/s. `size` is width, height and length of the whole car.
+inline car road_car(vec3 size) { return ponko_car_road(size); }
+/// A fast one: 70 m/s, rear-wheel drive, wide tyres.
+inline car sports_car(vec3 size) { return ponko_car_sports(size); }
+/// A small, light one: 180 kg, 22 m/s.
+inline car kart_car(vec3 size) { return ponko_car_kart(size); }
+/// A heavy, slow one: 6000 kg, 25 m/s.
+inline car truck_car(vec3 size) { return ponko_car_truck(size); }
+/// `c` with its wheels at these places, at most 8: those in front of the middle steer.
+inline car with_wheels(car c, std::initializer_list<vec3> places) {
+    if (places.size() > 8) throw std::invalid_argument("a car has at most 8 wheels");
+    c.wheel_count = 0;
+    for (const vec3& place : places) c.wheels[c.wheel_count++] = place;
+    return c;
+}
+/// Whether it has been lying on its roof or its side, still, for two seconds. Set its `righting` to put it on
+/// its wheels.
+inline bool upside_down(const car& c) { return c.fallen >= 2.0f; }
+/// Draws wheel number `wheel` of a car (0 front left, 1 front right, 2 rear left, 3 rear right), with a model
+/// that has to be turned by `turned` for its axle to be along X.
+inline wheel_model wheel_model_of(std::uint32_t wheel, quat turned = ponko_quat_identity()) { return {wheel, turned}; }
 /// Where to draw `w` for a chassis at `chassis`: steer, spin and suspension travel included.
 inline transform3d wheel_pose(const wheel3d& w, const transform3d& chassis) { return ponko_wheel3d_pose(&w, chassis); }
+/// Where a character can be hit (Rust `d3::HitZones`): zones that move with its animation, for queries with
+/// filter3d::shots. Give them to it with ctx::set_hit_zones.
+/// `hit_zones::humanoid().cuboid("shield", "LeftHand", {0.1f, 1.2f, 0.8f})`.
+class hit_zones {
+public:
+    /// None yet.
+    hit_zones() = default;
+    /// `head`, `torso`, `arms` and `legs` of a human, found by the names of its bones.
+    static hit_zones humanoid() { hit_zones z; z.humanoid_ = true; return z; }
+    /// With a zone `name` along the bone that starts at `joint`, `radius` meters thick.
+    hit_zones capsule(std::string name, std::string joint, float radius) const {
+        return with({std::move(name), std::move(joint), PONKO_ZONE_CAPSULE, radius, {}, {}});
+    }
+    /// With a ball `name` around `joint`.
+    hit_zones sphere(std::string name, std::string joint, float radius) const {
+        return with({std::move(name), std::move(joint), PONKO_ZONE_SPHERE, radius, {}, {}});
+    }
+    /// With a box `name` around `joint`, its sides along the character's own directions as it stands at rest.
+    hit_zones cuboid(std::string name, std::string joint, vec3 size) const {
+        return with({std::move(name), std::move(joint), PONKO_ZONE_CUBOID, 0.0f, size, {}});
+    }
+    /// Moves the zone added last by `offset` from its joint, in the same directions.
+    hit_zones offset(vec3 offset) const {
+        hit_zones z = *this;
+        if (!z.zones_.empty()) z.zones_.back().offset = offset;
+        return z;
+    }
+    /// Calls `f` with what ponko_ctx_set_hit_zones takes.
+    template<class F> void raw(F f) const {
+        std::vector<PonkoHitZone> list;
+        for (const zone& z : zones_)
+            list.push_back({z.name.c_str(), z.joint.c_str(), z.shape, z.radius, z.size, z.offset});
+        f(humanoid_, list.data(), list.size());
+    }
+private:
+    struct zone { std::string name, joint; std::uint32_t shape; float radius; vec3 size, offset; };
+    hit_zones with(zone z) const { hit_zones all = *this; all.zones_.push_back(std::move(z)); return all; }
+    bool humanoid_ = false;
+    std::vector<zone> zones_;
+};
 /// One bone of a ragdoll (Rust `RagdollBone`): the joint it starts at and
 /// the capsule standing in for it, which runs to the joint's first child.
 /// `ragdoll_bone("spine", 0.1f).swing(0.5f)`.
@@ -1596,6 +1683,9 @@ struct filter2d {
 /// What a 3D query sees: every solid collider (no sensors) by default.
 struct filter3d {
     query_filter3d raw{};
+    /// For bullets, arrows and swords: characters with hit_zones are hit at the head, the torso, the arms and
+    /// the legs as they move, not at the capsule they walk with (Rust `QueryFilter::shots`).
+    static filter3d shots() { filter3d f; f.raw.shots = true; return f; }
     /// Looks through `e` (say, the one casting). Each call adds one, up to eight; more throw
     /// std::invalid_argument: put them on a collision layer of their own.
     filter3d& exclude(entity e) { detail::exclude(raw.exclude, e, false); return *this; }
@@ -2163,6 +2253,7 @@ inline query_filter_ex query_filter_ex_of(const filter3d& f) {
     x.exclude = f.raw.exclude;
     x.groups = f.raw.groups;
     x.sensors = f.raw.sensors;
+    x.shots = f.raw.shots;
     return x;
 }
 
@@ -3342,6 +3433,8 @@ protected:
         else if constexpr (std::is_same<T, joint2d>::value) status = ponko_joint2d_component(world, &id);
         else if constexpr (std::is_same<T, surface>::value) status = ponko_surface_component(world, &id);
         else if constexpr (std::is_same<T, contact_modifier3d>::value) status = ponko_contact_modifier3d_component(world, &id);
+        else if constexpr (std::is_same<T, car>::value) status = ponko_car_component(world, &id);
+        else if constexpr (std::is_same<T, wheel_model>::value) status = ponko_wheel_model_component(world, &id);
         else if constexpr (std::is_same<T, vehicle3d>::value) status = ponko_vehicle3d_component(world, &id);
         else if constexpr (std::is_same<T, terrain_collider>::value) status = ponko_terrain_collider_component(world, &id);
         else if constexpr (std::is_same<T, collider_focus>::value) status = ponko_collider_focus_component(world, &id);
@@ -11799,6 +11892,60 @@ public:
         detail::check(ponko_ctx_order_done(raw_, order, &done));
         return done;
     }
+    /// Puts fog of war over a map of `width` by `height` cells (Rust `FogOfWar`), beginning at `origin`; with
+    /// `on_ground` they lie on the ground of a 3D world, and every place in the fog is an x and a z. `walls`
+    /// (empty: none) has a byte for each cell, row by row: other than 0, nobody sees through. `levels` (empty:
+    /// flat) has the height of each cell's ground in steps: one sees up to one's own height.
+    void fog_start(std::uint32_t width, std::uint32_t height, float cell_size, vec2 origin = {0, 0},
+                   bool on_ground = false, const std::vector<std::uint8_t>& walls = {},
+                   const std::vector<std::uint8_t>& levels = {}) {
+        const std::size_t cells = std::size_t(width) * height;
+        if ((!walls.empty() && walls.size() != cells) || (!levels.empty() && levels.size() != cells))
+            throw std::invalid_argument("fog_start: walls and levels have a byte for each cell");
+        detail::check(ponko_ctx_fog_start(raw_, width, height, cell_size, origin, on_ground,
+                                          walls.empty() ? nullptr : walls.data(),
+                                          levels.empty() ? nullptr : levels.data()));
+    }
+    /// Takes the fog away: nothing is dark or hidden any more.
+    void fog_stop() { detail::check(ponko_ctx_fog_stop(raw_)); }
+    /// Makes a cell of the fog's map a wall, or no longer one: a door.
+    void fog_set_wall(std::uint32_t x, std::uint32_t y, bool wall) {
+        detail::check(ponko_ctx_fog_set_wall(raw_, x, y, wall));
+    }
+    /// Gives `e` eyes in the fog, from where its transform is; std::nullopt takes them away.
+    void fog_set_sight(entity e, std::optional<sight> eyes) {
+        PonkoSight c{};
+        if (eyes) c = {eyes->range, eyes->cone, eyes->above, eyes->team};
+        detail::check(ponko_ctx_fog_set_sight(raw_, e, eyes ? &c : nullptr));
+    }
+    /// Draws `e`, of team `team`, only while the team on the screen sees it: an enemy (Rust `HiddenInFog`).
+    void fog_hide(entity e, std::uint32_t team, bool hidden = true) {
+        detail::check(ponko_ctx_fog_hide(raw_, e, team, hidden));
+    }
+    /// Draws `e`, of team `team`, as the team on the screen saw it last: a building that reaches `radius`
+    /// around its middle (Rust `RememberedInFog`). A negative radius stops it.
+    void fog_remember(entity e, std::uint32_t team, float radius = 0) {
+        detail::check(ponko_ctx_fog_remember(raw_, e, team, radius));
+    }
+    /// What `team` knows of a place as of the end of the last tick (Rust `FogOfWar::visible` and `explored`).
+    fog_known fog_at(std::uint32_t team, vec2 at) const {
+        fog_known known;
+        detail::check(ponko_ctx_fog_at(raw_, team, at, &known.visible, &known.explored));
+        return known;
+    }
+    /// Whether the fog on this screen hides `e`: ask before drawing something of your own over an enemy.
+    bool hidden_in_fog(entity e) const {
+        bool hidden = false; detail::check(ponko_ctx_hidden_in_fog(raw_, e, &hidden)); return hidden;
+    }
+    /// `team` has seen everything within `radius` of `at` from now on: a map that fills in.
+    void fog_reveal(std::uint32_t team, vec2 at, float radius) {
+        detail::check(ponko_ctx_fog_reveal(raw_, team, at, radius));
+    }
+    /// Whose fog this machine draws, and how (Rust `FogPicture`): what these teams see together. With no
+    /// teams everything is seen, for a replay or a player who is out.
+    void fog_show(const std::vector<std::uint32_t>& teams, const fog_look& look = ponko_fog_look_default()) {
+        detail::check(ponko_ctx_fog_show(raw_, teams.data(), teams.size(), &look));
+    }
     /// How `e`'s agent got on in the last navigation step (Rust `NavAgent::status`, `velocity` and
     /// `remaining_distance`): its `status` is a PonkoNavAgentStatus. std::nullopt if `e` is not an agent.
     std::optional<nav_agent_state> nav_state(entity e) const {
@@ -14395,6 +14542,22 @@ public:
         detail::check(status);
         return c;
     }
+    /// Lets shots hit `e` by these zones (Rust `d3::HitZones`), in place of those it has; empty ones take
+    /// them away. `e` has the skeleton, or its model is attached to it.
+    void set_hit_zones(entity e, const hit_zones& zones) {
+        zones.raw([&](bool humanoid, const PonkoHitZone* list, std::size_t n) {
+            detail::check(ponko_ctx_set_hit_zones(raw_, e, humanoid, list, n));
+        });
+    }
+    /// The name of the zone a shot hit: "head", "torso", ..., "" for all that has none (Rust `d3::Hit::zone`).
+    std::string hit_zone(const hit3d& hit) const {
+        std::size_t n = 0;
+        detail::check(ponko_ctx_hit_zone(raw_, bits(hit.entity), hit.zone, nullptr, 0, &n));
+        std::string name(n + 1, '\0');
+        detail::check(ponko_ctx_hit_zone(raw_, bits(hit.entity), hit.zone, &name[0], name.size(), &n));
+        name.resize(n);
+        return name;
+    }
     /// Hands `e`'s skeleton over to physics (Rust `Ctx::start_ragdoll`): a
     /// body per bone, jointed to the nearest chosen ancestor. The bodies are
     /// linked at once, so you can push them straight away. Throws on an
@@ -15836,9 +15999,9 @@ inline entity spawn_gltf(ctx& c, const char* path, transform3d at, bool without_
     detail::check(ponko_ctx_spawn_gltf(c.raw(), path, at, without_saved_objects, &root));
     return root;
 }
-/// Spawns the tile of terrain file `path` (`"format": "ponko-terrain"`)
-/// with its corner at `at`: an entity with a transform3d, a terrain_tile and
-/// the TerrainFile that saves it in a scene. Throws (not found, or what's
+/// Spawns the ground of terrain file `path` (`"format": "ponko-terrain"`)
+/// with its corner at `at`: an entity with a transform3d and the TerrainFile
+/// that stands for the ground, also in a saved scene. Throws (not found, or what's
 /// wrong with the file) and spawns nothing if the file doesn't load.
 inline entity spawn_terrain_from_file(ctx& c, const char* path, vec3 at) {
     entity e = 0;

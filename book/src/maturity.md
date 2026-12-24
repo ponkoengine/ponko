@@ -29,7 +29,7 @@ are written in `STABILITY.md`; here they are again:
   `python3 scripts/maturity.py` fails when a chapter or a top-level module
   has no level, and regenerates the list and the module docs (`--write`).
 
-Chapters: 0 proven, 100 tested, 16 experimental.
+Chapters: 0 proven, 102 tested, 17 experimental.
 
 ## Chapters
 
@@ -98,6 +98,7 @@ Chapters: 0 proven, 100 tested, 16 experimental.
 | [Loading screens: asset groups with progress](loading.md) | **tested** | none | a reference game that uses it |
 | [Streaming: memory budgets and loading without waiting](streaming.md) | **tested** | none | a reference game that uses it |
 | [Data files: tune without restarting](data-files.md) | **tested** | none | a reference game that uses it |
+| [Tables from a spreadsheet](tables.md) | **experimental** | none | a reference game with a table in it |
 | [Import settings: what an asset is meant to be](import.md) | **tested** | Ember Hop (one cuts its hero into frames) | — |
 | [Asset sources: assets that don't live in `assets/`](asset-sources.md) | **tested** | none | a reference game that uses it |
 | [Mods: what players can add and change](mods.md) | **tested** | a sample mod for Ember Hop, run by `tests/mod_sample.rs` | a shipped game that loads players' mods |
@@ -112,10 +113,12 @@ Chapters: 0 proven, 100 tested, 16 experimental.
 | [Randomness, determinism and saving](determinism.md) | **tested** | Ember Hop's autopilot gives the same result on Linux, macOS and Windows with `physics-determinism` | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
 | [Spatial queries](spatial.md) | **tested** | none (the Legions showcase uses it) | a reference game that uses it |
 | [Pathfinding with flow fields](pathfinding.md) | **tested** | none (the Legions showcase uses it) | a reference game that uses it |
+| [Fog of war](fog.md) | **tested** | none | a reference game that uses it, and the picture on Windows, Linux and the web |
 | [Game AI: behaviour trees and utility scoring](ai.md) | **tested** | none: the reference games keep their AI state by hand | a reference game that uses it |
 | [Declared system access](system-access.md) | **tested** | none | a reference game that uses it |
 | [Parallel systems](parallel-systems.md) | **tested** | none | a reference game that uses it |
 | [Headless runs and testing](headless.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS), headless from their packages | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
+| [A small game with friends](friends.md) | **tested** | none | a reference game and a run over a real network |
 | [Multiplayer: pick a model](multiplayer.md) | **tested** | none | a reference game and a run over a real network |
 | [Replication: the server owns the world](replication.md) | **tested** | none | a reference game and a run over a real network |
 | [Levels in multiplayer](shared-levels.md) | **tested** | none | a reference game and a run over a real network |
@@ -183,6 +186,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::error` | **tested** | [When something fails: reading the message](errors.md) |
 | `ponko::events` | **tested** | [Events: messages between systems](events.md) |
 | `ponko::flow` | **tested** | [Pathfinding with flow fields](pathfinding.md) |
+| `ponko::fog` | **tested** | [Fog of war](fog.md) |
 | `ponko::game` | **tested** | [Systems and the frame](systems.md) |
 | `ponko::gfx` | **tested** | [Drawing](drawing.md) |
 | `ponko::handle` | **tested** | [Handles: freeing what you made](handles.md) |
@@ -229,6 +233,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::streaming` | **tested** | [Streaming: memory budgets and loading without waiting](streaming.md) |
 | `ponko::system_view` | **tested** | [Declared system access](system-access.md) |
 | `ponko::systems` | **tested** | [Systems and the frame](systems.md) |
+| `ponko::table` | **experimental** | [Tables from a spreadsheet](tables.md) |
 | `ponko::terrain` | **tested** | [3D: meshes, materials and the sun](3d.md) |
 | `ponko::text` | **tested** | [Camera, text and UI](camera-ui.md) |
 | `ponko::texture` | **tested** | [Drawing](drawing.md) |
@@ -252,6 +257,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 - [Platformer](kit-platformer.md): One of the starter kits; "Starter kits" has their level.
 - [Top-down](kit-top-down.md): One of the starter kits; "Starter kits" has their level.
 - [Adventure](kit-adventure.md): One of the starter kits; "Starter kits" has their level.
+- [First person](kit-first-person.md): One of the starter kits; "Starter kits" has their level.
 - [A game of building](builder-games.md): It puts parts together that have pages of their own, each with its level.
 - [Cookbook: small recipes](cookbook/index.md): An index of recipes; each recipe page carries its level.
 - [Troubleshooting](troubleshooting.md): The first problems people hit and their fixes; the features involved carry their own levels.

@@ -753,6 +753,7 @@ bound nor listed here:
 | `Settings::set_press_once` | [Player settings](player-settings.md) | Not bound yet: keep whether the action goes on, and change it at each press |
 | `Ctx::open_options`, `Ctx::close_options`, `Ctx::options_open`, `OptionsPage` | [Options page](options-page.md) | Not bound yet: a page of your own, from a [menu file](ui-files.md) or widgets |
 | `Ctx::level_layer`, `Ctx::level_shape`, `Ctx::level_cell_at`, `Ctx::level_cell_center`, `Ctx::level_tile`, `Ctx::level_tile_info`, `Ctx::set_level_tile`, `Ctx::set_level_tiles` | [Maps](tiles.md#tiles-that-change-while-the-game-runs) | Not bound yet: change the `TileMap` itself (`ponko_tilemap_paint_autotile`, `world.tilemap`); the level doesn't remember that |
+| `Ctx::edit_terrain`, `Ctx::reload_terrain` | [Ground from terrain files](3d.md#ground-from-terrain-files) | Not bound yet: `ponko_ctx_terrain_tile_spawn_from_file` shows such ground as it is in its file |
 | `Ctx::level_terrain`, `Ctx::paint_level_terrain` | [Maps](tiles.md#terrains) | Not bound yet: keep which tile is what ground yourself |
 | `Ctx::go_to_level` | [Scenes](scenes.md#levels-and-saves) | Not bound yet: `ponko_ctx_leave_level` and `ponko_ctx_enter_level` (`leave_level`, `enter_level`) keep what each level remembers |
 | `Ctx::level_to_play` | [States](states.md) | Not bound yet: the editor's Play starts a C or C++ game at its own first level |
@@ -773,7 +774,7 @@ bound nor listed here:
 | `Game::order`, `Game::barrier` | [Parallel systems](parallel-systems.md#stages-and-batches) | C and C++ systems run alone, in the order they were added, so there is nothing to order |
 | `Ui::desk`, `Ui::window`, `UiWindowLayout` | [Floating windows](ui-widgets.md#floating-windows) | Not bound yet: modeless screens of panels that the game places itself |
 | `Ui::color_picker`, `Ui::color_button` | [Colour picker](ui-widgets.md#colour-picker) | Not bound yet: a picker built from sliders and a text field |
-| `GltfScene::nav_source` | [From Blender to the game](blender.md#navigation-meshes) | Read the nodes and their places with `ponko_ctx_load_gltf_scene`, and bake from mesh data of your own (`ponko_nav_sources_add_mesh`, `ponko_ctx_bake_navmesh_ex`) |
+| `GltfScene::nav_sources` | [From Blender to the game](blender.md#navigation-meshes) | Read the nodes and their places with `ponko_ctx_load_gltf_scene`, and bake from mesh data of your own (`ponko_nav_sources_add_mesh`, `ponko_ctx_bake_navmesh_ex`) |
 | `Graphics::set_camera_relative` | [Camera-relative rendering](3d.md#camera-relative-rendering) | Not bound yet: C and C++ games draw from zero; shift the origin (`ponko_ctx_keep_origin_near`) to stay precise |
 | `WaterGlint::low_sun` | [Water](water.md#a-low-sun) | Not bound yet: C and C++ glints are the same at every sun height (the default) |
 | `TargetCamera::cull_rect` | [3D](3d.md#what-a-target-camera-has-of-its-own) | Not bound yet: C and C++ target cameras cull with their whole view (the default) |

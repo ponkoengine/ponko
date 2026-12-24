@@ -248,6 +248,7 @@ mod imp3d {
                 normal: ponko::prelude::Vec3::new(hit.normal.x, hit.normal.y, hit.normal.z),
                 distance: hit.distance,
                 triangle: (hit.triangle != PONKO_NO_TRIANGLE).then_some(hit.triangle),
+                zone: None,
             };
             // SAFETY: forwarded caller contract.
             unsafe { ctx_access(ctx, |c| out(out_surface, c.surface(&hit).to_raw())) }

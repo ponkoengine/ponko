@@ -308,6 +308,12 @@ impl Resources {
         write_slot(&mut self.arrays, slot, array_view(texture));
     }
 
+    /// The texture of array `slot`.
+    #[doc(hidden)]
+    pub fn texture_array(&self, slot: u32) -> Option<&wgpu::Texture> {
+        self.arrays.get(slot as usize).map(|view| view.texture())
+    }
+
     pub(super) fn material_texture<'a>(&self, map: Option<u32>, textures: &'a dyn TextureTable) -> &'a wgpu::Texture {
         let texture = map.and_then(|t| textures.texture(t));
         &texture

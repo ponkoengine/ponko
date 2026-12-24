@@ -11,13 +11,15 @@
 //! second. Nothing here allocates per frame: tracks live in one list that
 //! keeps its capacity, and the per-node state is plain data on the node.
 //!
-//! Offset, scale and opacity are drawn, not laid out: input and layout use
-//! a node's resting rectangle, and its children move, scale and fade with
-//! it. Width and height are layout and move the nodes around them.
+//! Offset, scale, stretch and opacity are drawn, not laid out: input and
+//! layout use a node's resting rectangle, and its children move, scale and
+//! fade with it. A turn is drawn too, but input follows it. Width and height
+//! are layout and move the nodes around them.
 
+use super::fly::{Flight, Flip};
 use super::retained::{Node, Ui, UiEvent, UiId};
 use crate::{camera::Rect, color::Color, tween::Ease};
-use glam::Vec2;
+use glam::{Mat2, Vec2};
 
 /// How long a change takes and how it eases: the theme's
 /// [`transition`](super::UiTheme::transition) for state changes, and the
@@ -238,9 +240,10 @@ impl UiScreenTransition {
     }
 }
 
-/// A property of a node a [`UiTween`] changes. Opacity, scale and offset
-/// are drawn (they move, scale and fade the node's children with it, and
-/// input still uses its place); background and text color are its paint;
+/// A property of a node a [`UiTween`] changes. Opacity, scale, stretch and
+/// offset are drawn (they move, scale and fade the node's children with it,
+/// and input still uses its place); so is the rotation, and it is clicked
+/// where it is drawn turned; background and text color are its paint;
 /// width and height are its layout, so the nodes around it make room.
 /// ```
 /// use ponko::ui::{UiProperty, UiTween};
@@ -266,10 +269,17 @@ pub enum UiProperty {
     Width,
     /// Its layout height, in UI units.
     Height,
+    /// How far it and its children are turned around its
+    /// [`pivot`](super::Ui::set_pivot), in radians, clockwise: what
+    /// [`Ui::set_rotation`](super::Ui::set_rotation) sets.
+    Rotation,
+    /// Its width and its height, and its children's, on top of the scale
+    /// (`(1, 1)` at rest): `(0, 1)` is a card seen from the side.
+    Stretch,
 }
 
-/// A value of a [`UiProperty`]: a number (opacity, scale, width, height), a
-/// point (offset) or a color (background, text color). `f32`, `Vec2` and
+/// A value of a [`UiProperty`]: a number (opacity, scale, width, height,
+/// rotation), a point (offset, stretch) or a color (background, text color). `f32`, `Vec2` and
 /// `Color` turn into one with `into()`. A value of another kind than its
 /// property's is read channel by channel (a number fills every channel).
 /// ```
@@ -281,9 +291,9 @@ pub enum UiProperty {
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub enum UiValue {
-    /// Opacity, scale, width or height.
+    /// Opacity, scale, width, height or rotation.
     Number(f32),
-    /// An offset.
+    /// An offset or a stretch.
     Point(Vec2),
     /// A background or text color.
     Color(Color),
@@ -373,6 +383,26 @@ impl UiTween {
     /// ```
     pub fn offset(to: Vec2) -> Self {
         Self::new(UiProperty::Offset, to.into())
+    }
+
+    /// Turned by `to` radians, clockwise, around its
+    /// [`pivot`](super::Ui::set_pivot); its children turn with it.
+    /// ```
+    /// let tilt = ponko::ui::UiTween::rotation(0.1);
+    /// # let _ = tilt;
+    /// ```
+    pub fn rotation(to: f32) -> Self {
+        Self::new(UiProperty::Rotation, to.into())
+    }
+
+    /// Width and height to `to` times its own, on top of its scale.
+    /// ```
+    /// use ponko::prelude::*;
+    /// let squash = ponko::ui::UiTween::stretch(vec2(1.2, 0.8));
+    /// # let _ = squash;
+    /// ```
+    pub fn stretch(to: Vec2) -> Self {
+        Self::new(UiProperty::Stretch, to.into())
     }
 
     /// Background color to `to`.
@@ -603,8 +633,8 @@ impl UiTimeline {
 }
 
 /// How node `id` is drawn now ([`Ui::drawn`]): its rectangle after its
-/// own and its ancestors' offset and scale, how opaque, and the fill its
-/// state transition shows. Input and layout use [`Ui::rect`], its place.
+/// own and its ancestors' offset, scale and turn, how opaque, and the fill
+/// its state transition shows. Input and layout use [`Ui::rect`], its place.
 /// ```
 /// use ponko::prelude::*;
 /// let mut ui = ponko::ui::Ui::default();
@@ -622,6 +652,9 @@ pub struct UiDrawn {
     pub opacity: f32,
     /// How much bigger than its place it is drawn.
     pub scale: f32,
+    /// How far it is turned, in radians, clockwise; `rect` is the upright
+    /// box around it.
+    pub rotation: f32,
     /// The background it is drawn with now: between its states' fills
     /// while a state transition runs.
     pub fill: Color,
@@ -629,18 +662,28 @@ pub struct UiDrawn {
 
 // ---- engine side ------------------------------------------------------------------
 
-/// A map from a node's laid-out place to where it is drawn: `p * scale +
-/// shift`, and how opaque. Ancestors' maps are composed in.
+/// A map from a node's laid-out place to where it is drawn: `p.x * axes.x +
+/// p.y * axes.y + shift`, and how opaque. Ancestors' maps are composed in.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Xf {
-    pub scale: f32,
+    pub axes: Mat2,
     pub shift: Vec2,
     pub opacity: f32,
 }
 
+/// Where a node is drawn: the middle of its box, how large it is and how far
+/// it is turned.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Pose {
+    pub center: Vec2,
+    /// `None`: as large as it is in its place.
+    pub size: Option<Vec2>,
+    pub angle: f32,
+}
+
 impl Xf {
     pub const IDENTITY: Self = Self {
-        scale: 1.0,
+        axes: Mat2::IDENTITY,
         shift: Vec2::ZERO,
         opacity: 1.0,
     };
@@ -649,28 +692,116 @@ impl Xf {
         *self == Self::IDENTITY
     }
 
+    /// Whether what it draws isn't upright.
+    pub fn is_turned(&self) -> bool {
+        self.axes.x_axis.y != 0.0 || self.axes.y_axis.x != 0.0
+    }
+
+    /// How many times as wide and as high it draws.
+    pub fn sizes(&self) -> Vec2 {
+        if self.is_turned() {
+            Vec2::new(self.axes.x_axis.length(), self.axes.y_axis.length())
+        } else {
+            Vec2::new(self.axes.x_axis.x, self.axes.y_axis.y)
+        }
+    }
+
+    /// The larger of its two [`sizes`](Self::sizes).
+    pub fn scale(&self) -> f32 {
+        self.sizes().max_element()
+    }
+
+    /// How far it turns, in radians, clockwise.
+    pub fn angle(&self) -> f32 {
+        let (x, y) = (self.axes.x_axis, self.axes.y_axis);
+        // The longer one: seen from the side, the other is nothing.
+        if x.length_squared() >= y.length_squared() {
+            x.y.atan2(x.x)
+        } else {
+            (-y.x).atan2(y.y)
+        }
+    }
+
     pub fn map(&self, p: Vec2) -> Vec2 {
-        p * self.scale + self.shift
+        self.axes * p + self.shift
     }
 
+    /// The laid-out place that is drawn at `p`.
+    pub fn back(&self, p: Vec2) -> Vec2 {
+        if self.is_identity() || self.axes.determinant() == 0.0 {
+            return p;
+        }
+        self.axes.inverse() * (p - self.shift)
+    }
+
+    /// The upright box around where `r` is drawn.
     pub fn map_rect(&self, r: Rect) -> Rect {
+        let (a, b) = (self.map(r.min), self.map(r.max));
+        if !self.is_turned() {
+            return Rect { min: a, max: b };
+        }
+        let (c, d) = (
+            self.map(Vec2::new(r.max.x, r.min.y)),
+            self.map(Vec2::new(r.min.x, r.max.y)),
+        );
         Rect {
-            min: self.map(r.min),
-            max: self.map(r.max),
+            min: a.min(b).min(c).min(d),
+            max: a.max(b).max(c).max(d),
         }
     }
 
-    /// This map after a node's own `look` around `pivot`, `units` window
-    /// pixels per UI unit. A node at rest keeps its parent's map exactly.
-    fn then(&self, look: &Look, state_scale: f32, pivot: Vec2, units: f32) -> Self {
-        let s = look.scale.max(0.0) * state_scale.max(0.0);
-        let local_shift = pivot - pivot * s + look.offset * units;
-        Self {
-            scale: self.scale * s,
-            shift: local_shift * self.scale + self.shift,
-            opacity: self.opacity * look.opacity.clamp(0.0, 1.0),
+    /// How `r` is drawn.
+    pub(super) fn pose(&self, r: Rect) -> Pose {
+        Pose {
+            center: self.map(r.center()),
+            size: Some(self.sizes() * r.size()),
+            angle: self.angle(),
         }
     }
+
+    /// The map that draws `r` in `pose`.
+    pub(super) fn posed(pose: Pose, r: Rect, opacity: f32) -> Self {
+        let whole = r.size();
+        let size = pose.size.unwrap_or(whole);
+        let of = |size: f32, whole: f32| if whole > 0.0 { size / whole } else { 1.0 };
+        let axes = turn_and_size(pose.angle, Vec2::new(of(size.x, whole.x), of(size.y, whole.y)));
+        Self {
+            axes,
+            shift: pose.center - axes * r.center(),
+            opacity,
+        }
+    }
+
+    /// Its place turned by `angle` around `pivot`.
+    pub(super) fn turned(&self, angle: f32, pivot: Vec2) -> Self {
+        self.around(turn_and_size(angle, Vec2::ONE), pivot, Vec2::ZERO, 1.0)
+    }
+
+    /// First `axes` around `pivot` and `offset`, then this map.
+    fn around(&self, axes: Mat2, pivot: Vec2, offset: Vec2, opacity: f32) -> Self {
+        let local_shift = pivot - axes * pivot + offset;
+        Self {
+            axes: self.axes * axes,
+            shift: self.axes * local_shift + self.shift,
+            opacity: self.opacity * opacity,
+        }
+    }
+
+    /// A node inside this map with this `look`, turned by `turn`, at its
+    /// state's size, scaled and turned around `pivot` (window pixels),
+    /// `units` pixels per UI unit.
+    fn then(&self, look: &Look, turn: f32, state_scale: f32, pivot: Vec2, units: f32) -> Self {
+        let size = look.stretch.max(Vec2::ZERO) * (look.scale.max(0.0) * state_scale.max(0.0));
+        let axes = turn_and_size(turn, size);
+        self.around(axes, pivot, look.offset * units, look.opacity.clamp(0.0, 1.0))
+    }
+}
+
+fn turn_and_size(angle: f32, size: Vec2) -> Mat2 {
+    if angle == 0.0 {
+        return Mat2::from_diagonal(size);
+    }
+    Mat2::from_scale_angle(size, angle)
 }
 
 /// A node's drawn-only properties, set by tweens and screen transitions.
@@ -679,6 +810,7 @@ pub(super) struct Look {
     pub opacity: f32,
     pub scale: f32,
     pub offset: Vec2,
+    pub stretch: Vec2,
 }
 
 impl Look {
@@ -686,6 +818,7 @@ impl Look {
         opacity: 1.0,
         scale: 1.0,
         offset: Vec2::ZERO,
+        stretch: Vec2::ONE,
     };
 }
 
@@ -749,8 +882,13 @@ pub(super) struct NodeMotion {
     pub placed: u64,
     /// Its map to the screen, ancestors included, as of the last layout.
     pub xf: Xf,
+    /// The turns alone of itself and its ancestors: where input finds it.
+    pub hit: Xf,
     /// Its clip on screen (its ancestors' drawn rectangles).
     pub shown_clip: Rect,
+    /// Where it was the last time in a parent that lets its children glide
+    /// ([`Ui::set_glides`]).
+    pub(super) rest: super::fly::Rest,
 }
 
 impl NodeMotion {
@@ -779,7 +917,9 @@ impl Default for NodeMotion {
             exit: UiScreenTransition::NONE,
             placed: 0,
             xf: Xf::IDENTITY,
+            hit: Xf::IDENTITY,
             shown_clip: Rect::default(),
+            rest: super::fly::Rest::default(),
         }
     }
 }
@@ -793,6 +933,8 @@ enum Source {
     Enter,
     /// A screen going off: when it ends, the screen is gone.
     Exit,
+    /// The first half of a [`Ui::flip`].
+    Flip,
 }
 
 /// One tween of a played timeline on one node.
@@ -836,9 +978,19 @@ pub(super) struct Exiting {
 #[derive(Debug, Default)]
 pub(crate) struct Motion {
     /// Seconds of `UiInput::dt` so far.
-    time: f64,
+    pub(super) time: f64,
     tracks: Vec<Track>,
     pub(super) exiting: Vec<Exiting>,
+    pub(super) flips: Vec<Flip>,
+    pub(super) flights: Vec<Flight>,
+    /// Scratch for [`Ui::land_flights`].
+    pub(super) landed: Vec<UiId>,
+    /// What flies, to be placed when the rest of its screen is.
+    pub(super) above: Vec<super::fly::Above>,
+    /// What was dropped in this frame, and how far from its place.
+    pub(super) let_go: Option<(UiId, Vec2)>,
+    /// The window and the UI's scale that the last layout was for.
+    pub(super) window: Option<(Vec2, f32)>,
     next_group: u32,
     /// Whether there is less movement: what the player, the game or the
     /// system said.
@@ -899,7 +1051,9 @@ impl Ui {
     /// The UI clock moves `dt` seconds: every track writes its value.
     pub(super) fn advance_motion(&mut self, dt: f32) {
         self.motion.quiet().time += f64::from(dt);
+        self.turn_flips();
         self.apply_tracks();
+        self.land_flights();
     }
 
     /// Writes every track's value at the UI clock's time, drops the ended
@@ -990,6 +1144,8 @@ impl Ui {
             UiProperty::TextColor => UiValue::Color(n.paint.color).channels(),
             UiProperty::Width => [n.rect.size().x / self.scale; 4],
             UiProperty::Height => [n.rect.size().y / self.scale; 4],
+            UiProperty::Rotation => [n.turn; 4],
+            UiProperty::Stretch => UiValue::Point(look.stretch).channels(),
         }
     }
 
@@ -1007,11 +1163,16 @@ impl Ui {
             UiProperty::Opacity => look.opacity = v[0],
             UiProperty::Scale => look.scale = v[0],
             UiProperty::Offset => look.offset = Vec2::new(v[0], v[1]),
+            UiProperty::Stretch => look.stretch = Vec2::new(v[0], v[1]),
+            UiProperty::Rotation => n.turn = v[0],
             UiProperty::Background => {
                 n.paint.background = color;
                 n.own_background = true;
             }
-            UiProperty::TextColor => n.paint.color = color,
+            UiProperty::TextColor => {
+                n.paint.color = color;
+                n.own_color = true;
+            }
             UiProperty::Width | UiProperty::Height => {
                 let layout = n.layout;
                 let Ok(style) = self.tree.style(layout) else { return };
@@ -1173,9 +1334,20 @@ impl Ui {
     /// assert_eq!(ui.drawn(root).unwrap().scale, held);
     /// ```
     pub fn stop_animations(&mut self, id: UiId) {
+        let flips = self.motion.flips.iter().any(|f| f.node == id);
+        self.finish_flip(id);
         self.motion
             .tracks
-            .retain(|t| !(t.node == id && t.source == Source::Game));
+            .retain(|t| !(t.node == id && matches!(t.source, Source::Game | Source::Flip)));
+        self.motion.flights.retain(|f| f.node != id);
+        if let Some(n) = self.node_mut(id).filter(|_| flips) {
+            n.motion.look.stretch = Vec2::ONE;
+        }
+    }
+
+    /// The first half of a flip, which doesn't report its end.
+    pub(super) fn lead(&mut self, id: UiId, tween: UiTween) {
+        self.add_tracks(id, &[(0.0, tween)], UiRepeat::Once, Source::Flip);
     }
 
     /// Whether a tween, timeline or screen transition is moving node `id`.
@@ -1188,7 +1360,7 @@ impl Ui {
     /// assert!(ui.is_animating(root));
     /// ```
     pub fn is_animating(&self, id: UiId) -> bool {
-        self.motion.tracks.iter().any(|t| t.node == id)
+        self.motion.tracks.iter().any(|t| t.node == id) || self.motion.flights.iter().any(|f| f.node == id)
     }
 
     /// Sets how screen `root` comes on when it is pushed (`enter`) and goes
@@ -1303,7 +1475,8 @@ impl Ui {
         Some(UiDrawn {
             rect: xf.map_rect(n.rect),
             opacity: xf.opacity,
-            scale: xf.scale,
+            scale: xf.scale(),
+            rotation: xf.angle(),
             fill: self.shown_fill(id)?,
         })
     }
@@ -1319,7 +1492,7 @@ impl Ui {
         let (enter, look) = (n.motion.enter, n.motion.look);
         self.motion
             .tracks
-            .retain(|t| !(t.node == root && t.source != Source::Game));
+            .retain(|t| !(t.node == root && matches!(t.source, Source::Enter | Source::Exit)));
         if enter.is_none() || self.motion.less() {
             if was_exiting && let Some(n) = self.node_mut(root) {
                 n.motion.look = Look::REST;
@@ -1349,7 +1522,7 @@ impl Ui {
         let exit = n.motion.exit;
         self.motion
             .tracks
-            .retain(|t| !(t.node == root && t.source != Source::Game));
+            .retain(|t| !(t.node == root && matches!(t.source, Source::Enter | Source::Exit)));
         if exit.is_none() || self.motion.less() {
             if let Some(n) = self.node_mut(root) {
                 n.motion.look = Look::REST;
@@ -1379,7 +1552,7 @@ impl Ui {
             self.motion.exiting.retain(|e| e.root != root);
             self.motion
                 .tracks
-                .retain(|t| !(t.node == root && t.source != Source::Game));
+                .retain(|t| !(t.node == root && matches!(t.source, Source::Enter | Source::Exit)));
             if let Some(n) = self.node_mut(root) {
                 n.motion.look = Look::REST;
             }
@@ -1398,6 +1571,8 @@ impl Ui {
     pub(super) fn motion_removed(&mut self, id: UiId) {
         self.motion.tracks.retain(|t| t.node != id);
         self.motion.exiting.retain(|e| e.root != id);
+        self.motion.flips.retain(|f| f.node != id);
+        self.motion.flights.retain(|f| f.node != id);
     }
 
     /// Whether `id` is the root of a screen going off as a modal.
@@ -1499,7 +1674,7 @@ impl Ui {
                     scale,
                     ..Look::REST
                 };
-                parent.then(&look, 1.0, pivot, self.scale)
+                parent.then(&look, 0.0, 1.0, pivot, self.scale)
             }
             None => parent,
         };
@@ -1509,10 +1684,10 @@ impl Ui {
         } else {
             self.shown_state(id).map_or(1.0, |s| s.scale)
         };
-        if look == Look::REST && state_scale == 1.0 {
+        if look == Look::REST && state_scale == 1.0 && n.turn == 0.0 {
             return parent;
         }
-        parent.then(&look, state_scale, rect.center(), self.scale)
+        parent.then(&look, n.turn, state_scale, n.pivot_in(rect), self.scale)
     }
 }
 
@@ -1535,11 +1710,11 @@ mod tests {
     #[test]
     fn a_node_at_rest_keeps_its_parents_map_bit_for_bit() {
         let parent = Xf {
-            scale: 1.5,
+            axes: Mat2::from_diagonal(Vec2::splat(1.5)),
             shift: Vec2::new(3.0, -2.0),
             opacity: 0.5,
         };
-        let same = parent.then(&Look::REST, 1.0, Vec2::new(123.456, 78.9), 1.25);
+        let same = parent.then(&Look::REST, 0.0, 1.0, Vec2::new(123.456, 78.9), 1.25);
         assert_eq!(same, parent);
         let rect = Rect::new(10.1, 20.2, 30.3, 40.4);
         assert_eq!(Xf::IDENTITY.map_rect(rect), rect);
@@ -1606,8 +1781,30 @@ mod tests {
             scale: 2.0,
             ..Look::REST
         };
-        let xf = Xf::IDENTITY.then(&look, 1.0, Vec2::new(50.0, 50.0), 1.0);
+        let xf = Xf::IDENTITY.then(&look, 0.0, 1.0, Vec2::new(50.0, 50.0), 1.0);
         assert_eq!(xf.map(Vec2::new(50.0, 50.0)), Vec2::new(50.0, 50.0));
         assert_eq!(xf.map(Vec2::new(60.0, 50.0)), Vec2::new(70.0, 50.0));
+    }
+
+    #[test]
+    fn a_pose_is_drawn_as_it_was_read() {
+        let look = Look {
+            scale: 1.5,
+            stretch: Vec2::new(0.5, 1.0),
+            offset: Vec2::new(4.0, -9.0),
+            ..Look::REST
+        };
+        let rect = Rect::new(10.0, 20.0, 60.0, 90.0);
+        let xf = Xf::IDENTITY.then(&look, 0.4, 1.0, Vec2::new(40.0, 130.0), 2.0);
+        let again = Xf::posed(xf.pose(rect), rect, 1.0);
+        for p in [rect.min, rect.max, rect.center()] {
+            assert!(xf.map(p).abs_diff_eq(again.map(p), 1e-3), "{p}");
+            assert!(xf.back(xf.map(p)).abs_diff_eq(p, 1e-3), "{p}");
+        }
+        assert!((xf.angle() - 0.4).abs() < 1e-5);
+        assert!(
+            xf.map(Vec2::new(40.0, 130.0)).abs_diff_eq(Vec2::new(48.0, 112.0), 1e-3),
+            "the pivot only moves"
+        );
     }
 }

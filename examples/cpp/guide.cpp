@@ -1486,6 +1486,42 @@ static void tiles_are_solid_only_near_the_player_and_the_car() {
 // ---- Vehicles -------------------------------------------------------------------------
 struct Driven { ponko::entity car; };   // a resource: the car the player drives
 
+// ANCHOR: car
+static ponko::entity park_car(ponko::ctx& ctx, ponko::vec3 at) {
+    return ctx.world().spawn(ponko::transform3d_at(at), ponko::road_car({1.8f, 1.4f, 4.2f}));
+}
+
+static void steer_cars(ponko::ctx& ctx) {
+    const auto held = [&](PonkoKey plus, PonkoKey minus) { return float(ctx.key_down(plus)) - float(ctx.key_down(minus)); };
+    ponko::car_input input{};
+    input.throttle = held(PONKO_KEY_W, PONKO_KEY_S);
+    input.steer = held(PONKO_KEY_D, PONKO_KEY_A);
+    input.handbrake = ctx.key_down(PONKO_KEY_SPACE);
+    const ponko::entity mine = ctx.world().resource<Driven>().car;
+    ctx.edit<ponko::car>(mine, [&](ponko::car& car) {
+        car.input = input;
+        if (ponko::upside_down(car)) car.righting = true;
+    });
+}
+// ANCHOR_END: car
+
+static bool car_snippets() {
+    auto world = ponko::game("cars", 64, 64)
+        .add(ponko::phase::before_physics, steer_cars, "steer")
+        .add(ponko::phase::before_physics, [](ponko::ctx& ctx) {
+            const ponko::entity mine = ctx.world().resource<Driven>().car;
+            ctx.edit<ponko::car>(mine, [](ponko::car& car) { car.input.throttle = 1; });
+        }, "full throttle")
+        .physics3d({0, -9.81f, 0})
+        .run_headless(150, [](ponko::ctx& ctx) {
+            ctx.world().spawn(ponko::transform3d_at({0, -0.5f, 0}), ponko::fixed_body3d(),
+                              ponko::box_collider({200, 1, 200}));
+            ctx.set_resource(Driven{park_car(ctx, {0, 0, 0})});
+        });
+    const auto car = world.get<ponko::car>(world.resource<Driven>().car);
+    return car.speed > 6 && !ponko::upside_down(car);
+}
+
 // ANCHOR: vehicle3d_car
 /// A 1200 kg box car facing -Z, its center of mass low between the axles,
 /// front wheels first.
@@ -1789,6 +1825,23 @@ static void steer(ponko::ctx& ctx, const ponko::flow_field& flow) {
     });
 }
 // ANCHOR_END: flow_steer
+
+// ---- Fog of war -------------------------------------------------------------------------
+// ANCHOR: fog_start
+static void raid(ponko::ctx& ctx, const std::vector<std::uint8_t>& walls, ponko::sprite crab) {
+    ctx.fog_start(64, 64, 16, {0, 0}, false, walls);  // 64 x 64 cells of 16 pixels
+    const auto scout = ctx.world().spawn(ponko::transform_at({100, 100}), crab);
+    ctx.fog_set_sight(scout, ponko::sight{160});
+    const auto enemy = ctx.world().spawn(ponko::transform_at({300, 100}), crab);
+    ctx.fog_hide(enemy, 1);
+}
+// ANCHOR_END: fog_start
+
+// ANCHOR: fog_ask
+static bool may_shoot(ponko::ctx& ctx, ponko::vec2 target) {
+    return ctx.fog_at(1, target).visible;
+}
+// ANCHOR_END: fog_ask
 
 // ---- Game AI -------------------------------------------------------------------------
 // ANCHOR: ai_native
@@ -3891,12 +3944,12 @@ static void next_line(ponko::ctx& ctx, dialogue& talk) {
 // ANCHOR_END: audio_dialogue
 
 // ANCHOR: audio_blend
-struct car {
+struct racer {
     ponko::entity id;
     bool inside_view = false;
     float inside = 0; // 0 outside, 1 inside
 };
-static void engine_sound(ponko::ctx& ctx, car& car) {
+static void engine_sound(ponko::ctx& ctx, racer& car) {
     const float to = car.inside_view ? 1.0f : 0.0f;
     car.inside += (to - car.inside) * std::min(ctx.dt() * 4.0f, 1.0f); // about half a second
     ctx.set_audio_source3d_spatial_blend(car.id, 1.0f - car.inside);
@@ -6369,7 +6422,7 @@ int main() {
     ponko::game("sound guide", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
         sound3d(ctx);
         {
-            car driven{ctx.world().spawn(ponko::transform3d_at({3, 0, 0})), true, 0.5f};
+            racer driven{ctx.world().spawn(ponko::transform3d_at({3, 0, 0})), true, 0.5f};
             const std::vector<float> quiet(100);
             ctx.set_audio_source3d(driven.id, ctx.create_sound(1000, quiet.data(), quiet.size()));
             engine_sound(ctx, driven);
@@ -6605,6 +6658,10 @@ int main() {
     }
     if (!water_snippets()) {
         std::fprintf(stderr, "water snippets failed\n");
+        return 1;
+    }
+    if (!car_snippets()) {
+        std::fprintf(stderr, "car snippets failed\n");
         return 1;
     }
     if (!vehicle3d_snippets()) {

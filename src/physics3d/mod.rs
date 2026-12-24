@@ -29,6 +29,7 @@ use crate::{ctx::Ctx, events::Events};
 use glam::{Quat, Vec3};
 use ponko_ecs::{Component, Entity, Without, World};
 
+mod car;
 mod character;
 #[cfg(feature = "bench-internals")]
 pub(crate) use character::PARALLEL_FROM as CHARACTERS_PARALLEL_FROM;
@@ -52,11 +53,17 @@ mod streaming;
 mod surfaces;
 pub(crate) use surfaces::Surfaces;
 mod vehicle;
+mod walls;
+mod zones;
 pub(crate) use ragdoll::parts_leaving as ragdoll_leaving;
 pub use ragdoll::{Ragdoll3D, RagdollBone};
 pub(crate) use ragdoll::{blend_back, pose_ragdolls};
 pub use streaming::{ColliderFocus, CollisionMeshData, SquareColliderFocus, TerrainCollider};
+pub(crate) use zones::Outline;
+pub use zones::{HitZone, HitZones, ZoneShape};
 
+pub(crate) use car::find_wheels;
+pub use car::{Car, CarInput, CarState, DrivenWheels, WheelModel};
 pub use character::{Character3D, Ground3D};
 pub use query::{Hit3D, Penetration3D, PointHit3D, QueryFilter3D};
 pub use vehicle::{FrictionCurve, Vehicle3D, Wheel3D};
@@ -810,6 +817,8 @@ pub struct Physics3D {
     gravity: Vec3,
     /// Goes up whenever a fixed collider comes, goes or changes.
     fixed_changes: u64,
+    /// Goes up when streaming brings a collider in or takes it out.
+    streamed: u64,
     step: u64,
     /// From `pause`: the built-in step does nothing while set.
     paused: bool,
@@ -839,6 +848,9 @@ pub struct Physics3D {
     contact_hook: Option<contacts::ContactHook>,
     /// Makes loaded terrain tiles' heightfields (see `set_terrain_rebuild`).
     terrain_rebuild: Option<streaming::TerrainRebuild>,
+    garage: car::Garage,
+    /// The characters shots hit by their zones.
+    pub(crate) zones: zones::Zones,
 }
 
 impl Default for Physics3D {
@@ -946,6 +958,8 @@ impl Physics3D {
     #[must_use]
     pub fn new(gravity: Vec3) -> Self {
         Self {
+            garage: car::Garage::default(),
+            zones: zones::Zones::default(),
             world: rp::PhysicsWorld::new(),
             models: Default::default(),
             kin: Kin::default(),
@@ -970,6 +984,7 @@ impl Physics3D {
             layers: CollisionLayers::default(),
             gravity,
             fixed_changes: 0,
+            streamed: 0,
             step: 0,
             paused: false,
             rested: false,
@@ -1453,6 +1468,13 @@ impl Physics3D {
             if uses && self.change_link(k, kind, None) && !kind.moves() {
                 self.links.at_mut(k).rect = self.rect_of(collider, pose);
             }
+        }
+    }
+
+    /// Says anew what live `mesh` is made of.
+    pub(crate) fn set_surfaces(&mut self, mesh: CollisionMesh, surfaces: Surfaces) {
+        if let Some(slot) = self.mesh_ids.slot(mesh.id).filter(|_| self.is_live(mesh)) {
+            self.meshes[slot].surfaces = surfaces;
         }
     }
 
@@ -2097,6 +2119,9 @@ pub(crate) fn reflect(world: &mut World) {
     crate::reflect::reflect_collider(world);
     world.reflect::<Velocity3D>();
     world.reflect::<Surface>();
+    world.reflect::<HitZones>();
+    world.reflect::<Car>();
+    world.reflect::<WheelModel>();
     world.reflect::<Character3D>();
     world.reflect::<Vehicle3D>();
     world.reflect::<ColliderFocus>();
@@ -2152,6 +2177,7 @@ pub fn step_physics3d(ctx: &mut Ctx) {
 /// body, collider, contact-modifier, terrain and streaming-focus
 /// components and the count of world loads (a load drops every body), writes
 /// [`d3::Transform`](crate::d3::Transform), [`Velocity3D`], [`Character3D`], [`Vehicle3D`],
+/// [`Car`] with the body, the collider and the attached wheels of one,
 /// [`Joint3D`] (where a new joint holds), [`Ragdoll3D`] and the ragdolls' skeletons, and sends [`CollisionStarted`]
 /// and [`CollisionStopped`]. Nothing else: no other resources, commands,
 /// drawing or input.
@@ -2174,11 +2200,13 @@ pub fn step_physics3d_access() -> crate::access::SystemAccess {
         .write_service(Service::Physics3D)
         .read_service(Service::Time)
         .write::<Transform3D>()
-        .read::<RigidBody3D>()
-        .read::<Collider3D>()
+        .write::<Car>()
+        .read::<WheelModel>()
+        .write::<RigidBody3D>()
+        .write::<Collider3D>()
         .read::<Surface>()
         .read::<crate::attach::Attached>()
-        .read::<crate::attach::Attached3D>()
+        .write::<crate::attach::Attached3D>()
         .read_resource::<CollisionLayers>()
         .write::<Velocity3D>()
         .write::<Character3D>()
@@ -2191,6 +2219,9 @@ pub fn step_physics3d_access() -> crate::access::SystemAccess {
         .read::<Disabled>()
         .read_resource::<crate::reflect::WorldLoads>()
         .write::<Ragdoll3D>()
+        .read::<HitZones>()
+        .read::<crate::hierarchy::Hidden>()
+        .read::<crate::hierarchy::Children>()
         .write::<crate::anim::Skeleton>()
         .send_events::<CollisionStarted>()
         .send_events::<CollisionStopped>()
@@ -2234,6 +2265,7 @@ fn step(physics: &mut Physics3D, world: &mut World, events: &mut Events, dt: f32
     physics.world.integration_parameters.dt = dt;
     {
         crate::profile_scope!("physics3d/sync");
+        car::build(world, &mut physics.garage);
         sync_into(physics, world);
     }
     {
@@ -2249,6 +2281,7 @@ fn step(physics: &mut Physics3D, world: &mut World, events: &mut Events, dt: f32
     }
     {
         crate::profile_scope!("physics3d/vehicles");
+        car::drive(world, &physics.garage, dt);
         vehicle::step_vehicles(physics, world, dt);
     }
     physics.held_forces(true);
@@ -2269,7 +2302,12 @@ fn step(physics: &mut Physics3D, world: &mut World, events: &mut Events, dt: f32
     {
         crate::profile_scope!("physics3d/write_back");
         write_back(physics, world);
+        car::after_step(world, &mut physics.garage, dt);
         pose_ragdolls(world, &mut physics.ragdolls);
+    }
+    {
+        crate::profile_scope!("physics3d/hit zones");
+        physics.zones.sync(world, dt);
     }
     std::mem::swap(
         &mut physics.events,
@@ -2399,7 +2437,7 @@ fn start_move(body: &mut rp::RigidBody, to: Pose, own: Velocity3D, dt: f32) -> O
     // The short way round.
     let turn = if turn.w < 0.0 { -turn } else { turn };
     let axis = Vec3::new(turn.x, turn.y, turn.z);
-    let angle = 2.0 * axis.length().atan2(turn.w);
+    let angle = 2.0 * ponko_base::same_maths::atan2(axis.length(), turn.w);
     let far = to.position.distance(from_rp(from.translation));
     if !(dt > 0.0 && far <= FARTHEST_MOVE && angle <= std::f32::consts::FRAC_PI_2) {
         return None;

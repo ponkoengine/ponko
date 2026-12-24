@@ -31,6 +31,7 @@ accept one it lists.
 | [`ponko cook`](#ponko-cook) | Turns source assets into runtime-ready ones |
 | [`ponko textures`](#ponko-textures) | Compresses images into KTX2 GPU textures |
 | [`ponko image-diff`](#ponko-image-diff) | Compares two PNG images |
+| [`ponko strings`](#ponko-strings) | Turns all texts of a game into one table for a spreadsheet, and back |
 | [`ponko schema`](#ponko-schema) | Writes what a game's components, resources and events look like |
 | [`ponko blender`](#ponko-blender) | Puts the add-on into Blender that exports to the game when you save |
 | `ponko help` | Lists the commands, or one command's options |
@@ -56,7 +57,7 @@ walks through what it holds.
 | `--headless` | A simulation without a window, GPU or sound |
 | `--server` | A [dedicated server](servers.md): headless, a bot client, a Dockerfile |
 | `--plugin` | A [plugin crate](plugins.md#making-a-plugin-crate) for other people's games |
-| `--kit <name>` | A [starter kit](kits.md), a small finished game to change into your own: `platformer`, `top-down`, `adventure` |
+| `--kit <name>` | A [starter kit](kits.md), a small finished game to change into your own: `platformer`, `top-down`, `adventure`, `first-person` |
 | `--path <engine>` | Depend on an engine checkout on this machine |
 | `--git <url>` | Depend on an engine Git repository (its default branch) |
 
@@ -262,6 +263,20 @@ file.
 | `-p`, `--package <name>` | The package to run, in a workspace |
 | `--features <list>` | Cargo features to build with |
 | `--manifest-path <path>` | The package's `Cargo.toml` |
+
+## `ponko strings`
+
+```sh
+ponko strings export [<folder>] [--out <file.csv>]
+ponko strings import <file.csv> [<folder>]
+ponko strings check [<folder>]
+```
+
+Writes all texts of a game (`<folder>`, default `assets/lang`) as one table for a
+spreadsheet or translators, a column for each language, and takes such a table
+back into the languages' files. Each of the three lists what is missing in a
+language, what no file of the project asks for, and which texts are there twice.
+See [One table for all languages](localization.md#one-table-for-all-languages).
 
 ## `ponko blender`
 

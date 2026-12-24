@@ -908,7 +908,7 @@ jobs:
       # shows (skipped without a GPU).
       - name: Tests, embed
         if: ${{ !cancelled() }}
-        run: cargo test -p ponko --features embed,3d --test embed --test level_texts --test shown --test builtin_shapes --test level_pictures --test sprite_slices --test post2d --test sprite_masks --test draw_order_2d --test level_shadows --test pixel_art_bars --test backdrops
+        run: cargo test -p ponko --features embed,3d --test embed --test level_texts --test shown --test builtin_shapes --test level_pictures --test sprite_slices --test post2d --test sprite_masks --test draw_order_2d --test level_shadows --test pixel_art_bars --test backdrops --test held_effects
       # `.aseprite` source files loaded without an export beside them.
       - name: Tests, aseprite-source
         if: ${{ !cancelled() }}
@@ -984,7 +984,9 @@ jobs:
       # autopilot clears both levels with the same physics on every OS.
       - name: Tests, physics with cross-platform determinism, and the platformer
         if: ${{ !cancelled() }}
-        run: cargo test -p ponko --no-fail-fast --features physics-determinism --test physics --test ember_hop
+        run: |
+          cargo test -p ponko --no-fail-fast --features physics-determinism --test physics --test ember_hop
+          cargo test -p ponko --no-fail-fast --no-default-features --features physics3d,physics-determinism --test same_everywhere
       # Steam itself isn't on the runners: this checks that the Steam library
       # links and loads on each OS, the address mapping, and the store
       # services (achievements, cloud saves, ...) against the fake and absent.
@@ -993,7 +995,7 @@ jobs:
         run: |
           cargo test -p ponko_net --no-fail-fast --features steam --lib
           cargo test -p ponko --no-fail-fast --features steam --lib steam::tests
-          cargo test -p ponko --no-fail-fast --features steam --test steam_services
+          cargo test -p ponko --no-fail-fast --features steam --test steam_services --test onscreen_keyboard
           cargo test -p ponko_ffi --no-fail-fast --features steam --test steam_messages --test steam_services
       # Experimental DLSS: off Windows it builds without the SDK and answers
       # "Windows only". On Windows it needs PONKO_DLSS_SDK (the developer's
@@ -2254,7 +2256,7 @@ jobs:
             "$CARGO_TARGET_DIR/debug/ponko" new "game-$kind" "--$kind" --path "$GITHUB_WORKSPACE"
             (cd "game-$kind" && cargo test)
           done
-          for kit in platformer top-down adventure; do
+          for kit in platformer top-down adventure first-person; do
             "$CARGO_TARGET_DIR/debug/ponko" new "kit-$kit" --kit "$kit" --path "$GITHUB_WORKSPACE"
             (cd "kit-$kit" && cargo test)
           done

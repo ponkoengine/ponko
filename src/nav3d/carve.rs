@@ -1,6 +1,7 @@
 use super::shape::{self, Footprint};
 use super::*;
 use rayon::prelude::*;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The tile grid a bake produces, computed the way the backend's tile baker
 /// does so both bake paths agree on tile positions and polygon references.
@@ -152,6 +153,10 @@ pub(super) struct CachedLayer {
     pub(super) min: Vec3,
     pub(super) max: Vec3,
     pub(super) data: Vec<u8>,
+    /// The slot and the salt of the baked tile (0: the bake made none).
+    pub(super) place: detour::TileRef,
+    /// When the baked tile was added, see [`Rebuilt::put`].
+    pub(super) put: u64,
     /// Once carving has rebuilt the layer's tile: the tile as the bake made
     /// it (`None` inside: the bake made no tile), kept so a saved navmesh holds
     /// the bake and not the carved state. `None` outside: not rebuilt yet, the
@@ -161,6 +166,29 @@ pub(super) struct CachedLayer {
 
 /// A layer and the navmesh tile it makes (`None`: no polygons).
 pub(super) type LayerTile = (CachedLayer, Option<Vec<u8>>);
+
+/// What carving has made of a layer.
+pub(super) struct Rebuilt {
+    /// How many times it was rebuilt.
+    times: u32,
+    /// When: later than any tile added before it. What a search finds first
+    /// among ways of the same length goes by the order the tiles around it were
+    /// added in, so a rollback adds them in it again. No two rebuilds have the
+    /// same, so equal numbers are the same tile.
+    put: u64,
+    /// The slot and the salt of its tile, or of the last it had.
+    place: detour::TileRef,
+    /// The tile, `None` when nothing walkable is left.
+    tile: Option<Vec<u8>>,
+}
+
+/// What carving has done to the layers, for a snapshot: as large as what was
+/// carved, and shared until more is.
+#[derive(Clone)]
+pub(super) struct Carved {
+    rebuilt: Arc<BTreeMap<usize, Arc<Rebuilt>>>,
+    waiting: Vec<usize>,
+}
 
 /// What a layer rebuild needs from the bake.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -209,8 +237,10 @@ pub(super) struct LayerCache {
     queue: Vec<usize>,
     head: usize,
     queued: Vec<bool>,
-    /// How many times each layer was rebuilt.
-    rebuilds: Vec<u32>,
+    /// The layers whose tile isn't the baked one.
+    rebuilt: Arc<BTreeMap<usize, Arc<Rebuilt>>>,
+    /// The next [`Rebuilt::put`]. A rollback leaves it as it is.
+    puts: u64,
     params: LayerParams,
     ws: Workspace,
     /// Scratch for the obstacles that touch the layer being rebuilt.
@@ -218,15 +248,21 @@ pub(super) struct LayerCache {
 }
 
 impl LayerCache {
-    /// A cache of `layers` for a navmesh baked with `s`, nothing queued.
-    pub(super) fn new(s: &NavBakeSettings, layers: Vec<CachedLayer>) -> Self {
+    /// A cache of `layers` for `mesh`, baked with `s` and with their tiles in
+    /// it in the same order, nothing queued.
+    pub(super) fn new(s: &NavBakeSettings, mut layers: Vec<CachedLayer>, mesh: &detour::NavMesh) -> Self {
         let count = layers.len();
+        for (i, l) in layers.iter_mut().enumerate() {
+            l.put = i as u64;
+            l.place = place_of(mesh, l);
+        }
         Self {
             layers,
             queue: Vec::new(),
             head: 0,
             queued: vec![false; count],
-            rebuilds: vec![0; count],
+            rebuilt: Arc::default(),
+            puts: count as u64,
             params: LayerParams::from_settings(s),
             ws: Workspace::with_limits(Limits {
                 max_bytes: TILE_WORKING_BYTES,
@@ -249,10 +285,9 @@ impl LayerCache {
 
     /// The tiles that were rebuilt since the bake, for agents to notice.
     pub(super) fn carved_areas(&self) -> impl Iterator<Item = Area> {
-        let rebuilt = self.layers.iter().zip(&self.rebuilds).enumerate();
-        rebuilt
-            .filter(|(_, (_, rebuilds))| **rebuilds > 0)
-            .map(|(i, (l, &rebuilds))| Area::carved(i, rebuilds, l.min, l.max))
+        self.rebuilt
+            .iter()
+            .map(|(&i, r)| Area::carved(i, r.times, self.layers[i].min, self.layers[i].max))
     }
 
     /// Queues every layer whose bounds meet `[min, max]`.
@@ -283,32 +318,38 @@ impl LayerCache {
         obstacles: &[NavObstacle3D],
     ) -> Result<(), NavBakeError> {
         let old = std::mem::take(&mut self.layers).into_iter();
-        let old = old
-            .zip(std::mem::take(&mut self.rebuilds))
-            .zip(std::mem::take(&mut self.queued));
+        let old = old.enumerate().zip(std::mem::take(&mut self.queued));
+        let rebuilt = std::mem::take(&mut self.rebuilt);
         let mut all = Vec::new();
-        for ((layer, rebuilds), queued) in old {
+        for ((i, layer), queued) in old {
             if !keys.contains(&(layer.tx, layer.ty)) {
-                all.push((layer, rebuilds, queued));
-            } else if let Some(i) = mesh.tile_index_at(layer.tx, layer.ty, layer.tlayer) {
-                mesh.remove_tile(mesh.tile_ref(i)).map_err(error)?;
+                all.push((layer, rebuilt.get(&i).cloned(), queued));
+            } else {
+                remove_tile(mesh, &layer)?;
             }
         }
         for (mut layer, tile) in layers {
-            replace_tile(mesh, &mut layer, tile, false)?;
-            all.push((layer, 0, false));
+            if let Some(tile) = tile {
+                layer.place = mesh.add_tile(tile).map_err(error)?;
+            }
+            layer.put = self.puts;
+            self.puts += 1;
+            all.push((layer, None, false));
         }
-        // In the order of a bake.
-        all.sort_by_key(|(l, _, _)| (l.ty, l.tx, l.tlayer));
+        all.sort_by_key(|(l, _, _)| (bake_order(l.tx, l.ty), l.tlayer));
         (self.queue, self.head) = (Vec::new(), 0);
-        for (i, (layer, rebuilds, queued)) in all.into_iter().enumerate() {
+        let mut kept = BTreeMap::new();
+        for (i, (layer, rebuilt, queued)) in all.into_iter().enumerate() {
             if queued {
                 self.queue.push(i);
             }
             self.layers.push(layer);
-            self.rebuilds.push(rebuilds);
+            if let Some(rebuilt) = rebuilt {
+                kept.insert(i, rebuilt);
+            }
             self.queued.push(queued);
         }
+        self.rebuilt = Arc::new(kept);
         for f in obstacles.iter().filter_map(Footprint::of) {
             let (min, max) = self.reach(&f);
             for (i, l) in self.layers.iter().enumerate() {
@@ -339,9 +380,23 @@ impl LayerCache {
             }
         }
         let data = build_tile(&mut self.ws, &self.params, &l.data, &self.touching)?;
-        replace_tile(mesh, &mut self.layers[i], data, true)?;
+        let before = self.rebuilt.get(&i);
+        let times = before.map_or(0, |r| r.times).wrapping_add(1).max(1);
+        let mut place = place_after(mesh, before.map_or(self.layers[i].place, |r| r.place));
+        let old = remove_tile(mesh, &self.layers[i])?;
+        self.layers[i].baked.get_or_insert(old);
+        if let Some(data) = &data {
+            place = add_tile(mesh, data.clone(), place)?;
+        }
+        let new = Rebuilt {
+            times,
+            put: self.puts,
+            place,
+            tile: data,
+        };
+        self.puts += 1;
+        Arc::make_mut(&mut self.rebuilt).insert(i, Arc::new(new));
         self.queued[i] = false;
-        self.rebuilds[i] = self.rebuilds[i].wrapping_add(1).max(1);
         self.head += 1;
         if self.head == self.queue.len() {
             self.queue.clear();
@@ -351,26 +406,130 @@ impl LayerCache {
     }
 }
 
-/// Swaps the navmesh tile of `layer` for freshly built data (none: no
-/// polygons). With `rebuild`, the first swap keeps the tile it replaces as
-/// the layer's `baked` tile.
-fn replace_tile(
+impl LayerCache {
+    /// What [`put_back`](Self::put_back) needs to come back to this.
+    pub(super) fn carved(&self) -> Carved {
+        Carved {
+            rebuilt: self.rebuilt.clone(),
+            waiting: self.queue[self.head..].to_vec(),
+        }
+    }
+
+    /// Makes the tiles in `mesh` what they were: the same ground, under the same
+    /// references, linked in the same order. Returns whether any was another.
+    ///
+    /// A polygon lists the neighbours added after it latest first, so a tile
+    /// goes back in with every later one that shares a neighbour with it.
+    /// [`bake_order`] keeps those few.
+    pub(super) fn put_back(&mut self, mesh: &mut detour::NavMesh, then: &Carved) -> Result<bool, NavBakeError> {
+        self.queue.clone_from(&then.waiting);
+        self.head = 0;
+        self.queued.fill(false);
+        for &i in &self.queue {
+            self.queued[i] = true;
+        }
+        if Arc::ptr_eq(&self.rebuilt, &then.rebuilt) {
+            return Ok(false);
+        }
+        let now = std::mem::replace(&mut self.rebuilt, then.rebuilt.clone());
+        let put = |i: usize| then.rebuilt.get(&i).map_or(self.layers[i].put, |r| r.put);
+        let was = |i: usize| now.get(&i).map_or(self.layers[i].put, |r| r.put);
+        let other: BTreeSet<usize> = now
+            .keys()
+            .chain(then.rebuilt.keys())
+            .copied()
+            .filter(|&i| put(i) != was(i))
+            .collect();
+        let mut look: Vec<usize> = other.iter().copied().collect();
+        let mut again: BTreeSet<(u64, usize)> = look.iter().map(|&i| (put(i), i)).collect();
+        while let Some(i) = look.pop() {
+            let l = &self.layers[i];
+            for (j, near) in self.layers.iter().enumerate() {
+                let apart = near.tx.abs_diff(l.tx) + near.ty.abs_diff(l.ty);
+                if apart <= 2 && put(j) > put(i) && again.insert((put(j), j)) {
+                    look.push(j);
+                }
+            }
+        }
+        let mut tiles = Vec::with_capacity(again.len());
+        for &(_, i) in &again {
+            let l = &self.layers[i];
+            let removed = remove_tile(mesh, l)?;
+            let (place, tile) = match then.rebuilt.get(&i) {
+                Some(r) => (r.place, &r.tile),
+                None => (l.place, l.baked.as_ref().unwrap_or(&removed)),
+            };
+            let tile = if other.contains(&i) { tile.clone() } else { removed };
+            tiles.push((i, place, tile));
+        }
+        for (i, place, tile) in tiles {
+            let Some(tile) = tile else {
+                continue;
+            };
+            let at = add_tile(mesh, tile, place)?;
+            if at == place {
+                continue;
+            }
+            // Something else has its slot: the routes over it are planned again.
+            if let Some(r) = Arc::make_mut(&mut self.rebuilt).get_mut(&i) {
+                *r = Arc::new(Rebuilt {
+                    place: at,
+                    tile: r.tile.clone(),
+                    ..**r
+                });
+            } else {
+                self.layers[i].place = at;
+            }
+        }
+        Ok(true)
+    }
+}
+
+/// Where the tile of a layer is, 0 if it has none.
+fn place_of(mesh: &detour::NavMesh, l: &CachedLayer) -> detour::TileRef {
+    mesh.tile_index_at(l.tx, l.ty, l.tlayer).map_or(0, |k| mesh.tile_ref(k))
+}
+
+/// The same slot with the next salt, so that no reference to the tile before
+/// means the one after it. They start over before they run out.
+fn place_after(mesh: &detour::NavMesh, place: detour::TileRef) -> detour::TileRef {
+    if place == 0 {
+        return 0;
+    }
+    let (salt, slot, _) = mesh.decode_poly_id(place);
+    let most = mesh.decode_poly_id(!0).0;
+    mesh.encode_poly_id(if salt + 1 < most { salt + 1 } else { 1 }, slot, 0)
+}
+
+/// Adds a tile at `place`, or somewhere else when that is taken, and says where.
+fn add_tile(
     mesh: &mut detour::NavMesh,
-    layer: &mut CachedLayer,
-    data: Option<Vec<u8>>,
-    rebuild: bool,
-) -> Result<(), NavBakeError> {
-    let old = match mesh.tile_index_at(layer.tx, layer.ty, layer.tlayer) {
-        Some(k) => Some(mesh.remove_tile(mesh.tile_ref(k)).map_err(error)?),
-        None => None,
-    };
-    if rebuild && layer.baked.is_none() {
-        layer.baked = Some(old);
+    data: Vec<u8>,
+    place: detour::TileRef,
+) -> Result<detour::TileRef, NavBakeError> {
+    let slot = mesh.decode_poly_id_tile(place) as usize;
+    if place != 0 && mesh.tile(slot).is_none() {
+        mesh.restore_tile_allow_stale(data, place)
+    } else {
+        mesh.add_tile(data)
     }
-    if let Some(data) = data {
-        mesh.add_tile(data).map_err(error)?;
+    .map_err(error)
+}
+
+/// Takes the tile of `layer` out, if it has one.
+fn remove_tile(mesh: &mut detour::NavMesh, layer: &CachedLayer) -> Result<Option<Vec<u8>>, NavBakeError> {
+    match place_of(mesh, layer) {
+        0 => Ok(None),
+        place => mesh.remove_tile(place).map(Some).map_err(error),
     }
-    Ok(())
+}
+
+/// Where the tile at `x`, `z` comes in a bake with layers. Each has another
+/// first number than all tiles up to two steps away, so few have to
+/// be added again to put one back where it was in the order
+/// ([`LayerCache::put_back`]).
+fn bake_order(x: i32, z: i32) -> (i32, i32, i32) {
+    ((x + 2 * z).rem_euclid(5), z, x)
 }
 
 /// Builds the navmesh tile of one cached layer with `carve` marked
@@ -603,13 +762,17 @@ pub(super) fn bake_layers(
     })
     .map_err(error)?;
     let [nx, nz] = grid.tiles;
-    let keys: Vec<_> = (0..nz).flat_map(|z| (0..nx).map(move |x| (x, z))).collect();
+    let mut keys: Vec<_> = (0..nz).flat_map(|z| (0..nx).map(move |x| (x, z))).collect();
+    keys.sort_unstable_by_key(|&(x, z)| bake_order(x, z));
     let mut layers = Vec::new();
-    for (mut layer, tile) in bake_tiles(input, settings, config, grid, &keys, heights)? {
-        replace_tile(&mut mesh, &mut layer, tile, false)?;
+    for (layer, tile) in bake_tiles(input, settings, config, grid, &keys, heights)? {
+        if let Some(tile) = tile {
+            mesh.add_tile(tile).map_err(error)?;
+        }
         layers.push(layer);
     }
-    Ok((mesh, LayerCache::new(settings, layers)))
+    let cache = LayerCache::new(settings, layers, &mesh);
+    Ok((mesh, cache))
 }
 
 /// The layers of the tiles `keys`, each with the navmesh tile it makes.
@@ -705,6 +868,8 @@ pub(super) fn bake_tiles(
                 min: Vec3::from_array(l.bmin),
                 max: Vec3::from_array(l.bmax),
                 data,
+                place: 0,
+                put: 0,
                 baked: None,
             };
             let tile = build_tile(&mut tile_ws, &params, &layer.data, &[])?;

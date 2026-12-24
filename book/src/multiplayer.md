@@ -6,6 +6,11 @@
 > headless (the workspace tests in the list of checks). Graphics: not
 > involved. Missing: a reference game and a run over a real network.
 
+**A few friends, and one of them hosts?** [A small game with
+friends](friends.md) has a whole game in one page, and what happens when
+somebody's connection breaks or the host goes home. This chapter is for
+choosing between the ways when yours is another sort of game.
+
 One question decides: **should one machine own the truth, or can every
 machine run the whole game?**
 
@@ -69,8 +74,8 @@ way every time.
 
 ## The replication path, step by step
 
-Most games take this path. Each step is a section of
-[Replication](replication.md):
+Most games take this path, which [A small game with friends](friends.md) walks in
+one page. Each step is a section of [Replication](replication.md):
 
 1. [Declare what replicates](replication.md#declare-what-replicates):
    which components, and how precisely each field travels.

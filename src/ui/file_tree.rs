@@ -11,7 +11,7 @@ use std::sync::Arc;
 use glam::{Vec2, vec2};
 use serde_json::Value;
 
-use super::file::{FileNode, Kind, Length, NODE_KEYS, ReadFile, Takes, bound_name, length};
+use super::file::{FileNode, Kind, Length, NODE_KEYS, ReadFile, SAID, Takes, bound_name, length};
 use super::file_parts::fill_slot;
 use super::file_rows::Filled;
 use super::layout::{UiAlign, UiPin, UiSpread};
@@ -58,8 +58,8 @@ pub enum UiVar<'a> {
     Flag(bool),
     /// A colour.
     Color(Color),
-    /// A picture.
-    Texture(Texture),
+    /// A picture, or a part of one.
+    Image(super::UiImage),
 }
 
 impl<'a> From<&'a str> for UiVar<'a> {
@@ -77,6 +77,11 @@ impl From<String> for UiVar<'_> {
         Self::Text(text.into())
     }
 }
+impl<'a> From<Cow<'a, str>> for UiVar<'a> {
+    fn from(text: Cow<'a, str>) -> Self {
+        Self::Text(text)
+    }
+}
 impl From<bool> for UiVar<'_> {
     fn from(on: bool) -> Self {
         Self::Flag(on)
@@ -89,7 +94,12 @@ impl From<Color> for UiVar<'_> {
 }
 impl From<Texture> for UiVar<'_> {
     fn from(texture: Texture) -> Self {
-        Self::Texture(texture)
+        Self::Image(texture.into())
+    }
+}
+impl From<super::UiImage> for UiVar<'_> {
+    fn from(image: super::UiImage) -> Self {
+        Self::Image(image)
     }
 }
 impl From<f64> for UiVar<'_> {
@@ -125,7 +135,7 @@ impl UiVar<'_> {
             Self::Number(n) => UiVar::Number(*n),
             Self::Flag(on) => UiVar::Flag(*on),
             Self::Color(c) => UiVar::Color(*c),
-            Self::Texture(t) => UiVar::Texture(*t),
+            Self::Image(i) => UiVar::Image(*i),
         }
     }
 
@@ -149,7 +159,7 @@ impl UiVar<'_> {
             Self::Number(n) => UiVar::Number(n),
             Self::Flag(on) => UiVar::Flag(on),
             Self::Color(c) => UiVar::Color(c),
-            Self::Texture(t) => UiVar::Texture(t),
+            Self::Image(i) => UiVar::Image(i),
         }
     }
 
@@ -160,7 +170,7 @@ impl UiVar<'_> {
             Self::Whole(n) => Arg::Int(*n),
             Self::Number(n) => Arg::Number(*n),
             Self::Flag(on) => Arg::Text(on.to_string()),
-            Self::Color(_) | Self::Texture(_) => Arg::Text(String::new()),
+            Self::Color(_) | Self::Image(_) => Arg::Text(String::new()),
         }
     }
 
@@ -179,7 +189,7 @@ impl UiVar<'_> {
             Self::Whole(_) | Self::Number(_) => "a number",
             Self::Flag(_) => "yes or no",
             Self::Color(_) => "a colour",
-            Self::Texture(_) => "a picture",
+            Self::Image(_) => "a picture",
         }
     }
 }
@@ -351,6 +361,14 @@ impl Drop for UiFilesHome {
     }
 }
 
+/// `[left, top, width, height]` as a part of a picture. One without a size is
+/// all of it.
+fn region(value: &Value) -> Option<crate::camera::Rect> {
+    let mut n = value.as_array()?.iter().filter_map(Value::as_f64).map(|n| n as f32);
+    let (x, y, w, h) = (n.next()?, n.next()?, n.next()?, n.next()?);
+    (w > 0.0 && h > 0.0).then(|| crate::camera::Rect::new(x, y, w, h))
+}
+
 impl UiFiles {
     /// Keeps what is wrong in file `path`, and logs what is new.
     pub(super) fn say_problems(&mut self, path: &str, problems: Vec<String>) {
@@ -365,16 +383,20 @@ impl UiFiles {
     }
 
     /// The picture of a node: that of its file, or of a value.
-    fn picture(&self, file: &Opened, b: &Built) -> Option<Texture> {
-        let Some(name) = b.node.text("texture").and_then(bound_name) else {
-            return b.texture;
+    fn picture(&self, file: &Opened, b: &Built) -> Option<super::UiImage> {
+        let texture = match b.node.text("texture").and_then(bound_name) {
+            None => b.texture,
+            Some(name) => match &file.value(name)?.var {
+                // The game says which part, too.
+                UiVar::Image(image) if image.region.is_some() => return Some(*image),
+                UiVar::Image(image) => Some(image.texture),
+                // One that isn't there is squares, which the node has.
+                UiVar::Text(path) => self.pictures.get(path.as_ref()).copied().or(b.texture),
+                _ => None,
+            },
         };
-        match &file.value(name)?.var {
-            UiVar::Texture(t) => Some(*t),
-            // One that isn't there is squares, which the node has.
-            UiVar::Text(path) => self.pictures.get(path.as_ref()).copied().or(b.texture),
-            _ => None,
-        }
+        let region = b.node.keys.get("region").and_then(region);
+        texture.map(|texture| super::UiImage { texture, region })
     }
 
     /// One more thing that is wrong in file `path`.
@@ -1108,6 +1130,8 @@ impl Ui {
             n.clip_children = node.flag("clip").unwrap_or(false);
             n.closes_screen = node.flag("closes_screen").unwrap_or(false);
             n.turn = node.number("turn").unwrap_or(0.0).to_radians();
+            n.pivot = node.keys.get("pivot").map_or(Vec2::splat(0.5), |v| pair(v).into());
+            n.glides = node.number("glides").unwrap_or(0.0);
         }
         match (&self.files.open[at].row, node.text("action")) {
             (Some(list), Some(action)) => {
@@ -1123,8 +1147,6 @@ impl Ui {
         if node.keys.contains_key("drop_target") || before.is_some() {
             self.set_drop_target(id, node.flag("drop_target").unwrap_or(false));
         }
-        self.set_accessible_name(id, node.text("accessible_name").unwrap_or_default());
-        self.set_accessible_description(id, node.text("accessible_description").unwrap_or_default());
         let live = match node.text("live") {
             Some("polite") => UiLive::Polite,
             Some("assertive") => UiLive::Assertive,
@@ -1140,13 +1162,32 @@ impl Ui {
                 None => self.set_placeholder(id, node.text("placeholder").unwrap_or_default()),
             }
         }
-        if node.keys.contains_key("tooltip") || before.is_some() {
-            self.set_tooltip(id, node.text("tooltip").unwrap_or_default());
+        for key in SAID {
+            if key != "tooltip" || node.keys.contains_key(key) || before.is_some() {
+                self.dress_said(at, index, key);
+            }
         }
         self.dress_look(at, index);
         self.dress_text(at, index, before);
         self.dress_state(at, index, before);
         self.dress_place(at, index);
+    }
+
+    /// What is said about it, one of [`SAID`], with the game's values in it.
+    fn dress_said(&mut self, at: usize, index: usize, key: &str) {
+        let mut text = std::mem::take(&mut self.files.scratch);
+        let file = &self.files.open[at];
+        let b = &file.built[index];
+        let id = b.id;
+        let value = |name: &str| Some(file.value(name).map_or(UNSET, |v| &v.arg));
+        let numbers = &self.locale.numbers;
+        numbers.fill(b.node.text(key).unwrap_or_default(), value, &mut text);
+        match key {
+            "tooltip" => self.set_tooltip(id, &text),
+            "accessible_name" => self.set_accessible_name(id, &text),
+            _ => self.set_accessible_description(id, &text),
+        }
+        self.files.scratch = text;
     }
 
     /// Its paint.
@@ -1216,6 +1257,7 @@ impl Ui {
                 own |= key == "background";
             }
         }
+        let own_color = kind == Kind::Image && color("color").is_some();
         if node.keys.contains_key("border") {
             p.border_width = p.border_width.max(1.0);
         }
@@ -1245,6 +1287,8 @@ impl Ui {
         let language = n.key.is_some() && n.paint.font != p.font;
         n.paint = p;
         n.own_background = own;
+        // Anywhere else it is the words'.
+        n.own_color = own_color;
         n.texture_state_tint = tint;
         n.label_fit = fit;
         self.locale.dirty |= language;
@@ -1786,6 +1830,12 @@ impl Ui {
             } else if b.node.text("text").is_some_and(|t| mentions(t, name)) {
                 self.dress_text(at, index, None);
             }
+            for key in SAID {
+                let node = &self.files.open[at].built[index].node;
+                if node.text(key).is_some_and(|t| mentions(t, name)) {
+                    self.dress_said(at, index, key);
+                }
+            }
             let file = &self.files.open[at];
             let b = &file.built[index];
             let says = |key: &str| b.node.text(key).and_then(bound_name) == Some(name);
@@ -2041,7 +2091,8 @@ impl Ui {
                     b.texture = Some(now);
                 }
                 let file = &self.files.open[at];
-                if self.files.picture(file, &file.built[index]) == Some(now) {
+                let shown = self.files.picture(file, &file.built[index]);
+                if shown.is_some_and(|image| image.texture == now) {
                     self.dress_look(at, index);
                     self.dress_place(at, index);
                 }
@@ -2269,7 +2320,7 @@ impl Opened {
                 let value = bound_name(text).and_then(|name| self.value(name));
                 Some(value.is_some_and(|v| match &v.var {
                     UiVar::Text(t) => !t.is_empty(),
-                    UiVar::Color(_) | UiVar::Texture(_) => true,
+                    UiVar::Color(_) | UiVar::Image(_) => true,
                     var => var.number().is_some_and(|n| n != 0.0),
                 }))
             }
@@ -2334,11 +2385,11 @@ impl Built {
             }
             let (fits, takes) = match key.as_str() {
                 "texture" => (
-                    matches!(held.var, UiVar::Texture(_) | UiVar::Text(_)),
+                    matches!(held.var, UiVar::Image(_) | UiVar::Text(_)),
                     "a picture, or the name of its file",
                 ),
                 "shown" | "enabled" | "draggable" => {
-                    (!matches!(held.var, UiVar::Color(_) | UiVar::Texture(_)), "yes or no")
+                    (!matches!(held.var, UiVar::Color(_) | UiVar::Image(_)), "yes or no")
                 }
                 "value" if matches!(self.node.kind, Kind::ColorPicker | Kind::ColorButton) => {
                     (matches!(held.var, UiVar::Color(_)), "a colour")
@@ -2425,8 +2476,11 @@ fn can_be_read(text: &str) -> Result<(), String> {
 /// A file named in UI file `base`: from the assets folder, as in code, or,
 /// starting with a dot, from the file's own.
 pub(super) fn file_beside(base: &str, name: &str) -> String {
+    use crate::assets::{beside, named::leaves_the_game};
     if name.starts_with("./") || name.starts_with("../") {
-        crate::assets::beside(base, name)
+        beside(base, name)
+    } else if leaves_the_game(name) && !leaves_the_game(base) {
+        beside("", name)
     } else {
         name.to_string()
     }

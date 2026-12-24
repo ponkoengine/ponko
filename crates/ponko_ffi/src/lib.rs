@@ -52,6 +52,7 @@ mod ctx;
 mod dimensions;
 mod filters;
 mod flow;
+mod fog;
 mod game;
 mod gltf_scenes;
 mod grid;
@@ -92,6 +93,7 @@ mod surfaces;
 mod wipe;
 // After `physics3d`: it uses the collision mesh struct, which the header defines there.
 mod collision_files;
+mod hit_zones;
 mod players;
 mod prefab;
 mod pressed;
@@ -158,6 +160,7 @@ mod ui_retained;
 mod ui_rich;
 mod ui_widgets;
 pub use ui_widgets::*;
+mod car;
 mod vehicle3d;
 // Bindings of 0.2 (#387).
 mod action_lookup;
@@ -272,6 +275,7 @@ pub use away::*;
 pub use buffer_motion::*;
 pub use builtins::*;
 pub use camera_rigs::*;
+pub use car::*;
 pub use changes::*;
 pub use collision_ex::*;
 pub use collision_files::*;
@@ -287,6 +291,7 @@ pub use effect_files::*;
 pub use far_cells::*;
 pub use filters::*;
 pub use flow::*;
+pub use fog::*;
 pub use game::*;
 pub use gltf_scenes::*;
 pub use gpu::*;
@@ -294,6 +299,7 @@ pub use grid::*;
 pub use handles::*;
 pub use headless_ui::*;
 pub use hierarchy::*;
+pub use hit_zones::*;
 pub use instance_cells::*;
 pub use interact::*;
 pub use joints::*;
@@ -880,6 +886,10 @@ pub(crate) fn component(world: &World, id: u32) -> Result<(ComponentId, Kind), F
         // draw nothing and every level index is clamped.
         Some(t) if t == TypeId::of::<ponko::terrain::TerrainTile>() => Kind::Plain,
         Some(t) if t == TypeId::of::<ponko::collision::Surface>() => Kind::Mirror(&crate::surfaces::SURFACE),
+        #[cfg(feature = "physics3d")]
+        Some(t) if t == TypeId::of::<ponko::d3::Car>() => Kind::Mirror(&crate::car::imp::CAR),
+        #[cfg(feature = "physics3d")]
+        Some(t) if t == TypeId::of::<ponko::d3::WheelModel>() => Kind::Mirror(&crate::car::imp::WHEEL_MODEL),
         Some(t) => match crate::physics::kind(t)
             .or_else(|| crate::physics3d::kind3d(t))
             .or_else(|| crate::physics3d_stream::stream_kind(t))

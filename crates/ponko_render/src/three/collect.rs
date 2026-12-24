@@ -487,7 +487,6 @@ pub struct Overrides {
 /// Keeps a world's [`Overrides`] from frame to frame, looking only at the
 /// models that changed. One for every frame collected with the same
 /// [`SkinFrame`], so their ids are the same.
-#[derive(Default)]
 pub(crate) struct OverrideKeeper {
     /// What the last frames draw with: changed in place once they let go.
     table: Arc<Overrides>,
@@ -505,6 +504,23 @@ pub(crate) struct OverrideKeeper {
     since: Option<(u64, Tick)>,
     /// The world whose changes are recorded for it.
     tracking: u64,
+}
+
+impl Default for OverrideKeeper {
+    /// Allocates nothing: a frame takes its [`SkinFrame`] out and leaves a
+    /// new one in its place.
+    fn default() -> Self {
+        static EMPTY: std::sync::LazyLock<Arc<Overrides>> = std::sync::LazyLock::new(Default::default);
+        Self {
+            table: Arc::clone(&EMPTY),
+            named: Vec::new(),
+            free: Vec::new(),
+            used: Vec::new(),
+            kept: 0,
+            since: None,
+            tracking: 0,
+        }
+    }
 }
 
 /// Entries that may be added before every model is looked at for the ones that
@@ -1582,9 +1598,15 @@ impl Frame3D {
         });
         // What an override id stands for may have changed: every shadow
         // view's casters count as changed.
-        if self.last_numbering != overrides.numbering {
+        // Without overrides there are no such ids, whichever table says so.
+        let numbering = if overrides.list.is_empty() {
+            0
+        } else {
+            overrides.numbering
+        };
+        if self.last_numbering != numbering {
             lists.touch(!1);
-            self.last_numbering = overrides.numbering;
+            self.last_numbering = numbering;
         }
         lists.finish(&mut arena);
         self.occluded = culler.occluded.into_inner();

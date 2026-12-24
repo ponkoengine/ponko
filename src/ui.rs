@@ -151,6 +151,8 @@ pub(crate) struct UiState {
     /// A click (and typed text) an input scenario asked for, applied by the
     /// retained UI's next frame.
     pub(crate) scripted: Option<retained_draw::ScriptedClick>,
+    /// The on-screen keyboard, while it is open.
+    pub(crate) keyboard: Option<Box<keyboard::Board>>,
     /// The on-screen touch controls' nodes.
     pub(crate) touch: touch::TouchControlsUi,
     /// World-space panels' input and drawing.
@@ -184,8 +186,11 @@ mod file_text;
 mod file_tools;
 mod file_tree;
 mod file_when;
+mod fly;
 mod group_fade;
+mod image;
 mod immediate;
+mod keyboard;
 mod layout;
 mod navigation;
 #[cfg(feature = "3d")]
@@ -228,7 +233,10 @@ pub use file_tools::{UiFileNode, UiPose, UiShown, patched_text};
 pub use file_tree::UiVar;
 pub(crate) use file_tree::{UiFilesHome, load_ui_files};
 pub use file_when::UiDevice;
+pub use fly::fan;
+pub use image::UiImage;
 pub use immediate::{UiImmediate, UiImmediateFrame};
+pub use keyboard::OnscreenKeyboard;
 pub use layout::{UiAlign, UiCorners, UiPin, UiSpread};
 pub use navigation::{UiDirection, UiHeldInput, UiNavigation};
 pub(crate) use pin::follow_world;

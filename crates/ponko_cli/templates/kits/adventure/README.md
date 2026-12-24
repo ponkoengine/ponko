@@ -1,4 +1,4 @@
-# {{project-name}}
+# {{title}}
 
 An adventure in third person, made with [Ponko](https://ponko.dev/), from its
 adventure kit: a village with somebody to talk to, three keys to find,

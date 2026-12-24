@@ -1,5 +1,5 @@
 //! Files that a page edits, such as a material or the project's settings:
-//! JSON, or a shader's text, with undo and redo of its own. There is no button to save: what is
+//! JSON, or the text of a shader or a table, with undo and redo of its own. There is no button to save: what is
 //! changed is written when the drag or the typing ends, and what shows the
 //! file reads it from `live.rs` until then.
 
@@ -22,9 +22,12 @@ fn text_of(value: &Value) -> String {
     }
 }
 
-/// What `text` in file `path` comes to: a shader is only text.
+/// What `text` in file `path` comes to: a shader and a table are only text.
 fn read(path: &std::path::Path, text: &str) -> Result<Value, String> {
-    if path.extension().is_some_and(|ending| ending == "wgsl") {
+    if path
+        .extension()
+        .is_some_and(|ending| ["wgsl", "csv", "tsv"].iter().any(|e| ending.eq_ignore_ascii_case(e)))
+    {
         return Ok(Value::String(text.to_string()));
     }
     serde_json::from_str(text).map_err(|error| error.to_string())

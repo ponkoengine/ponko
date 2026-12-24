@@ -57,7 +57,7 @@ ponko_render = { path = "crates/ponko_render", version = "0.2.0" }
 siphasher = "1.0.4"
 ponko_aseprite = { path = "crates/ponko_aseprite", version = "0.2.0", optional = true }
 taffy = { version = "0.15.1", default-features = false, features = ["std", "taffy_tree", "flexbox", "grid", "content_size"] }
-navmesh-rs = { version = "0.2.6", optional = true, default-features = false, features = ["std", "libm", "recast", "detour", "crowd", "tilecache", "polyref64", "parallel"] }
+navmesh-rs = { version = "0.2.6", optional = true, default-features = false, features = ["std", "libm", "recast", "detour", "crowd-world", "tilecache", "polyref64", "parallel"] }
 # Obstacle turns use the same platform-independent sin/cos as the navmesh backend.
 libm = { version = "0.2.16", optional = true }
 renet = "2.0.0"
@@ -449,8 +449,15 @@ steam = ["ponko_net/steam"]
 dlss = ["3d", "window", "ponko_render/dlss"]
 # Physics that gives bit-identical results on every platform (for lockstep
 # networking and replays), a little slower: rapier's enhanced-determinism
-# (for 3D physics too, when `physics3d` is on).
-physics-determinism = ["physics", "rapier2d/enhanced-determinism", "rapier3d?/enhanced-determinism"]
+# (for 3D physics too, when `physics3d` is on), and glam's own sines without
+# SIMD, for the poses that go into physics and the game's maths.
+physics-determinism = [
+    "physics",
+    "rapier2d/enhanced-determinism",
+    "rapier3d?/enhanced-determinism",
+    "glam/libm",
+    "glam/scalar-math",
+]
 # A client for a lobby server (`ponko::net::lobby`): rooms with codes,
 # matchmaking queues, host migration and a relay, over the message
 # endpoint's UDP or WebSocket transport. The server is the `ponko_lobby`
@@ -799,6 +806,10 @@ name = "audio3d"
 required-features = ["3d"]
 
 [[example]]
+name = "sound_rooms"
+required-features = ["physics3d"]
+
+[[example]]
 name = "net_messages"
 
 [[example]]
@@ -830,6 +841,9 @@ name = "menus"
 
 [[example]]
 name = "ui_shop"
+
+[[example]]
+name = "ui_cards"
 
 [[example]]
 name = "ui_menu"

@@ -96,7 +96,8 @@ view can turn antialiasing off in its own `Post` instead.
 camera draws. Things are on layer 0 (`RenderLayers::DEFAULT`) unless they
 have a `RenderLayers` component; cameras draw every layer
 (`RenderLayers::ALL`) unless told otherwise. A thing is drawn by a camera
-when their layers share one.
+when their layers share one. That goes for models, sprites, text in the world,
+particles, trails and lines.
 
 <div class="lang-pair">
 <div>
@@ -127,6 +128,8 @@ ctx.scene3d.views.push(d3::View::new(map).with_post(cheap));
 
 </div>
 </div>
+
+With [fog of war](fog.md) the minimap shows the same fog as the big picture.
 
 A 3D model off a camera's layers still casts its shadow in that camera's
 picture: hide a player's own body from their first-person camera and

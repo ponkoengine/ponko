@@ -63,7 +63,6 @@ pub use crate::hierarchy::{CommandsHierarchy, WorldHierarchy};
 pub use crate::input::{
     Gamepad, GamepadAxis, GamepadButton, GamepadStick, Gesture, Key, MouseButton, MouseMotion, WheelAxis, WheelStep,
 };
-#[cfg(feature = "3d")]
 pub use crate::interact::{Usable, Used, Uses};
 pub use crate::level_memory::{BelongsToLevel, LevelMemory};
 pub use crate::look::{LevelLook, Look};
@@ -80,6 +79,7 @@ pub use crate::sequence::{Sequence, SequenceDone, SequenceSignal};
 pub use crate::sheet::{SpriteAnimator, SpriteClips, SpriteEvent, SpriteSheet};
 pub use crate::smooth::SmoothMotion;
 pub use crate::state::{DespawnOnExit, in_stack, in_state};
+pub use crate::table::Table;
 pub use crate::text::{Font, TextParams, TextShaping};
 pub use crate::texture::{DrawParams, Texture, TextureFilter};
 pub use crate::time::{RealTime, Time, Turns};

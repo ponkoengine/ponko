@@ -65,11 +65,11 @@ Most examples also build for the web with [`web/build.sh`](../web/build.sh)
 | [planet](planet.rs) | A procedural planet spun from orbit that hands over to a flat map up close | `3d` |
 | [mesh_levels](mesh_levels.rs) | 4,900 detailed rocks with levels of detail simplified from their mesh | `mesh-simplify` |
 | [scene_viewer](scene_viewer.rs) | Looks around a saved 3D scene, such as one the Unity importer writes | `3d` |
-| [strategy](strategy.rs) | A strategy game's camera over a hilly map with 200 units, by mouse, trackpad and touch | `3d` |
+| [strategy](strategy.rs) | A strategy game's camera over a hilly map with 200 units and fog of war, by mouse, trackpad and touch | `3d` |
 | [builder](builder.rs) | A small game of building: draw roads between three towns, buses drive on them; undo, speeds, a table, saves, and tests of its rules ([the guide](../book/src/builder-games.md)) | `3d` |
 | [split_screen](split_screen.rs) | Up to four players on one keyboard and controllers, a camera each and a minimap | `3d` |
 | [hdr_display](hdr_display.rs) | Compare a 3D highlight and paper-white UI while switching between SDR and HDR | `3d` |
-| [light_shafts](light_shafts.rs) | Low sun through a forest in mist, behind three glass panes: the scene the light shafts' cost is measured on | `3d` |
+| [light_shafts](light_shafts.rs) | Low sun through a forest in morning mist, by a lake; the benchmark of the light shafts adds three glass panes | `3d` |
 | [dlss_probe](dlss_probe.rs) | Asks whether NVIDIA DLSS Super Resolution can run on this machine (experimental; Windows with Direct3D 12 only, prints the answer and quits) | `dlss` |
 
 ## Physics and navigation
@@ -79,7 +79,7 @@ Most examples also build for the web with [`web/build.sh`](../web/build.sh)
 | [physics](physics.rs) | 2D bodies that fall, stack, bounce and slide | `physics` |
 | [joints2d](joints2d.rs) | A rope bridge, a flap door, a swing, a lift and a cart with motors in its wheels | `physics` |
 | [physics3d](physics3d.rs) | A first-person walk over hilly terrain, pushing crates | `physics3d` |
-| [vehicle](vehicle.rs) | A box car on raycast wheels | `physics3d` |
+| [vehicle](vehicle.rs) | A road car, a sports car, a kart and a truck to drive | `physics3d` |
 | [water](water/) | A lake, a river and a sea, with crates floating on them | `physics3d` |
 | [navmesh3d](navmesh3d.rs) | Paths on a 3D navigation mesh, without a window | `navmesh` |
 | [navmesh3d_bake](navmesh3d_bake.rs) | A navigation mesh baked ahead of time into a file, loaded at start-up (baked again when the file is stale), without a window | `navmesh` |
@@ -95,6 +95,7 @@ Most examples also build for the web with [`web/build.sh`](../web/build.sh)
 | [menus](menus.rs) | A small game whose title menu, pause menu, options page and HUD are files: change `assets/menus/*.json` while it runs | – |
 | [ui_menu](ui_menu.rs) | A settings menu a screen reader can read (add `accessibility` for the screen reader) | – |
 | [ui_shop](ui_shop.rs) | A shop made of files: a grid of cards that the game fills, and a dialog that asks first | – |
+| [ui_cards](ui_cards.rs) | A hand of cards that fans out: cards are cut from one picture, lift, are dragged onto a table, turn over and fly to a pile | – |
 | [ui_panel](ui_panel.rs) | Retained UI on a screen in the 3D world | `3d` |
 
 ## Audio and video
@@ -103,6 +104,7 @@ Most examples also build for the web with [`web/build.sh`](../web/build.sh)
 |---|---|---|
 | [audio_mixer](audio_mixer.rs) | A mixer from a data file: ducking and snapshots | – |
 | [audio3d](audio3d.rs) | Positional sound | `3d` |
+| [sound_rooms](sound_rooms.rs) | Rooms, doors and walls as they are heard: open a door, clap in a hall | `physics3d` |
 | [video_player](video_player.rs) | A WebM video drawn to a texture, with its sound (add `video` to play one) | – |
 
 ## Simulation at scale
@@ -116,6 +118,7 @@ Most examples also build for the web with [`web/build.sh`](../web/build.sh)
 | [flow](flow.rs) | Crowds following one shared flow field | – |
 | [battle](battle.rs) | Two armies on flow fields, fighting over a map | – |
 | [legions](legions/) | 100,000 units whose battles replay bit for bit ([the guide](../book/src/legions.md)) | – |
+| [fog](fog.rs) | Fog of war in a cave: sight around corners, doors, enemies in the dark and a map that fills in ([the guide](../book/src/fog.md)) | – |
 | [ai_guards](ai_guards/) | Guards driven by behaviour trees from a data file | – |
 
 ## Networking

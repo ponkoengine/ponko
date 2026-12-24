@@ -128,12 +128,13 @@ pub(crate) use crate::physics3d_impl::Surfaces;
 #[cfg(feature = "physics3d")]
 #[doc(inline)]
 pub use crate::physics3d_impl::{
-    Character3D as Character, Collider3D as Collider, ColliderFocus, CollisionMesh, CollisionMeshData,
-    CollisionMeshOptions, ContactModifier3D as ContactModifier, ContactPair3D as ContactPair, FrictionCurve,
-    Ground3D as Ground, Hit3D as Hit, Joint3D as Joint, JointAxis3D as JointAxis, Penetration3D as Penetration,
-    Physics3D as Physics, Physics3DState as PhysicsState, PointHit3D as PointHit, QueryFilter3D as QueryFilter,
-    Ragdoll3D as Ragdoll, RagdollBone, RigidBody3D as RigidBody, Shape3D as Shape, SquareColliderFocus,
-    TerrainCollider, Vehicle3D as Vehicle, Velocity3D as Velocity, Wheel3D as Wheel,
+    Car, CarInput, CarState, Character3D as Character, Collider3D as Collider, ColliderFocus, CollisionMesh,
+    CollisionMeshData, CollisionMeshOptions, ContactModifier3D as ContactModifier, ContactPair3D as ContactPair,
+    DrivenWheels, FrictionCurve, Ground3D as Ground, Hit3D as Hit, HitZone, HitZones, Joint3D as Joint,
+    JointAxis3D as JointAxis, Penetration3D as Penetration, Physics3D as Physics, Physics3DState as PhysicsState,
+    PointHit3D as PointHit, QueryFilter3D as QueryFilter, Ragdoll3D as Ragdoll, RagdollBone, RigidBody3D as RigidBody,
+    Shape3D as Shape, SquareColliderFocus, TerrainCollider, Vehicle3D as Vehicle, Velocity3D as Velocity,
+    Wheel3D as Wheel, WheelModel, ZoneShape,
 };
 #[doc(inline)]
 pub use crate::ui::panel3d::UiPanel3D as UiPanel;

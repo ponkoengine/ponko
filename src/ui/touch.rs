@@ -433,6 +433,7 @@ impl Ctx {
     /// the knobs and lights the held buttons.
     pub(crate) fn update_touch_controls(&mut self) {
         self.update_touch_arrange();
+        self.update_onscreen_keyboard();
         if self.ui_state.touch.generation != self.input.touch.generation {
             self.build_touch_controls();
         }
@@ -541,7 +542,7 @@ impl Ctx {
             pressed: Color::TRANSPARENT,
             disabled: Color::TRANSPARENT,
             color,
-            texture: Some(image.unwrap_or(texture)),
+            texture: Some(image.unwrap_or(texture).into()),
             ..Default::default()
         };
         let controls = &self.input.touch.controls;

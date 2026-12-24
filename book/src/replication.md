@@ -5,6 +5,9 @@
 > Windows, headless (the workspace tests in the list of checks). Graphics: not
 > involved. Missing: a reference game and a run over a real network.
 
+New to this? [A small game with friends](friends.md) is the short way: a whole
+game in one page. This chapter has every detail of it, to look things up in.
+
 With replication, one game is the **server**: it runs the rules and owns
 every entity. The others are **clients**: they send their controls, and
 the engine keeps their worlds in step with the server's. You don't write
@@ -607,7 +610,7 @@ gets a `SpawnPlayer`. What the leaving host's player had is treated as when any
 |---|---|
 | **Kept** | everything replicated: components, whose each thing is, the level, shared resources and states. With a code, also the code: a friend can still join, and so can the last host |
 | **As in its file again** | what isn't replicated, on every machine: the level is loaded once more and the replicated things are put back into it. A crab from a prefab has its body and its brain (`server_only`) as in the file |
-| **Gone** | what only the server knew in code: timers, a wave that was coming, `with_priority`. With [interest](#interest-and-the-budget) also what was too far from the new host to be sent to it |
+| **Gone** | what only the server knew in code: timers, a wave that was coming, `with_priority`. With [interest](#interest-and-the-budget) also what was too far from the new host to be sent to it, and with `seen_by` what it may not know of |
 
 **The gap.** A host who leaves hands over at once, and it takes about as long as
 loading the level. A host whose machine is lost is missed after ten seconds. In
@@ -1184,6 +1187,13 @@ Before the first character is there, a client sees only what goes to everyone.
 Entities without a position, and `global()` ones, go to everyone. The
 engine's `Interest` (with hysteresis, so things at the edge don't flicker
 in and out) does the deciding.
+
+**What a player may know of** is up to `seen_by(|world, player, entity| ...)`:
+the server asks it for each client and entity, and what it says no to isn't sent
+at all. What is despawned on a client that way comes back in full. A client's own
+entities always go to it, and so do the things in the level's file, which are on
+every machine anyway. [Fog of war](fog.md#playing-together) has an example.
+Events aren't asked about: send those to the right clients yourself.
 
 `peer_stats(peer)` on the server and `client_stats()` on a client count
 packets, bytes, records, deltas, deferred entities and losses;

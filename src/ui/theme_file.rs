@@ -6,6 +6,7 @@ use std::collections::HashMap;
 
 use serde_json::{Map, Value};
 
+use super::UiImage;
 use super::build::{UiTheme, follow_look, reads_badly, shades};
 use super::file::{self, Takes, near};
 use super::file_text::{Spot, line_of};
@@ -83,7 +84,7 @@ pub(super) struct StateStyle {
     pub line: Option<Color>,
     pub width: Option<f32>,
     pub scale: Option<f32>,
-    pub texture: Option<Texture>,
+    pub texture: Option<UiImage>,
 }
 
 /// What a widget with a style looks like.
@@ -96,6 +97,8 @@ pub(super) struct Look {
     pub padding: Option<[f32; 4]>,
     /// The colours of its states tint its picture.
     pub tint: bool,
+    /// Its color is for the picture of an image.
+    pub ink_tints: bool,
     pub sound: Option<OwnSound>,
 }
 
@@ -106,6 +109,7 @@ impl Look {
             states: Default::default(),
             padding: None,
             tint: false,
+            ink_tints: false,
             sound: None,
         }
     }
@@ -505,7 +509,7 @@ impl Styles {
         let number = |keys: &Map<String, Value>, key: &str| Some(keys.get(key)?.as_f64()? as f32);
         let picture = |keys: &Map<String, Value>| self.pictures.get(keys.get("texture")?.as_str()?).copied();
         if let Some(texture) = picture(keys) {
-            p.texture = Some(texture);
+            p.texture = Some(texture.into());
             p.slice = 0.0;
             if control {
                 // The picture is the control: its colours are the states'.
@@ -535,6 +539,7 @@ impl Styles {
         }
         if let Some(ink) = color(keys, "color") {
             p.color = ink;
+            look.ink_tints = widget == UiWidget::Image;
         }
         if let Some(accent) = color(keys, "accent") {
             p.accent = accent;
@@ -613,7 +618,7 @@ impl Styles {
             s.line = color(change, "border").or(s.line);
             s.width = number(change, "border_width").or(s.width);
             s.scale = number(change, "scale").or(s.scale);
-            s.texture = picture(change).or(s.texture);
+            s.texture = picture(change).map(UiImage::from).or(s.texture);
         }
     }
 
