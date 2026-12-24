@@ -42,6 +42,7 @@ pub(crate) const PREFAB_VERSION: u64 = 1;
 /// The prefab version of files of several entities (a tree).
 pub(crate) const PREFAB_TREE_VERSION: u64 = 2;
 
+/// # Scenes and prefabs
 impl Ctx {
     /// Replaces the world with the scene in `assets/<path>` (written by
     /// [`save_scene`](crate::ctx::Ctx::save_scene), the editor, or

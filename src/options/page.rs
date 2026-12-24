@@ -121,6 +121,7 @@ pub(crate) struct Open {
 /// Actions, buses, the texts and controllers.
 type MadeFor = (usize, usize, u64, usize);
 
+/// # The options page
 impl Ctx {
     /// Opens a page where the player sets what [`ctx.settings`](Self::settings)
     /// has: sound, video, controls, language and accessibility, and the rows

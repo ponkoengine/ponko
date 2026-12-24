@@ -277,6 +277,7 @@ impl Poses {
     }
 }
 
+/// # Levels remember
 impl Ctx {
     /// Spawns a level that remembers what happens in it: a Tiled or LDtk map
     /// as [`spawn_level_with`](Self::spawn_level_with) does (`at` is a

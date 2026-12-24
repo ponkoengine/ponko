@@ -276,6 +276,7 @@ pub(crate) fn end_effects(ctx: &mut Ctx) {
     Rides3D::end(ctx, dt);
 }
 
+/// # Effects
 impl Ctx {
     /// Plays a particle effect once, at a point or a transform: dust on
     /// landing, sparks on a hit. Its entity goes away by itself when the

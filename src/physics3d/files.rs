@@ -96,6 +96,7 @@ fn shape_of(path: &str, data: &MeshData, scale: Vec3, convex: bool) -> Result<Co
     })
 }
 
+/// # Collision meshes from files
 impl Ctx {
     /// Makes a glTF file's triangles solid: one collision mesh of every
     /// mesh in the file, as [`load_mesh`](crate::gfx::Graphics::load_mesh)

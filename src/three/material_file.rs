@@ -39,6 +39,7 @@ struct Mixed {
     images: Vec<String>,
 }
 
+/// # Material files
 impl Ctx {
     /// Loads a material file: what a surface looks like, in a file of its
     /// own that many things can use, like `materials/stone.json`:

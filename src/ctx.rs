@@ -479,6 +479,7 @@ pub struct Ctx {
     pub(crate) options: Option<Box<crate::options::Open>>,
 }
 
+/// # The game, its window and its chance
 impl Ctx {
     /// [`Ctx::new`] on the heap, for the game loops: a `Ctx` is tens of
     /// kilobytes, and a debug build copies it from frame to frame while it

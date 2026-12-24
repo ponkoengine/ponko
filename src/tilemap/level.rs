@@ -1550,6 +1550,7 @@ pub(super) fn sheet_of(ctx: &mut Ctx, set: &Tileset) -> Result<SpriteSheet, Erro
     Ok(SpriteSheet::new(texture, tw, th))
 }
 
+/// # Tile levels
 impl Ctx {
     /// Spawns the level at `path` (a Tiled `.tmx` / `.tmj` map or an LDtk
     /// `.ldtk` project) with its top-left corner at `at`, as

@@ -279,6 +279,7 @@ pub(super) fn after_setups(ctx: &mut Ctx, there: usize) -> Result<(), Error> {
     Ok(())
 }
 
+/// # The project
 impl Ctx {
     /// The project file the game was made from, what is wrong in it and what
     /// code set to something else; `None` without [`Game::from_project`].

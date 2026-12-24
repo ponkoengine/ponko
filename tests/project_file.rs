@@ -112,7 +112,9 @@ fn the_first_level_is_loaded_after_the_setups() {
         .run_headless_with(0, |ctx| assert_eq!(shells(ctx), [2]));
 
     let lost = files(start(), &levels)
-        .setup(|ctx| drop(ctx.world.spawn((Shell(5),))))
+        .setup(|ctx| {
+            ctx.world.spawn((Shell(5),));
+        })
         .try_run_headless(1)
         .err()
         .unwrap();

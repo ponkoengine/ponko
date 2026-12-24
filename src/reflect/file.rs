@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use crate::ctx::Ctx;
 use crate::error::{Error, ErrorKind};
 
+/// # The schema of the game's files
 impl Ctx {
     /// What this game reflects, for a tool that has its files but not its
     /// code: [`component_list`](super::component_list) with the events
