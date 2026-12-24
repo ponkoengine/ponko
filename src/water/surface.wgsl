@@ -8,7 +8,9 @@
 // custom_extra[0]: the sun's glint: exponent, peak, strength (see WaterGlint)
 // custom_extra[1]: a low sun's glint: exponent, strength, and the sun's
 // elevation in radians below which it takes over (0: never)
-// custom_extra[2]: the times the waves are drawn at, now and last frame
+// custom_extra[2]: the times the waves are drawn at, now and last frame, and
+// where the small patterns are read; [3] and [4]: the waves' phases (or where
+// a spectrum's field is read); [5]: the flow map's -x, -z corner
 // custom_texture0: the planar reflection; custom_texture1: the ripple field;
 // custom_array0: the flow map.
 
@@ -18,7 +20,7 @@ fn water_flow(xz: vec2<f32>) -> vec2<f32> {
         // Up to the outer texels' centres, as `FlowMap::at`: the sampler
         // repeats, and past them it would mix in the opposite side.
         let edge = 0.5 / vec2<f32>(textureDimensions(custom_array0));
-        let uv = clamp((xz - WATER_FLOW_AREA.xy) / WATER_FLOW_AREA.zw, edge, 1.0 - edge);
+        let uv = clamp((xz - custom_extra[5].xy) / WATER_FLOW_SIZE, edge, 1.0 - edge);
         let texel = textureSampleLevel(custom_array0, material_sampler, uv, 0, 0.0).xy;
         // Stored in bytes: 128 is still water, 1 and 255 the top speed.
         return (texel * 255.0 - 128.0) / 127.0 * material.custom[2].z;
@@ -302,11 +304,11 @@ fn surface(s: Surface) -> Surface {
     let ground = s.world.xz + ponko_render_origin().xz;
     let view = s.view;
     let own = distance(s.world, frame.camera.xyz);
-    let patches = water_patches(ground + WATER_DETAIL_OFFSET, own, view);
+    let patches = water_patches(ground + water_detail_offset(), own, view);
     var wave = water_wave_seen(s.uv1 + patches.xy, water_time(), footprint);
     wave.normal = normalize(vec3<f32>(wave.normal.x * patches.z, wave.normal.y, wave.normal.z * patches.z));
     let flow = water_flow(ground);
-    let slope = WATER_WIND_RIPPLE_STRENGTH * water_detail(ground + WATER_DETAIL_OFFSET, flow, t, footprint) + water_contact_slope(ground);
+    let slope = WATER_WIND_RIPPLE_STRENGTH * water_detail(ground + water_detail_offset(), flow, t, footprint) + water_contact_slope(ground);
     let n = normalize(wave.normal + vec3<f32>(-slope.x, 0.0, -slope.y) * wave.normal.y);
     let absorb = material.custom[0].rgb;
     let scatter = material.custom[1].rgb * water_ambient();
@@ -386,7 +388,7 @@ fn surface(s: Surface) -> Surface {
         }
         let cover = max(shore, crest);
         if cover > 0.0 {
-            let pattern = water_foam_pattern(ground + WATER_DETAIL_OFFSET, flow, t);
+            let pattern = water_foam_pattern(ground + water_detail_offset(), flow, t);
             let foam = smoothstep(1.0 - cover, 1.15 - cover * 0.9, pattern) * cover * material.custom[1].w;
             color = mix(color, vec3<f32>(0.92) * water_ambient(), clamp(foam, 0.0, 1.0));
         }

@@ -462,6 +462,71 @@ fn waves_of_the_table_are_drawn_on_the_simulations_clock() {
     check(&mut ctx, "at double speed");
 }
 
+/// The sixth frame of a sea seen from `eye`, and how many pipelines the
+/// frames after the third built. Before the fourth, the world's origin
+/// moves by `shift`, and with `follow` false the water isn't told.
+fn sea_across_a_shift(waves: &Waves, eye: Vec3, shift: Vec3, follow: bool, name: &str) -> Option<(Image, usize)> {
+    let mut ctx = offscreen((160, 160), None, false)?;
+    ctx.scene3d.camera.position = eye;
+    ctx.scene3d.camera.look_at(eye + vec3(0.0, -2.0, -6.0));
+    let sand = ctx
+        .gfx
+        .create_material(MaterialDesc::color(Color::rgb(0.7, 0.6, 0.4)).with_roughness(1.0));
+    let ground = ctx.gfx.create_mesh(&crate::render::MeshData::plane(80.0), sand);
+    ctx.world
+        .spawn((Transform3D::at(vec3(0.0, -5.0, 0.0)), Model::new(ground)));
+    let sea = WaterDesc {
+        underwater: true,
+        ..spectrum_sea().with_waves(waves.clone())
+    };
+    let e = Water::spawn(&mut ctx, sea);
+    for _ in 0..3 {
+        frame(&mut ctx);
+    }
+    crate::origin::shift(&mut ctx, shift);
+    if !follow {
+        let origin = ctx.gfx.world_origin().position();
+        ctx.world.get_mut::<Water>(e).unwrap().pretend_followed(origin);
+    }
+    let mut built = 0;
+    for _ in 0..3 {
+        frame(&mut ctx);
+        built += ctx.perf.render_stats().pipelines_built;
+    }
+    Some((image(&mut ctx, name), built))
+}
+
+#[test]
+fn an_origin_shift_compiles_nothing_and_the_sea_looks_the_same() {
+    /// The same sea, but for the rounding of its patterns' places.
+    const SAME: Tolerance = Tolerance {
+        channel: 2,
+        outliers: 0.01,
+        edge: 1,
+    };
+    let table = Waves::sea(vec2(0.6, -1.0), 1.0);
+    let spectrum = Waves::spectrum(WaveSpectrum::new(vec2(8.0, -6.0), 1.5).with_tile(96.0, 64));
+    let far = vec3(1537.0, 0.0, -911.0);
+    for (kind, waves) in [("table", &table), ("spectrum", &spectrum)] {
+        for (side, eye) in [("above", vec3(0.0, 4.0, 8.0)), ("below", vec3(0.0, -3.0, 8.0))] {
+            let shot = |shift: Vec3, follow: bool, name: &str| {
+                sea_across_a_shift(waves, eye, shift, follow, &format!("shift_{kind}_{side}_{name}"))
+            };
+            let Some((stayed, _)) = shot(Vec3::ZERO, true, "stayed") else {
+                return;
+            };
+            let (moved, built) = shot(far, true, "moved").unwrap();
+            assert_eq!(built, 0, "{kind}, {side}: pipelines built after the shift");
+            let off = diff_within(&moved, &stayed, SAME);
+            assert!(off.within(SAME), "{kind}, {side}: the sea changed: {off}");
+            // The negative control: waves that didn't follow are told apart.
+            let (stuck, _) = shot(far, false, "stuck").unwrap();
+            let off = diff_within(&stuck, &stayed, SAME);
+            assert!(!off.within(SAME), "{kind}, {side}: the check compares nothing: {off}");
+        }
+    }
+}
+
 /// How much the water's brightness changes at the scale of waves (as the
 /// kit's other suite measures it): the lower half, blurred, each spot's
 /// distance from its row's mean.

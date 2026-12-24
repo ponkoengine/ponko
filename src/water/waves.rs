@@ -148,8 +148,8 @@ pub struct Waves {
     /// it, see [`shift_origin`](Self::shift_origin)). Zero until one does.
     spectrum_offset: Vec2,
     /// Where the surface's small patterns (wind ripples, foam, caustics)
-    /// are read: at `p + detail_offset`. A shift moves it, within
-    /// [`DETAIL_PERIOD`] metres.
+    /// are read: at `p + detail_offset`. A shift moves it, within half of
+    /// [`DETAIL_PERIOD`] metres either way.
     detail_offset: Vec2,
 }
 
@@ -186,8 +186,8 @@ impl Serialize for Waves {
 }
 
 /// The span the small patterns' offset is kept within after world origin
-/// shifts (see [`Waves::shift_origin`]): their coordinates stay below
-/// about 66 km, precise to 4 mm against ripples 25 cm long and more. The
+/// shifts (see [`Waves::shift_origin`]): their coordinates stay within
+/// about 33 km, precise to 4 mm against ripples 25 cm long and more. The
 /// patterns don't repeat, so each time the shifts add up past it they
 /// change once (not the waves, which follow exactly).
 pub(crate) const DETAIL_PERIOD: f64 = 65536.0;
@@ -402,7 +402,8 @@ impl Waves {
             self.spectrum_offset = DVec2::new(o.x.rem_euclid(tile), o.y.rem_euclid(tile)).as_vec2();
         }
         let o = self.detail_offset.as_dvec2() + delta;
-        self.detail_offset = DVec2::new(o.x.rem_euclid(DETAIL_PERIOD), o.y.rem_euclid(DETAIL_PERIOD)).as_vec2();
+        // Around zero, so that a first shift changes no pattern in any direction.
+        self.detail_offset = (o - (o / DETAIL_PERIOD).round() * DETAIL_PERIOD).as_vec2();
     }
 
     /// Where the water at rest point `p` (x, z) is at time `t`: moved
@@ -647,7 +648,7 @@ mod tests {
         // Unshifted waves read the field where they always did.
         assert_eq!(before.spectrum_offset(), Vec2::ZERO);
         assert_eq!(before.detail_offset(), Vec2::ZERO);
-        assert_eq!(after.detail_offset(), Vec2::new(40960.0, 65536.0 - 24576.0));
+        assert_eq!(after.detail_offset(), Vec2::new(40960.0 - 65536.0, -24576.0));
     }
 
     #[test]
