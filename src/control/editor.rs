@@ -188,7 +188,7 @@ fn document_json(ctx: &mut Ctx) -> Value {
     let mut out = history(ctx);
     out["path"] = json!(doc.path);
     out["kind"] = json!(doc.kind.name());
-    out["changed_on_disk"] = json!(doc.conflict);
+    out["changed_on_disk"] = json!(doc.changed_on_disk());
     out["entities"] = json!(ctx.world.len());
     out
 }

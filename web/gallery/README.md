@@ -75,8 +75,8 @@ so in a browser it builds but only prints "not available" to a console the
 page doesn't show; `light_shafts`: the scene the shafts' cost is measured
 on, seen through three glass panes fixed to the camera, a worst case for a
 benchmark and not a demonstration: `3d` shows the shafts), the
-smoke-test fixtures (`web_smoke`, `web_smoke_3d`, `web_editor_save`,
-`web_editor_unloaded`, `web_threads`, `web_threads_warning`, `web_spectrum`,
+smoke-test fixtures (`web_smoke`, `web_smoke_3d`,
+`web_threads`, `web_threads_warning`, `web_spectrum`,
 `web_video`) and `bunnymark` (the same picture as `bunnymark_ecs`, which is
 listed). `lockstep`, `net_arena` and the fixtures still run in a browser:
 `web/smoke` checks each (its [README](../smoke/README.md)).

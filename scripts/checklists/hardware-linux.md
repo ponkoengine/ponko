@@ -66,8 +66,8 @@ Record their results on that sheet.
 
 ## E1. Editor: file pickers
 
-- **Run:** `ponko editor --old --example editor` (run from the repository): **Open** and **Save as**.
-- **Look for:** The system picker opens in the document's folder with the name filled in for a save; a file outside `assets/` is refused; cancelling changes nothing. Linux: try with the desktop portal and again with Zenity.
+- **Run:** `ponko new testgame`, `ponko editor testgame`: then open another project folder from the editor.
+- **Look for:** The system folder picker opens in front of the editor; cancelling changes nothing. Linux: try with the desktop portal and again with Zenity.
 - **Record:** date ______ · hardware ______ · result ______ · issue # if it failed ______
 
 
@@ -80,8 +80,8 @@ Record their results on that sheet.
 
 ## E3. Editor: the manual list
 
-- **Run:** `ponko editor --old --example editor`, then `ponko editor --old --last`: title bar, close dialog, gizmo feel, menus, drag hover, external reload (change the file in another program), shortcuts (⌘ on macOS), sound preview aloud, real mouse drag, rebinding, HiDPI, where `editor.json` is written, the 3D camera centring.
-- **Look for:** Each item behaves as the editor chapter says (book/src/editor.md). Note the ones that do not.
+- **Run:** `ponko editor testgame`: title bar, the question about unsaved changes on closing, moving, turning and scaling with the mouse, menus, a level changed by another program while it is open, shortcuts (⌘ on macOS), HiDPI, sound preview aloud.
+- **Look for:** Each item behaves as the editor chapter says (book/src/new-editor.md). Note the ones that do not.
 - **Record:** date ______ · hardware ______ · result ______ · issue # if it failed ______
 
 

@@ -90,8 +90,6 @@ pub use lod::{
 pub use retarget::{HumanBone, HumanoidMap, RetargetError, Retargeter};
 mod animated_material;
 pub(crate) mod lights;
-#[cfg(feature = "editor")]
-mod material_edit;
 pub(crate) mod material_extras;
 pub(crate) mod material_file;
 mod material_variant;
@@ -211,10 +209,6 @@ pub use environment_map::EnvironmentMap;
 pub use gltf_ext::{ModelCamera, ModelLight, ModelLightKind, ModelProjection};
 pub use gltf_motion::GltfAnimation;
 pub use gltf_props::{NodeBody, NodeCollider, NodeProperties, gltf_properties_schema};
-#[cfg(all(test, feature = "editor"))]
-pub(crate) use gltf_scene::cube_gltf;
-#[cfg(feature = "editor")]
-pub(crate) use gltf_scene::{GltfEntities, GltfOverride, GltfOverrideKind, WaitingLink};
 pub use gltf_scene::{GltfNode, GltfOptions, GltfRoot, GltfScene, GltfSceneNode, SpawnPoint};
 pub use mesh::{MeshData, MorphFrame, MorphTarget};
 pub use post::Upscaler;
@@ -249,12 +243,6 @@ pub use sweep::{SweepFrame, SweepOptions};
 pub use target::{RenderTarget, TargetCamera};
 pub use terrain::{Heightfield, TERRAIN_LODS, TerrainMaterialDesc, TerrainTile, TerrainTileData};
 pub use terrain_file::TerrainFile;
-#[cfg_attr(not(feature = "editor"), allow(unused_imports))]
-pub(crate) use terrain_file::{
-    Built as TerrainBuilt, LayerJson as TerrainLayerJson, TERRAIN_FORMAT, TerrainData, TerrainJson,
-    build as build_terrain, encode_grey16, encode_rgba, load_layers as load_terrain_layers,
-    note_tile as note_terrain_tile,
-};
 pub(crate) use terrain_file::{
     follow_files as follow_terrain_files, give_tiles as give_terrain_tiles, prepare_scene as prepare_scene_terrain,
     restore_tiles as restore_terrain_tiles,
@@ -2192,6 +2180,9 @@ pub(crate) struct Assets3D {
     pub morph_bases: std::collections::HashMap<ponko_ecs::Entity, (u32, MorphWeights, MorphWeights)>,
     /// Bounding sphere of each mesh, in its own space: center and radius.
     pub bounds: Vec<(Vec3, f32)>,
+    /// Half the size of the box around each mesh; its middle is the
+    /// bounding sphere's.
+    pub half_sizes: Vec<Vec3>,
     /// The id each mesh slot was last given out as, and the freed ones
     /// the next meshes take (under a new generation).
     pub mesh_ids: crate::handle::SlotIds,
@@ -2250,7 +2241,7 @@ pub(crate) struct Assets3D {
     pub multi_uv_shaders: [Option<u32>; 2],
     pub material_ids: crate::handle::SlotCounter,
     /// What each material was last made or updated with: what clips that
-    /// animate a material start from, and the editor's material windows.
+    /// animate a material start from.
     pub material_descs: std::collections::HashMap<u32, MaterialDesc>,
     /// The materials clips animate (`AnimatedProperty::Material`), by id.
     pub animated_materials: std::collections::HashMap<u32, animated_material::AnimatedMaterial>,
@@ -2504,6 +2495,25 @@ impl Assets3D {
     /// Mesh `id`'s bounds, unless there's no such mesh or it was freed.
     pub(crate) fn live_bounds(&self, id: u32) -> Option<(Vec3, f32)> {
         self.bounds.get(self.mesh_slot(id)?).copied().filter(|&(_, r)| r >= 0.0)
+    }
+
+    /// The corners of the box around mesh `id`, in its own space.
+    pub(crate) fn live_box(&self, id: u32) -> Option<(Vec3, Vec3)> {
+        let (middle, _) = self.live_bounds(id)?;
+        let half = *self.half_sizes.get(self.mesh_slot(id)?)?;
+        Some((middle - half, middle + half))
+    }
+
+    /// Keeps the bounds of the mesh in `slot`.
+    pub(crate) fn set_bounds(&mut self, slot: usize, data: &MeshData) {
+        if self.bounds.len() <= slot {
+            self.bounds.resize(slot + 1, (Vec3::ZERO, -1.0));
+        }
+        if self.half_sizes.len() <= slot {
+            self.half_sizes.resize(slot + 1, Vec3::ZERO);
+        }
+        self.bounds[slot] = data.bounds();
+        self.half_sizes[slot] = data.half_size();
     }
 
     /// The slot of mesh `id`, unless the id is stale (its slot was given

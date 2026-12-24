@@ -180,7 +180,8 @@ Text with `"format": "collision-layer"` is the name of a
 [collision layer](physics.md#collision-layers); its `enum` lists the game's own.
 
 `read_only` is `readOnly`, help is `description`, and the help of an enum's
-choices is `enumDescriptions`. An entity is an integer with `"format": "entity"`.
+choices is `enumDescriptions`. An entity is an integer with `"format": "entity"`,
+a colour written as `"#rrggbb"` is text with `"format": "color"`.
 
 ### In C and C++
 

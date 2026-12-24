@@ -72,7 +72,9 @@ Cast a ray from the looker to the target, ignoring the looker itself. If the fir
 
 ## Click a body to select it
 
-Ask the physics world what is under the pointer; the first hit is the topmost. A click on empty ground selects nothing.
+Give what can be clicked a `Clickable`: of several under the pointer, the one drawn on top is clicked, whatever their bodies are. A click on empty ground selects nothing. More in [Click and drag things](../pointer.md).
+
+`ctx.physics.overlap_point` finds every collider at a point, in no particular order.
 
 <div class="lang-pair">
 <div>

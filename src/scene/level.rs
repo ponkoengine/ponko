@@ -1149,40 +1149,6 @@ impl Ctx {
         Ok((file, members))
     }
 
-    /// For the old editor: the prefab file `path` as `inst`, its entities as
-    /// spawning lists them (none: deleted), and `added` would save it. `inst`
-    /// may be an instance of it or a part of one.
-    #[cfg(feature = "editor")]
-    pub(crate) fn prefab_file_as(
-        &mut self,
-        path: &str,
-        inst: &[Option<Entity>],
-        added: &[Entity],
-    ) -> Result<Value, Error> {
-        let root = inst.first().copied().flatten();
-        let root = root.ok_or_else(|| Error::new(ErrorKind::Invalid, format!("the root of {path} was deleted")))?;
-        self.read_prefab_files(path)?;
-        let mut own = Instance {
-            root,
-            path: path.to_string(),
-            parts: Vec::new(),
-            gone: Vec::new(),
-        };
-        for (name, e) in part_names(&self.assets.prefabs, path)?.into_iter().zip(&inst[1..]) {
-            match e {
-                Some(e) => own.parts.push((name, *e)),
-                None => own.gone.push(name),
-            }
-        }
-        let instances = self.instances();
-        let hung: Vec<Entity> = inst.iter().flatten().chain(added).copied().collect();
-        let old = self.assets.prefabs[path].clone();
-        Ok(self
-            .prefab_from(path, root, Some(&own), Some(&old), &instances, &hung)?
-            .0
-            .to_json())
-    }
-
     /// Whether `e` is saved with `root` as a prefab.
     fn hangs_off(&self, e: Entity, root: Entity) -> bool {
         super::prefab_members(&self.world, root).contains(&e)

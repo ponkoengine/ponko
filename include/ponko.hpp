@@ -11932,6 +11932,77 @@ public:
     ponko::sound_state state_of_sound(playing p) {
         ponko::sound_state s = PONKO_SOUND_ENDED; detail::check(ponko_ctx_sound_state(raw_, p, &s)); return s;
     }
+    // Pointing at things in the world (Rust `ctx.pointer`).
+    /// Lets the pointer hit `e`, a sprite or a model (Rust `Clickable`): where it is drawn, or in a box of `size`
+    /// around its position. With `pixels`, a sprite's see-through pixels aren't hit.
+    void set_clickable(entity e, vec3 size = {0, 0, 0}, bool pixels = false) {
+        const PonkoClickable c{size, pixels}; detail::check(ponko_ctx_set_clickable(raw_, e, &c));
+    }
+    /// The pointer passes `e` again.
+    void remove_clickable(entity e) { detail::check(ponko_ctx_set_clickable(raw_, e, nullptr)); }
+    /// Lets the player drag `e`, which must be clickable too (Rust `Draggable`), `raise` higher while it is held;
+    /// in 3D along the plane with this `normal`.
+    void set_draggable(entity e, float raise = 0, vec3 normal = {0, 1, 0}) {
+        const PonkoDraggable d{normal, raise}; detail::check(ponko_ctx_set_draggable(raw_, e, &d));
+    }
+    /// `e` stays where it is again.
+    void remove_draggable(entity e) { detail::check(ponko_ctx_set_draggable(raw_, e, nullptr)); }
+    /// What is under the mouse, if it can be clicked.
+    std::optional<entity> hovered() const {
+        entity e = 0; detail::check(ponko_ctx_hovered(raw_, &e, nullptr)); return e ? std::optional<entity>(e) : std::nullopt;
+    }
+    /// What the player is dragging now.
+    std::optional<entity> dragged() const {
+        entity e = 0; detail::check(ponko_ctx_hovered(raw_, nullptr, &e)); return e ? std::optional<entity>(e) : std::nullopt;
+    }
+    /// Every click on something in the world, with any button.
+    std::vector<PonkoClick> clicks() const {
+        std::vector<PonkoClick> all;
+        fill_list(all, [&](PonkoClick* data, std::size_t cap, std::size_t* n) { return ponko_ctx_clicks(raw_, data, cap, n); });
+        return all;
+    }
+    /// The things with a `T` that were clicked: pressed and let go on them, without a drag.
+    template<class T> std::vector<entity> clicked(mouse button = PONKO_MOUSE_LEFT) {
+        std::vector<entity> found;
+        for (const PonkoClick& c : clicks())
+            if (c.button == static_cast<std::uint32_t>(button) && world().has<T>(c.entity)) found.push_back(c.entity);
+        return found;
+    }
+    /// What was dragged and let go; `onto` is what it was dropped on, or 0.
+    std::vector<PonkoDrop> dropped() const {
+        std::vector<PonkoDrop> all;
+        fill_list(all, [&](PonkoDrop* data, std::size_t cap, std::size_t* n) { return ponko_ctx_drops(raw_, data, cap, n); });
+        return all;
+    }
+    /// Sends what was dropped back to where it was within `seconds`.
+    void put_back(const PonkoDrop& d, float seconds) { detail::check(ponko_ctx_put_back(raw_, &d, seconds)); }
+    /// A box the player draws on empty ground: from selection_box().
+    struct selection { PonkoRect rect; bool done; };
+    /// The box the player draws with `button` from where nothing can be clicked, in window pixels: while they
+    /// draw it, and once with `done` when they let go.
+    std::optional<selection> selection_box(mouse button = PONKO_MOUSE_LEFT) const {
+        selection s{}; bool found = false;
+        detail::check(ponko_ctx_selection_box(raw_, static_cast<std::uint32_t>(button), &s.rect, &s.done, &found));
+        return found ? std::optional<selection>(s) : std::nullopt;
+    }
+    /// Draws the box this frame: a line around it in `c`, and a tint of that inside.
+    void draw_selection(const selection& s, color c = colors::white) {
+        detail::check(ponko_ctx_draw_selection_box(raw_, s.rect, c));
+    }
+    /// The things with a `T` whose middle is seen in `rect` (window pixels).
+    template<class T> std::vector<entity> inside_box(PonkoRect rect) {
+        std::vector<entity> all, found;
+        fill_list(all, [&](entity* data, std::size_t cap, std::size_t* n) {
+            return ponko_ctx_inside_box(raw_, rect, data, cap, n);
+        });
+        for (entity e : all) if (world().has<T>(e)) found.push_back(e);
+        return found;
+    }
+    /// The cursor over things that can be clicked: the hand, unless the game says otherwise. std::nullopt: the
+    /// game's own.
+    void set_cursor_over(std::optional<cursor_icon> icon) {
+        detail::check(ponko_ctx_set_cursor_over(raw_, icon ? static_cast<std::uint32_t>(*icon) : UINT32_MAX));
+    }
     /// Lets `e` be used, with `text` in the prompt: "Open" (Rust `Usable`). `within` is how far away its user may be
     /// (0: 2 units in 3D, 48 pixels in 2D), and with `hold` the button must be held that many seconds.
     void set_usable(entity e, const char* text, float within = 0, float hold = 0) {
@@ -14150,11 +14221,10 @@ inline entity spawn_gltf(ctx& c, const char* path, transform3d at, bool without_
     detail::check(ponko_ctx_spawn_gltf(c.raw(), path, at, without_saved_objects, &root));
     return root;
 }
-/// Spawns the tile of terrain file `path` (`"format": "ponko-terrain"`, as
-/// the editor's terrain window saves it) with its corner at `at`: an entity
-/// with a transform3d, a terrain_tile and the TerrainFile that saves it in a
-/// scene. Throws (not found, or what's wrong with the file) and spawns
-/// nothing if the file doesn't load.
+/// Spawns the tile of terrain file `path` (`"format": "ponko-terrain"`)
+/// with its corner at `at`: an entity with a transform3d, a terrain_tile and
+/// the TerrainFile that saves it in a scene. Throws (not found, or what's
+/// wrong with the file) and spawns nothing if the file doesn't load.
 inline entity spawn_terrain_from_file(ctx& c, const char* path, vec3 at) {
     entity e = 0;
     detail::check(ponko_ctx_terrain_tile_spawn_from_file(c.raw(), path, at, &e));

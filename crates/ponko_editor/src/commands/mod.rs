@@ -118,6 +118,10 @@ pub fn keys_text(ctx: &egui::Context, keys: &KeyboardShortcut) -> String {
     ctx.format_shortcut(keys)
 }
 
+/// Commands that share a shortcut, as only one of them can run at a time.
+#[cfg(test)]
+const APART: [[&str; 2]; 1] = [["edit.select_none", "prefab.back"]];
+
 /// Runs the commands whose shortcuts were pressed.
 pub fn handle_shortcuts(ctx: &egui::Context, editor: &mut Editor) {
     let typing = ctx.text_edit_focused();
@@ -183,16 +187,21 @@ pub fn handle_shortcuts(ctx: &egui::Context, editor: &mut Editor) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashSet;
+    use std::collections::{HashMap, HashSet};
 
     #[test]
     fn no_two_commands_share_a_name_or_a_shortcut() {
-        let (mut ids, mut keys) = (HashSet::new(), HashSet::new());
+        let (mut ids, mut keys) = (HashSet::new(), HashMap::new());
         for command in all() {
             assert!(ids.insert(command.id), "{} is there twice", command.id);
             if let Some(shortcut) = command.keys {
                 let text = format!("{shortcut:?}");
-                assert!(keys.insert(text), "{} has the shortcut of another", command.id);
+                if let Some(other) = keys.insert(text, command.id) {
+                    let apart = APART
+                        .iter()
+                        .any(|two| two.contains(&other) && two.contains(&command.id));
+                    assert!(apart, "{} has the shortcut of {other}", command.id);
+                }
             }
         }
         assert!(ids.len() > 30, "they registered themselves");

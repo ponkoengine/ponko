@@ -82,7 +82,7 @@ EXAMPLES = {
     "crowd": {"keys": []},
     "dlss_probe": {"mode": "cli", "timeout": 120},
     "ecs": {"keys": ["Num2", "Num1", "Mouse:Left"], "pause": "Space", "keys_at": 300},
-    "editor": {"keys": []},
+    "inspector": {"keys": []},
     "ember_hop": {"keys": ["Enter", "Right", "Space", "X", "Escape", "Escape"], "quit": "control"},
     "ffi_bench": {"mode": "skip", "why": "a release-only benchmark (it says so and refuses a dev build); cpp/bench.cpp is its pair"},
     "flow": {"keys": ["H", "H"], "pause": "Space"},
@@ -149,8 +149,6 @@ EXAMPLES = {
     # Without `video` (and a file) it shows how to run it: one line of text.
     "video_player": {"keys": [], "picture": False},
     "water": {"keys": ["W", "Q", "Num1", "Num3", "R", "Space"]},
-    "web_editor_save": {"mode": "skip", "why": "a browser fixture (web/smoke/, `editor` fixture)"},
-    "web_editor_unloaded": {"mode": "skip", "why": "a browser fixture (web/smoke/)"},
     "web_lifecycle": {"mode": "skip", "why": "a browser fixture (web/smoke/lifecycle.mjs)"},
     "web_smoke": {"keys": []},
     "web_smoke_3d": {"keys": []},
