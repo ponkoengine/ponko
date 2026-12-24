@@ -57,6 +57,8 @@ fn kind(field: &Field) -> Option<AssetKind> {
         Some(AssetKind::Model)
     } else if ends(&["sound", "music"]) {
         Some(AssetKind::Sound)
+    } else if (field.component, name) == ("TileMapFile", "path") {
+        Some(AssetKind::Tilemap)
     } else if matches!((field.component, name), ("TerrainFile", "path") | ("Brain", "tree")) {
         Some(AssetKind::Other)
     } else {

@@ -24,6 +24,8 @@ pub enum AssetKind {
     Material,
     /// The light and sky that levels share.
     Look,
+    /// The project file: the settings of the whole game.
+    Project,
     Terrain,
     Tilemap,
     Image,
@@ -37,11 +39,12 @@ pub enum AssetKind {
 }
 
 impl AssetKind {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Level,
         Self::Prefab,
         Self::Material,
         Self::Look,
+        Self::Project,
         Self::Terrain,
         Self::Tilemap,
         Self::Image,
@@ -60,6 +63,7 @@ impl AssetKind {
             Self::Prefab => icons::PACKAGE,
             Self::Material => icons::PALETTE,
             Self::Look => icons::SUN,
+            Self::Project => icons::GEAR,
             Self::Terrain => icons::MOUNTAINS,
             Self::Tilemap => icons::GRID_NINE,
             Self::Image => icons::IMAGE,
@@ -79,6 +83,7 @@ impl AssetKind {
             Self::Prefab => "Prefab",
             Self::Material => "Material",
             Self::Look => "Look",
+            Self::Project => "Project Settings",
             Self::Terrain => "Terrain",
             Self::Tilemap => "Tilemap",
             Self::Image => "Image",
@@ -99,6 +104,7 @@ impl AssetKind {
             "ponko-prefab" => Self::Prefab,
             "ponko-material" => Self::Material,
             "ponko-look" => Self::Look,
+            "ponko-project" => Self::Project,
             "ponko-terrain" => Self::Terrain,
             _ => return None,
         })
@@ -127,6 +133,9 @@ pub fn kind_of(name: &str) -> AssetKind {
         _ => AssetKind::Other,
     }
 }
+
+/// The project file, in the assets folder.
+pub const PROJECT: &str = "project.json";
 
 /// A file or folder of the assets folder.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]

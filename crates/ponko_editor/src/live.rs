@@ -33,5 +33,8 @@ pub fn read(path: &Path) -> std::io::Result<Vec<u8>> {
     if let Some(text) = texts().as_ref().and_then(|texts| texts.get(path)) {
         return Ok(text.clone().into_bytes());
     }
+    if let Some(map) = crate::maps::read(path) {
+        return Ok(map);
+    }
     std::fs::read(path)
 }
