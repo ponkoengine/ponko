@@ -366,6 +366,8 @@ impl Ctx {
         // a hand right after.
         #[cfg(feature = "3d")]
         self.load_characters();
+        crate::tilemap::forget_maps(self);
+        crate::tilemap::follow_maps(self);
         // Terrain tiles, from the files their entities name.
         #[cfg(feature = "3d")]
         crate::three::restore_terrain_tiles(self, terrain)?;

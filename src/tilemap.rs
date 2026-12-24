@@ -30,6 +30,7 @@ pub(crate) mod classes;
 mod colliders;
 mod ldtk;
 mod level;
+mod placed;
 #[cfg(feature = "physics")]
 mod shapes;
 mod tiled;
@@ -44,6 +45,8 @@ pub use level::{
     Properties, TileInfo, TileLayer, Tileset,
 };
 pub(crate) use level::{TilePacking, repack};
+pub use placed::{LevelTile, TileMapFile};
+pub(crate) use placed::{PlacedMaps, follow_maps, forget_maps};
 
 use std::cell::RefCell;
 

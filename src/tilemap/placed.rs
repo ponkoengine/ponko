@@ -1,0 +1,676 @@
+//! Levels that are there: a map file as a component of a level
+//! ([`TileMapFile`]), and changing the tiles of a spawned level while the
+//! game runs ([`Ctx::set_level_tile`]).
+
+use std::collections::{BTreeSet, HashMap};
+
+use glam::{IVec2, UVec2, Vec2};
+use ponko_ecs::{Component, Entity};
+use serde::{Deserialize, Serialize};
+
+use super::level::{LayerKind, Level, LevelLayer, MAX_LAYER_CELLS, TilesOf, over, sheet_of, stacked_z};
+use super::{LevelOptions, LevelRoot, Parallax, PlacedTile, TileInfo, TileMap};
+use crate::ctx::Ctx;
+use crate::ecs::Transform2D;
+use crate::reflect::NotSaved;
+
+/// The map an entity shows: a Tiled (`.tmj`, `.tmx`) or LDtk (`.ldtk`)
+/// file, with its top-left corner at the entity's
+/// [`d2::Transform`](crate::d2::Transform). It is how a map is put into a
+/// level of the editor; code can also call
+/// [`Ctx::spawn_level`](crate::ctx::Ctx::spawn_level).
+///
+/// The layers, objects and colliders of the file are spawned when the entity
+/// comes, as [`Ctx::spawn_level_with`](crate::ctx::Ctx::spawn_level_with)
+/// does it, and the entity gets the [`LevelRoot`]. They move with the entity
+/// and go with it. World saves and scenes hold only the entity: everything
+/// else, prefabs on the map's object layers included, comes from the file
+/// again.
+///
+/// It is reflected as `"TileMapFile"`:
+///
+/// ```json
+/// { "Transform2D": { "position": [0, 0] }, "TileMapFile": { "path": "maps/meadow.tmj" } }
+/// ```
+///
+/// ```no_run
+/// # use ponko::prelude::*;
+/// # use ponko::tilemap::TileMapFile;
+/// # fn f(ctx: &mut Ctx) {
+/// ctx.world.spawn((d2::Transform::at(vec2(0.0, 0.0)), TileMapFile::new("maps/meadow.tmj")));
+/// # }
+/// ```
+#[derive(Clone, Debug, Default, PartialEq, Component, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+#[non_exhaustive]
+pub struct TileMapFile {
+    /// The map, an asset name.
+    #[field(asset = "tilemap")]
+    pub path: String,
+    /// Where the map is in front of and behind other things: the `z` of its
+    /// first object layer. Tile layers below that count down from here, the
+    /// ones above it up. Without an object layer the top layer is here.
+    pub z: f32,
+    /// Which level of an LDtk project; empty for the first.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub level: String,
+}
+
+impl TileMapFile {
+    /// The map in file `path`.
+    #[must_use]
+    pub fn new(path: impl Into<String>) -> Self {
+        Self {
+            path: path.into(),
+            ..Self::default()
+        }
+    }
+
+    fn options(&self) -> LevelOptions {
+        let options = LevelOptions::default().at_z(self.z);
+        if self.level.is_empty() {
+            options
+        } else {
+            options.level(&self.level)
+        }
+    }
+}
+
+/// A tile in a cell of a spawned level: which one, and how it is flipped.
+///
+/// ```
+/// use ponko::tilemap::{LevelTile, TileMap};
+/// let door = LevelTile::new(0, 12); // tile 12 of the level's first tileset
+/// let mirrored = LevelTile { flip: TileMap::FLIP_X, ..door };
+/// ```
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct LevelTile {
+    /// Index into [`Level::tilesets`].
+    pub tileset: u16,
+    /// The tile in its tileset.
+    pub id: u32,
+    /// [`TileMap::FLIP_X`] | [`TileMap::FLIP_Y`] | [`TileMap::FLIP_DIAGONAL`].
+    pub flip: u8,
+}
+
+impl LevelTile {
+    /// Tile `id` of the level's tileset number `tileset`, not flipped.
+    #[must_use]
+    pub const fn new(tileset: u16, id: u32) -> Self {
+        Self { tileset, id, flip: 0 }
+    }
+
+    /// Stands for an empty cell in a [`Grid`].
+    const NONE: Self = Self {
+        tileset: 0,
+        id: 0,
+        flip: u8::MAX,
+    };
+}
+
+/// The cells of a tile layer, once one was asked for or changed.
+struct Grid {
+    tiles: Vec<LevelTile>,
+    /// What is under the tiles above, where several are in one cell (LDtk).
+    under: Vec<PlacedTile>,
+    /// The maps that draw them, by tileset. A hidden layer has none.
+    maps: Vec<(u16, Entity)>,
+}
+
+/// On the root of a spawned level: what its file said, but for the tiles
+/// that its maps have.
+#[derive(Component)]
+pub(super) struct LevelCells(Option<Box<Cells>>);
+
+struct Cells {
+    level: Level,
+    grids: HashMap<usize, Grid>,
+    /// Layers whose colliders are out of date.
+    stale: BTreeSet<usize>,
+}
+
+impl LevelCells {
+    pub(super) fn new(mut level: Level) -> Self {
+        for layer in level.layers.iter_mut().filter(|l| l.visible) {
+            if let LayerKind::Tiles(tiles) = &mut layer.kind {
+                tiles.tiles = Vec::new();
+            }
+        }
+        let (grids, stale) = Default::default();
+        Self(Some(Box::new(Cells { level, grids, stale })))
+    }
+}
+
+/// Where in a layer of `size` whose first cell is `origin` `cell` is.
+fn index(cell: IVec2, origin: IVec2, size: UVec2) -> Option<usize> {
+    let at = cell.checked_sub(origin)?;
+    let inside = at.cmpge(IVec2::ZERO).all() && at.as_uvec2().cmplt(size).all();
+    inside.then(|| at.y as usize * size.x as usize + at.x as usize)
+}
+
+/// Copies `from`, `size` cells whose first is `origin`, into the larger
+/// layer that starts at `to` and has `now` cells.
+fn grown<T: Copy>(from: &[T], [origin, to]: [IVec2; 2], [size, now]: [UVec2; 2], empty: T) -> Vec<T> {
+    let mut out = vec![empty; now.x as usize * now.y as usize];
+    let (by, wide) = ((origin - to).as_uvec2(), size.x as usize);
+    if wide > 0 {
+        for (y, row) in from.chunks_exact(wide).enumerate() {
+            let at = (by.y as usize + y) * now.x as usize + by.x as usize;
+            out[at..at + wide].copy_from_slice(row);
+        }
+    }
+    out
+}
+
+impl Cells {
+    /// Layer `layer`'s cells, read from its maps the first time.
+    fn grid(&mut self, ctx: &Ctx, root: Entity, layer: usize) -> Option<&mut Grid> {
+        if !self.grids.contains_key(&layer) {
+            let LayerKind::Tiles(tiles) = &mut self.level.layers.get_mut(layer)?.kind else {
+                return None;
+            };
+            let size = tiles.size;
+            let mut grid = Grid {
+                tiles: vec![LevelTile::NONE; size.x as usize * size.y as usize],
+                under: Vec::new(),
+                maps: Vec::new(),
+            };
+            let mut put = |t: PlacedTile| {
+                let Some(slot) = index(t.cell.as_ivec2(), IVec2::ZERO, size) else {
+                    return;
+                };
+                let (tileset, id, flip) = (t.tileset, t.id, t.flip);
+                let was = std::mem::replace(&mut grid.tiles[slot], LevelTile { tileset, id, flip });
+                if was != LevelTile::NONE {
+                    let (tileset, id, flip) = (was.tileset, was.id, was.flip);
+                    grid.under.push(PlacedTile { tileset, id, flip, ..t });
+                }
+            };
+            std::mem::take(&mut tiles.tiles).into_iter().for_each(&mut put);
+            let entities = &ctx.world.get::<LevelRoot>(root)?.entities;
+            let mut maps: Vec<(u16, Entity, &TileMap)> = entities
+                .iter()
+                .filter(|e| ctx.world.get::<LevelLayer>(**e).is_some_and(|l| l.index == layer))
+                .filter_map(|&e| Some((ctx.world.get::<TilesOf>(e)?.0, e, ctx.world.get::<TileMap>(e)?)))
+                .collect();
+            maps.sort_by(|a, b| a.2.z.total_cmp(&b.2.z));
+            for &(tileset, _, map) in &maps {
+                for (i, &tile) in map.tiles.iter().enumerate().filter(|(_, t)| **t != TileMap::EMPTY) {
+                    let i = i as u32;
+                    put(PlacedTile {
+                        cell: UVec2::new(i % size.x, i / size.x),
+                        tileset,
+                        id: u32::from(tile),
+                        flip: map.flips.get(i as usize).copied().unwrap_or(0),
+                    });
+                }
+            }
+            grid.maps = maps.into_iter().map(|(set, e, _)| (set, e)).collect();
+            self.grids.insert(layer, grid);
+        }
+        self.grids.get_mut(&layer)
+    }
+
+    /// Makes layer `layer` large enough for the cells from `lo` to `hi`, as
+    /// far as a layer may grow.
+    fn reach(&mut self, ctx: &mut Ctx, layer: usize, lo: IVec2, hi: IVec2) {
+        /// Layers grow by whole blocks, so painting on doesn't move them for
+        /// every cell.
+        const BLOCK: i32 = 16;
+        let Some(grid) = self.grids.get_mut(&layer) else { return };
+        let of = &mut self.level.layers[layer];
+        let LayerKind::Tiles(tiles) = &mut of.kind else { return };
+        let (origin, size) = (tiles.origin, tiles.size);
+        let end = origin + size.as_ivec2();
+        let (mut min, mut max) = (lo, hi + 1);
+        if size.min_element() > 0 {
+            (min, max) = (min.min(origin), max.max(end));
+            if min == origin && max == end {
+                return;
+            }
+        }
+        let min = min.div_euclid(IVec2::splat(BLOCK)) * BLOCK;
+        let max = (max + BLOCK - 1).div_euclid(IVec2::splat(BLOCK)) * BLOCK;
+        let now = (max.as_i64vec2() - min.as_i64vec2()).as_u64vec2();
+        if now.x.saturating_mul(now.y) > MAX_LAYER_CELLS {
+            return;
+        }
+        let now = now.as_uvec2();
+        let origin = if size.min_element() > 0 { origin } else { min };
+        let (from, sizes) = ([origin, min], [size, now]);
+        grid.tiles = grown(&grid.tiles, from, sizes, LevelTile::NONE);
+        let by = (origin - min).as_uvec2();
+        for under in &mut grid.under {
+            under.cell += by;
+        }
+        for &(_, e) in &grid.maps {
+            if let Some(map) = ctx.world.get_mut::<TileMap>(e) {
+                map.tiles = grown(&map.tiles, from, sizes, TileMap::EMPTY);
+                if !map.flips.is_empty() {
+                    map.flips = grown(&map.flips, from, sizes, 0);
+                }
+                map.size = now;
+            }
+            if let Some(t) = ctx.world.get_mut::<Transform2D>(e) {
+                t.position -= by.as_vec2() * tiles.cell_size;
+            }
+        }
+        of.offset += (min - tiles.origin).as_vec2() * tiles.cell_size;
+        (tiles.origin, tiles.size) = (min, now);
+    }
+
+    /// The map of layer `layer` for the tiles of `tileset`, made if there is
+    /// none. `None` if its picture isn't there.
+    fn map_for(&mut self, ctx: &mut Ctx, root: Entity, layer: usize, tileset: u16) -> Option<Entity> {
+        let grid = self.grids.get_mut(&layer)?;
+        if let Some((_, e)) = grid.maps.iter().find(|(set, _)| *set == tileset) {
+            return Some(*e);
+        }
+        let of = &self.level.layers[layer];
+        let LayerKind::Tiles(tiles) = &of.kind else { return None };
+        if !of.visible {
+            return None;
+        }
+        let sheet = match sheet_of(ctx, self.level.tilesets.get(usize::from(tileset))?) {
+            Ok(sheet) => sheet,
+            Err(e) => {
+                ctx.level_classes.say_once(e.to_string());
+                return None;
+            }
+        };
+        let at = ctx.world.get::<Transform2D>(root)?.position;
+        let map = self
+            .level
+            .tile_map(of, tiles, tileset, sheet, at + self.level.parallax_origin);
+        let e = ctx.world.spawn((
+            Transform2D::at(at + of.offset),
+            map,
+            LevelLayer::of(layer, of),
+            TilesOf(tileset),
+            NotSaved,
+        ));
+        grid.maps.push((tileset, e));
+        let world = &mut ctx.world;
+        let rises = |world: &ponko_ecs::World, e: Entity| world.get::<TileMap>(e).map_or(0.0, over);
+        grid.maps
+            .sort_by(|a, b| rises(world, a.1).total_cmp(&rises(world, b.1)));
+        let z = world.get::<LevelRoot>(root)?.options.clone();
+        let z = self.level.layer_z(layer, &z);
+        for (i, (_, e)) in grid.maps.iter().enumerate() {
+            if let Some(map) = world.get_mut::<TileMap>(*e) {
+                map.z = stacked_z(z, i);
+            }
+        }
+        world.get_mut::<LevelRoot>(root)?.entities.push(e);
+        Some(e)
+    }
+
+    /// Puts `tiles` into layer `layer`; whether all of them are there now.
+    fn set(&mut self, ctx: &mut Ctx, root: Entity, layer: usize, tiles: &[(IVec2, Option<LevelTile>)]) -> bool {
+        if tiles.is_empty() {
+            return true;
+        }
+        if self.grid(ctx, root, layer).is_none() {
+            return false;
+        }
+        if self.level.infinite {
+            let new = tiles.iter().filter(|(_, tile)| tile.is_some()).map(|(cell, _)| *cell);
+            let bounds = new.fold(None, |b: Option<(IVec2, IVec2)>, c| {
+                Some(b.map_or((c, c), |(lo, hi)| (lo.min(c), hi.max(c))))
+            });
+            if let Some((lo, hi)) = bounds {
+                self.reach(ctx, layer, lo, hi);
+            }
+        }
+        // Their maps first: making one may change the others' order.
+        let mut sets: Vec<u16> = tiles.iter().filter_map(|(_, t)| Some((*t)?.tileset)).collect();
+        sets.sort_unstable();
+        sets.dedup();
+        for set in sets {
+            self.map_for(ctx, root, layer, set);
+        }
+        let LayerKind::Tiles(of) = &self.level.layers[layer].kind else {
+            return false;
+        };
+        let Some(grid) = self.grids.get_mut(&layer) else {
+            return false;
+        };
+        let known = self.level.tilesets.len();
+        let mut all = true;
+        let mut cells: Vec<(UVec2, Option<LevelTile>)> = Vec::with_capacity(tiles.len());
+        for &(cell, tile) in tiles {
+            let Some(i) = index(cell, of.origin, of.size) else {
+                all &= tile.is_none();
+                continue;
+            };
+            if tile.is_some_and(|t| usize::from(t.tileset) >= known) {
+                all = false;
+                continue;
+            }
+            let tile = tile.map(|t| LevelTile { flip: t.flip & 7, ..t });
+            grid.tiles[i] = tile.unwrap_or(LevelTile::NONE);
+            cells.push(((cell - of.origin).as_uvec2(), tile));
+        }
+        if !grid.under.is_empty() {
+            grid.under.retain(|t| !cells.iter().any(|(cell, _)| *cell == t.cell));
+        }
+        for &(set, e) in &grid.maps {
+            let Some(map) = ctx.world.get_mut::<TileMap>(e) else {
+                continue;
+            };
+            for (cell, tile) in &cells {
+                let own = tile.filter(|t| t.tileset == set);
+                let frame = own.and_then(|t| u16::try_from(t.id).ok());
+                map.set_flipped(cell.x, cell.y, frame, own.map_or(0, |t| t.flip));
+            }
+        }
+        if !cells.is_empty() {
+            self.stale.insert(layer);
+        }
+        all
+    }
+}
+
+impl Ctx {
+    /// Lets `with` have the cells of the level at `root`.
+    fn with_cells<R>(&mut self, root: Entity, with: impl FnOnce(&mut Cells, &mut Self) -> R) -> Option<R> {
+        let mut cells = self.world.get_mut::<LevelCells>(root)?.0.take()?;
+        let out = with(&mut cells, self);
+        if let Some(back) = self.world.get_mut::<LevelCells>(root) {
+            back.0 = Some(cells);
+        }
+        Some(out)
+    }
+
+    fn level_cells(&self, root: Entity) -> Option<&Cells> {
+        self.world.get::<LevelCells>(root)?.0.as_deref()
+    }
+
+    /// The number of the layer called `name` of the spawned level at `root`,
+    /// for [`set_level_tile`](Self::set_level_tile): its index in
+    /// [`Level::layers`].
+    #[must_use]
+    pub fn level_layer(&self, root: Entity, name: &str) -> Option<usize> {
+        let layers = &self.level_cells(root)?.level.layers;
+        layers.iter().position(|layer| layer.name == name)
+    }
+
+    /// The cell of tile layer `layer` that the world point `at` is in, for
+    /// the spawned level at `root`. Cells are counted as in the map's editor,
+    /// from the map's corner; there are cells also where no tile is, left of
+    /// it and above it too.
+    #[must_use]
+    pub fn level_cell_at(&self, root: Entity, layer: usize, at: Vec2) -> Option<IVec2> {
+        let origin = self.world.get::<Transform2D>(root)?.position;
+        let layer = self.level_cells(root)?.level.layers.get(layer)?;
+        let LayerKind::Tiles(tiles) = &layer.kind else {
+            return None;
+        };
+        let cell = ((at - origin - layer.offset) / tiles.cell_size).floor();
+        Some(cell.as_ivec2() + tiles.origin)
+    }
+
+    /// The tile in `cell` of layer `layer` of the spawned level at `root`;
+    /// the top one where a cell has several.
+    pub fn level_tile(&mut self, root: Entity, layer: usize, cell: IVec2) -> Option<LevelTile> {
+        self.with_cells(root, |cells, ctx| {
+            cells.grid(ctx, root, layer)?;
+            let LayerKind::Tiles(of) = &cells.level.layers[layer].kind else {
+                return None;
+            };
+            let at = index(cell, of.origin, of.size)?;
+            Some(cells.grids[&layer].tiles[at]).filter(|t| *t != LevelTile::NONE)
+        })?
+    }
+
+    /// What the level's editor says about a tile of the spawned level at
+    /// `root`: its class, properties, animation and shapes. `None` for a
+    /// tile it says nothing about.
+    #[must_use]
+    pub fn level_tile_info(&self, root: Entity, tile: LevelTile) -> Option<&TileInfo> {
+        self.level_cells(root)?.level.tile_info(tile.tileset, tile.id)
+    }
+
+    /// Puts `tile` into `cell` of layer `layer` of the spawned level at
+    /// `root`, or empties the cell with `None`: what is dug out or built
+    /// while the game runs. The level's colliders follow before the next
+    /// frame. `false` if there is no such layer or tileset, or the cell is
+    /// past the edge of the map; one that is infinite in Tiled gets larger.
+    ///
+    /// The file stays as it is: spawning it again gives the level as it was
+    /// drawn.
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn dig(ctx: &mut Ctx, level: Entity) {
+    /// let ground = ctx.level_layer(level, "Ground").expect("a layer called Ground");
+    /// let at = ctx.mouse_world();
+    /// if let Some(cell) = ctx.level_cell_at(level, ground, at) {
+    ///     ctx.set_level_tile(level, ground, cell, None);
+    /// }
+    /// # }
+    /// ```
+    pub fn set_level_tile(&mut self, root: Entity, layer: usize, cell: IVec2, tile: Option<LevelTile>) -> bool {
+        self.set_level_tiles(root, layer, &[(cell, tile)])
+    }
+
+    /// Changes many cells at once, as [`set_level_tile`](Self::set_level_tile)
+    /// does one. `false` if one of them couldn't be.
+    pub fn set_level_tiles(&mut self, root: Entity, layer: usize, tiles: &[(IVec2, Option<LevelTile>)]) -> bool {
+        self.with_cells(root, |cells, ctx| cells.set(ctx, root, layer, tiles))
+            .unwrap_or(false)
+    }
+
+    /// Makes the colliders of the layers of the level at `root` that changed
+    /// what the tiles say now.
+    #[cfg(feature = "physics")]
+    fn renew_level_colliders(&mut self, root: Entity) {
+        use super::level::BodyOf;
+        use crate::physics::Collider;
+        let Some(at) = self.world.get::<Transform2D>(root).map(|t| t.position) else {
+            return;
+        };
+        let Some(options) = self.world.get::<LevelRoot>(root).map(|r| r.options.clone()) else {
+            return;
+        };
+        let at_place = |t: &Transform2D| [t.position.x, t.position.y, t.rotation].map(f32::to_bits);
+        self.with_cells(root, |cells, ctx| {
+            for layer in std::mem::take(&mut cells.stale) {
+                if options.no_colliders {
+                    continue;
+                }
+                let Some(grid) = cells.grids.get(&layer) else { continue };
+                let LayerKind::Tiles(tiles) = &mut cells.level.layers[layer].kind else {
+                    continue;
+                };
+                let wide = tiles.size.x;
+                tiles.tiles.clone_from(&grid.under);
+                let there = grid.tiles.iter().enumerate();
+                tiles
+                    .tiles
+                    .extend(there.filter(|(_, t)| **t != LevelTile::NONE).map(|(i, t)| PlacedTile {
+                        cell: UVec2::new(i as u32 % wide, i as u32 / wide),
+                        tileset: t.tileset,
+                        id: t.id,
+                        flip: t.flip,
+                    }));
+                let bodies = ctx.level_bodies(&cells.level, at, &options, Some(layer));
+                if let LayerKind::Tiles(tiles) = &mut cells.level.layers[layer].kind {
+                    tiles.tiles = Vec::new();
+                }
+                // What is as it was stays: whatever stands on it does too.
+                let Some(level) = ctx.world.get_mut::<LevelRoot>(root) else {
+                    return;
+                };
+                let mut entities = std::mem::take(&mut level.entities);
+                let mut old: HashMap<[u32; 3], Vec<Entity>> = HashMap::new();
+                entities.retain(|&e| {
+                    let of = ctx.world.get::<BodyOf>(e).is_some_and(|of| of.0 == layer);
+                    let place = ctx.world.get::<Transform2D>(e).filter(|_| of).map(at_place);
+                    if let Some(place) = place {
+                        old.entry(place).or_default().push(e);
+                    }
+                    place.is_none()
+                });
+                for (transform, collider, of) in bodies {
+                    let same = |e: &Entity| ctx.world.get::<Collider>(*e) == Some(&collider);
+                    let kept = old.get_mut(&at_place(&transform)).and_then(|there| {
+                        let i = there.iter().position(same)?;
+                        Some(there.swap_remove(i))
+                    });
+                    entities.push(kept.unwrap_or_else(|| ctx.spawn_level_body(transform, collider, of)));
+                }
+                for e in old.into_values().flatten() {
+                    ctx.world.despawn(e);
+                }
+                if let Some(level) = ctx.world.get_mut::<LevelRoot>(root) {
+                    level.entities = entities;
+                }
+            }
+        });
+    }
+}
+
+/// A map that a [`TileMapFile`] had spawned.
+struct PlacedMap {
+    file: TileMapFile,
+    at: Vec2,
+    entities: Vec<Entity>,
+    /// It couldn't be: when that was tried, and what was said about it.
+    failed: Option<(f64, String)>,
+}
+
+/// The maps of the entities with a [`TileMapFile`].
+#[derive(Default)]
+pub(crate) struct PlacedMaps(HashMap<Entity, PlacedMap>);
+
+/// The world was replaced by another: its maps went with it.
+pub(crate) fn forget_maps(ctx: &mut Ctx) {
+    ctx.placed_maps.0.clear();
+}
+
+/// The step that keeps maps with their entities, run at the start of every
+/// frame: an entity with a [`TileMapFile`] gets the map, and what was spawned
+/// for it moves and goes with it. Colliders follow the cells that changed.
+pub(crate) fn follow_maps(ctx: &mut Ctx) {
+    /// Seconds until a file that didn't load is tried again.
+    const AGAIN: f64 = 1.0;
+    #[cfg(feature = "physics")]
+    {
+        let stale = |(e, c): (Entity, &LevelCells)| c.0.as_ref().is_some_and(|c| !c.stale.is_empty()).then_some(e);
+        let mut cells = ctx.world.query::<(Entity, &LevelCells)>().include_disabled();
+        let roots: Vec<Entity> = cells.iter().filter_map(stale).collect();
+        for root in roots {
+            ctx.renew_level_colliders(root);
+        }
+    }
+    let mut wanted: Vec<(Entity, Vec2, TileMapFile)> = Vec::new();
+    let maps = &ctx.placed_maps.0;
+    let mut count = 0;
+    let now = ctx.time.elapsed();
+    ctx.world
+        .query::<(Entity, &Transform2D, &TileMapFile, Option<&LevelRoot>)>()
+        .include_disabled()
+        .for_each(|(e, t, file, root)| {
+            count += 1;
+            let same = maps.get(&e).is_some_and(|map| {
+                map.file == *file && {
+                    let there = map.at == t.position && root.is_some();
+                    let waits = map.failed.as_ref().is_some_and(|(at, _)| (now - at).abs() < AGAIN);
+                    there || waits
+                }
+            });
+            if !same {
+                wanted.push((e, t.position, file.clone()));
+            }
+        });
+    if wanted.is_empty() && count == maps.len() {
+        // A level that was changed since has other entities.
+        for (e, map) in &mut ctx.placed_maps.0 {
+            if let Some(root) = ctx.world.get::<LevelRoot>(*e)
+                && root.entities != map.entities
+            {
+                map.entities.clone_from(&root.entities);
+            }
+        }
+        return;
+    }
+    let mut gone: Vec<Entity> = ctx.placed_maps.0.keys().copied().collect();
+    gone.retain(|e| ctx.world.get::<TileMapFile>(*e).is_none());
+    // In the same order on every machine: they are taken from a map.
+    gone.sort_unstable_by_key(|e| e.to_bits());
+    for e in gone {
+        if let Some(map) = ctx.placed_maps.0.remove(&e) {
+            take_away(ctx, e, map);
+        }
+    }
+    for (e, at, file) in wanted {
+        let before = ctx.placed_maps.0.remove(&e);
+        let mut said = None;
+        if let Some(mut map) = before {
+            if map.file == file && map.failed.is_none() && ctx.world.get::<LevelRoot>(e).is_some() {
+                move_map(ctx, e, &mut map, at);
+                ctx.placed_maps.0.insert(e, map);
+                continue;
+            }
+            said = map.failed.take().map(|(_, said)| said);
+            take_away(ctx, e, map);
+        }
+        if file.path.is_empty() {
+            continue;
+        }
+        let made = ctx.spawn_level_on(e, at, &file.path, file.options());
+        let failed = made.err().map(|error| {
+            let error = error.to_string();
+            if said.as_ref() != Some(&error) {
+                eprintln!("{error}");
+            }
+            (now, error)
+        });
+        let root = ctx.world.get::<LevelRoot>(e);
+        let entities = root.map(|root| root.entities.clone()).unwrap_or_default();
+        for &part in &entities {
+            // The file brings them back: a save has only the map's entity.
+            ctx.world.insert(part, NotSaved);
+        }
+        ctx.placed_maps.0.insert(
+            e,
+            PlacedMap {
+                file,
+                at,
+                entities,
+                failed,
+            },
+        );
+    }
+}
+
+/// Takes what was spawned for the map at `root` out of the world.
+fn take_away(ctx: &mut Ctx, root: Entity, map: PlacedMap) {
+    let now = ctx.world.get::<LevelRoot>(root).map(|root| root.entities.clone());
+    for e in now.unwrap_or(map.entities) {
+        ctx.despawn_with_all(e);
+    }
+    ctx.world.remove::<LevelRoot>(root);
+    ctx.world.remove::<LevelCells>(root);
+}
+
+/// Moves what was spawned for the map at `root` along with that.
+fn move_map(ctx: &mut Ctx, root: Entity, map: &mut PlacedMap, at: Vec2) {
+    let by = at - map.at;
+    map.at = at;
+    if let Some(level) = ctx.world.get::<LevelRoot>(root) {
+        map.entities.clone_from(&level.entities);
+    }
+    for &e in &map.entities {
+        if let Some(t) = ctx.world.get_mut::<Transform2D>(e) {
+            t.position += by;
+        }
+        if let Some(tiles) = ctx.world.get_mut::<TileMap>(e) {
+            tiles.parallax_origin += by;
+        }
+        if let Some(parallax) = ctx.world.get_mut::<Parallax>(e) {
+            parallax.origin += by;
+        }
+    }
+}
