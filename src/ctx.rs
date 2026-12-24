@@ -230,6 +230,17 @@ pub struct Ctx {
     pub(crate) interact: crate::interact::Interact,
     /// List for the entities whose `Lifetime` ends in a tick.
     pub(crate) spare_expired: Vec<ponko_ecs::Entity>,
+    /// Steps that follow each other: cutscenes, boss phases, tutorials. See
+    /// [`Sequence`](crate::sequence::Sequence).
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx, boss: Entity) {
+    /// let roar = Sequence::new().sound("roar.ogg").wait(1.0).signal("fight");
+    /// ctx.sequences.play("boss", &roar);
+    /// # }
+    /// ```
+    pub sequences: crate::sequence::Sequences,
     /// List for the entities with tweens.
     pub(crate) spare_tweening: Vec<ponko_ecs::Entity>,
     /// Seed for `random()`.
@@ -600,6 +611,7 @@ impl Ctx {
             effects: Default::default(),
             interact: Default::default(),
             spare_expired: Vec::new(),
+            sequences: Default::default(),
             spare_tweening: Vec::new(),
             seed: crate::random::DEFAULT_SEED,
             system_index: 0,

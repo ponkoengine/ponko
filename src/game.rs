@@ -291,6 +291,9 @@ impl Systems {
     /// [`RealTime`](crate::time::RealTime). Stays at the end of
     /// [`Phase::Animate`], before the animators.
     pub const PLAY_REAL_TIME_TWEENS: SystemId = SystemId(19);
+    /// Moves on the [sequences](crate::sequence). Stays at the end of
+    /// [`Phase::BeforePhysics`], before the tweens.
+    pub const PLAY_SEQUENCES: SystemId = SystemId(20);
 }
 
 impl SystemId {
@@ -337,6 +340,7 @@ fn builtin_id(name: &str) -> Option<(SystemId, &'static str)> {
         (builtin!(update_particles), Systems::UPDATE_PARTICLES),
         (builtin!(expire_lifetimes), Systems::EXPIRE_LIFETIMES),
         (builtin!(play_tweens), Systems::PLAY_TWEENS),
+        (builtin!(play_sequences), Systems::PLAY_SEQUENCES),
         (builtin!(play_real_time_tweens), Systems::PLAY_REAL_TIME_TWEENS),
         (builtin!(update_skeletons2d), Systems::UPDATE_SKELETONS2D),
         (builtin!(update_camera_rigs), Systems::UPDATE_CAMERA_RIGS),
@@ -1202,6 +1206,7 @@ impl Game {
             crash: crate::crash::CrashReports::default(),
             project: None,
         };
+        game.insert_system(Phase::BeforePhysics, System::last(crate::systems::play_sequences));
         game.insert_system(Phase::BeforePhysics, System::last(crate::systems::play_tweens));
         game.insert_system(Phase::SimLast, System::last(crate::systems::expire_lifetimes));
         game.insert_system(Phase::Animate, System::last(crate::systems::play_real_time_tweens));
@@ -4820,6 +4825,7 @@ mod tests {
             .remove(Systems::DRAW_TILEMAPS)
             .remove(Systems::DRAW_SPRITES)
             .remove(Systems::DRAW_PARTICLES)
+            .remove(Systems::PLAY_SEQUENCES)
             .remove(Systems::PLAY_TWEENS)
             .remove(Systems::EXPIRE_LIFETIMES);
         assert!(game.sim_systems.is_empty());

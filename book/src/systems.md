@@ -269,6 +269,7 @@ The functions are in `ponko::systems`; the ids in `Systems` name them for
 | Function in `ponko::systems` | Id | Added by | Phase |
 |---|---|---|---|
 | `rebuild_spatial_grid` | `Systems::REBUILD_SPATIAL_GRID` | `Game::spatial_grid` | `Input` |
+| `play_sequences` | `Systems::PLAY_SEQUENCES` | always | end of `BeforePhysics`, before the tweens |
 | `play_tweens` | `Systems::PLAY_TWEENS` | always | end of `BeforePhysics` |
 | `step_physics` | `Systems::PHYSICS` | `Game::physics` | `Physics` |
 | `step_physics3d` | `Systems::PHYSICS3D` | `Game::physics3d` | `Physics` |
