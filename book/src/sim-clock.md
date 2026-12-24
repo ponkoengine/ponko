@@ -383,10 +383,35 @@ scene file or a prefab can have it too (`"SmoothMotion": null`).
   the exact positions. Only frames see the ones in between.
 - A teleport is drawn at once: a move more than four times as long as the
   entity moved in a tick before. So is a transform that a frame system writes.
-- Headless runs draw every tick as it is.
+- Headless runs have one frame per tick and draw every tick as it is, unless
+  you give them [a frame rate](#does-it-shake-on-a-faster-screen).
 
 For other values, such as a bar that fills in ticks, `ctx.time.fixed_alpha()`
 (0..1) tells a frame system how far it is between the last tick and the next.
+
+### Does it shake on a faster screen?
+
+A thing that is drawn between ticks and a camera that isn't (or the other way
+round) move against each other: on a 60 Hz screen nobody sees it, on a 144 Hz
+screen the hero trembles. You need no such screen to find out.
+`headless_frame_rate(144.0)` gives a [run without a window](headless.md) the
+frames of one: ticks come when they are due, and what a window draws between
+two ticks is drawn between them. These two tests measure how far the hero jumps
+on the screen from one frame to the next. The first camera passes; the second
+is the mistake, and `shake` finds it:
+
+```rust
+{{#include ../../tests/headless_frame_rate.rs:shake}}
+```
+
+It also works below the tick rate: 30 frames a second have two ticks each. The
+simulation gives the same result at every rate.
+
+To see it in pictures, use it with
+[`draw_offscreen`](headless.md#pictures-without-a-window) and save a few frames
+in a row. A game you don't want to change takes the rate from outside:
+`PONKO_OFFSCREEN_FPS=144` draws it without a window, at that rate. C and C++
+have only the variable so far.
 
 ## Very long sessions
 

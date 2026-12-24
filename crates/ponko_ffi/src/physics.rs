@@ -406,6 +406,21 @@ pub unsafe extern "C" fn ponko_character2d_component(world: *mut PonkoWorld, out
     unsafe { imp::component(world, out_id, 3) }
 }
 
+/// The id of the built-in `Joint2D` component (`PonkoJoint2D` in
+/// spawn/get/set), registering it if needed.
+/// # Safety
+/// Live handle and writable output.
+/// ```
+/// use ponko_ffi::*;
+/// let w = ponko_world_new();
+/// unsafe { let mut id = 99; assert_eq!(ponko_joint2d_component(w, &mut id), PonkoStatus::PONKO_OK); ponko_world_free(w); }
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_joint2d_component(world: *mut PonkoWorld, out_id: *mut u32) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe { imp::component(world, out_id, 4) }
+}
+
 /// The id of the built-in `Velocity` component (`PonkoVelocity`, also as a
 /// query column), registering it if needed.
 /// # Safety
@@ -926,6 +941,7 @@ mod imp {
     static RIGID_BODY: Mirror = mirror::<RigidBody>();
     static COLLIDER: Mirror = mirror::<Collider>();
     static CHARACTER: Mirror = mirror::<Character>();
+    static JOINT: Mirror = mirror::<ponko::d2::Joint>();
 
     pub(super) fn default_character() -> PonkoCharacter2D {
         Character::default().to_c()
@@ -939,6 +955,8 @@ mod imp {
             Some(Kind::Mirror(&COLLIDER))
         } else if t == TypeId::of::<Character>() {
             Some(Kind::Mirror(&CHARACTER))
+        } else if t == TypeId::of::<ponko::d2::Joint>() {
+            Some(Kind::Mirror(&JOINT))
         } else if t == TypeId::of::<Velocity>() {
             // repr(C), layout checked against PonkoVelocity; any bits are valid.
             Some(Kind::Plain)
@@ -954,6 +972,7 @@ mod imp {
                 0 => builtin::<RigidBody>(world, out_id),
                 1 => builtin::<Collider>(world, out_id),
                 3 => builtin::<Character>(world, out_id),
+                4 => builtin::<ponko::d2::Joint>(world, out_id),
                 _ => builtin::<Velocity>(world, out_id),
             }
         }

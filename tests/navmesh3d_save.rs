@@ -231,6 +231,7 @@ fn the_inputs_hash_changes_with_any_geometry_or_setting_and_with_nothing_else() 
     let (head, tail) = rest.split_at(2);
     let merged = NavSource {
         triangles: first.iter().chain(head).flat_map(|s| s.triangles.clone()).collect(),
+        ..Default::default()
     };
     let regrouped = [vec![merged], tail.to_vec()].concat();
     assert_eq!(base, hash(&regrouped, &settings));

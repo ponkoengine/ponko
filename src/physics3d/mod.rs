@@ -2286,9 +2286,10 @@ fn step(physics: &mut Physics3D, world: &mut World, events: &mut Events, dt: f32
 /// the body still moves smoothly. While
 /// [`pause`](Physics3D::pause) holds the step, bodies are drawn
 /// where the last step left them, so they don't sway between two poses. Does
-/// nothing in headless runs, where frames and ticks line up.
+/// nothing in headless runs, where frames and ticks line up, but for those
+/// with a [`headless_frame_rate`](crate::game::Game::headless_frame_rate).
 pub fn interpolate_physics3d(ctx: &mut Ctx) {
-    if ctx.headless {
+    if !ctx.draws_between_ticks() {
         return;
     }
     let world = &mut ctx.world;
