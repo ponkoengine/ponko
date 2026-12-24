@@ -2,7 +2,7 @@
 
 > **Maturity: [tested](maturity.md).** Game: Shard Grove (crawlers on the
 > navmesh), headless only. Tests: `tests/navmesh3d.rs`,
-> `tests/navmesh3d_large.rs`. Platforms: Linux, macOS and Windows, headless
+> `tests/navmesh3d_large.rs`, `tests/nav_links.rs`. Platforms: Linux, macOS and Windows, headless
 > (the workspace tests in the list of checks). Graphics: not involved.
 > Missing: Shard Grove's package played on each OS.
 
@@ -230,7 +230,8 @@ pushed out.
 
 After each navigation step an agent says how it is getting on: `status()` is
 `Idle` (no destination), `Moving`, `Arrived`, `AsNearAsPossible` (nothing leads
-there), `NoRoute` (nor does it try, or it isn't above the mesh) or
+there), `Crossing` (on [a ladder or another link](#jumps-ladders-and-drops)),
+`NoRoute` (nor does it try, or it isn't above the mesh) or
 `InvalidSettings` (it can't move, for example with a radius larger than the
 bake's),
 `velocity()` is for its walk animation, and `remaining_distance()` is the way
@@ -316,6 +317,131 @@ The [strategy example](https://github.com/ponkoengine/ponko/blob/main/examples/s
 sends its units this way. In 2D, `ctx.order_move_2d` does the same over a
 [`NavGrid`](pathfinding.md#agents-that-walk-by-themselves). C and C++ don't get
 the list of places yet.
+
+### Roads, mud and water
+
+Not all ground is alike. Number your kinds of ground with `NavArea`, say where
+they are, and what a metre on each costs. Agents then take the longer way over a
+road when it is cheaper than the short one through mud:
+
+<div class="lang-pair">
+<div>
+
+```rust
+# use ponko::prelude::*;
+# use ponko::render::MeshData;
+use ponko::d3::{NavAgent, NavMesh, Transform};
+use ponko::nav::{NavArea, NavBakeError, NavBakeSettings, NavRules, NavSource, NavZone};
+
+const MUD: NavArea = NavArea::new(1);
+const WATER: NavArea = NavArea::new(2);
+
+fn bake(level: &MeshData, pond: &MeshData) -> Result<NavMesh, NavBakeError> {
+    let mut sources = vec![
+        NavSource::from_mesh(level, Transform::default()),
+        // A mesh of its own kind,
+        NavSource::from_mesh(pond, Transform::default()).with_area(WATER),
+    ];
+    // or a box that paints the ground inside it.
+    sources.extend(NavZone::cuboid(vec3(0.0, 0.0, 5.0), vec3(8.0, 2.0, 4.0), MUD).map(NavSource::zone));
+    let mut nav = NavMesh::bake(&sources, NavBakeSettings::default())?;
+    nav.set_area_cost(MUD, 4.0); // for everybody; now or at any time
+    Ok(nav)
+}
+
+// One agent's own rules:
+fn cat() -> NavAgent {
+    NavAgent { rules: NavRules::default().never(WATER), ..Default::default() }
+}
+fn duck() -> NavAgent {
+    NavAgent { rules: NavRules::default().with_cost(WATER, 0.5), ..Default::default() }
+}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:nav_ground}}
+```
+
+</div>
+</div>
+
+- There are 15 kinds: 0 is `NavArea::GROUND`, which everything is that you
+  don't name. Where two lie at the same height, the higher number counts; zones
+  are painted over both, the later over the earlier.
+- With `bake_level`, put a `NavArea` on an entity with a collider: a solid one is
+  that kind of ground, a sensor is a zone.
+- The kinds are in a [saved mesh](#baking-ahead-of-time), the costs aren't: set
+  them after loading it. Agents plan again when a cost changes.
+- `never` closes a kind for one agent only, on the same mesh. `find_path_for`
+  answers for such rules without an agent. A level's agents may have up to 16
+  different `NavRules`.
+
+### Jumps, ladders and drops
+
+Some ways aren't walked. Spawn a `NavLink` for each, from ground to ground, and
+agents take it when that is the shorter way:
+
+<div class="lang-pair">
+<div>
+
+```rust
+# use ponko::prelude::*;
+use ponko::d3::{NavAgent, NavLink, NavLinkKind};
+
+fn build(ctx: &mut Ctx) {
+    // Up and down between the yard and the roof, 3 m higher.
+    ctx.world.spawn((NavLink::ladder(vec3(8.4, 0.0, -2.0), vec3(8.6, 3.0, -2.0)),));
+    // Over the ditch, one way; `.both_ways()` for both.
+    ctx.world.spawn((NavLink::jump(vec3(-1.1, 0.0, 1.0), vec3(1.1, 0.0, 1.0)),));
+    // Off the roof.
+    ctx.world.spawn((NavLink::drop(vec3(8.6, 3.0, -5.0), vec3(7.9, 0.0, -5.0)),));
+}
+
+fn animate(ctx: &mut Ctx) {
+    ctx.world.query::<(&NavAgent, &mut ponko::anim::CharacterAnimator)>().for_each(|(agent, body)| {
+        match agent.crossing().map(|on| on.kind) {
+            Some(NavLinkKind::Ladder) => body.play("climb"),
+            Some(_) => body.play("jump"),
+            None => body.play("walk"),
+        };
+    });
+}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:nav_links}}
+```
+
+</div>
+</div>
+
+![Two agents walk around a field of mud, jump over a ditch and climb a ladder onto a roof](images/nav-links.jpg)
+
+| Link | The engine moves the agent |
+|---|---|
+| `NavLink::ladder(foot, top)` | straight up at half its speed, then onto the edge; down the same way |
+| `NavLink::jump(from, to)` | in an arc |
+| `NavLink::drop(from, to)` | over the edge, falling |
+| `NavLink::door(from, to)` | not at all: it waits, status `Crossing`, until your game calls `finish_crossing()` |
+| `NavLink::teleport(from, to)` | at once |
+
+- While it is on a link an agent's status is `Crossing`, and `crossing()` has the
+  kind, the link's entity, both ends and the progress from 0 to 1.
+- `seconds` sets how long it takes; `by_game: true` leaves any link to your game,
+  such as a lift: move the agent, then call `finish_crossing()`.
+- Set `open` to false for a door that is locked or a bridge that is up. Agents on
+  their way look for another one, and come back when it opens.
+- A link costs its length, times what its `area` costs. Agents whose rules `never`
+  take that area, or are `without_links()`, stay off.
+- The ends may be right at a wall or an edge: they snap to the nearest ground. A
+  link with no ground at one end says so in the log.
+- Up to 32 links can end on one tile of the mesh (6.4 m square at the defaults).
 
 ### Obstacles while they walk
 
@@ -416,8 +542,9 @@ colliders and settings in your code.
 </div>
 
 **What the file holds.** The bake, and nothing a game did to it afterwards:
-the tiles, the settings, the layout and (with `carving`) the cached layers.
-Obstacles, carving and the crowd are runtime state. A mesh that has been carved
+the tiles with their kinds of ground, the settings, the layout and (with
+`carving`) the cached layers. Obstacles, links, costs, carving and the crowd are
+runtime state. A mesh that has been carved
 saves as it was baked, and a loaded mesh starts with no obstacles; the
 simulation step sets them again from the world's `NavObstacle` components, as
 it does after a bake.

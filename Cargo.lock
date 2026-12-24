@@ -2997,9 +2997,9 @@ dependencies = [
 
 [[package]]
 name = "navmesh-rs"
-version = "0.2.1"
+version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "79b60a7d13695c117109b589977b2746867abfc10b0c5255dcc6cb8a271e9be2"
+checksum = "3dbfbc65df3899b7c443257c3cde86a313bb38fa4354e5c26352f0bc265dc530"
 dependencies = [
  "libm",
  "sha2",

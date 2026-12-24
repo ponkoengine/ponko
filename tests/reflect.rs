@@ -323,7 +323,7 @@ fn games_reflect_the_builtin_components_by_default() {
         ]);
     }
     if cfg!(feature = "navmesh") {
-        expected.extend(["NavAgent3D", "NavObstacle3D"]);
+        expected.extend(["NavAgent3D", "NavArea", "NavLink", "NavObstacle3D"]);
         expected.sort();
     }
     if cfg!(feature = "3d") {

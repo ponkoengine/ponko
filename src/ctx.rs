@@ -580,6 +580,8 @@ impl Ctx {
         {
             crate::reflect::WorldReflect::reflect::<crate::d3::NavAgent>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::d3::NavObstacle>(&mut world);
+            crate::reflect::WorldReflect::reflect::<crate::d3::NavLink>(&mut world);
+            crate::reflect::WorldReflect::reflect::<crate::nav::NavArea>(&mut world);
         }
         #[cfg(feature = "physics")]
         crate::physics::reflect(&mut world);
