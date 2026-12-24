@@ -3,11 +3,14 @@
 //! image can be seen.
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 use ponko::d3;
 use ponko::prelude::*;
 use ponko::render::MeshData;
-use ponko::terrain::Heightfield;
+use ponko::terrain::TerrainMap;
+
+use crate::land::store;
 
 /// Where a ray meets a shape.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -41,27 +44,23 @@ pub struct Shape {
     /// Each face's normal and how far its plane is from the middle.
     planes: Vec<(Vec3, f32)>,
     edges: Vec<Edge>,
-    /// Of a terrain: its triangles here are coarse, a ray meets these.
-    ground: Option<Heightfield>,
+    /// The file of a terrain: its triangles here are coarse, a ray meets the
+    /// ground as it is now.
+    ground: Option<PathBuf>,
 }
 
 /// The most squares along a side of a terrain that are drawn around.
 const COARSE: usize = 48;
 
 impl Shape {
-    /// The shape of a terrain, from its corner.
-    pub fn of_ground(ground: Heightfield) -> Option<Self> {
-        let n = ground.heights().len().isqrt();
-        let cells = (n - 1).min(COARSE);
-        let line = |j: usize| (0..=cells).map(move |i| [i * (n - 1) / cells, j * (n - 1) / cells]);
-        let points = (0..=cells).flat_map(line).map(|[x, z]| ground.heights()[z * n + x]);
-        // It has no room for holes: the ray knows of them.
-        let coarse: Vec<f32> = points.map(|h| if h.is_nan() { 0.0 } else { h }).collect();
-        let mut shape = Self::new(&MeshData::heightfield(&coarse, ground.size(), 1))?;
-        let heights = || ground.heights().iter().copied().filter(|h| !h.is_nan());
-        shape.min.y = heights().reduce(f32::min)?;
-        shape.max.y = heights().reduce(f32::max)?;
-        shape.ground = Some(ground);
+    /// The shape of the terrain in `file`, from its corner.
+    pub fn of_ground(map: &TerrainMap, file: &Path) -> Option<Self> {
+        let last = map.points() - 1;
+        let cells = last.min(COARSE);
+        let line = |j: usize| (0..=cells).map(move |i| map.height(i * last / cells, j * last / cells));
+        let coarse: Vec<f32> = (0..=cells).flat_map(line).collect();
+        let mut shape = Self::new(&MeshData::heightfield(&coarse, map.size(), 1))?;
+        shape.ground = Some(file.to_path_buf());
         Some(shape)
     }
 
@@ -145,14 +144,19 @@ impl Shape {
         let matrix = at.matrix();
         let to_local = matrix.inverse();
         let (from, along) = (to_local.transform_point3(from), to_local.transform_vector3(dir));
-        let part = in_box(from, along, self.min, self.max)?;
-        if let Some(ground) = &self.ground {
+        if let Some(file) = &self.ground {
             // A terrain is neither turned nor scaled.
-            let (distance, normal) = meets_ground(ground, from, along, part)?;
+            let meets = |map: &TerrainMap| {
+                let distance = map.cast_ray(from, along, f32::MAX)?;
+                let there = from + along * distance;
+                Some((distance, map.normal_at(there.x, there.z).unwrap_or(Vec3::Y)))
+            };
+            let (distance, normal) = store::with(file, meets).ok()??;
             let normal = if normal.dot(dir) > 0.0 { -normal } else { normal };
             let face = NO_FACE;
             return Some(Hit { distance, normal, face });
         }
+        in_box(from, along, self.min, self.max)?;
         let mut best: Option<(f32, usize)> = None;
         for (i, face) in self.faces.iter().enumerate() {
             let [a, b, c] = face.map(|i| self.points[i as usize]);
@@ -254,53 +258,6 @@ fn in_box(from: Vec3, dir: Vec3, min: Vec3, max: Vec3) -> Option<[f32; 2]> {
         far = far.min(a.max(b) + room);
     }
     (near <= far).then_some([near, far])
-}
-
-/// Where the part from `near` to `far` of a ray goes through the ground, and
-/// the way that faces.
-fn meets_ground(ground: &Heightfield, from: Vec3, dir: Vec3, [near, far]: [f32; 2]) -> Option<(f32, Vec3)> {
-    let at = |t: f32| from + dir * t;
-    let above = |t: f32| {
-        let at = at(t);
-        let size = ground.size();
-        // A hair's breadth beside it is still on it.
-        let on = |v: f32| {
-            if (v - v.clamp(0.0, size)).abs() < size * 1e-3 {
-                v.clamp(0.0, size)
-            } else {
-                v
-            }
-        };
-        ground.height_at(on(at.x), on(at.z)).map(|h| at.y - h)
-    };
-    let found = |t: f32| {
-        let at = at(t).clamp(Vec3::ZERO, Vec3::splat(ground.size()));
-        Some((t, ground.normal_at(at.x, at.z).unwrap_or(Vec3::Y)))
-    };
-    // Every half square it passes over.
-    let square = ground.size() / (ground.heights().len().isqrt() - 1) as f32;
-    let over = vec2(dir.x, dir.z).length() * (far - near);
-    let steps = (over / (square * 0.5)).ceil().clamp(1.0, 20_000.0) as usize;
-    let mut last: Option<(f32, f32)> = None;
-    for i in 0..=steps {
-        let t = near + (far - near) * i as f32 / steps as f32;
-        let now = above(t).map(|high| (t, high));
-        if let (Some((mut a, high)), Some((mut b, low))) = (last, now)
-            && (high > 0.0) != (low > 0.0)
-        {
-            for _ in 0..24 {
-                let middle = (a + b) / 2.0;
-                if above(middle).is_some_and(|h| (h > 0.0) == (high > 0.0)) {
-                    a = middle;
-                } else {
-                    b = middle;
-                }
-            }
-            return found((a + b) / 2.0);
-        }
-        last = now;
-    }
-    None
 }
 
 fn ray_triangle(from: Vec3, dir: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Option<f32> {
@@ -464,10 +421,15 @@ mod tests {
     #[test]
     fn a_ray_meets_a_terrain_at_its_full_detail() {
         // 101 heights a side, far finer than what is drawn around: one peak.
-        let mut heights = vec![1.0; 101 * 101];
-        heights[50 * 101 + 51] = 9.0;
-        let shape = Shape::of_ground(Heightfield::new(&heights, 100.0)).unwrap();
-        assert_eq!((shape.min.y, shape.max.y), (1.0, 9.0));
+        let mut map = TerrainMap::flat(101, 100.0, 0.0..=10.0, 1.0);
+        map.set_height(51, 50, 9.0);
+        let folder = std::env::temp_dir().join(format!("ponko-ground-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        for (name, bytes) in map.files("peak.json") {
+            std::fs::write(folder.join(name), bytes).unwrap();
+        }
+        let file = folder.join("peak.json");
+        let shape = Shape::of_ground(&map, &file).unwrap();
         let at = d3::Transform::at(vec3(-50.0, 2.0, -50.0));
         let hit = |from: Vec3, dir: Vec3| shape.hit(&at, from, dir).map(|hit| from + dir * hit.distance);
         let near = |a: Option<Vec3>, b: Vec3| assert!(a.unwrap().distance(b) < 0.02, "{a:?} is not {b}");
@@ -477,6 +439,7 @@ mod tests {
         near(hit(vec3(-40.0, 7.0, 0.0), Vec3::X), vec3(0.5, 7.0, 0.0));
         assert_eq!(hit(vec3(60.0, 50.0, 0.0), Vec3::NEG_Y), None, "beside it");
         assert_eq!(hit(vec3(-40.0, 12.0, 0.0), Vec3::X), None, "over it");
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

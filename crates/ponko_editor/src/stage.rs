@@ -2,6 +2,7 @@
 //! the editor's textures. The stage follows the document, never the other
 //! way round, and applies only what changed.
 
+pub mod land;
 pub mod maps;
 mod rooms;
 
@@ -20,7 +21,6 @@ use ponko::embed::{self, Embedded};
 use ponko::gfx::Graphics;
 use ponko::locale::Strings;
 use ponko::prelude::*;
-use ponko::terrain::TerrainTile;
 use ponko::visibility::Visibility;
 use ponko::{d2, d3};
 use serde_json::{Value, json};
@@ -269,8 +269,7 @@ pub struct Stage {
     /// The project's assets folder.
     assets: Option<PathBuf>,
     shapes: HashMap<String, Option<Arc<Shape>>>,
-    /// Terrain files whose ground was made at least once, layers and all.
-    grounds: HashSet<String>,
+    lands: land::Lands,
     /// Which pixels of the images can be seen, once a thread read them.
     pictures: HashMap<String, Option<Arc<Picture>>>,
     send: Sender<Read>,
@@ -351,7 +350,7 @@ impl Stage {
             problems: BTreeMap::new(),
             assets: assets.map(Path::to_path_buf),
             shapes: HashMap::new(),
-            grounds: HashSet::new(),
+            lands: land::Lands::default(),
             pictures: HashMap::new(),
             send,
             read,
@@ -520,6 +519,7 @@ impl Stage {
     pub fn sync(&mut self, doc: &mut Document, hidden: &Ids) {
         self.take_pictures();
         self.follow_maps();
+        self.follow_lands();
         let look = self.around.as_ref().and_then(|around| around.look.as_ref());
         if self.mood.want(doc.resources().get(LOOK).or(look)) {
             self.frames = self.frames.max(2);
@@ -827,7 +827,6 @@ impl Stage {
         let mut ids = doc.ids().to_vec();
         // Ground that didn't load may now: its file, or one that names.
         self.shapes.retain(|_, shape| shape.is_some());
-        self.grounds.clear();
         ids.retain(|&id| {
             doc.entity(id).and_then(|e| e.prefab()).is_some_and(uses) || self.problem(id, "TerrainFile").is_some()
         });
@@ -956,7 +955,10 @@ impl Stage {
             spot.body = shape.map(|shape| Body::new(*at, shape));
         }
         if let (Some(at), Some(file)) = (&spot.solid, entity.get("TerrainFile"))
-            && let Some(shape) = file.get("path").and_then(Value::as_str).and_then(|p| self.ground(p))
+            && let Some(shape) = file
+                .get("path")
+                .and_then(Value::as_str)
+                .and_then(|p| self.ground(id, p))
         {
             // The engine only moves it.
             spot.body = Some(Body::new(d3::Transform::at(at.position), shape));
@@ -1256,7 +1258,7 @@ impl Stage {
             // The engine despawns an entity whose ground doesn't load.
             if name == "TerrainFile"
                 && let Some(path) = value.get("path").and_then(Value::as_str)
-                && let Err(why) = self.try_ground(path)
+                && let Err(why) = self.can_be_ground(path)
             {
                 let _ = self.game.ctx().world.remove_json(entity, name);
                 self.problems.insert((id, name.clone()), why);
@@ -1726,38 +1728,6 @@ impl Stage {
         let key = (AssetKind::Texture, name.to_string());
         let there = name == STAND_IN || matches!(self.loading.get(&key), Some(Loading::Done));
         Some((own.filter(|_| there)?, name.to_string()))
-    }
-
-    /// The shape of terrain file `name`.
-    fn ground(&mut self, name: &str) -> Option<Arc<Shape>> {
-        if let Some(known) = self.shapes.get(name) {
-            return known.clone();
-        }
-        let file = crate::studio::inside(self.assets.as_deref()?, name)?;
-        let ground = crate::project::read_ground(&file);
-        let shape = ground.and_then(Shape::of_ground).map(Arc::new);
-        self.shapes.insert(name.to_string(), shape.clone());
-        shape
-    }
-
-    /// Makes the ground of terrain file `name` once, with the pictures of
-    /// its layers.
-    ///
-    /// # Errors
-    /// Says what is wrong with it.
-    fn try_ground(&mut self, name: &str) -> Result<(), String> {
-        if self.grounds.contains(name) {
-            return Ok(());
-        }
-        if self.ground(name).is_none() {
-            return Err(format!("no ground can be read from \"{name}\""));
-        }
-        let ctx = self.game.ctx();
-        // The entity it is for takes over what was made here.
-        let made = TerrainTile::spawn_from_file(ctx, name, Vec3::ZERO).map_err(|e| e.to_string())?;
-        ctx.world.despawn(made);
-        self.grounds.insert(name.to_string());
-        Ok(())
     }
 
     /// The part of model `name` that triangle `face` is of: its name, or its

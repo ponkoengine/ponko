@@ -78,6 +78,8 @@ struct Studio {
     held: Vec<PathBuf>,
     dropped: Vec<PathBuf>,
     pointer: Pos2,
+    /// The left button is held, by `press`.
+    is_down: bool,
     /// Where the interface last heard it is.
     pointed: Option<Pos2>,
     modifiers: Modifiers,
@@ -122,6 +124,7 @@ pub fn take(options: &Options, project: Option<PathBuf>, open: Option<String>) -
         held: Vec::new(),
         dropped: Vec::new(),
         pointer: Pos2::ZERO,
+        is_down: false,
         pointed: None,
         modifiers: Modifiers::NONE,
         copied: String::new(),
@@ -401,6 +404,10 @@ impl Studio {
             }
             _ => return Err(format!("no step is called {what}")),
         }
+        if self.is_down {
+            // A held brush goes on and on: a step is one frame of it.
+            return self.frame(false).map(|_| ());
+        }
         self.settle()
     }
 
@@ -528,6 +535,7 @@ impl Studio {
     }
 
     fn press(&mut self, button: PointerButton, pressed: bool) -> Result<(), String> {
+        self.is_down = pressed && button == PointerButton::Primary;
         self.events.push(Event::PointerButton {
             pos: self.pointer,
             button,

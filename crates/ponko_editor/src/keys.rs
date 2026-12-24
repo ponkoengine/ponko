@@ -540,6 +540,20 @@ pub fn of_tool(ctx: &Context, id: &str, solid: bool) -> Vec<(String, &'static st
             ]);
             return rows;
         }
+        crate::land::TERRAIN => {
+            rows.extend([
+                ("1 to 5".into(), "Raise to paint, as in the bar"),
+                ("Shift".into(), "Lower, or take paint away"),
+                (command.to_string(), "Smooth, with any tool"),
+                ("[ ]".into(), "The size of the brush"),
+                ("Shift [ ]".into(), "How strong it is"),
+                ("Right click".into(), "Take the height or layer there"),
+                ("Wheel".into(), "How wide a ramp gets"),
+                ("Right drag".into(), "Look around; W A S D fly"),
+                ("Esc".into(), "Stop shaping"),
+            ]);
+            return rows;
+        }
         crate::tools::path::PATH => {
             rows.extend([
                 ("Click".into(), "One more point"),

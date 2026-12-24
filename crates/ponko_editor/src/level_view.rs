@@ -146,7 +146,7 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
     }
     // The arrows move what is selected, not the focus.
     let paints = editor.tool == painter::TILES;
-    let builds = editor.tool == crate::blocks::BLOCKS;
+    let builds = editor.tool == crate::blocks::BLOCKS || editor.tool == crate::land::TERRAIN;
     let made_with = level
         .selection
         .primary()
@@ -203,6 +203,8 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
     } else if takes_right(editor) && camera_is_flat(level) {
         let hand = !editor.tool_busy && ui.input(|i| keys::is_down(i, "view.hand"));
         if hand { Taken::Nothing } else { Taken::Both }
+    } else if with_tool(editor.tool, |tool| tool.takes_wheel()).unwrap_or(false) {
+        Taken::All
     } else if editor.tool_busy || with_tool(editor.tool, |tool| tool.has_handle()).unwrap_or(false) || has_dot() {
         Taken::Left
     } else {

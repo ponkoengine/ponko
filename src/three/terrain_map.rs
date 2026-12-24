@@ -454,42 +454,24 @@ impl TerrainMap {
         let title = name.rsplit('/').next().unwrap_or(name);
         let stem = title.strip_suffix(".json").unwrap_or(title);
         let beside = |file: &str| crate::tilemap::resolve_relative_asset(name, file);
-        let mut json = self.json.clone();
+        let json = self.named(stem);
         let mut out = Vec::new();
-        if json.heights.is_empty() {
-            json.heights = format!("{stem}-heights.png");
-        }
         if parts.ground {
             out.push((beside(&json.heights), encode_grey16(self.n, &self.heights)));
         }
-        let mut grey = |name: &mut Option<String>, what: &str, side: usize, values: &[u8], wanted: bool| {
-            if values.is_empty() {
-                *name = None;
-                return;
-            }
-            let file = name.get_or_insert_with(|| format!("{stem}-{what}.png"));
-            if wanted {
+        let mut grey = |file: &Option<String>, side: usize, values: &[u8], wanted: bool| {
+            if let Some(file) = file.as_ref().filter(|_| wanted) {
                 out.push((
                     beside(file),
                     encode(side, png::ColorType::Grayscale, png::BitDepth::Eight, values),
                 ));
             }
         };
-        grey(&mut json.holes, "holes", self.n, &self.holes, parts.ground);
-        grey(&mut json.painted, "painted", self.side, &self.painted, parts.weights);
-        json.weights.truncate(self.weights.len());
-        for (i, image) in self.weights.iter().enumerate() {
-            if json.weights.len() <= i {
-                let mut file = format!("{stem}-weights.png");
-                if i > 0 {
-                    file = format!("{stem}-weights-{}.png", i + 1);
-                }
-                json.weights.push(file);
-            }
-            if parts.weights {
-                let bytes = encode(self.side, png::ColorType::Rgba, png::BitDepth::Eight, image);
-                out.push((beside(&json.weights[i]), bytes));
-            }
+        grey(&json.holes, self.n, &self.holes, parts.ground);
+        grey(&json.painted, self.side, &self.painted, parts.weights);
+        for (file, image) in json.weights.iter().zip(&self.weights).filter(|_| parts.weights) {
+            let bytes = encode(self.side, png::ColorType::Rgba, png::BitDepth::Eight, image);
+            out.push((beside(file), bytes));
         }
         // Serializing numbers, words and lists doesn't fail.
         let mut text = serde_json::to_vec_pretty(&json).unwrap_or_default();
@@ -815,6 +797,47 @@ impl TerrainMap {
         self.arrange_layers(layers, &kept)
     }
 
+    /// The names of the files that [`files`](Self::files) writes, the terrain
+    /// file last.
+    #[must_use]
+    pub fn file_names(&self, name: &str) -> Vec<String> {
+        let title = name.rsplit('/').next().unwrap_or(name);
+        let stem = title.strip_suffix(".json").unwrap_or(title);
+        let json = self.named(stem);
+        let pictures = [Some(json.heights), json.holes, json.painted];
+        let pictures = pictures.into_iter().flatten().chain(json.weights);
+        pictures
+            .map(|file| crate::tilemap::resolve_relative_asset(name, &file))
+            .chain([name.to_string()])
+            .collect()
+    }
+
+    /// What its file says, with names for all its pictures.
+    fn named(&self, stem: &str) -> TerrainJson {
+        let mut json = self.json.clone();
+        if json.heights.is_empty() {
+            json.heights = format!("{stem}-heights.png");
+        }
+        let grey = |name: &mut Option<String>, what: &str, values: &[u8]| {
+            if values.is_empty() {
+                *name = None;
+            } else if name.is_none() {
+                *name = Some(format!("{stem}-{what}.png"));
+            }
+        };
+        grey(&mut json.holes, "holes", &self.holes);
+        grey(&mut json.painted, "painted", &self.painted);
+        json.weights.truncate(self.weights.len());
+        for i in json.weights.len()..self.weights.len() {
+            json.weights.push(if i == 0 {
+                format!("{stem}-weights.png")
+            } else {
+                format!("{stem}-weights-{}.png", i + 1)
+            });
+        }
+        json
+    }
+
     /// Gives it `layers`, each with what was painted of the layer whose
     /// number `from` says; `None` for a new one.
     ///
@@ -1065,25 +1088,37 @@ impl TerrainMap {
         }
         let steep = layers.iter().any(|l| l.rule.is_some_and(|r| r.by_slope()));
         let per = (self.n - 1) as f64 / (self.side - 1) as f64;
-        over.points()
-            .map(|(x, z)| {
-                let (gx, gz) = (x as f64 * per, z as f64 * per);
-                let slope = if steep { self.slope(gx, gz) } else { 0.0 };
-                let height = self.between(gx, gz);
-                let noise = self.noise(gx, gz);
-                let mut shares = first;
-                for (i, layer) in layers.iter().enumerate() {
-                    if let Some(rule) = &layer.rule {
-                        let share = rule.share(slope, height, noise);
-                        for s in &mut shares {
-                            *s *= 1.0 - share;
-                        }
-                        shares[i] += share;
+        let shares_at = |(x, z): (usize, usize)| {
+            let (gx, gz) = (x as f64 * per, z as f64 * per);
+            let slope = if steep { self.slope(gx, gz) } else { 0.0 };
+            let height = self.between(gx, gz);
+            let noise = self.noise(gx, gz);
+            let mut shares = first;
+            for (i, layer) in layers.iter().enumerate() {
+                if let Some(rule) = &layer.rule {
+                    let share = rule.share(slope, height, noise);
+                    for s in &mut shares {
+                        *s *= 1.0 - share;
                     }
+                    shares[i] += share;
                 }
-                shares
-            })
-            .collect()
+            }
+            shares
+        };
+        if over.len() < 8192 {
+            return over.points().map(shares_at).collect();
+        }
+        let width = over.x1 - over.x0;
+        let mut out = vec![first; over.len()];
+        crate::frame_pool::run(|| {
+            use rayon::prelude::*;
+            out.par_chunks_mut(width).enumerate().for_each(|(row, out)| {
+                for (x, to) in (over.x0..over.x1).zip(out) {
+                    *to = shares_at((x, over.z0 + row));
+                }
+            });
+        });
+        out
     }
 
     /// Smooth noise from -1 to 1 at a grid point, the same on both edges,
@@ -1206,13 +1241,23 @@ impl TerrainMap {
     /// # Panics
     /// If the patch is of a terrain with other numbers of points or layers.
     pub fn swap(&mut self, patch: &mut TerrainPatch) {
-        let now = self.patch(patch.ground, patch.weights);
         assert!(
-            now.heights.len() == patch.heights.len() && now.shares.len() == patch.shares.len(),
+            self.fits(patch),
             "ponko: TerrainMap::swap: the patch is of a terrain with other points or layers"
         );
+        let now = self.patch(patch.ground, patch.weights);
         self.put(patch);
         *patch = now;
+    }
+
+    /// Whether `patch` is of a terrain like this one, with as many points
+    /// and layers: what [`swap`](Self::swap) takes.
+    #[must_use]
+    pub fn fits(&self, patch: &TerrainPatch) -> bool {
+        patch.ground.within(self.n) == patch.ground
+            && patch.weights.within(self.side) == patch.weights
+            && patch.heights.len() == patch.ground.len()
+            && patch.shares.len() == patch.weights.len() * 4 * self.weights.len()
     }
 
     fn put(&mut self, patch: &TerrainPatch) {
