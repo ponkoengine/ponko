@@ -308,7 +308,7 @@ pub(super) const NODE_KEYS: &[Key] = {
             "How far it is drawn turned, in degrees clockwise.";
         "clip" Flag, false, |k| all(k) && k.holds(), "Whether what sticks out of it is cut off.";
         "pointer_events" Flag, false, all, "Whether it stops the pointer. Without, what is behind it is pressed.";
-        "draggable" Flag, false, drawn, "Whether the player can drag it onto something.";
+        "draggable" Flag, true, drawn, "Whether the player can drag it onto something.";
         "drop_target" Flag, false, drawn, "Whether something can be dropped on it.";
         "resizable" Flag, false, |k| k == Kind::Window, "Whether the player can change its size.";
         "closable" Flag, false, |k| k == Kind::Window, "Whether it has a button that closes it.";

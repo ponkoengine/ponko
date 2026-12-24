@@ -729,6 +729,7 @@ binding arrives:
 | `Game::player_settings`, `Settings::set_volume`, `Settings::rebind` | [Player settings](player-settings.md) | Not bound yet: write the settings to `ponko_ctx_storage_write` yourself and apply them before the first frame |
 | `Ctx::caption`, `Caption` | [Captions](captions.md) | Not bound yet: a text of your own in a menu, for as long as the sound plays |
 | `Settings::set_press_once` | [Player settings](player-settings.md) | Not bound yet: keep whether the action goes on, and change it at each press |
+| `Ctx::save_slot`, `Storage::slots` | [Saves and settings](storage.md#a-load-menu) | Not bound yet: `world_slots` lists the names |
 | `Ctx::open_options`, `OptionsPage` | [Options page](options-page.md) | Not bound yet: a page of your own, from a [menu file](ui-files.md) or widgets |
 | `Ui::set_italic` | [Retained game UI](ui.md#rich-text) | Not bound yet: load an italic font file and set it as the label's font |
 | `Ui::desk`, `Ui::window`, `UiWindowLayout` | [Floating windows](ui-widgets.md#floating-windows) | Not bound yet: modeless screens of panels that the game places itself |

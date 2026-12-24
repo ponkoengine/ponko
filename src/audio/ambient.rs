@@ -69,6 +69,15 @@ pub enum AmbientShape {
     },
 }
 
+/// All along the path: a river, a road.
+impl From<&crate::path::Path> for AmbientShape {
+    fn from(path: &crate::path::Path) -> Self {
+        let mut points: Vec<DVec3> = path.line().iter().map(|p| p.as_dvec3()).collect();
+        points.extend(points.first().copied().filter(|_| path.is_closed()));
+        Self::Polyline(points)
+    }
+}
+
 impl AmbientShape {
     /// A point.
     #[must_use]

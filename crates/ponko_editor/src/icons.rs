@@ -134,6 +134,7 @@ pub const PACKAGE: &str = "\u{e390}";
 pub const PAINT_BRUSH: &str = "\u{e6f0}";
 pub const PAINT_BUCKET: &str = "\u{e392}";
 pub const PALETTE: &str = "\u{e6c8}";
+pub const PATH: &str = "\u{e39c}";
 pub const PAUSE: &str = "\u{e39e}";
 pub const PENCIL_SIMPLE: &str = "\u{e3b4}";
 pub const PERSON: &str = "\u{e3a8}";

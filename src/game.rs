@@ -577,6 +577,7 @@ fn run_setups(setups: Vec<SetupFn>, ctx: &mut Ctx) -> Result<Vec<SystemFn>, crat
     project::before_setups(ctx);
     let there = ctx.world.len();
     for setup in setups {
+        ctx.follow_save_version();
         frame_fns.extend(setup(ctx)?);
         ctx.apply_commands();
         ctx.follow_settings();
@@ -879,6 +880,7 @@ fn before_tick(ctx: &mut Ctx, tick: u64) {
     let time = ctx.net.replication.level_time();
     let time = time.unwrap_or_else(|| tick as f64 * f64::from(dt));
     crate::moving_platform::before_tick(&mut ctx.world, time, dt);
+    crate::path::before_tick(ctx, dt);
 }
 
 /// Predicted steps are about to run: the level they ask is what the last
@@ -4520,7 +4522,7 @@ impl Game {
                 observe(&mut ctx, tick_start.elapsed());
             }
         }
-        ctx.save_settings();
+        ctx.before_leaving();
         let report = warmup.map(|_| ctx.perf.report());
         Ok((std::mem::take(&mut ctx.world), report))
     }

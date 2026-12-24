@@ -448,6 +448,8 @@ mod tests {
             "Occluder2D",
             "Parallax",
             "ParticleEmitter2D",
+            "Path",
+            "PathFollower",
             "PointLight2D",
             "PrefabInstance",
             "PrefabParts",
