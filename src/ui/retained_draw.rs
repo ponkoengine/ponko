@@ -89,6 +89,9 @@ impl Ctx {
         self.ui.touch_screen = self.input.touch_device();
         self.ui.frame_with_text(self.window_size(), &input, &mut self.gfx.text);
         self.input.take_used(self.ui.used());
+        if let Some(sound) = self.ui.sounds.now.take() {
+            sound.play(&mut self.audio);
+        }
         if self.console.enabled() {
             let mut submitted = false;
             self.ui.events.rewrite(|event| {
@@ -132,7 +135,7 @@ impl Ctx {
     /// tables name are loaded first, falling back to the built-in font.
     /// What open UI files name is loaded, too.
     pub(crate) fn localize_ui(&mut self) {
-        super::load_ui_files(&mut self.gfx, &mut self.ui);
+        super::load_ui_files(&mut self.gfx, &mut self.audio, &mut self.ui);
         let Some(strings) = self.world.get_resource_mut::<crate::locale::Strings>() else {
             return;
         };

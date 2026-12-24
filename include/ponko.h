@@ -3853,6 +3853,18 @@ typedef struct PonkoUiDrawn {
   struct PonkoColor fill;
 } PonkoUiDrawn;
 
+typedef struct PonkoUiSounds {
+  const struct PonkoSound *focus;
+  const struct PonkoSound *confirm;
+  const struct PonkoSound *change;
+  const struct PonkoSound *back;
+  const struct PonkoSound *refused;
+  struct PonkoAudioBus bus;
+  float volume;
+  float pitch;
+  float gap;
+} PonkoUiSounds;
+
 typedef struct PonkoUiCell {
   uint32_t kind;
   const char *text;
@@ -10541,6 +10553,22 @@ enum PonkoStatus ponko_ctx_ui_set_style(struct PonkoCtx *ctx,
                                         uint64_t target,
                                         uint64_t node,
                                         const char *style);
+
+struct PonkoUiSounds ponko_ui_sounds_default(void);
+
+enum PonkoStatus ponko_ctx_ui_set_sounds(struct PonkoCtx *ctx,
+                                         uint64_t target,
+                                         const struct PonkoUiSounds *sounds);
+
+enum PonkoStatus ponko_ctx_ui_set_sound(struct PonkoCtx *ctx,
+                                        uint64_t target,
+                                        uint64_t node,
+                                        const struct PonkoSound *sound);
+
+enum PonkoStatus ponko_ctx_ui_set_silent(struct PonkoCtx *ctx,
+                                         uint64_t target,
+                                         uint64_t node,
+                                         bool silent);
 
 enum PonkoStatus ponko_ctx_ui_fill(struct PonkoCtx *ctx,
                                    uint64_t target,

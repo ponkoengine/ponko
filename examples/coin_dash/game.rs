@@ -50,7 +50,7 @@ use ponko::locale::{Arg, Strings};
 use ponko::prelude::*;
 use ponko::state::State;
 use ponko::storage::Storage;
-use ponko::ui::{ScreenMode, UiTransition};
+use ponko::ui::{ScreenMode, UiSounds, UiTransition};
 use serde::{Deserialize, Serialize};
 use settings::Settings;
 
@@ -316,7 +316,14 @@ impl Plugin for Drawing {
             lose: sound("lose"),
             select: sound("select"),
         };
+        // Every button of the menus clicks, whatever it is pressed with.
+        ctx.ui.set_sounds(UiSounds {
+            confirm: Some(sounds.select),
+            ..UiSounds::on_bus(ctx.audio.bus("menu"))
+        });
         ctx.world.insert_resource(sounds);
+        let volume = ctx.world.resource::<Settings>().volume;
+        menu_volume(ctx, volume);
         // Music is long: streamed from the file rather than decoded whole.
         let music = ctx.audio.load_stream("coin_dash/music/dash.ogg");
         let params = SoundParams::default()
@@ -327,6 +334,12 @@ impl Plugin for Drawing {
     }
 }
 // ANCHOR_END: plugins
+
+/// How loud the menus are.
+pub fn menu_volume(ctx: &mut Ctx, volume: f32) {
+    let bus = ctx.audio.bus("menu");
+    ctx.audio.set_bus_volume(bus, volume);
+}
 
 /// Plays one of the sound effects at the saved volume. Silent without audio.
 fn sfx(ctx: &mut Ctx, pick: fn(&Sounds) -> Sound) {
