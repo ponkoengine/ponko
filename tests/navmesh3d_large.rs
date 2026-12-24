@@ -36,7 +36,10 @@ fn rolling_terrain(size: f32, cells: usize) -> NavSource {
             triangles.push([a, d, c]);
         }
     }
-    NavSource { triangles }
+    NavSource {
+        triangles,
+        ..Default::default()
+    }
 }
 fn bake(sources: &[NavSource], settings: NavBakeSettings) -> NavMesh3D {
     let start = Instant::now();
@@ -140,7 +143,10 @@ fn rough_floor(size: f32, cells: usize) -> NavSource {
             triangles.push([a, d, c]);
         }
     }
-    NavSource { triangles }
+    NavSource {
+        triangles,
+        ..Default::default()
+    }
 }
 
 #[test]

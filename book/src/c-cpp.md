@@ -55,7 +55,8 @@ universal library, join them with `lipo -create`. Each archive holds
 - `include/`: `ponko.h` and `ponko.hpp`, matching the library next to them;
 - `lib/`: `ponko_ffi` as a shared library (`libponko_ffi.so`,
   `libponko_ffi.dylib`, or `ponko_ffi.dll` with its import library
-  `ponko_ffi.dll.lib`) and a static library;
+  `ponko_ffi.dll.lib`);
+- `lib/cmake/ponko/`: the CMake package, for `find_package(ponko)`;
 - the licenses, `NOTICE`, and `THIRD-PARTY-NOTICES.txt` with the license of
   every library linked into `ponko_ffi`. Ship that file with your game.
 
@@ -71,35 +72,27 @@ and a `CMakeLists.txt`. `main.cpp` is the first game of
 {{#include ../../examples/cpp/first_game.cpp:program}}
 ```
 
-`CMakeLists.txt` links the library from the archive and copies `assets/`
-next to the program, where the engine looks for it:
+`CMakeLists.txt` finds the archive's CMake package:
 
 ```cmake
 cmake_minimum_required(VERSION 3.18)
 project(my_game CXX)
-set(CMAKE_CXX_STANDARD 17)
-set(PONKO_DIR "" CACHE PATH "The unpacked release archive (holds include/ and lib/)")
+find_package(ponko REQUIRED)
 add_executable(my_game main.cpp)
-target_include_directories(my_game PRIVATE "${PONKO_DIR}/include")
-if(WIN32)
-    target_link_libraries(my_game PRIVATE "${PONKO_DIR}/lib/ponko_ffi.dll.lib")
-    add_custom_command(TARGET my_game POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${PONKO_DIR}/lib/ponko_ffi.dll" "$<TARGET_FILE_DIR:my_game>")
-elseif(APPLE)
-    target_link_libraries(my_game PRIVATE "${PONKO_DIR}/lib/libponko_ffi.dylib")
-else()
-    find_package(Threads REQUIRED)
-    target_link_libraries(my_game PRIVATE "${PONKO_DIR}/lib/libponko_ffi.so" Threads::Threads)
-endif()
-set_target_properties(my_game PROPERTIES BUILD_RPATH "${PONKO_DIR}/lib")
-add_custom_command(TARGET my_game POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_directory
-    "${CMAKE_CURRENT_SOURCE_DIR}/assets" "$<TARGET_FILE_DIR:my_game>/assets")
+target_link_libraries(my_game PRIVATE ponko::ponko)
+ponko_bundle(my_game ASSETS assets)
 ```
 
-Build and run it, with `PONKO_DIR` the absolute path of the unpacked archive:
+`ponko::ponko` brings the headers, the library, threads and C++17.
+`ponko_bundle` copies the library next to the program, where it looks for it,
+and `assets/` next to both, where the engine looks for that: the folder
+the program is in is the one you ship.
+
+Build and run it, with `CMAKE_PREFIX_PATH` the absolute path of the unpacked
+archive:
 
 ```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DPONKO_DIR=/path/to/ponko-v0.2.0-macos-arm64
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=/path/to/ponko-v0.2.0-macos-arm64
 cmake --build build --config Release
 ./build/my_game          # Visual Studio: .\build\Release\my_game.exe
 ```
@@ -113,13 +106,21 @@ rpaths when you ship it, see below):
 c++ -std=c++17 main.cpp -I"$PONKO_DIR/include" -L"$PONKO_DIR/lib" -lponko_ffi -Wl,-rpath,"$PONKO_DIR/lib" -o my_game
 ```
 
-The build rpath above is for running the program where it was built. To
-ship it, put the library next to the program and use the relative rpath in
-[Build and run the examples](#build-and-run-the-examples).
+That rpath is for running the program where it was built. To ship it, put
+the library next to the program and use the relative rpath in
+[Build and run the examples](#build-and-run-the-examples), as `ponko_bundle`
+does.
+
+`ponko.hpp` needs C++17 with exceptions and RTTI on, as compilers have them by
+default: errors are exceptions, and components are found by their C++ type. It
+stops with one `#error` under `-fno-exceptions` or `-fno-rtti` (`/EHs-c-` and
+`/GR-` with Visual Studio). A game that must build without them can use the C
+API, `ponko.h`.
 
 **From source.** `cargo build -p ponko_ffi --release` builds the same library
-into `target/release/`; the headers are in `include/`. Build both from the same
-commit. The release libraries have `ponko_ffi`'s default features; turn other
+into `target/release/`; the headers are in `include/`, and
+`-Dponko_DIR=<ponko>/crates/ponko_ffi/cmake` in place of `CMAKE_PREFIX_PATH`
+finds both for the `CMakeLists.txt` above. Build both from the same commit. The release libraries have `ponko_ffi`'s default features; turn other
 optional parts on with `ponko_ffi`'s features (for example
 `--features accessibility`, or `--features compressed-textures` for
 `.ktx2` files through `ponko_ctx_load_texture`, see
@@ -147,15 +148,15 @@ in `target/native/Release/`.
 For the browser, `web/build-cpp.sh` builds a C or C++ game with the WASI
 SDK: see [Web builds](web.md#c-and-c).
 
-For your own game, copy the recipe in `examples/cpp/CMakeLists.txt`: include
-the two headers, link `ponko_ffi`, ship its shared library next to your
-executable, and put your textures in an `assets/` folder next to it (the
-example copies the repository's `assets/`). Rebuild against the matching
+Your own game needs only the short `CMakeLists.txt`
+[above](#get-the-library). With another build system: include the two headers,
+link `ponko_ffi`, ship its shared library next to your executable, and put your
+textures in an `assets/` folder next to it. Rebuild against the matching
 header when you update the engine. Windows finds the library next to the
 executable by itself. On macOS and Linux, give the program an rpath to it:
 `-Wl,-rpath,@executable_path` on macOS (the library's install name is
-`@rpath/libponko_ffi.dylib`, from a release or your own build) and `-Wl,-rpath,'$ORIGIN'` on Linux, or
-CMake's `INSTALL_RPATH`.
+`@rpath/libponko_ffi.dylib`, from a release or your own build) and
+`-Wl,-rpath,'$ORIGIN'` on Linux.
 
 Both headers work before or after `windows.h`, with or without `NOMINMAX`: no
 name in them is one of its lowercase macros (`near`, `far`, `min`, `max`,
@@ -224,6 +225,26 @@ since the engine stores sprites in a Rust layout; the compiler tells you).
 ```cpp
 {{#include ../../examples/cpp/main.cpp:cpp_world}}
 ```
+
+## Resources
+
+A [resource](ecs.md#resources), the score or the player's settings, is a plain
+struct too. `ctx.edit` changes it, `ctx.resource` reads a copy:
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:resources}}
+```
+
+`ctx.edit<Health>(enemy, [](Health& h) { h.value -= 10; })` changes a component
+of one entity the same way. If the function throws, nothing changes; if there
+is nothing to change, `edit` throws and `try_edit` returns `false`.
+
+Text goes into a `char` array: `ponko::set_text(door.to, "cellar")`.
+
+The usual helpers are there for `ponko::vec2`, `vec3` and `color`: `length`,
+`distance`, `dot`, `normalize_or`, `lerp`, `clamp`, `clamp_length`,
+`move_towards`, and `ponko::hex(0xE8D5A3)`, `parse_color("#e8d5a3")`,
+`with_alpha`.
 
 ## Queries and threads
 
@@ -629,7 +650,7 @@ and Arabic. It is three files:
 The rules plugin shows the pattern the port follows: the screens are game
 states (a `uint32_t` enum), every resource is a plain struct, and the two
 resources tools care about are reflected, so the control endpoint and
-scenario checks read them by name:
+scenario checks read them by name, and `storage_load` keeps one in a file:
 
 ```cpp
 {{#include ../../examples/cpp/coin_dash/game.hpp:rules_plugin}}
@@ -714,7 +735,6 @@ binding arrives:
 | `SaveFormat`, `Ctx::save_world_in_background` | [Saves and settings](storage.md#large-worlds) | Not bound yet: save slots are JSON, written on the game's thread by `ponko_ctx_save_world`; `ponko_ctx_load_world` reads binary slots too |
 | `UiAccessAdapter::for_ns_view` | [Retained game UI](ui.md#the-screen-reader-adapter) | It needs a Rust `Ui`; the engine's own window gets the adapter, and `ponko_ui_access_*` give a snapshot for one of your own |
 | `NavObstacleShape` | [3D navigation meshes](navigation3d.md#obstacle-shapes) | Obstacles are unturned boxes: `ponko_ctx_set_nav_obstacle` and `ponko_ctx_set_nav_carve_obstacle` |
-| `Color::hex_rgba`, `Color::lerp` (and parsing a color from hex text, writing a color as hex text) | [Colors](drawing.md#colors) | `PonkoColor` is four floats: set the channels, mix, parse and write them in your own code |
 | `SkyShader` | [A sky of your own](3d.md#a-sky-of-your-own) | The built-in atmosphere or the flat sky (`PonkoSky`); sky shaders have no C binding yet |
 | `Graphics::stream_instance_cell` | [Streaming instance cells](3d.md#streaming-instance-cells) | Build a cell's matrices on your own threads, then `ponko_ctx_add_instance_cell` (`ctx::add_instance_cell`) on the game's |
 | `InstanceCellData` | [Streaming instance cells](3d.md#streaming-instance-cells) | The same: matrices and colours go straight to `ponko_ctx_add_instance_cell` |

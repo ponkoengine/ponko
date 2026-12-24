@@ -35,7 +35,7 @@
  *
  * Enums (PonkoKey, PonkoMouseButton, PonkoGamepadButton, PonkoGamepadAxis,
  * PonkoControllerFamily, PonkoDeviceKind, PonkoGlyphKind, PonkoConsoleType,
- * PonkoTextAlign3D, PonkoBodyKind, PonkoShapeKind, PonkoShape3DKind, PonkoNetState, PonkoPhase, PonkoService, PonkoHandleKind, PonkoAssetClass, PonkoAssetOwner, PonkoResidencyKind, PonkoAssetState, PonkoAssetGroupState, PonkoAssetGroupKind, PonkoGpuTier, PonkoGpuFeature, PonkoScenarioStatus, PonkoWaterQuality, PonkoWaterReflection, PonkoHookKind, PonkoCloudQuality, PonkoJointChannel, PonkoEventTarget, PonkoCrashReportsMode, PonkoCrashKind, PonkoNavAgentStatus, PonkoFlowStatus, PonkoFormation, PonkoNavPathResult, PonkoGltfPlay, PonkoToastKind, PonkoToastPlace, PonkoSequenceControl, PonkoPlayerAway, and the
+ * PonkoTextAlign3D, PonkoBodyKind, PonkoShapeKind, PonkoShape3DKind, PonkoNetState, PonkoPhase, PonkoService, PonkoHandleKind, PonkoAssetClass, PonkoAssetOwner, PonkoResidencyKind, PonkoAssetState, PonkoAssetGroupState, PonkoAssetGroupKind, PonkoGpuTier, PonkoGpuFeature, PonkoScenarioStatus, PonkoWaterQuality, PonkoWaterReflection, PonkoHookKind, PonkoCloudQuality, PonkoJointChannel, PonkoEventTarget, PonkoCrashReportsMode, PonkoCrashKind, PonkoNavAgentStatus, PonkoFlowStatus, PonkoFormation, PonkoNavLinkKind, PonkoNavPathResult, PonkoGltfPlay, PonkoToastKind, PonkoToastPlace, PonkoSequenceControl, PonkoPlayerAway, and the
  * PonkoUi* layout and paint enums) are passed as uint32_t.
  * Last-error text is thread-local, borrowed until the next failed call;
  * successful calls leave it unchanged.
@@ -207,6 +207,8 @@
 #define PONKO_TEXT_PARAMS_VERSION 1
 
 #define PONKO_LOOPBACK_LINK_VERSION 1
+
+#define PONKO_NAV_AREAS 15
 
 #define PONKO_NAV_CROWD_STATS_VERSION 1
 
@@ -1817,6 +1819,7 @@ typedef enum PonkoNavAgentStatus {
   PONKO_NAV_AGENT_NO_ROUTE = 3,
   PONKO_NAV_AGENT_INVALID_SETTINGS = 4,
   PONKO_NAV_AGENT_AS_NEAR_AS_POSSIBLE = 5,
+  PONKO_NAV_AGENT_CROSSING = 6,
 } PonkoNavAgentStatus;
 
 typedef enum PonkoFormation {
@@ -1824,6 +1827,15 @@ typedef enum PonkoFormation {
   PONKO_FORMATION_ROWS = 1,
   PONKO_FORMATION_KEEP = 2,
 } PonkoFormation;
+
+typedef enum PonkoNavLinkKind {
+  PONKO_NAV_LINK_WALK = 0,
+  PONKO_NAV_LINK_JUMP = 1,
+  PONKO_NAV_LINK_LADDER = 2,
+  PONKO_NAV_LINK_DROP = 3,
+  PONKO_NAV_LINK_DOOR = 4,
+  PONKO_NAV_LINK_TELEPORT = 5,
+} PonkoNavLinkKind;
 
 typedef enum PonkoNavPathResult {
   PONKO_NAV_PATH_FOUND = 0,
@@ -2850,6 +2862,25 @@ typedef struct PonkoCharacter3D {
   bool cramped;
   bool stuck;
 } PonkoCharacter3D;
+
+typedef struct PonkoNavLink {
+  struct PonkoVec3 from;
+  struct PonkoVec3 to;
+  uint32_t kind;
+  float seconds;
+  uint8_t area;
+  bool both_ways;
+  bool open;
+  bool by_game;
+} PonkoNavLink;
+
+typedef struct PonkoNavCrossing {
+  uint64_t link;
+  struct PonkoVec3 from;
+  struct PonkoVec3 to;
+  uint32_t kind;
+  float progress;
+} PonkoNavCrossing;
 
 typedef struct PonkoNavCrowdStats {
   uint32_t struct_size;
@@ -7638,7 +7669,8 @@ enum PonkoStatus ponko_tilemap_autotile(struct PonkoWorld *world,
                                         const uint16_t *frames,
                                         size_t frames_len,
                                         bool outside_filled,
-                                        const bool *filled);
+                                        const bool *filled,
+                                        size_t filled_len);
 
 enum PonkoStatus ponko_tilemap_paint_autotile(struct PonkoWorld *world,
                                               uint64_t entity,
@@ -8147,6 +8179,36 @@ enum PonkoStatus ponko_ctx_set_nav_avoidance(struct PonkoCtx *ctx,
                                              bool enabled,
                                              float weight,
                                              float neighbour_distance);
+
+enum PonkoStatus ponko_nav_sources_set_area(struct PonkoNavSources *sources_, uint8_t area_);
+
+enum PonkoStatus ponko_nav_sources_add_zone(struct PonkoNavSources *sources_,
+                                            struct PonkoVec3 center,
+                                            struct PonkoVec3 size,
+                                            uint8_t area_);
+
+enum PonkoStatus ponko_ctx_navmesh_set_area_cost(struct PonkoCtx *ctx, uint8_t area_, float cost);
+
+enum PonkoStatus ponko_ctx_set_nav_rules(struct PonkoCtx *ctx,
+                                         uint64_t entity_bits,
+                                         const float *costs,
+                                         bool links);
+
+struct PonkoNavLink ponko_nav_link_default(uint32_t kind,
+                                           struct PonkoVec3 from,
+                                           struct PonkoVec3 to);
+
+enum PonkoStatus ponko_ctx_set_nav_link(struct PonkoCtx *ctx,
+                                        uint64_t entity_bits,
+                                        const struct PonkoNavLink *link);
+
+enum PonkoStatus ponko_ctx_nav_crossing(struct PonkoCtx *ctx,
+                                        uint64_t entity_bits,
+                                        struct PonkoNavCrossing *crossing);
+
+enum PonkoStatus ponko_ctx_end_nav_crossing(struct PonkoCtx *ctx,
+                                            uint64_t entity_bits,
+                                            bool across);
 
 enum PonkoStatus ponko_ctx_order_move(struct PonkoCtx *ctx,
                                       const uint64_t *units,
