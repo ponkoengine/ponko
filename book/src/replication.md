@@ -841,15 +841,15 @@ character:
 # #[derive(Component)]
 # struct Throws(bool);
 fn throw(ctx: &mut Ctx) {
-    let throwing = ctx.world.query::<(Entity, &Throws)>().iter();
-    let throwing: Vec<Entity> = throwing.filter(|(_, t)| t.0).map(|(e, _)| e).collect();
+    let mut throwing = Vec::new();
+    ctx.world.query::<(Entity, &Throws)>().for_each(|(e, t)| throwing.extend(t.0.then_some(e)));
     for cook in throwing {
         if !(ctx.net.is_server() || ctx.net.is_mine(cook)) {
             continue; // the server says what the others do
         }
         let mine = |held: &Held| ctx.net.replication.entity(held.by) == Some(cook);
-        let held = ctx.world.query::<(Entity, &Held)>().iter().find(|(_, h)| mine(h));
-        if let Some(thing) = held.map(|(e, _)| e) {
+        let held = ctx.world.query::<(Entity, &Held)>().iter().find(|(_, h)| mine(h)).map(|h| h.0);
+        if let Some(thing) = held {
             ctx.world.remove::<Held>(thing);
             let velocity = d3::Velocity { linear: vec3(5.0, 3.0, 0.0), ..Default::default() };
             ctx.world.insert(thing, velocity);

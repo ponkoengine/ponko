@@ -482,6 +482,7 @@ impl KindAccess for RawInterpolated {
             }
         }
     }
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
     fn is_interpolated(&self) -> bool {
         true
     }

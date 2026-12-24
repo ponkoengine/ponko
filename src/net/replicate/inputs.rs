@@ -112,6 +112,7 @@ pub(crate) trait InputStream: Send + Sync {
     fn client_tick(&mut self, world: &mut World, mine: &[Entity], w: &mut BitWriter);
     /// Client: the server applied inputs up to `ack`.
     fn client_acked(&mut self, ack: u16);
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
     /// Client: the number of the next input.
     fn next_seq(&self) -> u16;
     /// Client: whether input `seq` was made already.
@@ -680,6 +681,7 @@ impl<I: Replicate> InputStream for Inputs<I> {
         }
     }
 
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
     fn next_seq(&self) -> u16 {
         self.next_seq
     }

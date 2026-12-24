@@ -32,10 +32,12 @@ pub(crate) trait KindAccess: Send + Sync {
     /// Client, interpolated kinds: sets every buffered entity's value to
     /// what it was its buffer's delay before server time `remote_now`.
     fn sample(&self, _world: &mut World, _remote_now: f64) {}
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
     /// Whether it is shown between received values.
     fn is_interpolated(&self) -> bool {
         false
     }
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
     /// Whether what it shows at server time `remote_now` is the newest value
     /// that came.
     fn shows_newest(&self, _world: &World, _e: Entity, _remote_now: f64) -> bool {
@@ -183,9 +185,11 @@ impl<T: Replicate + Component + Copy> KindAccess for Interpolated<T> {
         }
         world.query::<(&NetBuffer<T>, &mut T)>().for_each(show);
     }
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
     fn is_interpolated(&self) -> bool {
         true
     }
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
     fn shows_newest(&self, world: &World, e: Entity, remote_now: f64) -> bool {
         let Some(NetBuffer { buffer }) = world.get::<NetBuffer<T>>(e) else {
             return true;
