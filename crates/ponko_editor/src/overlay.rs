@@ -125,6 +125,9 @@ pub fn ui(ui: &mut Ui, editor: &mut Editor, name: &str, response: &Response, rec
             show_menu(ui, editor, kind);
             if kind == Kind::Solid {
                 look_menu(ui, editor);
+                let inside = editor.workspace.options.inside;
+                widgets::command_button(ui, editor, "view.inside", inside)
+                    .on_hover_text("Without the ceilings and walls that are before them");
             }
             language_menu(ui, editor);
             line(ui);

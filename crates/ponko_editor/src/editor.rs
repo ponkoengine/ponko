@@ -11,7 +11,7 @@ use std::time::Instant;
 use eframe::egui;
 use serde_json::Value;
 
-use crate::document::Id;
+use crate::document::{Document, Id};
 use crate::elsewhere::Elsewhere;
 use crate::folders::Item;
 use crate::game_view::GameView;
@@ -48,6 +48,9 @@ pub enum Request {
     Open(String),
     /// Open an asset and show one entity in it, by its id in the file.
     Show(String, Option<Id>),
+    /// Show the view of the level that commands are for, if a page of
+    /// something else is in front of it.
+    LevelInFront,
     /// Edit the prefab of an instance where it stands, with this part of it
     /// selected; or in a tab of its own.
     Enter(Id, Option<String>, bool),
@@ -536,12 +539,7 @@ impl Editor {
     pub fn new_level(&mut self, parent: &str) {
         let Some(project) = &mut self.project else { return };
         let name = project.free_name(parent, "level", ".json");
-        let level = if project.solid {
-            crate::document::Document::new_3d()
-        } else {
-            crate::document::Document::new()
-        };
-        let text = level.text();
+        let text = blank_level(project).text();
         match crate::settings::write_file(&project.file(&name), &text) {
             Ok(()) => {
                 project.rescan();
@@ -549,6 +547,11 @@ impl Editor {
             }
             Err(error) => self.toast(Weight::Error, format!("Can't make {name}: {error}")),
         }
+    }
+
+    /// A new level as this project wants it.
+    pub fn blank_level(&self) -> Document {
+        self.project.as_ref().map_or_else(Document::new, blank_level)
     }
 
     /// Saves level `name`; whether that worked.
@@ -826,7 +829,10 @@ impl Editor {
             .filter(|name| kind(name) == AssetKind::Material)
             .cloned()
             .collect();
-        let all = touched.iter().any(drawn) || gone.iter().any(|name| kind(name) == AssetKind::Material);
+        // What was in a file that is gone isn't known any more: it may have
+        // been a material.
+        let lost = |name: &String| kind(name) == AssetKind::Text;
+        let all = touched.iter().any(drawn) || gone.iter().any(lost);
         if all {
             self.drawn += 1;
             for level in &mut self.levels {
@@ -892,6 +898,14 @@ impl Editor {
         let list = stage.into_iter().flat_map(Stage::problems);
         list.map(|(id, component, why)| (id, format!("{component}: {why}")))
             .collect()
+    }
+}
+
+fn blank_level(project: &Project) -> Document {
+    if project.solid {
+        Document::new_3d()
+    } else {
+        Document::new()
     }
 }
 

@@ -2699,14 +2699,13 @@ static void joints3d() {
             auto anchor = world.spawn(ponko::transform3d_at({0, 5, 0}), ponko::fixed_body3d(), ponko::sphere_collider(0.1f));
             ball = world.spawn(ponko::transform3d_at({1, 5, 0}), ponko::with_dominance(ponko::dynamic_body3d(), 3),
                                ponko::sphere_collider(0.2f));
-            auto j = ponko::spherical_joint3d(anchor, ball);
-            j.frame_b = ponko::transform3d_at({-1, 0, 0}); // the anchor, seen from the ball
+            auto j = ponko::with_anchors(ponko::ball_joint3d(anchor, ball), {0, 0, 0}, {-1, 0, 0}); // the anchor, seen from the ball
             joint = world.spawn(j);
             CHECK(world.get<ponko::joint3d>(joint).axes[ponko::joint_axis::linear_x].kind == PONKO_JOINT_LOCKED);
             CHECK(world.get<ponko::rigid_body3d>(ball).dominance == 3);
-            auto bad = ponko::with_limits(ponko::revolute_joint3d(anchor, ball), ponko::joint_axis::angular_x, 1, -1);
+            auto bad = ponko::with_limits(ponko::hinge_joint3d(anchor, ball), ponko::joint_axis::angular_x, 1, -1);
             throws([&] { world.spawn(bad); });
-            auto motor = ponko::with_drive(ponko::revolute_joint3d(anchor, ball), ponko::joint_axis::angular_x, ponko::velocity_drive(2, 10));
+            auto motor = ponko::with_drive(ponko::hinge_joint3d(anchor, ball), ponko::joint_axis::angular_x, ponko::velocity_drive(2, 10));
             CHECK(motor.drives[ponko::joint_axis::angular_x].enabled && motor.drives[3].target_velocity == 2);
         });
     CHECK(joints_seen == 1);
@@ -3984,7 +3983,7 @@ static void headless_wrapper_calls() {
         };
         CHECK(count(ponko::fixed_joint3d(1, 2), PONKO_JOINT_LOCKED) == 6);
         CHECK(count(ponko::generic_joint3d(1, 2), PONKO_JOINT_FREE) == 6);
-        auto slider = ponko::prismatic_joint3d(1, 2);
+        auto slider = ponko::slider_joint3d(1, 2);
         CHECK(slider.axes[ponko::joint_axis::linear_x].kind == PONKO_JOINT_FREE && count(slider, PONKO_JOINT_FREE) == 1);
         CHECK(ponko::kinematic_body3d().kind == PONKO_BODY_KINEMATIC);
         CHECK(ponko::kinematic_body().kind == PONKO_BODY_KINEMATIC);

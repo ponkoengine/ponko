@@ -38,7 +38,7 @@ fn each_joint_kind_locks_the_axes_it_should() {
     assert_eq!((fixed.body_a, fixed.body_b), (a, b));
     assert_eq!(kinds(&fixed), [PONKO_JOINT_LOCKED; 6]);
     assert_eq!(
-        kinds(&ponko_joint3d_spherical(a, b)),
+        kinds(&ponko_joint3d_ball(a, b)),
         [
             PONKO_JOINT_LOCKED,
             PONKO_JOINT_LOCKED,
@@ -49,7 +49,7 @@ fn each_joint_kind_locks_the_axes_it_should() {
         ]
     );
     assert_eq!(
-        kinds(&ponko_joint3d_revolute(a, b)),
+        kinds(&ponko_joint3d_hinge(a, b)),
         [
             PONKO_JOINT_LOCKED,
             PONKO_JOINT_LOCKED,
@@ -60,7 +60,7 @@ fn each_joint_kind_locks_the_axes_it_should() {
         ]
     );
     assert_eq!(
-        kinds(&ponko_joint3d_prismatic(a, b)),
+        kinds(&ponko_joint3d_slider(a, b)),
         [
             PONKO_JOINT_FREE,
             PONKO_JOINT_LOCKED,
@@ -73,16 +73,57 @@ fn each_joint_kind_locks_the_axes_it_should() {
     let generic = ponko_joint3d_generic(a, b);
     assert_eq!(kinds(&generic), [PONKO_JOINT_FREE; 6]);
     // Every kind starts without motors, without contact between its bodies,
-    // with no swing cone, and with its frames at the bodies' centers.
-    for j in [fixed, generic, ponko_joint3d_revolute(a, b)] {
+    // with no swing cone, and with its frames left to work out.
+    for j in [fixed, generic, ponko_joint3d_hinge(a, b)] {
         assert!(j.drives.iter().all(|d| !d.enabled));
         assert!(!j.contacts_enabled);
         assert_eq!(j.swing_cone, -1.0);
-        assert_eq!(j.frame_a.position, v3(0.0, 0.0, 0.0));
+        assert!(!j.has_frame_a && !j.has_frame_b);
         assert_eq!(j.frame_b.rotation.w, 1.0);
     }
     let all = ponko_collision_groups_all();
     assert_eq!((all.memberships, all.filter), (u32::MAX, u32::MAX));
+}
+
+#[test]
+fn joints_in_2d_have_the_same_kinds_and_read_back() {
+    let (free, locked) = (PONKO_JOINT_FREE, PONKO_JOINT_LOCKED);
+    let kinds = |j: PonkoJoint2D| (j.axes.map(|a| a.kind), j.distance.kind);
+    assert_eq!(kinds(ponko_joint2d_fixed(3, 4)), ([locked; 3], free));
+    assert_eq!(kinds(ponko_joint2d_hinge(3, 4)), ([locked, locked, free], free));
+    assert_eq!(kinds(ponko_joint2d_slider(3, 4)), ([free, locked, locked], free));
+    assert_eq!(kinds(ponko_joint2d_generic(3, 4)), ([free; 3], free));
+    assert_eq!(kinds(ponko_joint2d_distance(3, 4)), ([free; 3], locked));
+    assert_eq!(ponko_joint3d_distance(3, 4).distance.kind, locked);
+    let rope = ponko_joint3d_rope(3, 4, 2.0).distance;
+    assert_eq!((rope.kind, rope.min, rope.max), (PONKO_JOINT_LIMITED, 0.0, 2.0));
+
+    let mut written = ponko_joint2d_rope(3, 4, 80.0);
+    written.has_frame_b = true;
+    written.frame_b.position = PonkoVec2 { x: 5.0, y: 6.0 };
+    written.axis = PonkoVec2 { x: 0.0, y: 1.0 };
+    written.drives[2] = PonkoJointDrive {
+        enabled: true,
+        target_position: 0.0,
+        target_velocity: 3.0,
+        stiffness: 0.0,
+        damping: 10.0,
+        max_force: f32::INFINITY,
+    };
+    unsafe {
+        let w = ponko_world_new();
+        let mut joint = 0u32;
+        assert_eq!(ponko_joint2d_component(w, &mut joint), OK);
+        let mut e = 0u64;
+        assert_eq!(ponko_spawn(w, &value(joint, &written), 1, &mut e), OK);
+        let mut back = ponko_joint2d_fixed(0, 0);
+        let size = size_of::<PonkoJoint2D>();
+        assert_eq!(ponko_get(w, e, joint, (&raw mut back).cast(), size), OK);
+        assert_eq!(back, written);
+        written.distance.min = 90.0;
+        assert_eq!(ponko_set(w, e, joint, (&raw const written).cast(), size), BAD);
+        assert_eq!(ponko_world_free(w), OK);
+    }
 }
 
 #[derive(Default)]
@@ -100,7 +141,7 @@ struct Joints {
     counts: Vec<usize>,
 }
 
-const NAMES: [&str; 5] = ["fixed", "revolute", "prismatic", "spherical", "generic"];
+const NAMES: [&str; 5] = ["fixed", "hinge", "slider", "ball", "generic"];
 
 unsafe fn ids(w: *mut PonkoWorld, j: &mut Joints) {
     unsafe {
@@ -163,28 +204,28 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
         // Fixed: the ball hangs 1 m below its anchor and stays there, though
         // gravity pulls it.
         let (a, b) = pair(ctx, j, v3(0.0, 20.0, 0.0), v3(0.0, 19.0, 0.0), rest);
-        let mut joint = ponko_joint3d_fixed(a, b);
-        joint.frame_a = ponko_transform3d_at(v3(0.0, -1.0, 0.0));
-        join(ctx, j, joint);
+        join(ctx, j, ponko_joint3d_fixed(a, b));
         (j.bodies[0], j.pivots[0]) = (b, v3(0.0, 20.0, 0.0));
 
-        // Revolute: a hinge around x. The ball starts level with its pivot,
+        // A hinge around x. The ball starts level with its pivot,
         // 1 m out along z, and swings down in the y-z plane.
         let (a, b) = pair(ctx, j, v3(10.0, 20.0, 0.0), v3(10.0, 20.0, 1.0), rest);
-        let mut joint = ponko_joint3d_revolute(a, b);
+        let mut joint = ponko_joint3d_hinge(a, b);
         joint.frame_b = ponko_transform3d_at(v3(0.0, 0.0, -1.0));
+        joint.has_frame_b = true; // the other one is worked out from it
         join(ctx, j, joint);
         (j.bodies[1], j.pivots[1]) = (b, v3(10.0, 20.0, 0.0));
 
-        // Prismatic: a slider along x. Thrown along x it slides; gravity can't pull it down.
+        // A slider along x. Thrown along x it slides; gravity can't pull it down.
         let (a, b) = pair(ctx, j, v3(20.0, 20.0, 0.0), v3(20.0, 20.0, 0.0), v3(2.0, 0.0, 0.0));
-        join(ctx, j, ponko_joint3d_prismatic(a, b));
+        join(ctx, j, ponko_joint3d_slider(a, b));
         (j.bodies[2], j.pivots[2]) = (b, v3(20.0, 20.0, 0.0));
 
-        // Spherical: a ball on a 1 m rope, thrown sideways, swings on a sphere around its anchor.
+        // A ball joint: a ball on a 1 m rod, thrown sideways, swings on a sphere around its anchor.
         let (a, b) = pair(ctx, j, v3(30.0, 20.0, 0.0), v3(30.0, 19.0, 0.0), v3(3.0, 0.0, 0.0));
-        let mut joint = ponko_joint3d_spherical(a, b);
+        let mut joint = ponko_joint3d_ball(a, b);
         joint.frame_b = ponko_transform3d_at(v3(0.0, 1.0, 0.0));
+        joint.has_frame_b = true;
         join(ctx, j, joint);
         (j.bodies[3], j.pivots[3]) = (b, v3(30.0, 20.0, 0.0));
 
@@ -233,18 +274,25 @@ fn a_joint_reads_back_from_the_world_as_it_was_written() {
         let mut written = ponko_joint3d_generic(7, 9);
         written.frame_a = ponko_transform3d_at(v3(1.0, 2.0, 3.0));
         written.frame_b = ponko_transform3d_at(v3(0.0, -1.0, 0.5));
+        (written.has_frame_a, written.has_frame_b) = (true, true);
+        written.axis = v3(0.0, 1.0, 0.0);
+        written.distance = PonkoJointMotion {
+            kind: PONKO_JOINT_LIMITED,
+            min: 0.5,
+            max: 2.0,
+        };
         written.axes[0].kind = PONKO_JOINT_LOCKED;
-        written.axes[1] = PonkoJointMotion3D {
+        written.axes[1] = PonkoJointMotion {
             kind: PONKO_JOINT_LIMITED,
             min: -0.5,
             max: 0.75,
         };
-        written.axes[3] = PonkoJointMotion3D {
+        written.axes[3] = PonkoJointMotion {
             kind: PONKO_JOINT_LIMITED,
             min: -1.0,
             max: 1.0,
         };
-        written.drives[1] = PonkoJointDrive3D {
+        written.drives[1] = PonkoJointDrive {
             enabled: true,
             target_position: 0.25,
             target_velocity: 1.5,
@@ -252,7 +300,7 @@ fn a_joint_reads_back_from_the_world_as_it_was_written() {
             damping: 2.0,
             max_force: 100.0,
         };
-        written.drives[5] = PonkoJointDrive3D {
+        written.drives[5] = PonkoJointDrive {
             enabled: true,
             target_position: 0.0,
             target_velocity: -3.0,
@@ -272,7 +320,7 @@ fn a_joint_reads_back_from_the_world_as_it_was_written() {
 
         // No swing cone reads back as a negative cone, and free and locked
         // axes as their kind only: a free axis' leftover limits are dropped.
-        let mut plain = ponko_joint3d_spherical(7, 9);
+        let mut plain = ponko_joint3d_ball(7, 9);
         plain.swing_cone = -1.0;
         plain.axes[4].min = -2.0;
         plain.axes[4].max = 2.0;

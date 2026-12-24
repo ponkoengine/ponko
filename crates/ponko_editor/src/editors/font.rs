@@ -365,6 +365,7 @@ impl Font {
         let t = theme(ui);
         let look = Look {
             night: false,
+            lamp: false,
             inset: None,
             background: color(t.field),
             options: Options {

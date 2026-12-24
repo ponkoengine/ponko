@@ -43,7 +43,7 @@ pub(crate) use files::collect as collider_files;
 mod joints;
 pub(crate) mod level;
 pub(crate) mod of_models;
-pub use joints::{Joint3D, JointAxis3D, JointDrive3D, JointMotion3D};
+pub use joints::{Joint3D, JointAxis3D};
 mod query;
 mod ragdoll;
 mod state;
@@ -2127,10 +2127,10 @@ pub fn step_physics3d(ctx: &mut Ctx) {
 /// What [`step_physics3d`] uses, as a declaration: it writes the 3D physics
 /// service ([`Service::Physics3D`](crate::access::Service::Physics3D)), reads
 /// the timestep ([`Service::Time`](crate::access::Service::Time)), reads the
-/// body, collider, joint, contact-modifier, terrain and streaming-focus
+/// body, collider, contact-modifier, terrain and streaming-focus
 /// components and the count of world loads (a load drops every body), writes
 /// [`d3::Transform`](crate::d3::Transform), [`Velocity3D`], [`Character3D`], [`Vehicle3D`],
-/// [`Ragdoll3D`] and the ragdolls' skeletons, and sends [`CollisionStarted`]
+/// [`Joint3D`] (where a new joint holds), [`Ragdoll3D`] and the ragdolls' skeletons, and sends [`CollisionStarted`]
 /// and [`CollisionStopped`]. Nothing else: no other resources, commands,
 /// drawing or input.
 ///
@@ -2158,7 +2158,7 @@ pub fn step_physics3d_access() -> crate::access::SystemAccess {
         .write::<Velocity3D>()
         .write::<Character3D>()
         .write::<Vehicle3D>()
-        .read::<Joint3D>()
+        .write::<Joint3D>()
         .read::<ContactModifier3D>()
         .read::<TerrainCollider>()
         .read::<ColliderFocus>()

@@ -389,6 +389,7 @@ pub fn look(back: Color32) -> Look {
         inset: None,
         background: color(back),
         night: false,
+        lamp: false,
         options: Options {
             grid: false,
             ..Options::default()
@@ -512,6 +513,7 @@ impl Sound {
                 inset: None,
                 background: Color::BLACK,
                 night: false,
+                lamp: false,
                 options: Options::default(),
                 line: Color::BLACK,
                 axes: [Color::BLACK; 3],
