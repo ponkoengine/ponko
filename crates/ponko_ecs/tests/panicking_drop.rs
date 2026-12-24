@@ -1,5 +1,6 @@
 //! Components whose destructor panics: when the game catches the panic, the
-//! value is gone from the world and is never dropped again.
+//! value is gone from the world and is never dropped again, and the others are
+//! still dropped.
 
 use std::cell::RefCell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -55,7 +56,10 @@ fn once_each(bad: usize, act: impl FnOnce(&mut World, Entity)) {
     let (before, len) = (dropped.clone(), dropped.len());
     dropped.dedup();
     assert_eq!(dropped.len(), len, "dropped twice: {before:?}");
-    assert!(dropped.contains(&BAD));
+    for i in 0..3 {
+        let n = if i == bad { BAD } else { i as u32 };
+        assert!(dropped.contains(&n), "{n} was never dropped: {before:?}");
+    }
 }
 
 #[test]
