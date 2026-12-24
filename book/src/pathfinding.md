@@ -53,7 +53,9 @@ flow.compute(&nav, &[vec2(390.0, 10.0)]); // or several goals: the nearest wins
 
 `nav.origin` (C++: `set_origin`) moves the grid: it is where cell (0, 0)'s
 top-left corner is in the world. `nav.cell_at(pos)`, `nav.center_of(cell)`
-and `nav.walkable(pos)` convert between world points and cells. To fill a
+and `nav.walkable(pos)` convert between world points and cells. `nav.slide(from, to)` is
+where a unit gets that wants to go from one point to another: along a wall
+instead of into it. To fill a
 whole map at once (from a tilemap, an image, a level file), write
 `nav.costs_mut()` (C++: `nav.costs()`), one byte per cell, row by row.
 
@@ -88,11 +90,43 @@ In C++, `flow.view()` gives a `flow_view` whose `direction_at` is inline,
 with no call into the engine per lookup. Take a new view after every
 `compute`.
 
-The direction is zero at a goal, on a wall, outside the grid and where no
-goal can be reached; `distance_at` returns nothing (`None`, C++
-`std::nullopt`) in the last case. Moving a unit straight along the
-direction can clip a wall corner, so the example slides along walls with
-`nav.walkable` instead of stepping onto them.
+Moving a unit straight along the direction can clip a wall corner, so the
+example moves with `nav.slide`.
+
+## Goals nobody can stand on
+
+A player who hugs a wall is often on a cell that is marked as wall, and a
+click can land on a building, on an island or beyond the edge of the map. The
+units don't stop for that: they go to the nearest cell they can stand on, on
+their side of the walls. So enemies that chase the player need no more than
+
+```rust
+# use ponko::prelude::*;
+# use ponko::flow::{FlowField, NavGrid};
+struct Hunt { nav: NavGrid, flow: FlowField }
+
+fn chase(ctx: &mut Ctx, player: Vec2) {
+    // Ten times a second is often enough.
+    if ctx.time.sim_tick() % 6 == 0 {
+        let hunt = ctx.world.resource_mut::<Hunt>();
+        hunt.flow.compute(&hunt.nav, &[player]);
+    }
+}
+```
+
+and `direction_at` for every enemy, as above. A unit that is on a wall itself,
+pushed there by the others or because a door closed on it, is led out to the
+nearest open cell.
+
+`status_at(pos)` says how a unit stands to its goal: `Moving`, `Arrived`,
+`AsNearAsPossible` (in the nearest cell to a goal it can't reach) or `NoWay`
+(outside the grid, or no goal). The direction is zero in all but the first.
+`distance_at` is the way to the goal or the nearest place to it; it returns
+nothing (`None`, C++ `std::nullopt`) on a wall and outside the grid.
+
+To know whether there is a way at all, say whether a new wall would shut a base
+off, use `compute_exact`: it skips goals on walls and gives cells that can't
+reach one no direction and no distance.
 
 ## When the goal moves
 
