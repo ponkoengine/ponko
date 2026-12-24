@@ -241,6 +241,8 @@ pub struct Ctx {
     /// # }
     /// ```
     pub sequences: crate::sequence::Sequences,
+    /// Whether the player is there, for `Game::pause_when_away`.
+    pub(crate) away: crate::away::Away,
     /// List for the entities with tweens.
     pub(crate) spare_tweening: Vec<ponko_ecs::Entity>,
     /// Seed for `random()`.
@@ -622,6 +624,7 @@ impl Ctx {
             interact: Default::default(),
             spare_expired: Vec::new(),
             sequences: Default::default(),
+            away: Default::default(),
             spare_tweening: Vec::new(),
             seed: crate::random::DEFAULT_SEED,
             system_index: 0,
