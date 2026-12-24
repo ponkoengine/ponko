@@ -307,7 +307,7 @@ fn members(bytes: &[u8]) -> Option<Vec<&[u8]>> {
         }
         rest = after.get(size + size % 2..).unwrap_or_default();
     }
-    Some(found)
+    rest.is_empty().then_some(found)
 }
 
 #[cfg(test)]
@@ -342,7 +342,9 @@ mod tests {
         ];
         assert_eq!(members(&gnu.concat()).unwrap(), [b"one", b"two"]);
         assert!(members(b"MZ").is_none());
-        assert!(members(&mac[..80]).is_none());
+        // Cut off inside a member, and inside the head of the next.
+        assert!(members(&mac[..75]).is_none());
+        assert!(members(&mac[..90]).is_none());
     }
 
     #[test]

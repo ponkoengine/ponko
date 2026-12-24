@@ -177,6 +177,11 @@ fn run_hot(options: &Options, root: PathBuf) -> Result<String, String> {
         path: None,
     };
     eprintln!("ponko: building the game so that its code can change while it runs (the first time takes minutes)");
+    if !cfg!(target_os = "macos") {
+        eprintln!(
+            "ponko: this was only tried on macOS so far, so it may not work here; without --hot the game starts as usual"
+        );
+    }
     let (send, said) = channel();
     let _hot = Hot::start(wanted, move |what| {
         // Nobody listens once the game has ended.
