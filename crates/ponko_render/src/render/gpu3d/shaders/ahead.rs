@@ -59,6 +59,7 @@ impl Uses {
 }
 
 /// A pipeline (or a variant's set of them) to build.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))] // the web has no thread that builds ahead
 #[doc(hidden)]
 pub enum Job {
     Variant(Arc<ShaderPipelines>, ShaderVariant),
@@ -68,6 +69,7 @@ pub enum Job {
     Stencil(StencilJob),
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Job {
     fn run(&self) {
         match self {

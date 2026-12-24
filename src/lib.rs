@@ -188,6 +188,7 @@ mod ecs;
 mod edit2d;
 #[cfg(feature = "3d")]
 mod edit3d;
+#[cfg_attr(not(feature = "inspector"), allow(dead_code))] // the tools' ways in are the inspector's
 mod editor;
 #[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
 pub mod embed;

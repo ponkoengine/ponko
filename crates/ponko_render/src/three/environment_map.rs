@@ -7,8 +7,8 @@ use glam::Vec3;
 use super::probe::cube_direction;
 
 /// An HDR environment for [`SceneSettings::environment`](super::SceneSettings::environment).
-/// Create one from a [panorama](Graphics::load_environment), six
-/// [cube faces](Graphics::load_environment_cube), or [a neutral studio](Self::studio).
+/// Create one from a panorama, six
+/// cube faces, or [a neutral studio](Self::studio).
 /// Cloning shares the image. The renderer prefilters it for reflections and
 /// diffuse lighting when it is first used.
 #[derive(Clone)]

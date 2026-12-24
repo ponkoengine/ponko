@@ -1,5 +1,5 @@
 //! HDR output on the GPU: which surface format and color space a window
-//! takes for HDR ([`choose_output`]), and the pass that encodes the frame
+//! takes for HDR (`choose_output`), and the pass that encodes the frame
 //! for it ([`HdrPass`]).
 //!
 //! With HDR on, the renderer draws everything (the 3D frame, sprites, UI)

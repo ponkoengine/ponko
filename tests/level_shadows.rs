@@ -71,7 +71,7 @@ fn light(file: &str, map: String, options: LevelOptions) -> Option<[[u8; 2]; 2]>
         ..d2::PointLight::default()
     };
     ctx.world.spawn((d2::Transform::at(vec2(12.0, 12.0)), lamp));
-    let mut sides = |game: &mut ponko::embed::Embedded| {
+    let sides = |game: &mut ponko::embed::Embedded| {
         game.frame(0.0);
         let shot = picture::picture(game, &device, &queue);
         [shot.at(16, 12)[0], shot.at(48, 12)[0]]

@@ -206,6 +206,7 @@ impl Profiler {
     }
 
     /// The frames are drawn without a window: a benchmark's report says so.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn without_window(mut self) -> Self {
         if let Some(bench) = &mut self.bench {
             bench.offscreen = true;

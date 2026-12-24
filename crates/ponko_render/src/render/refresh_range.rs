@@ -1,5 +1,5 @@
 //! The variable refresh range of a display (G-Sync Compatible, FreeSync,
-//! VESA Adaptive-Sync, Apple's ProMotion), for [`Monitor::variable_refresh`].
+//! VESA Adaptive-Sync, Apple's ProMotion), for `Monitor::variable_refresh`.
 //!
 //! - Windows: read from the display's EDID, which Windows keeps in the
 //!   registry under the display's device instance. A display tells it in
@@ -15,8 +15,6 @@
 //!   display that can wait longer than its shortest interval varies its
 //!   refresh.
 //! - Elsewhere: unknown (`None`).
-//!
-//! [`Monitor::variable_refresh`]: crate::window::Monitor::variable_refresh
 
 use super::report::RefreshRange;
 
