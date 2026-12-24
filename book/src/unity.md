@@ -51,7 +51,16 @@ space.
 - **Textures** from image files, at most as large as their import settings
   allow, and from texture assets saved uncompressed.
 - **Prefabs** inside prefabs, with their overrides, baked into one flat
-  list of entities placed in the world.
+  list of entities placed in the world. An object deleted from an instance
+  is left out with everything below it.
+- **Models placed straight into a scene or prefab** (FBX and OBJ): every
+  object of the file with its mesh and materials, the scene's changes to
+  them (moved, switched off, another material, deleted) and what hangs
+  from them. `Hierarchy` has them as objects like any other. A model that
+  can't be read (a `.blend` file, a file that isn't there) is named in the
+  report with the reason; so is a change to something the model no longer
+  has. Lights, cameras and far levels of detail (`Rock_LOD1` beside
+  `Rock_LOD0`) inside a model file are left out and counted.
 - **Colliders**, if you ask (`importer.colliders(true)`): box, sphere,
   capsule and mesh colliders become entities with a fixed `d3::RigidBody`
   and a `d3::Collider` ([3D physics](physics3d.md)), the object's scale
@@ -106,7 +115,8 @@ dropped, then the largest four are normalized). Mesh assets support legacy
 bone weights and VertexData blend channels. Renderer bone references use
 the flattened scene's names, hierarchy and overridden rest transforms when
 all joints resolve; otherwise the source skeleton is retained (mesh assets
-use unnamed bind-pose joints). Left out, and counted in the report: skinned renderers in far levels of detail, inactive objects and disabled renderers, the built-in
+use unnamed bind-pose joints). Characters whose bones stand alike share one
+file. Left out, and counted in the report: skinned renderers in far levels of detail, inactive objects and disabled renderers, the built-in
 Sphere, Capsule and Cylinder, compressed meshes, and meshes or textures
 it can't find or read.
 

@@ -7,6 +7,9 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
+use crate::hierarchy::{
+    ANIMATOR, GAME_OBJECT, MESH_COLLIDER, MESH_FILTER, MESH_RENDERER, SKINNED_MESH_RENDERER, TRANSFORM,
+};
 use crate::material::{Surface, TextureProperty, UnityMaterial};
 use crate::mesh::{BlendShape, MeshSkin, SkinNode, influences};
 use crate::{Error, ObjRef, Project, UnityMesh};
@@ -36,10 +39,72 @@ pub(crate) struct ModelFile {
     /// Whether textures are looked for in the whole project too
     /// (`searchTexturesGlobally`, or `materialSearch` Everywhere).
     search_everywhere: bool,
+    /// What the `.meta` says about the objects Unity makes of the file.
+    objects: ObjectSettings,
     /// The humanoid avatar of a model whose Rig is Humanoid
     /// (`humanDescription`).
     pub(crate) avatar: Option<crate::HumanoidAvatar>,
 }
+
+/// How the `.meta` has Unity make objects of a model's nodes.
+struct ObjectSettings {
+    /// Object ids by class and name (`internalIDToNameTable` or
+    /// `fileIDToRecycleName`), for models first imported by an older Unity.
+    named: HashMap<(i32, String), Vec<i64>>,
+    /// Whether a single node at the top keeps an object above it.
+    keep_root: bool,
+    /// Whether hidden nodes come over hidden.
+    visibility: bool,
+    /// Whether every mesh gets a mesh collider.
+    colliders: bool,
+    /// Whether the Rig is Generic or Humanoid, whose root has an Animator.
+    animator: bool,
+}
+
+/// An object Unity makes of a model file: the model's root (the first), or
+/// a node of the file.
+pub(crate) struct Part {
+    pub(crate) name: String,
+    /// Its parent's index; `None` for the root.
+    pub(crate) parent: Option<usize>,
+    /// Its transform relative to its parent, in Unity's space.
+    pub(crate) local: glam::Mat4,
+    /// The ids Unity gives its GameObject and each component, by class.
+    pub(crate) ids: BTreeMap<i32, i64>,
+    /// What it draws.
+    pub(crate) mesh: Option<PartMesh>,
+    /// Whether it is a light or a camera, which don't come over.
+    pub(crate) light: bool,
+    pub(crate) camera: bool,
+}
+
+/// The mesh of a [`Part`].
+pub(crate) struct PartMesh {
+    /// Its sub-asset id.
+    pub(crate) id: i64,
+    /// The sub-asset ids of its materials, by submesh; 0 for none.
+    pub(crate) materials: Vec<i64>,
+    /// The parts that are its bones, by joint; empty without a skin.
+    pub(crate) bones: Vec<usize>,
+    /// Whether it is drawn.
+    pub(crate) visible: bool,
+    /// Whether it gets a mesh collider.
+    pub(crate) collider: bool,
+}
+
+/// The classes of the objects Unity makes of a model file.
+const OBJECT_CLASSES: [(i32, &str); 7] = [
+    (GAME_OBJECT, "GameObject"),
+    (TRANSFORM, "Transform"),
+    (MESH_RENDERER, "MeshRenderer"),
+    (MESH_FILTER, "MeshFilter"),
+    (SKINNED_MESH_RENDERER, "SkinnedMeshRenderer"),
+    (MESH_COLLIDER, "MeshCollider"),
+    (ANIMATOR, "Animator"),
+];
+
+/// How deep a model's nodes may nest.
+const MAX_DEPTH: u32 = 200;
 
 /// A material of a model file, as Unity's model importer gives it.
 pub(crate) enum ModelMaterial {
@@ -58,6 +123,9 @@ impl ModelFile {
             ignore_embedded: true,
             ..Default::default()
         };
+        if crate::project::is_lfs_pointer(path) {
+            return Err(Error::decode(crate::project::LFS_POINTER).at_path(path));
+        }
         let scene = ufbx::load_file(&path.to_string_lossy(), opts).map_err(|e| fbx_error(path, &e))?;
         let mut meta = path.as_os_str().to_owned();
         meta.push(".meta");
@@ -104,8 +172,22 @@ impl ModelFile {
         let parsed = crate::value::parse(&meta).unwrap_or(crate::Value::Null);
         let importer = &parsed["ModelImporter"];
         let settings = &importer["materials"];
+        let mut named: HashMap<(i32, String), Vec<i64>> = HashMap::new();
+        for (class, _) in OBJECT_CLASSES {
+            for (id, name) in sub_asset_names(&meta, i64::from(class)) {
+                named.entry((class, name)).or_default().push(id);
+            }
+        }
+        let objects = ObjectSettings {
+            named,
+            keep_root: setting("preserveHierarchy:") == Some(1.0),
+            visibility: setting("importVisibility:") != Some(0.0),
+            colliders: setting("addCollider:") == Some(1.0) || setting("addColliders:") == Some(1.0),
+            animator: setting("animationType:").is_none_or(|t| t >= 2.0),
+        };
         Ok(Self {
             scene,
+            objects,
             names,
             scale,
             to_unity,
@@ -142,6 +224,148 @@ impl ModelFile {
             self.search_everywhere,
             project,
         ))))
+    }
+
+    /// `matrix` of the file as it is in Unity's space.
+    fn convert(&self, matrix: &ufbx::Matrix) -> glam::Mat4 {
+        let m = &self.to_unity;
+        let axis = |i: usize| glam::Vec4::new(m[0][i] as f32, m[1][i] as f32, m[2][i] as f32, 0.0) * self.scale;
+        let basis = glam::Mat4::from_cols(axis(0), axis(1), axis(2), glam::Vec4::W);
+        basis * matrix4(matrix) * basis.inverse()
+    }
+
+    /// The objects Unity makes of the file, parents first: what a scene gets
+    /// where the model is placed. A single node at the top is the root
+    /// itself, unless the `.meta` preserves the hierarchy.
+    ///
+    /// # Errors
+    ///
+    /// If the nodes nest too deep.
+    pub(crate) fn parts(&self) -> Result<Vec<Part>, Error> {
+        let scene = &self.scene;
+        if scene.nodes.iter().any(|n| n.node_depth > MAX_DEPTH) {
+            return Err(Error::unsupported(format!(
+                "its objects nest more than {MAX_DEPTH} deep"
+            )));
+        }
+        let collapse = !self.objects.keep_root && scene.root_node.children.len() == 1;
+        let mut parts = vec![Part {
+            name: String::new(),
+            parent: None,
+            local: glam::Mat4::IDENTITY,
+            ids: BTreeMap::new(),
+            mesh: None,
+            light: false,
+            camera: false,
+        }];
+        // Unity's names of the objects, which their ids are made from.
+        let mut paths = vec![String::from("//RootNode/root")];
+        let mut part_of = vec![0; scene.nodes.len()];
+        let mut same_path: HashMap<String, usize> = HashMap::new();
+        let mut same_name: HashMap<String, usize> = HashMap::new();
+        let mut meshes: HashMap<String, usize> = HashMap::new();
+        self.object_ids(&mut parts[0], "//RootNode", 0, &paths[0], 0);
+        for node in scene.nodes.iter().filter(|n| !n.is_root) {
+            let name = node.element.name.to_string();
+            let top = node.node_depth <= 1;
+            let mut local = self.convert(&node.node_to_parent);
+            if top {
+                local = self.upright() * local;
+            }
+            let i = if collapse && top {
+                parts[0].local = local;
+                0
+            } else {
+                let parent = node.parent.as_ref().map_or(0, |p| part_of[p.element.typed_id as usize]);
+                let path = format!("{}/{name}", paths[parent]);
+                let k = same_path.entry(path.clone()).or_default();
+                let n = same_name.entry(name.clone()).or_default();
+                let mut part = Part {
+                    name: name.clone(),
+                    parent: Some(parent),
+                    local,
+                    ids: BTreeMap::new(),
+                    mesh: None,
+                    light: false,
+                    camera: false,
+                };
+                self.object_ids(&mut part, &name, *n, &path, *k);
+                *k += 1;
+                *n += 1;
+                parts.push(part);
+                paths.push(path);
+                parts.len() - 1
+            };
+            part_of[node.element.typed_id as usize] = i;
+            parts[i].light = node.light.is_some();
+            parts[i].camera = node.camera.is_some();
+            if let Some(mesh) = &node.mesh {
+                let k = meshes.entry(name.clone()).or_default();
+                parts[i].mesh = Some(PartMesh {
+                    id: hashed_id("Mesh", &name, *k),
+                    materials: self.part_materials(node, mesh),
+                    bones: Vec::new(),
+                    visible: node.visible || !self.objects.visibility,
+                    collider: self.objects.colliders,
+                });
+                *k += 1;
+            }
+        }
+        // Bones may come after the meshes they bend.
+        for node in &scene.nodes {
+            if let Some(skin) = node.mesh.as_ref().and_then(|m| m.skin_deformers.first())
+                && let Some(mesh) = &mut parts[part_of[node.element.typed_id as usize]].mesh
+            {
+                let bone = |c: &ufbx::SkinCluster| Some(part_of[c.bone_node.as_ref()?.element.typed_id as usize]);
+                mesh.bones = skin.clusters.iter().filter_map(|c| bone(c)).collect();
+            }
+        }
+        Ok(parts)
+    }
+
+    /// Whether the root has an Animator: a file with a skeleton has.
+    pub(crate) fn has_animator(&self) -> bool {
+        self.objects.animator && !self.scene.skin_deformers.is_empty()
+    }
+
+    /// Gives `part` the ids Unity has for its object and components: from
+    /// the `.meta`'s table (the `n`th object called `name`), else hashed from
+    /// its path in the model (the `k`th at `path`).
+    fn object_ids(&self, part: &mut Part, name: &str, n: usize, path: &str, k: usize) {
+        for (class, type_name) in OBJECT_CLASSES {
+            let table = self.objects.named.get(&(class, name.to_owned()));
+            let id = table.and_then(|ids| ids.get(n)).copied().unwrap_or_else(|| {
+                if class == GAME_OBJECT {
+                    hashed_id(type_name, path, k)
+                } else {
+                    hashed_id(type_name, &format!("{path}/{type_name}"), k)
+                }
+            });
+            part.ids.insert(class, id);
+        }
+    }
+
+    /// The sub-asset ids of the materials of `node`'s submeshes, in the
+    /// order [`mesh`](Self::mesh) writes those; 0 for one Unity doesn't make.
+    fn part_materials(&self, node: &ufbx::Node, mesh: &ufbx::Mesh) -> Vec<i64> {
+        mesh.material_part_usage_order
+            .iter()
+            .filter(|&&i| !mesh.material_parts[i as usize].face_indices.is_empty())
+            .map(|&i| {
+                let material = node
+                    .materials
+                    .get(i as usize)
+                    .or_else(|| mesh.materials.get(i as usize));
+                material.map_or(0, |m| {
+                    let name = m.element.name.to_string();
+                    if self.import_materials || self.remaps.contains_key(&name) {
+                        hashed_id("Material", &name, 0)
+                    } else {
+                        0
+                    }
+                })
+            })
+            .collect()
     }
 
     /// The object and mesh with sub-asset id `file_id`.
@@ -315,15 +539,7 @@ impl ModelFile {
             if skin.clusters.len() > u16::MAX as usize {
                 return Err(Error::unsupported("too many skin joints"));
             }
-            let convert = |matrix: &ufbx::Matrix| {
-                let basis = glam::Mat4::from_cols(
-                    glam::Vec4::new(m[0][0] as f32, m[1][0] as f32, m[2][0] as f32, 0.0) * self.scale,
-                    glam::Vec4::new(m[0][1] as f32, m[1][1] as f32, m[2][1] as f32, 0.0) * self.scale,
-                    glam::Vec4::new(m[0][2] as f32, m[1][2] as f32, m[2][2] as f32, 0.0) * self.scale,
-                    glam::Vec4::W,
-                );
-                basis * matrix4(matrix) * basis.inverse()
-            };
+            let convert = |matrix: &ufbx::Matrix| self.convert(matrix);
             let mesh_world = node.map_or(glam::Mat4::IDENTITY, |n| matrix4(&n.node_to_world));
             let nodes: Vec<_> = self
                 .scene
@@ -1117,6 +1333,17 @@ mod tests {
         std::fs::write(dir.join("car.fbx.meta"), meta).unwrap();
         assert_eq!(sizes([4_300_000, 4_300_002]), [1.0, 2.0]);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The ids every scene with a placed model names: the root's object, its
+    /// transform, its renderer.
+    #[test]
+    fn ids_of_a_models_objects_match_unitys() {
+        let root = "//RootNode/root";
+        assert_eq!(hashed_id("GameObject", root, 0), 919_132_149_155_446_097);
+        let component = |name: &str| hashed_id(name, &format!("{root}/{name}"), 0);
+        assert_eq!(component("Transform"), -8_679_921_383_154_817_045);
+        assert_eq!(component("MeshRenderer"), -7_511_558_181_221_131_132);
     }
 
     #[test]
