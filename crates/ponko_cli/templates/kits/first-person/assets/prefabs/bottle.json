@@ -3,7 +3,7 @@
   "version": 2,
   "entities": [
     { "entity": 0, "components": {
-      "Transform3D": {"position": [0.0, 0.0, 0.0]},
+      "Transform3D": {"position": [0.0, 0.0, 0.0], "scale": [0.55, 0.55, 0.55]},
       "Bottle": {},
       "Usable": {"text": "Take", "within": 2.2, "height": 1.1},
       "Model": {"mesh": "models/bottle_A_green.glb"},

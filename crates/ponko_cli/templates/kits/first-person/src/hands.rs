@@ -58,7 +58,9 @@ fn take(ctx: &mut Ctx) {
         // In the hand it is no body, and there is nothing to use.
         ctx.world.remove::<RigidBody>(thing);
         ctx.world.remove::<Collider>(thing);
-        ctx.world.insert(thing, HeldItem::at(RIGHT));
+        let mut item = HeldItem::at(RIGHT);
+        item.offset.scale = Vec3::splat(0.4);
+        ctx.world.insert(thing, item);
         if let Some(usable) = ctx.world.get_mut::<Usable>(thing) {
             usable.enabled = false;
         }
@@ -76,9 +78,11 @@ fn throw(ctx: &mut Ctx) {
     let camera = &ctx.scene3d.camera;
     let (from, way) = (camera.position + camera.forward() * 0.5, camera.forward());
     ctx.world.remove::<HeldItem>(bottle);
-    ctx.world.insert(bottle, Transform::at(from));
+    let mut start = Transform::at(from);
+    start.scale = Vec3::splat(0.55);
+    ctx.world.insert(bottle, start);
     ctx.world.insert(bottle, RigidBody::dynamic());
-    ctx.world.insert(bottle, Collider::sphere(0.12));
+    ctx.world.insert(bottle, Collider::sphere(0.2));
     let mut velocity = Velocity::linear(way * speed + Vec3::Y * 1.5);
     velocity.angular = vec3(7.0, 3.0, 0.0);
     ctx.world.insert(bottle, velocity);
