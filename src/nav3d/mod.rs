@@ -317,7 +317,6 @@ impl std::fmt::Display for NavBakeError {
 }
 impl std::error::Error for NavBakeError {}
 
-#[cfg(feature = "navmesh")]
 impl From<NavBakeError> for crate::error::Error {
     fn from(e: NavBakeError) -> Self {
         Self::new(crate::error::ErrorKind::Invalid, e.to_string())
