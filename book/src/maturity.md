@@ -128,7 +128,7 @@ Chapters: 0 proven, 97 tested, 13 experimental.
 | [The inspector: look inside a running game](inspector.md) | **tested** | none | a recorded run of the overlay in a window |
 | [The editor](new-editor.md) | **experimental** | none | a game built with it, and recorded runs on Linux, macOS and Windows |
 | [Debug drawing](debug-draw.md) | **tested** | none | a reference game that uses it |
-| [Changing code while the game runs](hot-patching.md) | **experimental** | none | a patch applied by `dx` in the list of checks |
+| [Changing code while the game runs](hot-patching.md) | **experimental** | none | a patch applied in the list of checks; tried by hand on macOS only |
 | [Performance and profiling](profiling.md) | **tested** | none | a reference game that uses it |
 | [Tools and agents: the control endpoint](control.md) | **tested** | none | a reference game that uses it |
 | [Working with AI agents (MCP)](agents.md) | **tested** | none | a complete game produced with the tools |

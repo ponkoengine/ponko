@@ -25,7 +25,7 @@ fn icon(item: &Item, t: &Theme) -> (&'static str, egui::Color32) {
         (_, AssetKind::Level) => (item.kind.icon(), t.accent),
         (_, AssetKind::Model) => (model_icon(&item.name), t.kind_3d),
         (_, AssetKind::Image) => (item.kind.icon(), t.kind_2d),
-        (_, AssetKind::Prefab) => (item.kind.icon(), t.kind_light),
+        (_, AssetKind::Prefab | AssetKind::Effect) => (item.kind.icon(), t.kind_light),
         (_, kind) => (kind.icon(), t.text_dim),
     }
 }
@@ -195,7 +195,12 @@ impl Files {
         // What it is, where the picture alone doesn't say it.
         let tells = matches!(
             item.kind,
-            AssetKind::Prefab | AssetKind::Level | AssetKind::Tilemap | AssetKind::Terrain | AssetKind::Material
+            AssetKind::Prefab
+                | AssetKind::Effect
+                | AssetKind::Level
+                | AssetKind::Tilemap
+                | AssetKind::Terrain
+                | AssetKind::Material
         );
         let (sign, color) = match &item.state {
             State::Broken(_) => (icons::WARNING, t.error),
@@ -770,7 +775,7 @@ fn about(project: &Project, item: &Item) -> Option<String> {
     let mut parts = Vec::new();
     if let Some(facts) = project.index.facts(&item.name) {
         parts.extend(facts.pixels.map(|[w, h]| format!("{w} × {h}")));
-        if matches!(item.kind, AssetKind::Level | AssetKind::Prefab) {
+        if item.kind.has_entities() {
             parts.push(match facts.entities {
                 1 => "1 entity".to_string(),
                 many => format!("{many} entities"),

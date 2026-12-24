@@ -135,7 +135,7 @@ static void make_map(Battle& b, std::uint32_t w, std::uint32_t h, std::uint64_t 
     for (std::uint32_t y = 0; y < h; ++y) { nav.set_cost(0, y, ponko::nav_grid::wall); nav.set_cost(w - 1, y, ponko::nav_grid::wall); }
     // If the blobs cut the bases off from each other, dig a road between them.
     ponko::flow_field flow;
-    flow.compute(nav, b.bases[BLUE]);
+    flow.compute_exact(nav, b.bases[BLUE]);
     if (!flow.distance_at(b.bases[RED])) {
         const auto y = std::uint32_t(b.bases[RED].y / CELL);
         for (std::uint32_t x = 1; x + 1 < w; ++x)
@@ -252,12 +252,8 @@ static void fight(ponko::ctx& ctx, Battle& b) {
         }
         want = want / battle.cost_at(me) + unit.push * SPEED;
         unit.vel = unit.vel + (want - unit.vel) * 0.2f + rng.unit_vec2() * 2.0f;
-        // Slide along walls instead of walking into them.
-        const vec2 next = me + unit.vel * dt;
-        const auto& nav = *battle.nav;
-        if (nav.walkable(next)) t.position = next;
-        else if (nav.walkable({next.x, me.y})) t.position.x = next.x;
-        else if (nav.walkable({me.x, next.y})) t.position.y = next.y;
+        // Along walls instead of into them.
+        t.position = battle.nav->slide(me, me + unit.vel * dt);
     });
 }
 
@@ -389,7 +385,7 @@ static void controls(ponko::ctx& ctx, Battle& b) {
     if (ctx.mouse_pressed(PONKO_MOUSE_LEFT) && !ctx.mouse_over_ui()) rally = ctx.mouse_world();
     else if (ctx.key_pressed(PONKO_KEY_A)) rally = b.bases[BLUE];
     else if (ctx.key_pressed(PONKO_KEY_D)) rally = b.bases[RED];
-    if (rally && b.nav->walkable(*rally)) b.set_rally(RED, *rally);
+    if (rally) b.set_rally(RED, *rally);
     if (ctx.key_pressed(PONKO_KEY_R)) start_round(ctx, b);
     if (ctx.key_pressed(PONKO_KEY_SPACE)) { if (ctx.is_paused()) ctx.resume(); else ctx.pause(); }
     const std::pair<ponko::key, float> speeds[] = {{PONKO_KEY_NUM_1, 1}, {PONKO_KEY_NUM_2, 2}, {PONKO_KEY_NUM_3, 4}};

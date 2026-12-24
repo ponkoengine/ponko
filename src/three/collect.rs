@@ -128,6 +128,56 @@ pub(crate) fn transform_from(t: &Transform3D, origin: Vec3) -> Transform3D {
     }
 }
 
+/// What a world's models are drawn with besides their materials' plain
+/// pipelines. Once set it stays: what was there may come back.
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct DrawNeeds {
+    /// It has groups with levels of detail, which can crossfade.
+    pub crossfade: bool,
+    /// A model fades by itself ([`ModelFade`](super::ModelFade)).
+    pub model_fade: bool,
+    /// A model's transform mirrors its mesh.
+    pub mirrored: bool,
+}
+
+impl DrawNeeds {
+    pub fn add(&mut self, other: Self) {
+        self.crossfade |= other.crossfade;
+        self.model_fade |= other.model_fade;
+        self.mirrored |= other.mirrored;
+    }
+}
+
+/// [`DrawNeeds`] noted from the tasks that work the models out.
+#[derive(Default)]
+pub(crate) struct NotedNeeds {
+    model_fade: std::sync::atomic::AtomicBool,
+    mirrored: std::sync::atomic::AtomicBool,
+}
+
+impl NotedNeeds {
+    /// Notes a model with this scale and dither.
+    #[inline]
+    pub fn note(&self, scale: Vec3, fade: f32) {
+        use std::sync::atomic::Ordering::Relaxed;
+        if scale.x * scale.y * scale.z < 0.0 {
+            self.mirrored.store(true, Relaxed);
+        }
+        if fade != 0.0 {
+            self.model_fade.store(true, Relaxed);
+        }
+    }
+
+    pub fn get(&self) -> DrawNeeds {
+        use std::sync::atomic::Ordering::Relaxed;
+        DrawNeeds {
+            crossfade: false,
+            model_fade: self.model_fade.load(Relaxed),
+            mirrored: self.mirrored.load(Relaxed),
+        }
+    }
+}
+
 /// This frame's 3D drawing. `instances` holds the models each view draws
 /// (the camera, then every shadow view), each mesh's in a block of their
 /// own; `runs` and `shadow_runs` say where each mesh's instances are. Kept
@@ -249,6 +299,8 @@ pub(crate) struct Frame3D {
     /// back: the renderer keeps a view whose number is the one it drew it
     /// with without comparing its casters again.
     pub shadow_generations: [u64; MAX_SHADOW_VIEWS],
+    /// What the world's models are drawn with, seen or not.
+    pub needs: DrawNeeds,
     /// The [`Overrides::numbering`] of the last frame: when it differs, what an
     /// override id stands for may have changed, so every shadow view counts
     /// as changed.
@@ -1298,6 +1350,7 @@ impl Frame3D {
                 )| {
                     // A `ModelFade` dithers the levels that aren't crossfading.
                     let own_fade = own_fade.map_or(0.0, super::ModelFade::dither);
+                    assets.draw_needs.note(t.scale, own_fade);
                     // On none of the camera's layers: only its shadows are drawn.
                     let keep = if layers.copied().unwrap_or_default().0 & camera.layers.0 == 0 {
                         !1
@@ -1496,6 +1549,10 @@ impl Frame3D {
             });
         transients.finish(&mut lists, &mut arena);
         motion.finish();
+        self.needs.add(DrawNeeds {
+            crossfade: !self.lod_picks.is_empty(),
+            ..assets.draw_needs.get()
+        });
         // What an override id stands for may have changed: every shadow
         // view's casters count as changed.
         if self.last_numbering != overrides.numbering {

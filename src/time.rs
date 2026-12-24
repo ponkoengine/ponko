@@ -424,6 +424,11 @@ impl Time {
         self.sim.tick = tick;
     }
 
+    /// Fixed steps one run of the system that runs now covers.
+    pub(crate) fn sim_steps(&self) -> u32 {
+        self.sim_steps
+    }
+
     pub(crate) fn set_sim_steps(&mut self, steps: u32) {
         self.sim_steps = steps;
     }

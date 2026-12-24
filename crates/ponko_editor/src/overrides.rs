@@ -385,7 +385,7 @@ pub fn free_file(project: &Project, label: &str) -> String {
     }
     let stem = stem.trim_end_matches('_');
     let stem = if stem.is_empty() { "prefab" } else { stem };
-    let mut others = project.assets.iter().filter(|a| a.kind == AssetKind::Prefab);
+    let mut others = project.assets.iter().filter(|a| a.kind.is_prefab());
     let folder = match others.next() {
         Some(other) if !project.assets.iter().any(|a| a.folder && a.name == "prefabs") => {
             other.name.rsplit_once('/').map_or("", |(folder, _)| folder)
@@ -406,7 +406,7 @@ pub fn count(editor: &Editor, held: Option<&Level>, file: &str) -> usize {
             doc.ids().iter().filter(is).count()
         };
         let times = |name: &str, times: usize| match editor.project.as_ref().and_then(|p| p.asset(name)) {
-            Some(asset) if asset.kind == AssetKind::Prefab && depth > 0 => times * go(editor, held, name, depth - 1),
+            Some(asset) if asset.kind.is_prefab() && depth > 0 => times * go(editor, held, name, depth - 1),
             Some(asset) if asset.kind == AssetKind::Level => times,
             _ => 0,
         };

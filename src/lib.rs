@@ -66,8 +66,8 @@
 //! - `profiling`: per-system scopes for `puffin_viewer`. (Not needed for
 //!   [`profile_scope!`], [`Perf::report`](perf::Perf::report) or [`CountingAllocator`](ponko::perf::CountingAllocator), which
 //!   are always built in and cost one atomic load while profiling is off.)
-//! - `hotpatch`: change system code while the game runs, with
-//!   `dx serve --hot-patch --features hotpatch`.
+//! - `hotpatch`: change system code while the game runs. `ponko run --hot`
+//!   and the editor turn it on by themselves.
 //! - `3d`: meshes, materials, glTF models, a perspective camera, lights and
 //!   shadows, drawn under the 2D layer (`ponko::d3`, `ctx.scene3d`).
 //! - `navmesh`: navigation meshes for 3D (Recast baking and Detour path and
@@ -291,6 +291,8 @@ pub mod __ffi {
     pub const SLOT_MASK: u32 = ponko_base::slots::INDEX_MASK;
 }
 pub mod captions;
+#[cfg(all(feature = "hotpatch", not(target_arch = "wasm32")))]
+mod hot;
 mod hot_reload;
 pub mod input;
 pub mod interact;
@@ -330,6 +332,7 @@ pub mod __fuzz {
     pub use crate::nav3d::fuzz_navmesh as navmesh;
     pub use crate::net::fuzz::{lockstep_packets, message_packets, replication_packets};
 }
+mod particle_noise;
 pub mod particles;
 mod particles2d;
 
