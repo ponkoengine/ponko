@@ -1932,6 +1932,13 @@ impl Physics3D {
         };
     }
 
+    /// Makes every body again at the next step, from the components, as on a
+    /// machine that just loaded the world.
+    pub(crate) fn start_over(&mut self) {
+        self.forget_bodies();
+        self.world_loads = u64::MAX;
+    }
+
     /// Moves every body and collider by `-delta`, and the poses physics
     /// draws between, for [`origin::shift`](crate::origin::shift):
     /// nothing is made again, so velocities, contacts and sleep carry on,

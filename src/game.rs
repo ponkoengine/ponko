@@ -2548,6 +2548,13 @@ impl Game {
             ctx.net.replication = replication;
             ctx.net.replication.prepare(&mut ctx.world);
         }
+        #[cfg(feature = "physics")]
+        let bodies = self.gravity.is_some();
+        #[cfg(not(feature = "physics"))]
+        let bodies = false;
+        #[cfg(feature = "physics3d")]
+        let bodies = bodies || self.gravity3d.is_some();
+        ctx.net.lockstep.start_over_for_joins(bodies);
         ctx.net.lockstep.begin(ctx.seed, &crate::net::EngineWorld);
         ctx.net.lockstep.pace(self.fixed_hz);
     }
@@ -4043,6 +4050,9 @@ impl Game {
         ctx.dress_replicas();
         // Also what replication moved: a predicted player.
         crate::smooth::end_tick(&mut ctx.world);
+        if ctx.net.lockstep.starts_over() {
+            ctx.start_physics_over();
+        }
         ctx.net.lockstep.end_tick(&ctx.world, tick);
         if !ticked {
             ctx.advance_tick();
@@ -4170,6 +4180,9 @@ impl Game {
         show_level(ctx);
         ctx.net.replication_end_tick(&mut ctx.world);
         ctx.dress_replicas();
+        if ctx.net.lockstep.starts_over() {
+            ctx.start_physics_over();
+        }
         ctx.net.lockstep.end_tick(&ctx.world, tick);
         if !ticked {
             ctx.advance_tick();
