@@ -41,12 +41,13 @@ pub struct Open {
 }
 
 /// The arrangement a project starts with: the hierarchy left, the
-/// inspector right, files and log below, the levels in the middle.
-pub fn first_layout(size: egui::Vec2) -> DockState<Tab> {
+/// inspector right, files and log below, the levels in the middle. A 3D
+/// game has no use for the list of layers.
+pub fn first_layout(size: egui::Vec2, solid: bool) -> DockState<Tab> {
     let tabs = |place: Place| -> Vec<Tab> {
         let list = panels::all()
             .into_iter()
-            .filter(|p| p.place == place && p.open_by_default);
+            .filter(|p| p.place == place && p.open_by_default && !(solid && p.id == "layers"));
         list.map(|p| Tab::Panel(p.id.to_string())).collect()
     };
     let part = |points: f32, of: f32| (points / of.max(1.0)).clamp(0.12, 0.45);

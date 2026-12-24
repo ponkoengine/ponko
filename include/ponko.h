@@ -2723,6 +2723,9 @@ typedef struct PonkoCharacter3D {
   struct PonkoCollisionGroups groups;
   struct PonkoVec3 velocity;
   bool grounded;
+  bool on_ground;
+  uint64_t ground;
+  struct PonkoVec3 ground_velocity;
 } PonkoCharacter3D;
 
 typedef struct PonkoNavCrowdStats {
@@ -3551,6 +3554,7 @@ typedef struct PonkoSky {
   float sun_size_degrees;
   float stars;
   struct PonkoColor night_light;
+  struct PonkoColor land_color;
   float fog_density;
   float fog_height;
   float fog_falloff;
@@ -4285,6 +4289,7 @@ typedef struct PonkoLighting {
   struct PonkoColor sky_color;
   struct PonkoColor ground_color;
   float ambient_intensity;
+  float ambient_saturation;
   bool shadows;
   float shadow_distance;
   uint32_t shadow_cascades;

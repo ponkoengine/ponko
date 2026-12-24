@@ -18,7 +18,7 @@ struct Frame {
     camera: vec4<f32>,     // xyz: camera position; w: 0 in shadow maps, else 1
     sun_dir: vec4<f32>,    // xyz: unit vector towards the sun; w: contact-hardening shadow edge width per unit of distance (0: off)
     sun_color: vec4<f32>,  // rgb: linear color times intensity; w: shadow strength (0 to 1)
-    sky: vec4<f32>,        // rgb: linear, times ambient intensity
+    sky: vec4<f32>,        // rgb: linear, times ambient intensity (w)
     ground: vec4<f32>,
     shadow: vec4<f32>,     // cascades (0: no shadows), texel size in uv, normal offset in texels, fade distance
     cascade_texel: vec4<f32>, // each cascade's texel size, in world units
@@ -63,6 +63,7 @@ struct Frame {
     weather_map: array<vec4<f32>, 2>,
     weather_amounts: array<vec4<f32>, 64>, // 16 to a row
     baked_probes: vec4<f32>, // xyz: baked lighting's lowest probe (see baked.wgsl); w: 0
+    land: vec4<f32>,       // rgb: the land past the end of the level (`Sky::land_color`), linear; w: 0
 };
 
 struct MaterialData {

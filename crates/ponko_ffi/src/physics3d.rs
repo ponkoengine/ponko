@@ -349,10 +349,17 @@ pub struct PonkoCharacter3D {
     pub gravity_scale: f32,
     /// Which colliders it touches.
     pub groups: PonkoCollisionGroups,
-    /// Meters per second: yours to set; the step adds gravity.
+    /// Meters per second, relative to what it stands on: yours to set; the
+    /// step adds gravity.
     pub velocity: PonkoVec3,
     /// Stands on something, as of the last step.
     pub grounded: bool,
+    /// `ground` holds an entity.
+    pub on_ground: bool,
+    /// What it stands on, if `on_ground`.
+    pub ground: u64,
+    /// How fast what it stands on takes it along.
+    pub ground_velocity: PonkoVec3,
 }
 
 /// What a 3D ray or shape cast hit.
@@ -526,6 +533,9 @@ pub extern "C" fn ponko_character3d(height: f32, radius: f32) -> PonkoCharacter3
         groups: ponko_collision_groups_all(),
         velocity: PonkoVec3::default(),
         grounded: false,
+        on_ground: false,
+        ground: 0,
+        ground_velocity: PonkoVec3::default(),
     }
 }
 
@@ -1133,6 +1143,8 @@ mod imp {
             ch.layer = layer_from_c(c.groups);
             ch.velocity = finite(c.velocity, "character velocity must be finite")?;
             ch.grounded = c.grounded;
+            ch.ground = c.on_ground.then(|| Entity::from_bits(c.ground));
+            ch.ground_velocity = finite(c.ground_velocity, "character velocity must be finite")?;
             Ok(ch)
         }
         fn to_c(&self) -> PonkoCharacter3D {
@@ -1147,6 +1159,9 @@ mod imp {
                 groups: layer_to_c(self.layer),
                 velocity: to_c(self.velocity),
                 grounded: self.grounded,
+                on_ground: self.ground.is_some(),
+                ground: self.ground.map_or(0, Entity::to_bits),
+                ground_velocity: to_c(self.ground_velocity),
             }
         }
     }
