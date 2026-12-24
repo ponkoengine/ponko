@@ -891,6 +891,73 @@ fn what_is_undone_leaves_nothing_in_the_view() {
     let _ = std::fs::remove_dir_all(assets);
 }
 
+/// Ground with layers that don't go together says so. The engine takes the
+/// entity out of its world, and there would be nothing to see and no word.
+#[test]
+fn ground_says_what_is_wrong_with_its_layers() {
+    let Ok(gpu) = gpu() else { return };
+    let assets = assets("layers");
+    let terrain = root().join("assets/terrain");
+    std::fs::copy(terrain.join("bump-heights.png"), assets.join("bump-heights.png")).unwrap();
+    let bump = std::fs::read(terrain.join("bump.json")).unwrap();
+    let mut bump: Value = serde_json::from_slice(&bump).unwrap();
+    bump["weights"] = json!(["bump-heights.png"]);
+    let write = |bump: &Value| std::fs::write(assets.join("ground.json"), bump.to_string()).unwrap();
+    bump["layers"] = json!([{ "texture": "gone.png", "size": 4.0 }]);
+    write(&bump);
+    let mut doc = Document::new();
+    let ground = json!({ "Transform3D": {}, "TerrainFile": { "path": "ground.json" } });
+    let id = doc.edit("Add", |tx| tx.spawn(Entity::new(ground)));
+    let mut stage = Stage::new(gpu, Some(&assets)).unwrap();
+    let none = Ids::default();
+    settle(&mut stage, &mut doc, &none).unwrap();
+    let said = stage.problem(id, "TerrainFile").map(str::to_string);
+    assert!(said.as_ref().is_some_and(|why| why.contains("gone.png")), "{said:?}");
+    (bump["layers"], bump["weights"]) = (json!([]), json!([]));
+    write(&bump);
+    stage.file_changed(&mut doc, "ground.json");
+    settle(&mut stage, &mut doc, &none).unwrap();
+    assert_eq!(stage.problem(id, "TerrainFile"), None);
+    let _ = std::fs::remove_dir_all(assets);
+}
+
+/// Drop to the Ground lifts what is under a terrain onto it, wherever its
+/// feet are.
+#[test]
+fn what_is_sunk_in_the_ground_comes_up() {
+    let Ok(gpu) = gpu() else { return };
+    let assets = assets("sunk");
+    for file in ["bump.json", "bump-heights.png"] {
+        std::fs::copy(root().join("assets/terrain").join(file), assets.join(file)).unwrap();
+    }
+    let mut doc = Document::new();
+    let ground = json!({ "Transform3D": {}, "TerrainFile": { "path": "bump.json" } });
+    doc.edit("Add", |tx| tx.spawn(Entity::new(ground)));
+    let cube = json!({ "Transform3D": { "position": [4.0, 0.0, 4.0] }, "Model": { "mesh": "shape:cube" } });
+    let id = doc.edit("Add", |tx| tx.spawn(Entity::new(cube)));
+    let mut level = Level::new("sunk.json", &assets.join("sunk.json"), doc);
+    level.selection.set([id]);
+    let mut from = |y: f64| {
+        level.doc.edit("Move", |tx| {
+            tx.set(id, "Transform3D", json!({ "position": [4.0, y, 4.0] }))
+        });
+        level.stage(gpu, Some(&assets)).unwrap();
+        let (doc, _, stage) = level.parts();
+        settle(stage.unwrap(), doc, &Ids::default()).unwrap();
+        crate::tools::arrange::drop(&mut level);
+        level.doc.component(id, "Transform3D").unwrap()["position"][1]
+            .as_f64()
+            .unwrap()
+    };
+    let top = from(9.0);
+    assert!(top > 1.0, "on the bump, not at {top}");
+    for y in [top - 0.4, top - 0.8, -20.0] {
+        let at = from(y);
+        assert!((at - top).abs() < 0.01, "from {y} to {at}, not {top}");
+    }
+    let _ = std::fs::remove_dir_all(assets);
+}
+
 /// What the engine spawned for a map isn't taken for an entity that is
 /// added later.
 #[test]

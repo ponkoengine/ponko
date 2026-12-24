@@ -679,7 +679,7 @@ fn go_on(world: &mut World, entity: Entity, dt: f32) -> Option<PathDone> {
                 at_start,
             });
         }
-        let _ = speed;
+        let _ = (speed, now);
         put2d(world, entity, next.0, next.1);
         return done.map(|at_start| PathDone {
             entity,

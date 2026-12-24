@@ -401,7 +401,8 @@ impl Stage {
 
     /// Why component `name` of `id` isn't shown, if something is wrong.
     pub fn problem(&self, id: Id, name: &str) -> Option<&str> {
-        self.problems.get(&(id, name.to_string())).map(String::as_str)
+        let why = self.problems.get(&(id, name.to_string()))?;
+        Some(crate::log::ours(why))
     }
 
     /// Component `name` of `id` as the engine holds it, with every field.
@@ -414,7 +415,7 @@ impl Stage {
         self.problems
             .iter()
             .filter(|((id, _), _)| self.owners.get(id) != Some(&AROUND))
-            .map(|((id, component), why)| (*id, component.as_str(), why.as_str()))
+            .map(|((id, component), why)| (*id, component.as_str(), crate::log::ours(why)))
     }
 
     /// Everything that is there, by entity: its components, where it is and

@@ -111,7 +111,13 @@ pub fn drop(level: &mut Level) {
         let middle = low + ((high - low) * 0.5).max(0.05);
         let down = Ray::new(vec3(at.position.x, middle, at.position.z), Vec3::NEG_Y);
         let below = pick::surface(&level.doc, stage, &down, |id| !all.contains(&id));
-        let ground = below.map_or(0.0, |(at, _)| at.y);
+        // Under a terrain there is nothing: up onto it.
+        let sunk = || {
+            let above = Ray::new(vec3(at.position.x, middle + 1000.0, at.position.z), Vec3::NEG_Y);
+            let terrain = |id| level.doc.component(id, "TerrainFile").is_some() && !all.contains(&id);
+            pick::surface(&level.doc, stage, &above, terrain)
+        };
+        let ground = below.or_else(sunk).map_or(0.0, |(at, _)| at.y);
         moves.push((id, Vec3::Y * (ground - low)));
     }
     shift(level, "Drop", true, moves);
