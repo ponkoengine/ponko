@@ -147,6 +147,8 @@ pub mod retained;
 #[doc(hidden)]
 pub use retained::SERIAL;
 #[doc(hidden)]
+pub mod kept_pose;
+#[doc(hidden)]
 pub mod pose;
 pub use pose::SkeletonPose;
 #[doc(hidden)]
