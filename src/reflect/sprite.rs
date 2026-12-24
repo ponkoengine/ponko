@@ -52,18 +52,18 @@ pub(crate) fn reflect_sprite_material(world: &mut World) {
 /// A [`Sprite`](crate::d2::Sprite) as JSON: the texture by its file name.
 #[derive(Serialize, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
-struct SpriteJson {
-    texture: Option<String>,
-    color: crate::color::Color,
-    z: f32,
-    pivot: glam::Vec2,
-    region: Option<crate::camera::Rect>,
+pub(super) struct SpriteJson {
+    pub(super) texture: Option<String>,
+    pub(super) color: crate::color::Color,
+    pub(super) z: f32,
+    pub(super) pivot: glam::Vec2,
+    pub(super) region: Option<crate::camera::Rect>,
     /// Written only when set, so unflipped sprites save exactly as before;
     /// saves made before the flips existed load unflipped (`default`).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    flip_x: bool,
+    pub(super) flip_x: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    flip_y: bool,
+    pub(super) flip_y: bool,
 }
 
 impl Default for SpriteJson {
