@@ -114,6 +114,7 @@ pub const MAP_TRIFOLD: &str = "\u{e31a}";
 pub const MINUS: &str = "\u{e32a}";
 pub const MOON: &str = "\u{e330}";
 pub const MOUNTAINS: &str = "\u{e7ae}";
+pub const MOUSE: &str = "\u{e33a}";
 pub const MUSIC_NOTES: &str = "\u{e340}";
 pub const PACKAGE: &str = "\u{e390}";
 pub const PALETTE: &str = "\u{e6c8}";

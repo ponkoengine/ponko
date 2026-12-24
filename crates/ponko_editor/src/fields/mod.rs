@@ -13,7 +13,7 @@
 //! all of them, and are here.
 
 pub mod asset;
-mod choice;
+pub mod choice;
 pub mod color;
 mod entity;
 mod keys;

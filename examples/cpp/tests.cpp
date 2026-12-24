@@ -278,6 +278,7 @@ static void scenes_and_prefabs() {
         ctx.load_scene("test-cpp-scene.json", ponko::look_change::keep());
         CHECK(ctx.world().size() == 2);
         ctx.show_look(R"({"based_on": "look:evening", "light_2d": "#404040"})", 0.5f);
+        ctx.show_look(ponko::look::night);
         throws([&] { ctx.show_look(R"({"fogg": {}})"); });
     });
 }

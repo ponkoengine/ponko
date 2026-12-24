@@ -78,6 +78,7 @@ The rest of this page is for people who work on it.
 | `remote.rs` | The connection to a running game |
 | `code.rs` | Where a type is written; opening a line in the person's code editor |
 | `new_component.rs`, `new_code.rs` | The form for a new component of the game; the code it writes |
+| `keys.rs`, `panels/settings.rs` | Which key does what: sets like in other editors, what a person changed, clashes; the page to change it. Ask `keys::of` or `Command::shortcut` for a key, never the one it starts with |
 | `dock.rs`, `settings.rs`, `recovery.rs` | Tabs and layout; what is remembered; unsaved work after a crash |
 | `about.rs` | One line of help for each of the engine's components, its group in the list to add, and what comes along with it |
 | `logo.rs` | The logo, from `assets/branding`, unchanged |

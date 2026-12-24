@@ -59,8 +59,33 @@ that is up to the player's
 
 ## Ready-made looks, and your own
 
-`look:noon`, `look:evening`, `look:night` and `look:overcast` need no file. A
-new 3D project starts with `look:noon`.
+A picture of a place needs a dozen settings that fit each other: an evening
+has a low sun, more light from the sky, a longer exposure and haze. The looks
+that come with the engine have those, one line each. A new 3D project starts
+with the sunny day.
+
+| | |
+|---|---|
+| ![A sunny day](images/look-sunny-day.jpg)<br>`ctx.show_look(Look::SunnyDay, 0.0);` | ![A morning](images/look-morning.jpg)<br>`ctx.show_look(Look::Morning, 0.0);` |
+| ![An evening](images/look-evening.jpg)<br>`ctx.show_look(Look::Evening, 0.0);` | ![A night](images/look-night.jpg)<br>`ctx.show_look(Look::Night, 0.0);` |
+| ![An overcast day](images/look-overcast.jpg)<br>`ctx.show_look(Look::Overcast, 0.0);` | ![Indoors, with a lamp](images/look-indoors.jpg)<br>`ctx.show_look(Look::Indoors, 0.0);`, and a `PointLight` |
+| ![A studio](images/look-studio.jpg)<br>`ctx.show_look(Look::Studio, 0.0);` | ![Flat](images/look-flat.jpg)<br>`ctx.show_look(Look::Flat, 0.0);` |
+
+`Flat` is for 3D things in a 2D game: every colour as it was chosen. In C++
+they are `ctx.show_look(ponko::look::evening)`; a level names them
+`look:sunny_day`, `look:morning`, `look:evening`, `look:night`,
+`look:overcast`, `look:indoors`, `look:studio` and `look:flat`:
+
+```json
+"LevelLook": { "based_on": "look:evening", "sun": { "turn": 250 } }
+```
+
+Give `sky.land` the colour of your ground, and the ground seems to go on to
+the horizon.
+
+A [day and night cycle](3d.md#the-sky-kit) goes through
+the night, the morning, the day and the evening by itself, exposure and all.
+`DayNight::looks` turns that off.
 
 Several levels share a look by a file of their own, which is a look like that
 in a level:
@@ -86,8 +111,8 @@ under the resource `LevelLook`. Angles are in degrees, colours are
 
 | Part | Keys |
 |---|---|
-| `sun` | `height` above the horizon (below 0 it is night) and `turn` (0 is -Z, 90 is +X), `color`, `strength`, `shadows` |
-| `sky` | `kind`: `"clear"`, `"clouds"` or `"flat"`; `light`, `haze`, `sun_size_degrees`, `stars`, `night_light`, `land`. With clouds: `clouds`, `cloud_height`, `cloud_wind`, `moon`. Flat: `above`, `around`, `below` |
+| `sun` | `height` above the horizon (below 0 it is night) and `turn` (0 is -Z, 90 is +X), `color`, `strength`, `shadows`, `softness_degrees` (of the shadows' edges) |
+| `sky` | `kind`: `"clear"`, `"clouds"` or `"flat"`; `light`, `light_tint`, `haze`, `sun_size_degrees`, `stars`, `night_light`, `land`. With clouds: `clouds`, `cloud_height`, `cloud_wind`, `moon`. Flat: `above`, `around`, `below` |
 | `fog` | On the ground: `density`, `height`, `falloff`. In the distance: `start`, `end`. `color` (under a flat sky), `sun_glow`, `beams` |
 | `weather` | `kind`: `"dry"`, `"rain"` or `"snow"`; `strength`, `wind` |
 | `picture` | `exposure`, `auto_exposure`, `curve`, `glow`, `contrast`, `saturation`, `temperature`, `tint`, `vignette`, `grain`, `colors` (a [LUT](3d.md#post-processing)) |
