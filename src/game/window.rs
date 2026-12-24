@@ -230,6 +230,8 @@ impl App {
         let mut ctx = game.build_ctx(false);
         let control = game.start_control(&mut ctx, false);
         ctx.perf.profiler = crate::profiler::Profiler::from_env();
+        let benchmarking = ctx.perf.profiler.benchmarking();
+        ctx.perf.slow.watch(game.report_slow_frames && !benchmarking);
         // A benchmark measures how fast the game can run, not the display.
         if ctx.perf.profiler.benchmarking() {
             game.vsync = false;
@@ -560,6 +562,11 @@ impl App {
         let max_sim_time = bench_step.map_or(self.config.max_sim_time, |_| Duration::MAX);
         let timing = frame_timing(&mut self.clock, &mut self.ctx, clock_dt);
         self.ctx.begin_frame(timing);
+        // While a game is made, F3 shows and hides the overlay.
+        if cfg!(debug_assertions) && self.ctx.input.key_pressed(crate::input::Key::F3) {
+            let on = !self.ctx.perf.hud();
+            self.ctx.perf.set_hud(on);
+        }
         // A layout switched or answered since the last frame relabels the keys.
         if let Some(labels) = self.layout.as_mut().and_then(|l| l.poll()) {
             self.ctx.input.set_key_labels(labels);
@@ -618,6 +625,11 @@ impl App {
         // paces the loop. So we can ask for the next frame right away.
         self.ctx.draw_perf_hud();
         self.show_messages();
+        // Saving a picture takes time that isn't the game's.
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.ctx.gfx.screenshot_waits() {
+            self.ctx.perf.slow.rest();
+        }
         let render_start = Instant::now();
         let status = self.ctx.render_frame();
         self.ctx.notice_gpu_loss();
@@ -1217,6 +1229,7 @@ impl ApplicationHandler<UserEvent> for App {
             }
 
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                self.ctx.perf.slow.rest();
                 #[cfg(feature = "3d")]
                 self.ctx.window.refresh_render_monitor();
                 let size = crate::render::surface_size(&window);
@@ -1240,6 +1253,7 @@ impl ApplicationHandler<UserEvent> for App {
             }
 
             WindowEvent::Occluded(occluded) => {
+                self.ctx.perf.slow.rest();
                 if let Some(renderer) = &mut self.ctx.gfx.renderer {
                     renderer.surface_event(crate::render::surface_lifecycle::SurfaceEvent::Occluded(occluded));
                 }

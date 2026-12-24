@@ -70,6 +70,11 @@ impl Input {
         self.refresh_actions_for(true);
     }
 
+    /// Nothing reaches the game now.
+    pub(crate) const fn is_muted(&self) -> bool {
+        self.muted.is_some()
+    }
+
     /// While muted: true, and `event` changes only what is held afterwards.
     pub(crate) fn mutes(&mut self, event: &InputEvent) -> bool {
         use InputEvent as E;

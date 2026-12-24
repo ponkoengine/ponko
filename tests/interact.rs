@@ -210,6 +210,44 @@ fn a_press_uses_once_and_a_hold_takes_its_time_or_stops() {
 }
 
 #[test]
+fn a_button_held_through_a_wipe_does_not_use_the_door_behind_it() {
+    let (game, log) = logged(game().headless_frames(true));
+    let _ = game
+        .sim_system(|ctx: &mut Ctx| {
+            match ctx.time.sim_tick() {
+                4 => ctx.input.feed(E), // through the door, and kept down
+                100 => ctx.input.feed(E_UP),
+                110 => ctx.input.feed(E), // a new press goes back
+                _ => {}
+            }
+            if !ctx.events.read::<Used>().is_empty() {
+                // A new room: a new player beside the door back.
+                ctx.wipe(ScreenWipe::fade(0.2), |ctx| {
+                    let old: Vec<Entity> = ctx
+                        .world
+                        .query::<(Entity, &d2::Transform)>()
+                        .iter()
+                        .map(|(e, _)| e)
+                        .collect();
+                    for e in old {
+                        ctx.world.despawn(e);
+                    }
+                    furnish_room(ctx);
+                });
+            }
+        })
+        .run_headless_with(150, furnish_room);
+    let ticks: Vec<u64> = log.borrow().iter().map(|(tick, _)| *tick).collect();
+    assert_eq!(ticks, [5, 111]);
+}
+
+fn furnish_room(ctx: &mut Ctx) {
+    ctx.world.spawn((d2::Transform::default(), Uses::on("interact")));
+    ctx.world
+        .spawn((d2::Transform::at(vec2(30.0, 0.0)), Usable::new("Open")));
+}
+
+#[test]
 fn two_players_use_different_things_and_one_can_be_steered_from_outside() {
     let (game, log) = logged(game());
     let world = game
