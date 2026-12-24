@@ -180,7 +180,7 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
     }
     // Sizes are known once the pictures and models are there.
     let loaded = level.stage_now().is_none_or(|s| s.progress().is_none());
-    let window = editor.project.as_ref().and_then(|p| p.window);
+    let window = editor.project.as_ref().and_then(|p| p.sizes.world());
     if let Some(framing) = level.framing.filter(|_| loaded) {
         level.framing = None;
         level.frame(framing, size, Vec2::from(window.unwrap_or([800.0, 600.0])));

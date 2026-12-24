@@ -460,7 +460,7 @@ impl Inspector {
                 ui.label(RichText::new(icon).size(18.0).color(look.color(&t)));
                 let padlock = 26.0;
                 if ids.len() > 1 {
-                    let room = Vec2::new(ui.available_width() - padlock - space::S, space::ROW);
+                    let room = Vec2::new((ui.available_width() - padlock - space::S).max(0.0), space::ROW);
                     let layout = Layout::left_to_right(Align::Center);
                     ui.allocate_ui_with_layout(room, layout, |ui| {
                         ui.set_min_width(room.x);
@@ -471,7 +471,7 @@ impl Inspector {
                             .on_hover_text("What is changed here changes in all of them");
                     });
                 } else {
-                    let room = ui.available_width() - padlock - space::S;
+                    let room = (ui.available_width() - padlock - space::S).max(0.0);
                     self.name(ui, level, id, room);
                 }
                 self.padlock(ui, level, ids);
@@ -1311,7 +1311,7 @@ fn seen_from(ui: &mut Ui, level: &Level, ids: &[Id], kept: &mut Kept) {
         } else {
             "In the world"
         };
-        let room = ui.available_width() - 100.0;
+        let room = (ui.available_width() - 100.0).max(0.0);
         let text = RichText::new(text).size(size::SMALL).color(t.text_faint);
         ui.allocate_ui_with_layout(
             Vec2::new(room, space::ROW - 4.0),

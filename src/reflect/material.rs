@@ -221,18 +221,18 @@ impl MaterialNames {
 #[serde(deny_unknown_fields)]
 pub(super) struct MaterialJson {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    file: Option<String>,
+    pub(super) file: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    mesh: Option<String>,
+    pub(super) mesh: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    material: Option<MaterialRef>,
+    pub(super) material: Option<MaterialRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    texture: Option<String>,
+    pub(super) texture: Option<String>,
 }
 
 #[derive(Serialize, serde::Deserialize)]
 #[serde(untagged)]
-enum MaterialRef {
+pub(super) enum MaterialRef {
     Name(String),
     Index(usize),
 }
@@ -256,22 +256,22 @@ pub(super) fn model_material_from_json(world: &World, value: Value) -> Result<cr
 #[derive(Serialize, serde::Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub(super) struct ModelMaterialsJson {
-    parts: Vec<PartMaterialJson>,
+    pub(super) parts: Vec<PartMaterialJson>,
 }
 
 /// A part of the model, and the keys of its [`MaterialJson`].
 #[derive(Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-struct PartMaterialJson {
-    part: MaterialRef,
+pub(super) struct PartMaterialJson {
+    pub(super) part: MaterialRef,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    file: Option<String>,
+    pub(super) file: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    mesh: Option<String>,
+    pub(super) mesh: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    material: Option<MaterialRef>,
+    pub(super) material: Option<MaterialRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    texture: Option<String>,
+    pub(super) texture: Option<String>,
 }
 
 /// `None` when one of its materials was made in code: a list saved in part

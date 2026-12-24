@@ -185,6 +185,7 @@ fn decompose(m: Mat4) -> (Vec3, Quat, Vec3) {
     (position, rotation.normalize(), scale)
 }
 
+/// # Ragdolls
 impl Ctx {
     /// Hands `entity`'s skeleton to physics, posed as it is now: one capsule
     /// body per bone in `bones`, joined to the nearest chosen bone above it.
@@ -358,7 +359,7 @@ impl Ctx {
             self.world.despawn(e);
         }
         let seconds = if seconds.is_finite() { seconds.max(0.0) } else { 0.0 };
-        let pose = self.world.get::<Skeleton>(entity).map(|s| s.pose.clone());
+        let pose = self.world.get::<Skeleton>(entity).map(|s| s.pose.to_vec());
         match pose {
             Some(pose) if seconds > 0.0 => {
                 if let Some(r) = self.world.get_mut::<Ragdoll3D>(entity) {

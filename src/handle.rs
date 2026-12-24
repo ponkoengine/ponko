@@ -241,6 +241,7 @@ pub struct LiveCounts {
     pub sky_shaders: usize,
 }
 
+/// # Handles: is it still there, free it
 impl Ctx {
     /// Whether `handle` names something this game made and hasn't freed.
     /// False for [`Handle::NONE`] and for handles from another game.

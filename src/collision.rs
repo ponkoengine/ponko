@@ -147,6 +147,7 @@ pair_methods!(CollisionStarted, CollisionStopped);
 /// they have grown.
 pub(crate) type SpareTouches = Arc<Mutex<Vec<Vec<(Entity, Entity)>>>>;
 
+/// # What touches what
 impl Ctx {
     /// The entities with a `T` that `entity` began to touch, in 2D or 3D,
     /// sensors and solid colliders alike.

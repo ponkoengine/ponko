@@ -128,6 +128,8 @@ left out of this one only, and can be brought back.
 What a thing does is written in Rust, in a component and a system
 ([Key concepts](key-concepts.md)). To begin one, click **Add component**, type
 a name nobody has yet, and pick **New component**. A form asks for its fields.
+A field can hold a number, a text or a color, or name a picture, a sound, a prefab
+or a level, which you pick from a list.
 **Create** then
 
 - writes `src/patrol.rs` with the component, and a system that runs for each
@@ -689,7 +691,8 @@ writes the [string tables](localization.md) in `assets/lang/`.
 - A key gets another name with a double click. Levels, prefabs and menus follow,
   lines of code are listed.
 
-In the inspector, the globe beside a text makes a key of it. **Language** in the
+In the inspector, the globe beside a text makes a key of it, and **Translate** in
+the settings of a menu does that for all its texts at once. **Language** in the
 view shows the level in any language, and the running game with it. **Longer
 Texts (Test)** and **Right to Left (Test)** show what won't fit before a
 translation is there.

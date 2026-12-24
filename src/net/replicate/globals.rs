@@ -47,8 +47,9 @@ pub(crate) trait SharedResource: Send + Sync {
     fn send(&mut self, world: &mut World);
     /// Client: the resource has the carrier's value.
     fn follow(&mut self, world: &mut World);
-    /// Another game begins: as it was in the first.
-    fn restart(&mut self, world: &mut World);
+    /// Another game begins: as it was in the first. `followed`: this machine
+    /// was a client in the one that is over.
+    fn restart(&mut self, world: &mut World, followed: bool);
 }
 
 pub(crate) struct ResourceOf<T> {
@@ -147,9 +148,19 @@ impl<T: Replicate> SharedResource for ResourceOf<T> {
         world.insert_resource(server);
     }
 
-    fn restart(&mut self, world: &mut World) {
+    fn restart(&mut self, world: &mut World, followed: bool) {
         self.carrier = None;
-        self.taken.clear();
+        let taken = std::mem::take(&mut self.taken);
+        // A client only follows. Another value than the server's last one is
+        // the next game's: its host has just set it.
+        if followed && !taken.is_empty() {
+            self.prepare(world);
+            let [now, _] = &mut self.words;
+            write_words(world.resource::<T>(), now);
+            if *now != taken {
+                return;
+            }
+        }
         if let Some(initial) = &self.initial {
             world.insert_resource(initial.clone());
         }
@@ -166,8 +177,9 @@ pub(crate) trait SharedState: Send + Sync {
     fn told(&mut self, message: &[u8]);
     /// Client: goes where the server is.
     fn follow(&mut self, world: &mut World);
-    /// Another game begins: as it was in the first.
-    fn restart(&mut self, world: &mut World);
+    /// Another game begins: as it was in the first. `followed`: this machine
+    /// was a client in the one that is over.
+    fn restart(&mut self, world: &mut World, followed: bool);
 }
 
 pub(crate) struct StateOf<S> {
@@ -238,13 +250,15 @@ impl<S: States> SharedState for StateOf<S> {
         world.resource_mut::<State<S>>().set(server);
     }
 
-    fn restart(&mut self, world: &mut World) {
-        self.server = None;
+    fn restart(&mut self, world: &mut World, followed: bool) {
+        // Not where the last server was: the next game's host went there.
+        let server = self.server.take().filter(|_| followed);
         self.message.clear();
         let Some(initial) = &self.initial else { return };
         if let Some(state) = world.get_resource_mut::<State<S>>()
             && state.next().is_none()
             && lowest(state) != initial
+            && server.is_none_or(|s| s == *lowest(state))
         {
             state.set(initial.clone());
         }

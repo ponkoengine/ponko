@@ -152,6 +152,7 @@ pub mod color;
 pub(crate) mod compressed;
 pub mod console;
 mod control;
+pub use control::features;
 pub mod crash;
 mod ctx;
 pub mod debug;
@@ -286,6 +287,7 @@ pub mod __ffi {
     #[cfg(feature = "3d")]
     pub const SLOT_MASK: u32 = crate::handle::INDEX_MASK;
 }
+pub mod captions;
 mod hot_reload;
 pub mod input;
 pub mod interact;

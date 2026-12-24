@@ -60,8 +60,11 @@ fn fly_bullets(ctx: &mut Ctx) {
 
 #[test]
 fn holding_fire_shoots_four_bullets_a_second_in_the_aimed_direction() {
+    #[derive(Default)]
+    struct Shots(std::collections::HashSet<Entity>);
     let mut world = Game::new("shoot", 640, 480)
         .setup(|ctx| {
+            ctx.world.insert_resource(Shots::default());
             ctx.world.spawn((
                 Player,
                 Gun {
@@ -71,13 +74,15 @@ fn holding_fire_shoots_four_bullets_a_second_in_the_aimed_direction() {
             ));
         })
         .sim_system(shoot)
+        .sim_system(|ctx: &mut Ctx| {
+            // They live half a second: count each one while it is there.
+            let bullets: Vec<Entity> = ctx.world.query::<(Entity, &Bullet)>().iter().map(|(e, _)| e).collect();
+            ctx.world.resource_mut::<Shots>().0.extend(bullets);
+        })
         .input_scenario(hold(InputScenario::new(), Key::Space, 0, 55))
         .run_headless(60);
-    assert_eq!(
-        count::<Bullet>(&mut world),
-        2,
-        "of those at 0, 0.25, 0.5 and 0.75 s the first two are gone"
-    );
+    let shots = world.resource::<Shots>().0.len();
+    assert_eq!(shots, 4, "at 0, 0.25, 0.5 and 0.75 s");
     let first = world
         .query::<(&Bullet, &Transform)>()
         .iter()
@@ -182,8 +187,12 @@ struct Damage {
     amount: i32,
 }
 
-/// Sent once when something runs out of health.
-struct Died(Entity);
+/// Sent once when something runs out of health. It says where that was: the
+/// entity is gone by the time the others hear of it.
+struct Died {
+    who: Entity,
+    at: Vec2,
+}
 
 fn apply_damage(ctx: &mut Ctx) {
     for hit in ctx.events.read::<Damage>() {
@@ -194,10 +203,11 @@ fn apply_damage(ctx: &mut Ctx) {
 }
 
 fn deaths(ctx: &mut Ctx) {
-    ctx.world.query::<(Entity, &Health)>().for_each(|(e, health)| {
-        if health.hp == 0 {
-            ctx.events.send(Died(e)); // for sounds, score, loot...
-            ctx.commands.despawn(e);
+    let mut all = ctx.world.query::<(Entity, &Health, &Transform)>();
+    all.for_each(|(who, health, t)| {
+        if health.hp <= 0 {
+            ctx.events.send(Died { who, at: t.position }); // for sounds, score, loot...
+            ctx.commands.despawn(who);
         }
     });
 }
@@ -210,8 +220,8 @@ fn damage_lowers_health_and_the_last_point_removes_the_entity() {
     let mut world = Game::new("damage", 640, 480)
         .setup(|ctx| {
             ctx.world.insert_resource(Funerals::default());
-            let tough = ctx.world.spawn((Health { hp: 10, max: 10 },));
-            let weak = ctx.world.spawn((Health { hp: 3, max: 3 },));
+            let tough = ctx.world.spawn((Health { hp: 10, max: 10 }, Transform::at(Vec2::ZERO)));
+            let weak = ctx.world.spawn((Health { hp: 3, max: 3 }, Transform::at(Vec2::ZERO)));
             ctx.events.send(Damage {
                 target: tough,
                 amount: 4,
@@ -224,7 +234,7 @@ fn damage_lowers_health_and_the_last_point_removes_the_entity() {
         .sim_system(apply_damage)
         .sim_system(deaths)
         .sim_system(|ctx: &mut Ctx| {
-            let dead: Vec<Entity> = ctx.events.read::<Died>().iter().map(|d| d.0).collect();
+            let dead: Vec<Entity> = ctx.events.read::<Died>().iter().map(|d| d.who).collect();
             ctx.world.resource_mut::<Funerals>().0.extend(dead);
         })
         .run_headless(3);
@@ -376,7 +386,7 @@ fn spawn_waves(ctx: &mut Ctx) {
     wave.0 += 1;
     let number = wave.0;
     let centre = ctx.window_size() / 2.0;
-    let mut random = ctx.random().stream(number as u64); // the same waves in every run
+    let mut random = Rng::new(number as u64); // the same waves in every run
     for _ in 0..number + 2 {
         let edge = centre + random.unit_vec2() * 300.0; // on a ring around the screen
         ctx.commands.spawn((Enemy, Transform::at(edge)));
@@ -401,6 +411,29 @@ fn each_cleared_wave_brings_one_more_enemy() {
         .run_headless(12);
     assert_eq!(world.resource::<Wave>().0, 3);
     assert_eq!(count::<Enemy>(&mut world), 5, "wave 3 has 3 + 2 enemies");
+}
+
+#[test]
+fn a_wave_is_the_same_whenever_the_field_is_cleared() {
+    let second_wave = |cleared_at: u64| {
+        let mut world = Game::new("waves", 640, 480)
+            .seed(cleared_at)
+            .setup(|ctx| ctx.world.insert_resource(Wave::default()))
+            .sim_system(spawn_waves)
+            .sim_system(move |ctx: &mut Ctx| {
+                if ctx.time.sim_tick() == cleared_at {
+                    let all: Vec<Entity> = ctx.world.query::<(Entity, &Enemy)>().iter().map(|(e, _)| e).collect();
+                    all.into_iter().for_each(|e| {
+                        ctx.world.despawn(e);
+                    });
+                }
+            })
+            .run_headless(20);
+        let mut enemies = world.query::<(&Enemy, &Transform)>();
+        enemies.iter().map(|(_, t)| t.position).collect::<Vec<_>>()
+    };
+    assert_eq!(second_wave(5).len(), 4);
+    assert_eq!(second_wave(5), second_wave(12));
 }
 
 // ANCHOR: chase
@@ -515,17 +548,10 @@ struct Drop;
 
 /// Each death may leave a coin behind: 30 per cent of the time.
 fn drop_loot(ctx: &mut Ctx) {
-    let tick = ctx.time.sim_tick();
-    let mut random = ctx.random().stream(tick);
-    let spots: Vec<Vec2> = ctx
-        .events
-        .read::<Died>()
-        .iter()
-        .filter_map(|died| ctx.world.get::<Transform>(died.0).map(|t| t.position))
-        .collect();
-    for at in spots {
+    let mut random = ctx.random().stream(0);
+    for died in ctx.events.read::<Died>() {
         if random.chance(0.3) {
-            ctx.commands.spawn((Drop, Transform::at(at)));
+            ctx.commands.spawn((Drop, Transform::at(died.at)));
         }
     }
 }
@@ -533,22 +559,33 @@ fn drop_loot(ctx: &mut Ctx) {
 
 #[test]
 fn about_three_in_ten_deaths_leave_loot_and_the_same_seed_the_same_loot() {
-    let run = || {
-        let mut world = Game::new("loot", 640, 480)
-            .seed(7)
-            .setup(|ctx| {
-                for i in 0..400 {
-                    let e = ctx.world.spawn((Transform::at(vec2(i as f32, 0.0)),));
-                    ctx.events.send(Died(e));
-                }
-            })
-            .sim_system(drop_loot)
-            .run_headless(2);
-        count::<Drop>(&mut world)
+    let run = |loot_first: bool| {
+        let game = Game::new("loot", 640, 480).seed(7).setup(|ctx| {
+            // Contact damage takes hit points below zero.
+            for i in 0..400 {
+                let at = Transform::at(vec2(i as f32, 50.0));
+                ctx.world.spawn((Health { hp: -(i % 3), max: 5 }, at));
+            }
+        });
+        let mut world = match loot_first {
+            true => game.sim_system(drop_loot).sim_system(deaths),
+            false => game.sim_system(deaths).sim_system(drop_loot),
+        }
+        .run_headless(5);
+        assert_eq!(count::<Health>(&mut world), 0, "all of them are dead");
+        let mut drops = world.query::<(&Drop, &Transform)>();
+        drops.iter().map(|(_, t)| t.position).collect::<Vec<_>>()
     };
-    let drops = run();
-    assert!((80..160).contains(&drops), "30% of 400 is 120, got {drops}");
-    assert_eq!(drops, run());
+    for loot_first in [false, true] {
+        let drops = run(loot_first);
+        assert!(
+            (80..160).contains(&drops.len()),
+            "30% of 400 is 120, got {}",
+            drops.len()
+        );
+        assert!(drops.iter().all(|at| at.y == 50.0), "where they died");
+        assert_eq!(drops, run(loot_first));
+    }
 }
 
 // ANCHOR: effect
@@ -567,11 +604,9 @@ fn make_puff(ctx: &mut Ctx) {
 /// A puff of smoke where something died.
 fn puff_at_deaths(ctx: &mut Ctx) {
     let puff = ctx.world.resource::<Puff>().0.clone();
-    let dead: Vec<Entity> = ctx.events.read::<Died>().iter().map(|d| d.0).collect();
-    for who in dead {
-        if let Some(&at) = ctx.world.get::<Transform>(who) {
-            ctx.play_effect(&puff, at.position); // gone by itself when it is over
-        }
+    let dead: Vec<Vec2> = ctx.events.read::<Died>().iter().map(|d| d.at).collect();
+    for at in dead {
+        ctx.play_effect(&puff, at); // gone by itself when it is over
     }
 }
 // ANCHOR_END: effect
@@ -582,9 +617,10 @@ fn a_puff_plays_where_something_died_and_leaves_nothing_behind() {
         let mut world = Game::new("effect", 640, 480)
             .setup(make_puff)
             .setup(|ctx| {
-                let e = ctx.world.spawn((Transform::at(vec2(30.0, 40.0)),));
-                ctx.events.send(Died(e));
+                ctx.world
+                    .spawn((Health { hp: 0, max: 1 }, Transform::at(vec2(30.0, 40.0))));
             })
+            .sim_system(deaths)
             .sim_system(puff_at_deaths)
             .run_headless(ticks);
         let mut puffs = world.query::<(&ParticleEmitter, &Transform)>();

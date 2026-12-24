@@ -948,6 +948,8 @@ typedef enum PonkoAssetGroupKind {
   PONKO_GROUP_MESH = 2,
   PONKO_GROUP_SOUND = 3,
   PONKO_GROUP_BYTES = 4,
+  PONKO_GROUP_SCENE = 5,
+  PONKO_GROUP_LEVEL = 6,
 } PonkoAssetGroupKind;
 
 typedef enum PonkoKey {
@@ -7031,6 +7033,16 @@ enum PonkoStatus ponko_ctx_spawn_prefab_transform2d(struct PonkoCtx *ctx,
                                                     const char *path,
                                                     struct PonkoTransform2D at,
                                                     uint64_t *output);
+
+enum PonkoStatus ponko_ctx_spawn_scene(struct PonkoCtx *ctx,
+                                       const char *path,
+                                       struct PonkoTransform2D at,
+                                       uint64_t *out_root);
+
+enum PonkoStatus ponko_ctx_spawn_scene3d(struct PonkoCtx *ctx,
+                                         const char *path,
+                                         struct PonkoTransform3D at,
+                                         uint64_t *out_root);
 
 struct PonkoFilter *ponko_filter_with(uint32_t component);
 

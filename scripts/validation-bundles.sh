@@ -14,8 +14,8 @@ rm -rf "$out"
 mkdir -p "$out"
 
 # One build; every run below starts the same binary.
-cargo build --example validation_bundle
-tool() { cargo run --quiet --example validation_bundle -- "$@"; }
+cargo build -p ponko_mcp --example validation_bundle
+tool() { cargo run --quiet -p ponko_mcp --example validation_bundle -- "$@"; }
 
 # Runs the tool and requires its exit code to be exactly $1.
 expect() {

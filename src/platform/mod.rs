@@ -6,6 +6,9 @@
 //! every platform shares (the math from a platform's frames to insets, the
 //! lifecycle state) lives with those APIs and is tested on any machine.
 
+#[cfg(feature = "window")]
+pub(crate) mod motion;
+
 #[cfg(target_os = "ios")]
 pub(crate) mod ios;
 

@@ -37,9 +37,9 @@ Only what does something here:
 |---|---|
 | Sound | Everything, and each [bus](audio.md) of the game |
 | Video | The [graphics quality](3d.md) where something 3D is drawn; full screen and V-sync where there is a window; the frame rate |
-| Controls | Speed and inversion for looking around, in a game that [looks around](actions.md); then a row for each action, with its key and its controller button |
+| Controls | Speed and inversion for looking around, in a game that [looks around](actions.md); hold or press once, for the actions the game names; then a row for each action, with its key and its controller button |
 | Language | The languages of the game's [string tables](localization.md), if it has more than one, and the size of the text |
-| Accessibility | Less movement |
+| Accessibility | [Captions](captions.md), in a game that has them; less movement |
 
 Full screen can go wrong on a screen the game has never seen, so the page asks
 "Keep this picture?" and goes back by itself after ten seconds.
@@ -80,6 +80,17 @@ OptionsPage::default()
 # }
 ```
 
+Two things only the game knows, so it says them:
+
+```rust
+# use ponko::options::OptionsPage;
+# fn page() -> OptionsPage {
+OptionsPage::default()
+    .captions() // it has captions: the player can turn them off
+    .hold_or_press("run") // held while running, or pressed once
+# }
+```
+
 `"Game"` is a tab of the game's own, before the others. `OptionsTab::Sound` in
 its place puts the row at the end of that tab. Every text is either the words
 themselves or the key of a string table.
@@ -94,6 +105,7 @@ The page speaks English until the game's string tables have these keys:
 | `options.ask_defaults` | Set everything here back to how it was at the start? |
 | `options.ask_keep` | Keep this picture? It goes back in {seconds} seconds. |
 | `options.cancel` | Cancel |
+| `options.captions` | Captions for sounds |
 | `options.controller` | Controller |
 | `options.controls` | Controls |
 | `options.defaults` | Defaults |
@@ -101,6 +113,7 @@ The page speaks English until the game's string tables have these keys:
 | `options.frame_rate` | Frames per second |
 | `options.full_screen` | Full screen |
 | `options.go_back` | Go back |
+| `options.hold` | While the button is held |
 | `options.invert_mouse` | Mouse up looks down |
 | `options.invert_stick` | Stick up looks down |
 | `options.keep` | Keep it |
@@ -117,6 +130,7 @@ The page speaks English until the game's string tables have these keys:
 | `options.mouse_speed` | Mouse speed |
 | `options.no_limit` | No limit |
 | `options.no_mode` | This isn't possible on this screen. |
+| `options.press_once` | Press to start, press to stop |
 | `options.quality` | Graphics |
 | `options.reduced_motion` | Less movement on the screen |
 | `options.refused` | {key} can't be used for this. |

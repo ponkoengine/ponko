@@ -157,6 +157,53 @@ fn everyone_has_the_servers_resources_and_states() {
 }
 
 #[test]
+fn who_hosts_after_a_lost_game_sets_the_round_right_away() {
+    let (port, ports) = mpsc::channel();
+    let (say, told) = mpsc::channel::<()>();
+    let host = thread::spawn(move || {
+        game()
+            .setup(move |ctx: &mut Ctx| {
+                ctx.net.host(HostOptions::new().port(0)).unwrap();
+                ctx.world.insert_resource(Purse { coins: 50 });
+                let at = ctx.net.messages.as_ref().unwrap().local_addr().unwrap();
+                port.send(at.port()).unwrap();
+            })
+            .sim_system(move |ctx: &mut Ctx| {
+                if told.try_recv().is_ok() {
+                    ctx.quit();
+                }
+            })
+            .run_headless(60_000);
+    });
+    let to = format!("127.0.0.1:{}", ports.recv().unwrap());
+    let mut hosts_since = None;
+    let mut asked = false;
+    game()
+        .setup(move |ctx: &mut Ctx| ctx.net.join(&to, "Jo").unwrap())
+        .sim_system(move |ctx: &mut Ctx| {
+            let tick = ctx.time.sim_tick();
+            assert!(tick < 50_000, "{:?}", ctx.net.status());
+            if let Some(since) = hosts_since {
+                assert_eq!(coins(ctx), 77, "tick {} of the new game", tick - since);
+                if tick > since + 3 {
+                    assert_eq!(*ctx.state::<Screen>(), Screen::Playing(5));
+                    ctx.quit();
+                }
+            } else if coins(ctx) == 50 && !asked {
+                asked = true;
+                say.send(()).unwrap();
+            } else if matches!(ctx.net.status(), NetStatus::Failed(_)) {
+                ctx.net.host(HostOptions::new().port(0)).unwrap();
+                ctx.world.insert_resource(Purse { coins: 77 });
+                ctx.set_state(Screen::Playing(5));
+                hosts_since = Some(tick);
+            }
+        })
+        .run_headless(60_000);
+    host.join().unwrap();
+}
+
+#[test]
 fn a_game_played_alone_needs_nothing_else() {
     let world = game()
         .add(

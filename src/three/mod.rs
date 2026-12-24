@@ -140,6 +140,10 @@ mod sliced_mesh;
 mod streamed;
 pub(crate) use streamed::LoadedFile;
 pub use streamed::StreamedLod;
+mod pose;
+#[cfg(test)]
+mod pose_test;
+pub use pose::SkeletonPose;
 mod skin;
 pub(crate) mod strips;
 pub use strips::{Line3D, Trail3D};
@@ -1453,7 +1457,7 @@ impl Camera3D {
     }
 
     /// World to clip space: projection times view. The depth is
-    /// reverse-Z: see [`Camera3D::projection`].
+    /// reverse-Z: 1 at the near plane, 0 far away.
     #[must_use]
     pub fn view_proj(&self) -> Mat4 {
         self.projection() * self.view()

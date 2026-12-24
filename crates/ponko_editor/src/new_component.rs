@@ -12,7 +12,6 @@ use crate::fields::{self, Env, pick};
 use crate::log::Level as Weight;
 use crate::new_code::{self, Draft, Field, Kind};
 use crate::problems::Place;
-use crate::schema::guess;
 use crate::theme::{self, size, space, theme};
 use crate::{code, components, icons, manifest, settings, widgets};
 
@@ -263,7 +262,7 @@ fn list(ui: &mut Ui, editor: &mut Editor, draft: &mut Draft) -> bool {
                 ui.push_id((i, field.kind.name()), |ui| {
                     let kept = &mut editor.workspace.fields;
                     let mut env = Env::new(None, editor.project.as_ref(), &mut editor.thumbnails, kept);
-                    let schema = guess(&field.kind.start(solid));
+                    let schema = field.kind.schema(solid);
                     let mut shown = fields::Field::new("", &schema, None, &mut env);
                     shown.path.clone_from(&field.name);
                     fields::show_value(ui, &mut shown, &mut field.value);

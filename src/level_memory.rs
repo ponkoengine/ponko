@@ -33,10 +33,10 @@ use crate::ctx::Ctx;
 use crate::d2::Transform as T2;
 #[cfg(feature = "3d")]
 use crate::d3::Transform as T3;
-use crate::error::{Error, ErrorKind};
+use crate::error::Error;
 use crate::hierarchy::DrawnPoses;
 use crate::reflect::{self, JsonMap, NotSaved, WorldReflect};
-use crate::scene::{Placement, PrefabParts, changes, leave_out_placed, placed_by_parent};
+use crate::scene::{Placement, PrefabParts, SceneRoot, changes, leave_out_placed, placed_by_parent};
 use crate::stand_in::Missing;
 use crate::tilemap::{LevelObject, LevelOptions, LevelRoot, LevelTile};
 
@@ -188,7 +188,11 @@ impl Spot {
         match (self, to) {
             (Self::D2(from), Self::D2(to)) => {
                 if let Some(t) = world.get_mut::<T2>(e) {
-                    t.position += to.position - from.position;
+                    if (from.rotation, from.scale) == (to.rotation, to.scale) && from.rotation == 0.0 {
+                        t.position += to.position - from.position;
+                    } else {
+                        *t = to.to_world(&from.to_local(t));
+                    }
                 }
             }
             #[cfg(feature = "3d")]
@@ -277,10 +281,12 @@ impl Poses {
     }
 }
 
+/// # Levels remember
 impl Ctx {
     /// Spawns a level that remembers what happens in it: a Tiled or LDtk map
     /// as [`spawn_level_with`](Self::spawn_level_with) does (`at` is a
-    /// `Vec2`), or a `.glb` or `.gltf` file as
+    /// `Vec2`), a level file of the editor as
+    /// [`spawn_scene`](Self::spawn_scene) does, or a `.glb` or `.gltf` file as
     /// [`spawn_prefab`](Self::spawn_prefab) does (`at` is a `Vec3` or a
     /// `d3::Transform`). The first time it is as in the file; after
     /// [`leave_level`](Self::leave_level) it is as it was left. Returns the
@@ -320,8 +326,8 @@ impl Ctx {
     ///
     /// # Errors
     ///
-    /// Those of [`spawn_level`](Self::spawn_level) or
-    /// [`spawn_prefab`](Self::spawn_prefab). Nothing is spawned then, and what
+    /// Those of [`spawn_level`](Self::spawn_level),
+    /// [`spawn_scene`](Self::spawn_scene) or [`spawn_prefab`](Self::spawn_prefab). Nothing is spawned then, and what
     /// was remembered stays.
     pub fn enter_level(
         &mut self,
@@ -433,7 +439,14 @@ impl Ctx {
         options: LevelOptions,
         memory: Option<&Remembered>,
     ) -> Result<(Entity, BTreeMap<String, Entity>), Error> {
-        let root = if crate::scene::is_gltf(path) {
+        // A `.json` file is one of the engine's own levels or a Tiled map.
+        let scene = match path.to_ascii_lowercase().ends_with(".json") {
+            true => Some(self.read_scene_json(path)?).filter(reflect::is_world_save),
+            false => None,
+        };
+        let root = if let Some(scene) = scene {
+            self.spawn_scene_json(path, &scene, at)?
+        } else if crate::scene::is_gltf(path) {
             #[cfg(feature = "3d")]
             if let Some(memory) = memory
                 && let Placement::Position3(_) | Placement::D3(_) = at
@@ -452,9 +465,11 @@ impl Ctx {
                 Placement::D2(at) => at.position,
                 #[cfg(feature = "3d")]
                 _ => {
-                    return Err(
-                        Error::new(ErrorKind::Unsupported, "a map is a 2D level: place it with a Vec2").with_path(path),
-                    );
+                    return Err(Error::new(
+                        crate::error::ErrorKind::Unsupported,
+                        "a map is a 2D level: place it with a Vec2",
+                    )
+                    .with_path(path));
                 }
             };
             self.spawn_level_with(path, at, options.clone())?
@@ -485,6 +500,7 @@ impl Ctx {
                 }
             }
         }
+        out.extend(self.scene_objects(root));
         #[cfg(feature = "3d")]
         for (path, prefab, e) in self.gltf_objects(root) {
             let node = path.rsplit('/').next().unwrap_or(&path).to_string();
@@ -725,6 +741,9 @@ impl Ctx {
             return Spot::D3(*t);
         }
         let t = self.world.get::<T2>(root).copied().unwrap_or_default();
+        if self.world.has::<SceneRoot>(root) {
+            return Spot::D2(t);
+        }
         let offset = self
             .world
             .get::<LevelRoot>(root)
@@ -736,6 +755,9 @@ impl Ctx {
     fn let_go_of_object(&mut self, root: Entity, e: Entity) {
         if let Some(level) = self.world.get_mut::<LevelRoot>(root) {
             level.entities.retain(|&o| o != e);
+        }
+        if let Some(scene) = self.world.get_mut::<SceneRoot>(root) {
+            scene.let_go(e);
         }
         #[cfg(feature = "3d")]
         self.let_go_of_node(root, e);
