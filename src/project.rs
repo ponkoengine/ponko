@@ -235,6 +235,10 @@ pub struct ProjectFile {
     #[field(asset = "text")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sound: Option<String>,
+    /// The look of the menus: a theme file.
+    #[field(asset = "theme")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub theme: Option<String>,
     /// The picture quality the game starts with.
     #[serde(skip_serializing_if = "unsaid")]
     pub quality: ProjectQuality,
@@ -265,7 +269,7 @@ fn unsaid<T: Default + PartialEq>(part: &T) -> bool {
 /// The keys that hold others.
 const PARTS: [&str; 5] = ["window", "physics", "quality", "game", "package"];
 /// The order in the file.
-const ORDER: [&str; 13] = [
+const ORDER: [&str; 14] = [
     "title",
     "id",
     "icon",
@@ -275,6 +279,7 @@ const ORDER: [&str; 13] = [
     "input",
     "languages",
     "sound",
+    "theme",
     "quality",
     "z_layers",
     "game",

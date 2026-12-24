@@ -1,0 +1,8 @@
+{
+  "format": "ponko-prefab",
+  "version": 1,
+  "components": {
+    "Transform2D": {},
+    "Sprite": {"texture": "art/bush.png", "region": {"min": [0, 0], "max": [32, 16]}, "z": -0.2}
+  }
+}

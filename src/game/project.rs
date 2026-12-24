@@ -232,6 +232,10 @@ pub(super) fn before_setups(ctx: &mut Ctx) {
     if let Some(mixer) = &file.sound {
         tell("sound", ctx.audio.try_load_mixer(mixer));
     }
+    if let Some(theme) = &file.theme {
+        // What is wrong in it the UI says itself.
+        ctx.ui.load_theme(theme);
+    }
     #[cfg(feature = "3d")]
     if let Some(quality) = file.quality.here()
         && ctx.scene3d.is_auto_quality()
@@ -303,7 +307,30 @@ impl Ctx {
     fn start_level(&self) -> Option<String> {
         let project = self.project.as_ref()?;
         let start = project.file.start.clone();
-        start.or_else(|| crate::played::asked(crate::played::LEVEL))
+        start.or_else(|| self.level_to_play())
+    }
+
+    /// The level that is open in the editor, when its Play started the game to
+    /// try that one; `None` for a player. The levels that
+    /// [`load_scene`](Self::load_scene) is asked for until the first tick is
+    /// over are replaced by it anyway. This is for a game that keeps in mind
+    /// which level it is in, for "Try again" or to know what comes next.
+    /// [`Game::play_from`] skips the title.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # #[derive(Debug, PartialEq)]
+    /// struct Run { level: String }
+    ///
+    /// let world = Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     let level = ctx.level_to_play().unwrap_or("levels/one.json".into());
+    ///     ctx.world.insert_resource(Run { level });
+    /// });
+    /// assert_eq!(world.resource::<Run>().level, "levels/one.json");
+    /// ```
+    #[must_use]
+    pub fn level_to_play(&self) -> Option<String> {
+        crate::played::asked(crate::played::LEVEL)
     }
 
     /// Loads the level the project starts with (`"start"` in
@@ -442,6 +469,9 @@ impl Ctx {
         {
             problems.push(crate::project::at(text, &["sound"], &e.to_string()));
         }
+        if let Some(theme) = file.theme.as_ref().filter(|_| file.theme != project.file.theme) {
+            self.ui.load_theme(theme);
+        }
         #[cfg(feature = "3d")]
         if let Some(quality) = file.quality.here()
             && project.file.quality.here() != Some(quality)
@@ -463,6 +493,7 @@ impl Ctx {
             of.icon = None;
             of.input = None;
             of.sound = None;
+            of.theme = None;
             of.game = None;
             of.quality = Default::default();
             // These are chosen when the textures are loaded; with bars the

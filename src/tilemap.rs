@@ -43,13 +43,13 @@ pub use classes::{ClassObject, LevelEntity};
 pub use decoration::{Decoration, Near, Shown};
 pub use ldtk::{LdtkLayout, LdtkLevel, LdtkWorld};
 pub(crate) use level::resolve as resolve_relative_asset;
+pub(crate) use level::{FromLevel, ReadFile, TilePacking, repack, sheet_of};
 pub use level::{
     Layer, LayerKind, Level, LevelLayer, LevelObject, LevelOptions, LevelRoot, ObjectPicture, ObjectShape, PlacedTile,
     Properties, TileInfo, TileLayer, Tileset,
 };
-pub(crate) use level::{ReadFile, TilePacking, repack, sheet_of};
 pub use placed::{LevelTile, TileMapFile};
-pub(crate) use placed::{PlacedMaps, follow_maps, forget_maps};
+pub(crate) use placed::{PlacedMaps, comes_with_its_map, follow_maps, forget_maps};
 pub use terrain::{Terrain, TerrainCell, TerrainChange, TerrainKind, TerrainMarks, TerrainSet};
 pub use tiled::tiled_json;
 

@@ -830,6 +830,30 @@ static void paint(ponko::ctx& ctx, ponko::entity map) {
 }
 // ANCHOR_END: aseprite_import
 
+// ANCHOR: text2d
+[[maybe_unused]] static void spawn_sign(ponko::ctx& ctx, ponko::vec2 door) {
+    ponko::text2d sign("Shop");
+    sign.size = 32;
+    sign.color = ponko::rgb(1, 0.8f, 0.4f);
+    sign.z = 5;
+    ctx.set_text2d(ctx.world().spawn(ponko::transform_at(door)), sign);
+}
+// ANCHOR_END: text2d
+
+// ANCHOR: audio_source2d
+[[maybe_unused]] static void spawn_drip(ponko::ctx& ctx, ponko::vec2 cave, ponko::vec2 player) {
+    auto source = ponko::audio_source2d_defaults();
+    source.params.looping = true;
+    source.near_distance = 80;
+    source.far_distance = 600;
+    source.random_start = true;
+    auto drip = ctx.load_sound("sounds/drip.ogg");
+    ctx.set_audio_source2d(ctx.world().spawn(ponko::transform_at(cave)), drip, source);
+    // The ear is the middle of the camera's view, unless you put it on the player.
+    ctx.set_audio_listener2d(player);
+}
+// ANCHOR_END: audio_source2d
+
 // ANCHOR: sprite_slices
 [[maybe_unused]] static void spawn_platform(ponko::ctx& ctx, ponko::texture platform) {
     // 480 by 32 pixels, with corners of 8 pixels; the rest repeats.
@@ -3864,6 +3888,18 @@ static ponko::game& pausing_states(ponko::game& game) {
     return game;
 }
 
+static void begin_level(ponko::ctx& ctx) { ctx.load_scene("levels/one.json"); }
+static ponko::game& played_states(ponko::game& game) {
+    enum class screen : std::uint32_t { title, playing };
+    // ANCHOR: play_from
+    game.state(screen::title)
+        .play_from(screen::playing)
+        // The first level for a player, the open one for Play in the editor.
+        .on_enter(screen::playing, begin_level);
+    // ANCHOR_END: play_from
+    return game;
+}
+
 // ANCHOR: audio_voices
 static void voice_limits(ponko::ctx& ctx, ponko::sound line) {
     ctx.set_audio_voice_limit(48);
@@ -6301,6 +6337,10 @@ int main() {
     {
         ponko::game game("pausing states guide", 1, 1);
         pausing_states(game);
+    }
+    {
+        ponko::game game("played", 1, 1);
+        played_states(game);
         game.run_headless(1);
     }
     {

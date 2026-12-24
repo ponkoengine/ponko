@@ -72,6 +72,9 @@ impl Ui {
     /// The edge node `n` is drawn with: how wide and which colour. The one with
     /// the focus has a ring.
     pub(super) fn edge(&self, n: &super::retained::Node) -> (f32, Color) {
+        if self.clear_hud_backdrop(n) {
+            return (0.0, Color::TRANSPARENT); // no line round the whole window
+        }
         let state = self.paint_state(n.id);
         if self.looks_focused(n.id) || self.is_capturing(n.id) {
             let ring = self.styles.look(n.look).state(State::Focused);

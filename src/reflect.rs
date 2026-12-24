@@ -26,6 +26,7 @@ use serde_json::{Value, json};
 
 mod animation;
 mod asset_shapes;
+mod audio2d;
 #[cfg(feature = "3d")]
 mod audio3d;
 mod capture;
@@ -53,13 +54,15 @@ mod skeleton2d;
 mod sprite;
 #[cfg(feature = "3d")]
 mod text3d;
+mod texts;
 #[cfg(feature = "3d")]
 mod water;
 #[cfg(feature = "3d")]
 pub(crate) use animation::reflect_character;
 pub(crate) use animation::{ANIMATOR, reflect_animation};
+pub(crate) use audio2d::{SoundNames, reflect_audio_source2d};
 #[cfg(feature = "3d")]
-pub(crate) use audio3d::{SoundNames, reflect_audio_source3d};
+pub(crate) use audio3d::reflect_audio_source3d;
 pub use capture::WorldCapture;
 pub(crate) use capture::scratch;
 #[cfg(feature = "physics3d")]
@@ -84,7 +87,8 @@ pub use save_format::SaveFormat;
 pub(crate) use skeleton2d::reflect_skeleton2d;
 pub(crate) use sprite::{SpriteMaterialNames, TextureNames, reflect_sprite, reflect_sprite_material};
 #[cfg(feature = "3d")]
-pub(crate) use text3d::{FontNames, reflect_text3d};
+pub(crate) use text3d::reflect_text3d;
+pub(crate) use texts::{FontNames, reflect_text2d};
 #[cfg(feature = "3d")]
 pub(crate) use water::reflect_water;
 
@@ -2076,6 +2080,9 @@ pub(crate) fn entities_to_save(world: &World) -> (Vec<Entity>, HashMap<Component
                 .iter()
                 .any(|(made, by)| *made == id && a.component_ids().contains(by))
             {
+                continue;
+            }
+            if crate::tilemap::comes_with_its_map(world, id, a.component_ids()) {
                 continue;
             }
             if !reflected.contains(world.component_info(id).name()) {

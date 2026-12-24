@@ -420,6 +420,37 @@ impl Styles {
         chain
     }
 
+    /// The names of the styles that look `at` is made of, the first to be
+    /// asked first.
+    pub fn order(&self, at: u16) -> Vec<&str> {
+        let which = self.which(at);
+        let theme = &self.themes[usize::from(which.theme)].file;
+        let mut order = Vec::new();
+        let mut add = |style: StyleId| order.extend(self.chain(theme, style).into_iter().rev());
+        if which.style != NONE {
+            add(which.style);
+        }
+        if which.base == Base::Title {
+            add(TITLE);
+        }
+        let widget = widget_style(which.widget);
+        let known = self.names.iter().position(|n| **n == *widget);
+        if let Some(style) = known.filter(|_| which.base != Base::Bare) {
+            add(style as StyleId);
+        }
+        let mut names: Vec<&str> = Vec::new();
+        for style in order {
+            let name = self.name(style);
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        if which.base != Base::Bare && !names.contains(&widget) {
+            names.push(widget);
+        }
+        names
+    }
+
     /// Node, style, the styles that is based on, the widget's style, the
     /// theme: this is the order in which a value is looked up, so here they
     /// are put on from the last to the first.
