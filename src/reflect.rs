@@ -2082,6 +2082,9 @@ pub(crate) fn entities_to_save(world: &World) -> (Vec<Entity>, HashMap<Component
             {
                 continue;
             }
+            if crate::tilemap::comes_with_its_map(world, id, a.component_ids()) {
+                continue;
+            }
             if !reflected.contains(world.component_info(id).name()) {
                 *left.entry(id).or_default() += a.len();
             }
