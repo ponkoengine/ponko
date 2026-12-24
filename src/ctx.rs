@@ -246,6 +246,8 @@ pub struct Ctx {
     pub(crate) placed_maps: crate::tilemap::PlacedMaps,
     /// What [`on_exit`](Self::on_exit) runs when the game leaves a state.
     pub(crate) exit_works: crate::state::ExitWorks,
+    /// The fade or wipe between two screens that runs.
+    pub(crate) wipes: crate::wipe::Wipes,
     /// Where the control endpoint listens, if it's on.
     pub(crate) control_addr: Option<std::net::SocketAddr>,
     /// The control methods the game and its plugins added, and the
@@ -610,6 +612,7 @@ impl Ctx {
             level_classes: Default::default(),
             placed_maps: Default::default(),
             exit_works: Default::default(),
+            wipes: Default::default(),
             control_addr: None,
             extensions: crate::control::GameExtensions::default(),
             console: crate::console::Console::default(),
@@ -690,6 +693,7 @@ impl Ctx {
         crate::interact::show_prompts(self);
         crate::ui::follow_world(self, false);
         self.draw_retained_ui();
+        self.draw_wipe();
         let capture = !self.gfx.screenshots.is_empty();
         #[cfg(feature = "3d")]
         if self.scene3d.autotune.policy.is_some() || self.gfx.autotune.is_some() {
@@ -953,6 +957,7 @@ impl Ctx {
         self.time.begin_frame(timing);
         self.poll_gamepads(timing.seconds as f32);
         self.input.begin_frame(self.time.elapsed());
+        self.wipe_begin_frame();
         self.input.set_steps(self.time.frame_dt(), self.time.fixed_dt());
         // Each camera's part of the window, for this frame's conversions
         // (headless frames too).

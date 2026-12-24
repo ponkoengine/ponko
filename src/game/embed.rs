@@ -30,6 +30,7 @@ impl Game {
         ctx.gfx.headless = false;
         ctx.perf.headless = false;
         ctx.headless = false;
+        ctx.wipes.timed = true;
         ctx.set_in_setup(true);
         let frame_fns = run_setups(std::mem::take(&mut self.setups), &mut ctx)?;
         frame_fns.into_iter().for_each(|f| self.add_setup_closure(f));
