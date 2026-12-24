@@ -582,7 +582,8 @@ pub struct WaterDesc {
     pub size: Vec2,
     /// The mesh moves with the camera and covers everything (a sea to the
     /// horizon): `center` and the area are then ignored, and `size` is how
-    /// far the mesh reaches. Its vertices are dense near the camera.
+    /// far the waves have a shape, its vertices dense near the camera. A
+    /// last ring around that goes on for 30 km.
     pub follow_camera: bool,
     /// The waves.
     pub waves: Waves,
@@ -2431,9 +2432,17 @@ fn mesh_position(desc: &WaterDesc, camera: Vec3, origin: DVec3) -> Vec3 {
     }
 }
 
+/// How far a sea that follows the camera goes on, in metres: the horizon of
+/// somebody 60 m up.
+const SEA_REACH: f32 = 30_000.0;
+
 /// The sphere (in the mesh's space) the waves keep the surface in.
 fn mesh_bounds(desc: &WaterDesc) -> (Vec3, f32) {
-    let half = desc.size * 0.5;
+    let half = if desc.follow_camera {
+        (desc.size * 0.5).max(Vec2::splat(SEA_REACH))
+    } else {
+        desc.size * 0.5
+    };
     (
         Vec3::ZERO,
         half.length() + desc.waves.max_sway() + desc.waves.max_height(),
@@ -2457,12 +2466,20 @@ pub(crate) fn water_mesh(desc: &WaterDesc) -> MeshData {
             u
         }
     };
+    // Where a line stands: a sea's outermost ones are past the horizon.
+    let reach = |u: f32, half: f32| {
+        if desc.follow_camera && u.abs() >= 1.0 {
+            u * half.max(SEA_REACH)
+        } else {
+            u * half
+        }
+    };
     let mut positions = Vec::with_capacity((n * n) as usize);
     let mut uvs = Vec::with_capacity((n * n) as usize);
     for z in 0..n {
         for x in 0..n {
             let (u, v) = (line(x), line(z));
-            positions.push(Vec3::new(u * half.x, 0.0, v * half.y));
+            positions.push(Vec3::new(reach(u, half.x), 0.0, reach(v, half.y)));
             uvs.push(Vec2::new(u * 0.5 + 0.5, v * 0.5 + 0.5));
         }
     }

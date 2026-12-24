@@ -62,7 +62,7 @@ macro_rules! walls {
             const FLAT: bool = $flat;
 
             fn fixed_changes(&self) -> u64 {
-                self.fixed_changes
+                self.wall_changes()
             }
 
             fn settle(&self, point: Vec3) -> (Vec3, Option<Entity>) {
