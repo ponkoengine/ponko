@@ -4090,7 +4090,7 @@ static void lights2d(ponko::ctx& ctx) {
     lantern.outer_angle = 0.4f;
     ctx.world().spawn(ponko::transform_at({60, 60}), lantern);
     // The walls (tile 1) of the map cast shadows; so does a crate.
-    ctx.set_tilemap_occluder(room, {WALL});
+    ctx.set_tile_shadows(room, {WALL});
     const auto box = ctx.world().spawn(ponko::transform_at({220, 150}), ponko::sprite_of(crate));
     ctx.set_occluder2d_rect(box, {16, 16});
     // Bumpy tiles: light shades their bevels.

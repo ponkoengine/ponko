@@ -2587,6 +2587,8 @@ typedef struct PonkoLevelOptionsEx {
   const struct PonkoLevelOptions *level;
   const char *const *one_way;
   size_t one_way_count;
+  const char *const *shadows;
+  size_t shadows_count;
   bool without_saved_objects;
   bool at_world_position;
   const char *const *classes;
@@ -7579,10 +7581,10 @@ enum PonkoStatus ponko_ctx_set_occluder2d_line(struct PonkoCtx *ctx,
                                                struct PonkoVec2 a,
                                                struct PonkoVec2 b);
 
-enum PonkoStatus ponko_ctx_set_tilemap_occluder(struct PonkoCtx *ctx,
-                                                uint64_t entity_bits,
-                                                const uint16_t *solid_tiles,
-                                                size_t count);
+enum PonkoStatus ponko_ctx_set_tile_shadows(struct PonkoCtx *ctx,
+                                            uint64_t entity_bits,
+                                            const uint16_t *tiles,
+                                            size_t count);
 
 enum PonkoStatus ponko_ctx_remove_occluder2d(struct PonkoCtx *ctx, uint64_t entity_bits);
 

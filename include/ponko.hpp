@@ -11202,10 +11202,10 @@ public:
     }
     /// Gives `e` a thin wall from `a` to `b` as its occluder (shadows on both sides), replacing any old one.
     void set_occluder2d_line(entity e, vec2 a, vec2 b) { detail::check(ponko_ctx_set_occluder2d_line(raw_, e, a, b)); }
-    /// Gives tile map `map` an occluder outlining its cells that show one of `solid` tiles (Rust
-    /// `TileMap::occluder`), replacing any old one. Call it again after the walls change.
-    void set_tilemap_occluder(entity map, const std::vector<std::uint16_t>& solid) {
-        detail::check(ponko_ctx_set_tilemap_occluder(raw_, map, solid.data(), solid.size()));
+    /// The tiles `tiles` of `map` block 2D light (Rust `d2::TileShadows`), and follow the map: a wall that breaks
+    /// lets the light through. With no tiles none does.
+    void set_tile_shadows(entity map, const std::vector<std::uint16_t>& tiles) {
+        detail::check(ponko_ctx_set_tile_shadows(raw_, map, tiles.data(), tiles.size()));
     }
     /// Takes `e`'s occluder off (fine if it has none).
     void remove_occluder2d(entity e) { detail::check(ponko_ctx_remove_occluder2d(raw_, e)); }
@@ -15062,6 +15062,8 @@ struct level_options {
     std::vector<std::string> solid;
     /// Ledges by name, as `solid`: things jump up through them and stand on them.
     std::vector<std::string> one_way;
+    /// What blocks 2D light, by the names `solid` takes.
+    std::vector<std::string> shadows;
     /// For an LDtk project: the level (identifier or iid); empty for the first.
     std::string level;
     /// Spawn no colliders.
@@ -15078,13 +15080,14 @@ using level_object = PonkoLevelObject;
 namespace detail {
 inline entity spawn_level(ctx& c, const char* path, vec2 at, const level_options& options, bool at_world_position,
                           const std::vector<std::pair<std::string, std::string>>& reflection) {
-    std::vector<const char*> prefab_classes, prefab_paths, solid, one_way, classes, components;
+    std::vector<const char*> prefab_classes, prefab_paths, solid, one_way, shadows, classes, components;
     for (const auto& p : options.prefabs) {
         prefab_classes.push_back(p.first.c_str());
         prefab_paths.push_back(p.second.c_str());
     }
     for (const auto& s : options.solid) solid.push_back(s.c_str());
     for (const auto& s : options.one_way) one_way.push_back(s.c_str());
+    for (const auto& s : options.shadows) shadows.push_back(s.c_str());
     for (const auto& m : reflection) {
         classes.push_back(m.first.c_str());
         components.push_back(m.second.c_str());
@@ -15099,6 +15102,8 @@ inline entity spawn_level(ctx& c, const char* path, vec2 at, const level_options
     o.level = &level;
     o.one_way = one_way.data();
     o.one_way_count = one_way.size();
+    o.shadows = shadows.data();
+    o.shadows_count = shadows.size();
     o.without_saved_objects = options.without_saved_objects;
     o.at_world_position = at_world_position;
     o.classes = classes.data();
