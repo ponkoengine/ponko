@@ -151,9 +151,9 @@ impl Editor {
         }
         let assets = self.project.as_ref().map(crate::project::Project::assets_folder);
         let files = self.levels().flat_map(|level| level.doc.maps()).cloned().collect();
-        for (file, text) in crate::maps::unsaved(&files) {
+        for (file, bytes) in crate::maps::unsaved(&files) {
             if let Some(name) = assets.as_ref().and_then(|assets| file.strip_prefix(assets).ok()) {
-                settings::write_file(&folder.join(name), &text).map_err(|e| e.to_string())?;
+                settings::write_bytes(&folder.join(name), &bytes).map_err(|e| e.to_string())?;
                 any = true;
             }
         }

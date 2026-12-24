@@ -810,6 +810,7 @@ impl Ctx {
         {
             // Spawned or moved since the frame began: drawn in place.
             crate::three::follow_terrain_files(self);
+            crate::three::draw_terrain_files(self);
             #[cfg(feature = "3d")]
             crate::blocks::follow(self);
             self.prepare_3d();

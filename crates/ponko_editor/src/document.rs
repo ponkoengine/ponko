@@ -1217,7 +1217,7 @@ impl Step {
                 None => self.files.push(file),
             }
         }
-        self.maps.extend(later.maps);
+        maps::join(&mut self.maps, later.maps);
     }
 }
 

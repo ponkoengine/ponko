@@ -2456,6 +2456,47 @@ impl Renderer {
         self.three().add_texture_array_at(slot, &texture);
     }
 
+    /// Writes `layers` (RGBA8) to the block of `size` texels at `at` of each
+    /// layer of texture array `slot` and makes its mipmaps again.
+    #[cfg(feature = "3d")]
+    pub fn update_texture_array(&mut self, slot: u32, at: [u32; 2], size: [u32; 2], layers: &[&[u8]]) {
+        let Some(texture) = self.three().resources.texture_array(slot).cloned() else {
+            return;
+        };
+        for (i, rgba) in layers.iter().enumerate() {
+            self.queue.uploading(Upload::Textures).write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d {
+                        x: at[0],
+                        y: at[1],
+                        z: i as u32,
+                    },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                rgba,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(4 * size[0]),
+                    rows_per_image: Some(size[1]),
+                },
+                wgpu::Extent3d {
+                    width: size[0],
+                    height: size[1],
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
+        let linear = texture.format() == wgpu::TextureFormat::Rgba8Unorm;
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        let mips = self
+            .mips
+            .get_or_insert_with(|| super::mips::MipMaker::new(&self.device));
+        mips.generate(&self.device, &mut encoder, &texture, linear);
+        self.queue.submit([encoder.finish()]);
+    }
+
     #[cfg(feature = "3d")]
     fn upload_texture_array(&mut self, width: u32, height: u32, layers: &[&[u8]], linear: bool) -> wgpu::Texture {
         let layers = &*stored_layers(layers, self.device.adapter_info().backend == wgpu::Backend::Gl);
