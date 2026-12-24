@@ -83,10 +83,10 @@ pub(crate) fn diagnose(
             ));
         }
     };
-    // Sprite shaders run on every GPU the engine supports, WebGL2
+    // Sprite shaders and 2D effects run on every GPU the engine supports, WebGL2
     // included: check them against what all of them have, so a shader
     // that would fail in a browser fails on the developer's machine too.
-    let capabilities = if kind == ShaderKind::Sprite {
+    let capabilities = if matches!(kind, ShaderKind::Sprite | ShaderKind::Effect2D) {
         naga::valid::Capabilities::empty()
     } else {
         naga::valid::Capabilities::all()

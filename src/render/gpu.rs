@@ -181,6 +181,8 @@ pub(crate) struct Renderer {
     sprite_pipelines: super::sprite_pipelines::SpritePipelines,
     /// 2D lighting's passes, made the first frame lighting is on.
     lights2d: Option<super::lights2d::Lights2D>,
+    /// Full-screen looks of 2D games, made when first used.
+    post2d: Option<super::post2d::Post>,
     texture_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     nearest_sampler: wgpu::Sampler,
@@ -1505,6 +1507,7 @@ impl Renderer {
             ui_layer_cameras: Vec::new(),
             sprite_pipelines,
             lights2d: None,
+            post2d: None,
             texture_layout,
             sampler,
             nearest_sampler,
@@ -1631,6 +1634,23 @@ impl Renderer {
     /// Sprite shader `id` was freed.
     pub fn free_sprite_shader(&mut self, id: u32) {
         self.sprite_pipelines.free_shader(id);
+    }
+
+    /// Compiles 2D screen effect `id` (see `Post2D`).
+    pub fn set_effect2d(&mut self, id: u32, name: &str, composed: &str) -> Result<(), Box<super::ShaderDiagnostic>> {
+        let Self {
+            device, queue, post2d, ..
+        } = self;
+        post2d
+            .get_or_insert_with(|| super::post2d::Post::new(device, queue))
+            .set_effect(device, id, name, composed)
+    }
+
+    /// 2D screen effect `id` was freed.
+    pub fn free_effect2d(&mut self, id: u32) {
+        if let Some(post) = &mut self.post2d {
+            post.free_effect(id);
+        }
     }
 
     /// Makes or changes sprite material `id`.
@@ -3830,6 +3850,7 @@ impl Renderer {
         capture: bool,
         lights: &crate::light2d::Lighting2D,
         cameras2d: &[crate::camera::views::Camera2DFrame],
+        (post2d, seconds): (&crate::post2d::Post2D, f32),
     ) -> FrameStatus {
         // Nothing can be drawn any more: the game is told and stops
         // (`Ctx::notice_gpu_loss`).
@@ -4152,13 +4173,25 @@ impl Renderer {
             0,
             bytemuck::cast_slice(&ui_camera),
         );
+        // Full-screen looks: the world is drawn into an image of its own.
+        let looks = post2d.is_on();
+        if looks {
+            self.prepare_post2d((post2d, seconds), world_view, cameras2d);
+        }
+        let world_format = if looks { super::post2d::FORMAT } else { self.view_format };
+        let ui_format = if looks && post2d.include_ui {
+            world_format
+        } else {
+            self.view_format
+        };
         // Blend modes and sprite materials: their pipelines and bind groups.
         let layers_styled = offscreen.iter().any(|l| DrawList::batches_styled(l.finished().1));
         if DrawList::batches_styled(world_batches) || DrawList::batches_styled(ui_batches) || layers_styled {
-            let layer_batches = offscreen.iter().map(|l| l.finished().1);
-            for batches in [world_batches, ui_batches].into_iter().chain(layer_batches) {
+            let layer_batches = offscreen.iter().map(|l| (l.finished().1, self.view_format));
+            let lists = [(world_batches, world_format), (ui_batches, ui_format)];
+            for (batches, format) in lists.into_iter().chain(layer_batches) {
                 self.sprite_pipelines
-                    .prepare(&self.device, &self.textures, batches, self.view_format);
+                    .prepare(&self.device, &self.textures, batches, format);
             }
         }
         let panel_layer_batches = panel_layers.iter().flat_map(|l| l.iter()).map(|l| l.finished().1);
@@ -4176,11 +4209,14 @@ impl Renderer {
         // world's sprites. Nothing at all while it's off.
         let lit = lights.frame.on;
         if lit {
+            if self.lights2d.as_ref().is_some_and(|l| l.format() != world_format) {
+                self.lights2d = None;
+            }
             let lights2d = self.lights2d.get_or_insert_with(|| {
                 super::lights2d::Lights2D::new(
                     &self.device,
                     &self.queue,
-                    self.view_format,
+                    world_format,
                     &self.camera_layout,
                     &self.texture_layout,
                 )
@@ -4210,6 +4246,12 @@ impl Renderer {
         }
         if cameras2d.iter().any(|c| c.clear.is_some()) {
             self.views.pipelines(&self.device, self.view_format);
+        }
+        #[cfg(feature = "3d")]
+        let behind = looks && (!self.views.frame3d.is_empty() || self.three.as_ref().is_some_and(|t| t.has_draws()));
+        #[cfg(feature = "3d")]
+        if behind && let Some(post) = &mut self.post2d {
+            post.make_under(&self.device, self.views.pipelines(&self.device, self.view_format));
         }
         self.sprite_views.clear();
         self.sprite_views
@@ -4366,6 +4408,7 @@ impl Renderer {
             let size = (self.config.width, self.config.height);
             let format = self.output_format();
             self.frame_gen.asked
+                && !looks
                 && view.is_some()
                 && (frame.is_some() || paced)
                 && (!capture || shot)
@@ -4399,23 +4442,36 @@ impl Renderer {
         let record = RECORD.begin();
         if let (Some(view), Some(view_ui)) = (&view_3d, &view_ui) {
             let timer = self.timer.as_ref();
-            let sprite_clear = self.draw_3d_views(&mut buffers_3d, &mut encoder, view, clear, timer);
-            // Frame generation's UI goes over a transparent image.
-            let sprite_clear = if generating {
-                Some(Color::TRANSPARENT)
+            if looks {
+                self.draw_with_looks(
+                    &mut buffers_3d,
+                    &mut encoder,
+                    view,
+                    clear,
+                    timer,
+                    &pass,
+                    lighting.as_ref(),
+                    views2d,
+                );
             } else {
-                sprite_clear
-            };
-            Self::sprites_in_views(
-                &mut encoder,
-                view_ui,
-                sprite_clear,
-                timer,
-                &pass,
-                Some((&self.sprite_pipelines, self.view_format)),
-                lighting.as_ref(),
-                views2d,
-            );
+                let sprite_clear = self.draw_3d_views(&mut buffers_3d, &mut encoder, view, clear, timer);
+                // Frame generation's UI goes over a transparent image.
+                let sprite_clear = if generating {
+                    Some(Color::TRANSPARENT)
+                } else {
+                    sprite_clear
+                };
+                Self::sprites_in_views(
+                    &mut encoder,
+                    view_ui,
+                    sprite_clear,
+                    timer,
+                    &pass,
+                    Some((&self.sprite_pipelines, self.view_format)),
+                    lighting.as_ref(),
+                    views2d,
+                );
+            }
         }
         // With HDR output a screenshot is the frame image in SDR: white and
         // what is brighter clip, as on an SDR display.
@@ -4436,17 +4492,30 @@ impl Renderer {
         let capture = capture.then(|| {
             let target = Capture::new(&self.device, self.config.width, self.config.height, self.view_format);
             let target_view = target.texture.create_view(&wgpu::TextureViewDescriptor::default());
-            let sprite_clear = self.draw_3d_views(&mut buffers_3d, &mut encoder, &target_view, clear, None);
-            Self::sprites_in_views(
-                &mut encoder,
-                &target_view,
-                sprite_clear,
-                None,
-                &pass,
-                Some((&self.sprite_pipelines, self.view_format)),
-                lighting.as_ref(),
-                views2d,
-            );
+            if looks {
+                self.draw_with_looks(
+                    &mut buffers_3d,
+                    &mut encoder,
+                    &target_view,
+                    clear,
+                    None,
+                    &pass,
+                    lighting.as_ref(),
+                    views2d,
+                );
+            } else {
+                let sprite_clear = self.draw_3d_views(&mut buffers_3d, &mut encoder, &target_view, clear, None);
+                Self::sprites_in_views(
+                    &mut encoder,
+                    &target_view,
+                    sprite_clear,
+                    None,
+                    &pass,
+                    Some((&self.sprite_pipelines, self.view_format)),
+                    lighting.as_ref(),
+                    views2d,
+                );
+            }
             target.copy(&mut encoder);
             target
         });
@@ -4748,6 +4817,106 @@ impl Renderer {
         let writes = timer.and_then(|t| t.pass("window views"));
         self.views.composite(encoder, view, size, clear, writes);
         None
+    }
+
+    /// Makes what the frame's full-screen looks (`ctx.gfx.post2d`) need.
+    fn prepare_post2d(
+        &mut self,
+        post: (&crate::post2d::Post2D, f32),
+        world_view: Mat4,
+        cameras: &[crate::camera::views::Camera2DFrame],
+    ) {
+        let size = [self.config.width, self.config.height];
+        let whole = super::post2d::Part {
+            rect: [0, 0, size[0], size[1]],
+            view_proj: world_view,
+        };
+        let parts = cameras.iter().map(|c| super::post2d::Part {
+            rect: c.rect.physical(size),
+            view_proj: c.view_proj,
+        });
+        let scale = self
+            .window_surface
+            .as_ref()
+            .map_or(self.host_scale, |s| s.window.scale_factor() as f32);
+        let effects = self
+            .post2d
+            .get_or_insert_with(|| super::post2d::Post::new(&self.device, &self.queue));
+        effects.prepare(
+            &self.device,
+            &self.queue,
+            post,
+            cameras.is_empty().then_some(whole).into_iter().chain(parts),
+            (self.view_format, size, scale),
+            &self.textures,
+            || {
+                sprite_pipeline(
+                    &self.device,
+                    &self.sprite_layout,
+                    &self.sprite_shader,
+                    super::post2d::FORMAT,
+                )
+            },
+        );
+    }
+
+    /// The frame with full-screen looks: the 3D scene and the world's sprites
+    /// into an image, the looks over it into `view`, the UI on top (or into
+    /// the image, where it takes the look too).
+    #[allow(clippy::too_many_arguments)]
+    fn draw_with_looks(
+        &self,
+        buffers: &mut Vec<wgpu::CommandBuffer>,
+        encoder: &mut wgpu::CommandEncoder,
+        view: &wgpu::TextureView,
+        clear: Color,
+        timer: Option<&GpuTimer>,
+        pass: &SpritePass<'_>,
+        lighting: Option<&Lighting<'_>>,
+        (views, cameras, _): (
+            &[super::views::SpriteView],
+            &[(wgpu::Buffer, wgpu::BindGroup)],
+            Option<&super::views::ViewPipelines>,
+        ),
+    ) {
+        let Some((post, (world, pipeline, fill))) = self.post2d.as_ref().and_then(|p| Some((p, p.world()?))) else {
+            return;
+        };
+        let mut world_clear = Some(clear);
+        #[cfg(feature = "3d")]
+        if let Some(under) = post
+            .under()
+            .filter(|_| !self.views.frame3d.is_empty() || self.three.as_ref().is_some_and(|t| t.has_draws()))
+        {
+            world_clear = self.draw_3d_views(buffers, encoder, under, clear, timer);
+            if world_clear.is_none() {
+                post.copy_under(encoder);
+            }
+        }
+        #[cfg(not(feature = "3d"))]
+        let _ = buffers;
+        let (below, above) = pass.layers.split_at(if post.with_ui { pass.layers.len() } else { 1 });
+        let format = super::post2d::FORMAT;
+        Self::sprites_in_views(
+            encoder,
+            world,
+            world_clear.take(),
+            timer,
+            &SpritePass {
+                pipeline,
+                layers: below,
+                ..*pass
+            },
+            Some((&self.sprite_pipelines, format)),
+            lighting,
+            (views, cameras, Some(fill)),
+        );
+        post.draw(encoder, view, clear, timer);
+        if !above.iter().all(|(_, batches, _)| batches.is_empty()) {
+            let ui = SpritePass { layers: above, ..*pass };
+            let looks = Some((&self.sprite_pipelines, self.view_format));
+            Self::sprite_pass_with(encoder, view, None, None, &ui, looks);
+        }
     }
 
     /// A camera uniform and its bind group for the sprite pipeline.
