@@ -112,8 +112,8 @@ pub use crate::particles2d::{
 #[cfg(feature = "physics")]
 #[doc(inline)]
 pub use crate::physics::{
-    Character2D as Character, Collider, Joint2D as Joint, JointAxis2D as JointAxis, Penetration, Physics, PhysicsState,
-    PointHit, QueryFilter, RayHit as Hit, RigidBody, Shape, Velocity,
+    Character2D as Character, Collider, Ground2D as Ground, Joint2D as Joint, JointAxis2D as JointAxis, Penetration,
+    Physics, PhysicsState, PointHit, QueryFilter, RayHit as Hit, RigidBody, Shape, Velocity,
 };
 pub use crate::post2d::{Crt, Effect2D as Effect, Post2D as Post, ScreenEffect2D as ScreenEffect};
 pub use crate::sprite_mask::{MaskedBy, SpriteMask};

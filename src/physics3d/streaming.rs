@@ -7,8 +7,8 @@ use rapier3d::parry::utils::Array2;
 use rapier3d::prelude as rp;
 use serde::{Deserialize, Serialize};
 
-use super::{CollisionMesh, Physics3D, Pose, Shape3D, from_rp, pose_to_rp, to_rp};
-use crate::collision::CollisionLayer;
+use super::{CollisionMesh, Physics3D, Pose, Shape3D, Surfaces, from_rp, pose_to_rp, to_rp};
+use crate::collision::{CollisionLayer, SurfaceId};
 use crate::d3::Transform as Transform3D;
 use glam::{Mat3, Quat, Vec2, Vec3};
 use ponko_ecs::{Component, Entity, World};
@@ -31,6 +31,7 @@ pub struct CollisionMeshData {
     pub(super) shape: rp::SharedShape,
     /// From the entity's position to the shape's center.
     pub(super) offset: Vec3,
+    pub(super) surfaces: Surfaces,
 }
 
 impl std::fmt::Debug for CollisionMeshData {
@@ -80,6 +81,7 @@ impl CollisionMeshData {
         Some(Self {
             shape: shape.primitive_shape()?,
             offset: Vec3::ZERO,
+            surfaces: Surfaces::Unknown,
         })
     }
 
@@ -104,16 +106,40 @@ impl CollisionMeshData {
             return Some(Self {
                 shape: rp::SharedShape::compound(shapes),
                 offset: Vec3::ZERO,
+                surfaces: Surfaces::Unknown,
             });
         }
-        let (mut corners, mut triangles) = (Vec::new(), Vec::new());
+        let (mut corners, mut triangles, mut surfaces) = (Vec::new(), Vec::new(), Vec::new());
         for (offset, rotation, part) in parts {
             let (points, faces) = triangles_of(&part.shape)?;
+            surfaces.extend(part.surfaces.moved(triangles.len() as u32));
             let first = corners.len() as u32;
             corners.extend(points.into_iter().map(|p| *offset + *rotation * from_rp(p)));
             triangles.extend(faces.into_iter().map(|f| f.map(|i| i + first)));
         }
-        Self::trimesh(&corners, &triangles)
+        Some(Self::trimesh(&corners, &triangles)?.with_surfaces(surfaces))
+    }
+
+    /// The same with what its triangles are made of, for
+    /// [`Ctx::surface`](crate::ctx::Ctx::surface): each name with the first
+    /// triangle it is of. A mesh from a file has the names of its materials.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// let floor = ponko::d3::CollisionMeshData::trimesh(
+    ///     &[Vec3::ZERO, Vec3::X, Vec3::Z, vec3(1.0, 0.0, 1.0)],
+    ///     &[[0, 2, 1], [1, 2, 3]],
+    /// );
+    /// let half_and_half = floor.unwrap().with_surfaces([(0, "wood".into()), (1, "stone".into())]);
+    /// # let _ = half_and_half;
+    /// ```
+    #[must_use]
+    pub fn with_surfaces(self, surfaces: impl IntoIterator<Item = (u32, SurfaceId)>) -> Self {
+        self.made_of(Surfaces::triangles(surfaces))
+    }
+
+    pub(crate) fn made_of(self, surfaces: Surfaces) -> Self {
+        Self { surfaces, ..self }
     }
 
     /// Ground for a terrain tile, from the same n × n heights and size as
@@ -175,6 +201,7 @@ impl CollisionMeshData {
         Self {
             shape: rp::SharedShape::new(field),
             offset: Vec3::new(half, 0.0, half),
+            surfaces: Surfaces::Unknown,
         }
     }
 
@@ -201,6 +228,7 @@ impl CollisionMeshData {
         Some(Self {
             shape,
             offset: Vec3::ZERO,
+            surfaces: Surfaces::Unknown,
         })
     }
 
@@ -228,6 +256,7 @@ impl CollisionMeshData {
         Some(Self {
             shape,
             offset: Vec3::ZERO,
+            surfaces: Surfaces::Unknown,
         })
     }
 }
@@ -589,7 +618,7 @@ impl Physics3D {
     /// assert!(physics.is_live(mesh));
     /// ```
     pub fn add_mesh(&mut self, data: &CollisionMeshData) -> CollisionMesh {
-        self.add_shape(data.shape.clone(), data.offset)
+        self.add_shape(data.shape.clone(), data.offset, data.surfaces.clone())
     }
 
     /// Where a static link's collider lies on the ground, with its body at `pose`.

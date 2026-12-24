@@ -490,7 +490,7 @@ mod imp {
 
     fn filter_from_c(f: PonkoQueryFilter2D, groups: PonkoCollisionGroups) -> QueryFilter {
         QueryFilter {
-            exclude: f.exclude.then(|| Entity::from_bits(f.exclude_entity)),
+            exclude: f.exclude.to_engine(),
             layers: seen_from_c(groups),
             sensors: f.sensors,
         }
