@@ -1716,8 +1716,7 @@ impl Graphics {
         sprite_material_names: crate::reflect::SpriteMaterialNames,
         clip_files: crate::import::ClipFiles,
         #[cfg(feature = "3d")] mesh_names: crate::reflect::MeshNames,
-        #[cfg(feature = "3d")] material_names: crate::reflect::MaterialNames,
-        #[cfg(feature = "3d")] font_names: crate::reflect::FontNames,
+        #[cfg(feature = "3d")] (material_names, font_names): (crate::reflect::MaterialNames, crate::reflect::FontNames),
     ) -> Self {
         Self {
             residency: Default::default(),

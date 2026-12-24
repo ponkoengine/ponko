@@ -881,8 +881,7 @@ impl Stage {
         let size = ctx.gfx.measure_text_ex(&said, font, SHARP) * (high / SHARP);
         let mut plate = ponko::render::MeshData::cube(1.0);
         for point in &mut plate.positions {
-            let whole = Vec3::from(*point) * size.extend(high * 0.05);
-            *point = whole.into();
+            *point *= size.extend(high * 0.05);
         }
         Shape::new(&plate)
     }

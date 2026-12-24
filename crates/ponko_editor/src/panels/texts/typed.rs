@@ -188,6 +188,7 @@ impl Edit {
             frame.show(ui, |ui| {
                 ui.set_width(wide - 15.0);
                 ui.spacing_mut().item_spacing.y = 3.0;
+                ui.spacing_mut().interact_size.y = 18.0;
                 for (n, (form, text)) in self.fields.iter_mut().enumerate() {
                     let mut field = |ui: &mut Ui| match table.filter(|t| t.rtl || has_from_right(text)) {
                         Some(table) => written.typed(ui, editor, text, ids[n], table),

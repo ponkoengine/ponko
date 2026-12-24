@@ -160,6 +160,11 @@ pub struct Editor {
     /// The last entities copied, and text the system just pasted.
     pub copied: Option<String>,
     pub paste_text: Option<String>,
+    /// What was asked for while something was typed: the field, and the
+    /// commands, which run once it has taken over what it shows.
+    pub after_typing: Option<(egui::Id, Vec<&'static str>)>,
+    /// The window was to be closed then.
+    pub closes: bool,
     /// The id of the view tool in use.
     pub tool: &'static str,
     /// Whether that tool is in the middle of something: keys are for it.
@@ -224,6 +229,8 @@ impl Editor {
             finding: false,
             copied: None,
             paste_text: None,
+            after_typing: None,
+            closes: false,
             tool: "move",
             tool_busy: false,
             builds_ahead: true,

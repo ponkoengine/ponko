@@ -127,7 +127,7 @@ impl Grid {
             // Where one was deleted the next takes its place.
             let (was, column) = self.at.take().unwrap_or_else(|| (String::new(), 1));
             let keys = || shown.rows.iter().map(|row| &shown.book.keys[*row]);
-            let next = keys().find(|key| **key >= was).or(keys().last());
+            let next = keys().find(|key| **key >= was).or(keys().next_back());
             self.at = next.map(|key| (key.clone(), column));
             self.end = None;
         }

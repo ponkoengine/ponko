@@ -71,6 +71,7 @@ impl Detail {
         words.set_clip_rect(left.expand(4.0).intersect(ui.clip_rect()));
         ScrollArea::vertical().auto_shrink(false).show(&mut words, |ui| {
             ui.spacing_mut().item_spacing.y = 4.0;
+            ui.spacing_mut().interact_size.y = 18.0;
             about(ui, editor, book, &key, at.unwrap_or(0), fonts, acts);
         });
         let mut notes = ui.new_child(UiBuilder::new().max_rect(right).id_salt("notes"));

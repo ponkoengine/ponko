@@ -64,10 +64,19 @@ impl App {
         self.size = ui.max_rect().size();
         self.editor.update();
         import::update(&ctx, &mut self.editor);
-        if ctx.input(|i| i.viewport().close_requested()) && !self.editor.quit {
+        let close = ctx.input(|i| i.viewport().close_requested());
+        if (close || std::mem::take(&mut self.editor.closes)) && !self.editor.quit {
             self.remember();
-            self.editor.leave(Leaving::Window);
-            if !self.editor.quit {
+            match ctx.memory(egui::Memory::focused).filter(|_| ctx.text_edit_focused()) {
+                // What is typed counts, once its field has taken it over.
+                Some(field) => {
+                    ctx.memory_mut(|m| m.surrender_focus(field));
+                    self.editor.closes = true;
+                    ctx.request_repaint();
+                }
+                None => self.editor.leave(Leaving::Window),
+            }
+            if close && !self.editor.quit {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             }
         }

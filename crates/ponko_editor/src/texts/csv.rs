@@ -157,6 +157,9 @@ pub struct Incoming {
     pub wrong: Vec<String>,
 }
 
+/// A text as its cells have it: without a form, and by form.
+type Cells = (Option<String>, BTreeMap<PluralCategory, String>);
+
 /// Compares a table with the texts as they are. An empty cell changes
 /// nothing: it is a text that isn't translated yet.
 ///
@@ -183,7 +186,7 @@ pub fn compare(book: &Book, text: &str) -> Result<Incoming, String> {
             codes.join(",")
         ));
     }
-    let mut texts: BTreeMap<(String, usize), (Option<String>, BTreeMap<PluralCategory, String>)> = BTreeMap::new();
+    let mut texts: BTreeMap<(String, usize), Cells> = BTreeMap::new();
     for (line, row) in rows {
         let whole = row[0].trim();
         if whole.is_empty() {

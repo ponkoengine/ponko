@@ -394,7 +394,7 @@ A double click opens a file in a tab:
 for each text, a column for each language, the original first. It reads and
 writes the [string tables](localization.md) in `assets/lang/`.
 
-![The texts of a game in four languages](images/new-editor-texts.png)
+![The texts of a game in four languages](images/new-editor-texts.jpg)
 
 - Click and type. **Enter** goes down, **Tab** to the right, **Shift+Enter**
   starts a line. A column copied from a spreadsheet is pasted where the

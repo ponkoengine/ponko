@@ -571,9 +571,10 @@ impl Ctx {
             #[cfg(feature = "3d")]
             world.resource::<crate::reflect::MeshNames>().clone(),
             #[cfg(feature = "3d")]
-            world.resource::<crate::reflect::MaterialNames>().clone(),
-            #[cfg(feature = "3d")]
-            world.resource::<crate::reflect::FontNames>().clone(),
+            (
+                world.resource::<crate::reflect::MaterialNames>().clone(),
+                world.resource::<crate::reflect::FontNames>().clone(),
+            ),
         );
         #[allow(unused_mut, clippy::let_and_return)]
         let mut ctx = Self {

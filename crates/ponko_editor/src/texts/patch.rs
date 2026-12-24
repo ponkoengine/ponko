@@ -286,13 +286,16 @@ pub enum Way {
     At(usize),
 }
 
+/// Gets the way to each text, where it is, and the text.
+type Visit<'v> = &'v mut dyn FnMut(&[Way], Range<usize>, &str);
+
 /// Calls `visit` with each text in the JSON `text` that is a value: the way
 /// to it, where it stands with its quotes, and what it says.
-pub fn walk(text: &str, visit: &mut dyn FnMut(&[Way], Range<usize>, &str)) {
+pub fn walk(text: &str, visit: Visit<'_>) {
     step(text, skip(text, 0), &mut Vec::new(), visit);
 }
 
-fn step(text: &str, at: usize, way: &mut Vec<Way>, visit: &mut dyn FnMut(&[Way], Range<usize>, &str)) {
+fn step(text: &str, at: usize, way: &mut Vec<Way>, visit: Visit<'_>) {
     match text.as_bytes().get(at) {
         Some(b'"') => {
             let whole = at..past(text, at);
