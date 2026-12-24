@@ -72,7 +72,7 @@ mod physics {
         let (mut ball, mut floor) = (None, None);
         let mut world = Game::new("t", 1, 1)
             .physics3d(Vec3::ZERO)
-            .sim_system(|ctx| {
+            .sim_system(|ctx: &mut Ctx| {
                 if ctx.time.sim_tick() == 20 {
                     origin::shift(ctx, SHIFT);
                     // A ray straight down onto the floor, at the floor's new place.

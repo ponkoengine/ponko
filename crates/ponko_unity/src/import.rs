@@ -1,35 +1,33 @@
 //! Turning Unity scenes and prefabs into Ponko scenes: every drawn mesh
 //! becomes a `.glb` with its materials, its textures become PNGs, and the
-//! scene a `ponko-world` save of `d3::Transform` and `Model` entities that
-//! `Ctx::load_scene` loads.
+//! scene a `ponko-world` save of entities with their names, places, models
+//! and lights that `Ctx::load_scene` loads.
 //!
 //! Unity is left-handed (+Z forward) and Ponko right-handed (-Z forward):
 //! everything is mirrored along Z on the way, and UVs flipped to glTF's
 //! top-down v.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use glam::{Mat4, Quat, Vec3};
 use serde_json::{Value as Json, json};
 
 use crate::fbx::{ModelFile, ModelMaterial};
 use crate::glb::{self, Primitive, Vertices};
-use crate::hierarchy::GameObject;
+use crate::hierarchy::{
+    ANIMATOR, GameObject, MESH_COLLIDER, MESH_FILTER, MESH_RENDERER, MODEL_FILES, RECT_TRANSFORM,
+    SKINNED_MESH_RENDERER, TRANSFORM,
+};
 use crate::material::{Surface, UnityMaterial};
 use crate::{Error, ErrorKind, Hierarchy, ObjRef, Project, UnityFile, UnityMesh, UnityTexture, Value};
 
-const MESH_FILTER: i32 = 33;
-const MESH_RENDERER: i32 = 23;
-const SKINNED_MESH_RENDERER: i32 = 137;
 const LOD_GROUP: i32 = 205;
+const LIGHT: i32 = 108;
+const SCRIPT: i32 = 114;
 const BOX_COLLIDER: i32 = 65;
 const SPHERE_COLLIDER: i32 = 135;
 const CAPSULE_COLLIDER: i32 = 136;
-const MESH_COLLIDER: i32 = 64;
-/// Model files read with ufbx, by lowercase extension.
-const MODEL_FILES: [&str; 2] = ["fbx", "obj"];
-const ANIMATOR: i32 = 95;
 const ANIMATION: i32 = 111;
 /// The GUID Unity's built-in resources (Cube, Sphere, Default-Material) share.
 const BUILTIN: &str = "0000000000000000e000000000000000";
@@ -48,6 +46,8 @@ pub struct Report {
     pub colliders: usize,
     /// `LodGroup`s written (`Importer::lod_groups`).
     pub lod_groups: usize,
+    /// Lights written, the sun included.
+    pub lights: usize,
     /// What was left out, by reason, with how often.
     pub skipped: BTreeMap<String, usize>,
     /// The shaders of the materials imported, by asset path (or built-in
@@ -73,8 +73,9 @@ enum Source {
 /// An image to write once the scenes are read, from source images.
 #[derive(Debug, Clone, PartialEq)]
 enum Job {
-    /// A texture as it is (made at most `max` texels on a side).
-    Copy { from: Source, max: u32 },
+    /// A texture as it is (made at most `max` texels on a side); `normal`
+    /// says it's a normal map.
+    Copy { from: Source, max: u32, normal: bool },
     /// glTF's occlusion (red), roughness (green) and metalness (blue) from
     /// Unity's maps: metalness in red and smoothness in alpha of `metal`,
     /// or smoothness in `gloss`'s alpha; occlusion in `occlusion`'s green.
@@ -111,11 +112,16 @@ pub struct Importer<'p> {
     prefix: String,
     /// Mesh files written, by mesh and materials: their asset names.
     models: HashMap<(ObjRef, Vec<ObjRef>), Option<String>>,
+    /// Skinned ones, by mesh, materials and how their bones stand
+    /// (`pose_key`).
+    skins: HashMap<(ObjRef, Vec<ObjRef>, String), Option<String>>,
     materials: HashMap<ObjRef, Option<UnityMaterial>>,
     /// Model files (FBX, OBJ) read so far, by GUID.
     model_files: HashMap<String, Result<ModelFile, Error>>,
     /// Images to write, by file name under `meshes/textures/`.
     jobs: BTreeMap<String, Job>,
+    /// Texture files that can't be read, already in the report, by GUID.
+    unreadable: HashSet<String>,
     used_names: HashSet<String>,
     /// Shaders the game draws with its own (`custom_shader`), by asset path.
     custom_shaders: HashSet<String>,
@@ -127,6 +133,8 @@ pub struct Importer<'p> {
     colliders: bool,
     /// Whether LOD groups come over (`lod_groups`).
     lod_groups: bool,
+    /// Whether objects that draw nothing come over (`empty_objects`).
+    empty_objects: bool,
     /// How long animated LOD cross-fades take, in seconds (`lod_fade_time`).
     lod_fade_time: f32,
     /// The avatar for humanoid clips on skins without one of their own
@@ -142,6 +150,17 @@ struct GroupRenderer {
     world: Mat4,
     cast_shadows: i64,
 }
+
+/// A light as a scene has it.
+enum Light {
+    /// A component of the object's entity: its name and value.
+    Lamp(&'static str, Json),
+    /// The level's sun: how bright, and its look.
+    Sun(f32, Json),
+}
+
+/// The scripts the Universal Render Pipeline adds to every light and camera.
+const URP_DATA: [&str; 2] = ["474bcb49853aa07438625e644c072ee6", "a79441f348de89743a2939f4d699eac1"];
 
 /// Makes a mesh's vertex colors for a custom shader (`vertex_colors`).
 type VertexColors = std::rc::Rc<dyn Fn(&UnityMesh, usize) -> [f32; 4]>;
@@ -194,15 +213,18 @@ impl<'p> Importer<'p> {
             out: out.into(),
             prefix,
             models: HashMap::new(),
+            skins: HashMap::new(),
             materials: HashMap::new(),
             model_files: HashMap::new(),
             jobs: BTreeMap::new(),
+            unreadable: HashSet::new(),
             used_names: HashSet::new(),
             custom_shaders: HashSet::new(),
             custom_materials: BTreeMap::new(),
             vertex_colors: HashMap::new(),
             colliders: false,
             lod_groups: true,
+            empty_objects: true,
             lod_fade_time: 0.5,
             avatar: None,
             report: Report::default(),
@@ -252,6 +274,22 @@ impl<'p> Importer<'p> {
     /// ```
     pub fn lod_groups(&mut self, on: bool) {
         self.lod_groups = on;
+    }
+
+    /// Whether objects that draw nothing come over as entities with just
+    /// their name and place: on at first. On, a game finds the spawn
+    /// points, sound sources and triggers of a level by name (a query for
+    /// `(&EntityName, &d3::Transform)`). Folders (an object with
+    /// others below it and nothing of its own), a skeleton's bones and UI
+    /// don't come over. Off, only what is drawn, shines or collides does.
+    ///
+    /// ```no_run
+    /// # let project = ponko_unity::Project::open("MyUnityGame").unwrap();
+    /// let mut import = ponko_unity::Importer::new(&project, "my_game/assets/town", "town/");
+    /// import.empty_objects(false);
+    /// ```
+    pub fn empty_objects(&mut self, on: bool) {
+        self.empty_objects = on;
     }
 
     /// How long a LOD group with Animate Cross-fading takes to fade from
@@ -315,9 +353,11 @@ impl<'p> Importer<'p> {
         &self.report
     }
 
-    /// The `ponko-world` save of `scene`: an entity per drawn mesh, placed
-    /// in the world (the hierarchy is baked in). Writes the meshes it
-    /// needs; their textures are written by [`finish`](Self::finish).
+    /// The `ponko-world` save of `scene`: an entity with its Unity name
+    /// (`EntityName`) per drawn mesh, light and named place, placed in the
+    /// world (the hierarchy is baked in). The brightest directional light is
+    /// the level's sun (`LevelLook`). Writes the meshes it needs; their
+    /// textures are written by [`finish`](Self::finish).
     ///
     /// # Errors
     ///
@@ -363,93 +403,85 @@ impl<'p> Importer<'p> {
         // with their Cast Shadows setting.
         let mut groups: BTreeMap<usize, Vec<Vec<GroupRenderer>>> = BTreeMap::new();
 
+        let bones = bones_of(scene);
+        let has_children: HashSet<usize> = objects.iter().filter_map(|o| o.parent).collect();
+        let mut suns: Vec<(f32, Json)> = Vec::new();
         let mut entities = Vec::new();
         for (i, o) in objects.iter().enumerate() {
-            if o.model.is_some() {
-                self.report.skip("an instance of a model file (FBX, OBJ, ...)");
+            for why in &o.left_out {
+                self.report.skip(why.as_str());
             }
-            let (filter, renderer) = if let Some(renderer) = o.component(SKINNED_MESH_RENDERER) {
-                (renderer, renderer)
-            } else if let (Some(filter), Some(renderer)) = (o.component(MESH_FILTER), o.component(MESH_RENDERER)) {
-                (filter, renderer)
-            } else {
-                continue;
-            };
+            for (_, path, _) in &o.model_overrides {
+                self.report
+                    .skip(format!("a change to something a model doesn't have: {path}"));
+            }
             if !active[i] {
                 self.report.skip("inactive");
                 continue;
             }
-            if renderer.body["m_Enabled"].as_i64() == Some(0) {
-                self.report.skip("renderer off");
-                continue;
-            }
-            // Cast Shadows: Off (0), On (1), Two Sided (2) or Shadows Only
-            // (3). Shadows Only is drawn only into the shadow map, often a
-            // simplified stand-in for the shadows of the pieces around it
-            // (which are Off): a ShadowMesh with no Model.
-            let cast_shadows = renderer.body["m_CastShadows"].as_i64().unwrap_or(1);
-            let bones = renderer.body["m_Bones"].as_seq().unwrap_or_default();
-            // Skinned renderers can't be part of a group (they are posed by
-            // their skeleton): LOD 1 and up are left out.
-            let member_of = member.get(&renderer.file_id).copied().filter(|_| bones.is_empty());
-            if far.contains(&renderer.file_id)
-                || (member_of.is_none() && member.get(&renderer.file_id).is_some_and(|m| m.1 > 0))
-            {
-                self.report.skip("a far level of detail (LOD 1+)");
-                continue;
-            }
-            let Some(mesh) = filter.body["m_Mesh"].obj_ref().filter(|m| !m.is_none()) else {
-                self.report.skip("no mesh");
-                continue;
+            let mut components = named(&o.name, mirror(world[i]));
+            let drawn = match self.drawn(scene, &world, i, &member, &far)? {
+                Some((name, cast_shadows)) => {
+                    let renderer = o.component(MESH_RENDERER).map_or(0, |r| r.file_id);
+                    if let Some(&(group, level)) = member.get(&renderer) {
+                        let levels = groups.entry(group).or_default();
+                        if levels.len() <= level {
+                            levels.resize_with(level + 1, Vec::new);
+                        }
+                        levels[level].push(GroupRenderer {
+                            mesh: name,
+                            world: mirror(world[i]),
+                            cast_shadows,
+                        });
+                        false
+                    } else {
+                        match cast_shadows {
+                            3 => components["ShadowMesh"] = json!({ "mesh": name }),
+                            0 => {
+                                components["Model"] = json!({ "mesh": name });
+                                components["ShadowMesh"] = json!({ "mesh": null });
+                            }
+                            _ => components["Model"] = json!({ "mesh": name }),
+                        }
+                        true
+                    }
+                }
+                None => false,
             };
-            let materials: Vec<ObjRef> = renderer.body["m_Materials"]
-                .as_seq()
-                .unwrap_or(&[])
-                .iter()
-                .filter_map(Value::obj_ref)
-                .collect();
-            let Some(name) = (if bones.is_empty() {
-                self.model(&mesh, &materials)?
-            } else {
-                self.write_model(
-                    &mesh,
-                    &materials,
-                    Some((scene, &world, i, bones, &renderer.body["m_RootBone"])),
-                )?
-            }) else {
-                continue;
-            };
-            if let Some((group, level)) = member_of {
-                let levels = groups.entry(group).or_default();
-                if levels.len() <= level {
-                    levels.resize_with(level + 1, Vec::new);
+            let mut shines = false;
+            if let Some(light) = o.component(LIGHT) {
+                match self.light(light, mirror(world[i])) {
+                    Some(Light::Lamp(kind, light)) => {
+                        components[kind] = light;
+                        shines = true;
+                    }
+                    Some(Light::Sun(strength, sun)) => suns.push((strength, sun)),
+                    None => {}
                 }
-                levels[level].push(GroupRenderer {
-                    mesh: name,
-                    world: mirror(world[i]),
-                    cast_shadows,
-                });
-                continue;
             }
-            let (scale, rotation, position) = mirror(world[i]).to_scale_rotation_translation();
-            let mut components = json!({
-                "Transform3D": {
-                    "position": position.to_array(),
-                    "rotation": rotation.to_array(),
-                    "scale": scale.to_array(),
-                },
-            });
-            match cast_shadows {
-                3 => {
-                    components["ShadowMesh"] = json!({ "mesh": name });
+            let mut others = false;
+            for c in &o.components {
+                if let Some(kind) = self.ignored(c) {
+                    others = true;
+                    if let Some(kind) = kind {
+                        self.report.skip(kind);
+                    }
                 }
-                0 => {
-                    components["Model"] = json!({ "mesh": name });
-                    components["ShadowMesh"] = json!({ "mesh": null });
-                }
-                _ => components["Model"] = json!({ "mesh": name }),
             }
-            entities.push(json!({ "entity": entities.len(), "components": components }));
+            let plain = [
+                MESH_RENDERER,
+                MESH_FILTER,
+                SKINNED_MESH_RENDERER,
+                LOD_GROUP,
+                RECT_TRANSFORM,
+            ];
+            let place = self.empty_objects
+                && !bones.contains(&i)
+                && plain.iter().all(|&class| o.component(class).is_none())
+                && (others || o.model.is_some() || !has_children.contains(&i));
+            if drawn || shines || place {
+                entities.push(json!({ "entity": entities.len(), "components": components }));
+            }
         }
         for (g, levels) in groups {
             if let Some(components) = self.lod_group(&objects[g], mirror(world[g]), levels) {
@@ -462,19 +494,183 @@ impl<'p> Importer<'p> {
                     continue;
                 }
                 for c in &o.components {
-                    if let Some(collider) = self.collider(c, world[i])? {
+                    if let Some(mut collider) = self.collider(c, world[i])? {
+                        collider["EntityName"] = json!(o.name);
                         entities.push(json!({ "entity": entities.len(), "components": collider }));
                     }
                 }
             }
         }
         self.report.entities += entities.len();
+        // A level has one sun: the brightest.
+        suns.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let mut suns = suns.into_iter();
+        let resources = match suns.next() {
+            Some((_, sun)) => {
+                self.report.lights += 1;
+                json!({ "LevelLook": { "sun": sun } })
+            }
+            None => json!({}),
+        };
+        for _ in suns {
+            self.report.skip("a second directional light (a level has one sun)");
+        }
         Ok(json!({
             "format": "ponko-world",
             "version": 1,
             "entities": entities,
-            "resources": {},
+            "resources": resources,
         }))
+    }
+
+    /// What object `i` draws: its mesh's file and the renderer's Cast
+    /// Shadows; `None` when that is nothing (and why is in the report).
+    fn drawn(
+        &mut self,
+        scene: &Hierarchy,
+        world: &[Mat4],
+        i: usize,
+        member: &HashMap<i64, (usize, usize)>,
+        far: &HashSet<i64>,
+    ) -> Result<Option<(String, i64)>, Error> {
+        let o = &scene.objects[i];
+        let (filter, renderer) = if let Some(renderer) = o.component(SKINNED_MESH_RENDERER) {
+            (renderer, renderer)
+        } else if let (Some(filter), Some(renderer)) = (o.component(MESH_FILTER), o.component(MESH_RENDERER)) {
+            (filter, renderer)
+        } else {
+            return Ok(None);
+        };
+        if renderer.body["m_Enabled"].as_i64() == Some(0) {
+            self.report.skip("renderer off");
+            return Ok(None);
+        }
+        // Cast Shadows: Off (0), On (1), Two Sided (2) or Shadows Only (3).
+        // Shadows Only is drawn only into the shadow map, often a simplified
+        // stand-in for the shadows of the pieces around it (which are Off): a
+        // ShadowMesh with no Model.
+        let cast_shadows = renderer.body["m_CastShadows"].as_i64().unwrap_or(1);
+        let bones = renderer.body["m_Bones"].as_seq().unwrap_or_default();
+        // Skinned renderers can't be part of a group (they are posed by
+        // their skeleton): LOD 1 and up are left out.
+        let level = member.get(&renderer.file_id).map_or(0, |m| m.1);
+        if far.contains(&renderer.file_id) || (!bones.is_empty() && level > 0) {
+            self.report.skip("a far level of detail (LOD 1+)");
+            return Ok(None);
+        }
+        let Some(mesh) = filter.body["m_Mesh"].obj_ref().filter(|m| !m.is_none()) else {
+            self.report.skip("no mesh");
+            return Ok(None);
+        };
+        let materials: Vec<ObjRef> = renderer.body["m_Materials"]
+            .as_seq()
+            .unwrap_or(&[])
+            .iter()
+            .filter_map(Value::obj_ref)
+            .collect();
+        let name = if bones.is_empty() {
+            self.model(&mesh, &materials)?
+        } else {
+            let skeleton = (scene, world, i, bones, &renderer.body["m_RootBone"]);
+            self.skinned_model(&mesh, &materials, skeleton)?
+        };
+        Ok(name.map(|name| (name, cast_shadows)))
+    }
+
+    /// A light at `world` (Ponko's space); `None` when it doesn't come over
+    /// (and why is in the report).
+    fn light(&mut self, light: &crate::UnityObject, world: Mat4) -> Option<Light> {
+        let b = &light.body;
+        if b["m_Enabled"].as_i64() == Some(0) {
+            self.report.skip("light off");
+            return None;
+        }
+        if b["m_UseColorTemperature"].as_i64() == Some(1) {
+            self.report.skip("a light's color temperature");
+        }
+        let shadows = &b["m_Shadows"];
+        let casts = shadows["m_Type"].as_i64().unwrap_or(0) != 0;
+        // Unity's surfaces take a light in whole, Ponko's spread it over
+        // the half sphere they shine it into.
+        let strength = b["m_Intensity"].as_f32().unwrap_or(1.0) * std::f32::consts::PI;
+        let color = b["m_Color"].color().unwrap_or([1.0; 4]);
+        let mut lamp = json!({
+            "color": { "r": color[0], "g": color[1], "b": color[2], "a": 1.0 },
+            "intensity": strength,
+            "range": b["m_Range"].as_f32().unwrap_or(10.0),
+            "shadows": casts,
+        });
+        // A cone's half angles, from the full ones.
+        let angle = |key: &str, or: f32| (b[key].as_f32().unwrap_or(or) * 0.5).to_radians();
+        match b["m_Type"].as_i64() {
+            Some(0) => {
+                let outer = angle("m_SpotAngle", 30.0);
+                lamp["outer_angle"] = json!(outer);
+                lamp["inner_angle"] = json!(angle("m_InnerSpotAngle", 21.8).min(outer));
+                self.report.lights += 1;
+                Some(Light::Lamp("SpotLight3D", lamp))
+            }
+            Some(1) => {
+                // It shines along -Z in Ponko; the sun stands the other way.
+                let sun = world.transform_vector3(Vec3::Z).normalize_or(Vec3::Y);
+                let shade = if casts {
+                    shadows["m_Strength"].as_f32().unwrap_or(1.0)
+                } else {
+                    0.0
+                };
+                let byte = |c: f32| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
+                let [r, g, bl] = [color[0], color[1], color[2]].map(byte);
+                Some(Light::Sun(
+                    strength,
+                    json!({
+                        "height": sun.y.clamp(-1.0, 1.0).asin().to_degrees(),
+                        "turn": sun.x.atan2(-sun.z).to_degrees().rem_euclid(360.0),
+                        "color": format!("#{r:02x}{g:02x}{bl:02x}"),
+                        "strength": strength,
+                        "shadows": shade,
+                    }),
+                ))
+            }
+            Some(2) => {
+                self.report.lights += 1;
+                Some(Light::Lamp("PointLight3D", lamp))
+            }
+            _ => {
+                self.report.skip("an area light");
+                None
+            }
+        }
+    }
+
+    /// Whether `c` is a component this importer doesn't turn into something
+    /// itself, with what the report calls it (`None`: not worth a line).
+    fn ignored(&self, c: &crate::UnityObject) -> Option<Option<String>> {
+        match c.class_id {
+            TRANSFORM | RECT_TRANSFORM | MESH_RENDERER | MESH_FILTER | SKINNED_MESH_RENDERER | LOD_GROUP | LIGHT => {
+                None
+            }
+            BOX_COLLIDER | SPHERE_COLLIDER | CAPSULE_COLLIDER | MESH_COLLIDER if self.colliders => {
+                // A trigger's place is worth keeping.
+                (c.body["m_IsTrigger"].as_i64() == Some(1)).then_some(None)
+            }
+            // The clips come with the characters.
+            ANIMATOR | ANIMATION if !self.animation_clips.is_empty() => Some(None),
+            // Every imported character has one; without a controller it
+            // plays nothing.
+            ANIMATOR if c.body["m_Controller"].obj_ref().is_none_or(|r| r.is_none()) => Some(None),
+            SCRIPT => {
+                let guid = c.body["m_Script"].obj_ref().and_then(|r| r.guid).unwrap_or_default();
+                if URP_DATA.contains(&guid.as_str()) {
+                    return None;
+                }
+                let path = self.project.path_of(&guid).and_then(|p| p.file_stem());
+                Some(Some(path.map_or_else(
+                    || "a script that isn't in the project".into(),
+                    |name| format!("script {}", name.to_string_lossy()),
+                )))
+            }
+            _ => Some(Some(format!("{} component", c.type_name))),
+        }
     }
 
     /// The components of a group's entity: `d3::Transform` and `LodGroup`
@@ -560,6 +756,7 @@ impl<'p> Importer<'p> {
         let (scale, rotation, position) = world.to_scale_rotation_translation();
         self.report.lod_groups += 1;
         let mut components = json!({
+            "EntityName": object.name,
             "Transform3D": {
                 "position": position.to_array(),
                 "rotation": rotation.to_array(),
@@ -665,6 +862,23 @@ impl<'p> Importer<'p> {
         Ok(name)
     }
 
+    /// [`model`](Self::model) for a skinned mesh: characters whose bones
+    /// stand alike share a file.
+    fn skinned_model(
+        &mut self,
+        mesh: &ObjRef,
+        materials: &[ObjRef],
+        skeleton: SceneSkeleton<'_>,
+    ) -> Result<Option<String>, Error> {
+        let key = (mesh.clone(), materials.to_vec(), pose_key(skeleton));
+        if let Some(name) = self.skins.get(&key) {
+            return Ok(name.clone());
+        }
+        let name = self.write_model(mesh, materials, Some(skeleton))?;
+        self.skins.insert(key, name.clone());
+        Ok(name)
+    }
+
     fn write_model(
         &mut self,
         mesh: &ObjRef,
@@ -735,7 +949,7 @@ impl<'p> Importer<'p> {
             .unwrap_or("")
             .to_ascii_lowercase();
         let unity = if ext == "asset" {
-            let file = match UnityFile::read(self.project.root().join(path)) {
+            let file = match UnityFile::read(path) {
                 Ok(f) => f,
                 Err(e) => {
                     self.report.skip(format!("an unreadable mesh file: {e}"));
@@ -795,7 +1009,7 @@ impl<'p> Importer<'p> {
             let path = project
                 .path_of(guid)
                 .ok_or_else(|| Error::invalid(format!("no asset has GUID {guid}")))?;
-            ModelFile::open(&project.root().join(path))
+            ModelFile::open(path)
         })
     }
 
@@ -851,7 +1065,7 @@ impl<'p> Importer<'p> {
     fn describe(&mut self, m: &UnityMaterial) {
         let mut textures = serde_json::Map::new();
         for (prop, t) in &m.textures {
-            if let Some((name, job)) = self.copy_job(&t.texture) {
+            if let Some((name, job)) = self.copy_job(&t.texture, prop == "_BumpMap") {
                 self.jobs.entry(name.clone()).or_insert(job);
                 textures.insert(
                     prop.clone(),
@@ -878,6 +1092,9 @@ impl<'p> Importer<'p> {
     }
 
     fn shader_name(&self, m: &UnityMaterial) -> String {
+        if let Some(name) = crate::material::builtin_shader(m.shader.as_deref(), m.shader_file_id) {
+            return name;
+        }
         match m.shader.as_deref() {
             Some(BUILTIN) | None => format!("built-in shader {}", m.shader_file_id),
             Some(g) => self.project.path_of(g).map_or_else(
@@ -1042,14 +1259,14 @@ impl<'p> Importer<'p> {
             return json!({ "name": "plain" });
         };
         let unlit = self.shader_name(m).ends_with("Unlit.shader");
-        let mut texture = |importer: &mut Self, r: &Option<ObjRef>| -> Option<usize> {
-            let (name, job) = importer.copy_job(r.as_ref()?)?;
+        let mut texture = |importer: &mut Self, r: &Option<ObjRef>, normal: bool| -> Option<usize> {
+            let (name, job) = importer.copy_job(r.as_ref()?, normal)?;
             importer.jobs.entry(name.clone()).or_insert(job);
             Some(index_of(textures, format!("textures/{name}")))
         };
-        let base = texture(self, &m.base_map);
-        let normal = texture(self, &m.normal_map);
-        let emission = texture(self, &m.emission_map);
+        let base = texture(self, &m.base_map, false);
+        let normal = texture(self, &m.normal_map, true);
+        let emission = texture(self, &m.emission_map, false);
         let color = linear(m.color);
         let mut pbr = json!({
             "baseColorFactor": color,
@@ -1104,7 +1321,8 @@ impl<'p> Importer<'p> {
     }
 
     /// The source image of texture `r`, with the size limit its import
-    /// settings give; `None` when it isn't a file this can read.
+    /// settings give; `None` when it isn't a file this can read, which
+    /// leaves its material without the map.
     fn source(&mut self, r: &ObjRef) -> Option<(Source, u32)> {
         let guid = r.guid.as_deref()?;
         let Some(path) = self.project.path_of(guid) else {
@@ -1118,13 +1336,21 @@ impl<'p> Importer<'p> {
             .to_ascii_lowercase();
         if ext == "asset" {
             // Generated textures are as big as they were made.
-            return Some((Source::Asset(self.project.root().join(path), r.file_id), u32::MAX));
+            return Some((Source::Asset(path.to_path_buf(), r.file_id), u32::MAX));
         }
         if !["png", "jpg", "jpeg", "tga", "tif", "tiff", "bmp"].contains(&ext.as_str()) {
             self.report.skip(format!("a .{ext} texture"));
             return None;
         }
-        let file = self.project.root().join(path);
+        let file = path.to_path_buf();
+        if self.unreadable.contains(guid) {
+            return None;
+        }
+        if let Err(why) = image_header(&file) {
+            self.unreadable.insert(guid.to_owned());
+            self.report.skip(unreadable(self.project, &file, &why));
+            return None;
+        }
         let mut meta = file.clone().into_os_string();
         meta.push(".meta");
         let max = std::fs::read_to_string(meta)
@@ -1138,13 +1364,13 @@ impl<'p> Importer<'p> {
         Some((Source::File(file), max))
     }
 
-    fn copy_job(&mut self, r: &ObjRef) -> Option<(String, Job)> {
+    fn copy_job(&mut self, r: &ObjRef, normal: bool) -> Option<(String, Job)> {
         let (from, max) = self.source(r)?;
         let name = match &from {
             Source::Asset(_, id) if *id != 2_800_000 => format!("{}_{id}.png", r.guid.as_deref()?),
             _ => format!("{}.png", r.guid.as_deref()?),
         };
-        Some((name, Job::Copy { from, max }))
+        Some((name, Job::Copy { from, max, normal }))
     }
 
     /// The ORM image `m` needs, if any map feeds it.
@@ -1217,27 +1443,26 @@ impl<'p> Importer<'p> {
     ///
     /// # Errors
     ///
-    /// If an image can't be written. Images that can't be read are left
-    /// out (and counted in the report).
+    /// If an image can't be written. One that turns out not to be readable
+    /// is written plain (white, or flat for a normal map), so the scene
+    /// loads, and named in the report with the reason.
     pub fn finish(mut self) -> Result<Report, Error> {
         use rayon::prelude::*;
         let dir = self.out.join("meshes").join("textures");
         std::fs::create_dir_all(&dir).map_err(|e| Error::io(&dir, e))?;
         let jobs: Vec<(String, Job)> = std::mem::take(&mut self.jobs).into_iter().collect();
-        let results: Vec<Result<bool, Error>> = jobs
+        let results: Vec<Result<Vec<Unread>, Error>> = jobs
             .par_iter()
             .map(|(name, job)| {
                 let at = dir.join(name);
-                let Some(image) = run(job) else {
-                    return Ok(false);
-                };
+                let (image, unread) = run(job);
                 image
                     .save_with_format(&at, image::ImageFormat::Png)
                     .map_err(|e| match e {
                         image::ImageError::IoError(e) => Error::io(&at, e),
                         e => Error::new(ErrorKind::Other, e.to_string()).at_path(&at),
                     })?;
-                Ok(true)
+                Ok(unread)
             })
             .collect();
         if !self.custom_materials.is_empty() {
@@ -1246,10 +1471,9 @@ impl<'p> Importer<'p> {
             std::fs::write(&at, text).map_err(|e| Error::io(&at, e))?;
         }
         for r in results {
-            if r? {
-                self.report.textures += 1;
-            } else {
-                self.report.skip("a texture that can't be decoded");
+            self.report.textures += 1;
+            for (file, why) in r? {
+                self.report.skip(unreadable(self.project, &file, &why));
             }
         }
         Ok(self.report)
@@ -1266,29 +1490,122 @@ fn material_asset(project: &Project, r: &ObjRef) -> Option<UnityMaterial> {
         .and_then(Result::ok)
 }
 
+/// The components every entity has: its Unity name and its place, `world`
+/// in Ponko's space.
+fn named(name: &str, world: Mat4) -> Json {
+    let (scale, rotation, position) = world.to_scale_rotation_translation();
+    json!({
+        "EntityName": name,
+        "Transform3D": {
+            "position": position.to_array(),
+            "rotation": rotation.to_array(),
+            "scale": scale.to_array(),
+        },
+    })
+}
+
+/// The bones of every skinned renderer, and all objects below them.
+fn bones_of(scene: &Hierarchy) -> HashSet<usize> {
+    let mut at = HashMap::new();
+    for (i, o) in scene.objects.iter().enumerate() {
+        at.extend(
+            o.components
+                .iter()
+                .filter(|c| c.class_id == TRANSFORM)
+                .map(|c| (c.file_id, i)),
+        );
+    }
+    let mut bones = HashSet::new();
+    for o in &scene.objects {
+        if let Some(renderer) = o.component(SKINNED_MESH_RENDERER) {
+            let list = renderer.body["m_Bones"].as_seq().unwrap_or_default();
+            bones.extend(list.iter().filter_map(|b| at.get(&b.obj_ref()?.file_id)));
+        }
+    }
+    // Parents come before their children.
+    for (i, o) in scene.objects.iter().enumerate() {
+        if o.parent.is_some_and(|p| bones.contains(&p)) {
+            bones.insert(i);
+        }
+    }
+    bones
+}
+
 fn mirror(m: Mat4) -> Mat4 {
     let s = Mat4::from_scale(Vec3::new(1.0, 1.0, -1.0));
     s * m * s
 }
 
-/// Makes one image of `job`; `None` if a source can't be read.
-fn run(job: &Job) -> Option<image::RgbaImage> {
-    let open = |source: &Source, max: u32| -> Option<image::RgbaImage> {
-        let image = match source {
-            Source::File(p) => image::open(p).ok()?,
-            Source::Asset(p, id) => {
-                let file = UnityFile::read(p).ok()?;
-                let t = UnityTexture::from_object(file.get(*id)?).ok()?;
-                // An array's first layer.
-                let one = t.width as usize * t.height as usize * 4;
-                let rgba = image::RgbaImage::from_raw(t.width, t.height, t.rgba[..one].to_vec())?;
-                image::DynamicImage::ImageRgba8(rgba)
-            }
-        };
-        Some(fit(image, max).to_rgba8())
+/// An image file's reader, by what the file holds rather than its name.
+fn image_reader(file: &Path) -> Result<image::ImageReader<std::io::BufReader<std::fs::File>>, String> {
+    if crate::project::is_lfs_pointer(file) {
+        return Err(crate::project::LFS_POINTER.to_owned());
+    }
+    image::ImageReader::open(file)
+        .and_then(image::ImageReader::with_guessed_format)
+        .map_err(|e| e.to_string())
+}
+
+/// Whether an image file looks readable: all but its pixels.
+fn image_header(file: &Path) -> Result<(), String> {
+    image_reader(file)?
+        .into_dimensions()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// The report's line for a texture `file` that can't be read.
+fn unreadable(project: &Project, file: &Path, why: &str) -> String {
+    let file = file.strip_prefix(project.root()).unwrap_or(file);
+    format!("a texture that can't be read: {}: {why}", file.display())
+}
+
+/// A source image that couldn't be read, and why.
+type Unread = (PathBuf, String);
+
+/// The image in `source`, made at most `max` texels on a side.
+fn read_image(source: &Source, max: u32) -> Result<image::RgbaImage, Unread> {
+    let (path, image) = match source {
+        Source::File(p) => (p, image_reader(p).and_then(|r| r.decode().map_err(|e| e.to_string()))),
+        Source::Asset(p, id) => (p, texture_asset(p, *id)),
     };
-    match job {
-        Job::Copy { from, max } => open(from, *max),
+    match image {
+        Ok(image) => Ok(fit(image, max).to_rgba8()),
+        Err(why) => Err((path.clone(), why)),
+    }
+}
+
+/// The texture asset with this id in the file at `path`.
+fn texture_asset(path: &Path, id: i64) -> Result<image::DynamicImage, String> {
+    let file = UnityFile::read(path).map_err(|e| e.message().to_owned())?;
+    let object = file.get(id).ok_or("no such texture in the file")?;
+    let t = UnityTexture::from_object(object).map_err(|e| e.message().to_owned())?;
+    // An array's first layer.
+    let one = t.width as usize * t.height as usize * 4;
+    t.rgba
+        .get(..one)
+        .and_then(|rgba| image::RgbaImage::from_raw(t.width, t.height, rgba.to_vec()))
+        .map(image::DynamicImage::ImageRgba8)
+        .ok_or_else(|| "less data than its size says".to_owned())
+}
+
+/// Makes one image of `job`, and says which sources couldn't be read: the
+/// image is made without them, plain when none is left.
+fn run(job: &Job) -> (image::RgbaImage, Vec<Unread>) {
+    let mut unread = Vec::new();
+    let mut open = |source: &Source, max: u32| match read_image(source, max) {
+        Ok(image) => Some(image),
+        Err(e) => {
+            unread.push(e);
+            None
+        }
+    };
+    let plain = |color: [u8; 4]| image::RgbaImage::from_pixel(1, 1, image::Rgba(color));
+    let image = match job {
+        Job::Copy { from, max, normal } => open(from, *max).unwrap_or_else(|| {
+            let color = if *normal { [128, 128, 255, 255] } else { [255; 4] };
+            plain(color)
+        }),
         Job::Orm {
             metal,
             gloss,
@@ -1297,18 +1614,18 @@ fn run(job: &Job) -> Option<image::RgbaImage> {
             occlusion_strength,
             max,
         } => {
-            let metal = metal.as_ref().map(|p| open(p, *max)).map(Option::unwrap_or_default);
-            let gloss = gloss.as_ref().map(|p| open(p, *max)).map(Option::unwrap_or_default);
-            let occlusion = occlusion.as_ref().map(|p| open(p, *max)).map(Option::unwrap_or_default);
-            let (w, h) = [&metal, &gloss, &occlusion]
+            let mut open = |source: &Option<Source>| source.as_ref().and_then(|s| open(s, *max));
+            let (metal, gloss, occlusion) = (open(metal), open(gloss), open(occlusion));
+            let Some((w, h)) = [&metal, &gloss, &occlusion]
                 .iter()
                 .filter_map(|i| i.as_ref().map(image::RgbaImage::dimensions))
-                .max()?;
-            if w == 0 || h == 0 {
-                return None;
-            }
+                .max()
+            else {
+                // Neither shaded, shiny nor metal.
+                return (plain([255, 255, 0, 255]), unread);
+            };
             let sized = |i: Option<image::RgbaImage>| {
-                i.filter(|i| i.width() > 0).map(|i| {
+                i.map(|i| {
                     if i.dimensions() == (w, h) {
                         i
                     } else {
@@ -1333,9 +1650,10 @@ fn run(job: &Job) -> Option<image::RgbaImage> {
                     255,
                 ]);
             }
-            Some(out)
+            out
         }
-    }
+    };
+    (image, unread)
 }
 
 /// `image` made at most `max` texels on its longer side.
@@ -1435,19 +1753,18 @@ fn animated_object(scene: &Hierarchy, renderer: usize) -> Option<usize> {
 /// standing upright: the animated one, or without an Animator the nearest
 /// above the renderer and all its bones that isn't tilted in its parent (an
 /// armature from Blender lies on its back).
-fn model_object(scene: &Hierarchy, world: &[Mat4], renderer: usize, bones: &[Value]) -> usize {
+fn model_object(scene: &Hierarchy, world: &[Mat4], renderer: usize, bones: &[Option<usize>]) -> usize {
     if let Some(animator) = animated_object(scene, renderer) {
         return animator;
     }
     let up = |from: usize| std::iter::successors(Some(from), |&i| scene.objects[i].parent);
-    let bones: Vec<usize> = bones.iter().filter_map(|b| resolve_bone(scene, b)).collect();
     let tilted = |i: usize| {
         let parent = scene.objects[i].parent.map_or(Mat4::IDENTITY, |p| world[p]);
         let (_, rotation, _) = (parent.inverse() * world[i]).to_scale_rotation_translation();
         (rotation * glam::Vec3::Y).y < 0.99
     };
     up(renderer)
-        .filter(|&i| bones.iter().all(|&b| up(b).any(|above| above == i)))
+        .filter(|&i| bones.iter().flatten().all(|&b| up(b).any(|above| above == i)))
         .find(|&i| !tilted(i))
         .or_else(|| up(renderer).last())
         .unwrap_or(renderer)
@@ -1471,6 +1788,51 @@ fn animator_avatar(scene: &Hierarchy, renderer: usize) -> Option<String> {
 // taking the rest pose and names from the flattened, overridden scene.
 type SceneSkeleton<'a> = (&'a Hierarchy, &'a [Mat4], usize, &'a [Value], &'a Value);
 
+/// What a skinned renderer's file depends on in the scene, wherever the
+/// character stands: its bones' names, tree and places relative to each
+/// other, and the object that animates it.
+fn pose_key((scene, world, renderer, bones, root): SceneSkeleton<'_>) -> String {
+    use std::fmt::Write;
+    let objects = &scene.objects;
+    let up = |from: usize| std::iter::successors(Some(from), |&i| objects[i].parent);
+    let bones: Vec<Option<usize>> = bones.iter().map(|b| resolve_bone(scene, b)).collect();
+    let root = resolve_bone(scene, root);
+    let model = model_object(scene, world, renderer, &bones);
+    // The nearest object above all of them: it and what is above it only
+    // say where the character stands.
+    let ends: Vec<usize> = bones
+        .iter()
+        .copied()
+        .flatten()
+        .chain(root)
+        .chain([renderer, model])
+        .collect();
+    let mut above: HashMap<usize, usize> = HashMap::new();
+    for i in ends.iter().flat_map(|&end| up(end)) {
+        *above.entry(i).or_default() += 1;
+    }
+    // Parents come first, so the last object above all is the nearest.
+    let top = above.iter().filter(|(_, n)| **n == ends.len()).map(|(&i, _)| i).max();
+    let below: std::collections::BTreeSet<usize> = ends
+        .iter()
+        .flat_map(|&end| up(end).take_while(|&i| Some(i) != top))
+        .collect();
+    let place = |i: Option<usize>| i.map(|i| below.range(..i).count() + usize::from(Some(i) != top));
+    let mut key = String::new();
+    for &i in &below {
+        let o = &objects[i];
+        let (at, turn, scale) = (o.local_position(), o.local_rotation(), o.local_scale());
+        let _ = write!(key, "{:?} {:?} {at:?}{turn:?}{scale:?};", o.name, place(o.parent));
+    }
+    let ends: Vec<_> = bones
+        .iter()
+        .chain([&root, &Some(renderer), &Some(model)])
+        .map(|&i| place(i))
+        .collect();
+    let _ = write!(key, "{ends:?}{:?}", animator_avatar(scene, renderer));
+    key
+}
+
 fn apply_scene_bones(
     skin: &mut crate::mesh::MeshSkin,
     scene: &Hierarchy,
@@ -1484,7 +1846,7 @@ fn apply_scene_bones(
     let resolved: Vec<_> = bones.iter().map(resolve).collect();
     // Without any of its bones here, the skeleton stays the model file's.
     if resolved.iter().any(Option::is_some) {
-        let model = model_object(scene, world, renderer, bones);
+        let model = model_object(scene, world, renderer, &resolved);
         skin.to_model = Some((world[model].inverse() * world[renderer]).to_cols_array());
     }
     let joints: Option<Vec<_>> = resolved.iter().copied().collect();

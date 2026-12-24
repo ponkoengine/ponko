@@ -1,10 +1,16 @@
 //! Unity materials (class 21) read as PBR settings: what URP's Lit,
-//! Simple Lit and Unlit shaders (and most others, which follow their
-//! property names) mean by their textures, colors and numbers.
+//! Simple Lit and Unlit shaders, the built-in pipeline's Standard shader
+//! (and most others, which follow their property names) mean by their
+//! textures, colors and numbers.
 
 use std::collections::BTreeMap;
 
 use crate::{ObjRef, UnityObject, Value};
+
+/// The GUID the built-in pipeline's shaders share.
+const BUILTIN_SHADERS: &str = "0000000000000000f000000000000000";
+const STANDARD: i64 = 46;
+const STANDARD_SPECULAR: i64 = 45;
 
 /// A texture property of a material: the texture, its tiling and offset.
 #[derive(Debug, Clone, PartialEq)]
@@ -64,7 +70,8 @@ pub struct UnityMaterial {
     /// `_Metallic`, 0 to 1 (ignored by Unity when there's a metallic map).
     pub metallic: f32,
     /// `_Smoothness` (`_Glossiness`), 0 to 1: one minus roughness. With a
-    /// metallic map it scales the map's smoothness.
+    /// metallic map it scales the map's smoothness (the Standard shader's
+    /// `_GlossMapScale`).
     pub smoothness: f32,
     /// `_MetallicGlossMap`: metalness in red, smoothness in alpha.
     pub metallic_map: Option<ObjRef>,
@@ -79,7 +86,8 @@ pub struct UnityMaterial {
     pub emission: [f32; 3],
     /// `_EmissionMap`.
     pub emission_map: Option<ObjRef>,
-    /// `_Surface`, `_AlphaClip` and `_Cutoff`.
+    /// `_Surface`, `_AlphaClip` and `_Cutoff`; the Standard shader's
+    /// Rendering Mode (`_Mode`).
     pub surface: Surface,
     /// `_Cull` 0: both sides drawn.
     pub double_sided: bool,
@@ -142,6 +150,13 @@ impl UnityMaterial {
             guid: None,
             kind: None,
         });
+        // The built-in pipeline's Standard shader. A material moved to URP
+        // keeps the old settings beside URP's, which count then.
+        let standard = match shader.guid.as_deref() {
+            Some(BUILTIN_SHADERS) => matches!(shader.file_id, STANDARD | STANDARD_SPECULAR),
+            _ => find(&props["m_Floats"], "_Surface").is_none() && find(&props["m_Floats"], "_Mode").is_some(),
+        };
+        let mode = if standard { float(&["_Mode"], 0.0) } else { 0.0 };
         let base = texture(&["_BaseMap", "_MainTex", "_BaseColorMap", "_Albedo"]);
         let emission_on = keywords.contains(&"_EMISSION")
             || body["m_LightmapFlags"]
@@ -152,8 +167,14 @@ impl UnityMaterial {
         } else {
             [0.0; 3]
         };
-        let cutout = float(&["_AlphaClip"], 0.0) >= 0.5 || keywords.contains(&"_ALPHATEST_ON");
-        let surface = if float(&["_Surface"], 0.0) >= 0.5 {
+        // Rendering Mode: 0 opaque, 1 cutout, 2 fade, 3 transparent.
+        let blended = mode >= 1.5
+            || (standard
+                && ["_ALPHABLEND_ON", "_ALPHAPREMULTIPLY_ON"]
+                    .iter()
+                    .any(|k| keywords.contains(k)));
+        let cutout = float(&["_AlphaClip"], 0.0) >= 0.5 || mode >= 0.5 || keywords.contains(&"_ALPHATEST_ON");
+        let surface = if blended || (!standard && float(&["_Surface"], 0.0) >= 0.5) {
             Surface::Transparent
         } else if cutout {
             Surface::Cutout(float(&["_Cutoff"], 0.5))
@@ -185,6 +206,16 @@ impl UnityMaterial {
                 );
             }
         }
+        let metallic_map = texture(&["_MetallicGlossMap"]).map(|t| t.0);
+        let smoothness_in_base_alpha = float(&["_SmoothnessTextureChannel"], 0.0) >= 0.5;
+        // Standard scales a map's smoothness by a setting of its own.
+        let smoothness = if standard && (metallic_map.is_some() || smoothness_in_base_alpha) {
+            float(&["_GlossMapScale"], 1.0)
+        } else if standard {
+            float(&["_Glossiness"], 0.5)
+        } else {
+            float(&["_Smoothness", "_Glossiness"], 0.5)
+        };
         Ok(Self {
             name: body["m_Name"].as_str().unwrap_or("").to_string(),
             shader: shader.guid.clone(),
@@ -196,9 +227,9 @@ impl UnityMaterial {
             normal_map: texture(&["_BumpMap", "_NormalMap"]).map(|t| t.0),
             normal_scale: float(&["_BumpScale", "_NormalScale"], 1.0),
             metallic: float(&["_Metallic"], 0.0),
-            smoothness: float(&["_Smoothness", "_Glossiness"], 0.5),
-            metallic_map: texture(&["_MetallicGlossMap"]).map(|t| t.0),
-            smoothness_in_base_alpha: float(&["_SmoothnessTextureChannel"], 0.0) >= 0.5,
+            smoothness,
+            metallic_map,
+            smoothness_in_base_alpha,
             occlusion_map: texture(&["_OcclusionMap"]).map(|t| t.0),
             occlusion_strength: float(&["_OcclusionStrength"], 1.0),
             emission,
@@ -213,6 +244,16 @@ impl UnityMaterial {
             colors,
             textures,
         })
+    }
+}
+
+/// What a built-in shader is called in Unity's menu, for the report.
+pub(crate) fn builtin_shader(guid: Option<&str>, file_id: i64) -> Option<String> {
+    match (guid, file_id) {
+        (Some(BUILTIN_SHADERS), STANDARD) => Some("Standard".into()),
+        (Some(BUILTIN_SHADERS), STANDARD_SPECULAR) => Some("Standard (Specular setup)".into()),
+        (Some(BUILTIN_SHADERS) | None, _) => Some(format!("built-in shader {file_id}")),
+        _ => None,
     }
 }
 

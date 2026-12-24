@@ -81,7 +81,6 @@ pub struct MeshData {
 /// New fields may be added in any release: build one with
 /// [`new`](Self::new) and [`with_normals`](Self::with_normals).
 #[derive(Debug, Clone, Default, PartialEq)]
-#[non_exhaustive]
 pub struct MorphTarget {
     /// What it's called, to find it by name (`Graphics::morph_target`).
     pub name: String,

@@ -37,7 +37,6 @@ use glam::{Vec2, Vec3};
 /// });
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct CameraShake {
     /// How shaken the camera is, 0 to 1. [`add_trauma`](Self::add_trauma)
     /// raises it, [`update`](Self::update) lowers it.

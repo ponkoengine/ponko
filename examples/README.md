@@ -26,6 +26,7 @@ Most examples also build for the web with [`web/build.sh`](../web/build.sh)
 | [particles2d](particles2d.rs) | 2D particles: a campfire, sparks, a trail behind the mouse | – |
 | [lights2d](lights2d.rs) | 2D lights with shadows and normal-mapped sprites in a dungeon | – |
 | [tiles](tiles.rs) | A large tilemap with animated sprites on it | – |
+| [tactics](tactics.rs) | A turn-based game on hexagons: ranges, ways and units among trees and mountains | – |
 | [level](level.rs) | A level from the Tiled map editor, with tile colliders | `physics` |
 | [skeleton2d](skeleton2d.rs) | 2D skeletal animation: blending, a skinned tail and two-bone IK | – |
 | [prefabs](prefabs/) | Prefabs with children, from one file that includes another | – |

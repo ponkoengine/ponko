@@ -46,6 +46,8 @@ pub struct Sequences {
     stopped: Vec<Run>,
     /// How many were ever played: numbers them, and the tweens they start.
     count: u64,
+    /// A step of a skipped one is running: what it says isn't shown.
+    pub(crate) in_skipped: bool,
 }
 
 /// One sequence on its way.
@@ -381,8 +383,7 @@ impl Tick<'_> {
     fn begin(&mut self, ctx: &mut Ctx, step: &Step) -> Option<Now> {
         Some(match step {
             Step::Call(work) => {
-                (work.0)(ctx);
-                ctx.apply_commands();
+                self.work(ctx, |ctx| (work.0)(ctx));
                 return None;
             }
             Step::Host(number) => {
@@ -525,9 +526,16 @@ impl Tick<'_> {
     /// Runs a numbered step; one nobody runs is over.
     fn host(&self, ctx: &mut Ctx, number: u32) -> bool {
         let Some(host) = self.host else { return true };
-        let yes = (host.0)(ctx, number);
+        self.work(ctx, |ctx| (host.0)(ctx, number))
+    }
+
+    /// Runs what a step does in the game.
+    fn work<T>(&self, ctx: &mut Ctx, work: impl FnOnce(&mut Ctx) -> T) -> T {
+        ctx.sequences.in_skipped = self.skipping;
+        let done = work(ctx);
         ctx.apply_commands();
-        yes
+        ctx.sequences.in_skipped = false;
+        done
     }
 
     /// Lets time pass.

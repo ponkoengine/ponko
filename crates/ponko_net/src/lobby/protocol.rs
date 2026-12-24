@@ -187,7 +187,6 @@ pub enum Request {
 /// assert_eq!(limits.max_relay_bytes, 0);
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[non_exhaustive]
 pub struct ServerLimits {
     /// The largest relay payload the server forwards.
     /// ```

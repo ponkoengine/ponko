@@ -25,7 +25,6 @@ use crate::three::ground_entity::Owned;
 /// New fields may be added in any release: build one with
 /// [`Default`] and the `with_*` methods.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct LargeTerrainColliders {
     /// 0 ice, 1 rubber. Default 0.5.
     pub friction: f32,

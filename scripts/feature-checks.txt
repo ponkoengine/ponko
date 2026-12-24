@@ -18,6 +18,8 @@ ponko_render/compressed-textures clippy As ponko/compressed-textures, which turn
 ponko_render/compressed-textures test As ponko/compressed-textures: the files it reads are loaded by the engine's tests
 ponko_render/dlss clippy As ponko/dlss, which turns it on
 ponko_render/gpu-tests clippy As ponko/gpu-tests, which turns it on
+ponko_render/mesh-simplify clippy As ponko/mesh-simplify, which turns it on
+ponko_render/mesh-simplify test As ponko/mesh-simplify: tests/mesh_simplify.rs simplifies the meshes
 ponko_render/video clippy As ponko/video, which turns it on
 ponko_render/video test As ponko/video: tests/video.rs plays the clips
 

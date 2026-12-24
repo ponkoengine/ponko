@@ -103,8 +103,8 @@ fn stage_sizes(game: &Game) -> Vec<usize> {
 fn systems_that_declare_nothing_stay_alone_and_sequential() {
     let game = Game::new("plan", 1, 1)
         .parallel_systems(true)
-        .sim_system(|_| {})
-        .sim_system(|_| {})
+        .sim_system(|_: &mut Ctx| {})
+        .sim_system(|_: &mut Ctx| {})
         .add(Phase::AfterPhysics, (|_: &mut Ctx| {}).access(writes::<Pos>()))
         .add(Phase::AfterPhysics, (|_: &mut Ctx| {}).access(writes::<Vel>()));
     let plan = game.schedule_plan();
@@ -244,7 +244,7 @@ fn a_ctx_system_between_view_systems_is_a_barrier() {
     let game = Game::new("plan", 1, 1)
         .add(Phase::AfterPhysics, nothing.access(writes::<Pos>()))
         .add(Phase::AfterPhysics, nothing.access(writes::<Vel>()))
-        .sim_system(|_| {})
+        .sim_system(|_: &mut Ctx| {})
         .add(Phase::AfterPhysics, nothing.access(writes::<Health>()))
         .add(Phase::AfterPhysics, nothing.access(writes::<Pos>()));
     assert_eq!(stage_sizes(&game), [2, 1, 2]);
@@ -368,7 +368,7 @@ fn the_plan_is_the_same_with_the_scheduler_on_or_off() {
             .parallel_systems(on)
             .add(Phase::AfterPhysics, nothing.access(writes::<Pos>()))
             .add(Phase::AfterPhysics, nothing.access(writes::<Vel>()))
-            .sim_system(|_| {})
+            .sim_system(|_: &mut Ctx| {})
             .schedule_plan()
             .to_string()
     };

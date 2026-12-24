@@ -69,7 +69,6 @@ const DRAG_FINGER: f32 = 8.0;
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize, Component)]
 #[serde(default)]
-#[non_exhaustive]
 pub struct Clickable {
     /// How large it is to the pointer, around its position and before its
     /// scale, instead of what is drawn; z is for 3D. 0 (the default): what
@@ -134,7 +133,6 @@ impl From<Vec3> for ClickSize {
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Component)]
 #[serde(default)]
-#[non_exhaustive]
 pub struct Draggable {
     /// The way up from the plane it moves on in 3D. Default +Y: the ground.
     pub normal: Vec3,

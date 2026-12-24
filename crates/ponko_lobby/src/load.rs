@@ -28,7 +28,6 @@ use crate::{AddressKey, LobbyLimits, LobbyServer, LobbyStats};
 /// assert_eq!(config.rooms, 1000);
 /// ```
 #[derive(Clone, Debug)]
-#[non_exhaustive]
 pub struct LoadConfig {
     /// Rooms made by code: a host creates each, the others join it.
     pub rooms: usize,

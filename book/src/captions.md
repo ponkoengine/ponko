@@ -33,8 +33,11 @@ size. A short sound's text stays long enough to be read.
 - Texts and names can be keys of the [string tables](localization.md).
 
 At most three are up at once, the newest at the bottom. The same text again, as
-of steps, stays one line. `ctx.clear_captions()` takes them away when the player
-skips a scene.
+of steps, stays one line.
+
+When the player skips a scene, call `ctx.clear_captions()` beside
+`ctx.sequences.skip("intro")`: it takes away what is up, and what the skipped
+steps would still say isn't shown.
 
 ## Who sees them
 
