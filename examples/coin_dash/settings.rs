@@ -708,6 +708,7 @@ fn drive(ctx: &mut Ctx, state: &mut SettingsUi, on_screen: bool) {
             UiEvent::Changed(id) if id == state.volume => {
                 let volume = ctx.ui.value(id).unwrap_or(0.8).clamp(0.0, 1.0);
                 ctx.world.resource_mut::<Settings>().volume = volume;
+                menu_volume(ctx, volume);
                 if let Some(Music(music)) = ctx.world.get_resource::<Music>().copied() {
                     ctx.audio.set_volume(music, volume * MUSIC_VOLUME, 0.0);
                 }
@@ -785,6 +786,7 @@ fn click(ctx: &mut Ctx, state: &mut SettingsUi, id: UiId) {
 fn apply(ctx: &mut Ctx, settings: &Settings) {
     ctx.input.set_actions(bindings_for(&settings.controls));
     ctx.ui.set_scale(settings.ui_scale);
+    menu_volume(ctx, settings.volume);
 }
 
 /// Switches the string tables to `settings`' language, or English if the

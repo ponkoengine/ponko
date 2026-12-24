@@ -80,7 +80,8 @@ fn name_files(node: &mut FileNode, path: &str) {
         for (key, value) in keys {
             match value {
                 Value::String(name)
-                    if matches!(key.as_str(), "texture" | "font" | "file" | "row") && name.starts_with('.') =>
+                    if matches!(key.as_str(), "texture" | "font" | "sound" | "file" | "row")
+                        && name.starts_with('.') =>
                 {
                     *name = file_beside(path, name);
                 }

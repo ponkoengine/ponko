@@ -576,6 +576,31 @@ pub unsafe extern "C" fn ponko_ctx_ui_set_screen_transition(
     })
 }
 
+/// Opens screen `root` for one `player` (from 0) of a shared screen: while
+/// it is on top only their device moves the focus (Rust
+/// `Ui::set_screen_player`). `UINT32_MAX` makes it everybody's again.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_set_screen_player(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, 0, 1) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_ui_set_screen_player(
+    ctx: *mut PonkoCtx,
+    target: u64,
+    root: u64,
+    player: u32,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        with_ui(ctx, target, |ui| {
+            let root = existing(ui, root)?;
+            ui.set_screen_player(root, (player != u32::MAX).then_some(player as usize));
+            Ok(())
+        })
+    })
+}
+
 /// Writes the transitions screen `root` comes on and goes off with (Rust
 /// `Ui::screen_transition`); either output may be null.
 /// ```

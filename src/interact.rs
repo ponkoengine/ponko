@@ -424,8 +424,18 @@ fn choose_for(ctx: &mut Ctx, state: &mut Interact, user: Entity) {
     let Some(uses) = ctx.world.get::<Uses>(user) else {
         return;
     };
-    let tapped = uses.down.is_none() && ctx.input.action_pressed(&uses.action);
-    let is_down = uses.down.unwrap_or_else(|| ctx.input.action_down(&uses.action)) || tapped;
+    // Alone everybody's devices count, on a shared screen their own.
+    let input = ctx.input.player(uses.player);
+    let (tapped, held) = if ctx.input.any_players() {
+        (input.action_pressed(&uses.action), input.action_down(&uses.action))
+    } else {
+        (
+            ctx.input.action_pressed(&uses.action),
+            ctx.input.action_down(&uses.action),
+        )
+    };
+    let tapped = uses.down.is_none() && tapped;
+    let is_down = uses.down.unwrap_or(held) || tapped;
     // Also a press the last tick's systems made themselves (a script, a bot).
     let pressed = tapped || is_down && uses.was_down == Some(false);
     // The keys belong to a menu while one is up.

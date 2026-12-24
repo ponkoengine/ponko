@@ -147,7 +147,8 @@ def snake(name):
 
 
 def rust_sources():
-    files = list((ROOT / 'src').rglob('*.rs')) + list((ROOT / 'crates/ponko_ecs/src').rglob('*.rs'))
+    folders = ('src', 'crates/ponko_base/src', 'crates/ponko_ecs/src')
+    files = [f for folder in folders for f in (ROOT / folder).rglob('*.rs')]
     return '\n'.join(f.read_text(encoding='utf-8') for f in files)
 
 

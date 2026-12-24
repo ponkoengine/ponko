@@ -43,6 +43,7 @@ pub(crate) mod ime;
 pub(crate) mod joystick;
 pub(crate) mod key_labels;
 pub(crate) mod look;
+mod player;
 pub(crate) mod since;
 pub use backend::{DeviceKey, FakeGamepads, GamepadBackend, GamepadEvents};
 pub use controller::{
@@ -57,6 +58,8 @@ pub use joystick::{
 };
 pub use key_labels::KeyLabels;
 pub use look::LookSettings;
+pub(crate) use player::warn_player;
+pub use player::{KeyboardHalf, PlayerInput};
 pub(crate) mod touch;
 mod touch_desktop;
 mod ui_seen;
@@ -1026,15 +1029,15 @@ impl Input {
     /// With `new_players`, a pad was given to a player or taken from one.
     fn refresh_actions_for(&mut self, new_players: bool) {
         self.touch.resolve_slots(&self.actions);
-        self.actions.refresh(
-            &self.keys,
-            &self.mouse,
-            &self.pads,
-            &self.touch,
-            &self.joysticks,
-            &self.controllers.players,
-            new_players,
-        );
+        let devices = crate::actions::Devices {
+            keys: &self.keys,
+            mouse: &self.mouse,
+            pads: &self.pads,
+            touch: &self.touch,
+            joysticks: &self.joysticks,
+            players: &self.controllers.players,
+        };
+        self.actions.refresh(&devices, new_players);
     }
 
     // --- queries (exposed through Ctx) ---
@@ -1487,7 +1490,7 @@ impl Input {
     /// # }
     /// ```
     pub fn action_down(&self, action: impl crate::actions::ActionRef) -> bool {
-        self.actions.down(action, self.reader)
+        self.actions.down(action, None, self.reader)
     }
 
     /// Whether a named button became held this frame. An unknown name, or
@@ -1503,7 +1506,7 @@ impl Input {
     /// });
     /// ```
     pub fn action_pressed(&self, action: impl crate::actions::ActionRef) -> bool {
-        self.actions.pressed(action, self.reader)
+        self.actions.pressed(action, None, self.reader)
     }
 
     /// Whether all sources of a named button were released this frame.
@@ -1514,7 +1517,7 @@ impl Input {
     /// # }
     /// ```
     pub fn action_released(&self, action: impl crate::actions::ActionRef) -> bool {
-        self.actions.released(action, self.reader)
+        self.actions.released(action, None, self.reader)
     }
 
     /// A named scalar axis, or zero.
@@ -1525,7 +1528,7 @@ impl Input {
     /// # }
     /// ```
     pub fn action_axis(&self, action: impl crate::actions::ActionRef) -> f32 {
-        self.actions.axis_value(action)
+        self.actions.axis_value(action, None)
     }
 
     /// A named vector axis, or zero.
@@ -1536,7 +1539,7 @@ impl Input {
     /// # }
     /// ```
     pub fn action_axis2(&self, action: impl crate::actions::ActionRef) -> Vec2 {
-        self.actions.axis2_value(action)
+        self.actions.axis2_value(action, None)
     }
 
     /// Replace bindings at runtime. Held sources establish a baseline;
@@ -1581,6 +1584,22 @@ impl Input {
     pub fn set_action(&mut self, name: impl Into<String>, action: crate::actions::Action) {
         let name = name.into();
         self.actions.set(name.clone(), action);
+        self.refresh_actions();
+        self.actions.clear_edges(&name);
+    }
+
+    /// [`set_action`](Self::set_action) for one player (from 0) only: the
+    /// rebinding page of a game on a shared screen. The others keep theirs
+    /// ([`ActionMap::for_player`](crate::actions::ActionMap::for_player)).
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn example(ctx: &mut Ctx) {
+    /// ctx.input.set_player_action(1, "jump", Action::button(GamepadButton::East));
+    /// # }
+    /// ```
+    pub fn set_player_action(&mut self, player: usize, name: impl Into<String>, action: crate::actions::Action) {
+        let name = name.into();
+        self.actions.for_player(player).set(name.clone(), action);
         self.refresh_actions();
         self.actions.clear_edges(&name);
     }
