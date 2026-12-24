@@ -10,8 +10,9 @@
 
 use std::mem::{offset_of, size_of};
 
+use ponko::d3::Post;
 use ponko::prelude::{Color, Vec3};
-use ponko::render::{AutoExposure, DepthOfField, Post, PostVolume, SplitToning, Upscaler};
+use ponko::render::{AutoExposure, DepthOfField, PostVolume, SplitToning, Upscaler};
 
 use crate::ctx::ctx_access;
 use crate::descriptors::{Versioned, read_desc, write_desc};

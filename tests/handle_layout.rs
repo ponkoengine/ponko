@@ -37,9 +37,8 @@ fn every_2d_handle_is_its_id_and_nothing_more() {
 #[cfg(feature = "3d")]
 mod three {
     use super::*;
-    use ponko::render::{
-        Compute, Effect, GpuBuffer, InstanceBatch, InstanceCell, Material, Mesh, RenderTarget, Shader,
-    };
+    use ponko::d3::Effect;
+    use ponko::render::{Compute, GpuBuffer, InstanceBatch, InstanceCell, Material, Mesh, RenderTarget, Shader};
     use ponko::terrain::{TerrainTile, TextureArray};
 
     #[test]

@@ -217,7 +217,7 @@ fn output_pass_encodes_scrgb_extended_srgb_pq_and_sdr_as_the_reference_math() {
 
 /// The tone mapping pass of `post.wgsl` (`fs_tonemap`) run on one row of
 /// `input` colors with `post` and HDR output at `headroom`; the row out.
-fn tonemap_row(gpu: &TestGpu, input: &[[f32; 3]], post: &crate::render::Post, headroom: Option<f32>) -> Vec<[f32; 4]> {
+fn tonemap_row(gpu: &TestGpu, input: &[[f32; 3]], post: &crate::d3::Post, headroom: Option<f32>) -> Vec<[f32; 4]> {
     // The lit frame: alpha 1 where models were drawn.
     let texels: Vec<[f32; 4]> = input.iter().map(|c| [c[0], c[1], c[2], 1.0]).collect();
     let width = input.len() as u32;
@@ -386,7 +386,7 @@ fn each_tonemapper_keeps_its_sdr_curve_below_the_knee_and_reaches_the_peak_in_hd
     let headroom = 5.0;
     let knee = super::hdr::HIGHLIGHT_KNEE;
     for tonemap in [Tonemap::Aces, Tonemap::AgX, Tonemap::Neutral, Tonemap::None] {
-        let post = crate::render::Post {
+        let post = crate::d3::Post {
             tonemap,
             ..Default::default()
         };
@@ -439,7 +439,7 @@ fn each_tonemapper_keeps_its_sdr_curve_below_the_knee_and_reaches_the_peak_in_hd
     }
     // A colored highlight keeps its hue: the channels' ratios of the SDR
     // picture (the expansion scales all three by one factor).
-    let post = crate::render::Post {
+    let post = crate::d3::Post {
         tonemap: Tonemap::Neutral,
         ..Default::default()
     };
@@ -459,7 +459,7 @@ fn each_tonemapper_keeps_its_sdr_curve_below_the_knee_and_reaches_the_peak_in_hd
 
 #[test]
 fn hdr_off_leaves_the_post_settings_the_sdr_shader_reads_unchanged() {
-    let post = crate::render::Post::default();
+    let post = crate::d3::Post::default();
     let plain = PostUniform::new(&post, Some(16)).camera(0.1, 500.0);
     for off in [None, Some(f32::NAN)] {
         let same = plain.hdr(off);
