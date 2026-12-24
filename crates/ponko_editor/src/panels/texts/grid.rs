@@ -663,7 +663,8 @@ impl Grid {
             Key::PageDown => (20, 0),
             Key::Home => (isize::MIN, 0),
             Key::End => (isize::MAX, 0),
-            Key::Tab => return self.step((0, if modifiers.shift { -1 } else { 1 }), false, shown),
+            Key::Tab if !modifiers.shift => return self.next(shown),
+            Key::Tab => return self.step((0, -1), false, shown),
             Key::Enter | Key::F2 if !modifiers.any() => {
                 let (key, column) = self.at.clone().unwrap_or_default();
                 self.edit = Edit::of(shown.book, &key, column, None);
@@ -680,6 +681,28 @@ impl Grid {
             _ => return,
         };
         self.step(step, modifiers.shift, shown);
+    }
+
+    /// On to the next cell, from the last of a row to the next row, and from
+    /// the last of all to a new text: whoever types on there would write over
+    /// what they just typed.
+    fn next(&mut self, shown: &Shown<'_>) {
+        let last = self.at.as_ref().and_then(|(key, column)| {
+            let key = shown.book.row(key).filter(|_| *column >= shown.book.tables.len())?;
+            shown.rows.iter().position(|row| *row == key)
+        });
+        match last {
+            None => self.step((0, 1), false, shown),
+            Some(row) if row + 1 < shown.rows.len() => {
+                let first = isize::MIN + 1;
+                self.step((1, first), false, shown);
+                self.step((0, 1), false, shown);
+            }
+            Some(_) => {
+                self.adds = true;
+                self.edit = Some(Edit::new_key());
+            }
+        }
     }
 
     /// Moves the cell that has the keys, or with `longer` the end of what is
@@ -898,7 +921,9 @@ impl Grid {
             }
             acts.push(Act::Set(vec![(edit.column - 1, edit.key.clone(), text)], label));
         }
-        if step != (0, 0) {
+        if went == Some(Went::Right) {
+            self.next(shown);
+        } else if step != (0, 0) {
             self.step(step, false, shown);
         }
     }
