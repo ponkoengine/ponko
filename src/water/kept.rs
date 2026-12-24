@@ -18,7 +18,7 @@ pub(crate) struct WaterShaders {
     computes: Vec<Kept<Compute>>,
 }
 
-struct Kept<H> {
+pub(crate) struct Kept<H> {
     source: String,
     handle: H,
     users: u32,
@@ -26,7 +26,6 @@ struct Kept<H> {
 
 /// A kind of shader the kit keeps.
 pub(crate) trait Shared: GfxHandle + Copy + PartialEq {
-    #[doc(hidden)]
     fn kept(all: &mut WaterShaders) -> &mut Vec<Kept<Self>>;
     fn make(gfx: &mut Graphics, name: &str, source: &str) -> Result<Self, Error>;
 }
