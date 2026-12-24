@@ -2,6 +2,7 @@
 //! the screen, what a widget looks like in a state it isn't in, and to read a
 //! file that changed. A game needs none of it.
 
+use glam::vec2;
 use serde_json::Value;
 
 use super::file::key_order;
@@ -10,6 +11,7 @@ use super::retained::Node;
 use super::widgets_draw::PaintState;
 use super::{Ui, UiId};
 use crate::error::{Error, ErrorKind};
+use crate::camera::Rect;
 
 /// A state that a widget can be shown in ([`Ui::show_state`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -84,6 +86,24 @@ impl Ui {
             let at = b.node.at.clone()?;
             Some(UiFileNode { at, id: b.id })
         })
+    }
+
+    /// The room in `id` for what is in it, as [`rect`](Self::rect) gives its
+    /// box: without its edge and its padding. Children are pinned to the
+    /// sides of this.
+    /// ```no_run
+    /// # fn f(ui: &ponko::ui::Ui, bag: ponko::ui::UiId) {
+    /// let left = ui.inner_rect(bag).map(|room| room.min.x);
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn inner_rect(&self, id: UiId) -> Option<Rect> {
+        let node = self.node(id)?;
+        let own = self.tree.layout(node.layout).ok()?;
+        let (pad, edge, scale) = (own.padding, own.border, self.scale);
+        let min = node.rect.min + vec2(pad.left + edge.left, pad.top + edge.top) * scale;
+        let max = node.rect.max - vec2(pad.right + edge.right, pad.bottom + edge.bottom) * scale;
+        Some(Rect { min, max: max.max(min) })
     }
 
     /// Reads a UI file or a theme file again for everything made from it. A
