@@ -333,6 +333,10 @@ for a `screenshot`, also while it is paused:
 PONKO_OFFSCREEN=1 PONKO_CONTROL=1 PONKO_START_PAUSED=1 cargo run
 ```
 
+It can be measured too: `PONKO_OFFSCREEN=1 PONKO_BENCH=600` prints a
+[benchmark's report](performance.md#benchmark-runs) and quits, and the tools'
+`perf.get` has the times of the frames drawn.
+
 In code it is `draw_offscreen`, which also turns on
 [headless frames](#menus-and-the-ui-headless-frames):
 

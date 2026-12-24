@@ -177,7 +177,7 @@ pub(super) fn render_inspector(inputs: &Inputs<'_>) -> Value {
     let (gpu_timing, cpu_ms, gpu_ms, counts, upload_bytes) = match inputs.source {
         Source::Headless | Source::NotDrawn => {
             let why = match inputs.source {
-                Source::Headless => "headless runs draw nothing",
+                Source::Headless => "headless runs draw nothing (with PONKO_OFFSCREEN=1 they do)",
                 _ => "no frame has been drawn yet",
             };
             for path in ["cpu_ms", "gpu_ms", "counts", "upload_bytes"] {
