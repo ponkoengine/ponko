@@ -189,6 +189,7 @@ pub fn open_asset(editor: &mut Editor, dock: &mut DockState<Tab>, name: &str) {
         AssetKind::Model | AssetKind::Terrain => {
             editor.request(Request::Preview(name.to_string()));
         }
+        AssetKind::Scatter => editor.request(Request::Panel(crate::scatter::SCATTER)),
         _ if is_language(editor, name) => {
             editor.texts.choose(crate::texts::folder_of(name).to_string());
             editor.request(Request::Panel("texts"));
