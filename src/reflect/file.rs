@@ -10,12 +10,21 @@ use crate::error::{Error, ErrorKind};
 impl Ctx {
     /// What this game reflects, for a tool that has its files but not its
     /// code: [`component_list`](super::component_list) with the events
-    /// ([`Events::reflect`](crate::events::Events::reflect)) and, with the
+    /// ([`Events::reflect`](crate::events::Events::reflect)), the game's
+    /// [own settings](crate::Game::project_settings) (`"game_settings"`), the
+    /// project's that code set (`"set_in_code"`) and, with the
     /// `3d` feature, the `ponko:` properties of glTF files (`"gltf"`).
     #[must_use]
     pub fn schema(&self) -> Value {
         let mut schema = super::component_list(&self.world);
         schema["events"] = json!(self.events.schema_items());
+        if let Some(own) = &self.own_settings {
+            schema["game_settings"] = own.schema();
+        }
+        if let Some(project) = &self.project {
+            let set = project.set_in_code.iter().cloned();
+            schema["set_in_code"] = json!(set.collect::<serde_json::Map<_, _>>());
+        }
         #[cfg(feature = "3d")]
         {
             schema["gltf"] = super::name_layers(&self.world, json!(crate::three::gltf_props::convention()));

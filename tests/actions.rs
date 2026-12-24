@@ -388,3 +388,120 @@ fn short_bindings_read_any_controller_and_save_like_the_long_ones() {
         assert_eq!(feed(InputEvent::Key(Key::Left, true)), Vec2::NEG_X);
     });
 }
+
+#[test]
+fn saved_bindings_lie_over_the_defaults_and_new_actions_keep_theirs() {
+    let mut defaults = ActionMap::default();
+    defaults.button("jump", (Key::Space, GamepadButton::South));
+    defaults.button("taunt", Key::T);
+    defaults.move2d("move");
+    let mut map = defaults.clone();
+    map.button("jump", Key::K);
+    map.button("taunt", ());
+    map.for_player(1).button("jump", GamepadButton::East);
+    let saved = map.changes_from(&defaults).to_json().unwrap();
+    let names = |map: &ActionMap| map.iter().map(|(name, _)| name.to_string()).collect::<Vec<_>>();
+    let mut saved = ActionMap::from_json(&saved).unwrap();
+    assert_eq!(names(&saved), ["jump", "taunt"], "`move` is as it was");
+
+    // The update: a new action, on the key the player chose for another.
+    saved.axis("fly", [Key::Q, Key::E]);
+    saved.axis("dash", [Key::Q, Key::E]);
+    defaults.button("dash", (Key::K, GamepadButton::RightTrigger));
+    defaults.axis("throttle", GamepadAxis::RightTrigger);
+    assert_eq!(defaults.apply_saved(&saved), ["dash", "fly"], "another kind, and gone");
+    assert_eq!(defaults.get("jump"), Some(&Action::button(Key::K)));
+    assert_eq!(
+        defaults.player_action(1, "jump"),
+        Some(&Action::button(GamepadButton::East))
+    );
+    assert_eq!(
+        defaults.get("taunt"),
+        Some(&Action::button(())),
+        "unbound stays unbound"
+    );
+    assert_eq!(defaults.get("dash").unwrap().buttons().len(), 2);
+
+    let shared = defaults.shared_bindings();
+    let shared: Vec<_> = shared.iter().map(|s| (&s.input, s.actions.join(" "))).collect();
+    let trigger = PressedInput::from(GamepadButton::RightTrigger);
+    assert_eq!(
+        shared,
+        [(&Key::K.into(), "dash jump".into()), (&trigger, "dash throttle".into())]
+    );
+    assert_eq!(defaults.actions_using(Key::Up), ["move"]);
+}
+
+/// The wheel presses a button once a step and turns an axis by its steps; the
+/// mouse's movement reads like a stick's, the same angle at every frame rate.
+#[test]
+fn the_wheel_and_the_mouse_are_sources_of_actions() {
+    let mut map = ActionMap::default();
+    map.button("next", (WheelStep::Up, Key::E));
+    map.button("tilt", WheelStep::Left);
+    map.axis(
+        "zoom",
+        AxisBinding::Wheel {
+            axis: WheelAxis::Vertical,
+            scale: -0.5,
+        },
+    );
+    let mouse = Axis2Binding::Mouse {
+        scale: 2.0,
+        invert_x: false,
+        invert_y: true,
+    };
+    map.axis2("aim", (mouse, GamepadStick::Right));
+    assert_eq!(ActionMap::from_json(&map.to_json().unwrap()).unwrap(), map);
+    assert_eq!(map.actions_using(WheelStep::Up), ["next"]);
+    let (mut frame, mut turned) = (0, Vec2::ZERO);
+    Game::new("wheel", 320, 240)
+        .headless_frames(true)
+        .setup(move |ctx: &mut Ctx| {
+            ctx.world.insert_resource(Presses::default());
+            ctx.input.set_actions(map.clone());
+        })
+        .sim_system(|ctx: &mut Ctx| {
+            if ctx.input.action_pressed("next") {
+                ctx.world.resource_mut::<Presses>().0 += 1;
+            }
+        })
+        .system(move |ctx: &mut Ctx| {
+            turned += ctx.input.action_axis2("aim") * ctx.time.dt();
+            let presses = ctx.world.resource::<Presses>().0;
+            let wheel = |ctx: &mut Ctx, x, y| ctx.input.feed(InputEvent::MouseWheel(vec2(x, y)));
+            match frame {
+                1 => {
+                    // A notch in two halves, and another whole one.
+                    wheel(ctx, 0.0, 0.5);
+                    wheel(ctx, 0.0, 0.5);
+                    assert!(ctx.input.action_pressed("next"));
+                    assert_eq!(ctx.input.action_axis("zoom"), -0.5);
+                    let pressed: Vec<_> = ctx.input.pressed_this_frame().collect();
+                    assert_eq!(pressed, [WheelStep::Up.into()]);
+                    assert_eq!(ctx.input.action_glyphs("next").to_string(), "Wheel Up");
+                }
+                2 => {
+                    assert!(!ctx.input.action_pressed("next") && !ctx.input.action_down("next"));
+                    assert_eq!(ctx.input.action_axis("zoom"), 0.0);
+                }
+                4 => {
+                    assert_eq!(presses, 1, "one step is one press in the simulation");
+                    wheel(ctx, 1.0, 0.0);
+                    assert!(ctx.input.action_pressed("tilt") && !ctx.input.action_pressed("next"));
+                }
+                6 => {
+                    ctx.input.feed(InputEvent::MouseMotion(vec2(30.0, 10.0)));
+                    let speed = ctx.input.action_axis2("aim");
+                    assert!((speed * ctx.time.dt() - vec2(0.06, -0.02)).length() < 1e-4, "{speed}");
+                }
+                7 => assert_eq!(ctx.input.action_axis2("aim"), Vec2::ZERO),
+                _ => {}
+            }
+            frame += 1;
+        })
+        .run_headless(10);
+}
+
+#[derive(Default)]
+struct Presses(u32);

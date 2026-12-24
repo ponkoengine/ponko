@@ -12,24 +12,24 @@ are written in `STABILITY.md`; here they are again:
 
 | Level | Criteria | What it promises |
 |---|---|---|
-| **proven** | A reference game uses it, and the list of checks (`scripts/checks.yml`) has jobs that play that game on Linux, macOS and Windows: today Coin Dash and Ember Hop, from their packages, headless and in a window. The feature also has automated tests of its own there. What has run so far: the list on macOS, with both packages played headless (the guide's "Check results: macOS"); parts of it on Windows; nothing on Linux yet. | Everything the versions promise, and the reference games' runs guard it: a regression that breaks them shows up in the list of checks before a release. |
-| **tested** | Automated tests in the list of checks (headless, or the offscreen GPU tests) cover it, on at least one platform, but no reference game that the list of checks plays rests on it yet. | Everything the versions promise. What is missing is evidence, not a promise: it may fail in a game, on a platform or a GPU its tests don't reach, and such a failure is a bug. |
-| **experimental** | Its chapter calls it a prototype, a report or experimental, or the part that matters was never checked (on a device, a display, in a browser), whatever tests it has. | Less: its public items are outside the versions' promise (STABILITY.md, "Unstable"): they may change or be removed in any release, without a deprecated step first. Rely on it only with the gaps its chapter names in mind. |
+| **proven** | A reference game uses it, and the list of checks (`scripts/checks.yml`) has jobs that play that game on Linux, macOS and Windows: today Coin Dash and Ember Hop, from their packages, headless and in a window. The feature also has automated tests of its own there. What has run so far: the list on macOS, with both packages played headless (the guide's "Check results: macOS"); parts of it on Windows; nothing on Linux yet. | The reference games' runs guard it: a regression that breaks them shows up in the list of checks before a release. |
+| **tested** | Automated tests in the list of checks (headless, or the offscreen GPU tests) cover it, on at least one platform, but no reference game that the list of checks plays rests on it yet. | What is missing is evidence: it may fail in a game, on a platform or a GPU its tests don't reach, and such a failure is a bug. |
+| **experimental** | Its chapter calls it a prototype, a report or experimental, or the part that matters was never checked (on a device, a display, in a browser), whatever tests it has. | The least: it may change shape or go. Rely on it only with the gaps its chapter names in mind. |
 
 - A level is assigned from what the repository records: the tests in the list
   of checks, which reference games use the feature, and the platforms and
   backends those runs cover. A platform or backend no run covers is not
   claimed; when the evidence is unclear, the lower level is chosen and the
   chapter says what is missing.
-- A page that describes no feature of its own (the introduction, a
-  migration guide, the contributing notes) says it is not a feature.
+- A page that describes no feature of its own (the introduction,
+  the contributing notes) says it is not a feature.
 - A level changes in a pull request that adds the evidence (a test, a
   reference game that uses the feature, a platform in the list of checks) or
   finds it missing, and edits the chapter's first lines.
   `python3 scripts/maturity.py` fails when a chapter or a top-level module
   has no level, and regenerates the list and the module docs (`--write`).
 
-Chapters: 0 proven, 90 tested, 10 experimental.
+Chapters: 0 proven, 94 tested, 10 experimental.
 
 ## Chapters
 
@@ -53,6 +53,8 @@ Chapters: 0 proven, 90 tested, 10 experimental.
 | [Game states: menus, loading, playing, paused](states.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) (title, play, pause and end screens) | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
 | [Events: messages between systems](events.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
 | [The simulation clock](sim-clock.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) (fixed-step rules) | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
+| [Tweens: things on their way](tweens.md) | **tested** | none of the reference games; the 2D template uses it | — |
+| [Sequences: one thing after another](sequences.md) | **tested** | none yet | — |
 | [The entity hierarchy](hierarchy.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) (Ember Hop's prefabs with children) | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
 | [Attachments: things that follow things](attachments.md) | **tested** | none | a reference game that uses it |
 | [Handles: freeing what you made](handles.md) | **tested** | none | a reference game that uses it |
@@ -63,6 +65,7 @@ Chapters: 0 proven, 90 tested, 10 experimental.
 | [Named input actions](actions.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) (Coin Dash rebinds its controls) | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
 | [Controllers: rumble, prompts, motion, players](controllers.md) | **tested** | none | real controllers: rumble, motion and prompts on a device are checked by hand |
 | [Touch: gestures and on-screen controls](touch.md) | **tested** | Coin Dash and Ember Hop have touch controls; a test plays Coin Dash by touch | a run on a touch device: mobile is not a validated platform |
+| [Click and drag things](pointer.md) | **tested** | none | a reference game that uses it |
 | [Camera, text and UI](camera-ui.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) (Ember Hop's following camera, both games' text) | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
 | [Retained game UI](ui.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) (Coin Dash's menus and settings) | screen readers are checked by hand (Screen reader records). Also missing: a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
 | [Menus as files](ui-files.md) | **tested** | Coin Dash (its pause menu) | — |
@@ -89,6 +92,7 @@ Chapters: 0 proven, 90 tested, 10 experimental.
 | [Loading screens: asset groups with progress](loading.md) | **tested** | none | a reference game that uses it |
 | [Streaming: memory budgets and loading without waiting](streaming.md) | **tested** | none | a reference game that uses it |
 | [Data files: tune without restarting](data-files.md) | **tested** | none | a reference game that uses it |
+| [Import settings: what an asset is meant to be](import.md) | **tested** | Ember Hop (one cuts its hero into frames) | — |
 | [Asset sources: assets that don't live in `assets/`](asset-sources.md) | **tested** | none | a reference game that uses it |
 | [Mods: what players can add and change](mods.md) | **tested** | a sample mod for Ember Hop, run by `tests/mod_sample.rs` | a shipped game that loads players' mods |
 | [Scenes and prefabs](scenes.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) (Ember Hop's prefabs, title scene and world save slots) | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
@@ -168,6 +172,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::gfx` | **tested** | [Drawing](drawing.md) |
 | `ponko::handle` | **tested** | [Handles: freeing what you made](handles.md) |
 | `ponko::hierarchy` | **tested** | [The entity hierarchy](hierarchy.md) |
+| `ponko::import` | **tested** | [Import settings: what an asset is meant to be](import.md) |
 | `ponko::input` | **tested** | [Input: keyboard, mouse, gamepads](input.md) |
 | `ponko::interact` | **tested** | its own rustdoc |
 | `ponko::inventory` | **tested** | [Handles: freeing what you made](handles.md) |
@@ -182,12 +187,14 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::particles` | **tested** | [Drawing](drawing.md) |
 | `ponko::perf` | **tested** | [Performance and profiling](profiling.md) |
 | `ponko::planet` | **tested** | its own rustdoc |
+| `ponko::pointer` | **tested** | [Click and drag things](pointer.md) |
 | `ponko::project` | **tested** | [The project file](project.md) |
 | `ponko::random` | **tested** | [Randomness, determinism and saving](determinism.md) |
 | `ponko::reflect` | **tested** | [Reflection: components as JSON](reflection.md) |
 | `ponko::render` | **tested** | [3D: meshes, materials and the sun](3d.md) |
 | `ponko::scenario` | **tested** | its own rustdoc |
 | `ponko::schedule` | **tested** | [Parallel systems](parallel-systems.md) |
+| `ponko::sequence` | **tested** | [Sequences: one thing after another](sequences.md) |
 | `ponko::server` | **tested** | [Dedicated servers](servers.md) |
 | `ponko::sheet` | **tested** | [Sprite sheets, animation, tilemaps](tiles.md) |
 | `ponko::skeleton2d` | **tested** | [2D skeletons: bones, skinned sprites and blending](skeleton2d.md) |
@@ -204,11 +211,13 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::texture` | **tested** | [Drawing](drawing.md) |
 | `ponko::tilemap` | **tested** | [Sprite sheets, animation, tilemaps](tiles.md) |
 | `ponko::timers` | **tested** | its own rustdoc |
+| `ponko::tween` | **tested** | [Tweens: things on their way](tweens.md) |
 | `ponko::ui` | **tested** | [Retained game UI](ui.md) |
 | `ponko::video` | **tested** | [Video: intros and screens in the world](video.md) |
 | `ponko::water` | **tested** | [Water: lakes, rivers and seas](water.md) |
 | `ponko::web` | **tested** | [Web builds: games in the browser](web.md) |
 | `ponko::window` | **tested** | [Window service](window.md) |
+| `ponko::wipe` | **tested** | [Game states: menus, loading, playing, paused](states.md) |
 
 ## Pages that are not a feature
 
@@ -222,13 +231,9 @@ The level each top-level module of `ponko` gives in its rustdoc.
 - [Ponko vs Bevy vs Unity](comparison.md): A comparison with other engines; the levels of the features it names are on their own chapters and in the list of levels.
 - [The C ABI](c-abi.md): The rules for the names, shapes and version of the C ABI (issue #390).
 - [API reference](api.md): Where the API reference is.
+- [Naming](naming.md): Naming rules; nothing to rate.
 - [Performance and benchmarks](performance.md): Benchmarks and how they were measured; the features measured carry their own levels.
 - [Security: what reads untrusted bytes](security.md): Which code reads untrusted bytes and how it is guarded; the features it names carry their own levels.
-- [Naming and compatibility](naming.md): Naming rules and the map of old names; nothing to rate.
-- [Migrating from 0.0.1 to 0.1.0](migrating-to-0.1.md): A migration guide for one release.
-- [What's new in 0.2](release-0.2.md): The release notes of one release.
-- [Migrating from 0.1 to 0.2](migrating-to-0.2.md): A migration guide for one release.
-- [Migrating from 0.2 to 0.3](migrating-to-0.3.md): A migration guide for one release.
 - [Contributing](contributing.md): How to contribute.
 - [GPU regression tests](render-tests.md): How the GPU regression tests are written and run.
 - [Well-known content](known-content.md): How the 3D loader and renderer are checked against content other people made.

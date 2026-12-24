@@ -547,9 +547,8 @@ enum PonkoStatus ponko_ctx_hdr_status(struct PonkoCtx *ctx,
 
 The types only they use (`PonkoHdrOutput`, `PonkoHdrStatus`, ...) are unstable
 with them. The names keep the `ponko_` prefix: when a feature becomes tested or
-proven, its functions lose the note and are covered from then on, without a
-rename. `grep -n "Unstable:" ponko.h` lists them;
-`scripts/experimental-api.txt` in the repository has each one with its reason.
+proven, its functions lose the note, without a rename.
+`grep -n "Unstable:" ponko.h` lists them.
 In Rust the same items keep their names too; STABILITY.md, "Unstable", lists
 them.
 
@@ -565,6 +564,8 @@ where C++ does the same thing another way:
 | `ponko_filter_check` | `with`, `without`, `or_` and `all_of` are C++ types; the query checks them when it runs |
 | `ponko_quat_mul`, `ponko_quat_rotate` | `quat * quat` and `quat * vec3`, inline, with the same results |
 | `ponko_entity_bits` | `ponko::bits(entity)`, inline |
+| `ponko_ctx_spawn_level`, `ponko_ctx_spawn_level_without_saved_objects`, `ponko_ctx_spawn_ldtk_level` | `ctx::spawn_level` and `ctx::spawn_ldtk_level` call `ponko_ctx_spawn_level_ex`, which has every option |
+| `ponko_ui_sounds_default` | `ponko::ui::sounds` starts with the same values |
 | `ponko_text3d_default` | `ponko::text3d{}`: its member initializers are the same defaults |
 | `ponko_game_plugin` | `game::plugin(object)`, for any object with `build(ponko::game&)` and an optional `setup(ponko::ctx&)` |
 | `ponko_ctx_spawn_later` | `ctx::spawn_later` calls `ponko_ctx_spawn_later_entity`, so it can return the new entity |
@@ -691,9 +692,8 @@ or `std::vector` inside), copied in and out.
 
 Most chapters show Rust and C++ side by side. These features exist only in
 Rust today; the chapters say so where they use them.
-`scripts/check-ffi-coverage.py` checks this table against
-`scripts/rust-only.txt`, and that every name still exists in the Rust
-source and has no C function of its own, so a row goes away when its C
+`scripts/check-ffi-coverage.py` checks that every name still exists in the
+Rust source and has no C function of its own, so a row goes away when its C
 binding arrives:
 
 | Rust feature | Where | From C and C++ |
@@ -738,6 +738,7 @@ binding arrives:
 | `Lighting::shadow_splits` | [3D](3d.md#light-and-shadows) | Not bound yet: C and C++ cascades take the default spacing |
 | `Post::motion_blur`, `Post::film_grain`, `Post::film_grain_response` | [3D](3d.md#post-processing) | Not bound yet: C and C++ pictures have no motion blur or film grain (the default) |
 | `WaterGlint::low_sun` | [Water](water.md#a-low-sun) | Not bound yet: C and C++ glints are the same at every sun height (the default) |
+| `WindowSettings::resizable` | [The project file](project.md) | Not bound yet: set `window.resizable` in `ponko.toml`, or give the window equal smallest and largest sizes |
 | `TargetCamera::cull_rect` | [3D](3d.md#what-a-target-camera-has-of-its-own) | Not bound yet: C and C++ target cameras cull with their whole view (the default) |
 | `TargetCamera::mesh_swaps` | [3D](3d.md#what-a-target-camera-has-of-its-own) | Not bound yet: C and C++ target cameras draw every model with its own mesh (the default) |
 | `TargetCamera::layer_reach` | [3D](3d.md#what-a-target-camera-has-of-its-own) | Not bound yet: C and C++ target cameras draw models out to their far plane (the default) |

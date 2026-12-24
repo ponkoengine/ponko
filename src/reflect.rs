@@ -53,8 +53,8 @@ pub(crate) use capture::scratch;
 #[doc(hidden)]
 pub use derived::__derive_reflect;
 pub(crate) use derived::{default_name, name_of, reflect_derived, report_clashes};
-pub(crate) use floats::{f32_json, json_f32};
-use floats::{f64_json, from_json, json_f64, read_json};
+pub(crate) use floats::{f32_json, from_json, json_f32};
+use floats::{f64_json, json_f64, read_json};
 pub(crate) use floats::{to_json, with_short_floats};
 pub use hash::{WorldHashParts, world_hash};
 pub(crate) use migrate::{GAME_VERSION, game_version, migrate as migrate_save};
@@ -96,7 +96,7 @@ pub type JsonMap = serde_json::Map<String, Value>;
 
 use crate::hierarchy::DrawnPoses;
 use crate::schema::{SchemaSource, schema_json};
-use shape::Form;
+pub(crate) use shape::Form;
 
 /// Why a reflection call failed.
 ///
@@ -372,6 +372,9 @@ struct Reflected {
     spawn_at: SpawnAtFn,
     check: CheckFn,
     remove: RemoveFn,
+    /// Makes the world know the type; nothing for field-described
+    /// components, which have an id already.
+    register: fn(&mut World),
     /// `None` for field-described components, whose fields say it.
     form: Option<Form>,
 }
@@ -530,10 +533,28 @@ fn add<T: Component + Serialize + DeserializeOwned>(world: &mut World, name: Opt
         spawn_at: Arc::new(spawn_at::<T>),
         check: Arc::new(check::<T>),
         remove: Arc::new(remove::<T>),
+        register: register::<T>,
         form: Some(Form::of::<T>()),
     });
     if reg.by_name.contains_key(&name) {
         reg.hashers.insert(name, hash::of::<T>());
+    }
+}
+
+fn register<T: Component>(world: &mut World) {
+    world.register::<T>();
+}
+
+/// Makes `world` know the component with Rust type name `type_name`, if it
+/// is reflected or derives `Component`. A world otherwise learns of a type
+/// from its first entity with one.
+pub(crate) fn register_by_type_name(world: &mut World, type_name: &str) {
+    let reflected = registry(world).and_then(|reg| reg.list.iter().find(|c| c.type_name == type_name));
+    if let Some(register) = reflected
+        .map(|c| c.register)
+        .or_else(|| derived::register_of(type_name))
+    {
+        register(world);
     }
 }
 
@@ -605,6 +626,7 @@ fn add_by_file<T: Component, J: Serialize + DeserializeOwned>(world: &mut World,
         }),
         check: Arc::new(how.check),
         remove: Arc::new(remove::<T>),
+        register: register::<T>,
         form: Some(form),
     });
 }
@@ -2237,6 +2259,7 @@ impl WorldReflect for World {
                 }),
                 check: Arc::new(move |v: &Value| k.bytes(None, v).map(drop)),
                 remove: Arc::new(move |w: &mut World, e| w.raw().remove_dynamic(e, id)),
+                register: |_| {},
                 form: None,
             }
         };

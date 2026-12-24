@@ -602,6 +602,11 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
         let mut read = std::mem::zeroed::<PonkoGraphicsQuality>();
         assert_eq!(ponko_ctx_graphics_quality(ctx, &mut read), PONKO_OK);
         assert_eq!(read, before);
+        // The engine's own choice starts from high again.
+        assert_eq!(ponko_ctx_set_auto_graphics_quality(ctx), PONKO_OK);
+        assert_eq!(ponko_ctx_graphics_quality(ctx, &mut read), PONKO_OK);
+        assert_eq!(ponko_graphics_quality_level(&read, &mut level), PONKO_OK);
+        assert_eq!(level, 3);
         assert_eq!(
             ponko_ctx_set_graphics_quality(ctx, std::ptr::null()),
             PONKO_INVALID_ARGUMENT

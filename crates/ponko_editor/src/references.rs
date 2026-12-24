@@ -103,6 +103,8 @@ pub struct Reader<'a> {
     pub renames: &'a Renames,
     /// The files stay where they are: others are used in their place.
     pub stays: bool,
+    /// The names are those of collision layers, not of files.
+    pub layers: bool,
 }
 
 impl Reader<'_> {
@@ -139,7 +141,7 @@ impl Reader<'_> {
         };
         if json {
             let mut all = Vec::new();
-            ways(text, &mut |literal, way| all.push((literal, way)));
+            ways(text, self.layers, &mut |literal, way| all.push((literal, way)));
             let format = [Step::Key("format".into())];
             let format = all.iter().find(|(_, way)| *way == format);
             let format = format.map(|(literal, _)| literal.text.clone()).unwrap_or_default();
@@ -165,6 +167,9 @@ impl Reader<'_> {
         text: &str,
     ) -> Option<(String, String, Sure)> {
         let asset = path.strip_prefix("assets/");
+        if self.layers {
+            return self.layer(asset, kind, way, text);
+        }
         if asset == Some(COOK) {
             return self.rule(way, text);
         }
@@ -229,6 +234,35 @@ impl Reader<'_> {
         Some((names.clone(), new, sure))
     }
 
+    /// The same for a text that names a collision layer.
+    fn layer(&self, asset: Option<&str>, kind: AssetKind, way: &[Step], text: &str) -> Option<(String, String, Sure)> {
+        let (from, to) = self.renames.0.iter().find(|(from, _)| from == text)?;
+        let keys: Vec<&str> = way
+            .iter()
+            .map(|step| match step {
+                Step::Key(key) => key.as_str(),
+                Step::At(_) => "",
+            })
+            .collect();
+        let sure = match (asset, kind) {
+            (None, _) => Sure::Code,
+            (Some("project.json"), _) => {
+                matches!(keys[..], ["physics", "layers", ""] | ["physics", "apart", "", ""]).then_some(Sure::Yes)?
+            }
+            (_, AssetKind::Level | AssetKind::Prefab) => {
+                let (name, fields) = component(way)?;
+                let schema = self.catalog.get(name)?.schema.as_ref()?;
+                let is_layer = |schema: &Value| schema["format"] == "collision-layer";
+                is_marked(schema, schema, fields, 0, &is_layer).then_some(Sure::Yes)?
+            }
+            // A property of a tile, or a name by chance.
+            (_, AssetKind::Tilemap) => Sure::Maybe,
+            (_, AssetKind::Model) => (keys.last() == Some(&"collision_layer")).then_some(Sure::Maybe)?,
+            _ => return None,
+        };
+        Some((from.clone(), to.clone(), sure))
+    }
+
     /// Whether a text there surely is a file's name.
     fn sure(&self, path: &str, kind: AssetKind, way: &[Step], format: &str) -> Sure {
         let known = match kind {
@@ -256,7 +290,11 @@ impl Reader<'_> {
         };
         let Some(known) = known else { return false };
         // The engine's have no texts that look like files and are none.
-        !known.from_game || known.schema.as_ref().is_some_and(|s| is_marked(s, s, fields, 0))
+        !known.from_game
+            || known
+                .schema
+                .as_ref()
+                .is_some_and(|s| is_marked(s, s, fields, 0, &names_file))
     }
 
     /// A rule of `cook.json`: a file, or a pattern with stars.
@@ -283,16 +321,21 @@ fn is_sheet_image(way: &[Step]) -> bool {
     matches!(way, [Step::Key(meta), Step::Key(image)] if meta == "meta" && image == "image")
 }
 
-/// Whether the value there is marked as the name of a file.
-fn is_marked(whole: &Value, schema: &Value, way: &[Step], depth: usize) -> bool {
+/// Whether a schema is that of a file's name.
+fn names_file(schema: &Value) -> bool {
+    schema["x-ponko-asset"].is_string()
+}
+
+/// Whether the schema of the value there is one that `mark` accepts.
+fn is_marked(whole: &Value, schema: &Value, way: &[Step], depth: usize, mark: &dyn Fn(&Value) -> bool) -> bool {
     if depth > 24 {
         return false;
     }
-    let go = |schema: &Value, way: &[Step]| is_marked(whole, schema, way, depth + 1);
+    let go = |schema: &Value, way: &[Step]| is_marked(whole, schema, way, depth + 1, mark);
     if let Some(name) = schema["$ref"].as_str().and_then(|r| r.strip_prefix('#')) {
         return whole.pointer(name).is_some_and(|there| go(there, way));
     }
-    if way.is_empty() && schema["x-ponko-asset"].is_string() {
+    if way.is_empty() && mark(schema) {
         return true;
     }
     let here = match way.first() {
@@ -316,7 +359,7 @@ fn is_marked(whole: &Value, schema: &Value, way: &[Step], depth: usize) -> bool 
 
 /// The texts of a JSON file that could name files, keys included, with the
 /// way to each. A key's way ends with itself.
-fn ways(bytes: &[u8], found: &mut dyn FnMut(Literal, Vec<Step>)) {
+fn ways(bytes: &[u8], all: bool, found: &mut dyn FnMut(Literal, Vec<Step>)) {
     /// An object or a list around the place being read.
     struct Around {
         step: Option<Step>,
@@ -359,8 +402,9 @@ fn ways(bytes: &[u8], found: &mut dyn FnMut(Literal, Vec<Step>)) {
                 i = end;
                 let raw = &bytes[start..end];
                 let is_key = around.last().is_some_and(|top| top.key);
-                // Keys are few and short; of the values, only these.
-                if is_key || raw.contains(&b'.') || around.len() == 1 {
+                // Keys are few and short; of the values, only these can
+                // name a file.
+                if is_key || all || raw.contains(&b'.') || around.len() == 1 {
                     let quoted = &bytes[start - 1..(end + 1).min(bytes.len())];
                     let Ok(text) = serde_json::from_slice::<String>(quoted) else {
                         i += 1;
@@ -369,7 +413,7 @@ fn ways(bytes: &[u8], found: &mut dyn FnMut(Literal, Vec<Step>)) {
                     if let Some(top) = around.last_mut().filter(|_| is_key) {
                         top.step = Some(Step::Key(text.clone()));
                     }
-                    if raw.contains(&b'.') || raw.contains(&b'*') || around.len() == 1 {
+                    if all || raw.contains(&b'.') || raw.contains(&b'*') || around.len() == 1 {
                         let way = around.iter().filter_map(|a| a.step.clone()).collect();
                         let at = start..end;
                         found(Literal { text, at, line }, way);
@@ -453,6 +497,7 @@ mod tests {
             catalog: &catalog,
             renames: &Renames(renames.collect()),
             stays: false,
+            layers: false,
         };
         let found = reader.read(path, kind, text.as_bytes());
         let new = replace(path, text.as_bytes(), &found);
@@ -513,6 +558,7 @@ mod tests {
             catalog: &catalog,
             renames: &Renames(vec![("crab.png".into(), "sea/crab.png".into())]),
             stays: false,
+            layers: false,
         };
         let found = reader.read("assets/ship.glb", AssetKind::Model, &glb);
         let new = replace("assets/ship.glb", &glb, &found);

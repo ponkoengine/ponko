@@ -24,7 +24,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use glam::Vec2;
+use glam::{IVec2, Vec2};
 use ponko_ecs::Entity;
 use serde_json::{Value, json};
 
@@ -1256,6 +1256,10 @@ pub(crate) const METHODS: &[(&str, &str)] = &[
     ),
     ("component.remove", "params: entity, component"),
     (
+        "level.set_tiles",
+        "changes tiles of a level's layer, with their colliders; params: entity (the level's), layer (its number), cells ([[x, y, tileset, tile, flip], …], or [x, y] for none)",
+    ),
+    (
         "resources.list",
         "every reflected resource with its value as JSON (null when it's not in the world)",
     ),
@@ -1843,6 +1847,21 @@ fn why_no_contact(_: &Ctx, _: Entity, _: Entity) -> Vec<String> {
     Vec::new()
 }
 
+/// A cell of `level.set_tiles`, and the tile it gets.
+fn level_cell(cell: &Value) -> Option<(IVec2, Option<crate::tilemap::LevelTile>)> {
+    let list = cell.as_array()?;
+    let at = |i: usize| list.get(i)?.as_i64();
+    let place = IVec2::new(i32::try_from(at(0)?).ok()?, i32::try_from(at(1)?).ok()?);
+    if list.len() == 2 {
+        return Some((place, None));
+    }
+    let mut tile = crate::tilemap::LevelTile::new(u16::try_from(at(2)?).ok()?, u32::try_from(at(3)?).ok()?);
+    if list.len() > 4 {
+        tile.flip = u8::try_from(at(4)?).ok()?;
+    }
+    Some((place, Some(tile)))
+}
+
 fn entity_param(params: &Value) -> Result<Entity, String> {
     param(params, "entity")?
         .as_u64()
@@ -1991,6 +2010,17 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
             let e = entity_param(params)?;
             json!(ctx.world.remove_json(e, str_param(params, "component")?).map_err(err)?)
         }
+        "level.set_tiles" => {
+            let (root, layer) = (entity_param(params)?, param(params, "layer")?.as_u64());
+            let layer = layer.ok_or("`layer` must be the number of a layer")? as usize;
+            let cells = param(params, "cells")?.as_array().ok_or("`cells` must be a list")?;
+            let cells: Option<Vec<_>> = cells.iter().map(level_cell).collect();
+            let cells = cells.ok_or("each cell must be [x, y, tileset, tile, flip] or [x, y]")?;
+            if !ctx.set_level_tiles(root, layer, &cells) {
+                return Err("the level has no such layer, or no such cell or tile".into());
+            }
+            json!(cells.len())
+        }
         "resources.list" => {
             let world = &ctx.world;
             let mut out = serde_json::Map::new();
@@ -2114,7 +2144,7 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
         }
         "texts.language" => {
             let strings = ctx.world.get_resource_mut::<crate::locale::Strings>();
-            let strings = strings.ok_or("this game has loaded no texts (see `Assets::load_strings`)")?;
+            let strings = strings.expect("refused by `unavailable` above");
             if let Some(language) = params.get("language").filter(|v| !v.is_null()) {
                 let code = language.as_str().ok_or("`language` must be a code like \"de\"")?;
                 if !strings.set_language(code) {
@@ -2505,6 +2535,7 @@ mod tests {
         let mut ctx = ctx();
         // Exercise the console handlers. The capabilities tests cover their disabled replies.
         ctx.console.enabled = Some(true);
+        ctx.world.insert_resource(crate::locale::Strings::default());
         for (name, _) in METHODS {
             if *name == "game.quit" || *name == "screenshot" {
                 continue;

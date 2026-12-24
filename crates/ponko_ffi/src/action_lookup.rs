@@ -1,12 +1,12 @@
 //! Reading an action map back (Rust `ActionMap::get` and `ActionMap::iter`)
 //! and changing one installed action (`Input::set_action`).
-use crate::actions::{PonkoActionBinding, PonkoActionMap, PonkoActionSource, action_from_c, pads_to_c};
+use crate::actions::{PonkoActionBinding, PonkoActionMap, PonkoActionSource, action_from_c, map_mut, pads_to_c};
 use crate::ctx::{ctx_access, out, text};
 use crate::perf::write_text;
 use crate::touch::{gesture_axis_to_c, gesture_to_c};
 use crate::{Failure, PonkoCtx, PonkoStatus, boundary, error, invalid};
 use ponko::input::GamepadStick;
-use ponko::prelude::{Action, ActionMap, Axis2Binding, AxisBinding, ButtonBinding};
+use ponko::prelude::{Action, ActionMap, Axis2Binding, AxisBinding, ButtonBinding, PressedInput};
 use std::ffi::c_char;
 
 /// # Safety
@@ -58,6 +58,10 @@ pub(crate) fn action_to_c(action: &Action) -> Result<(u32, Vec<PonkoActionBindin
                             first: gesture_to_c(g),
                             ..source(PONKO_ACTION_GESTURE)
                         },
+                        ButtonBinding::Wheel(step) => PonkoActionBinding {
+                            first: step as u32,
+                            ..source(PONKO_ACTION_WHEEL)
+                        },
                         _ => return Err(invalid("action source is not supported by this ABI")),
                     })
                 })
@@ -94,6 +98,11 @@ pub(crate) fn action_to_c(action: &Action) -> Result<(u32, Vec<PonkoActionBindin
                                 .ok_or_else(|| invalid("action source is not supported by this ABI"))?,
                             deadzone: scale,
                             ..source(PONKO_ACTION_GESTURE_AXIS)
+                        },
+                        AxisBinding::Wheel { axis, scale } => PonkoActionBinding {
+                            first: axis as u32,
+                            deadzone: scale,
+                            ..source(PONKO_ACTION_WHEEL_AXIS)
                         },
                         _ => return Err(invalid("action source is not supported by this ABI")),
                     })
@@ -138,6 +147,16 @@ pub(crate) fn action_to_c(action: &Action) -> Result<(u32, Vec<PonkoActionBindin
                         Axis2Binding::Drag { scale } => PonkoActionBinding {
                             deadzone: scale,
                             ..source(PONKO_ACTION_DRAG)
+                        },
+                        Axis2Binding::Mouse {
+                            scale,
+                            invert_x,
+                            invert_y,
+                        } => PonkoActionBinding {
+                            first: u32::from(invert_x),
+                            second: u32::from(invert_y),
+                            deadzone: scale,
+                            ..source(PONKO_ACTION_MOUSE_MOTION)
                         },
                         _ => return Err(invalid("action source is not supported by this ABI")),
                     })
@@ -239,6 +258,100 @@ pub unsafe extern "C" fn ponko_action_map_get(
         }
         out_kind.write(kind);
         out_count.write(bindings.len());
+        Ok(())
+    })
+}
+
+/// Lays the bindings a player saved over `map`, the game's defaults (Rust
+/// `ActionMap::apply_saved`): actions the save doesn't have keep their
+/// default, one the player unbound stays unbound. `*out_left_out` (may be
+/// null) is how many saved actions were left out, because the game no longer
+/// has them or they are of another kind now.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_action_map_apply_saved(std::ptr::null_mut(), std::ptr::null(), std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// `map` and `saved` null or live, and not the same map; `out_left_out` null
+/// or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_action_map_apply_saved(
+    map: *mut PonkoActionMap,
+    saved: *const PonkoActionMap,
+    out_left_out: *mut usize,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        if std::ptr::eq(map, saved) {
+            return Err(invalid("the saved bindings are the map itself"));
+        }
+        let left_out = map_mut(map)?.apply_saved(map_ref(saved)?).len();
+        if !out_left_out.is_null() {
+            out_left_out.write(left_out);
+        }
+        Ok(())
+    })
+}
+
+/// Takes the actions that are bound as in `defaults` out of `map`, so only
+/// what the player changed is left to save (Rust `ActionMap::changes_from`).
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_action_map_keep_changes(std::ptr::null_mut(), std::ptr::null()) } as u32, 1);
+/// ```
+/// # Safety
+/// `map` and `defaults` null or live, and not the same map.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_action_map_keep_changes(
+    map: *mut PonkoActionMap,
+    defaults: *const PonkoActionMap,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        if std::ptr::eq(map, defaults) {
+            return Err(invalid("the defaults are the map itself"));
+        }
+        let map = map_mut(map)?;
+        *map = map.changes_from(map_ref(defaults)?);
+        Ok(())
+    })
+}
+
+/// The name of the `index`th action of `map` that uses `binding`, a button
+/// source or a gamepad axis (Rust `ActionMap::actions_using`): what a
+/// rebinding page says before it gives a key to another action. Written as
+/// `ponko_action_map_name` does; past the last one it is `PONKO_NOT_FOUND`.
+/// ```
+/// let mut n = 0;
+/// assert_eq!(unsafe { ponko_ffi::ponko_action_map_using(std::ptr::null(), std::ptr::null(), 0, std::ptr::null_mut(), 0, &mut n) } as u32, 1);
+/// ```
+/// # Safety
+/// `map` null or live; `binding` null or readable; `buffer` writable for
+/// `capacity` bytes (or null with capacity 0); `out_len` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_action_map_using(
+    map: *const PonkoActionMap,
+    binding: *const PonkoActionBinding,
+    index: usize,
+    buffer: *mut c_char,
+    capacity: usize,
+    out_len: *mut usize,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let map = map_ref(map)?;
+        if binding.is_null() || out_len.is_null() || (buffer.is_null() && capacity > 0) {
+            return Err(invalid("binding, buffer or out_len is null"));
+        }
+        let scalar = (*binding).kind == PonkoActionSource::PONKO_ACTION_GAMEPAD_AXIS as u32;
+        let input = match action_from_c(u32::from(scalar), binding, 1)? {
+            Action::Axis(list) => list.into_iter().next().map(PressedInput::Axis),
+            other => other.buttons().first().cloned().map(PressedInput::Button),
+        };
+        let input = input.ok_or_else(|| invalid("no source"))?;
+        let using = map.actions_using(input);
+        let name = using
+            .get(index)
+            .ok_or_else(|| error(PonkoStatus::PONKO_NOT_FOUND, "no further action uses it"))?;
+        write_text(buffer, capacity, out_len, name);
         Ok(())
     })
 }

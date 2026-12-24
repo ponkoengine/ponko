@@ -68,6 +68,39 @@ static void action_map_snippet() {
 }
 // ANCHOR_END: action_map
 
+// ANCHOR: saved_bindings
+ponko::action_map default_bindings() {
+    ponko::action_map map;
+    map.move2d("move");
+    map.button("jump", {PONKO_KEY_SPACE, PONKO_GAMEPAD_SOUTH});
+    map.button("dash", {PONKO_KEY_K}); // new in this update: everyone has it
+    return map;
+}
+
+void load_bindings(ponko::ctx& ctx, const std::string& saved_json) {
+    ponko::action_map map = default_bindings();
+    if (!saved_json.empty()) map.apply_saved(ponko::action_map::from_json(saved_json));
+    ctx.set_actions(map);
+}
+
+std::string bindings_to_save(ponko::ctx& ctx) {
+    ponko::action_map changes = ctx.actions();
+    changes.keep_changes(default_bindings());
+    return changes.to_json();
+}
+// ANCHOR_END: saved_bindings
+
+// ANCHOR: wheel_and_mouse
+static ponko::action_map wheel_and_mouse() {
+    ponko::action_map map;
+    map.button("next_weapon", {ponko::wheel_step::up, PONKO_KEY_E});
+    map.axis("zoom", {ponko::wheel_axis::vertical, ponko::action_binding::keys(PONKO_KEY_MINUS, PONKO_KEY_EQUAL)});
+    // The player's sensitivity, and the mouse turned round up and down.
+    map.axis2("aim", {ponko::action_binding::mouse_motion(1.5f, false, true), ponko::stick::right});
+    return map;
+}
+// ANCHOR_END: wheel_and_mouse
+
 // ANCHOR: pressed_this_frame
 // A rebinding prompt: bind whatever button-like input the player presses next.
 static bool rebind_jump(ponko::ctx& ctx) {
@@ -639,6 +672,9 @@ static void count_neighbors(ponko::ctx& ctx) {
     bool facing_left = world.sprite_flip(hero).x;
     // ANCHOR_END: sprite_flip
     (void)facing_left;
+    // ANCHOR: y_sort
+    ctx.set_y_sort(0);
+    // ANCHOR_END: y_sort
     // ANCHOR: immediate
     ctx.clear(ponko::rgb(0.125f, 0.19f, 0.25f));
     ctx.draw(crab, {100, 100});
