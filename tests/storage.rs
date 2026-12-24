@@ -279,7 +279,7 @@ fn json_slots_saved_before_switching_to_binary_still_load_and_are_replaced_on_sa
         // Saving the slot again writes it in binary and drops the JSON file.
         ctx.world.spawn((Health(2),));
         ctx.save_world("old").unwrap();
-        assert_eq!(ctx.storage.list().unwrap(), ["saves/old.save"]);
+        assert_eq!(ctx.storage.list().unwrap(), ["saves/old.about", "saves/old.save"]);
         ctx.load_world("old").unwrap();
         ctx.storage.delete_world("old").unwrap();
         assert!(ctx.storage.world_slots().unwrap().is_empty());

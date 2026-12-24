@@ -156,11 +156,9 @@ pub(super) fn folder(slot: &str) -> String {
     format!("{SLOTS}{slot}{FOLDER}/")
 }
 
-/// The region folder of the slot whose single file is `file`
-/// (`saves/<slot>.<ext>`).
-pub(super) fn folder_of_file(file: &str) -> String {
-    let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
-    format!("{stem}{FOLDER}/")
+/// The manifest of region slot `slot`.
+pub(super) fn manifest_file(slot: &str) -> String {
+    format!("{SLOTS}{slot}{FOLDER}/{MANIFEST}")
 }
 
 /// Whether slot `slot` is a region save (its manifest is there), once the
@@ -253,6 +251,8 @@ struct RegionSave {
     /// than the region save once it is written.
     singles: [String; 2],
     beside: super::Beside,
+    about: super::slots::About,
+    slot: String,
     /// Tests: fail after writing this many files, as a crash would.
     crash_after: Option<usize>,
 }
@@ -265,6 +265,8 @@ fn write_files(whole: &Value, work: RegionSave) -> Result<RegionSaveStats, Error
         folder,
         singles,
         beside,
+        about,
+        slot,
         crash_after,
     } = work;
     let (backend, folder) = (&backend, folder.as_str());
@@ -372,10 +374,11 @@ fn write_files(whole: &Value, work: RegionSave) -> Result<RegionSaveStats, Error
         manifest.replaces.clear();
         write_manifest(&manifest, &mut stats)?;
     }
+    about.of(whole).write(backend, &slot, &backend.read(&manifest_name)?)?;
     Ok(stats)
 }
 
-fn hash_text(bytes: &[u8]) -> String {
+pub(super) fn hash_text(bytes: &[u8]) -> String {
     format!("{:016x}", content_hash(bytes))
 }
 
@@ -500,10 +503,13 @@ pub(super) fn start(
         singles: singles.clone(),
         folder: folder.clone(),
         beside: storage.beside.clone(),
+        about: storage.about(slot),
+        slot: slot.to_string(),
         crash_after,
     };
     let [a, b] = singles;
-    let ticket = storage.queue.ticket(vec![folder, a, b]);
+    let [about, picture] = super::slots::beside(slot);
+    let ticket = storage.queue.ticket(vec![folder, a, b, about, picture]);
     let spare = Arc::clone(&storage.spare);
     Ok(Job::spawn_on_web_page(move || {
         let whole = capture.save();

@@ -570,6 +570,7 @@ fn run_setups(setups: Vec<SetupFn>, ctx: &mut Ctx) -> Result<Vec<SystemFn>, crat
     project::before_setups(ctx);
     let there = ctx.world.len();
     for setup in setups {
+        ctx.follow_save_version();
         frame_fns.extend(setup(ctx)?);
         ctx.apply_commands();
         ctx.follow_settings();
@@ -4484,7 +4485,7 @@ impl Game {
                 observe(&mut ctx, tick_start.elapsed());
             }
         }
-        ctx.save_settings();
+        ctx.before_leaving();
         let report = warmup.map(|_| ctx.perf.report());
         Ok((std::mem::take(&mut ctx.world), report))
     }

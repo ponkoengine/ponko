@@ -75,7 +75,7 @@ pub(super) fn run(game: Game) -> Result<(), Error> {
     let ran = event_loop.run_app(&mut guarded);
     // Not after a panic: who knows what is in them.
     if guarded.panic.0.is_none() {
-        guarded.app.ctx.save_settings();
+        guarded.app.ctx.before_leaving();
     }
     // A panic in a callback (a `load_*` in setup that found no file) goes
     // on from here, where it can unwind: the hook printed its message once.
@@ -383,7 +383,7 @@ impl App {
             }
         } else if self.lifecycle(crate::window::WindowEvent::Suspended) {
             self.frame_in(event_loop);
-            self.ctx.save_settings();
+            self.ctx.before_leaving();
             if !self.ctx.audio.plays_while_hidden() {
                 self.ctx.audio.backend.pause_page(true);
             }
@@ -1041,7 +1041,7 @@ impl ApplicationHandler<UserEvent> for App {
         if self.lifecycle(crate::window::WindowEvent::Suspended) {
             self.frame_in(event_loop);
             // The system may end the app without another word.
-            self.ctx.save_settings();
+            self.ctx.before_leaving();
         }
         #[cfg(target_arch = "wasm32")]
         let _ = event_loop;
