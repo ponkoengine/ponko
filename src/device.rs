@@ -156,7 +156,7 @@ pub(crate) fn asked() -> Option<Device> {
     let device = Device::named(&name);
     if device.is_none() {
         let known = Device::ALL.map(|d| d.name).join(", ");
-        eprintln!("ponko: {ENV}: there is no `{name}`; the devices are {known}");
+        ponko_base::say!(Warn, "{ENV}: there is no `{name}`; the devices are {known}");
     }
     device
 }
@@ -238,7 +238,7 @@ impl Ctx {
         }
         played.before = found;
         if !say.is_empty() {
-            eprintln!("ponko: on a {}:\n       {}", played.device.name, say.join("\n       "));
+            ponko_base::say!(Warn, "on a {}:\n       {}", played.device.name, say.join("\n       "));
         }
     }
 }
