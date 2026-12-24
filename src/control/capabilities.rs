@@ -20,6 +20,7 @@ pub(super) const FEATURES: &[(&str, bool)] = &[
     ("audio", cfg!(feature = "audio")),
     ("inspector", cfg!(feature = "inspector")),
     ("embed", cfg!(feature = "embed")),
+    ("gpu-tests", cfg!(feature = "gpu-tests")),
     ("control-env", cfg!(feature = "control-env")),
     ("web-control", cfg!(feature = "web-control")),
     ("gamepad", cfg!(feature = "gamepad")),

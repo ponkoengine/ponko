@@ -595,7 +595,7 @@ pub fn make_map(units: usize, seed: u64) -> (NavGrid, [Rect; 2]) {
     let mut rng = Rng::new(seed);
     let area = scale * scale;
     let mut blob = |nav: &mut NavGrid, cost: u8, radius: f32| {
-        let c = vec2(rng.range(0.0, size.x as f32), rng.range(0.0, size.y as f32));
+        let c = rng.in_rect(Rect::new(0.0, 0.0, size.x as f32, size.y as f32));
         let r = radius * rng.range(0.6, 1.4);
         for y in (c.y - r).max(0.0) as u32..((c.y + r) as u32).min(size.y) {
             for x in (c.x - r).max(0.0) as u32..((c.x + r) as u32).min(size.x) {
@@ -724,7 +724,7 @@ pub fn start_round(ctx: &mut Ctx) {
         while placed < army {
             let (col, row) = (slot / rows, slot % rows);
             slot += 1;
-            let jitter = vec2(rng.range(-0.8, 0.8), rng.range(-0.8, 0.8));
+            let jitter = vec2(rng.around(0.0, 0.8), rng.around(0.0, 0.8));
             let at = vec2(
                 front - forward * (col as f32 + 0.5) * SPACING,
                 zone.min.y + (row as f32 + 0.5) * SPACING,
@@ -880,7 +880,7 @@ pub fn flight_ticks(from: Vec2, to: Vec2) -> u16 {
 /// cosine, which differ between platforms' math libraries), so every
 /// platform gets the same bits.
 fn jitter(rng: &mut Rng) -> Vec2 {
-    vec2(rng.range(-1.0, 1.0), rng.range(-1.0, 1.0))
+    vec2(rng.around(0.0, 1.0), rng.around(0.0, 1.0))
 }
 
 /// Every tick, on all cores: each unit finds its target and moves; then

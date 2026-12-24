@@ -45,7 +45,7 @@ fn read(file: &str, whole: &Value) -> Option<Language> {
     Some(Language {
         file: file.to_string(),
         title: title.unwrap_or(&code).to_string(),
-        rtl: whole["direction"] == "rtl",
+        rtl: ponko::locale::StringTable::from_json(&whole.to_string()).is_ok_and(|t| t.is_rtl()),
         texts,
         code,
     })

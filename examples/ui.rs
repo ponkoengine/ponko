@@ -48,7 +48,7 @@ fn scene(ctx: &mut Ctx) {
         let at = ctx.mouse_world();
         ctx.world.spawn((d2::Transform::at(at), Sprite::new(crab)));
         let plop = ctx.world.resource::<Scene>().plop;
-        let speed = 0.8 + ctx.random().stream(0).f32() * 0.4;
+        let speed = ctx.random().stream(0).around(1.0, 0.2);
         ctx.audio.play_ex(plop, SoundParams::default().with_speed(speed));
         ctx.world.resource_mut::<Scene>().dropped += 1;
     }

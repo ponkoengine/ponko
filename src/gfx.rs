@@ -212,6 +212,9 @@ pub struct Graphics {
     /// The materials of loaded mesh files, the same way.
     #[cfg(feature = "3d")]
     pub(crate) material_names: crate::reflect::MaterialNames,
+    /// Those of fonts, so a text in a level can name its own.
+    #[cfg(feature = "3d")]
+    pub(crate) font_names: crate::reflect::FontNames,
     pub(crate) renderer: Option<Renderer>,
     /// Why the renderer's GPU is lost, once the game was told: the run ends
     /// after the frame that hears of it (`Ctx::notice_gpu_loss`).
@@ -454,6 +457,44 @@ impl Graphics {
     pub fn measure_text_ex(&mut self, text: &str, font: Font, size: f32) -> Vec2 {
         let scale = self.scale_factor;
         self.text.layout(text, font, size * scale, false) / scale
+    }
+
+    /// Where a caret stands in the one-line `text` drawn at `size`: how far
+    /// from its left edge, before the byte `index` (`text.len()`: after the
+    /// last character). In text that is read from the right it moves left
+    /// as `index` goes up. For a text field that a game draws itself;
+    /// [`text_index_at`](Self::text_index_at) is the way back.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     let name = "Coral";
+    ///     let end = ctx.gfx.text_caret(name, Font::DEFAULT, 20.0, name.len());
+    ///     assert_eq!(end, ctx.gfx.measure_text(name, 20.0).x);
+    ///     assert_eq!(ctx.gfx.text_index_at(name, Font::DEFAULT, 20.0, end), name.len());
+    ///     assert_eq!(ctx.gfx.text_index_at(name, Font::DEFAULT, 20.0, 0.0), 0);
+    /// });
+    /// ```
+    pub fn text_caret(&mut self, text: &str, font: Font, size: f32, index: usize) -> f32 {
+        let scale = self.scale_factor;
+        let index = text.floor_char_boundary(index);
+        self.text.caret_x(text, font, size * scale, index) / scale
+    }
+
+    /// The place between two characters of the one-line `text` that is
+    /// nearest to `x`, measured from its left edge: where a click puts the
+    /// caret (see [`text_caret`](Self::text_caret)).
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn clicked(ctx: &mut Ctx, name: &str, left: f32) -> usize {
+    /// let x = ctx.input.mouse_position().x - left;
+    /// ctx.gfx.text_index_at(name, Font::DEFAULT, 20.0, x)
+    /// # }
+    /// ```
+    pub fn text_index_at(&mut self, text: &str, font: Font, size: f32, x: f32) -> usize {
+        let scale = self.scale_factor;
+        self.text.hit(text, font, size * scale, x * scale)
     }
 
     /// Fills `rect` (world units) with `color`, at draw order `z = 0`.
@@ -766,6 +807,8 @@ impl Graphics {
             crate::error::Error::decode(path, format!("{what}: {}", e.message()))
         })?;
         self.loaded_fonts.insert(origin.clone(), AssetKind::Font, font);
+        #[cfg(feature = "3d")]
+        self.font_names.set(font.0, path, font);
         if let assets::Origin::File(file) = origin {
             self.watcher.watch(path, file, Asset::Font(font.0));
         }
@@ -1668,7 +1711,7 @@ impl Graphics {
         sprite_material_names: crate::reflect::SpriteMaterialNames,
         clip_files: crate::import::ClipFiles,
         #[cfg(feature = "3d")] mesh_names: crate::reflect::MeshNames,
-        #[cfg(feature = "3d")] material_names: crate::reflect::MaterialNames,
+        #[cfg(feature = "3d")] (material_names, font_names): (crate::reflect::MaterialNames, crate::reflect::FontNames),
     ) -> Self {
         Self {
             residency: Default::default(),
@@ -1701,6 +1744,8 @@ impl Graphics {
             mesh_names,
             #[cfg(feature = "3d")]
             material_names,
+            #[cfg(feature = "3d")]
+            font_names,
             renderer: None,
             gpu_lost: None,
             material_files: Default::default(),
@@ -1923,13 +1968,6 @@ impl Graphics {
         if self.default_filter == TextureFilter::Nearest {
             self.set_texture_filter(texture, TextureFilter::Nearest);
         }
-    }
-
-    /// The caret's x in window pixels before byte `index` of the one-line
-    /// `text` drawn at `size` (see [`Text::caret_x`]).
-    pub(crate) fn caret_x(&mut self, text: &str, font: Font, size: f32, index: usize) -> f32 {
-        let scale = self.scale_factor;
-        self.text.caret_x(text, font, size * scale, index) / scale
     }
 
     /// The window-pixel spans that show bytes `lo..hi` of `text` selected
@@ -2252,6 +2290,8 @@ impl Graphics {
             return;
         }
         self.loaded_fonts.release(&[AssetKind::Font], |f| f.0 == id);
+        #[cfg(feature = "3d")]
+        self.font_names.remove(id);
         self.watcher.forget(|a| matches!(a, Asset::Font(f) if *f == id));
     }
 

@@ -49,6 +49,9 @@ its settings screen has a language button.
   `digits` (ten characters for 0 to 9, such as `"٠١٢٣٤٥٦٧٨٩"`) and `font`
   (a font file the engine loads for this language's UI text).
 
+The editor shows all tables side by side and says what is missing or wrong in
+each: see [Translations](new-editor.md#translations).
+
 ## Loading and asking
 
 Load each table in setup. The first one is the **reference language**: its
@@ -133,6 +136,9 @@ With [hot reload](data-files.md) on, an edited table is applied while the
 game runs and keyed labels change at once; a table that doesn't parse keeps
 the old one and prints why.
 
+A sign in a level can hold a key too: `d3::Text` shows the text of the
+current language if its `text` is a key, in the language's font.
+
 ## Keeping translations complete
 
 [`Strings::missing`](https://docs.rs/ponko/latest/ponko/locale/struct.Strings.html#method.missing)
@@ -161,6 +167,10 @@ brackets: `"Play"` becomes `"[Ƥļàý··]"`. Text that isn't localized stays
 plain, and text that a longer translation would push out of its box loses
 its closing bracket. Coin Dash's tests measure every screen's lines in the
 pseudo-locale and check they still fit.
+
+`Strings::PSEUDO_RTL` (`"ar-XB"`) shows the reference language written from
+right to left, with `is_rtl` set: whether a menu turns around is seen before
+there is an Arabic translation.
 
 ## From C and C++
 
