@@ -967,6 +967,8 @@ pub struct Ui {
     pub(super) locale: super::retained_locale::UiLocaleState,
     pub(super) focus: Option<UiId>,
     pub(super) hovered: Option<UiId>,
+    /// What a tool shows in a state it isn't in ([`Ui::show_state`]).
+    pub(super) posed: Vec<(UiId, super::UiPose)>,
     pub(super) pressed: Option<UiId>,
     pub(super) drag: Option<Drag>,
     /// The widget set's state: the open pop-up, the item being dragged, the
@@ -1101,6 +1103,7 @@ impl Default for Ui {
             locale: Default::default(),
             focus: None,
             hovered: None,
+            posed: Vec::new(),
             pressed: None,
             drag: None,
             widgets: Default::default(),

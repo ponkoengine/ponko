@@ -192,10 +192,10 @@ struct Held {
 }
 
 /// A node made from a file.
-struct Built {
+pub(super) struct Built {
     /// What it was made from, without its children.
-    node: FileNode,
-    id: UiId,
+    pub node: FileNode,
+    pub id: UiId,
     /// Where its children go: itself, or a window's content.
     inner: UiId,
     children: Vec<usize>,
@@ -209,13 +209,13 @@ struct Built {
 }
 
 /// A screen made from a file.
-struct Opened {
+pub(super) struct Opened {
     path: String,
-    root: UiId,
+    pub root: UiId,
     /// Its theme: the game's, or one of its own.
     theme: u8,
     /// Its nodes, the root first; empty while the file couldn't be read.
-    built: Vec<Built>,
+    pub built: Vec<Built>,
     values: Vec<Held>,
     /// The values its file gives its parts; the game's go before them.
     given: Vec<Held>,
@@ -265,7 +265,7 @@ struct Wanted {
 pub(super) struct UiFiles {
     /// Whose files are read ([`UiFilesHome`]).
     pub home: Option<u32>,
-    open: Vec<Opened>,
+    pub open: Vec<Opened>,
     /// The files that are parts of others, as they were read.
     pub parts: HashMap<String, Result<Arc<ReadFile>, String>>,
     /// The last of each of them that could be read.

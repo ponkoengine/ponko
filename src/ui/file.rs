@@ -767,6 +767,9 @@ pub(super) struct FileNode {
     /// the part was given instead.
     pub prefix: String,
     pub args: Vec<(String, String)>,
+    /// Where it stands in the file: which child of the root, which child of
+    /// that. `None` for one that comes from a part.
+    pub at: Option<Vec<usize>>,
 }
 
 impl FileNode {
@@ -780,6 +783,7 @@ impl FileNode {
             line: 1,
             prefix: String::new(),
             args: Vec::new(),
+            at: None,
         }
     }
 
@@ -889,7 +893,7 @@ impl ReadFile {
         let empty = FileNode::new(Kind::Panel, place.clone());
         let root = match (root, spot.member("root")) {
             (Some(root @ Value::Object(_)), Some(m)) => {
-                let node = check.node(root, &m.value, place, 0).unwrap_or(empty);
+                let node = check.node(root, &m.value, place, &mut Vec::new()).unwrap_or(empty);
                 if matches!(node.kind, Kind::Tab | Kind::Radio | Kind::Slot) {
                     let what = format!("a file can't start with a \"{}\"", node.kind.name());
                     check.say(m.start, "root", what);
@@ -965,7 +969,9 @@ impl Check<'_> {
         self.problems.push(format!("line {line}: {place}{what}"));
     }
 
-    fn node(&mut self, json: &Value, spot: &Spot, place: String, depth: usize) -> Option<FileNode> {
+    /// `stands`: where it is in the file ([`FileNode::at`]).
+    fn node(&mut self, json: &Value, spot: &Spot, place: String, stands: &mut Vec<usize>) -> Option<FileNode> {
+        let depth = stands.len();
         let Value::Object(map) = json else {
             self.say(
                 spot.span.start,
@@ -1018,6 +1024,7 @@ impl Check<'_> {
         let unknown_kind = map.get("kind").and_then(Value::as_str) != Some(kind.name());
         let mut node = FileNode::new(kind, place);
         node.line = file_text::line_of(self.text, spot.span.start);
+        node.at = Some(stands.clone());
         if kind == Kind::Slot {
             self.slots.push(spot.span.start);
         }
@@ -1047,7 +1054,9 @@ impl Check<'_> {
                     for (i, child) in list.iter().enumerate() {
                         let Some(spot) = member.value.item(i) else { continue };
                         let place = format!("{} > child {}", node.place, i + 1);
-                        let child = self.node(child, spot, place, depth + 1);
+                        stands.push(i);
+                        let child = self.node(child, spot, place, stands);
+                        stands.pop();
                         node.children.extend(child);
                     }
                 }
