@@ -1685,9 +1685,12 @@ impl<'w, Q: QueryData> Query<'w, Q> {
     /// hold many small archetypes or part of a big one, so many small
     /// archetypes use every core too. Use it for heavy per-entity work over
     /// many entities; for a few thousand cheap updates, `for_each` is just as
-    /// fast. A loop of more than one chunk of rows times its first rows and
-    /// stays on the calling thread if the whole loop would take under about
-    /// 50 µs, whatever the number or size of its archetypes: the work
+    /// fast. It begins to help above 512 entities: up to there a loop is one
+    /// chunk and stays on the calling thread, however heavy its work, and a
+    /// chunk is never smaller, so 1,000 entities use two threads. A loop of
+    /// more than one chunk of rows times its first rows and stays on the
+    /// calling thread if the whole loop would take under about 50 µs,
+    /// whatever the number or size of its archetypes: the work
     /// measured decides, not the entity count.
     ///
     /// `f` can't capture `&mut` state (it runs on many threads at once). To

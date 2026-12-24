@@ -159,6 +159,39 @@ pub unsafe extern "C" fn ponko_ctx_text2d(ctx: *mut PonkoCtx, entity: u64, outpu
     })
 }
 
+/// Copies what the text of `entity` says into a NUL-terminated buffer, as
+/// `ponko_ctx_text3d_text` does.
+/// # Safety
+/// `ctx` null or live; `buffer` writable for `capacity` bytes (null only with
+/// capacity 0); `length` null or writable. Outputs must not overlap.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_text2d_text(std::ptr::null_mut(), 0, std::ptr::null_mut(), 0, &mut 0) } as u32, 1);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_text2d_text(
+    ctx: *mut PonkoCtx,
+    entity: u64,
+    buffer: *mut c_char,
+    capacity: usize,
+    length: *mut usize,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract; outputs validated before writes.
+    boundary(|| unsafe {
+        crate::ui_retained::check_output(buffer, capacity, length)?;
+        ctx_access(ctx, |c| {
+            let e = Entity::from_bits(entity);
+            if !c.world.is_alive(e) {
+                return Err(invalid("no such entity"));
+            }
+            let t = c
+                .world
+                .get::<Text>(e)
+                .ok_or_else(|| error(PonkoStatus::PONKO_NOT_FOUND, "entity has no text"))?;
+            crate::ui_retained::copy_string(&t.text, buffer, capacity, length)
+        })
+    })
+}
+
 /// Takes the text off `entity`. A live entity without one is unchanged.
 /// # Safety
 /// `ctx` null or live.

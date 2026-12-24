@@ -6,8 +6,8 @@
 > recorded runs on Linux, macOS and Windows.
 
 The editor is a program of its own that opens, edits and plays 2D and 3D
-levels. It is still being built: terrain and animation graphs are written as
-files or in code for now.
+levels. It is still being built: terrain is made as files or in
+code for now.
 
 ```sh
 ponko editor                 # the start page: new projects and recent ones
@@ -372,6 +372,39 @@ takes the path nearest to it; choose another one there, how fast it goes, whethe
 it turns along, and what it does at the end. [Paths](paths.md) has the rest, for
 your own code too.
 
+## Blocks
+
+Rooms to walk in, without a model: in a 3D level press `B` and build with blocks,
+or take **Add > Block Map**. The panel **Blocks** has the grey ones, which every
+project comes with: cubes, floors, ramps, stairs, walls, doors and windows.
+
+![A house of two storeys, built of grey blocks](images/new-editor-blocks.jpg)
+
+The quickest way to a house: `3` and drag a room, then pick a door and click a
+wall. The wall gives way to it. Walls between two rooms are shared, and stairs
+set against a wall leave it standing.
+
+| | |
+|---|---|
+| `1` | Brush: click, or draw a line of blocks |
+| `2` | Rectangle |
+| `3` | Room: a floor with walls around |
+| `4` | Fill, up to the walls |
+| `5` | Eraser; `⌘` (`Ctrl`) makes one of the brush, the rectangle and the fill |
+| `R` | Turns the block |
+| `E` `Q` | One level up, or down |
+| `H` | Hides what is above the level, to see inside |
+| Right click | Goes on with the block under the pointer |
+| `Shift` | Straight lines and squares; with a click, in place of the block itself |
+
+Blocks go next to or on top of what you point at. `Esc` ends building, and with
+the blocks selected `Tab` goes on.
+
+Put in a **Character** and press **Play** to walk through:
+[Block maps](blocks.md#walking-through-it) has the few lines of code for that.
+Later choose a model file of your own above the blocks: its objects take the
+places of the grey blocks with the same names, and the level stays as it is.
+
 ## Light and sky
 
 With nothing selected, the inspector shows the level itself. In 3D, pick a
@@ -453,6 +486,45 @@ ctx.play_effect("effects/hit.json", at);
 ```
 
 A game that runs plays it the new way as soon as it is saved.
+
+## Animation graphs
+
+An animation graph says which clip of a character plays when: standing, walking,
+running, jumping. Right-click a model in the **Files** panel and choose **Make
+Animation Graph**, or press **Animation Graph** beside the clips on the model's
+page.
+
+![A character that stands, walks, runs and jumps](images/new-editor-graph.jpg)
+
+It starts from a ready arrangement: one that only stands and walks, one that walks,
+runs and jumps, one that aims and walks sideways, one that uses its arms while its
+legs go on. The editor guesses which clip is which from their names; put right
+what it got wrong, and **Begin with It**. The character stands beside the graph and
+moves by it: drag **speed** up and it walks, then runs; press **jump** and it jumps.
+
+- A box is a **state**, an arrow a **transition**. Drag a clip from the list into
+  the empty space for a new state, or onto a state to mix the two by a value. Drag
+  from the edge of a state to another one for a transition.
+- Click an arrow to say when it is taken, in sentences: "speed is over 0.1", "jump
+  happens". The two clips are bars there; drag them to say how long one goes over
+  into the other.
+- The state that plays is lit, and so is the way it takes. A double click on a state
+  goes there. While the game runs and you look at such a character, it is the one in
+  the game that is lit.
+- **Values** that say "How fast it goes" or "Whether it stands on something" follow
+  the character by themselves. The code sets the others:
+  `anim.set("armed", true)`, `anim.fire("wave")`.
+- A **layer** plays over the rest on a part of the body: reloading while running.
+- A yellow mark is on what can't work: a clip that the character doesn't have (after
+  a new export, with the one that is likely meant), a state that nothing leads to, a
+  transition that never comes.
+- States are copied with their transitions, also into another graph. **F** shows all
+  of them, and the magnifying glass finds one.
+
+**Put into the Level** puts the character there, moved by its graph; dragging the
+file into the view does the same. The graph inside the file of a
+[2D skeleton](skeleton2d.md#blending-and-the-state-machine) opens in the same page.
+For the code, see [Its graph](3d.md#its-graph).
 
 ## Shaders
 

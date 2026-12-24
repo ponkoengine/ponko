@@ -319,6 +319,9 @@ pub fn dock_style(ctx: &Context) -> egui_dock::Style {
     style.tab_bar.hline_color = Color32::TRANSPARENT;
     style.tab_bar.corner_radius = CornerRadius::ZERO;
     style.tab_bar.fill_tab_bar = false;
+    // egui_dock 0.22 gives this bar the same id in two floating windows,
+    // which egui stops at in a debug build. The wheel scrolls the tabs.
+    style.tab_bar.show_scroll_bar_on_overflow = false;
     style.tab.hline_below_active_tab_name = false;
     style.tab.spacing = 1.0;
     let top = CornerRadius {

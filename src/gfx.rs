@@ -187,6 +187,9 @@ pub struct Graphics {
     pub(crate) watcher: crate::hot_reload::SharedWatcher,
     /// The same two for the UIs, which can't hold them.
     pub(crate) ui_files: crate::ui::UiFilesHome,
+    /// The buttons that text shows for actions, each with the label it was
+    /// drawn with.
+    pub(crate) glyph_pictures: Vec<(crate::input::Glyph, String, Texture)>,
     /// Textures loaded from files, by where they came from.
     pub(crate) loaded_textures: AssetCache<Texture>,
     /// The textures of level tilesets with a margin or spacing, by the
@@ -236,6 +239,9 @@ pub struct Graphics {
     pub(crate) masked: Vec<ponko_ecs::Entity>,
     /// 2D lighting: the ambient light, normal maps and this frame's lights.
     pub(crate) lights2d: crate::light2d::Lighting2D,
+    /// What the 2D cameras see, noted before the world's sprites, skeletons
+    /// and particles are drawn (`Ctx::note_seen2d`).
+    pub(crate) seen2d: crate::camera2d::Seen2D,
     pub(crate) backdrops: BackdropView,
     /// The values the game's shaders declare.
     pub(crate) declared: crate::shader_api::Declared,
@@ -267,6 +273,9 @@ pub struct Graphics {
     circle: Option<Texture>,
     /// The UI's round borders, by outer radius and width in half pixels.
     rings: std::collections::HashMap<(u16, u16), Texture>,
+    /// The rings made since a test rig that draws them last took them.
+    #[cfg(test)]
+    pub(crate) ring_uploads: Option<Vec<(Texture, Vec<u8>)>>,
     #[cfg(feature = "3d")]
     pub(crate) assets3d: crate::three::Assets3D,
     #[cfg(feature = "3d")]
@@ -1689,7 +1698,7 @@ impl Graphics {
 
     /// How many sprites have been drawn so far this frame, in the world and
     /// on the screen. Shapes such as [`draw_rect`](Self::draw_rect) count
-    /// as one sprite each.
+    /// as one sprite each; entities that no camera sees don't count.
     ///
     /// ```
     /// use ponko::prelude::*;
@@ -1768,6 +1777,7 @@ impl Graphics {
             repeating: Default::default(),
             limited: Default::default(),
             asset_ledger: Default::default(),
+            glyph_pictures: Vec::new(),
             ui_files: crate::ui::UiFilesHome::new(asset_sources.clone(), watcher.clone()),
             asset_sources,
             watcher,
@@ -1797,6 +1807,7 @@ impl Graphics {
             masks: Default::default(),
             masked: Vec::new(),
             lights2d: Default::default(),
+            seen2d: Default::default(),
             backdrops: Default::default(),
             declared: Default::default(),
             shader_statuses: Vec::new(),
@@ -1816,6 +1827,8 @@ impl Graphics {
             white: None,
             circle: None,
             rings: Default::default(),
+            #[cfg(test)]
+            ring_uploads: None,
             #[cfg(feature = "3d")]
             assets3d: Default::default(),
             #[cfg(feature = "3d")]
@@ -2636,24 +2649,19 @@ impl Graphics {
         if let (Some(white), Some(circle)) = (self.white, self.circle)
             && (white.id, circle.id) == (0, 2)
         {
+            #[cfg(test)]
+            if self.ring_uploads.is_some() {
+                let (side, rgba) = ring_rgba(key);
+                let ring = Texture::new(self.headless_textures.make("texture"), side, side);
+                self.ring_uploads.get_or_insert_default().push((ring, rgba));
+                self.rings.insert(key, ring);
+                return ring;
+            }
             // A rig with stand-in textures has no place for another one.
             return circle;
         }
-        let t = {
-            let (r, w) = (f32::from(key.0) * 0.5, f32::from(key.1) * 0.5);
-            let side = (r * 2.0).ceil().max(2.0) as u32;
-            let mut rgba = Vec::with_capacity((side * side * 4) as usize);
-            let middle = Vec2::splat(side as f32 * 0.5);
-            for y in 0..side {
-                for x in 0..side {
-                    let d = (vec2(x as f32 + 0.5, y as f32 + 0.5) - middle).length();
-                    let inside = |r: f32| (r - d + 0.5).clamp(0.0, 1.0);
-                    let alpha = inside(r) - if r > w { inside(r - w) } else { 0.0 };
-                    rgba.extend_from_slice(&[255, 255, 255, (alpha * 255.0) as u8]);
-                }
-            }
-            self.make_texture(side, side, &rgba)
-        };
+        let (side, rgba) = ring_rgba(key);
+        let t = self.make_texture(side, side, &rgba);
         self.rings.insert(key, t);
         t
     }
@@ -2696,6 +2704,23 @@ impl Graphics {
             z,
         );
     }
+}
+
+/// A white ring's pixels, square: its outer radius and width in half pixels.
+fn ring_rgba((radius, width): (u16, u16)) -> (u32, Vec<u8>) {
+    let (r, w) = (f32::from(radius) * 0.5, f32::from(width) * 0.5);
+    let side = (r * 2.0).ceil().max(2.0) as u32;
+    let mut rgba = Vec::with_capacity((side * side * 4) as usize);
+    let middle = Vec2::splat(side as f32 * 0.5);
+    for y in 0..side {
+        for x in 0..side {
+            let d = (vec2(x as f32 + 0.5, y as f32 + 0.5) - middle).length();
+            let inside = |r: f32| (r - d + 0.5).clamp(0.0, 1.0);
+            let alpha = inside(r) - if r > w { inside(r - w) } else { 0.0 };
+            rgba.extend_from_slice(&[255, 255, 255, (alpha * 255.0) as u8]);
+        }
+    }
+    (side, rgba)
 }
 
 /// The circle texture's pixels: a white disc with one pixel of

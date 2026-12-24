@@ -33,6 +33,13 @@ fn asks(call: &str) -> bool {
         )
 }
 
+/// Whether the text before a literal ends in `Uses::on(`, which has the
+/// engine ask for the action.
+fn is_for_use(before: &str) -> bool {
+    let call = before.trim_end().strip_suffix('(');
+    call.is_some_and(|call| call.trim_end().ends_with("Uses::on"))
+}
+
 /// Methods that bind one.
 fn binds(call: &str) -> bool {
     matches!(
@@ -83,12 +90,20 @@ impl Uses {
     fn read(&mut self, file: &str, text: &str) {
         self.loads |= text.contains(".load_actions(") || text.contains("ActionMap::from_json(");
         for (i, line) in text.lines().map(str::trim).enumerate() {
-            if line.contains(".set_actions(") && !line.starts_with("//") {
-                self.replaces.push(Line {
-                    file: file.to_string(),
-                    line: i as u32 + 1,
-                    text: line.to_string(),
-                });
+            if line.starts_with("//") {
+                continue;
+            }
+            let here = || Line {
+                file: file.to_string(),
+                line: i as u32 + 1,
+                text: line.to_string(),
+            };
+            if line.contains(".set_actions(") {
+                self.replaces.push(here());
+            }
+            // A camera rig turns by this action, if there is one.
+            if line.contains(".look_input(") {
+                self.texts.entry("look".into()).or_default().push(here());
             }
         }
         for literal in literals(text.as_bytes(), Lang::Code) {
@@ -108,7 +123,7 @@ impl Uses {
             };
             let before = &text[..literal.at.start.saturating_sub(1)];
             let call = call_before(before);
-            if call.is_some_and(asks) || in_list(before) {
+            if call.is_some_and(asks) || is_for_use(before) || in_list(before) {
                 self.asked.entry(name.clone()).or_default().push(line.clone());
             } else if call.is_some_and(binds) {
                 self.bound.insert(name.clone());
@@ -146,11 +161,14 @@ mod tests {
             ctx.input.action_down("wave");
             println!("hello {}", 1);
             actions! { struct Act { dash = "dash" } }
+            ctx.world.insert(hero, Uses::on("open"));
+            rig.look_input(&ctx.input);
         "#;
         uses.read("src/main.rs", code);
         let there = |name: &str| name == "move";
         let missing: Vec<&str> = uses.missing(there).map(|(name, _)| name).collect();
-        assert_eq!(missing, ["dash", "jump"]);
+        assert_eq!(missing, ["dash", "jump", "open"]);
+        assert_eq!(uses.lines("look").len(), 1, "a rig takes it by itself");
         assert_eq!(uses.lines("fire")[0].line, 2);
         assert!(uses.lines("old").is_empty(), "comments don't count");
     }

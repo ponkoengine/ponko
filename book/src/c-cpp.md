@@ -566,7 +566,7 @@ where C++ does the same thing another way:
 | `ponko_entity_bits` | `ponko::bits(entity)`, inline |
 | `ponko_ctx_spawn_level`, `ponko_ctx_spawn_level_without_saved_objects`, `ponko_ctx_spawn_ldtk_level` | `ctx::spawn_level` and `ctx::spawn_ldtk_level` call `ponko_ctx_spawn_level_ex`, which has every option |
 | `ponko_ui_sounds_default` | `ponko::ui::sounds` starts with the same values |
-| `ponko_text3d_default` | `ponko::text3d{}`: its member initializers are the same defaults |
+| `ponko_text2d_default`, `ponko_text3d_default` | `ponko::text2d{}`, `ponko::text3d{}`: their member initializers are the same defaults |
 | `ponko_game_plugin` | `game::plugin(object)`, for any object with `build(ponko::game&)` and an optional `setup(ponko::ctx&)` |
 | `ponko_ctx_spawn_later` | `ctx::spawn_later` calls `ponko_ctx_spawn_later_entity`, so it can return the new entity |
 | `ponko_ctx_cast_ray_filtered`, `ponko_ctx_overlap_ball` (2D) | `ctx::cast_ray_filtered` and `ctx::overlap_ball` call `ponko_ctx_cast_ray2d_ex` and `ponko_ctx_overlap_circle2d_ex`, which also take the `filter2d`'s collision groups |
@@ -648,9 +648,11 @@ The Rust game's menu and key-press tests (`tests/coin_dash_menus.rs`,
 `tests/coin_dash.rs`) keep their [input scenarios](actions.md#input-scenarios)
 in `examples/coin_dash/scenarios/*.json` and check, on every run, that the
 scenario they built is still the one in the file (`PONKO_UPDATE_SCENARIOS=1`
-rewrites the files after a deliberate change). The C++ test reads the same
-files through `ponko::input_scenario::from_json`, plays them headlessly and
-makes the same assertions, so both games are held to one script:
+rewrites the files after a deliberate change). The C++ test plays the same
+rounds (`session.json`) and makes the same assertions. Its settings screen is
+its own, so its menus have their own file,
+`examples/cpp/coin_dash/scenarios/menus.json`. Both are read through
+`ponko::input_scenario::from_json` and played headlessly:
 
 ```cpp
 {{#include ../../examples/cpp/coin_dash/scenarios.cpp:scenario_file}}
@@ -750,6 +752,7 @@ binding arrives:
 | `TargetCamera::collect_only` | [3D](3d.md#what-a-target-camera-has-of-its-own) | Not bound yet: C and C++ target cameras that are pushed are drawn (the default) |
 | `Material::fog_limit` | [3D](3d.md#sky-and-fog) | Not bound yet: C and C++ materials take the fog in full (the default) |
 | `Material::weathering` | [3D](3d.md#rain-and-snow) | Not bound yet: C and C++ materials take no snow or wetness (the default) |
+| `Material::in_front` | [Meshes and materials](3d.md#meshes-and-materials) | Not bound yet: C and C++ materials are hidden by what is before them (the default) |
 | `Icon::parts` | [3D](3d.md#item-icons) | Not bound yet: C and C++ icons draw one mesh with its part materials |
 | `LightBakeScene::add_world`, `LightBakeScene::add_gltf`, `Graphics::keep_bake_sources`, `Unbaked` | [Baked lighting](3d.md#baked-lighting) | C and C++ components can't be listed by mesh: add each model with `ponko_light_bake_scene_add` (`light_bake_scene::add`), and leave out the ones that shouldn't bake |
 | `Graphics::set_texture_mip_limit`, `Graphics::texture_mip_limit`, `Graphics::video_memory`, `Graphics::gpu_memory` | [3D](3d.md#video-memory-on-small-gpus) | No call limits mip levels or asks the system for the card's memory; the performance report's JSON has the engine's own count (`"gpu_memory"`), and a game can ship smaller textures for small GPUs |

@@ -43,7 +43,7 @@ pub enum UiDevice {
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct Devices {
     /// Said by the game or a tool.
-    said: Option<UiDevice>,
+    pub said: Option<UiDevice>,
     shown: UiDevice,
     next: UiDevice,
     /// How long `next` has been used.

@@ -221,15 +221,18 @@ impl Painter {
     pub(super) fn screen(&self, size: Vec2) -> Screen {
         let mut ctx = Ctx::new(1.0 / 60.0, size);
         ctx.gfx.stand_in_textures();
+        ctx.gfx.ring_uploads = Some(Vec::new());
         let (side, disc) = crate::gfx::Graphics::circle_pixels();
-        Screen {
+        let mut screen = Screen {
             ctx,
             textures: vec![
                 self.texture(1, Some(&[255; 4])),
                 self.texture(Text::ATLAS_SIZE, None),
                 self.texture(side, Some(&disc)),
             ],
-        }
+        };
+        screen.headless_textures();
+        screen
     }
 
     /// The picture of what `screen`'s `Ctx` has drawn into its UI list
@@ -240,6 +243,10 @@ impl Painter {
         // Glyphs made while drawing go into the atlas, as the renderer does.
         for (_, at, glyph, rgba) in screen.ctx.gfx.text.uploads.drain(..) {
             self.write(&screen.textures[1].texture, at, glyph, &rgba);
+        }
+        let rings = screen.ctx.gfx.ring_uploads.as_mut().map(std::mem::take);
+        for (ring, rgba) in rings.unwrap_or_default() {
+            self.upload(screen, ring.id, [ring.width(), ring.height()], &rgba);
         }
         let (sprites, batches) = screen.ctx.gfx.ui_list.finish();
         assert!(!sprites.is_empty(), "the UI drew nothing");
@@ -361,12 +368,20 @@ fn the_panel_example_draws_what_its_hand_built_tree_drew() {
 
     let mut pictures: Vec<Image> = Vec::new();
     let mut step = |name: &str, old_ui: &mut Ui, game: &mut Ctx, input: UiInput| {
+        // The colours fade for a moment: a second later they are there.
+        let later = UiInput {
+            pressed: false,
+            released: false,
+            dt: 1.0,
+            ..input.clone()
+        };
         old_ui.frame(size, &input);
         while let Some(event) = old_ui.next_event() {
             if event == UiEvent::Clicked(old_buy) {
                 old_ui.set_text(old_buy, "Bought!");
             }
         }
+        old_ui.frame(size, &later);
         old.ctx.draw_ui_tree(old_ui, size);
         // The panel's tree gets the same input, then the example's system.
         game.world
@@ -377,6 +392,7 @@ fn the_panel_example_draws_what_its_hand_built_tree_drew() {
         game.world
             .query::<&mut UiPanel3D>()
             .for_each(|p| std::mem::swap(&mut p.ui, &mut ui));
+        ui.frame(size, &later);
         new.ctx.draw_ui_tree(&mut ui, size);
         game.world
             .query::<&mut UiPanel3D>()
@@ -462,8 +478,10 @@ fn mixed_screen(painter: &Painter, scale: f32, immediate_text: f32) -> (Image, [
     (painter.shot(&mut screen, size), rects)
 }
 
-/// The size of the text ink in `rect`: pixels well away from `fill`.
-fn ink(image: &Image, rect: crate::camera::Rect, fill: [u8; 4]) -> Vec2 {
+/// The size of the text ink in `rect`, clear of its round corners: pixels
+/// well away from `fill`.
+fn ink(image: &Image, rect: crate::camera::Rect, scale: f32, fill: [u8; 4]) -> Vec2 {
+    let rect = rect.expand(-6.0 * scale);
     let (mut min, mut max) = (vec2(f32::MAX, f32::MAX), vec2(f32::MIN, f32::MIN));
     for y in rect.min.y as u32..rect.max.y as u32 {
         for x in rect.min.x as u32..rect.max.x as u32 {
@@ -485,7 +503,9 @@ fn immediate_widgets_match_the_retained_ones_at_1x_and_2x() {
     let mut inks = Vec::new();
     for scale in [1.0f32, 2.0] {
         let (image, [panel, button, i_panel, i_button]) = mixed_screen(&painter, scale, 20.0);
-        let inside = |r: crate::camera::Rect| image.pixel(r.min.x as u32 + 3, r.min.y as u32 + 3);
+        // Clear of the round corners.
+        let inset = (6.0 * scale) as u32;
+        let inside = |r: crate::camera::Rect| image.pixel(r.min.x as u32 + inset, r.min.y as u32 + inset);
         let control = Color::rgb(0.5, 0.1, 0.3).to_rgba8();
         let panel_color = Color::rgb(0.1, 0.4, 0.2).to_rgba8();
         // One theme: the same fills.
@@ -503,7 +523,10 @@ fn immediate_widgets_match_the_retained_ones_at_1x_and_2x() {
             "the immediate button ends where it should at {scale}x"
         );
         // One text size: the same ink, to a pixel or two.
-        let (retained, immediate) = (ink(&image, button, control), ink(&image, i_button, control));
+        let (retained, immediate) = (
+            ink(&image, button, scale, control),
+            ink(&image, i_button, scale, control),
+        );
         eprintln!("ink at {scale}x: retained {retained}, immediate {immediate}");
         assert!(
             (retained - immediate).abs().max_element() <= 2.0 * scale,
@@ -523,7 +546,7 @@ fn immediate_widgets_match_the_retained_ones_at_1x_and_2x() {
     // comparison above sees it.
     let (image, [_, button, _, i_button]) = mixed_screen(&painter, 1.0, 10.0);
     let control = Color::rgb(0.5, 0.1, 0.3).to_rgba8();
-    let (retained, immediate) = (ink(&image, button, control), ink(&image, i_button, control));
+    let (retained, immediate) = (ink(&image, button, 1.0, control), ink(&image, i_button, 1.0, control));
     assert!(
         immediate.y < retained.y * 0.7,
         "retained {retained}, immediate {immediate}"

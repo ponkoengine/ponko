@@ -2,11 +2,9 @@
 
 use glam::Vec3;
 
-use crate::random::Rng;
-
 /// A direction of length 1 with the given `y` (the angle around Y random).
 #[cfg(feature = "3d")]
-pub(crate) fn unit_vector(rng: &mut Rng, y: f32) -> Vec3 {
+pub(crate) fn unit_vector(rng: &mut crate::random::Rng, y: f32) -> Vec3 {
     let angle = rng.angle();
     let r = (1.0 - y * y).max(0.0).sqrt();
     Vec3::new(angle.cos() * r, y, angle.sin() * r)

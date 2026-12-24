@@ -31,18 +31,20 @@ pub enum Kind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kit {
     Platformer,
+    TopDown,
 }
 
 /// (path in the generated project, content) of every file of a template.
 pub type Files = &'static [(&'static str, &'static [u8])];
 
 impl Kit {
-    pub const ALL: [Kit; 1] = [Kit::Platformer];
+    pub const ALL: [Kit; 2] = [Kit::Platformer, Kit::TopDown];
 
     /// As `--kit` takes it.
     pub fn name(self) -> &'static str {
         match self {
             Kit::Platformer => "platformer",
+            Kit::TopDown => "top-down",
         }
     }
 

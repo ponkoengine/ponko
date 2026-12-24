@@ -35,7 +35,7 @@
  *
  * Enums (PonkoKey, PonkoMouseButton, PonkoGamepadButton, PonkoGamepadAxis,
  * PonkoControllerFamily, PonkoDeviceKind, PonkoGlyphKind, PonkoConsoleType,
- * PonkoTextAlign3D, PonkoBodyKind, PonkoShapeKind, PonkoShape3DKind, PonkoNetState, PonkoPhase, PonkoService, PonkoHandleKind, PonkoAssetClass, PonkoAssetOwner, PonkoResidencyKind, PonkoAssetState, PonkoAssetGroupState, PonkoAssetGroupKind, PonkoGpuTier, PonkoGpuFeature, PonkoScenarioStatus, PonkoWaterQuality, PonkoWaterReflection, PonkoHookKind, PonkoCloudQuality, PonkoJointChannel, PonkoEventTarget, PonkoCrashReportsMode, PonkoCrashKind, PonkoNavAgentStatus, PonkoFlowStatus, PonkoNavPathResult, PonkoGltfPlay, PonkoToastKind, PonkoToastPlace, PonkoSequenceControl, PonkoPlayerAway, and the
+ * PonkoTextAlign3D, PonkoBodyKind, PonkoShapeKind, PonkoShape3DKind, PonkoNetState, PonkoPhase, PonkoService, PonkoHandleKind, PonkoAssetClass, PonkoAssetOwner, PonkoResidencyKind, PonkoAssetState, PonkoAssetGroupState, PonkoAssetGroupKind, PonkoGpuTier, PonkoGpuFeature, PonkoScenarioStatus, PonkoWaterQuality, PonkoWaterReflection, PonkoHookKind, PonkoCloudQuality, PonkoJointChannel, PonkoEventTarget, PonkoCrashReportsMode, PonkoCrashKind, PonkoNavAgentStatus, PonkoFlowStatus, PonkoFormation, PonkoNavPathResult, PonkoGltfPlay, PonkoToastKind, PonkoToastPlace, PonkoSequenceControl, PonkoPlayerAway, and the
  * PonkoUi* layout and paint enums) are passed as uint32_t.
  * Last-error text is thread-local, borrowed until the next failed call;
  * successful calls leave it unchanged.
@@ -1818,6 +1818,12 @@ typedef enum PonkoNavAgentStatus {
   PONKO_NAV_AGENT_INVALID_SETTINGS = 4,
   PONKO_NAV_AGENT_AS_NEAR_AS_POSSIBLE = 5,
 } PonkoNavAgentStatus;
+
+typedef enum PonkoFormation {
+  PONKO_FORMATION_LOOSE = 0,
+  PONKO_FORMATION_ROWS = 1,
+  PONKO_FORMATION_KEEP = 2,
+} PonkoFormation;
 
 typedef enum PonkoNavPathResult {
   PONKO_NAV_PATH_FOUND = 0,
@@ -8142,6 +8148,18 @@ enum PonkoStatus ponko_ctx_set_nav_avoidance(struct PonkoCtx *ctx,
                                              float weight,
                                              float neighbour_distance);
 
+enum PonkoStatus ponko_ctx_order_move(struct PonkoCtx *ctx,
+                                      const uint64_t *units,
+                                      size_t count,
+                                      struct PonkoVec3 target,
+                                      uint32_t formation,
+                                      uint32_t columns,
+                                      const struct PonkoVec3 *facing,
+                                      bool at_one_speed,
+                                      uint64_t *out_order);
+
+enum PonkoStatus ponko_ctx_order_done(struct PonkoCtx *ctx, uint64_t order, bool *out_done);
+
 enum PonkoStatus ponko_ctx_navmesh_crowd_stats(struct PonkoCtx *ctx,
                                                struct PonkoNavCrowdStats *stats);
 
@@ -10097,6 +10115,12 @@ enum PonkoStatus ponko_ctx_set_text2d(struct PonkoCtx *ctx,
 enum PonkoStatus ponko_ctx_text2d(struct PonkoCtx *ctx,
                                   uint64_t entity,
                                   struct PonkoText2D *output);
+
+enum PonkoStatus ponko_ctx_text2d_text(struct PonkoCtx *ctx,
+                                       uint64_t entity,
+                                       char *buffer,
+                                       size_t capacity,
+                                       size_t *length);
 
 enum PonkoStatus ponko_ctx_remove_text2d(struct PonkoCtx *ctx, uint64_t entity);
 
@@ -12537,6 +12561,22 @@ enum PonkoStatus ponko_ctx_render_icon(struct PonkoCtx *ctx,
                                        const struct PonkoMaterial *materials,
                                        size_t count,
                                        struct PonkoTexture *out_texture);
+
+enum PonkoStatus ponko_ctx_load_effect_file(struct PonkoCtx *ctx, const char *path);
+
+enum PonkoStatus ponko_ctx_play_effect_file2d(struct PonkoCtx *ctx,
+                                              const char *path,
+                                              struct PonkoVec2 at,
+                                              const struct PonkoVec2 *facing,
+                                              const uint64_t *attached_to,
+                                              uint64_t *out_entity);
+
+enum PonkoStatus ponko_ctx_play_effect_file3d(struct PonkoCtx *ctx,
+                                              const char *path,
+                                              struct PonkoVec3 at,
+                                              const struct PonkoVec3 *facing,
+                                              const uint64_t *attached_to,
+                                              uint64_t *out_entity);
 
 /* Unstable: experimental (book/src/net-parts.md) */
 enum PonkoStatus ponko_prediction_new(const void *state,

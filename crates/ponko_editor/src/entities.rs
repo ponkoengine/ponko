@@ -112,6 +112,7 @@ pub fn add_from_menu(editor: &mut Editor, preset: &Preset, place: Option<Place>)
     };
     let parts = (preset.components)();
     let (map, path) = (parts.get("TileMapFile").is_some(), parts.get("Path").is_some());
+    let blocks = parts.get(crate::blocks::NAME).is_some();
     if path && place.is_none() {
         // The first click says where it starts.
         level.selection.clear();
@@ -120,13 +121,21 @@ pub fn add_from_menu(editor: &mut Editor, preset: &Preset, place: Option<Place>)
     }
     // The cells of a map begin where those of others do.
     let place = place.filter(|_| !map).unwrap_or_else(|| level_view::middle(level));
-    let place = if map { Place::Flat(Vec2::ZERO) } else { place };
+    let place = match (map, blocks) {
+        (true, _) => Place::Flat(Vec2::ZERO),
+        (_, true) => Place::Solid(Vec3::ZERO),
+        _ => place,
+    };
     let steps = level.doc.steps();
     let id = add_preset(level, catalog, preset, place);
     order::settle(level, catalog, layers, id, place);
     level.doc.join_since(steps);
     if map {
         editor.tool = crate::painter::TILES;
+        return;
+    }
+    if blocks {
+        editor.tool = crate::blocks::BLOCKS;
         return;
     }
     if path {
@@ -137,8 +146,8 @@ pub fn add_from_menu(editor: &mut Editor, preset: &Preset, place: Option<Place>)
     editor.renaming = Some(Item::Entity(id));
 }
 
-/// Adds an instance of the prefab in `file` to the level in front.
-pub fn add_prefab(editor: &mut Editor, file: &str, place: Option<Place>) {
+/// Adds what `file` is, such as an instance of a prefab, to the level in front.
+pub fn add_file(editor: &mut Editor, file: &str, place: Option<Place>) {
     let (Some(level), Some(project)) = editor.level_and_project() else {
         return;
     };
@@ -889,6 +898,8 @@ pub fn icon(entity: &Entity) -> (&'static str, Look) {
         (i::PATH, Look::Group)
     } else if has("TileMapFile") {
         (i::GRID_NINE, Look::Flat)
+    } else if has(crate::blocks::NAME) {
+        (i::WALL, Look::Solid)
     } else if particles {
         (i::SPARKLE, solid())
     } else if entity
@@ -981,6 +992,7 @@ presets! {
     // As large as the pictures of shapes are: 128 pixels, and the scale makes
     // both smaller.
     3 "Shapes" "Tilemap" GRID_NINE Some(Kind::Flat) => { "TileMapFile": { "path": "" } };
+    7 "Shapes" "Block Map" WALL Some(Kind::Solid) => { "BlockMap": {} };
     10 "Physics" "Solid Ground" BOUNDING_BOX Some(Kind::Flat) => {
         "Transform2D": { "scale": [6.0, 0.5] },
         "Sprite": { "texture": "shape:square" },

@@ -12,6 +12,7 @@ use rayon::prelude::*;
 
 use super::Attachment;
 use super::Skeleton;
+use crate::camera2d::Seen2D;
 use crate::color::Color;
 use crate::ctx::Ctx;
 use crate::ecs::Transform2D;
@@ -172,8 +173,8 @@ fn run_length(n: usize, threads: usize) -> usize {
     n.div_ceil(threads * 4).max(RUN_MIN)
 }
 
-/// Queues every skeleton's visible parts. Out of line and cheap when the
-/// world has no skeleton (one archetype count).
+/// Queues the visible parts of every skeleton that a camera sees. Out of
+/// line and cheap when the world has no skeleton (one archetype count).
 #[inline(never)]
 pub(crate) fn draw_skeletons(ctx: &mut Ctx) {
     draw_skeletons_with(ctx, Spread::Auto);
@@ -202,6 +203,7 @@ pub(crate) fn draw_skeletons_with(ctx: &mut Ctx, spread: Spread) {
         }
         n
     };
+    ctx.note_seen2d();
     let threads = crate::frame_pool::threads();
     let per = match spread {
         // Where each stands is only known one after the other.
@@ -217,7 +219,8 @@ pub(crate) fn draw_skeletons_with(ctx: &mut Ctx, spread: Spread) {
     }
     // Taken out for the frame (moving the vectors allocates nothing).
     let mut d = std::mem::take(ctx.world.resource_mut::<DrawChunks>());
-    let (list, resized) = (&mut ctx.gfx.draw_list, &ctx.gfx.resized);
+    let (list, resized, seen) = (&mut ctx.gfx.draw_list, &ctx.gfx.resized, &ctx.gfx.seen2d);
+    let layers = list.layers();
     if let Some(per) = per {
         d.items.clear();
         let items = &mut d.items;
@@ -253,7 +256,9 @@ pub(crate) fn draw_skeletons_with(ctx: &mut Ctx, spread: Spread) {
                     chunk.clear();
                     let mut scratch = std::mem::take(&mut chunk.scratch);
                     for (e, t, style) in items {
-                        if let Some(s) = world.get::<Skeleton>(*e) {
+                        if let Some(s) = world.get::<Skeleton>(*e)
+                            && is_seen(seen, layers, t, s)
+                        {
                             draw(chunk, &mut scratch, resized, t, s, *style);
                         }
                     }
@@ -275,6 +280,9 @@ pub(crate) fn draw_skeletons_with(ctx: &mut Ctx, spread: Spread) {
             )>()
             .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>()
             .for_each(|(e, t, s, b, m, masked)| {
+                if !is_seen(seen, layers, t, s) {
+                    return;
+                }
                 list.tag(e);
                 list.set_mask(masked.chain);
                 draw(list, scratch, resized, t, s, style(s, b, m));
@@ -293,6 +301,9 @@ pub(crate) fn draw_skeletons_with(ctx: &mut Ctx, spread: Spread) {
             )>()
             .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>()
             .for_each(|(e, t, s, b, m, masked)| {
+                if !is_seen(seen, layers, t, s) {
+                    return;
+                }
                 list.tag(e);
                 list.set_mask(masked.map_or(0, |masked| masked.chain));
                 draw(list, scratch, resized, t, s, style(s, b, m));
@@ -302,6 +313,44 @@ pub(crate) fn draw_skeletons_with(ctx: &mut Ctx, spread: Spread) {
     let world = &ctx.world;
     list.end_tags(|e| Some(crate::ctx::stands_at(world, resized, e)));
     *ctx.world.resource_mut::<DrawChunks>() = d;
+}
+
+/// Whether a camera that draws one of `layers` may see something of skeleton
+/// `s` at `t`: told from its bones, without placing a vertex. Each part lies
+/// in the circles its bones' parts reach.
+fn is_seen(seen: &Seen2D, layers: u32, t: &Transform2D, s: &Skeleton) -> bool {
+    if seen.sees(layers, t.position, t.position) {
+        return true;
+    }
+    let data = s.data();
+    // What clips add to the places of meshes' vertices now.
+    let mut deformed = 0.0f32;
+    for &slot in s.draw_order() {
+        let slot = usize::from(slot);
+        if let Some(offsets) = s.shown(slot).and_then(|a| s.deform(slot, a)) {
+            deformed = offsets.iter().fold(deformed, |most, d| most.max(d.length()));
+        }
+    }
+    let entity = Affine2::from_scale_angle_translation(t.scale, t.rotation, t.position);
+    let (mut min, mut max) = (Vec2::INFINITY, Vec2::NEG_INFINITY);
+    for (bone, &reach) in data.reaches.iter().enumerate() {
+        if reach < 0.0 {
+            continue;
+        }
+        let m = entity * s.bone_matrix(bone);
+        // How far a circle of radius 1 reaches along x and y.
+        let row = |a: f32, b: f32| Vec2::new(a, b).length();
+        let spread = Vec2::new(
+            row(m.matrix2.x_axis.x, m.matrix2.y_axis.x),
+            row(m.matrix2.x_axis.y, m.matrix2.y_axis.y),
+        ) * (reach + deformed);
+        if !(m.translation.is_finite() && spread.is_finite()) {
+            return true;
+        }
+        min = min.min(m.translation - spread);
+        max = max.max(m.translation + spread);
+    }
+    seen.sees(layers, min, max)
 }
 
 /// Copies `chunks`' vertices onto `list` in order, on all cores; `starts`
@@ -901,6 +950,7 @@ mod tests {
         // Fewer under Miri, which runs it a thousand times slower.
         let count = if cfg!(miri) { 24 } else { 300 };
         crate::game::Game::new("chunks", 64, 64).run_headless_with(0, |ctx| {
+            ctx.camera.zoom = 0.1; // all of them in view
             let plain = rig();
             let clipped = masked(&[
                 vec2(0.0, 0.0),

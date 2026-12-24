@@ -24,6 +24,8 @@ pub(crate) struct SkeletonLibrary {
     sources: HashMap<String, (String, Option<String>)>,
     /// Spine atlases read so far, by asset name.
     atlases: HashMap<String, Arc<SpineAtlas>>,
+    /// The text of each graph file that a skeleton file names.
+    graphs: HashMap<String, String>,
     /// Those of `loaded` whose file or images aren't there.
     stand_ins: HashSet<String>,
 }
@@ -39,12 +41,29 @@ fn warn(message: &str) {
 fn parse(world: &mut ponko_ecs::World, name: &str, text: &str, atlas: Option<&str>) -> Result<(), crate::error::Error> {
     let library = library(world);
     let atlas_data = atlas.and_then(|a| library.atlases.get(a).cloned());
-    let data = SkeletonData::from_json_with(text, name, atlas_data.as_deref())?;
+    let whole = graph_name(text).and_then(|graph| with_graph(text, library.graphs.get(&graph)?));
+    let data = SkeletonData::from_json_with(whole.as_deref().unwrap_or(text), name, atlas_data.as_deref())?;
     library
         .sources
         .insert(name.to_string(), (text.to_string(), atlas.map(String::from)));
     library.pending.push((name.to_string(), data));
     Ok(())
+}
+
+/// The graph file that the skeleton in `text` names instead of having one.
+fn graph_name(text: &str) -> Option<String> {
+    if !text.contains("\"graph\"") {
+        return None;
+    }
+    let file: serde_json::Value = serde_json::from_str(text).ok()?;
+    Some(file.get("graph")?.as_str()?.to_string())
+}
+
+/// The skeleton in `text` with the graph in it that it names.
+fn with_graph(text: &str, graph: &str) -> Option<String> {
+    let mut file: serde_json::Value = serde_json::from_str(text).ok()?;
+    file["graph"] = serde_json::from_str(graph).ok()?;
+    Some(file.to_string())
 }
 
 /// The atlas a Spine export at `path` reads: the same name with `.atlas`.
@@ -160,6 +179,29 @@ impl Ctx {
                     Err(e) => return Err(e),
                 }
             }
+        }
+        if let Some(graph) = graph_name(&text)
+            && !library(&mut self.world).graphs.contains_key(&graph)
+        {
+            let key = graph.clone();
+            let read = move |world: &mut ponko_ecs::World, text: &str| {
+                let wrong =
+                    |e: String| crate::error::Error::new(crate::error::ErrorKind::Decode, format!("{key}: {e}"));
+                ponko_anim::graph::file::GraphFile::from_json(text).map_err(wrong)?;
+                let library = library(world);
+                library.graphs.insert(key.clone(), text.to_string());
+                // An edited graph: the files that name it are read again.
+                let readers = library.sources.iter();
+                let readers: Vec<_> = readers
+                    .filter(|(_, (text, _))| graph_name(text).as_deref() == Some(key.as_str()))
+                    .map(|(name, (text, atlas))| (name.clone(), text.clone(), atlas.clone()))
+                    .collect();
+                for (name, text, atlas) in readers {
+                    parse(world, &name, &text, atlas.as_deref())?;
+                }
+                Ok(())
+            };
+            self.assets.load_data(&mut self.world, &graph, Box::new(read))?;
         }
         let name = path.to_string();
         self.assets.load_data(

@@ -2869,6 +2869,45 @@ static void messages() {
     throws([] { ponko::net_messages::loopback(1); });
 }
 
+// A group sent to one spot: everybody gets a place, stands still, and nobody is on another's.
+static void group_orders() {
+    std::vector<ponko::entity> squad;
+    std::uint64_t order = 0;
+    int tick = 0;
+    bool done = false;
+    ponko::game("orders", 1, 1)
+        .fixed_hz(60)
+        .sim_system([&](ponko::ctx& ctx) {
+            if (++tick == 1) CHECK(!ctx.order_done(order));
+            if (tick < 600) return;
+            done = ctx.order_done(order);
+            for (auto a : squad)
+                for (auto b : squad) {
+                    if (a == b) continue;
+                    auto p = ctx.world().get<ponko::transform3d>(a).position;
+                    auto q = ctx.world().get<ponko::transform3d>(b).position;
+                    CHECK(std::hypot(p.x - q.x, p.z - q.z) > 0.5f);
+                }
+        })
+        .run_headless(600, [&](ponko::ctx& ctx) {
+            ponko::nav_sources sources;
+            sources.add_mesh(ponko::mesh_data::plane(20), ponko::transform3d_at({0, 0, 0}));
+            ctx.bake_navmesh(sources);
+            for (int i = 0; i < 6; ++i) {
+                squad.push_back(ctx.world().spawn(ponko::transform3d_at({-6, 0, i * 0.9f})));
+                ctx.set_nav_agent(squad.back());
+            }
+            CHECK(!ctx.order_move(squad, {200, 0, 0}));
+            ponko::arrangement line;
+            line.formation = PONKO_FORMATION_ROWS;
+            line.columns = 3;
+            line.facing = PonkoVec3{0, 0, 1};
+            line.at_one_speed = true;
+            order = ctx.order_move(squad, {4, 0, 2}, line).value();
+        });
+    CHECK(done);
+}
+
 static void navigation_carving() {
     ponko::entity box = 0;
     int tick = 0;
@@ -3078,6 +3117,11 @@ static void effects() {
             ctx.particle_then_despawn(looping);
             throws([&] { ctx.play_effect(ponko::particle_settings().lifetime(0, 1), {0, 0, 0}); });
             throws([&] { ctx.particle_stop(torch); });
+            // From files; one that isn't there throws when it is loaded and plays nothing.
+            throws([&] { ctx.load_effect_file("effects/missing.json"); });
+            CHECK(!ctx.world().alive(ctx.play_effect("effects/missing.json", ponko::vec2{1, 2})));
+            CHECK(!ctx.world().alive(ctx.play_effect("effects/missing.json", ponko::vec3{1, 2, 3})));
+            CHECK(!ctx.world().alive(ctx.play_effect_on(torch, "effects/missing.json", ponko::vec3{1, 2, 3})));
         });
     CHECK(alive_early == 2);
     CHECK(!world.alive(on_torch) && !world.alive(looping));
@@ -3220,7 +3264,7 @@ static void retained_ui_presets() {
         // One theme for the tree and the immediate widgets.
         auto theme = ui.theme();
         CHECK(theme.title_size > theme.text_size && ui.resolved_paint(title).font_size == theme.title_size);
-        theme.accent = {0, 1, 0, 1};
+        theme.accent = theme.border = {0, 1, 0, 1};
         theme.title = {1, 1, 0, 1};
         theme.title_size = 30;
         ui.set_theme(theme);
@@ -3371,8 +3415,13 @@ static void retained_ui() {
         CHECK(ui.text(label) == "Title" && ui.value(volume) == 0.25f);
         CHECK(ui.hit_test({50, 50}) == go && !ui.hit_test({700, 500}));
 
-        // A click is a press, then a release over the same button.
+        // The list's first rows are news of their own.
         auto input = u::default_input();
+        ui.frame(window, input);
+        auto first = ui.events();
+        CHECK(first.size() == 1 && first[0].kind == u::event_kind::rows_shown && first[0].node == list);
+
+        // A click is a press, then a release over the same button.
         input.pointer = {50, 50};
         input.pressed = input.held = true;
         ui.frame(window, input);
@@ -3522,6 +3571,27 @@ static void retained_ui() {
         }
         throws([&] { ui.add_panel(root); });
         throws([&] { ui.add_panel(u::none, u::layout().display(static_cast<u::display>(99))); });
+    });
+}
+
+// Text in the 2D world comes back as it was set, and goes away.
+static void world_text2d() {
+    ponko::game("c++ 2D world text", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
+        const ponko::entity e = ctx.world().spawn(ponko::transform_at({0, 0}));
+        ponko::text2d sign("Shop");
+        ctx.set_text2d(e, sign);
+        const PonkoText2D standard = ponko_text2d_default();
+        CHECK(standard.size == sign.size && standard.halo == sign.halo && standard.align == std::uint32_t(sign.align));
+        const auto shown = ctx.text2d(e);
+        CHECK(shown && shown->text == "Shop" && shown->size == sign.size && shown->halo);
+        PonkoText2D look{};
+        std::size_t length = 0;
+        CHECK(ponko_ctx_text2d(ctx.raw(), e, &look) == PONKO_OK && look.size == sign.size);
+        CHECK(ponko_ctx_text2d_text(ctx.raw(), e, nullptr, 0, &length) == PONKO_OK && length == 4);
+        ctx.remove_text2d(e);
+        CHECK(!ctx.text2d(e));
+        CHECK(ponko_ctx_text2d_text(ctx.raw(), e, nullptr, 0, &length) == PONKO_NOT_FOUND);
+        ctx.remove_audio_source2d(e); // nothing to take off
     });
 }
 
@@ -6640,6 +6710,7 @@ int main() {
     mods();
     code_mods();
     world_text();
+    world_text2d();
     three_d();
     skeletons();
     crowds();
@@ -6686,6 +6757,7 @@ int main() {
     replication();
     navigation();
     navigation_carving();
+    group_orders();
     navigation_save_load();
     particles3d();
     particles2d();

@@ -778,11 +778,13 @@ impl ParticleEmitter2D {
         )
     }
 
-    /// Calls `out` with each living particle as a sprite, in spawn order.
+    /// Calls `out` with each living particle as a sprite, in spawn order, but
+    /// for those that `seen` says no to, given their place and size.
     pub(crate) fn for_each_sprite(
         &self,
         resized: &crate::texture::Resized,
         transform: &Transform2D,
+        seen: impl Fn(Vec2, Vec2) -> bool,
         mut out: impl FnMut(crate::render::batch::SpriteInstance),
     ) {
         use crate::render::batch::{SpriteInstance, uv_region};
@@ -814,11 +816,6 @@ impl ParticleEmitter2D {
                 p.position
             };
             let width = (p.size * s.size_over_life.sample(age) * scale).max(0.0);
-            let mut color = s.color_over_life.sample(age);
-            if p.tint != [255; 4] {
-                let [r, g, b, a] = p.tint.map(|part| f32::from(part) / 255.0);
-                color = Color::rgba(color.r * r, color.g * g, color.b * b, color.a * a);
-            }
             let (mut height, mut angle) = (width * aspect, p.rotation + spin);
             if s.stretch > 0.0 {
                 let way = p.velocity * s.speed_over_life.sample(age);
@@ -826,6 +823,14 @@ impl ParticleEmitter2D {
                     height += way.length() * s.stretch * scale;
                     angle = way.to_angle() + std::f32::consts::FRAC_PI_2 + spin;
                 }
+            }
+            if !seen(position, Vec2::new(width, height)) {
+                continue;
+            }
+            let mut color = s.color_over_life.sample(age);
+            if p.tint != [255; 4] {
+                let [r, g, b, a] = p.tint.map(|part| f32::from(part) / 255.0);
+                color = Color::rgba(color.r * r, color.g * g, color.b * b, color.a * a);
             }
             let mut sprite = SpriteInstance::new(position.into(), [width, height], [0.5, 0.5], angle, color.to_rgba8());
             if animated {
@@ -872,8 +877,10 @@ impl crate::ctx::Ctx {
             .par_for_each(|(emitter, transform, real)| emitter.update(passed.of(real), transform));
     }
 
-    /// Adds every 2D emitter's particles to this frame's sprites.
+    /// Adds every 2D emitter's particles that a camera sees to this frame's
+    /// sprites.
     pub(crate) fn draw_particles2d(&mut self) {
+        self.note_seen2d();
         let mut emitters = self
             .world
             .query::<(&ParticleEmitter2D, &Transform2D, Option<&crate::sprite_mask::Masked>)>()
@@ -882,7 +889,9 @@ impl crate::ctx::Ctx {
             return;
         }
         let white = self.gfx.white_texture();
-        let (draw_list, resized) = (&mut self.gfx.draw_list, &self.gfx.resized);
+        let (draw_list, resized, seen) = (&mut self.gfx.draw_list, &self.gfx.resized, &self.gfx.seen2d);
+        let layers = draw_list.layers();
+        let seen = |at, size| seen.sees_sprite(layers, at, size, Vec2::splat(0.5));
         emitters.for_each(|(emitter, transform, masked)| {
             if emitter.particles.is_empty() {
                 return;
@@ -890,7 +899,7 @@ impl crate::ctx::Ctx {
             draw_list.set_mask(masked.map_or(0, |m| m.chain));
             let (texture, style) = emitter.look(white);
             let z = emitter.settings.z;
-            emitter.for_each_sprite(resized, transform, |sprite| {
+            emitter.for_each_sprite(resized, transform, seen, |sprite| {
                 draw_list.push_styled(texture.id, style, z, sprite);
             });
         });
@@ -1113,8 +1122,8 @@ mod tests {
         local.update(0.0, &at);
         let moved = Transform2D::at(Vec2::new(100.0, 50.0)).scaled(3.0);
         let mut sprites = Vec::new();
-        world.for_each_sprite(&Default::default(), &moved, |s| sprites.push(s));
-        local.for_each_sprite(&Default::default(), &moved, |s| sprites.push(s));
+        world.for_each_sprite(&Default::default(), &moved, |_, _| true, |s| sprites.push(s));
+        local.for_each_sprite(&Default::default(), &moved, |_, _| true, |s| sprites.push(s));
         assert_eq!(sprites[0].pos, [10.0, 20.0]);
         assert_eq!(sprites[0].size, [2.0, 2.0]);
         assert_eq!(sprites[1].pos, [100.0, 50.0]);
@@ -1152,7 +1161,14 @@ mod tests {
         e.update(0.0, &Transform2D::default());
         e.update(0.5, &Transform2D::default());
         let mut sprites = Vec::new();
-        e.for_each_sprite(&Default::default(), &Transform2D::default(), |s| sprites.push(s));
+        e.for_each_sprite(
+            &Default::default(),
+            &Transform2D::default(),
+            |_, _| true,
+            |s| {
+                sprites.push(s);
+            },
+        );
         let s = sprites[0];
         assert_eq!(s.size, [5.0, 5.0], "half size at half life; frames are 32x32");
         assert_eq!(s.color[0], Color::rgb(0.5, 0.5, 0.5).to_rgba8()[0]);

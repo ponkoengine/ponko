@@ -360,12 +360,14 @@ fn texture_arrays_load_their_layers_from_sources() {
         );
         ctx.gfx
             .load_texture_array(&["layers/a.png", "layers/b.png"], TextureKind::Color);
-        let err = ctx
-            .gfx
-            .try_load_texture_array(&["layers/a.png", "layers/small.png"], TextureKind::Color)
-            .unwrap_err();
-        assert_eq!(err.kind(), ErrorKind::Invalid);
-        assert!(err.message().contains("every layer must be the same size"), "{err}");
+        // A smaller one is scaled up, wherever it is in the list.
+        for names in [
+            ["layers/a.png", "layers/small.png"],
+            ["layers/small.png", "layers/a.png"],
+        ] {
+            let array = ctx.gfx.try_load_texture_array(&names, TextureKind::Color).unwrap();
+            assert_eq!((array.width(), array.height(), array.layers()), (4, 4, 2));
+        }
         let err = ctx
             .gfx
             .try_load_texture_array(&["layers/bad.png"], TextureKind::Color)

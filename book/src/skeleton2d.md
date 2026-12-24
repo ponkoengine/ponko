@@ -147,7 +147,7 @@ frame rate. The 3D animator does the same.
 ## Blending and the state machine
 
 A file (or `SkeletonData::set_graph`) can give the skeleton a state
-machine. Its states play a clip or a 1D blend: clips at thresholds of a
+machine. The editor draws it: see [Animation graphs](new-editor.md#animation-graphs). Its states play a clip or a 1D blend: clips at thresholds of a
 float parameter, the two around its value mixed by distance (a walk at 0
 and a run at 1 make a jog at 0.5). Blended clips keep their phase, and the
 state lasts their weighted length, so feet stay in step.
@@ -541,7 +541,9 @@ Beziers are evaluated exactly, not approximated by line segments. A
 rotation goes straight from one key's value to the next: from 350° to 10°
 turns back 340°; key 370° to turn 20° forward.
 
-**`graph`**: `parameters` (each a `name` and one of `"float": 0`,
+**`graph`**: the name of an animation graph file (`"format": "ponko-graph"`), such
+as `"hero/moves.json"`, which several skeletons can share, or the graph itself:
+`parameters` (each a `name` and one of `"float": 0`,
 `"bool": false` or `"trigger": false`), `states`, `transitions` and
 `initial` (default: the first state). A state has a `name`, exactly one of
 `clip` or `blend1d` (`parameter` and `clips`, a list of `[threshold,
@@ -551,9 +553,14 @@ of `{ "greater": [parameter, value] }`, `{ "less": [...] }`,
 `{ "bool": [parameter, value] }` or `{ "trigger": parameter }`, all of
 which must hold), `exit_time` (the source's normalized time it waits for),
 `duration` (crossfade seconds) and `offset` (the next state's starting
-normalized time). `layout` is for a graph editor: where it draws
-each state (`{ "idle": [140, 20], "Any state": [8, 8] }`); the runtime
-ignores it, and `to_json` leaves it out.
+normalized time). `layout` is for the editor: where it draws
+each state (`{ "idle": [140, 20], "Any state": [8, 8] }`), and a value's
+`range` is how far its slider goes. The game ignores both, and `to_json`
+leaves `layout` out.
+
+The graphs of [3D characters](3d.md#its-graph) are the same files and can do more:
+layers, mixing by two values (`blend2d`), values that follow how the character
+moves (`from`), and events of a state. A 2D skeleton refuses those by name.
 
 `SkeletonData::to_json(path)` writes a skeleton in this format, to be
 saved as asset `path` (images are written relative to its folder). It
@@ -700,5 +707,7 @@ machine busy with other builds, where only the minimums could be read:
 drawing 10,000 went from 25.6–26.6 ms to 5.6–8.4 ms at the minimum, and
 the idle machine's 2.7 ms confirms it. The busy-machine medians (up to
 50 ms) were the wait for cores other processes held.
+Skeletons outside every camera's view are still posed, so their events and
+what hangs on their bones go on, but build no vertices.
 Posing, drawing and clipping allocate nothing per frame once warm, apart
 from rayon's job queue taking a new block now and then on all cores.

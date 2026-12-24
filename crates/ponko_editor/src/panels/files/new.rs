@@ -94,9 +94,24 @@ inventory::submit! {
 
 inventory::submit! {
     NewFile {
+        name: "Animation Graph",
+        icon: icons::GRAPH,
+        order: 24,
+        file: "moves",
+        ending: ".json",
+        opens: true,
+        make: |_, _| {
+            let graph = serde_json::json!({ "format": crate::graphs::FORMAT, "states": [] });
+            vec![("", crate::json::write(&graph).into_bytes())]
+        },
+    }
+}
+
+inventory::submit! {
+    NewFile {
         name: "Menu",
         icon: icons::LAYOUT,
-        order: 24,
+        order: 25,
         file: "menu",
         ending: ".json",
         opens: true,

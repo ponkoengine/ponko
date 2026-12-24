@@ -626,9 +626,12 @@ impl Networking {
             let rate = corrected.saturating_sub(counted) as f32 / seconds.max(1.0) as f32;
             self.corrections = (corrected, game_time, rate);
         }
+        if let Some(messages) = &mut self.messages {
+            self.session.introduce(messages, storage);
+        }
         self.message_error = self.messages.as_mut().and_then(|m| m.poll_frame(game_time).err());
         self.session
-            .update(self.messages.as_mut(), &self.replication, game_time, events, storage);
+            .update(self.messages.as_mut(), &self.replication, game_time, events);
         if self.messages.as_ref().is_none_or(NetMessages::is_host) {
             self.session.place_players(&mut self.replication, world, events);
         }

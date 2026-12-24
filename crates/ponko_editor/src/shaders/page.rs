@@ -699,7 +699,7 @@ impl AssetEditor for Page {
         let declared = self.read.as_ref().map(|(_, values)| values.clone()).unwrap_or_default();
         self.follow_checker(ui.ctx(), editor, &text, &declared);
         let flaws = self.checker.last.as_ref().map(|a| a.flaws.clone()).unwrap_or_default();
-        editor.shaders_busy = self.checker.is_behind() && self.checker.last.is_none() || self.preview.is_busy();
+        editor.page_loads |= self.checker.is_behind() || self.preview.is_busy();
         let room = ui.available_size();
         let frame = egui::Frame::new().fill(theme(ui).panel);
         ui.spacing_mut().item_spacing.y = 0.0;

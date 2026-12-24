@@ -636,6 +636,8 @@ mod handle_render_test;
 #[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod icon_render_test;
 #[cfg(all(test, feature = "window", feature = "gpu-tests"))]
+mod in_front_render_test;
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod large_terrain_render_test;
 #[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod legions_render_test;
@@ -900,7 +902,7 @@ pub use crate::three::bake_lighting_gpu;
 pub use crate::three::{
     AmbientOcclusion, AntiAliasing, AutoExposure, AutoExposureResponse, BatchCulling, Blend, Compute, ComputePass,
     Crowd, CrowdAnimation, CrowdClip, CrowdInstance, CrowdLevel, CrowdOptions, DepthOfField, EnvironmentMap,
-    FarCellBuilder, GlobalIllumination, GpuBuffer, GraphicsQuality, Icon, IconPart, InstanceBatch,
+    FarCellBuilder, GlobalIllumination, GpuBuffer, GraphicsQuality, Icon, IconPart, InFront, InstanceBatch,
     InstanceBatchOptions, InstanceLevel, InstancePath, LightShaftMode, Lighting, LodFadeTime, LodGroup, LodHysteresis,
     LodLevel, LodPick, LodRenderer, LodSettings, LodShadow, MAX_CROWD_INSTANCES, MAX_CROWD_LEVELS, MAX_INSTANCE_PATHS,
     Material, MaterialDesc, MaterialInputs, Mesh, MeshCost, MeshData, MeshLevel, MeshLevels, Model, ModelCamera,

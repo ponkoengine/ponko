@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use ponko_ecs::{Component, Entity, HookWorld};
 use serde::{Deserialize, Serialize};
 
+use super::graph_file::{Clips, Machine, Moves};
 use super::{AnimationGraph, AnimationLayer, AnimationState, Animator, JointMask, MAX_EVENTS, Motion, RootMotion};
 use crate::anim::graph::{AnimationEvent, AnimationParameter, ParamId, StateId};
 use crate::error::{Error, ErrorKind, OrPanic};
@@ -62,6 +63,29 @@ const MOST_TOLD: usize = 64;
 /// Before the first [`play`](Self::play) it plays the clip called `idle`,
 /// or else the file's first.
 ///
+/// # A graph
+///
+/// Which clip plays when, how one fades into the next and what is mixed can
+/// be a file, made in the editor without code: an animation graph
+/// ([`with_graph`](Self::with_graph)). The game then says what is going on,
+/// not what to play:
+///
+/// ```no_run
+/// # use ponko::prelude::*;
+/// # fn f(ctx: &mut Ctx, anim: &mut ponko::anim::CharacterAnimator) {
+/// let hero = ctx.gfx.load_character("models/hero.glb").with_graph("graphs/hero.json");
+/// # let (speed, jumps) = (1.0, true);
+/// anim.set("speed", speed);
+/// if jumps {
+///     anim.fire("jump");
+/// }
+/// # }
+/// ```
+///
+/// A value can also follow how the character moves by itself: its speed, or
+/// whether it stands on something. [`play`](Self::play) goes to a state of
+/// the graph, and [`play_once`](Self::play_once) still plays a clip over it.
+///
 /// # When it moves
 ///
 /// The engine advances it each frame, where it advances every [`Animator`]
@@ -94,12 +118,63 @@ pub struct CharacterAnimator {
     fade: f32,
     root_motion: bool,
     root_delta: RootMotion,
+    /// The file that says what plays when.
+    graph: Option<Arc<str>>,
+    /// The graph's values that the game set.
+    values: Vec<(Arc<str>, GraphValue)>,
+    /// What was fired and nothing took yet, and for how long it still counts.
+    fired: Vec<(Arc<str>, f32)>,
+    moves: Moves,
     /// Clips that came to their end since the last tick.
     finished: Vec<Arc<str>>,
     heard: Vec<Arc<str>>,
     live: Option<Live>,
     /// The files couldn't be loaded, and the game was told.
     failed: bool,
+}
+
+/// Seconds that something fired waits for a transition that wants it: a jump
+/// asked for just before landing still comes, one asked for long ago doesn't.
+const WAITS: f32 = 0.2;
+
+/// A value of an animation graph: a number, or whether something is so.
+///
+/// ```
+/// use ponko::anim::GraphValue;
+/// assert_eq!(GraphValue::from(1.5), GraphValue::Number(1.5));
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum GraphValue {
+    /// Whether it is so.
+    Flag(bool),
+    /// How much.
+    Number(f32),
+}
+
+impl From<f32> for GraphValue {
+    fn from(v: f32) -> Self {
+        Self::Number(v)
+    }
+}
+
+impl From<bool> for GraphValue {
+    fn from(v: bool) -> Self {
+        Self::Flag(v)
+    }
+}
+
+/// What a graph does at the moment ([`CharacterAnimator::graph_now`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct GraphNow<'a> {
+    /// The state it is in, or goes to.
+    pub state: &'a str,
+    /// How far through it is; whole loops count.
+    pub through: f64,
+    /// The state it comes from and how much of the new one shows, while one
+    /// fades into the other.
+    pub from: Option<(&'a str, f32)>,
 }
 
 /// A clip that plays once over what loops.
@@ -155,6 +230,8 @@ struct Live {
 #[derive(Debug)]
 pub(crate) struct Library {
     files: Vec<Arc<str>>,
+    /// The graph's file, and what it is for these clips if it can be read.
+    graph: (Option<Arc<str>>, Option<Machine>),
     events: Vec<ClipEvent>,
     mesh: Mesh,
     skeleton: Skeleton,
@@ -171,12 +248,12 @@ pub(crate) struct Library {
 
 /// `name` without what editors put around it: `Armature|walk` is `walk`,
 /// `mixamorig:Hips` is `Hips`.
-fn plain(name: &str) -> &str {
+pub(super) fn plain(name: &str) -> &str {
     name.rsplit(['|', ':']).next().unwrap_or(name)
 }
 
 /// `name` without the number Blender gives a second one: `walk.001`.
-fn unnumbered(name: &str) -> &str {
+pub(super) fn unnumbered(name: &str) -> &str {
     match name.rsplit_once('.') {
         Some((stem, n)) if n.len() == 3 && n.bytes().all(|b| b.is_ascii_digit()) => stem,
         _ => name,
@@ -184,7 +261,7 @@ fn unnumbered(name: &str) -> &str {
 }
 
 /// The place of `name` in `names`: the exact one first.
-fn find<'a>(names: impl Iterator<Item = &'a str> + Clone, name: &str) -> Option<usize> {
+pub(super) fn find<'a>(names: impl Iterator<Item = &'a str> + Clone, name: &str) -> Option<usize> {
     let place = |of: fn(&str) -> &str| names.clone().position(|n| of(n) == name);
     place(|n| n)
         .or_else(|| place(plain))
@@ -198,6 +275,7 @@ impl Library {
         mesh: Mesh,
         skeleton: Skeleton,
         clips: Vec<AnimationClip>,
+        (file, text): (Option<&Arc<str>>, Option<&str>),
     ) -> Result<Self, String> {
         let names: Vec<String> = clips.iter().map(|c| c.name().to_string()).collect();
         let mut on_clip: Vec<_> = clips.iter().map(|c| c.events().to_vec()).collect();
@@ -229,7 +307,28 @@ impl Library {
             let speeds = vec![AnimationParameter::Float(1.0); clips.len()];
             AnimationGraph::new(speeds, states.collect(), Vec::new(), StateId(0)).map_err(|e| e.to_string())
         };
+        let machine = text.and_then(|text| {
+            let clips = Clips {
+                names: &names,
+                clips: &clips,
+                events: &on_clip,
+            };
+            let file = file.map_or("", |f| f);
+            match Machine::new(text, &clips, &skeleton) {
+                Ok(machine) => {
+                    for missing in &machine.missing {
+                        ponko_base::say!(Warn in file, "{file}: {missing}, which {} doesn't have", files[0]);
+                    }
+                    Some(machine)
+                }
+                Err(e) => {
+                    ponko_base::say!(Error in file, "{file}: {e}");
+                    None
+                }
+            }
+        });
         Ok(Self {
+            graph: (file.cloned(), machine),
             looping: graph(true)?,
             once: graph(false)?,
             root: root_joint(&clips, &skeleton),
@@ -249,10 +348,16 @@ impl Library {
 
     /// Tells the game once that nothing is called `name`.
     fn tell(&self, what: &str, name: &str, known: &[String]) {
+        self.say(name, || unknown(what, name, known));
+    }
+
+    /// Says `text` once for `name`.
+    fn say(&self, name: &str, text: impl FnOnce() -> String) {
         let mut told = self.told.lock().unwrap_or_else(PoisonError::into_inner);
         if told.len() < MOST_TOLD && !told.iter().any(|t| t == name) {
             told.push(name.to_string());
-            ponko_base::say!(Warn in &self.files[0], "{}: {}", self.files[0], unknown(what, name, known));
+            let file = self.graph.0.as_ref().unwrap_or(&self.files[0]);
+            ponko_base::say!(Warn in file, "{file}: {}", text());
         }
     }
 
@@ -352,11 +457,160 @@ impl CharacterAnimator {
             fade: FADE,
             root_motion: false,
             root_delta: RootMotion::default(),
+            graph: None,
+            values: Vec::new(),
+            fired: Vec::new(),
+            moves: Moves::default(),
             finished: Vec::new(),
             heard: Vec::new(),
             live: None,
             failed: false,
         }
+    }
+
+    /// Plays what the animation graph in `file` says ("Animation Graph" in
+    /// the editor): its states, and what leads from one to the other. Several
+    /// characters can have one graph. A clip the file names and this
+    /// character lacks is told, and leaves it in the pose it had.
+    ///
+    /// ```
+    /// use ponko::anim::CharacterAnimator;
+    /// let guard = CharacterAnimator::new("models/guard.glb").with_graph("graphs/walker.json");
+    /// assert_eq!(guard.graph(), Some("graphs/walker.json"));
+    /// ```
+    #[must_use]
+    pub fn with_graph(mut self, file: impl Into<Arc<str>>) -> Self {
+        self.set_graph(file.into());
+        self
+    }
+
+    /// Changes the [graph](Self::with_graph); `None` plays clips by name
+    /// again.
+    pub fn set_graph(&mut self, file: impl Into<Option<Arc<str>>>) {
+        let file = file.into();
+        if self.graph != file {
+            self.reload();
+            self.graph = file;
+            self.clip = "".into();
+            self.time = 0.0;
+        }
+    }
+
+    /// The file of its graph.
+    #[must_use]
+    pub fn graph(&self) -> Option<&str> {
+        self.graph.as_deref()
+    }
+
+    fn machine(&self) -> Option<&Machine> {
+        self.live.as_ref()?.library.graph.1.as_ref()
+    }
+
+    /// Tells the graph a value: `anim.set("speed", 3.0)`, or
+    /// `anim.set("armed", true)`. Call it every tick. A name the graph
+    /// doesn't have, or one of the other kind, is told once. A value that
+    /// followed how the character moves is the game's from then on (until
+    /// [`follow_movement`](Self::follow_movement)).
+    pub fn set(&mut self, name: &str, value: impl Into<GraphValue>) {
+        let value = value.into();
+        if matches!(value, GraphValue::Number(v) if !v.is_finite()) {
+            return;
+        }
+        match self.values.iter_mut().find(|(n, _)| **n == *name) {
+            Some((_, was)) if *was == value => return,
+            Some((_, was)) => *was = value,
+            None => self.values.push((name.into(), value)),
+        }
+        if let Some(live) = &mut self.live {
+            live.set(name, value);
+        }
+    }
+
+    /// Says that something happened, for the transitions that wait for it:
+    /// `anim.fire("jump")`. The first that wants it takes it; if none does
+    /// within a fifth of a second it is forgotten.
+    pub fn fire(&mut self, name: &str) {
+        if let Some(live) = &mut self.live
+            && !live.fire(name, true)
+        {
+            return;
+        }
+        match self.fired.iter_mut().find(|(n, _)| **n == *name) {
+            Some((_, left)) => *left = WAITS,
+            None => self.fired.push((name.into(), WAITS)),
+        }
+    }
+
+    /// What the graph's value `name` is now, also one that follows how the
+    /// character moves. `None`: it has no such one, or isn't loaded yet.
+    #[must_use]
+    pub fn value(&self, name: &str) -> Option<GraphValue> {
+        let i = self.machine()?.value(name)?;
+        match self.live.as_ref()?.looping.parameter(i)? {
+            AnimationParameter::Float(v) => Some(GraphValue::Number(v)),
+            AnimationParameter::Bool(v) | AnimationParameter::Trigger(v) => Some(GraphValue::Flag(v)),
+            _ => None,
+        }
+    }
+
+    /// The state its graph is in; without a graph the clip that loops.
+    #[must_use]
+    pub fn state(&self) -> Option<&str> {
+        match self.graph_now(None) {
+            Some(now) => Some(now.state),
+            None => self.live.as_ref().map(|l| plain(&l.library.names[l.index])),
+        }
+    }
+
+    /// What its graph does right now, or the layer of that name. `None`
+    /// without a graph.
+    #[must_use]
+    pub fn graph_now(&self, layer: Option<&str>) -> Option<GraphNow<'_>> {
+        let (machine, live) = (self.machine()?, self.live.as_ref()?);
+        let (animator, states) = match layer {
+            None => (&live.looping, &machine.states[..]),
+            Some(name) => {
+                let i = machine.layer(name)?;
+                (&*live.looping.layers.get(i)?.animator, machine.layer_states(i))
+            }
+        };
+        let from = animator.fades_from();
+        Some(GraphNow {
+            state: states.get(animator.state().0)?,
+            through: animator.normalized_time_f64(),
+            from: from.and_then(|(i, shown)| Some((&**states.get(i)?, shown))),
+        })
+    }
+
+    /// What its graph asks for and this character doesn't have: sentences
+    /// for a tool.
+    pub fn missing(&self) -> impl Iterator<Item = &str> {
+        self.machine()
+            .into_iter()
+            .flat_map(|m| m.missing.iter().map(String::as_str))
+    }
+
+    /// Has the values of its graph that follow how it moves do so again, once
+    /// [`set`](Self::set) took them over, as in a scene that is told.
+    pub fn follow_movement(&mut self) {
+        if let Some(machine) = self.live.as_ref().and_then(|l| l.library.graph.1.as_ref()) {
+            self.values.retain(|(name, _)| !machine.does_follow(name));
+        }
+    }
+
+    /// Whether its graph has values that follow how it moves.
+    pub(crate) fn follows(&self) -> bool {
+        self.machine().is_some_and(Machine::follows)
+    }
+
+    /// How it moved in the last `dt` seconds, for those values.
+    pub(crate) fn moved(&mut self, by: super::graph_file::Walk, dt: f32) {
+        self.moves.take(by, dt);
+    }
+
+    /// Where it was when that was asked last.
+    pub(crate) fn was_at(&mut self, now: glam::Vec3) -> Option<glam::Vec3> {
+        self.moves.at.replace(now)
     }
 
     /// [`add_clips`](Self::add_clips) while building it.
@@ -448,7 +702,16 @@ impl CharacterAnimator {
 
     /// Loops `clip` from now on. If it already does nothing happens, so call
     /// it every tick with what should be seen; another clip fades in.
+    ///
+    /// With a [graph](Self::with_graph) it goes to the state of that name at
+    /// once, whatever leads there; the graph goes on from it.
     pub fn play(&mut self, clip: &str) {
+        if let Some(live) = &mut self.live
+            && live.library.graph.1.is_some()
+        {
+            live.go(clip, self.fade);
+            return;
+        }
         if *self.clip == *clip {
             return;
         }
@@ -536,7 +799,11 @@ impl CharacterAnimator {
     /// its end.
     #[must_use]
     pub fn is_playing(&self, clip: &str) -> bool {
-        self.same(&self.clip, clip)
+        let loops = match self.graph_now(None) {
+            Some(now) => now.state == clip,
+            None => self.same(&self.clip, clip),
+        };
+        loops
             || self
                 .over
                 .iter()
@@ -609,18 +876,32 @@ impl CharacterAnimator {
             index,
             spare,
         } = live;
-        if looping.state != *index {
+        let machine = library.graph.1.as_ref();
+        if let Some(machine) = machine {
+            machine.follow(looping, &self.moves, &self.values);
+        } else if looping.state != *index {
             looping.crossfade(StateId(*index), self.fade, 0.0);
         }
         looping.extract_root_motion = self.root_motion;
         looping.root_joint = library.root;
-        for r in &self.rates {
+        for r in self.rates.iter().filter(|_| machine.is_none()) {
             if let Some(AnimationParameter::Float(rate)) = r.index.and_then(|i| looping.parameters.get_mut(i)) {
                 *rate = r.rate;
             }
         }
         let (joints, ops) = skeleton.start_pose();
         looping.advance_all(dt, joints, ops);
+        if let Some(machine) = machine {
+            let fired = &mut self.fired;
+            fired.retain_mut(|(name, left)| {
+                *left -= dt;
+                let waits = *left > 0.0 && machine.waits(looping, name);
+                if !waits {
+                    machine.fire(looping, name, false);
+                }
+                waits
+            });
+        }
         let mut root = looping.root_delta;
         // How much of the body the clips played once hide.
         let mut hidden = 0.0_f32;
@@ -697,6 +978,11 @@ impl CharacterAnimator {
             self.heard.extend(looping.events.drain(..).take(n));
         }
         looping.events.clear();
+        for layer in &mut looping.layers {
+            let n = room(&self.heard);
+            self.heard.extend(layer.animator.events.drain(..).take(n));
+            layer.animator.events.clear();
+        }
         for o in &mut self.over {
             let Some((_, layer)) = &mut o.playing else { continue };
             // One that was stopped or taken over from is only seen fading:
@@ -731,7 +1017,12 @@ impl CharacterAnimator {
     /// Its files changed, or what it wants of them: it takes up where it is
     /// once they are loaded again.
     pub(crate) fn reload(&mut self) {
-        if let Some(live) = self.live.take() {
+        let state = self.graph_now(None).map(|now| Arc::from(now.state));
+        if let (Some(live), Some(state)) = (&self.live, state) {
+            self.clip = state;
+            self.time = live.looping.time;
+            self.live = None;
+        } else if let Some(live) = self.live.take() {
             self.time = if live.looping.state == live.index {
                 live.looping.time
             } else {
@@ -758,7 +1049,13 @@ impl CharacterAnimator {
             self.events.clone(),
             self.fade,
             self.root_motion,
+            self.graph.as_ref().map(|g| g.to_string()),
+            self.saved_values(),
         )
+    }
+
+    fn saved_values(&self) -> std::collections::BTreeMap<String, GraphValue> {
+        self.values.iter().map(|(n, v)| (n.to_string(), *v)).collect()
     }
 
     /// Whether its files are to be loaded.
@@ -768,6 +1065,30 @@ impl CharacterAnimator {
 
     /// Plays on from `library`.
     fn attach(&mut self, library: Arc<Library>) {
+        self.over.retain(|o| library.clip(&o.clip).is_some());
+        self.rates.retain_mut(|r| {
+            r.index = library.clip(&r.clip);
+            r.index.is_some()
+        });
+        if let Some(machine) = &library.graph.1 {
+            let mut looping = machine.animator();
+            // Where it was, if there is still such a state.
+            if let Some(state) = machine.state(&self.clip) {
+                looping.start_at(state, self.time);
+            }
+            let mut live = Live {
+                looping,
+                index: library.first(),
+                spare: Vec::new(),
+                library,
+            };
+            for (name, value) in &self.values {
+                live.set(name, *value);
+            }
+            self.fired.retain(|(name, _)| live.fire(name, true));
+            self.live = Some(live);
+            return;
+        }
         let asked = if self.clip.is_empty() {
             None
         } else {
@@ -784,11 +1105,6 @@ impl CharacterAnimator {
         if looping.time > 0.0 {
             looping.entered = None;
         }
-        self.over.retain(|o| library.clip(&o.clip).is_some());
-        self.rates.retain_mut(|r| {
-            r.index = library.clip(&r.clip);
-            r.index.is_some()
-        });
         self.live = Some(Live {
             library,
             looping,
@@ -800,6 +1116,85 @@ impl CharacterAnimator {
     /// The end of a tick: what finished before it was seen in it.
     pub(crate) fn tick_ran(&mut self) {
         self.finished.clear();
+    }
+}
+
+impl Live {
+    fn machine(&self) -> Option<&Machine> {
+        self.library.graph.1.as_ref()
+    }
+
+    /// Goes to a state of the graph.
+    fn go(&mut self, state: &str, fade: f32) {
+        let Some(machine) = &self.library.graph.1 else { return };
+        if let Some(id) = machine.state(state) {
+            self.looping.go(id, fade);
+            return;
+        }
+        for (i, layer) in self.looping.layers.iter_mut().enumerate() {
+            let found = machine.layer_states(i).iter().position(|s| **s == *state);
+            if let Some(found) = found {
+                layer.animator.go(StateId(found), fade);
+                return;
+            }
+        }
+        let known: Vec<String> = machine.states.iter().map(|s| s.to_string()).collect();
+        self.library.tell("state", state, &known);
+    }
+
+    fn set(&mut self, name: &str, value: GraphValue) {
+        let Some(machine) = self.machine() else { return };
+        let Some(i) = machine.value(name) else {
+            return self.no_value(name);
+        };
+        let ok = match value {
+            GraphValue::Number(v) => self.looping.try_set_float(i, v),
+            GraphValue::Flag(v) => self.looping.try_set_bool(i, v),
+        };
+        if ok.is_err() {
+            let (is, call) = match self.looping.parameter(i) {
+                Some(AnimationParameter::Float(_)) => ("a number", format!("set({name:?}, 1.0)")),
+                Some(AnimationParameter::Bool(_)) => ("a yes or no", format!("set({name:?}, true)")),
+                _ => ("something that happens", format!("fire({name:?})")),
+            };
+            self.library
+                .say(name, || format!("the graph's value \"{name}\" is {is}: {call}"));
+            return;
+        }
+        for layer in &mut self.looping.layers {
+            let _ = match value {
+                GraphValue::Number(v) => layer.animator.try_set_float(i, v),
+                GraphValue::Flag(v) => layer.animator.try_set_bool(i, v),
+            };
+        }
+    }
+
+    /// Whether there is such a trigger.
+    fn fire(&mut self, name: &str, on: bool) -> bool {
+        let Some(machine) = self.library.graph.1.as_ref() else {
+            return true;
+        };
+        if machine.value(name).is_none() {
+            self.no_value(name);
+            return false;
+        }
+        let there = machine.fire(&mut self.looping, name, on);
+        if !there {
+            self.library.say(name, || {
+                format!("the graph's value \"{name}\" is not something that happens: use set({name:?}, ...)")
+            });
+        }
+        there
+    }
+
+    fn no_value(&self, name: &str) {
+        let known: Vec<String> = self
+            .machine()
+            .iter()
+            .flat_map(|m| &m.values)
+            .map(|v| v.to_string())
+            .collect();
+        self.library.tell("value", name, &known);
     }
 }
 
@@ -842,7 +1237,16 @@ struct Saved {
     #[field(asset = "model")]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     clips: Vec<String>,
-    /// The clip that loops. Empty plays `idle`, or the file's first.
+    /// The animation graph that says what plays when; without one the game
+    /// says it.
+    #[field(asset = "graph")]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    graph: String,
+    /// What the graph's values are.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    values: std::collections::BTreeMap<String, GraphValue>,
+    /// The clip that loops, or the graph's state. Empty plays `idle`, or the
+    /// file's first.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     play: String,
     /// How far into the clip it is.
@@ -898,10 +1302,13 @@ struct SavedOnce {
 impl From<CharacterAnimator> for Saved {
     fn from(mut a: CharacterAnimator) -> Self {
         a.reload();
+        let values = a.saved_values();
         let mut files = a.files.into_iter();
         Self {
             file: files.next().unwrap_or_default().to_string(),
             clips: files.map(|f| f.to_string()).collect(),
+            graph: a.graph.as_deref().unwrap_or_default().to_string(),
+            values,
             play: a.clip.to_string(),
             time: a.time,
             once: a
@@ -932,6 +1339,8 @@ impl From<Saved> for CharacterAnimator {
         a.clip = s.play.into();
         a.time = s.time;
         a.events = s.events;
+        a.graph = (!s.graph.is_empty()).then(|| s.graph.into());
+        a.values = s.values.into_iter().map(|(n, v)| (n.into(), v)).collect();
         for (clip, rate) in s.speeds {
             a.match_speed(&clip, rate, 1.0);
         }
@@ -996,7 +1405,7 @@ impl Graphics {
     /// ```
     pub fn try_load_character(&mut self, path: &str) -> Result<CharacterAnimator, Error> {
         let mut character = CharacterAnimator::new(path);
-        character.attach(self.character_library(&character.files, &character.events)?);
+        character.attach(self.character_library(&character.files, &character.events, None)?);
         Ok(character)
     }
 
@@ -1005,14 +1414,19 @@ impl Graphics {
     /// is loaded.
     pub(crate) fn load_character_named(&mut self, json: &serde_json::Value) {
         if let Ok(a) = serde_json::from_value::<CharacterAnimator>(json.clone()) {
-            let _ = self.character_library(&a.files, &a.events);
+            let _ = self.character_library(&a.files, &a.events, a.graph.as_ref());
         }
     }
 
     /// The clips of `files` with `events` on them; the same for every
     /// character of them.
-    fn character_library(&mut self, files: &[Arc<str>], events: &[ClipEvent]) -> Result<Arc<Library>, Error> {
-        let known = |l: &&Arc<Library>| l.files == files && l.events == events;
+    fn character_library(
+        &mut self,
+        files: &[Arc<str>],
+        events: &[ClipEvent],
+        graph: Option<&Arc<str>>,
+    ) -> Result<Arc<Library>, Error> {
+        let known = |l: &&Arc<Library>| l.files == files && l.events == events && l.graph.0.as_ref() == graph;
         if let Some(library) = self.files3d.characters.iter().find(known).cloned() {
             if self.is_live(library.mesh) {
                 return Ok(library);
@@ -1047,11 +1461,71 @@ impl Graphics {
                 ),
             ));
         }
-        let library = Library::new(files, events, mesh, skeleton, clips)
+        let text = graph.and_then(|file| self.graph_text(file));
+        let library = Library::new(files, events, mesh, skeleton, clips, (graph, text.as_deref()))
             .map_err(|e| Error::new(ErrorKind::Invalid, format!("{model}: {e}")).with_path(model))?;
         let library = Arc::new(library);
         self.files3d.characters.push(library.clone());
         Ok(library)
+    }
+}
+
+impl Graphics {
+    /// The text of a graph's file: the last that could be read.
+    fn graph_text(&mut self, file: &Arc<str>) -> Option<String> {
+        if let Some(text) = self.files3d.graphs.get(&**file) {
+            return Some(text.clone());
+        }
+        // Also one that is wrong or isn't there yet: it is put right while
+        // the game runs.
+        if let Some(place) = self.place_of(file) {
+            self.watcher.watch(file, place, crate::hot_reload::Asset::Graph);
+        }
+        match self.read_graph(file) {
+            Ok(text) => {
+                self.files3d.graphs.insert(file.to_string(), text.clone());
+                Some(text)
+            }
+            Err(e) => {
+                ponko_base::say!(Error in file, "{e}");
+                None
+            }
+        }
+    }
+
+    /// Reads a graph's file and whether it is one.
+    fn read_graph(&self, file: &str) -> Result<String, Error> {
+        let text = self.asset_sources.find(file)?.into_text(file)?;
+        let wrong = |e: String| Error::new(ErrorKind::Invalid, format!("{file}: {e}")).with_path(file);
+        ponko_anim::graph::file::GraphFile::from_json(&text)
+            .and_then(|graph| graph.read())
+            .map_err(wrong)?;
+        Ok(text)
+    }
+}
+
+impl crate::ctx::Ctx {
+    /// Reads the animation graph in `path` again and has every character with
+    /// it go on from the state it is in. Hot reload does it for files that
+    /// change; a tool calls it for what it made of one.
+    ///
+    /// # Errors
+    ///
+    /// Says what is wrong with the file; the characters go on with the graph
+    /// they had.
+    pub fn reload_graph(&mut self, path: &str) -> Result<(), Error> {
+        let text = self.gfx.read_graph(path)?;
+        self.gfx.files3d.graphs.insert(path.to_string(), text);
+        self.gfx
+            .files3d
+            .characters
+            .retain(|l| l.graph.0.as_deref() != Some(path));
+        self.world.query::<&mut CharacterAnimator>().for_each(|a| {
+            if a.graph() == Some(path) {
+                a.reload();
+            }
+        });
+        Ok(())
     }
 }
 
@@ -1072,6 +1546,53 @@ pub(crate) fn dress(world: &mut HookWorld, e: Entity) {
 }
 
 impl crate::ctx::Ctx {
+    /// Tells the characters whose graph follows it how they move: what their
+    /// [`Character`](crate::d3::Character) does, theirs or the one they are
+    /// attached to, and without one how their place changes.
+    pub(crate) fn follow_characters(&mut self, passed: crate::time::Passed) {
+        #[cfg(feature = "physics3d")]
+        use crate::attach::Attached3D;
+        use crate::three::Transform3D;
+        let mut all = std::mem::take(&mut self.gfx.files3d.followers);
+        self.world
+            .query::<(Entity, &CharacterAnimator)>()
+            .for_each(|(e, a)| all.extend(a.follows().then_some(e)));
+        for e in all.drain(..) {
+            let world = &mut self.world;
+            let dt = passed.of(world.get::<crate::time::RealTime>(e));
+            let Some(place) = world.get::<Transform3D>(e).copied().filter(|_| dt > 0.0) else {
+                continue;
+            };
+            #[allow(unused_mut)]
+            let mut walk = None;
+            #[cfg(feature = "physics3d")]
+            {
+                // The body often hangs from who walks.
+                let mut at = Some(e);
+                for _ in 0..4 {
+                    let Some(now) = at.filter(|_| walk.is_none()) else {
+                        break;
+                    };
+                    walk = (world.get::<crate::d3::Character>(now)).map(|c| (c.velocity, c.grounded));
+                    at = world.get::<Attached3D>(now).map(|a| a.to);
+                }
+            }
+            let Some(animator) = world.get_mut::<CharacterAnimator>(e) else {
+                continue;
+            };
+            let was = animator.was_at(place.position);
+            let (velocity, on_floor) =
+                walk.unwrap_or_else(|| ((place.position - was.unwrap_or(place.position)) / dt, true));
+            let walk = super::graph_file::Walk {
+                velocity,
+                facing: place.rotation,
+                on_floor,
+            };
+            animator.moved(walk, dt);
+        }
+        self.gfx.files3d.followers = all;
+    }
+
     /// Loads the files of the characters that came from a prefab or a save,
     /// or whose files changed.
     pub(crate) fn load_characters(&mut self) {
@@ -1083,7 +1604,7 @@ impl crate::ctx::Ctx {
                 if !a.waits() {
                     return;
                 }
-                match gfx.character_library(&a.files, &a.events) {
+                match gfx.character_library(&a.files, &a.events, a.graph.as_ref()) {
                     Ok(library) => {
                         a.attach(library);
                         loaded.push(e);

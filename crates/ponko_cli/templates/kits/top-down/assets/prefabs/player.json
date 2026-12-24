@@ -1,0 +1,42 @@
+{
+  "format": "ponko-prefab",
+  "version": 2,
+  "entities": [
+    { "entity": 0, "components": {
+      "Transform2D": {},
+      "Player": {},
+      "RigidBody": {"kind": "Dynamic", "lock_rotation": true},
+      "Velocity": {},
+      "Collider": {"shape": {"Circle": {"radius": 5}}, "sensor": false, "offset": [0, 3], "friction": 0.0, "layer": "player"},
+      "CameraTarget": null,
+      "PointLight2D": {"color": {"r": 1.0, "g": 0.85, "b": 0.6, "a": 1.0}, "range": 120.0, "intensity": 0.45, "falloff": 2.0}
+    } },
+    { "entity": 1, "components": {
+      "Transform2D": {},
+      "EntityName": "Picture",
+      "Attached": {"to": 0, "offset": [0, 8]},
+      "Sprite": {"texture": "art/wizard.png", "region": {"min": [0, 0], "max": [16, 16]}, "z": 0.0, "pivot": [0.5, 1.0]},
+      "SpriteAnimator": {"file": "art/wizard.png", "clip": "idle"}
+    } },
+    { "entity": 2, "components": {
+      "Transform2D": {},
+      "EntityName": "Staff",
+      "Attached": {"to": 0, "offset": [6, 3]},
+      "Staff": {},
+      "Sprite": {"texture": "art/staff.png", "z": 0.0}
+    } },
+    { "entity": 3, "components": {
+      "Transform2D": {},
+      "EntityName": "Shadow",
+      "Attached": {"to": 0, "offset": [0, 8]},
+      "Sprite": {"texture": "art/shadow.png", "z": -0.1}
+    } },
+    { "entity": 4, "components": {
+      "Transform2D": {"scale": [0.2, 0.2]},
+      "EntityName": "Dot on the map",
+      "Attached": {"to": 0, "offset": [0, 0]},
+      "Sprite": {"texture": "shape:circle", "color": {"r": 1.0, "g": 1.0, "b": 1.0, "a": 1.0}, "z": -0.15},
+      "RenderLayers": 2
+    } }
+  ]
+}
