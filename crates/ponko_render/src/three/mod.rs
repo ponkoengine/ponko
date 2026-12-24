@@ -2514,19 +2514,19 @@ mod c_api_mirror {
             // C: `PonkoMaterialDescEx` version 3, `unlit` and `layers`
             // (`PonkoMaterialLayers`, field for field).
             unlit: _,
-            // Not bound in C yet.
-            fog_limit: _,
             layers: _,
             // C: version 5 of `PonkoMaterialDescEx`.
             texture_transform: _,
             texture_transform_overrides: _,
-            // Not bound in C yet (material files have them).
+            // C: version 7.
             tile_size: _,
             tile_follows_model: _,
-            orm_maps: _,     // glTF import bookkeeping, not an authored setting.
-            alpha_cutoff: _, // glTF only in C.
-            weathering: _,   // Not bound in C yet.
-            in_front: _,     // Not bound in C yet.
+            orm_maps: _, // glTF import bookkeeping, not an authored setting.
+            // C: version 8.
+            alpha_cutoff: _,
+            weathering: _,
+            fog_limit: _,
+            in_front: _,
         } = MaterialDesc::default();
         // C: `PonkoMaterialLayers`, with a `has_*` before each map.
         let MaterialLayers {

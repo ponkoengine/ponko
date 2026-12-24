@@ -889,7 +889,7 @@ align and shape together as one paragraph:
 |---|---|
 | `[color=#ffcc00]…[/color]` | the text in a color: `#rgb`, `#rrggbb`, `#rrggbbaa`, or `white`, `black`, `gray`, `red`, `green`, `blue`, `yellow` |
 | `[b]…[/b]` | bold: the font named `bold`, else the node's font drawn heavier |
-| `[i]…[/i]` | italic: the font named `italic`, else the run's own font slanted (not in 0.2.0, where `[font=italic]…[/font]` with an italic face is the way) |
+| `[i]…[/i]` | italic: the font named `italic`, else the run's own font slanted |
 | `[font=name]…[/font]` | a font named with `ui.set_inline_font(name, font)` |
 | `[size=24]…[/size]` | a font size in UI units; the line grows to fit it |
 | `[u]…[/u]` | underlined |
@@ -898,8 +898,7 @@ align and shape together as one paragraph:
 | `[action=jump]` | the buttons that an action is bound to, on the device the player uses |
 | `[[` | a `[` |
 
-`[b]` and `[i]` work with one font file (the slant and `.italic()` below are
-not in 0.2.0: on `main`, for 0.3.0). Name a bold or an italic face with
+`[b]` and `[i]` work with one font file. Name a bold or an italic face with
 `ui.set_inline_font("bold", bold_font)` or `ui.set_inline_font("italic",
 italic_font)` and they use it; without one, bold draws the run's font
 heavier and italic slants it (12 degrees to the right, from the baseline;
@@ -954,6 +953,9 @@ tables](localization.md) and in the `text` of a [menu's file](ui-files.md) with
 one that was probably meant. A screen reader says "Space" or "A". Text drawn as
 [`d3::Text`](3d.md) has no markup; pin a label as above, or use a panel.
 
+<div class="lang-pair">
+<div>
+
 ```rust
 # use ponko::prelude::*;
 # use ponko::ui::{UiEvent, UiLayout};
@@ -978,6 +980,16 @@ fn links(ctx: &mut Ctx) {
 }
 ```
 
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:rich_text}}
+```
+
+</div>
+</div>
+
 A click (press and release) on a link sends `UiEvent::LinkClicked(node,
 index)`, links counted from 0 in the order they appear, and `ui.link(node,
 index)` gives the target. A link inside a button takes the click; the rest of
@@ -999,9 +1011,10 @@ Arabic line whose first word is the colored name shows it at the right. A
 word split across two spans (half of it colored) is shaped as two pieces,
 so letters that join across the split don't.
 
-Rich text and italics are Rust-only for now: `Ui::set_rich`,
-`set_inline_image`, `set_inline_font`, `Ui::set_italic`, `Ui::link` and
-`UiEvent::LinkClicked` have no C or C++ calls yet ([C and C++](c-cpp.md#still-rust-only)).
+In C the calls are `ponko_ctx_ui_set_rich`, `ponko_ctx_ui_set_italic`,
+`ponko_ctx_ui_set_inline_image`, `ponko_ctx_ui_set_inline_font` and
+`ponko_ctx_ui_link`, and the event is `PONKO_UI_EVENT_LINK_CLICKED` with the
+link's number in `index`.
 
 ## Scale and headless tests
 

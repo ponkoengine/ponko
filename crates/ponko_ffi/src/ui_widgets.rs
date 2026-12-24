@@ -1256,7 +1256,8 @@ pub struct PonkoUiEventEx {
     /// The drop target of `PONKO_UI_EVENT_DROPPED`; `PONKO_UI_NONE` for the
     /// other kinds.
     pub other: u64,
-    /// The chosen entry of `PONKO_UI_EVENT_CHOSEN`; 0 for the other kinds.
+    /// The chosen entry of `PONKO_UI_EVENT_CHOSEN` or the clicked link of
+    /// `PONKO_UI_EVENT_LINK_CLICKED`; 0 for the other kinds.
     pub index: u64,
 }
 const _: () = assert!(offset_of!(PonkoUiEventEx, struct_size) == 0 && offset_of!(PonkoUiEventEx, version) == 4);
@@ -1306,6 +1307,7 @@ pub unsafe extern "C" fn ponko_ctx_ui_next_event_ex(
                     UiEvent::Dropped(item, onto) => (PONKO_UI_EVENT_DROPPED, item, Some(onto), 0),
                     UiEvent::RowsShown(id) => (PONKO_UI_EVENT_ROWS_SHOWN, id, None, 0),
                     UiEvent::AnimationDone(id) => (PONKO_UI_EVENT_ANIMATION_DONE, id, None, 0),
+                    UiEvent::LinkClicked(id, link) => (PONKO_UI_EVENT_LINK_CLICKED, id, None, u64::from(link)),
                     _ => continue,
                 };
             };

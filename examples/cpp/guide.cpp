@@ -6950,6 +6950,53 @@ struct wall_count {
     ctx.place_light_exposed(sun, at, 9.0f); // the scene's sun, about 0.83 in engine units
     // ANCHOR_END: gltf_preview
 }
+[[maybe_unused]] static void model_camera_guide(ponko::ctx& ctx) {
+    // ANCHOR: model_cameras
+    const ponko::transform3d at = ponko::transform3d_at({0, 0, -10});
+    const auto shots = ctx.load_cameras("models/house.glb");
+    if (!shots.empty()) ctx.set_camera3d(ponko::model_camera_view(shots[0], ctx.camera3d(), at));
+    // The lights one by one, with softer units for a game's own lighting:
+    for (const ponko::model_light& light : ctx.load_lights("models/house.glb"))
+        ctx.spawn_light(light, at); // empty for a sun: that is the scene's lighting
+    // ANCHOR_END: model_cameras
+}
+[[maybe_unused]] static void quality_autotune_guide(ponko::ctx& ctx) {
+    // ANCHOR: quality_autotune
+    ponko::quality_autotune policy = ponko::quality_autotune_default(); // 60 frames a second
+    policy.min_render_scale = 0.6f;
+    ctx.set_quality_autotune(policy);
+    // What the player chose in the options always wins.
+    ctx.pin_shadow_resolution(2048);
+    // Hold still for a recording that must look the same each time.
+    ctx.freeze_quality_autotune();
+    if (auto status = ctx.quality_autotune_status())
+        std::printf("render scale %.2f after %llu changes\n", status->render_scale,
+                    static_cast<unsigned long long>(status->changes));
+    ctx.freeze_quality_autotune(false);
+    ctx.clear_quality_autotune(); // keeps what it chose, stops tuning
+    // ANCHOR_END: quality_autotune
+}
+// ANCHOR: rich_text
+[[maybe_unused]] static void dialogue(ponko::ctx& ctx) {
+    namespace u = ponko::ui;
+    u::tree ui = ctx.ui_retained();
+    ui.set_inline_image("pad_a", ctx.load_texture("ui/pad_a.png"));
+    u::id root = ui.add_panel(u::none, u::layout().column().size(u::percent(1), u::percent(1)).padding(16));
+    u::id line = ui.add_label(
+        root, "[color=#ffcc00]Mira:[/color] Press [img=pad_a alt=A] to talk. [link=help]Help[/link]",
+        u::layout().width(u::points(320)));
+    ui.set_rich(line);
+    ui.set_paint(line, u::paint(ui.resolved_paint(line)).wrap());
+    ui.push_modeless(root);
+}
+
+[[maybe_unused]] static void links(ponko::ctx& ctx) {
+    ponko::ui::tree ui = ctx.ui_retained();
+    while (auto event = ui.next_event())
+        if (event->kind == ponko::ui::event_kind::link_clicked)
+            std::printf("open %s\n", ui.link(event->node, event->index).c_str()); // "help"
+}
+// ANCHOR_END: rich_text
 [[maybe_unused]] static void environment_map_guide(ponko::ctx& ctx) {
     // ANCHOR: environment_map
     ctx.load_environment("studio.hdr");                     // a 2:1 panorama, +Y up, +X at the center
