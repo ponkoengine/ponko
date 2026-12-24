@@ -182,13 +182,16 @@ const ASSET_FIELDS: [(&str, &str, AssetKind); 6] = [
 const PLAY: [&str; 2] = ["Animation", "SpriteAnimator"];
 
 /// Components that change nothing in the drawn world.
-const NOT_DRAWN: [&str; 5] = [
+const NOT_DRAWN: [&str; 6] = [
     "Children",
     "PrefabInstance",
     "PrefabParts",
     "EntityName",
     // It would play.
     "AudioSource3D",
+    // A picture that goes along with the view is never where a click, its
+    // outline and its handles are.
+    "Parallax",
 ];
 
 type Read = (String, Option<Picture>);
