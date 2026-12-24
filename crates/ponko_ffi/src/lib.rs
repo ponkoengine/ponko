@@ -160,6 +160,7 @@ mod ui_retained;
 mod ui_rich;
 mod ui_widgets;
 pub use ui_widgets::*;
+mod car;
 mod vehicle3d;
 // Bindings of 0.2 (#387).
 mod action_lookup;
@@ -274,6 +275,7 @@ pub use away::*;
 pub use buffer_motion::*;
 pub use builtins::*;
 pub use camera_rigs::*;
+pub use car::*;
 pub use changes::*;
 pub use collision_ex::*;
 pub use collision_files::*;
@@ -884,6 +886,10 @@ pub(crate) fn component(world: &World, id: u32) -> Result<(ComponentId, Kind), F
         // draw nothing and every level index is clamped.
         Some(t) if t == TypeId::of::<ponko::terrain::TerrainTile>() => Kind::Plain,
         Some(t) if t == TypeId::of::<ponko::collision::Surface>() => Kind::Mirror(&crate::surfaces::SURFACE),
+        #[cfg(feature = "physics3d")]
+        Some(t) if t == TypeId::of::<ponko::d3::Car>() => Kind::Mirror(&crate::car::imp::CAR),
+        #[cfg(feature = "physics3d")]
+        Some(t) if t == TypeId::of::<ponko::d3::WheelModel>() => Kind::Mirror(&crate::car::imp::WHEEL_MODEL),
         Some(t) => match crate::physics::kind(t)
             .or_else(|| crate::physics3d::kind3d(t))
             .or_else(|| crate::physics3d_stream::stream_kind(t))

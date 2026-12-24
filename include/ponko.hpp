@@ -1148,6 +1148,15 @@ using hit3d = PonkoHit3D;
 using point_hit3d = PonkoPointHit3D;
 /// How deep a shape sinks into one 3D collider and the way out (ctx::penetrations3d; Rust `d3::Penetration`).
 using penetration3d = PonkoPenetration3D;
+/// The built-in `Car` component (Rust `d3::Car`): a car that drives, with the numbers of its kind. Make one with
+/// road_car, sports_car, kart_car or truck_car, spawn it with a transform3d on the ground, and set its `input`
+/// each tick. The physics step gives it its body, collider and wheels.
+using car = PonkoCar;
+/// What the driver of a car does: `throttle` and `steer` from -1 to 1, `handbrake`.
+using car_input = PonkoCarInput;
+/// The built-in `WheelModel` component (Rust `d3::WheelModel`): draws a wheel of the car its entity is attached
+/// to. Make one with wheel_model_of. Parts of a model named `wheel_fl` ... `wheel_rr` need none.
+using wheel_model = PonkoWheelModel;
 /// The built-in `Vehicle3D` component (Rust `Vehicle3D`): up to 8 raycast wheels holding up a dynamic body's
 /// chassis, facing -Z. Make one with vehicle().
 using vehicle3d = PonkoVehicle3D;
@@ -1532,6 +1541,27 @@ inline vehicle3d vehicle(std::initializer_list<wheel3d> wheels) {
         if (ponko_vehicle3d_add_wheel(&v, w) != PONKO_OK) throw std::invalid_argument("a vehicle has at most 8 wheels");
     return v;
 }
+/// An ordinary car: 1200 kg, front-wheel drive, 45 m/s. `size` is width, height and length of the whole car.
+inline car road_car(vec3 size) { return ponko_car_road(size); }
+/// A fast one: 70 m/s, rear-wheel drive, wide tyres.
+inline car sports_car(vec3 size) { return ponko_car_sports(size); }
+/// A small, light one: 180 kg, 22 m/s.
+inline car kart_car(vec3 size) { return ponko_car_kart(size); }
+/// A heavy, slow one: 6000 kg, 25 m/s.
+inline car truck_car(vec3 size) { return ponko_car_truck(size); }
+/// `c` with its wheels at these places, at most 8: those in front of the middle steer.
+inline car with_wheels(car c, std::initializer_list<vec3> places) {
+    if (places.size() > 8) throw std::invalid_argument("a car has at most 8 wheels");
+    c.wheel_count = 0;
+    for (const vec3& place : places) c.wheels[c.wheel_count++] = place;
+    return c;
+}
+/// Whether it has been lying on its roof or its side, still, for two seconds. Set its `righting` to put it on
+/// its wheels.
+inline bool upside_down(const car& c) { return c.fallen >= 2.0f; }
+/// Draws wheel number `wheel` of a car (0 front left, 1 front right, 2 rear left, 3 rear right), with a model
+/// that has to be turned by `turned` for its axle to be along X.
+inline wheel_model wheel_model_of(std::uint32_t wheel, quat turned = ponko_quat_identity()) { return {wheel, turned}; }
 /// Where to draw `w` for a chassis at `chassis`: steer, spin and suspension travel included.
 inline transform3d wheel_pose(const wheel3d& w, const transform3d& chassis) { return ponko_wheel3d_pose(&w, chassis); }
 /// Where a character can be hit (Rust `d3::HitZones`): zones that move with its animation, for queries with
@@ -3403,6 +3433,8 @@ protected:
         else if constexpr (std::is_same<T, joint2d>::value) status = ponko_joint2d_component(world, &id);
         else if constexpr (std::is_same<T, surface>::value) status = ponko_surface_component(world, &id);
         else if constexpr (std::is_same<T, contact_modifier3d>::value) status = ponko_contact_modifier3d_component(world, &id);
+        else if constexpr (std::is_same<T, car>::value) status = ponko_car_component(world, &id);
+        else if constexpr (std::is_same<T, wheel_model>::value) status = ponko_wheel_model_component(world, &id);
         else if constexpr (std::is_same<T, vehicle3d>::value) status = ponko_vehicle3d_component(world, &id);
         else if constexpr (std::is_same<T, terrain_collider>::value) status = ponko_terrain_collider_component(world, &id);
         else if constexpr (std::is_same<T, collider_focus>::value) status = ponko_collider_focus_component(world, &id);

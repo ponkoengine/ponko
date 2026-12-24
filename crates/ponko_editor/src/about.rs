@@ -119,6 +119,8 @@ pub const ALL: &[About] = &[
     about("Character2D", "Movement", Flat, "Walks, jumps, climbs steps and slopes, and falls", &["Collider"]),
     about("Character3D", "Movement", Solid, "Walks, climbs steps and slopes, and falls", &[]),
     about("CharacterAnimator", "Movement", Solid, "Plays the clips of its model by name: idle, walk, jump", &["Model"]),
+    about("Car", "Movement", Solid, "A car that drives: throttle, brakes, steering; comes with all it needs", &[]),
+    about("WheelModel", "Movement", Solid, "Turns as a wheel of the car it is attached to", &[]),
     about("Vehicle3D", "Movement", Solid, "Drives on wheels; comes with a body and a collider", &["RigidBody3D", "Collider3D"]),
     about("MovingPlatform", "Movement", Any, "Goes along its points and back: a platform, a lift", &[]),
     about("Path", "Movement", Any, "A line to go along: a guard's beat, a train's track; Tab draws on", &[]),
