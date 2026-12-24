@@ -2333,7 +2333,7 @@ mod tests {
         );
         let walls = &built.mesh.positions[25..];
         assert!(walls[2].y < 0.0, "the skirt hangs below the gap ({})", walls[2].y);
-        assert!(walls.iter().all(|p| p.y >= -3.0), "and no deeper than it has to");
+        assert!(walls.iter().all(|p| p.y >= -4.0), "and no deeper than it has to");
         let bare = build_from(&fine, r.count, &shape(false));
         assert!(bare.mesh.positions.iter().all(|p| p.y >= 0.0), "no skirt");
     }

@@ -318,7 +318,11 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("ponko-heights-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let file = folder.join("ground-heights.png");
-        let (_, bytes) = there.files("ground.json").into_iter().find(|(n, _)| n.ends_with("heights.png")).unwrap();
+        let (_, bytes) = there
+            .files("ground.json")
+            .into_iter()
+            .find(|(n, _)| n.ends_with("heights.png"))
+            .unwrap();
         std::fs::write(&file, bytes).unwrap();
         let picture = Heights::read(&file).unwrap();
         std::fs::remove_dir_all(&folder).unwrap();
@@ -330,7 +334,10 @@ mod tests {
         let mut here = TerrainMap::flat(back.points(), back.size, back.low..=back.high, 0.0);
         shape(&mut here, |at| back.height(at));
         assert_eq!(here.points(), there.points());
-        let same = here.all().points().all(|(x, z)| here.height(x, z) == there.height(x, z));
+        let same = here
+            .all()
+            .points()
+            .all(|(x, z)| here.height(x, z) == there.height(x, z));
         assert!(same, "every height as it was");
     }
 }

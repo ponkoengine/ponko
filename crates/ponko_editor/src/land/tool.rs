@@ -458,7 +458,7 @@ impl Shape {
                     });
                 }
                 // A new place is on the ground as it was: the stamp is there.
-                let moved = !(pointer.distance(was) <= 0.01);
+                let moved = was.is_nan() || pointer.distance(was) > 0.01;
                 if moved
                     && !was.is_nan()
                     && let Some(met) = field::met(&stroke.field.tiles, &view.ray(pointer))

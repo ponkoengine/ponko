@@ -47,7 +47,9 @@ impl Form {
             Self::Island => {
                 let out = (at - 0.5).as_vec2() * 2.0;
                 let round = out.length().max(out.abs().max_element() * 0.98);
-                let coast = 1.0 - round + 0.22 * fractal(place / (wide * 0.8), seed + 7, 4);
+                // Bays and capes, but none that reaches the edge.
+                let ragged = soft((1.0 - out.abs().max_element()) / 0.3);
+                let coast = 1.0 - round + 0.22 * ragged * fractal(place / (wide * 0.8), seed + 7, 4);
                 // Sea, a flat beach, and land that rises behind it.
                 let inland = soft((coast - 0.24) / 0.66);
                 let ridges = 1.0 - noise(place / (wide * 0.45), seed + 3).abs() * 1.5;
@@ -169,7 +171,7 @@ impl Heights {
     fn raw(bytes: &[u8], small: bool) -> Option<Self> {
         let count = if small { bytes.len() } else { bytes.len() / 2 };
         let side = count.isqrt();
-        if side < 2 || side * side != count || (!small && bytes.len() % 2 != 0) {
+        if side < 2 || side * side != count || (!small && !bytes.len().is_multiple_of(2)) {
             return None;
         }
         let values = if small {
