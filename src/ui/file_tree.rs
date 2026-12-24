@@ -1899,7 +1899,7 @@ pub(super) fn numbers(value: &Value) -> Vec<f32> {
 }
 
 /// One number for both, or two.
-fn pair(value: &Value) -> [f32; 2] {
+pub(super) fn pair(value: &Value) -> [f32; 2] {
     match numbers(value)[..] {
         [x, y] => [x, y],
         _ => [value.as_f64().unwrap_or(0.0) as f32; 2],
