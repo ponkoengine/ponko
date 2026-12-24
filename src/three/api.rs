@@ -739,7 +739,7 @@ impl Graphics {
     }
 
     /// Reads and checks a glTF file, making nothing of it on the GPU.
-    fn read_gltf(&self, path: &str) -> Result<(gltf::Loaded, assets::Origin), crate::error::Error> {
+    pub(super) fn read_gltf(&self, path: &str) -> Result<(gltf::Loaded, assets::Origin), crate::error::Error> {
         let found = self.asset_sources.find(path)?;
         let origin = found.origin.clone();
         let bytes = found.into_bytes().map_err(|e| e.with_path(path))?;
