@@ -426,9 +426,8 @@ fn clear_body(ctx: &mut Ctx) {
 </div>
 </div>
 
-Add `systems::follow_attachments` as a `sim_system` after the systems that
-move things; it places children where their parents and offsets put them
-([Transforms](hierarchy.md#transforms)).
+At the end of every tick the engine places children where their parents and
+offsets put them ([Transforms](hierarchy.md#transforms)).
 
 ### 12. Text on the screen
 

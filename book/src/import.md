@@ -1,5 +1,10 @@
 # Import settings: what an asset is meant to be
 
+> **Maturity: [tested](maturity.md).** Game: Ember Hop (one cuts its hero
+> into frames). Tests: `tests/import_settings.rs`. Platforms: Linux, macOS and
+> Windows, headless (the workspace tests in the list of checks). Graphics: not
+> covered by an image test of its own.
+
 An image that should stay sharp, a model a hundred times too big, a song that
 loops from its second bar: say it once, in a file `import.json` in the folder
 of the asset. It holds wherever the game loads the asset by name: from code,

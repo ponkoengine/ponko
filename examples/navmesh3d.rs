@@ -28,7 +28,6 @@ fn main() {
     // ANCHOR: agents
     let mut world = Game::new("Navigation server", 1, 1)
         .fixed_hz(60)
-        .sim_system(systems::step_navmesh3d)
         .setup(move |ctx| {
             ctx.world.insert_resource(nav);
             let agent = NavAgent {

@@ -969,6 +969,14 @@ impl Check<'_> {
     }
 }
 
+/// The place of a key where a new one is written.
+pub(super) fn key_order(key: &str) -> usize {
+    let theme = THEME_KEYS.iter().map(|k| k.name);
+    let style = STYLE_KEYS.iter().map(|k| k.name).chain(STATES.map(|s| s.0));
+    let mut all = ["format", "version"].into_iter().chain(theme).chain(style);
+    all.position(|k| k == key).unwrap_or(usize::MAX)
+}
+
 /// What a theme file looks like, for an editor and other tools.
 pub(crate) fn schema() -> ValueSchema {
     let field = |key: &Key, shape: ValueSchema| {

@@ -16,7 +16,7 @@ Two checks on include/ponko.hpp:
    above it or a `///<` after it, or sits in a documented member group
    (`/// what they are` then `///@{` ... `///@}`). Code in `namespace
    detail`, private members, function bodies, forward declarations,
-   destructors and macros are skipped.
+   destructors, deleted functions and macros are skipped.
 
 3. Book snippets. Every ```c and ```cpp block in book/src holds only
    `{{#include}}` lines of files under examples/cpp (guide.cpp and guide.c hold the
@@ -120,10 +120,11 @@ def undocumented(text):
             is_decl = (DECLARATION.match(stripped) and not NOT_DECLARATION.match(stripped)
                        and not re.match(r'^(class|struct)\s+\w+\s*;', stripped)  # forward declaration
                        and not re.match(r'^~', stripped)                        # destructor
+                       and not re.search(r'=\s*delete\s*;', code)               # a call that is refused
                        and not stripped.startswith(('{', '}', ':', ')')))
             if is_decl and not group:
                 above = number - 2
-                while above >= 0 and re.match(r'^\s*(template<[^{;]*>|\[\[.*\]\])\s*$', lines[above]):
+                while above >= 0 and re.match(r'^\s*(template\s*<[^{;]*>|\[\[.*\]\])\s*$', lines[above]):
                     above -= 1
                 documented = '///' in line or (above >= 0 and lines[above].strip().startswith('///'))
                 if not documented:
@@ -162,8 +163,6 @@ def book_problems():
     block = re.compile(r'^```(c|cpp)\b[^\n]*\n(.*?)^```', re.MULTILINE | re.DOTALL)
     include = re.compile(r'\{\{#include ([^}:]+)(?::([\w-]+))?\}\}')
     for chapter in [*sorted(BOOK.glob('*.md')), *sorted(BOOK.glob('*/*.md'))]:
-        if chapter.name.startswith('migrating-to-'):
-            continue  # shows code from before a change, which is not compiled
         text = chapter.read_text(encoding='utf-8')
         for match in block.finditer(text):
             line = text.count('\n', 0, match.start()) + 1

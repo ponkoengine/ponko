@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
-"""Run the local Ponko check inventory and write JSON and text reports."""
+"""Run the local Ponko check inventory and write JSON and text reports.
+
+`--quick` runs the quick checks at the same time and prints only what failed."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import datetime
 import functools
 import itertools
@@ -408,6 +411,46 @@ def label(job):
     return f'{job["job"]} [{variant}]' if variant else job["job"]
 
 
+def base_env(root, system, tmp):
+    return {
+        **os.environ, "GITHUB_WORKSPACE": root.as_posix(),
+        "RUNNER_OS": system, "RUNNER_TEMP": tmp.as_posix(),
+        "PONKO_CHECK_PYTHON": Path(sys.executable).as_posix(), "PYTHONUTF8": "1",
+    }
+
+
+def run_quick(plan, root, system):
+    """Run every step of the plan at the same time; print only failures.
+
+    Quick steps don't wait for each other: none reads what another wrote.
+    """
+    start = time.monotonic()
+    steps = [(job, step) for job in plan if not job["reason"] for step in job["steps"]]
+    todo = [(job, step) for job, step in steps if not step["reason"]]
+    with tempfile.TemporaryDirectory(prefix="ponko-checks-") as tmp:
+        env = base_env(root, system, Path(tmp))
+
+        def run(numbered):
+            number, (job, step) = numbered
+            env_file = Path(tmp) / f"step{number}.env"
+            env_file.touch()
+            return run_step(step, {**env, **job["env"], **step["env"], "GITHUB_ENV": env_file.as_posix()},
+                            root, system, step["timeout"] or 600)
+
+        with ThreadPoolExecutor(max_workers=max(4, os.cpu_count() or 4)) as pool:
+            results = list(pool.map(run, enumerate(todo)))
+    failed = [(step, output) for (_, step), (status, output) in zip(todo, results) if status]
+    for step, output in failed:
+        print(f'FAIL {step["name"]}\n{textwrap.indent(step["command"].rstrip(), "  $ ")}')
+        print(textwrap.indent(output.rstrip(), "    ") + "\n")
+    for _, step in steps:
+        # A tool that isn't installed; not what only a hosted run can do.
+        if step["reason"] and "not installed" in step["reason"]:
+            print(f'SKIP {step["name"]}: {step["reason"]}')
+    print(f"{len(failed)} of {len(todo)} quick checks failed ({time.monotonic() - start:.0f} s)")
+    return 1 if failed else (0 if todo else 2)
+
+
 def run_checks(plan, root, system):
     started_at = utc_now()
     revision = probe(["git", "rev-parse", "HEAD"], cwd=root)
@@ -438,11 +481,7 @@ def run_checks(plan, root, system):
             continue
         with tempfile.TemporaryDirectory(prefix="ponko-checks-") as tmp:
             tmp = Path(tmp)
-            env = {
-                **os.environ, "GITHUB_WORKSPACE": root.as_posix(),
-                "RUNNER_OS": system, "RUNNER_TEMP": tmp.as_posix(),
-                "PONKO_CHECK_PYTHON": Path(sys.executable).as_posix(), "PYTHONUTF8": "1",
-            }
+            env = base_env(root, system, tmp)
             for key, value in job["env"].items():
                 env[key] = value.replace("$GITHUB_WORKSPACE", env["GITHUB_WORKSPACE"]).replace(
                     "$RUNNER_TEMP", env["RUNNER_TEMP"]
@@ -545,7 +584,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--job", action="append", default=[], help="select a job ID (repeatable)")
     parser.add_argument("--tag", action="append", default=[], help="select a tag (repeatable)")
-    parser.add_argument("--quick", action="store_true", help="run the quick subset")
+    parser.add_argument("--quick", action="store_true", help="run the quick checks at the same time and print only what failed")
     parser.add_argument("--list", action="store_true", help="show the plan and skip reasons")
     parser.add_argument("--include-windowed", action="store_true", help="allow jobs to open windows")
     parser.add_argument("--out", type=Path, default=ROOT / "target/check-results", help="report directory")
@@ -582,6 +621,8 @@ def main():
                     )
                     print(f'  {step["name"]}: {state}')
         return 0
+    if args.quick:
+        return run_quick(plan, ROOT, system)
     report = run_checks(plan, ROOT, system)
     write_report(report, args.out)
     print(summary(report), end="")

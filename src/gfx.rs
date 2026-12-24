@@ -510,13 +510,13 @@ impl Graphics {
     /// ```
     pub fn draw_rect(&mut self, rect: Rect, color: Color) {
         let white = self.white_texture().id;
-        self.shape(Layer::World, white, rect.min, rect.size(), 0.0, Vec2::ZERO, color, 0.0);
+        self.queue_shape(Layer::World, white, rect.min, rect.size(), 0.0, Vec2::ZERO, color, 0.0);
     }
 
     /// Fills `rect`, in window pixels, over the world and under the UI.
     pub(crate) fn draw_screen_rect(&mut self, rect: Rect, color: Color) {
         let white = self.white_texture().id;
-        self.shape(Layer::Screen, white, rect.min, rect.size(), 0.0, Vec2::ZERO, color, 0.0);
+        self.queue_shape(Layer::Screen, white, rect.min, rect.size(), 0.0, Vec2::ZERO, color, 0.0);
     }
 
     /// A line from `a` to `b`, `width` world units thick.
@@ -530,7 +530,7 @@ impl Graphics {
     pub fn draw_line(&mut self, a: Vec2, b: Vec2, width: f32, color: Color) {
         let white = self.white_texture().id;
         let d = b - a;
-        self.shape(
+        self.queue_shape(
             Layer::World,
             white,
             a,
@@ -556,7 +556,7 @@ impl Graphics {
     /// ```
     pub fn draw_circle(&mut self, center: Vec2, radius: f32, color: Color) {
         let circle = self.circle_texture().id;
-        self.shape(
+        self.queue_shape(
             Layer::World,
             circle,
             center,
@@ -606,6 +606,34 @@ impl Graphics {
     /// ```
     pub fn set_layers(&mut self, layers: crate::camera::RenderLayers) {
         self.draw_list.set_layers(layers.0);
+    }
+
+    /// Sorts what is at depth `z` by where it stands: what is lower on the
+    /// screen covers what is further up, as in a game seen from above where
+    /// one walks behind a tree and in front of it. It stays on until
+    /// `set_y_sort(z, false)`; other depths are drawn as always.
+    ///
+    /// A sprite stands on the lower edge of its picture, or on its `pivot`
+    /// if that isn't in the middle of the height: put the pivot at the feet
+    /// when there is empty space or a shadow below them. What is attached to
+    /// something stands where that does, so a hat stays on its head. The
+    /// tiles of a [`TileMap`](crate::tilemap::TileMap) at that depth stand
+    /// on the lower edge of their row, however tall their pictures are.
+    /// What stands at the same height is drawn in the usual order.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn setup(ctx: &mut Ctx, crab: Texture, tree: Texture) {
+    /// ctx.gfx.set_y_sort(0.0, true);
+    /// ctx.world.spawn((d2::Transform::at(vec2(100.0, 80.0)), d2::Sprite::new(tree)));
+    /// ctx.world.spawn((d2::Transform::at(vec2(100.0, 95.0)), d2::Sprite::new(crab)));
+    /// # }
+    /// ```
+    ///
+    /// In a level from Tiled or LDtk the boolean layer property `y_sort` does
+    /// this ([`LevelOptions`](crate::tilemap::LevelOptions)).
+    pub fn set_y_sort(&mut self, z: f32, on: bool) {
+        self.draw_list.set_y_sort(z, on);
     }
 }
 
@@ -2458,7 +2486,7 @@ impl Graphics {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn shape(
+    fn queue_shape(
         &mut self,
         layer: Layer,
         texture: u32,
@@ -2484,7 +2512,7 @@ impl Graphics {
             return;
         }
         let white = self.white_texture().id;
-        self.shape(Layer::Screen, white, rect.min, rect.size(), 0.0, Vec2::ZERO, color, z);
+        self.queue_shape(Layer::Screen, white, rect.min, rect.size(), 0.0, Vec2::ZERO, color, z);
     }
 
     /// A filled screen-space rectangle with corners `radius` round (one
@@ -2621,7 +2649,7 @@ impl Graphics {
             return;
         }
         let white = self.white_texture().id;
-        self.shape(
+        self.queue_shape(
             Layer::Screen,
             white,
             (a + b) * 0.5,
@@ -2639,7 +2667,7 @@ impl Graphics {
             return;
         }
         let circle = self.circle_texture().id;
-        self.shape(
+        self.queue_shape(
             Layer::Screen,
             circle,
             center,

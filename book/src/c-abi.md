@@ -26,7 +26,7 @@ doesn't follow, for these reasons:
 
 ### The naming rules
 
-Every C name follows these; `scripts/check-naming.py`-style checks and the
+Every C name follows these; checks and the
 review keep new names to them.
 
 1. **Receiver first.** A function is `ponko_<receiver>_<what>`, where the
@@ -101,6 +101,4 @@ when it does. A program that was built with another version is told so:
   or shorter than its version fails its call with `PONKO_INVALID_ARGUMENT` and a
   message that says which.
 
-What changes at 1.0 is in [STABILITY.md](../../STABILITY.md), "After 1.0".
-**Unstable calls** (`/* Unstable: ... */` in the header) are outside every
-promise.
+**Unstable calls** (`/* Unstable: ... */` in the header) change the most.

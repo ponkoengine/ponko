@@ -7,7 +7,7 @@ four steps, which checks a change needs, how to claim an issue and how fast
 maintainers reply. This chapter is the reference behind it: the local checks,
 cargo features, unsafe code and sanitizers, GPU evidence and the other rules
 a change in one area needs. Read the part you need when you need it.
-API snapshots, semver checks and the dependency audit are in
+The nightly runs and the dependency audit are in
 [`MAINTAINING.md`](../../MAINTAINING.md), the release procedure in
 [`RELEASING.md`](../../RELEASING.md), the maintainer and agent integration
 checklist in [`AGENTS.md`](../../AGENTS.md), and how decisions are made and
@@ -30,13 +30,11 @@ In short:
 - Performance claims need release-build numbers in the PR.
 - Rust-only changes are welcome; guide chapters and C/C++ bindings are not
   required from every contributor. Maintainers coordinate that coverage and
-  own follow-ups. Preserve existing compatibility and describe behavior and tests.
+  own follow-ups. Describe behavior and tests.
 
 ## Repository layout
 
-Cargo packages use `ponko` / `ponko_*`; the old native names are gone, and legacy runtime environment variable names remain supported. Code
-uses `include/ponko.h`, `include/ponko.hpp`, and `PONKO_*` settings. See
-[the naming migration](naming.md) for precedence and compatibility.
+Cargo packages use `ponko` / `ponko_*`, settings `PONKO_*`; see [Naming](naming.md).
 
 | Path | What's there |
 |---|---|
@@ -91,9 +89,10 @@ python3 scripts/run-checks.py --tag lint
 python3 scripts/run-checks.py
 ```
 
-`--quick` runs the format and inventory checks, and builds a project from every
-`ponko new` template against your checkout (minutes the first time, then only
-what changed). `--job` and `--tag` can each be repeated. Combine them to
+`--quick` runs the quick checks (the jobs tagged `quick`: formatting,
+inventories, links, the scripts' own tests) at the same time and prints only
+what failed; it compiles nothing and takes seconds. The other forms run one
+step after another. `--job` and `--tag` can each be repeated. Combine them to
 select jobs that match both filters. `--list` prints the plan with prerequisites and skip
 reasons. The default runs the current OS lanes without opening windows.
 On a test machine with a display, add `--include-windowed` to include packaged
@@ -110,7 +109,7 @@ OS dependencies listed in that job. The C++ browser check requires
 `WASI_SDK_PATH`. The WebKit audio checks expect a PulseAudio null sink on the
 test host.
 
-The runner prints each step's result and time and writes `results.json` and
+Without `--quick` the runner prints each step's result and time and writes `results.json` and
 `summary.txt` to `target/check-results/` by default. Use `--out DIRECTORY` to
 save a report elsewhere. Reports include the checked revision, time, OS,
 Rust versions, skipped checks, and adapter and driver details when offscreen
@@ -395,31 +394,11 @@ wall-clock runs of `ponko_bench`.
 
 ## Breaking changes
 
-A change that breaks code written against the last release carries its
-migration note in its own pull request: a changelog fragment with a
-`### Breaking changes` entry and the `breaking` label.
-[`MAINTAINING.md`](../../MAINTAINING.md#breaking-changes-the-migration-note)
-has the rules, and how the API snapshots and the semver check find a break.
-
-### Files and datagrams from earlier releases
-
-What earlier releases wrote and sent is checked in under
-`tests/fixtures/releases/<tag>/`: a saved world (JSON, and binary from
-0.2.0-rc.1 on), a prefab, an asset pack, the first datagram of a message
-client and of a lockstep client, and a message host's refusal of another
-protocol version. Each folder was
-written by that tag's own engine (`scripts/release-fixtures.py generate`,
-RELEASING.md) and is never edited. If a change makes one of them stop
-loading, or stop being answered as STABILITY.md, "After 1.0", promises,
-the `compat` job fails:
-
-```sh
-python3 scripts/run-checks.py --job compat
-```
-
-Fix the change, not the fixture: a format change writes a new version and
-keeps reading the old ones, and a protocol change refuses the old version
-instead of misreading it.
+Ponko is 0.x and has no released game to protect: when a better shape needs a
+rename, a move or a removal, make it, and change every use in the repository
+(engine, tools, templates, examples, C and C++, guide) in the same pull
+request. Leave no alias, shim or migration note behind. The description says
+what a game has to write now.
 
 ## Architecture proposals
 
@@ -616,30 +595,11 @@ A panic or error message says what the caller did and how to fix it
 Panics that are part of the API get a `#[should_panic(expected = "...")]`
 test, so the wording stays helpful.
 
-`scripts/collect-panics.py` lists every `panic!`, `assert!`, `unwrap` and
-`expect` in the engine and ECS production code with its reviewed
-classification from `scripts/panic-audit.json`:
-
-- `caller-contract`: a caller can reach it, and the message names the misuse
-  and the fix;
-- `invariant`: internal, no caller can reach it;
-- `forwarded-error`: re-raises an `Error` whose message already says both;
-- `non-panic-method`: a method that only shares a name.
-
-`--check` fails while a new or changed site has no decision. Give the site a
-message with a remedy, turn it into an `Error`, or record why it is an
-internal invariant:
-
-```sh
-python3 scripts/collect-panics.py --check
-python3 scripts/collect-panics.py --record src/gfx.rs:120 invariant "set just above"
-python3 scripts/test_collect_panics.py
-```
-
-It is a lexical scan, not a proof: it finds the sites, a person decides.
-Run `python3 scripts/collect-panics.py --check` with the other checks before you
-declare a change ready, next to `cargo fmt`, `cargo clippy` and
-`scripts/check-naming.py`.
+`python3 scripts/collect-panics.py --check` fails for an `unwrap`, a `panic!`
+or an `assert!` without a message in the engine and ECS production code. Give
+it one that says what to do, turn it into an `Error`, or write
+`expect("why it can't happen")`. The places that had none when the check came
+are counted per file in `scripts/bare-panics.txt`, and a count only goes down.
 
 ## License
 

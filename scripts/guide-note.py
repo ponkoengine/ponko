@@ -1,14 +1,11 @@
 #!/usr/bin/env python3
-"""mdBook preprocessor: a note under every chapter title saying which release the guide documents.
+"""mdBook preprocessor: a note under every chapter title saying which version the guide documents.
 
 The guide on the website (https://ponko.dev/guide/) is built from `main`, and a
 crates.io release can lag behind it, so every page opens with a note that names
-the version, says whether `main` has moved past it, and gives the dependency
-line that compiles the examples. Nothing in the note is typed by hand: the
-version is `[package] version` of the root `Cargo.toml` and the unreleased
-changes are the fragments left in `changelog.d/`. A release bump (version
-raised, fragments folded into the CHANGELOG) therefore updates every page, and
-a guide built from a release tag says "documents exactly 0.2.0".
+the version and gives the dependency line that compiles the examples. Nothing in
+the note is typed by hand: the version is `[package] version` of the root
+`Cargo.toml`.
 
     guide-note.py preprocess   the preprocessor (see book/book.toml)
     guide-note.py note         print the note as it stands now
@@ -30,31 +27,18 @@ def engine_version(root=ROOT):
     return tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
 
 
-def unreleased_changes(root=ROOT):
-    """How many changelog fragments are waiting for the next release."""
-    return len([p for p in (root / "changelog.d").glob("*.md") if p.name != "README.md"])
-
-
-def make_note(version, fragments):
-    """The note's text for a guide of `version` with `fragments` unreleased changes."""
-    if fragments:
-        where = (
-            f"This guide follows the `main` branch: Ponko {version} plus "
-            f"{fragments} change{'s' if fragments != 1 else ''} not released yet "
-            "(`changelog.d/` lists them), so a page can describe APIs that the "
-            "latest crates.io release does not have."
-        )
-    else:
-        where = f"This guide documents Ponko {version}, as released."
+def make_note(version):
+    """The note's text for a guide of `version`."""
     return (
-        f"**Which version?** {where} "
+        f"**Which version?** This guide follows the `main` branch (Ponko {version} and what came after it), "
+        "so a page can describe things the latest crates.io release does not have. "
         f'Its examples compile against `ponko = {{ git = "{REPO_URL}" }}`; '
         f"[the changelog]({CHANGELOG_URL}) says what each release has."
     )
 
 
 def current_note(root=ROOT):
-    return make_note(engine_version(root), unreleased_changes(root))
+    return make_note(engine_version(root))
 
 
 def add_note(content, note):
@@ -98,16 +82,12 @@ def preprocess():
 
 
 def selftest():
-    ahead = make_note("0.2.0", 3)
-    assert "Ponko 0.2.0 plus 3 changes not released yet" in ahead and 'git = "' in ahead
-    assert "plus 1 change not" in make_note("0.2.0", 1), "singular"
-    exact = make_note("0.2.0", 0)
-    assert "documents Ponko 0.2.0, as released" in exact and "not released yet" not in exact
-    assert f"({REPO_URL}/blob/main/CHANGELOG.md)" in exact, "the link is a GitHub-style blob link"
-    # The real tree: a version Cargo accepts, and a count that is a number.
+    made = make_note("0.2.0")
+    assert "Ponko 0.2.0" in made and 'git = "' in made
+    assert f"({REPO_URL}/blob/main/CHANGELOG.md)" in made, "the link is a GitHub-style blob link"
+    # The real tree: a version Cargo accepts.
     real = engine_version()
     assert real[0].isdigit() and real.count(".") >= 2, real
-    assert isinstance(unreleased_changes(), int)
     assert real in current_note()
     page = "# Title\n\nText\n\n```sh\n# not a title\n```\n"
     assert add_note(page, "note").startswith("# Title\n\n> note\n\nText")
