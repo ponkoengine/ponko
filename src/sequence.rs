@@ -1,6 +1,10 @@
 //! Sequences: one thing after another over a time, written the way it
 //! happens. An intro, the phases of a boss, a tutorial, a shop scene.
 //!
+//! **Maturity: tested**, from the guide chapter `sequences.md`. Game: none yet. Tests:
+//! `tests/sequences.rs`. Platforms: Linux, macOS and Windows, headless (the workspace tests in the
+//! list of checks). Graphics: not needed.
+//!
 //! ```
 //! use ponko::prelude::*;
 //!

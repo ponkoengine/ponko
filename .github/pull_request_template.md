@@ -16,4 +16,3 @@
 - [ ] New public behavior has tests
 - [ ] The guide (`book/src/`) is updated, or not needed (maintainers can help)
 - [ ] The C API and C++ wrapper are updated, or not needed (maintainers can help)
-- [ ] A `changelog.d/` fragment is added if users will notice the change (don't edit `CHANGELOG.md`)

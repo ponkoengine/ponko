@@ -162,9 +162,8 @@ a version table, and an `AGENTS.md`. It depends on the engine with
 - **Follow semver.** Before 1.0, a breaking change to your API is a new
   minor version (0.1 to 0.2); after 1.0, a new major one.
 - **Depend on a Ponko minor**, `ponko = { version = "0.2", default-features
-  = false }`, never an exact patch (`=0.2.3`) or `*`. Ponko's patch
-  releases don't break code (see [STABILITY.md](../../STABILITY.md)),
-  so the range takes the game's newest.
+  = false }`, never an exact patch (`=0.2.3`) or `*`. See
+  [STABILITY.md](../../STABILITY.md) for what a release may change.
 - **A new Ponko minor is a breaking release of your crate.** Your API
   carries Ponko's types (`Game`, `Ctx`, components), and a game with two
   Ponko versions has two engines whose types don't mix. Release a new
@@ -175,11 +174,9 @@ a version table, and an `AGENTS.md`. It depends on the engine with
   on is on for every game that uses you.
 - **Say which versions go together**: a table in the README (the template
   has one) and the Ponko range in `Cargo.toml`.
-- **Use only covered API.** STABILITY.md lists what Ponko's versions
-  cover and its unstable surfaces (`#[doc(hidden)]` items, `unstable_*`
-  methods, the `bench-internals` feature); code that uses those can break
-  in any release. The `Plugin` trait, the builder and `Ctx` services a
-  plugin uses are covered like every other public item.
+- **Stay off the unstable surfaces** STABILITY.md lists (`#[doc(hidden)]`
+  items, `unstable_*` methods, the `bench-internals` feature); they change
+  the most.
 
 ## The companion plugins repository
 
