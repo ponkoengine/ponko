@@ -109,6 +109,19 @@ paint, and end with `.id()` when you need the id again. `ui.root()` makes a
 detached panel to push as a screen. The builders are shorthand for `add_child`
 plus the setters, which keep working.
 
+An image takes no clicks. For a map the player clicks on, put the image in a
+button, and work out the place from the mouse:
+
+```rust
+# use ponko::prelude::*;
+/// The place on the map under a click, from 0 to 1 both ways.
+fn clicked_place(ctx: &mut Ctx, map: UiId) -> Option<Vec2> {
+    let rect = ctx.ui.clicked(map).then(|| ctx.ui.rect(map))??;
+    Some((ctx.input.mouse_pos() - rect.min) / rect.size())
+}
+# let _ = clicked_place;
+```
+
 `UiLayout` has the words for where things go, so no screen needs its own
 layout helpers:
 
@@ -144,6 +157,12 @@ let map = ctx.ui.panel(screen).layout(map).id();
 let town = UiLayout::fixed(20.0, 20.0).pin(UiPin::TopLeft).offset(150.0, 90.0);
 ctx.ui.button(map, "").layout(town).radius(10.0);
 ctx.ui.label(map, "Old road").rotated(-0.6).layout(UiLayout::auto().pin(UiPin::Center));
+```
+
+In C++ the words are those of `ponko::ui::layout`:
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:ui_pins}}
 ```
 
 `hidden()` takes a node and its subtree out of layout, drawing, input and the
@@ -268,7 +287,8 @@ borders, font, line height, text color, wrapping and horizontal alignment
 `Start`, `Center` or `End` of the line, following its writing direction).
 Controls show hover, press and focus. A panel, a label or a picture keeps
 its background, unless you give it a `hover` or `pressed` color of its own,
-as for a card that can be clicked.
+as for a card that can be clicked. A drop target does show it while a dragged
+item would land there.
 Controls (buttons, checkboxes, text fields, ...) draw their text in the
 middle of their height, at least ¾ of the theme's `spacing` in from their
 sides; buttons centre it across too (`align` is `Center` in their default
@@ -494,6 +514,11 @@ above it as usual. `ui.hide_hud(root)` takes it down (its nodes stay) and
 `ui.is_hud(root)` tells whether it is up; assistive technology reads it,
 inert, under the screens. Anything the player clicks belongs on a screen, or
 on a desk when the game goes on beside it, such as a tool bar.
+
+A panel that fills the screen to hold others takes the clicks meant for the
+world under it, on a desk too. `.pointer_events(false)` on it lets them
+through; the buttons in it still work.
+
 Floating windows that sit beside the game, the player moving them about
 while still playing, go on a desk (`ui.desk()`, see [Floating
 windows](ui-widgets.md#floating-windows)): a screen whose bare background
@@ -871,7 +896,7 @@ align and shape together as one paragraph:
 |---|---|
 | `[color=#ffcc00]…[/color]` | the text in a color: `#rgb`, `#rrggbb`, `#rrggbbaa`, or `white`, `black`, `gray`, `red`, `green`, `blue`, `yellow` |
 | `[b]…[/b]` | bold: the font named `bold`, else the node's font drawn heavier |
-| `[i]…[/i]` | italic: the font named `italic`, else the run's own font slanted (not in 0.2.0, where `[font=italic]…[/font]` with an italic face is the way) |
+| `[i]…[/i]` | italic: the font named `italic`, else the run's own font slanted |
 | `[font=name]…[/font]` | a font named with `ui.set_inline_font(name, font)` |
 | `[size=24]…[/size]` | a font size in UI units; the line grows to fit it |
 | `[u]…[/u]` | underlined |
@@ -880,8 +905,7 @@ align and shape together as one paragraph:
 | `[action=jump]` | the buttons that an action is bound to, on the device the player uses |
 | `[[` | a `[` |
 
-`[b]` and `[i]` work with one font file (the slant and `.italic()` below are
-not in 0.2.0: on `main`, for 0.3.0). Name a bold or an italic face with
+`[b]` and `[i]` work with one font file. Name a bold or an italic face with
 `ui.set_inline_font("bold", bold_font)` or `ui.set_inline_font("italic",
 italic_font)` and they use it; without one, bold draws the run's font
 heavier and italic slants it (12 degrees to the right, from the baseline;
@@ -925,6 +949,10 @@ sign.pin_to(door, vec3(0.0, 2.4, 0.0));
 # }
 ```
 
+```cpp
+{{#include ../../examples/cpp/guide.cpp:ui_action_hints}}
+```
+
 The picture is the key of the player's keyboard or the button of their
 controller, and it changes in the frame in which they take the other device or
 bind another key. A stick is one picture, W, A, S and D are four. An action that
@@ -935,6 +963,9 @@ tables](localization.md) and in the `text` of a [menu's file](ui-files.md) with
 `"rich": true`, and an action that doesn't exist is told in the log, with the
 one that was probably meant. A screen reader says "Space" or "A". Text drawn as
 [`d3::Text`](3d.md) has no markup; pin a label as above, or use a panel.
+
+<div class="lang-pair">
+<div>
 
 ```rust
 # use ponko::prelude::*;
@@ -960,6 +991,16 @@ fn links(ctx: &mut Ctx) {
 }
 ```
 
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:rich_text}}
+```
+
+</div>
+</div>
+
 A click (press and release) on a link sends `UiEvent::LinkClicked(node,
 index)`, links counted from 0 in the order they appear, and `ui.link(node,
 index)` gives the target. A link inside a button takes the click; the rest of
@@ -981,9 +1022,10 @@ Arabic line whose first word is the colored name shows it at the right. A
 word split across two spans (half of it colored) is shaped as two pieces,
 so letters that join across the split don't.
 
-Rich text and italics are Rust-only for now: `Ui::set_rich`,
-`set_inline_image`, `set_inline_font`, `Ui::set_italic`, `Ui::link` and
-`UiEvent::LinkClicked` have no C or C++ calls yet ([C and C++](c-cpp.md#still-rust-only)).
+In C the calls are `ponko_ctx_ui_set_rich`, `ponko_ctx_ui_set_italic`,
+`ponko_ctx_ui_set_inline_image`, `ponko_ctx_ui_set_inline_font` and
+`ponko_ctx_ui_link`, and the event is `PONKO_UI_EVENT_LINK_CLICKED` with the
+link's number in `index`.
 
 ## Scale and headless tests
 

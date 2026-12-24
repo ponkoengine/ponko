@@ -1,5 +1,5 @@
-//! Reading compute results back on the CPU: a [`GpuBuffer`] range or a
-//! [`RenderTarget`] rectangle, asked for on one frame and answered on a
+//! Reading compute results back on the CPU: a `GpuBuffer` range or a
+//! `RenderTarget` rectangle, asked for on one frame and answered on a
 //! later one (`Graphics::read_gpu_buffer`, `Graphics::read_render_target`,
 //! `Graphics::readback`).
 //!

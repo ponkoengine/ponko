@@ -232,12 +232,12 @@ pub const VARIANT: &str = "2d effect";
 #[doc(hidden)]
 pub fn compose(user: &str) -> String {
     // The markers are what `render::diagnose` finds the game's code by.
-    [
+    let parts = [
         include_str!("render/post2d_prelude.wgsl"),
         "\n// ---- the game's effect\n",
         user,
         "\n// ---- the engine's entry points\n",
         include_str!("render/post2d_effect.wgsl"),
-    ]
-    .concat()
+    ];
+    crate::render::with_image_names(parts.concat())
 }

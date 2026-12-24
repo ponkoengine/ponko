@@ -1,6 +1,8 @@
 #![doc = include_str!("../README.md")]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![warn(missing_docs)]
+// The docs of hidden modules are for who works on them.
+#![allow(rustdoc::private_intra_doc_links)]
 // Without a window nothing draws; what a scene is made of stays.
 #![cfg_attr(not(feature = "window"), allow(dead_code))]
 // Much is public only for the engine's own files, which ask for no more.
@@ -34,9 +36,9 @@ pub(crate) use names::perf;
 pub(crate) use names::profiler;
 #[cfg(feature = "3d")]
 pub(crate) use names::{anim, d3};
-pub(crate) use ponko_base::{color, error, hierarchy, texture};
+pub(crate) use ponko_base::{color, error, hierarchy, suggest, texture};
 #[cfg(feature = "3d")]
-pub(crate) use ponko_base::{frame_pool, particles, profile_scope, random, suggest};
+pub(crate) use ponko_base::{frame_pool, particles, profile_scope, random};
 
 /// The engine's names for what the renderer uses, so that code moves between
 /// the two crates as it is.

@@ -86,7 +86,8 @@ some nodes, by their `name`, get instead while all of them are true:
 
 A screen that is made in code needs no rules: code has `if`. `ctx.ui.device()`
 is what the rules go by, `ctx.ui.set_device(UiDevice::Controller)` keeps it to
-one, for a setting or a test.
+one, for a setting or a test. In C++: `ui.device()` and
+`ui.set_device(ponko::ui::device::controller)`.
 
 ## Notches and the edges of the screen
 

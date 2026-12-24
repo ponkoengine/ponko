@@ -11,7 +11,7 @@ use std::time::Instant;
 use eframe::egui;
 use serde_json::Value;
 
-use crate::document::Id;
+use crate::document::{Document, Id};
 use crate::elsewhere::Elsewhere;
 use crate::folders::Item;
 use crate::game_view::GameView;
@@ -48,6 +48,9 @@ pub enum Request {
     Open(String),
     /// Open an asset and show one entity in it, by its id in the file.
     Show(String, Option<Id>),
+    /// Show the view of the level that commands are for, if a page of
+    /// something else is in front of it.
+    LevelInFront,
     /// Edit the prefab of an instance where it stands, with this part of it
     /// selected; or in a tab of its own.
     Enter(Id, Option<String>, bool),
@@ -106,9 +109,11 @@ pub struct Editor {
     pub menus: crate::menus::Menus,
     /// How the open animation graphs are looked at.
     pub graphs: crate::graphs::Graphs,
-    /// Goes up when an image, a model or a shader changed: what shows them
-    /// is drawn anew.
+    /// Goes up when an image or a model changed: what shows them is drawn
+    /// anew.
     pub drawn: u64,
+    /// Goes up when a shader did, with its name.
+    pub shaders: (u64, String),
     /// Goes up when a material did: what shows it is told.
     pub materials: u64,
     /// The name of the level in front.
@@ -221,6 +226,7 @@ impl Editor {
             menus: crate::menus::Menus::default(),
             graphs: crate::graphs::Graphs::default(),
             drawn: 0,
+            shaders: (0, String::new()),
             materials: 0,
             active: None,
             runner: Runner::new(ctx),
@@ -536,12 +542,7 @@ impl Editor {
     pub fn new_level(&mut self, parent: &str) {
         let Some(project) = &mut self.project else { return };
         let name = project.free_name(parent, "level", ".json");
-        let level = if project.solid {
-            crate::document::Document::new_3d()
-        } else {
-            crate::document::Document::new()
-        };
-        let text = level.text();
+        let text = blank_level(project).text();
         match crate::settings::write_file(&project.file(&name), &text) {
             Ok(()) => {
                 project.rescan();
@@ -549,6 +550,11 @@ impl Editor {
             }
             Err(error) => self.toast(Weight::Error, format!("Can't make {name}: {error}")),
         }
+    }
+
+    /// A new level as this project wants it.
+    pub fn blank_level(&self) -> Document {
+        self.project.as_ref().map_or_else(Document::new, blank_level)
     }
 
     /// Saves level `name`; whether that worked.
@@ -818,7 +824,7 @@ impl Editor {
         let drawn = |name: &String| {
             matches!(
                 kind(name),
-                AssetKind::Image | AssetKind::Model | AssetKind::Shader | AssetKind::Terrain | AssetKind::Other
+                AssetKind::Image | AssetKind::Model | AssetKind::Terrain | AssetKind::Other
             )
         };
         let materials: Vec<String> = written
@@ -826,7 +832,12 @@ impl Editor {
             .filter(|name| kind(name) == AssetKind::Material)
             .cloned()
             .collect();
-        let all = touched.iter().any(drawn) || gone.iter().any(|name| kind(name) == AssetKind::Material);
+        let shaders = touched.iter().filter(|name| kind(name) == AssetKind::Shader);
+        let shaders: Vec<String> = shaders.cloned().collect();
+        // What was in a file that is gone isn't known any more: it may have
+        // been a material.
+        let lost = |name: &String| kind(name) == AssetKind::Text;
+        let all = touched.iter().any(drawn) || gone.iter().any(lost);
         if all {
             self.drawn += 1;
             for level in &mut self.levels {
@@ -835,6 +846,9 @@ impl Editor {
         } else {
             for name in &materials {
                 self.material_shown(name);
+            }
+            for name in &shaders {
+                self.shader_shown(name);
             }
         }
     }
@@ -855,6 +869,16 @@ impl Editor {
         self.materials += 1;
         for level in &mut self.levels {
             level.material_changed(name);
+        }
+        self.ctx.request_repaint();
+    }
+
+    /// Has everything that shows something with shader `name` show it as its
+    /// file is now. One that is broken for a moment stays as it was.
+    fn shader_shown(&mut self, name: &str) {
+        self.shaders = (self.shaders.0 + 1, name.to_string());
+        for level in &mut self.levels {
+            level.shader_changed(name);
         }
         self.ctx.request_repaint();
     }
@@ -892,6 +916,14 @@ impl Editor {
         let list = stage.into_iter().flat_map(Stage::problems);
         list.map(|(id, component, why)| (id, format!("{component}: {why}")))
             .collect()
+    }
+}
+
+fn blank_level(project: &Project) -> Document {
+    if project.solid {
+        Document::new_3d()
+    } else {
+        Document::new()
     }
 }
 

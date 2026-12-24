@@ -51,6 +51,7 @@ rustdoc-args = ["--cfg", "docsrs"]
 ponko_base = { path = "crates/ponko_base", version = "0.2.0" }
 ponko_anim = { path = "crates/ponko_anim", version = "0.2.0" }
 ponko_net = { path = "crates/ponko_net", version = "0.2.0" }
+ponko_reflect = { path = "crates/ponko_reflect", version = "0.2.0" }
 ponko_render = { path = "crates/ponko_render", version = "0.2.0" }
 # Player keys (src/net/player_key.rs): a keyed hash, as `ponko_net` uses.
 siphasher = "1.0.4"
@@ -63,7 +64,7 @@ renet = "2.0.0"
 ponko_ecs = { path = "crates/ponko_ecs", version = "0.2.0", features = ["serde", "derive"] }
 # `#[derive(Replicate)]` (exported as `ponko::net::Replicate`).
 ponko_macros = { path = "crates/ponko_macros", version = "0.2.0" }
-# The list of components that reflect themselves (`src/reflect/derived.rs`),
+# The list of components that reflect themselves (`crates/ponko_reflect/src/derived.rs`),
 # made at link time: small, no dependencies of its own, and works on every
 # platform the engine ships for, browsers and static C libraries included.
 inventory = "0.3.27"
@@ -594,6 +595,10 @@ name = "physics"
 required-features = ["physics"]
 
 [[example]]
+name = "joints2d"
+required-features = ["physics"]
+
+[[example]]
 name = "level"
 required-features = ["physics"]
 
@@ -647,6 +652,10 @@ required-features = ["3d"]
 
 [[example]]
 name = "terrain"
+required-features = ["3d"]
+
+[[example]]
+name = "builder"
 required-features = ["3d"]
 
 [[example]]
@@ -722,7 +731,7 @@ name = "web_video"
 required-features = ["video"]
 
 [workspace]
-members = [".", "crates/ponko_base", "crates/ponko_anim", "crates/ponko_net", "crates/ponko_render", "crates/ponko_image_diff", "crates/ponko_ecs", "crates/ponko_macros", "crates/ponko_bench", "crates/ponko_mcp", "crates/ponko_ffi", "crates/ponko_unity", "crates/ponko_cli", "crates/ponko_aseprite", "crates/ponko_lobby", "crates/ponko_editor"]
+members = [".", "crates/ponko_base", "crates/ponko_anim", "crates/ponko_net", "crates/ponko_reflect", "crates/ponko_render", "crates/ponko_image_diff", "crates/ponko_ecs", "crates/ponko_macros", "crates/ponko_bench", "crates/ponko_mcp", "crates/ponko_ffi", "crates/ponko_unity", "crates/ponko_cli", "crates/ponko_aseprite", "crates/ponko_lobby", "crates/ponko_editor"]
 
 [workspace.package]
 edition = "2024"

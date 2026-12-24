@@ -33,6 +33,12 @@ mod material_inputs;
 mod names;
 #[path = "shaders/rules.rs"]
 mod rules;
+/// The values a shader declares (a copy of `crates/ponko_render/src/render/shader_values.rs`).
+#[path = "shaders/values.rs"]
+#[allow(dead_code, reason = "the cook only checks them")]
+mod values;
+// What `values` calls the rules' tokens by, as in the engine.
+use rules as shader_rules;
 // `names` reaches naga through its parent, as in the engine.
 use ::naga;
 
@@ -46,6 +52,8 @@ const MATERIAL: &str = include_str!("shaders/material.wgsl");
 const SPRITE: &str = include_str!("shaders/sprite.wgsl");
 const SKY: &str = include_str!("shaders/sky.wgsl");
 const EFFECT: &str = include_str!("shaders/effect.wgsl");
+/// The engine's `post2d_prelude.wgsl` and `post2d_effect.wgsl`.
+const EFFECT2D: &str = include_str!("shaders/effect2d.wgsl");
 const COMPUTE: &str = include_str!("shaders/compute.wgsl");
 const COMPUTE_UPDATE: &str = include_str!("shaders/compute_update.wgsl");
 
@@ -123,7 +131,14 @@ pub fn kind_of(source: &str) -> Option<ShaderKind> {
     } else if defines(&code, "sky") {
         Some(ShaderKind::Sky)
     } else if defines(&code, "effect") {
-        Some(ShaderKind::Effect)
+        // One of a 2D game gives back the opacity too.
+        let head = code.split("fn effect").nth(1).and_then(|rest| rest.split('{').next());
+        let gives = head.and_then(|head| head.rsplit("->").next());
+        Some(if gives.is_some_and(|gives| gives.contains("vec4")) {
+            ShaderKind::Effect2d
+        } else {
+            ShaderKind::Effect
+        })
     } else if defines(&code, "compute") || defines(&code, "update") {
         Some(ShaderKind::Compute)
     } else {
@@ -140,6 +155,7 @@ pub fn compose(kind: ShaderKind, user: &str) -> (String, usize) {
         ShaderKind::Sprite => SPRITE,
         ShaderKind::Sky => SKY,
         ShaderKind::Effect => EFFECT,
+        ShaderKind::Effect2d => EFFECT2D,
         ShaderKind::Compute if defines(&code, "update") => COMPUTE_UPDATE,
         ShaderKind::Compute => COMPUTE,
         ShaderKind::Module | ShaderKind::Keep => return (user.to_string(), 0),
@@ -165,6 +181,8 @@ pub fn compose(kind: ShaderKind, user: &str) -> (String, usize) {
             after = after.replacen(DEFAULT_DRAWN_POSITION, "", 1);
         }
     }
+    let names = values::image_names(user);
+    let [before, user, after] = [before, user.to_string(), after].map(|part| values::renamed(part, &names));
     let start = before.len();
     (format!("{before}{user}\n{after}"), start)
 }
@@ -194,6 +212,20 @@ pub fn validate(name: &str, source: &str, kind: Option<ShaderKind>) -> Result<Sh
         let place = at_line(name, source, 0, range.start).unwrap_or_else(|| name.to_string());
         return Err(format!("{place}: {message}"));
     }
+    let place = match kind {
+        ShaderKind::Material => Some(&values::MESH),
+        ShaderKind::Sprite => Some(&values::SPRITE),
+        ShaderKind::Effect => Some(&values::EFFECT),
+        ShaderKind::Effect2d => Some(&values::EFFECT2D),
+        _ => None,
+    };
+    let expanded = place.map(|place| values::expanded(source, place)).transpose();
+    let source = &*expanded
+        .map_err(|(range, message)| {
+            let place = at_line(name, source, 0, range.start).unwrap_or_else(|| name.to_string());
+            format!("{place}: {message}")
+        })?
+        .unwrap_or(source.into());
     let (composed, start) = compose(kind, source);
     let place = |at: Option<usize>| match at.and_then(|at| at_line(name, source, start, at)) {
         Some(place) => place,
@@ -262,6 +294,28 @@ mod tests {
     }
 
     #[test]
+    fn a_screen_effect_of_a_2d_game_is_checked_as_one() {
+        let source = repo_shader("shock.wgsl");
+        assert_eq!(validate("shock.wgsl", &source, None), Ok(ShaderKind::Effect2d));
+    }
+
+    /// The part file is the engine's two, with the game's code between.
+    #[test]
+    fn the_2d_effect_is_the_engines() {
+        let read = |name: &str| {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../ponko_render/src/render")
+                .join(name);
+            std::fs::read_to_string(path).unwrap()
+        };
+        let engine = [read("post2d_prelude.wgsl"), GAME.into(), read("post2d_effect.wgsl")].concat();
+        assert!(
+            engine == EFFECT2D,
+            "copy post2d_prelude.wgsl and post2d_effect.wgsl to effect2d.wgsl"
+        );
+    }
+
+    #[test]
     fn cook_validates_extended_material_inputs() {
         let source = "
             // ponko: material inputs + textures
@@ -290,6 +344,15 @@ mod tests {
         ] {
             assert_eq!(validate(file, &repo_shader(file), None), Ok(kind), "{file}");
         }
+    }
+
+    #[test]
+    fn declared_values_cook_and_wrong_ones_say_their_line() {
+        let source = "// fine\nvar<private> width: f32 = 0.3; // value 0 to 1\nvar foam: texture_2d<f32>; // value\n\
+                      fn surface(value: Surface) -> Surface { var s = value; s.albedo *= sample(foam, s.uv).rgb * width; return s; }";
+        assert_eq!(validate("v.wgsl", source, None), Ok(ShaderKind::Material));
+        let err = validate("v.wgsl", &source.replace("0 to 1", "1 to 0"), None).unwrap_err();
+        assert!(err.starts_with("v.wgsl:2:1: "), "{err}");
     }
 
     #[test]

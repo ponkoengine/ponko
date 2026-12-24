@@ -38,7 +38,7 @@ pub struct DayNight {
     /// Days from one new moon to the next. Default 29.5, as the real moon;
     /// fewer shows the phases sooner.
     pub days_per_moon: f32,
-    /// The moon's phase on day 0 at midnight (see [`Moon::phase`]).
+    /// The moon's phase on day 0 at midnight (see [`Moon::phase`](crate::render::Moon::phase)).
     /// Default 0.5 (full).
     pub first_phase: f32,
     /// The sun's color (before the atmosphere reddens it near the
@@ -106,7 +106,7 @@ impl DayNight {
         self.hour = hours - days * 24.0;
     }
 
-    /// The moon's phase now (see [`Moon::phase`]).
+    /// The moon's phase now (see [`Moon::phase`](crate::render::Moon::phase)).
     ///
     /// ```
     /// use ponko::render::DayNight;

@@ -4071,6 +4071,7 @@ dependencies = [
  "ponko_image_diff",
  "ponko_macros",
  "ponko_net",
+ "ponko_reflect",
  "ponko_render",
  "puffin",
  "puffin_http",
@@ -4310,6 +4311,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "ponko_reflect"
+version = "0.2.0"
+dependencies = [
+ "inventory",
+ "lz4_flex",
+ "ponko_base",
+ "ponko_ecs",
+ "rayon",
+ "rmp-serde",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "ponko_render"
 version = "0.2.0"
 dependencies = [
@@ -4341,6 +4356,7 @@ dependencies = [
  "serde",
  "serde_json",
  "smallvec",
+ "texture2ddecoder",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",

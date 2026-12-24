@@ -200,6 +200,7 @@ fn prompts_follow_the_last_used_device() {
             third: 0,
             fourth: 0,
             deadzone: 0.0,
+            ..Default::default()
         }];
         let space = PonkoActionBinding {
             kind: PonkoActionSource::PONKO_ACTION_KEY as u32,

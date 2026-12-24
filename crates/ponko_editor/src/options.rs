@@ -22,6 +22,8 @@ pub struct Options {
     pub shading: Shading,
     /// A sun for levels that are too dark to work in.
     pub sun: bool,
+    /// Rooms are seen from outside, without their ceilings and near walls.
+    pub inside: bool,
     pub grid: bool,
     /// The pictures behind a 2D level.
     pub backdrops: bool,
@@ -60,6 +62,7 @@ impl Default for Options {
         Self {
             shading: Shading::Lit,
             sun: true,
+            inside: true,
             grid: true,
             backdrops: true,
             colliders: false,

@@ -29,7 +29,7 @@ are written in `STABILITY.md`; here they are again:
   `python3 scripts/maturity.py` fails when a chapter or a top-level module
   has no level, and regenerates the list and the module docs (`--write`).
 
-Chapters: 0 proven, 101 tested, 15 experimental.
+Chapters: 0 proven, 101 tested, 16 experimental.
 
 ## Chapters
 
@@ -141,6 +141,7 @@ Chapters: 0 proven, 101 tested, 15 experimental.
 | [Shipping on Steam](steam.md) | **tested** | none | a recorded run against a real Steam client, and a released game that uses it |
 | [Ready for the Steam Deck and phones](devices.md) | **experimental** | none | a game that was checked with it and then by Valve |
 | [Crash reports](crash-reports.md) | **tested** | none | a reference game that uses it |
+| [Problem reports](problem-reports.md) | **experimental** | `ember_hop` (F8) | runs on Windows and Linux, and in other browsers |
 | [Web builds: games in the browser](web.md) | **tested** | Coin Dash in headless Chromium and WebKit; Ember Hop builds for the web | WebGPU on Windows and Linux GPUs in a recorded run, and Firefox beyond the 2D and 3D smoke builds on a Mac's GPU (headless Firefox on a machine without a GPU has no WebGL2) |
 | [Threads on the web](web-threads.md) | **experimental** | none | the chapter calls it experimental; the thread-heaps build has not run in a browser since its last fix |
 | [iOS: games on iPhone and iPad](ios.md) | **experimental** | none (the phone check, `examples/phone.rs`, is a test app) | a run on a device (touch, typing, interruptions, the silent switch, memory warnings, performance and power), signing, and the App Store |
@@ -208,6 +209,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::perf` | **tested** | [Performance and profiling](profiling.md) |
 | `ponko::planet` | **tested** | its own rustdoc |
 | `ponko::pointer` | **tested** | [Click and drag things](pointer.md) |
+| `ponko::problem_reports` | **experimental** | [Problem reports](problem-reports.md) |
 | `ponko::project` | **tested** | [The project file](project.md) |
 | `ponko::random` | **tested** | [Randomness, determinism and saving](determinism.md) |
 | `ponko::reflect` | **tested** | [Reflection: components as JSON](reflection.md) |
@@ -251,6 +253,8 @@ The level each top-level module of `ponko` gives in its rustdoc.
 - [Conventions: units, axes, names](conventions.md): What names and numbers mean everywhere.
 - [Platformer](kit-platformer.md): One of the starter kits; "Starter kits" has their level.
 - [Top-down](kit-top-down.md): One of the starter kits; "Starter kits" has their level.
+- [Adventure](kit-adventure.md): One of the starter kits; "Starter kits" has their level.
+- [A game of building](builder-games.md): It puts parts together that have pages of their own, each with its level.
 - [Cookbook: small recipes](cookbook/index.md): An index of recipes; each recipe page carries its level.
 - [Troubleshooting](troubleshooting.md): The first problems people hit and their fixes; the features involved carry their own levels.
 - [Coming from Bevy](from-bevy.md): A translation table for Bevy users; the features it maps to carry their own levels.

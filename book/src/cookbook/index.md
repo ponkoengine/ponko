@@ -28,6 +28,7 @@ A recipe is a system or two and the components they use. Add the system with `.s
 - [Pick up coins](gameplay.md#pick-up-coins)
 - [Damage and death](gameplay.md#damage-and-death)
 - [Invincibility frames after a hit](gameplay.md#invincibility-frames-after-a-hit)
+- [Damage numbers that float up](gameplay.md#damage-numbers-that-float-up)
 - [Draw a health bar](gameplay.md#draw-a-health-bar)
 - [Waves of enemies](gameplay.md#waves-of-enemies)
 - [An enemy that chases the player](gameplay.md#an-enemy-that-chases-the-player)

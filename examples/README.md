@@ -66,6 +66,7 @@ Most examples also build for the web with [`web/build.sh`](../web/build.sh)
 | [mesh_levels](mesh_levels.rs) | 4,900 detailed rocks with levels of detail simplified from their mesh | `mesh-simplify` |
 | [scene_viewer](scene_viewer.rs) | Looks around a saved 3D scene, such as one the Unity importer writes | `3d` |
 | [strategy](strategy.rs) | A strategy game's camera over a hilly map with 200 units and fog of war, by mouse, trackpad and touch | `3d` |
+| [builder](builder.rs) | A small game of building: draw roads between three towns, buses drive on them; undo, speeds, a table, saves, and tests of its rules ([the guide](../book/src/builder-games.md)) | `3d` |
 | [split_screen](split_screen.rs) | Up to four players on one keyboard and controllers, a camera each and a minimap | `3d` |
 | [hdr_display](hdr_display.rs) | Compare a 3D highlight and paper-white UI while switching between SDR and HDR | `3d` |
 | [light_shafts](light_shafts.rs) | Low sun through a forest in mist, behind three glass panes: the scene the light shafts' cost is measured on | `3d` |
@@ -76,6 +77,7 @@ Most examples also build for the web with [`web/build.sh`](../web/build.sh)
 | Example | What it shows | Features |
 |---|---|---|
 | [physics](physics.rs) | 2D bodies that fall, stack, bounce and slide | `physics` |
+| [joints2d](joints2d.rs) | A rope bridge, a flap door, a swing, a lift and a cart with motors in its wheels | `physics` |
 | [physics3d](physics3d.rs) | A first-person walk over hilly terrain, pushing crates | `physics3d` |
 | [vehicle](vehicle.rs) | A box car on raycast wheels | `physics3d` |
 | [water](water/) | A lake, a river and a sea, with crates floating on them | `physics3d` |

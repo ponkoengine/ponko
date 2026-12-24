@@ -280,6 +280,58 @@ static void damage_adds_up_and_the_last_hit_removes_the_victim() {
     check(world.size() == 0, "damage: 4 + 4 + 4 is more than 10 hit points");
 }
 
+// ANCHOR: damage_numbers
+constexpr float NUMBER_SECS = 0.8f; // how long a number is seen
+constexpr float NUMBER_RISE = 40;   // how far it floats up in that time
+
+// A number over everything that is hit: it floats up, fades and is gone.
+static void damage_numbers(ponko::ctx& ctx) {
+    using ponko::tween;
+    for (const Damage& hit : ctx.read<Damage>()) {
+        const auto at = ctx.world().try_get<ponko::transform2d>(hit.target);
+        if (!at) continue; // the target is already gone
+        ponko::text2d text(std::to_string(hit.amount));
+        text.size = 28;
+        text.color = ponko::rgb(1, 0.88f, 0.4f);
+        text.outline = ponko::rgb(0, 0, 0);
+        text.outline_width = 2;
+        text.z = 100; // in front of the sprites
+        const ponko::entity number = ctx.world().spawn(ponko::transform_at(at->position));
+        ctx.set_text2d(number, text);
+
+        auto rise = tween::move_by(ponko::vec2{0, -NUMBER_RISE}).seconds(NUMBER_SECS);
+        auto fade = tween::alpha(0).seconds(NUMBER_SECS).ease("in"); // late, so that it can be read
+        ctx.world().tween(number, rise.with(fade).then_despawn());
+    }
+}
+// ANCHOR_END: damage_numbers
+
+static void every_hit_shows_its_number_which_rises_and_goes() {
+    ponko::entity target = 0;
+    std::size_t most = 0;
+    float highest = 200;
+    auto world = ponko::game("damage numbers", 640, 480)
+        .sim_system([&](ponko::ctx& ctx) {
+            if (ctx.sim_tick() == 0) for (int amount : {4, 7}) ctx.send(Damage{target, amount});
+        }, "hits")
+        .sim_system(damage_numbers, "numbers")
+        .sim_system([&](ponko::ctx& ctx) {
+            std::vector<std::pair<ponko::entity, float>> placed;
+            ctx.world().each([&](ponko::entity e, const ponko::transform2d& t) { placed.emplace_back(e, t.position.y); });
+            std::size_t now = 0;
+            for (const auto& [e, y] : placed) {
+                if (!ctx.text2d(e)) continue;
+                ++now;
+                highest = std::min(highest, y);
+            }
+            most = std::max(most, now);
+        }, "watch")
+        .run_headless(60, [&](ponko::ctx& ctx) { target = ctx.world().spawn(Health{20, 20}, ponko::transform_at({320, 200})); });
+    check(most == 2, "damage numbers: one for each hit");
+    check(highest < 170 && highest >= 159, "damage numbers: they float up");
+    check(world.size() == 1, "damage numbers: only the target is left");
+}
+
 // ANCHOR: chase
 struct Enemy { float speed; };
 
@@ -2537,6 +2589,7 @@ int main() {
     a_held_trigger_fires_at_the_guns_rate_and_bullets_expire();
     touching_a_coin_picks_it_up_once();
     damage_adds_up_and_the_last_hit_removes_the_victim();
+    every_hit_shows_its_number_which_rises_and_goes();
     an_enemy_closes_in_and_stops_at_arms_length();
     about_three_in_ten_deaths_leave_a_coin_where_they_were_in_either_order();
     a_puff_plays_where_something_died_and_leaves_nothing_behind();

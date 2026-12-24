@@ -116,7 +116,7 @@ impl Graphics {
     }
 
     /// Makes a [`TerrainTile`] `size` wide from a square grid of heights
-    /// (see [`MeshData::heightfield`]: row after row along +Z, NaN for a
+    /// (see [`MeshData::heightfield`](crate::render::MeshData::heightfield): row after row along +Z, NaN for a
     /// hole), drawn with `material`. Neighbouring tiles share their edge
     /// heights, so a tile of n × n heights starts where the last one ended,
     /// `size` further on.

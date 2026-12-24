@@ -226,6 +226,13 @@ impl App {
                     level.framing = Some(crate::level::Framing::Selection);
                 }
             }
+            Request::LevelInFront => {
+                let tab = self.editor.level().map(|l| self.editor.tab_of(&l.name));
+                if let Some(tab) = tab {
+                    self.editor.sheets.front = None;
+                    dock::show(&mut self.dock, Tab::Level(tab));
+                }
+            }
             Request::Enter(id, part, alone) => {
                 let file = self
                     .editor

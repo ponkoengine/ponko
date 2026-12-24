@@ -134,9 +134,15 @@ map.button("save", ButtonBinding::Together {
 });
 ```
 
+```cpp
+{{#include ../../examples/cpp/guide.cpp:presses}}
+```
+
+In C they are fields of `PonkoActionBinding`: `press` (with `press_seconds`)
+and `together` (with `with_kind`, `with_pad` and `with_first`).
+
 They don't take the plain key away from others: an action on `S` alone is
-pressed too. C and C++ load maps with these from JSON, but can't make such
-bindings by hand yet.
+pressed too.
 
 ### Groups
 

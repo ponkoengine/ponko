@@ -5,8 +5,8 @@ use ponko::d3::Transform as Transform3D;
 #[allow(unused_imports)]
 #[cfg(feature = "physics3d")]
 use ponko::d3::{
-    Collider as Collider3D, Joint as Joint3D, JointAxis as JointAxis3D, JointDrive as JointDrive3D,
-    JointMotion as JointMotion3D, RigidBody as RigidBody3D, Velocity as Velocity3D,
+    Collider as Collider3D, Joint as Joint3D, JointAxis as JointAxis3D, JointDrive, JointMotion,
+    RigidBody as RigidBody3D, Velocity as Velocity3D,
 };
 use ponko::prelude::*;
 use std::{cell::Cell, rc::Rc};
@@ -64,7 +64,7 @@ fn higher_dominance_pusher_keeps_velocity_while_equal_groups_react() {
 }
 
 #[test]
-fn spherical_pendulum_keeps_anchor_distance() {
+fn ball_pendulum_keeps_anchor_distance() {
     let mut bob = None;
     let world = Game::new("test", 1, 1)
         .physics3d(vec3(0.0, -9.81, 0.0))
@@ -72,25 +72,24 @@ fn spherical_pendulum_keeps_anchor_distance() {
             let a = body(ctx, Vec3::ZERO, true);
             let b = body(ctx, vec3(0.0, -2.0, 0.0), false);
             ctx.world.get_mut::<Velocity3D>(b).unwrap().linear = Vec3::Z * 3.0;
-            let mut j = Joint3D::spherical(a, b);
-            j.frame_b.position = Vec3::Y * 2.0;
-            ctx.world.spawn((j,));
+            ctx.world
+                .spawn((Joint3D::ball(a, b).anchors(Vec3::ZERO, Vec3::Y * 2.0),));
             bob = Some(b);
         });
     let p = world.get::<Transform3D>(bob.unwrap()).unwrap().position;
     assert!((p.length() - 2.0).abs() < 0.03, "{p}");
 }
 
-fn hinge(drive: Option<JointDrive3D>, limits: bool) -> (f32, f32) {
+fn hinge(drive: Option<JointDrive>, limits: bool) -> (f32, f32) {
     let mut id = None;
     let world = Game::new("test", 1, 1)
         .physics3d(Vec3::ZERO)
         .run_headless_with(200, |ctx| {
             let a = body(ctx, Vec3::ZERO, true);
             let b = body(ctx, Vec3::ZERO, false);
-            let mut j = Joint3D::revolute(a, b);
+            let mut j = Joint3D::hinge(a, b);
             if limits {
-                j = j.motion(JointAxis3D::AngularX, JointMotion3D::Limited(-0.4, 0.4));
+                j = j.motion(JointAxis3D::AngularX, JointMotion::Limited(-0.4, 0.4));
             }
             if let Some(d) = drive {
                 j = j.drive(JointAxis3D::AngularX, d);
@@ -114,12 +113,12 @@ fn hinge_stops_at_angular_limit() {
 }
 #[test]
 fn motor_reaches_target_velocity() {
-    let (_, speed) = hinge(Some(JointDrive3D::velocity(2.0, 20.0)), false);
+    let (_, speed) = hinge(Some(JointDrive::velocity(2.0, 20.0)), false);
     assert!((speed - 2.0).abs() < 0.02, "{speed}");
 }
 #[test]
 fn spring_drive_reaches_target_angle() {
-    let (angle, speed) = hinge(Some(JointDrive3D::spring(0.6, 100.0, 20.0)), false);
+    let (angle, speed) = hinge(Some(JointDrive::spring(0.6, 100.0, 20.0)), false);
     assert!((angle - 0.6).abs() < 0.02, "{angle}");
     assert!(speed.abs() < 0.02, "{speed}");
 }
@@ -133,9 +132,7 @@ fn fixed_joint_preserves_relative_pose() {
             let a = body(ctx, Vec3::ZERO, false);
             let b = body(ctx, Vec3::X * 2.0, false);
             ctx.world.get_mut::<Velocity3D>(b).unwrap().angular = Vec3::Z * 2.0;
-            let mut j = Joint3D::fixed(a, b);
-            j.frame_a.position = Vec3::X * 2.0;
-            ctx.world.spawn((j,));
+            ctx.world.spawn((Joint3D::fixed(a, b),)); // as they are now
             ids = Some((a, b));
         });
     let (a, b) = ids.unwrap();
@@ -203,7 +200,7 @@ fn prismatic_limits_stop_translation_and_lock_other_axes() {
             let b = body(ctx, Vec3::ZERO, false);
             ctx.world.get_mut::<Velocity3D>(b).unwrap().linear = vec3(3.0, 1.0, 1.0);
             ctx.world
-                .spawn((Joint3D::prismatic(a, b).motion(JointAxis3D::LinearX, JointMotion3D::Limited(-1.0, 1.0)),));
+                .spawn((Joint3D::slider(a, b).motion(JointAxis3D::LinearX, JointMotion::Limited(-1.0, 1.0)),));
             id = Some(b);
         });
     let p = world.get::<Transform3D>(id.unwrap()).unwrap().position;
@@ -211,7 +208,7 @@ fn prismatic_limits_stop_translation_and_lock_other_axes() {
 }
 
 #[test]
-fn spherical_cone_and_twist_limits_bound_driven_rotation() {
+fn ball_cone_and_twist_limits_bound_driven_rotation() {
     let mut id = None;
     let world = Game::new("test", 1, 1)
         .physics3d(Vec3::ZERO)
@@ -219,8 +216,8 @@ fn spherical_cone_and_twist_limits_bound_driven_rotation() {
             let a = body(ctx, Vec3::ZERO, true);
             let b = body(ctx, Vec3::ZERO, false);
             ctx.world.get_mut::<Velocity3D>(b).unwrap().angular = vec3(2.0, 3.0, 2.0);
-            let joint = Joint3D::spherical(a, b)
-                .motion(JointAxis3D::AngularX, JointMotion3D::Limited(-0.785, 0.785))
+            let joint = Joint3D::ball(a, b)
+                .motion(JointAxis3D::AngularX, JointMotion::Limited(-0.785, 0.785))
                 .swing_cone(0.524);
             ctx.world.spawn((joint,));
             id = Some(b);
@@ -244,7 +241,7 @@ fn changed_joint_drive_updates_and_removed_component_detaches() {
             if ctx.time.sim_tick() == 50 {
                 assert_eq!(ctx.physics3d.joint_count(), 1);
                 let j = ctx.world.get_mut::<Joint3D>(joint_slot.get().unwrap()).unwrap();
-                j.drives[3] = Some(JointDrive3D::velocity(-2.0, 20.0));
+                j.drives[3] = Some(JointDrive::velocity(-2.0, 20.0));
             }
             if ctx.time.sim_tick() == 100 {
                 assert_eq!(ctx.physics3d.joint_count(), 1);
@@ -265,7 +262,7 @@ fn changed_joint_drive_updates_and_removed_component_detaches() {
         .run_headless_with(104, |ctx| {
             let a = body(ctx, Vec3::ZERO, true);
             let b = body(ctx, Vec3::ZERO, false);
-            let j = Joint3D::revolute(a, b).drive(JointAxis3D::AngularX, JointDrive3D::velocity(2.0, 20.0));
+            let j = Joint3D::hinge(a, b).drive(JointAxis3D::AngularX, JointDrive::velocity(2.0, 20.0));
             connection.set(Some(ctx.world.spawn((j,))));
             moving.set(Some(b));
         });
@@ -330,9 +327,8 @@ fn a_joint_rests_while_a_body_it_holds_is_disabled() {
             match ctx.time.sim_tick() {
                 5 => assert!(ctx.world.set_disabled(lamp, true)),
                 10 => {
-                    let mut rope = Joint3D::fixed(hook, lamp);
-                    rope.frame_b.position = Vec3::Y * 2.0;
-                    ctx.world.spawn((rope,));
+                    ctx.world
+                        .spawn((Joint3D::fixed(hook, lamp).anchors(Vec3::ZERO, Vec3::Y * 2.0),));
                 }
                 30 => {
                     assert_eq!(ctx.physics3d.joint_count(), 0, "out of the step with its body");

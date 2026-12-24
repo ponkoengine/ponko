@@ -128,9 +128,14 @@ pub mod shader_code;
 #[cfg(feature = "window")]
 mod shader_diagnostics;
 #[cfg(feature = "window")]
+mod shader_edit;
+#[doc(hidden)]
+pub mod shader_inputs;
 mod shader_rules;
 #[doc(hidden)]
 pub mod shader_status;
+#[doc(hidden)]
+pub mod shader_values;
 #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
 #[doc(hidden)]
 pub mod shared_gpu;
@@ -234,7 +239,21 @@ pub fn defines_function(source: &str, name: &str) -> bool {
         .windows(3)
         .any(|t| t[0].0 == "fn" && t[1].0 == name && t[2].0 == "(")
 }
+#[cfg(feature = "window")]
+#[doc(hidden)]
+pub use shader_edit::{ShownValue, all_errors, guarded, shown};
+pub use shader_inputs::ParamValue;
 pub use shader_status::{ShaderDiagnostic, ShaderKind, ShaderOutcome, ShaderStatus};
+pub use shader_values::{ShaderImage, ShaderValue, ShaderValues, ValueKind};
+
+/// A whole shader, with the images that its game part declares called what
+/// they are there.
+#[doc(hidden)]
+#[must_use]
+pub fn with_image_names(composed: String) -> String {
+    let names = shader_values::image_names(&composed);
+    shader_values::renamed(composed, &names)
+}
 
 /// Frame generation's counts (`Graphics::frame_generation_stats`).
 ///
@@ -258,7 +277,7 @@ pub struct FrameGenerationStats {
     pub generation_gpu_ms: f32,
 }
 
-/// What drawing the last frame cost, from [`Perf::render_stats`](crate::perf::Perf::render_stats).
+/// What drawing the last frame cost, from `Perf::render_stats`.
 ///
 /// Compare `cpu_ms` and `gpu_ms` with the frame time to see what limits the
 /// frame rate: if `gpu_ms` is close to the frame time, the GPU is the
@@ -316,10 +335,7 @@ pub struct RenderStats {
     /// costs several milliseconds inside its frame. The engine builds what
     /// the loaded content needs in the background, so this is 0 once a scene
     /// has loaded; on the web, which has no thread for that, call
-    #[cfg_attr(
-        feature = "3d",
-        doc = " [`Graphics::warm_render_pipelines`](crate::gfx::Graphics::warm_render_pipelines)"
-    )]
+    #[cfg_attr(feature = "3d", doc = " `Graphics::warm_render_pipelines`")]
     #[cfg_attr(not(feature = "3d"), doc = " `Graphics::warm_render_pipelines`")]
     /// while loading to build them up front. Always 0 without the `3d` feature.
     pub pipelines_built: usize,

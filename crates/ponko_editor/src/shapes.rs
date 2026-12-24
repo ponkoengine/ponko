@@ -126,6 +126,11 @@ impl Shape {
         })
     }
 
+    /// Whether it is a terrain: a surface without an inside.
+    pub const fn is_ground(&self) -> bool {
+        self.ground.is_some()
+    }
+
     pub fn middle(&self) -> Vec3 {
         (self.min + self.max) / 2.0
     }

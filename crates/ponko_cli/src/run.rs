@@ -88,6 +88,11 @@ pub(crate) fn run(args: &[String], cwd: &Path) -> Result<String, String> {
     {
         return Ok(USAGE.to_string());
     }
+    start_game(args, cwd, &[])
+}
+
+/// [`run`], with environment variables for the game.
+pub(crate) fn start_game(args: &[String], cwd: &Path, envs: &[(&str, PathBuf)]) -> Result<String, String> {
     let options = Options::parse(args)?;
     let root = options
         .project
@@ -102,13 +107,13 @@ pub(crate) fn run(args: &[String], cwd: &Path) -> Result<String, String> {
     if options.hot {
         run_hot(&options, root)
     } else {
-        run_once(&options, &root)
+        run_once(&options, &root, envs)
     }
 }
 
-fn run_once(options: &Options, root: &Path) -> Result<String, String> {
+fn run_once(options: &Options, root: &Path, envs: &[(&str, PathBuf)]) -> Result<String, String> {
     let mut command = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
-    command.arg("run").current_dir(root);
+    command.arg("run").current_dir(root).envs(envs.iter().cloned());
     if options.release {
         command.arg("--release");
     }

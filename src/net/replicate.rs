@@ -62,6 +62,7 @@ mod level;
 mod near;
 mod next_host;
 mod pace;
+mod pause;
 mod prefabs;
 mod raw;
 mod saved;
@@ -718,6 +719,7 @@ struct Inner {
     time: inputs::ServerTime,
     /// Client: this game's clock, in seconds of ticks.
     local_time: f64,
+    pause: pause::Pause,
     peers: Vec<PeerId>,
     message: Vec<u8>,
     looks: prefabs::Looks,
@@ -796,6 +798,7 @@ impl Inner {
             tick: 0,
             time: inputs::ServerTime::default(),
             local_time: 0.0,
+            pause: pause::Pause::default(),
             peers: Vec::new(),
             message: Vec::new(),
             looks: prefabs::Looks::default(),
@@ -982,54 +985,59 @@ impl Inner {
     fn server_begin(&mut self, endpoint: Option<&mut NetMessages>, events: &mut Events) {
         self.time.ticks += 1.0 / self.hz.max(1.0);
         if let Some(m) = endpoint {
-            self.time.clock = m.clock().as_secs_f64();
-            // Who is connected: new peers get a hello, gone ones are forgotten.
-            self.peers.clear();
-            self.peers.extend(m.peer_ids());
-            let gone: Vec<PeerId> = self
-                .server
-                .clients
-                .iter()
-                .filter(|&(&p, conn)| m.link_of(p) != Some(conn.link))
-                .map(|(&p, _)| p)
-                .collect();
-            for &peer in &gone {
-                self.server.remove_client(peer);
-                if let Some(i) = &mut self.inputs {
-                    i.forget(peer);
-                }
-            }
-            // At the end of the tick, after the game has read `PlayerLeft`.
-            self.leaving.extend(gone);
-            for i in 0..self.peers.len() {
-                let peer = self.peers[i];
-                if let Some(link) = m.link_of(peer)
-                    && !self.server.clients.contains_key(&peer)
-                {
-                    self.server.add_client(peer, link);
-                    self.message.clear();
-                    self.message.push(wire::HELLO);
-                    self.message.extend_from_slice(&self.hash.to_le_bytes());
-                    self.message.extend_from_slice(&peer.to_bits().to_le_bytes());
-                    self.message.extend_from_slice(&self.hz.to_le_bytes());
-                    let _ = m.send_internal(peer, true, self.message.clone());
-                }
-            }
-            while let Some((peer, reliable, bytes)) = m.next_internal() {
-                if reliable {
-                    self.server_message(m, peer, &bytes);
-                } else {
-                    let level = self.level.number;
-                    let _ =
-                        self.server
-                            .receive(peer, &bytes, self.stride, self.tick, level, self.inputs.as_deref_mut());
-                }
-            }
+            self.server_receive(m);
             self.direct_level(Some(m), events);
         } else {
             self.direct_level(None, events);
         }
         self.deliver(events);
+    }
+
+    /// Server: who came and went, and what the clients sent.
+    fn server_receive(&mut self, m: &mut NetMessages) {
+        self.time.clock = m.clock().as_secs_f64();
+        // Who is connected: new peers get a hello, gone ones are forgotten.
+        self.peers.clear();
+        self.peers.extend(m.peer_ids());
+        let gone: Vec<PeerId> = self
+            .server
+            .clients
+            .iter()
+            .filter(|&(&p, conn)| m.link_of(p) != Some(conn.link))
+            .map(|(&p, _)| p)
+            .collect();
+        for &peer in &gone {
+            self.server.remove_client(peer);
+            if let Some(i) = &mut self.inputs {
+                i.forget(peer);
+            }
+        }
+        // At the end of the tick, after the game has read `PlayerLeft`.
+        self.leaving.extend(gone);
+        for i in 0..self.peers.len() {
+            let peer = self.peers[i];
+            if let Some(link) = m.link_of(peer)
+                && !self.server.clients.contains_key(&peer)
+            {
+                self.server.add_client(peer, link);
+                self.message.clear();
+                self.message.push(wire::HELLO);
+                self.message.extend_from_slice(&self.hash.to_le_bytes());
+                self.message.extend_from_slice(&peer.to_bits().to_le_bytes());
+                self.message.extend_from_slice(&self.hz.to_le_bytes());
+                let _ = m.send_internal(peer, true, self.message.clone());
+            }
+        }
+        while let Some((peer, reliable, bytes)) = m.next_internal() {
+            if reliable {
+                self.server_message(m, peer, &bytes);
+            } else {
+                let level = self.level.number;
+                let _ = self
+                    .server
+                    .receive(peer, &bytes, self.stride, self.tick, level, self.inputs.as_deref_mut());
+            }
+        }
     }
 
     fn server_message(&mut self, m: &mut NetMessages, peer: PeerId, bytes: &[u8]) {
@@ -1118,18 +1126,7 @@ impl Inner {
 
     fn server_end(&mut self, mut endpoint: Option<&mut NetMessages>, world: &mut World) {
         self.resources.iter_mut().for_each(|r| r.send(world));
-        for i in 0..self.states.len() {
-            if self.states[i].1.changed(world).is_none() {
-                continue;
-            }
-            let Some(m) = endpoint.as_deref_mut() else { continue };
-            self.peers.clear();
-            let ready = self.server.clients.iter().filter(|(_, c)| c.ready);
-            self.peers.extend(ready.map(|(&peer, _)| peer));
-            for n in 0..self.peers.len() {
-                self.send_state(m, self.peers[n], i);
-            }
-        }
+        self.server_send_states(endpoint.as_deref_mut(), world);
         self.let_go(world);
         self.server
             .refresh(world, &mut self.looks.arrived, &self.returning.characters);
@@ -1154,24 +1151,7 @@ impl Inner {
         } else {
             self.server.idle();
         }
-        for (target, index, tick, payload) in std::mem::take(&mut self.outbox) {
-            match target {
-                Target::Server | Target::Client(PeerId::HOST) => {
-                    self.inbox.push((index, PeerId::HOST, tick, payload));
-                }
-                Target::Client(peer) => {
-                    if self.server.clients.get(&peer).is_some_and(|c| c.ready) {
-                        send_all(m, peer, &event_messages(index, tick, &payload));
-                    }
-                }
-                Target::Clients => {
-                    let messages = event_messages(index, tick, &payload);
-                    for (&peer, _) in self.server.clients.iter().filter(|(_, c)| c.ready) {
-                        send_all(m, peer, &messages);
-                    }
-                }
-            }
-        }
+        self.server_send_events(m);
         if any_ready {
             // A relay takes so much from this host, for all clients together;
             // a part is for events, headers and acknowledgements.
@@ -1190,6 +1170,22 @@ impl Inner {
         }
     }
 
+    /// Server: the state machines that changed.
+    fn server_send_states(&mut self, mut endpoint: Option<&mut NetMessages>, world: &mut World) {
+        for i in 0..self.states.len() {
+            if self.states[i].1.changed(world).is_none() {
+                continue;
+            }
+            let Some(m) = endpoint.as_deref_mut() else { continue };
+            self.peers.clear();
+            let ready = self.server.clients.iter().filter(|(_, c)| c.ready);
+            self.peers.extend(ready.map(|(&peer, _)| peer));
+            for n in 0..self.peers.len() {
+                self.send_state(m, self.peers[n], i);
+            }
+        }
+    }
+
     fn flush_local(&mut self) {
         for (target, index, tick, payload) in self.outbox.drain(..) {
             if matches!(target, Target::Server | Target::Client(PeerId::HOST)) {
@@ -1201,6 +1197,20 @@ impl Inner {
     // Client.
 
     fn client_begin(&mut self, m: &mut NetMessages, world: &mut World, events: &mut Events) {
+        self.client_receive(m, world, events);
+        #[cfg(any(feature = "physics", feature = "physics3d"))]
+        if !self.reaches.is_empty() && self.inputs.is_some() && !self.held && !self.is_between_levels() {
+            let at = self.reaching(world);
+            let dt = (1.0 / self.hz.max(1.0)) as f32;
+            self.client.reach(world, &self.reaches, &at, dt);
+        }
+        if !self.is_between_levels() {
+            self.deliver(events);
+        }
+    }
+
+    /// Client: what the server sent, put into the world.
+    fn client_receive(&mut self, m: &mut NetMessages, world: &mut World, events: &mut Events) {
         if self.client.joined && !self.held && m.peer_ids().next().is_none() {
             // The server is gone: so are its entities.
             self.client
@@ -1230,15 +1240,6 @@ impl Inner {
             self.states.iter_mut().for_each(|(_, s)| s.follow(world));
         }
         self.client.list_mine(&mut self.mine);
-        #[cfg(any(feature = "physics", feature = "physics3d"))]
-        if !self.reaches.is_empty() && self.inputs.is_some() && !self.held && !self.is_between_levels() {
-            let at = self.reaching(world);
-            let dt = (1.0 / self.hz.max(1.0)) as f32;
-            self.client.reach(world, &self.reaches, &at, dt);
-        }
-        if !self.is_between_levels() {
-            self.deliver(events);
-        }
     }
 
     /// Client: where this machine's characters are.
@@ -1331,11 +1332,7 @@ impl Inner {
             }
             return;
         }
-        for (target, index, tick, payload) in std::mem::take(&mut self.outbox) {
-            if target == Target::Server {
-                send_all(m, PeerId::HOST, &event_messages(index, tick, &payload));
-            }
-        }
+        self.client_send_events(m);
         #[cfg(any(feature = "physics", feature = "physics3d"))]
         if let Some(inputs) = self.inputs.as_deref().filter(|_| !self.reaches.is_empty()) {
             let seq = inputs.next_seq();
@@ -2532,16 +2529,26 @@ impl Replication {
         }
         inner.tick = tick;
         inner.hz = hz;
+        if let Some(m) = endpoint.as_deref() {
+            inner.pause.tick(m.clock().as_secs_f64(), 1.0 / hz.max(1.0));
+        }
         if let Some(inputs) = &mut inner.inputs {
             inputs.set_time(inner.level_tick, hz.max(1.0));
         }
         match (inner.role, endpoint) {
             (ReplicationRole::Client, Some(m)) => {
-                inner.local_time = tick as f64 / hz;
+                inner.local_time = tick as f64 / hz + inner.pause.missed;
                 inner.client_begin(m, world, events);
             }
             (ReplicationRole::Server, endpoint) => inner.server_begin(endpoint, events),
             _ => {}
+        }
+    }
+
+    /// Once a frame, before its ticks: a paused game still hears the others.
+    pub(crate) fn go_on_in_a_pause(&mut self, m: &mut NetMessages, world: &mut World, events: &mut Events) {
+        if let Some(inner) = &mut self.inner {
+            inner.go_on_in_a_pause(m, world, events);
         }
     }
 
@@ -2575,12 +2582,12 @@ impl Replication {
         inner.past.filter(|_| inner.role == ReplicationRole::Client)
     }
 
-    /// Before setup: shared resources exist.
     /// Which build this is: two that differ can't play together.
     pub(crate) fn version(&self) -> u64 {
         self.inner.as_ref().map_or(0, |i| i.schema_hash())
     }
 
+    /// Before setup: shared resources exist.
     pub(crate) fn prepare(&mut self, world: &mut World) {
         if let Some(inner) = &mut self.inner {
             inner.resources.iter_mut().for_each(|r| r.prepare(world));

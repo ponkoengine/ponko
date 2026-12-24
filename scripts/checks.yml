@@ -579,9 +579,9 @@ jobs:
           else
             cargo test --workspace --features ponko/gpu-tests --no-fail-fast --lib --bins --tests
           fi
-      # The renderer's doc examples are games: they compile with the engine,
-      # which the renderer's own doctests can't use.
-      - name: Tests, the renderer's doc examples
+      # The doc examples of the renderer and reflection are games: they compile
+      # with the engine, which the doctests of those crates can't use.
+      - name: Tests, the doc examples of the renderer and reflection
         if: ${{ !cancelled() && runner.os == 'Linux' }}
         run: python3 scripts/check-render-docs.py
       - name: Build examples
@@ -1078,7 +1078,7 @@ jobs:
       - name: Docs with every public feature
         run: |
           cargo doc -p ponko --no-deps --features physics,physics3d,physics-determinism,steam,3d,navmesh,accessibility,control-env,profiling,video,lobby,webrtc,mods-wasm,mesh-simplify,embed
-          cargo doc -p ponko_ecs -p ponko_anim -p ponko_net -p ponko_render -p ponko_ffi --no-deps --all-features
+          cargo doc -p ponko_ecs -p ponko_anim -p ponko_net -p ponko_reflect -p ponko_render -p ponko_ffi --no-deps --all-features
       # Every published crate as docs.rs builds it: the features of its
       # [package.metadata.docs.rs] table, warnings denied, one crate at a
       # time, so a broken intra-doc link in any of them fails here and not
@@ -1477,8 +1477,9 @@ jobs:
           web/build.sh web_lifecycle
           web/build.sh lockstep
           cargo build --example lockstep
-          web/build.sh net_arena
-          cargo build --example net_arena
+          web/build.sh --features lobby net_arena
+          cargo build --features lobby --example net_arena
+          cargo build -p ponko_lobby --bin ponko-lobby
       # Each browser step has its own deadline (a few minutes per run; a run
       # takes seconds), on top of the runner's own (a deadline on every
       # browser call and --run-timeout per run, failing as "browser-hang"
@@ -1658,7 +1659,9 @@ jobs:
       - name: Chromium, replication (a tab joins a native dedicated server and sees entities move)
         timeout-minutes: 5
         if: ${{ !cancelled() }}
-        run: node web/smoke/replication.mjs --browser chromium
+        run: |
+          node web/smoke/replication.mjs --browser chromium
+          node web/smoke/replication.mjs --browser chromium --code --out target/web-smoke/replication-code
       # WebGPU: the headless shell, then the full browser's new headless mode
       # with software Vulkan (a WebGPU canvas is presented through its
       # compositor). Each passes only if it draws or is reported unsupported.
@@ -2251,7 +2254,7 @@ jobs:
             "$CARGO_TARGET_DIR/debug/ponko" new "game-$kind" "--$kind" --path "$GITHUB_WORKSPACE"
             (cd "game-$kind" && cargo test)
           done
-          for kit in platformer top-down; do
+          for kit in platformer top-down adventure; do
             "$CARGO_TARGET_DIR/debug/ponko" new "kit-$kit" --kit "$kit" --path "$GITHUB_WORKSPACE"
             (cd "kit-$kit" && cargo test)
           done

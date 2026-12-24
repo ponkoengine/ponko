@@ -157,6 +157,7 @@ fn key(code: PonkoKey) -> PonkoActionBinding {
         third: 0,
         fourth: 0,
         deadzone: 0.0,
+        ..Default::default()
     }
 }
 

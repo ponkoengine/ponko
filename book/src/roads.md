@@ -16,6 +16,10 @@ thing with other [kinds](#kinds). It needs the `3d` feature.
 For a line that you draw yourself, in the editor or in code, and that somebody
 walks along, a [`Path`](paths.md) is enough.
 
+The example [`builder`](https://github.com/ponkoengine/ponko/blob/main/examples/builder.rs)
+is a small game with roads, and [A game of building](builder-games.md) goes
+through it.
+
 ## Drawing one with the mouse
 
 The network is plain data, kept as a resource. A tool asks it three things:

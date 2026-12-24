@@ -1036,3 +1036,39 @@ impl LobbyClient {
         &self.net
     }
 }
+
+/// Where a browser finds the lobby server that desktop players reach at `addr`:
+/// a page can't use UDP. From a page on `https` it is `wss://` on the usual
+/// port, where a proxy forwards to the server; otherwise the port after `addr`'s.
+#[doc(hidden)]
+pub fn in_a_browser(addr: &str, secure: bool) -> String {
+    if addr.starts_with("ws://") || addr.starts_with("wss://") {
+        return addr.into();
+    }
+    let (host, port) = match addr.rsplit_once(':') {
+        Some((host, port)) if !host.contains(':') || host.ends_with(']') => (host, port.parse().ok()),
+        _ => (addr, None),
+    };
+    if secure {
+        return format!("wss://{host}");
+    }
+    format!("ws://{host}:{}", port.unwrap_or(7700_u16).saturating_add(1))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::in_a_browser;
+
+    #[test]
+    fn a_browser_finds_the_lobby_server_of_desktop_players() {
+        let at = "play.example.com:7700";
+        assert_eq!(in_a_browser(at, false), "ws://play.example.com:7701");
+        assert_eq!(in_a_browser(at, true), "wss://play.example.com");
+        assert_eq!(in_a_browser("[::1]:9000", false), "ws://[::1]:9001");
+        assert_eq!(in_a_browser("localhost", false), "ws://localhost:7701");
+        assert_eq!(
+            in_a_browser("wss://play.example.com/x", false),
+            "wss://play.example.com/x"
+        );
+    }
+}

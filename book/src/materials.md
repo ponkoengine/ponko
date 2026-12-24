@@ -65,14 +65,15 @@ metal, roughness 0.5. Files are named from the folder of the material.
 | `clearcoat`, `clearcoat_roughness` | Varnish: car paint, a wet floor. |
 | `sheen`, `sheen_roughness` | The soft edge of velvet and moss. |
 | `transmission`, `ior` | Glass and water: how much light goes through, and how much it bends. |
-| `shader`, `params`, `shader_textures` | [A shader of your own](3d.md#custom-shaders), up to four values it reads as `material.custom[0]` to `[3]`, and up to two images. |
+| `shader`, `params`, `shader_textures` | [A shader of your own](3d.md#custom-shaders), its [values by name](3d.md#values-with-names), and its images in the order it declares them. |
 
 Colour images are read as colour; bumps, roughness, metal and shade as
 numbers. A downloaded set with roughness, metal and shade in three images can
 be named as it is: the engine puts them together when it loads them.
 
-A value of `params` has a name for people and is a number, two to four numbers
-or a colour:
+A value of `params` has the name it has in the shader and is a number, `true`
+or `false`, two to four numbers or a colour. What isn't listed is as the shader
+says:
 
 ```json
 "params": [{ "name": "edge", "value": "#ff8000" }, { "name": "speed", "value": 0.5 }]
@@ -142,7 +143,7 @@ makes a sprite glow or dissolve. Of the other keys only `params` and
 { "format": "ponko-material", "version": 1,
   "shader": "../shaders/sprite_dissolve.wgsl",
   "shader_textures": ["noise.png"],
-  "params": [{ "name": "burnt", "value": 0.3 }, { "name": "edge", "value": "#ff8000" }] }
+  "params": [{ "name": "burned", "value": 0.3 }, { "name": "glow", "value": "#ff8000" }] }
 ```
 
 A level names it with `"SpriteMaterial": { "file": "materials/burning.json" }`,

@@ -568,6 +568,8 @@ pub struct Game {
     gamepad_backend: Option<Box<dyn crate::input::GamepadBackend>>,
     /// From `crash_reports`.
     crash: crate::crash::CrashReports,
+    /// From `problem_reports`.
+    problems: Option<crate::problem_reports::ProblemReports>,
     /// From `from_project`, with what the builder held then.
     project: Option<Box<project::Made>>,
     own_settings: Option<OwnSettings>,
@@ -1264,6 +1266,7 @@ impl Game {
             console_key: crate::console::DEFAULT_KEY,
             gamepad_backend: None,
             crash: crate::crash::CrashReports::default(),
+            problems: None,
             project: None,
             own_settings: None,
         };
@@ -2093,9 +2096,12 @@ impl Game {
 
     /// The lobby server that gives games a code to join with
     /// ([`HostOptions::code`](crate::net::HostOptions::code),
-    /// [`ctx.net.join`](crate::net::Networking::join)): its address, or a
-    /// `ws://` or `wss://` URL for a game that also runs in browsers. The
-    /// environment variable `PONKO_LOBBY` names another one, for a test on
+    /// [`ctx.net.join`](crate::net::Networking::join)): its address. A browser
+    /// can't use that port, so there the same game asks the one after it
+    /// (`ws://play.example.com:7701`), and from a page on `https`
+    /// `wss://play.example.com`, where a proxy stands in front of the server.
+    /// Give a `ws://` or `wss://` URL if yours is somewhere else. The
+    /// environment variable `PONKO_LOBBY` names another server, for a test on
     /// your own machine. Needs the `lobby` feature.
     ///
     /// ```
@@ -2550,6 +2556,13 @@ impl Game {
             ctx.net.replication = replication;
             ctx.net.replication.prepare(&mut ctx.world);
         }
+        #[cfg(feature = "physics")]
+        let bodies = self.gravity.is_some();
+        #[cfg(not(feature = "physics"))]
+        let bodies = false;
+        #[cfg(feature = "physics3d")]
+        let bodies = bodies || self.gravity3d.is_some();
+        ctx.net.lockstep.start_over_for_joins(bodies);
         ctx.net.lockstep.begin(ctx.seed, &crate::net::EngineWorld);
         ctx.net.lockstep.pace(self.fixed_hz);
     }
@@ -3447,6 +3460,7 @@ impl Game {
         self.start_networking(&mut ctx);
         ctx.storage = crate::storage::Storage::for_game(self.app_id.as_deref(), self.data_dir.clone());
         ctx.crash = crate::crash::start(&self.crash, headless, &ctx.storage, &self.title, self.vsync);
+        ctx.problems = crate::problem_reports::start(self.problems.as_ref(), self.crash.version(), &self.title);
         self.start_project(&mut ctx);
         self.ext.install(&mut ctx);
         ctx.console = std::mem::take(&mut self.console_registry);
@@ -3530,6 +3544,27 @@ impl Game {
     /// ```
     pub fn data_dir(mut self, dir: impl Into<std::path::PathBuf>) -> Self {
         self.data_dir = Some(dir.into());
+        self
+    }
+
+    /// Lets the player report a problem from inside the game: a key, a
+    /// question ("What went wrong?") and one file with a picture, the world,
+    /// the last input and what the game printed, in the folder
+    /// `problem-reports` of [`ctx.storage`](crate::ctx::Ctx::storage) (so the
+    /// game needs an [app id](Self::app_id)) or as a browser's download. The
+    /// player sees what is in it. The engine sends nothing. Off without this
+    /// setting; see [`ponko::problem_reports`](crate::problem_reports) and the
+    /// guide's [Problem reports](https://ponko.dev/guide/problem-reports.html).
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// use ponko::problem_reports::ProblemReports;
+    /// let game = Game::new("Crab Quest", 1280, 720)
+    ///     .app_id("crab-quest")
+    ///     .problem_reports(ProblemReports::on_key(Key::F8));
+    /// ```
+    pub fn problem_reports(mut self, reports: crate::problem_reports::ProblemReports) -> Self {
+        self.problems = Some(reports);
         self
     }
 
@@ -4049,6 +4084,9 @@ impl Game {
         ctx.dress_replicas();
         // Also what replication moved: a predicted player.
         crate::smooth::end_tick(&mut ctx.world);
+        if ctx.net.lockstep.starts_over() {
+            ctx.start_physics_over();
+        }
         ctx.net.lockstep.end_tick(&ctx.world, tick);
         if !ticked {
             ctx.advance_tick();
@@ -4176,6 +4214,9 @@ impl Game {
         show_level(ctx);
         ctx.net.replication_end_tick(&mut ctx.world);
         ctx.dress_replicas();
+        if ctx.net.lockstep.starts_over() {
+            ctx.start_physics_over();
+        }
         ctx.net.lockstep.end_tick(&ctx.world, tick);
         if !ticked {
             ctx.advance_tick();
@@ -4738,6 +4779,7 @@ impl Game {
                 // As before a drawn frame, so a test finds them in the UI; one
                 // that is drawn does it itself.
                 if !self.draws_offscreen() {
+                    crate::problem_reports::follow(&mut ctx);
                     crate::interact::show_prompts(&mut ctx);
                     crate::ui::follow_world(&mut ctx, true);
                 }
