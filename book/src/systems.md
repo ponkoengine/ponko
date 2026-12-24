@@ -269,11 +269,13 @@ The functions are in `ponko::systems`; the ids in `Systems` name them for
 | Function in `ponko::systems` | Id | Added by | Phase |
 |---|---|---|---|
 | `rebuild_spatial_grid` | `Systems::REBUILD_SPATIAL_GRID` | `Game::spatial_grid` | `Input` |
+| `play_tweens` | `Systems::PLAY_TWEENS` | always | end of `BeforePhysics` |
 | `step_physics` | `Systems::PHYSICS` | `Game::physics` | `Physics` |
 | `step_physics3d` | `Systems::PHYSICS3D` | `Game::physics3d` | `Physics` |
 | `expire_lifetimes` | `Systems::EXPIRE_LIFETIMES` | always | end of `SimLast` |
 | `interpolate_physics` | `Systems::INTERPOLATE_PHYSICS` | `Game::physics` | `Frame` |
 | `interpolate_physics3d` | `Systems::INTERPOLATE_PHYSICS3D` | `Game::physics3d` | `Frame` |
+| `play_real_time_tweens` | `Systems::PLAY_REAL_TIME_TWEENS` | always | end of `Animate` |
 | `update_animators` | `Systems::UPDATE_ANIMATORS` | always, with `3d` | end of `Animate` |
 | `update_particles` | `Systems::UPDATE_PARTICLES` | always | end of `Animate` |
 | `update_audio3d` | `Systems::UPDATE_AUDIO3D` | always, with `3d` | end of `Draw` |

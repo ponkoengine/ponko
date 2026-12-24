@@ -434,6 +434,38 @@ static void controls(ponko::ctx& ctx) {
 // ponko::game("Explorer", 1280, 720).physics3d({0, -9.81f, 0}).sim_system(pause_menu3d);
 // ANCHOR_END: physics3d_pause
 
+// ---- Tweens ------------------------------------------------------------------
+// ANCHOR: tweens
+static void start_tweens(ponko::ctx& ctx, ponko::entity coin, ponko::entity platform, ponko::entity lamp) {
+    using ponko::tween;
+    // A pop and a fade, then gone.
+    auto pop = tween::scale(1.4f).seconds(0.08f).ease("back_out");
+    ctx.world().tween(coin, pop.then(tween::alpha(0).seconds(0.15f)).then_despawn());
+
+    // Up and down for ever.
+    auto up = tween::move_by(ponko::vec2{0, -80}).seconds(2).ease("in_out");
+    ctx.world().tween(platform, up.there_and_back().repeat());
+
+    // Any number of any component.
+    ctx.world().tween(lamp, tween::field("PointLight.intensity", 5).seconds(0.5f));
+}
+// ANCHOR_END: tweens
+
+static void tweens_run_headless() {
+    ponko::entity platform{};
+    auto world = ponko::game("Tweens", 1, 1).run_headless(120, [&](ponko::ctx& ctx) {
+        const auto coin = ctx.world().spawn(ponko::transform_at({0, 0}));
+        platform = ctx.world().spawn(ponko::transform_at({9, 0}));
+        start_tweens(ctx, coin, platform, platform);
+    });
+    float y = 0;
+    world.each([&](const ponko::transform2d& t) { y = t.position.y; });
+    if (world.size() != 1 || std::fabs(y + 80.0f) > 1e-2f || !world.is_tweening(platform)) {
+        std::fprintf(stderr, "tween guide\n");
+        std::abort();
+    }
+}
+
 // ---- Input -------------------------------------------------------------------
 // ANCHOR: gamepad
 struct Player { std::uint32_t slot; float spin; };   // one per connected pad
@@ -6047,6 +6079,7 @@ int main() {
     });
     ponko::game("filter guide", 1, 1).run_headless(0, ecs_filters);
     ponko::game("query cache guide", 1, 1).run_headless(0, ecs_query_cache);
+    tweens_run_headless();
     plugins_run_headless();
     declared_access_guide();
     parallel_systems_guide();

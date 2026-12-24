@@ -134,6 +134,7 @@ mod crowd;
 // After `three`: it uses the mesh data and vector types it defines.
 mod far_cells;
 mod tiles;
+mod tweens;
 mod types;
 mod ui_access;
 mod ui_animation;
@@ -348,6 +349,7 @@ pub use timers::*;
 pub use toasts::*;
 pub use touch::*;
 pub use touch_layout::*;
+pub use tweens::*;
 pub use types::*;
 pub use ui_access::*;
 pub use ui_focus_hud::*;

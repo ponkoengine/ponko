@@ -97,27 +97,11 @@ fn a_spawner_with_a_two_second_period_makes_five_critters_in_ten_seconds() {
 }
 
 // ANCHOR: tween
-/// Slides something from one place to another, slowing down as it arrives.
-#[derive(Component)]
-struct Slide {
-    from: Vec2,
-    to: Vec2,
-    seconds: f32,
-    elapsed: f32,
-}
-
-/// 0 to 1, fast at first and gentle at the end. Swap in your favourite curve.
-fn ease_out_cubic(t: f32) -> f32 {
-    1.0 - (1.0 - t).powi(3)
-}
-
-fn slide(ctx: &mut Ctx) {
-    let dt = ctx.time.dt();
-    ctx.world.query::<(&mut Slide, &mut Transform)>().for_each(|(s, t)| {
-        s.elapsed = (s.elapsed + dt).min(s.seconds);
-        let progress = ease_out_cubic(s.elapsed / s.seconds);
-        t.position = s.from.lerp(s.to, progress);
-    });
+/// Slides a crate to `place`, slowing down as it arrives, and settles it.
+fn slide(ctx: &mut Ctx, it: Entity, place: Vec2) {
+    let there = Tween::move_to(place).seconds(1.0).ease(Ease::CUBIC_OUT);
+    let settle = Tween::scale(1.0).from(vec2(1.2, 0.8)).seconds(0.3).ease(Ease::BACK_OUT);
+    ctx.world.tween(it, there.then(settle));
 }
 // ANCHOR_END: tween
 
@@ -126,15 +110,9 @@ fn a_slide_eases_out_and_ends_exactly_on_the_target() {
     let run = |ticks| {
         let mut world = Game::new("slide", 640, 480)
             .setup(|ctx| {
-                let slide = Slide {
-                    from: Vec2::ZERO,
-                    to: vec2(100.0, 0.0),
-                    seconds: 1.0,
-                    elapsed: 0.0,
-                };
-                ctx.world.spawn((slide, Transform::at(Vec2::ZERO)));
+                let it = ctx.world.spawn((Transform::at(Vec2::ZERO),));
+                slide(ctx, it, vec2(100.0, 0.0));
             })
-            .sim_system(slide)
             .run_headless(ticks);
         world.query::<&Transform>().iter().next().unwrap().position.x
     };

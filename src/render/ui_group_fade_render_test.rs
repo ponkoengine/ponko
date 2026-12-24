@@ -328,9 +328,9 @@ fn a_moving_fading_group_makes_no_layer_texture_once_warm() {
     let Some((mut ctx, group)) = layered_scene() else {
         return;
     };
-    let linear = crate::skeleton2d::Bezier::LINEAR;
+    let linear = crate::tween::Ease::LINEAR;
     ctx.ui
-        .animate(group, UiTween::offset(vec2(60.0, 20.0)).seconds(1.0).with_ease(linear));
+        .animate(group, UiTween::offset(vec2(60.0, 20.0)).seconds(1.0).ease(linear));
     let size = vec2(WIDE.0 as f32, WIDE.1 as f32);
     let step = UiInput { dt: 0.05, ..still() };
     let made = |ctx: &crate::ctx::Ctx| ctx.gfx.renderer.as_ref().unwrap().ui_layer_textures_made();

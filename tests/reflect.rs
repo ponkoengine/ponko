@@ -291,6 +291,7 @@ fn games_reflect_the_builtin_components_by_default() {
         "SpriteSlice",
         "TileMapFile",
         "Transform2D",
+        "Tweens",
         "Usable",
         "Uses",
         "Clickable",
