@@ -57,6 +57,7 @@ Chapters: 0 proven, 96 tested, 13 experimental.
 | [Tweens: things on their way](tweens.md) | **tested** | none of the reference games; the 2D template uses it | — |
 | [Sequences: one thing after another](sequences.md) | **tested** | none yet | — |
 | [Paths: things that go along a line](paths.md) | **tested** | none yet | — |
+| [Roads and rails](roads.md) | **tested** | none yet | — |
 | [The entity hierarchy](hierarchy.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) (Ember Hop's prefabs with children) | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
 | [Attachments: things that follow things](attachments.md) | **tested** | none | a reference game that uses it |
 | [Handles: freeing what you made](handles.md) | **tested** | none | a reference game that uses it |
@@ -201,6 +202,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::random` | **tested** | [Randomness, determinism and saving](determinism.md) |
 | `ponko::reflect` | **tested** | [Reflection: components as JSON](reflection.md) |
 | `ponko::render` | **tested** | [3D: meshes, materials and the sun](3d.md) |
+| `ponko::roads` | **tested** | [Roads and rails](roads.md) |
 | `ponko::scenario` | **tested** | its own rustdoc |
 | `ponko::schedule` | **tested** | [Parallel systems](parallel-systems.md) |
 | `ponko::sequence` | **tested** | [Sequences: one thing after another](sequences.md) |
