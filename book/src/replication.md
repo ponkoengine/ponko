@@ -314,6 +314,8 @@ let game = Game::new("Rounds", 800, 600)
   it is added to the game. It runs on the host, on a dedicated server and in a
   game played alone, and not in the menu after `leave()`.
 - After `leave()`, and in the next game, both start as they did in the first.
+  A player who takes over after the host was lost may set them right after
+  `ctx.net.host`.
 
 **Which one is mine?** `ctx.net.is_mine(entity)` answers it on a client, on the
 host and alone, and `ctx.net.my_player()` is the first thing this player owns:
