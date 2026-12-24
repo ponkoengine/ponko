@@ -1603,7 +1603,6 @@ fn known_schema(described: Option<&(ValueSchema, SchemaSource)>, form: Option<Fo
 
 /// The JSON Schema of the reflected component `name`; null when nothing
 /// describes it.
-#[cfg(feature = "inspector")]
 pub(crate) fn component_schema(world: &World, name: &str) -> Value {
     let known = registry(world).map(|reg| {
         let form = reg.by_name.get(name).and_then(|&i| reg.list[i].form);
@@ -1622,7 +1621,6 @@ pub(crate) fn resource_schema(world: &World, name: &str) -> Value {
     json_schema(world, known)
 }
 
-#[cfg(feature = "inspector")]
 fn json_schema(world: &World, known: Option<ValueSchema>) -> Value {
     let known = known.filter(|s| *s.shape() != ValueSchema::Opaque);
     known.map_or(Value::Null, |s| name_layers(world, s.to_json_schema()))

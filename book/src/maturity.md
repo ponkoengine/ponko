@@ -29,7 +29,7 @@ are written in `STABILITY.md`; here they are again:
   `python3 scripts/maturity.py` fails when a chapter or a top-level module
   has no level, and regenerates the list and the module docs (`--write`).
 
-Chapters: 0 proven, 98 tested, 14 experimental.
+Chapters: 0 proven, 99 tested, 14 experimental.
 
 ## Chapters
 
@@ -231,6 +231,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::tween` | **tested** | [Tweens: things on their way](tweens.md) |
 | `ponko::ui` | **tested** | [Retained game UI](ui.md) |
 | `ponko::video` | **tested** | [Video: intros and screens in the world](video.md) |
+| `ponko::visibility` | **experimental** | its own rustdoc |
 | `ponko::water` | **tested** | [Water: lakes, rivers and seas](water.md) |
 | `ponko::web` | **tested** | [Web builds: games in the browser](web.md) |
 | `ponko::window` | **tested** | [Window service](window.md) |

@@ -399,6 +399,7 @@ pub mod tween;
 pub mod ui;
 #[cfg(feature = "video")]
 pub mod video;
+pub mod visibility;
 #[cfg(all(target_arch = "wasm32", feature = "window"))]
 pub mod web;
 // Worker threads for web builds compiled with atomics (the guide's
