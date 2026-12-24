@@ -182,6 +182,22 @@ own point.
 
 Every drag is one step for **Undo**, however many things it moved.
 
+### Sizes and the ruler
+
+**Size**, under the scale in the inspector, is how large a picture or model is
+in the world: in pixels in 2D, in metres in 3D. Type another number and the
+scale follows; with the chain beside it the proportions stay. A model from the
+web that comes out a hundred metres high gets a button that makes it as tall
+as a person.
+
+While you scale something its size shows beside the mouse. With several things
+selected, the line at the bottom has the size of all of them together.
+
+The **Ruler** (**M**) measures from one point to another: drag. It catches
+corners and edges, and straight across a gap; hold Command (Ctrl) to have it
+let go. It shows the distance, how far that is along each axis, and the angle.
+Escape puts it away, and nothing of it stays in the level.
+
 ### Shapes and reach
 
 Select one thing, and what it reaches is drawn as thin lines with dots to drag:

@@ -81,6 +81,7 @@ pub const ALL: &[About] = &[
     about("LodFadeTime", "Look", Solid, "Fades from one level of detail to the next", &["LodGroup"]),
     about("SkinOf", "Look", Solid, "Moves with the skeleton of another entity: clothes, hair", &["Model"]),
     about("TerrainFile", "Look", Solid, "Shows the ground of a terrain file", &[]),
+    about("Water", "Look", Solid, "A lake, a river or the sea, with waves", &[]),
     about("RenderLayers", "Look", Any, "Which cameras see it", &[]),
     about("PointLight2D", "Light", Flat, "Shines to all sides: a lamp, a fire", &[]),
     about("SpotLight2D", "Light", Flat, "Shines in a cone: a torch, a headlight", &[]),

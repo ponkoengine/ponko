@@ -12,6 +12,7 @@ mod layers;
 mod level_look;
 mod log;
 pub mod sections;
+mod size_row;
 mod uses;
 
 use eframe::egui::Ui;
