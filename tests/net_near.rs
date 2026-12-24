@@ -324,6 +324,8 @@ struct Pushed {
     own: f32,
     end: f32,
     way: f32,
+    /// What both sides showed around the jump.
+    around: String,
 }
 
 fn push(ping: f32, near: bool) -> Pushed {
@@ -336,6 +338,22 @@ fn push(ping: f32, near: bool) -> Pushed {
         .find(|&t| gap(&player[t]) >= 0.0)
         .expect("it was reached");
     let last = TICKS - 20;
+    let went = |s: &[Shown], t: usize| s[t].loot.distance(s[t - 1].loot);
+    let more = |t: usize| went(player, t) - went(player, t - 1);
+    let at = (touch + 4..last).max_by(|&a, &b| more(a).total_cmp(&more(b))).unwrap();
+    let line = |t: usize| {
+        let (p, s) = (&player[t], &sides[0][t]);
+        let (here, there) = (went(player, t), went(&sides[0], t));
+        format!(
+            "  {:>3}: cook {:.3}, barrel {:.3} {:.3} (+{here:.3}); on the server {:.3} (+{there:.3})\n",
+            t as i64 - touch as i64,
+            p.me,
+            p.loot.x,
+            p.loot.y,
+            s.loot.x,
+        )
+    };
+    let around = (at - 14..at + 4).map(line).collect();
     let kicked = begins + answers_after(&sides[0], begins) + 2;
     Pushed {
         kick: jump(&sides[0][kicked..last]),
@@ -344,6 +362,7 @@ fn push(ping: f32, near: bool) -> Pushed {
         late: answers_after(player, touch - 1),
         jump: jump(&player[touch + 2..last]),
         end: far(sides[0][last], player[last]),
+        around,
         way: player[last].loot.x - BARREL.x,
     }
 }
@@ -358,6 +377,9 @@ fn a_barrel_a_player_walks_into_moves_at_once_and_ends_where_the_server_has_it()
                 "push, {ping:>3} ms, {what:>7}: moves after {:>2} ticks, cook inside {:.2} m, jump {:.3} m (server {:.3}, cook {:.3}), went {:.2} m, end {:.4} m",
                 p.late, p.inside, p.jump, p.kick, p.own, p.way, p.end
             );
+        }
+        if now.jump > 0.08 {
+            println!("{}", now.around);
         }
         if now.way < 1.0
             || now.late > 3
