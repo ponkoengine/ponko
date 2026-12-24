@@ -248,6 +248,8 @@ pub struct Ctx {
     pub(crate) level_classes: crate::tilemap::classes::LevelClasses,
     /// The maps of the entities that name one.
     pub(crate) placed_maps: crate::tilemap::PlacedMaps,
+    #[cfg(feature = "3d")]
+    pub(crate) block_maps: crate::blocks::BlockMaps,
     /// What [`on_exit`](Self::on_exit) runs when the game leaves a state.
     pub(crate) exit_works: crate::state::ExitWorks,
     /// The fade or wipe between two screens that runs.
@@ -524,6 +526,7 @@ impl Ctx {
             crate::reflect::WorldReflect::reflect::<crate::three::HeldItem>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::three::held_item::HeldLayers>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::three::TerrainFile>(&mut world);
+            crate::reflect::WorldReflect::reflect::<crate::blocks::BlockMap>(&mut world);
             crate::reflect::WorldReflect::reflect_resource::<crate::roads::RoadNetwork>(&mut world);
         }
         #[cfg(feature = "3d")]
@@ -652,6 +655,8 @@ impl Ctx {
             crash: None,
             level_classes: Default::default(),
             placed_maps: Default::default(),
+            #[cfg(feature = "3d")]
+            block_maps: Default::default(),
             exit_works: Default::default(),
             wipes: Default::default(),
             shaken: None,
@@ -770,6 +775,8 @@ impl Ctx {
         {
             // Spawned or moved since the frame began: drawn in place.
             crate::three::follow_terrain_files(self);
+            #[cfg(feature = "3d")]
+            crate::blocks::follow(self);
             self.prepare_3d();
         }
         if self.gfx.renderer.is_some() {

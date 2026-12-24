@@ -1407,18 +1407,21 @@ pub struct NavAgent3D {
     /// # use ponko::prelude::*;
     /// assert!(ponko::d3::NavAgent::default().speed > 0.0);
     /// ```
+    #[field(unit = "m/s", limit = 0.0..)]
     pub speed: f32,
     /// Agent radius, no larger than the bake radius. Defaults to 0.3.
     /// ```
     /// # use ponko::prelude::*;
     /// assert_eq!(ponko::d3::NavAgent::default().radius, 0.3);
     /// ```
+    #[field(unit = "m", limit = 0.0..)]
     pub radius: f32,
     /// Maximum acceleration per second. The original follower turns without inertia.
     /// ```
     /// # use ponko::prelude::*;
     /// assert!(ponko::d3::NavAgent::default().acceleration > 0.0);
     /// ```
+    #[field(unit = "m/s²", limit = 0.0..)]
     pub acceleration: f32,
     /// Requested feet position. Changing it plans a new route and keeps the
     /// speed, so it may follow a moving target every tick. None stops desired
@@ -1450,12 +1453,14 @@ pub struct NavAgent3D {
     /// # use ponko::prelude::*;
     /// assert_eq!(ponko::d3::NavAgent::default().avoidance_weight, 2.0);
     /// ```
+    #[field(limit = 0.0..)]
     pub avoidance_weight: f32,
     /// Neighbour and wall query distance, in world units; must be positive.
     /// ```
     /// # use ponko::prelude::*;
     /// assert_eq!(ponko::d3::NavAgent::default().neighbour_distance, 3.6);
     /// ```
+    #[field(unit = "m", limit = 0.0..)]
     pub neighbour_distance: f32,
     /// Progress kept by [`step_navmesh3d`]: the current path, the crowd slot
     /// and the speed reached. Opaque; fill it with `..Default::default()`.
@@ -1468,6 +1473,7 @@ pub struct NavAgent3D {
     /// let runner = ponko::d3::NavAgent { speed: 6.0, ..walker.clone() };
     /// assert_eq!(runner.radius, walker.radius);
     /// ```
+    #[field(read_only)]
     #[serde(skip_serializing_if = "NavAgentState::is_new")]
     pub state: NavAgentState,
 }
