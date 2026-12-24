@@ -2,10 +2,10 @@
 
 use super::*;
 use crate::d2;
-use ponko_ecs::Entity;
 use crate::sheet::{Animation, SpriteSheet};
 use crate::texture::Texture;
 use crate::time::RealTime;
+use ponko_ecs::Entity;
 
 /// Seconds an animation played and particles there are, for the entity in the
 /// world and for the one in the pause menu.
