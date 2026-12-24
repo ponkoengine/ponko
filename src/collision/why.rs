@@ -44,6 +44,7 @@ struct Dimension {
     paused: bool,
 }
 
+/// # What touches what
 impl Ctx {
     /// Why `a` and `b` don't touch, in words, one sentence for each thing
     /// that keeps them apart: layers that pass through each other, two bodies

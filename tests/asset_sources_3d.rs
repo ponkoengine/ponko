@@ -388,10 +388,10 @@ fn texture_arrays_load_their_layers_from_sources() {
     });
 }
 
-fn exr(width: u32, height: u32) -> Vec<u8> {
+fn hdr(width: u32, height: u32) -> Vec<u8> {
     let mut bytes = Vec::new();
     image::DynamicImage::ImageRgb32F(image::Rgb32FImage::from_pixel(width, height, image::Rgb([1.0; 3])))
-        .write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::OpenExr)
+        .write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Hdr)
         .unwrap();
     bytes
 }
@@ -401,27 +401,41 @@ fn reflection_probe_images_load_from_sources() {
     game().run_headless_with(0, |ctx| {
         ctx.assets.add_source(
             MemorySource::new("pack")
-                .with("sky/room.exr", exr(64, 32))
-                .with("sky/bad.exr", b"nope".to_vec()),
+                .with("sky/room.hdr", hdr(64, 32))
+                .with("sky/bad.hdr", b"nope".to_vec()),
         );
         let probe = ctx.world.spawn((Transform3D::default(), ReflectionProbe3D::default()));
         let err = ctx
             .gfx
-            .try_load_reflection_probe(&mut ctx.world, probe, "sky/bad.exr")
+            .try_load_reflection_probe(&mut ctx.world, probe, "sky/bad.hdr")
             .unwrap_err();
         assert!(
-            err.message().contains("\"sky/bad.exr\" (from asset source \"pack\")"),
+            err.message().contains("\"sky/bad.hdr\" (from asset source \"pack\")"),
             "{err}"
         );
         let err = ctx
             .gfx
-            .try_load_reflection_probe(&mut ctx.world, probe, "sky/none.exr")
+            .try_load_reflection_probe(&mut ctx.world, probe, "sky/none.hdr")
             .unwrap_err();
         assert!(
             err.message().contains("Asset sources searched first: \"pack\""),
             "{err}"
         );
-        ctx.gfx.load_reflection_probe(&mut ctx.world, probe, "sky/room.exr");
+        ctx.gfx.load_reflection_probe(&mut ctx.world, probe, "sky/room.hdr");
         assert_ne!(ctx.world.get::<ReflectionProbe3D>(probe).unwrap().content, 0);
+    });
+}
+
+#[cfg(not(feature = "image-exr"))]
+#[test]
+fn an_exr_sky_names_the_feature_that_reads_it() {
+    game().run_headless_with(0, |ctx| {
+        // How every OpenEXR file starts.
+        let file = [0x76, 0x2f, 0x31, 0x01, 2, 0, 0, 0].to_vec();
+        ctx.assets
+            .add_source(MemorySource::new("pack").with("sky/room.exr", file));
+        let err = ctx.gfx.try_load_environment("sky/room.exr").unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::Unsupported);
+        assert!(err.message().contains("turn on its `image-exr` cargo feature"), "{err}");
     });
 }

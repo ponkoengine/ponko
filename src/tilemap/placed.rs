@@ -523,6 +523,7 @@ impl Cells {
     }
 }
 
+/// # Tile levels
 impl Ctx {
     /// Lets `with` have the cells of the level at `root`.
     fn with_cells<R>(&mut self, root: Entity, with: impl FnOnce(&mut Cells, &mut Self) -> R) -> Option<R> {

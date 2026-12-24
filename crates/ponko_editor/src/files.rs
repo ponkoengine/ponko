@@ -4,6 +4,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+use serde_json::{Value, json};
+
 use crate::editor::{Editor, Request};
 use crate::index::COOK;
 use crate::log::Level as Weight;
@@ -11,7 +13,7 @@ use crate::panels::files::parent;
 use crate::problems::Place;
 use crate::project::{AssetKind, Project, kind_of};
 use crate::rearrange;
-use crate::settings::write_bytes;
+use crate::settings::{write_bytes, write_file};
 use crate::{asset_settings, code};
 
 /// Files that run when they are opened. One that came with a project of
@@ -196,6 +198,8 @@ pub fn rename(editor: &mut Editor, from: &str, to: &str) -> Result<(), String> {
 }
 
 /// Copies files and folders, each beside itself; the names of the copies.
+/// The copy of a level has its own tilemaps, so that painting in one leaves
+/// the other as it is.
 pub fn duplicate(editor: &mut Editor, names: &[String]) -> Vec<String> {
     let Some(project) = &mut editor.project else {
         return Vec::new();
@@ -205,12 +209,11 @@ pub fn duplicate(editor: &mut Editor, names: &[String]) -> Vec<String> {
     for name in names {
         let folder = project.asset(name).is_some_and(|a| a.folder);
         let (stem, ending) = if folder { (title(name), "") } else { split(title(name)) };
-        // `crab-2` becomes `crab-3`, not `crab-2-2`.
-        let base = stem
-            .rsplit_once('-')
-            .filter(|(base, n)| !base.is_empty() && !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
-        let copy = project.free_name(parent(name), base.map_or(stem, |(base, _)| base), ending);
-        match copy_all(&project.file(name), &project.file(&copy)) {
+        let copy = project.free_name(parent(name), without_number(stem), ending);
+        let level = project.asset(name).is_some_and(|a| a.kind == AssetKind::Level);
+        let done = copy_all(&project.file(name), &project.file(&copy))
+            .and_then(|()| if level { own_maps(project, &copy) } else { Ok(()) });
+        match done {
             Ok(()) => {
                 if !folder {
                     pairs.push((name.clone(), copy.clone()));
@@ -226,6 +229,36 @@ pub fn duplicate(editor: &mut Editor, names: &[String]) -> Vec<String> {
         editor.toast(Weight::Error, text);
     }
     copies
+}
+
+/// `crab-2` is called as `crab` is: its copy becomes `crab-3`, not `crab-2-2`.
+fn without_number(stem: &str) -> &str {
+    stem.rsplit_once('-')
+        .filter(|(base, n)| !base.is_empty() && !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+        .map_or(stem, |(base, _)| base)
+}
+
+/// Gives the level `copy` copies of the tilemaps it names, called as it is.
+fn own_maps(project: &Project, copy: &str) -> std::io::Result<()> {
+    let file = project.file(copy);
+    let mut text = std::fs::read_to_string(&file)?;
+    let level: Value = serde_json::from_str(&text).unwrap_or_default();
+    let entities = level["entities"].as_array().into_iter().flatten();
+    let mut maps: Vec<&str> = entities
+        .filter_map(|e| e["components"]["TileMapFile"]["path"].as_str())
+        .filter(|map| project.asset(map).is_some_and(|a| a.kind == AssetKind::Tilemap))
+        .collect();
+    maps.sort_unstable();
+    maps.dedup();
+    for map in &maps {
+        let own = project.free_name(parent(map), without_number(split(title(copy)).0), split(map).1);
+        copy_file(&project.file(map), &project.file(&own))?;
+        text = text.replace(&json!(map).to_string(), &json!(own).to_string());
+    }
+    if maps.is_empty() {
+        return Ok(());
+    }
+    write_file(&file, &text)
 }
 
 pub fn copy_all(from: &Path, to: &Path) -> std::io::Result<()> {
@@ -354,5 +387,31 @@ mod tests {
         assert_eq!(duplicate(&mut editor, &names), ["crab-3.png", "sea-2"]);
         let project = editor.project.as_ref().unwrap();
         assert_eq!(std::fs::read(project.file("sea-2/fish.png")).unwrap(), b"sea/fish.png");
+    }
+
+    #[test]
+    fn the_copy_of_a_level_is_painted_on_its_own() {
+        let mut editor = editor("level_copies");
+        let project = editor.project.as_mut().unwrap();
+        let level = r#"{ "format": "ponko-world", "version": 1, "entities": [
+  { "entity": 0, "components": { "TileMapFile": { "path": "maps/pond.tmj" } } } ] }"#;
+        write_bytes(&project.file("levels/pond.json"), level.as_bytes()).unwrap();
+        write_bytes(&project.file("maps/pond.tmj"), b"{ \"layers\": [] }").unwrap();
+        project.rescan();
+        assert_eq!(
+            duplicate(&mut editor, &["levels/pond.json".into()]),
+            ["levels/pond-2.json"]
+        );
+        let project = editor.project.as_ref().unwrap();
+        let copy = std::fs::read_to_string(project.file("levels/pond-2.json")).unwrap();
+        assert_eq!(copy, level.replace("maps/pond.tmj", "maps/pond-2.tmj"));
+        assert_eq!(
+            std::fs::read(project.file("maps/pond-2.tmj")).unwrap(),
+            b"{ \"layers\": [] }"
+        );
+        assert_eq!(
+            std::fs::read_to_string(project.file("levels/pond.json")).unwrap(),
+            level
+        );
     }
 }

@@ -169,7 +169,9 @@ impl Log {
 
     /// A line of the editor's own.
     pub fn say(&mut self, level: Level, text: impl Into<String>) {
-        self.add(level, Source::Editor, text.into(), None);
+        let text = text.into();
+        let place = place_in(&text, &self.root);
+        self.add(level, Source::Editor, text, place);
     }
 
     fn add(&mut self, level: Level, source: Source, text: String, place: Option<(Place, std::ops::Range<usize>)>) {
@@ -218,8 +220,36 @@ fn level_of(text: &str) -> Level {
     }
 }
 
-/// The file of the project a line names, as in `src/lib.rs:42:9`.
+/// The file of the project a line names, and where in it.
 fn place_in(text: &str, root: &Path) -> Option<(Place, std::ops::Range<usize>)> {
+    in_code(text, root).or_else(|| in_data(text, root))
+}
+
+/// As in `levels/1.json: expected a comma at line 12 column 3`.
+fn in_data(text: &str, root: &Path) -> Option<(Place, std::ops::Range<usize>)> {
+    let (before, after) = text.split_once(" at line ")?;
+    let mut numbers = after.split(|c: char| !c.is_ascii_digit()).filter(|n| !n.is_empty());
+    let line = numbers.next()?.parse().ok()?;
+    let column = numbers.next().and_then(|n| n.parse().ok()).unwrap_or(1);
+    let mut end = before.len();
+    // The last file it names is the one that is wrong: a map names its tiles.
+    for word in before.rsplit(char::is_whitespace) {
+        let start = end - word.len();
+        let name = word.trim_end_matches(':');
+        let known = [root.join("assets").join(name), root.join(name)];
+        if name.contains('.')
+            && let Some(file) = known.into_iter().find(|file| file.is_file())
+        {
+            return Some((Place { file, line, column }, start..start + name.len()));
+        }
+        // With the white space before it, which may be a wide one.
+        end = before[..start].char_indices().next_back().map_or(0, |(at, _)| at);
+    }
+    None
+}
+
+/// As in `src/lib.rs:42:9`.
+fn in_code(text: &str, root: &Path) -> Option<(Place, std::ops::Range<usize>)> {
     for (dot, _) in text.match_indices(".rs:") {
         let start = text[..dot]
             .rfind(|c: char| c.is_whitespace() || "\"'`(<[".contains(c))
@@ -294,5 +324,22 @@ mod tests {
         assert_eq!((place.line, place.column), (42, 9));
         assert_eq!(&log.lines()[2].text[range], "src/log.rs:42:9");
         assert!(log.lines()[4].place.is_none());
+    }
+
+    #[test]
+    fn a_line_about_a_data_file_leads_to_it_too() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let of = |text: &str| {
+            let (place, range) = place_in(text, root)?;
+            Some((text[range].to_string(), place.line, place.column))
+        };
+        let found = of("ponko: src/main.rs: Cargo.toml: EOF while parsing a value at line 18 column 15");
+        assert_eq!(
+            found,
+            Some(("Cargo.toml".into(), 18, 15)),
+            "the last one named is wrong"
+        );
+        assert_eq!(of("waiting at line 3 of nothing.json"), None);
+        assert_eq!(of("gone.json: expected a comma at line 3 column 1"), None);
     }
 }

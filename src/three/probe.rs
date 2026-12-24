@@ -699,7 +699,7 @@ pub(crate) struct ProbeUniform {
 
 /// # Loading reflection probes
 impl Graphics {
-    /// Load an HDR/EXR latitude-longitude image, from the [added asset
+    /// Load a latitude-longitude image (`.hdr`, or `.exr` with the `image-exr` feature), from the [added asset
     /// sources](crate::assets::Assets::add_source) or `assets/`, as the baked content
     /// of the probe on `entity` of `world` (the game's is `ctx.world`).
     /// Pixels are linear radiance, with +Y at the top and +X at the center.
@@ -707,7 +707,7 @@ impl Graphics {
     /// ```no_run
     /// # use ponko::prelude::*;
     /// # fn load(ctx: &mut Ctx, probe: Entity) {
-    /// ctx.gfx.load_reflection_probe(&mut ctx.world, probe, "interior.exr");
+    /// ctx.gfx.load_reflection_probe(&mut ctx.world, probe, "interior.hdr");
     /// # }
     /// ```
     ///
@@ -737,7 +737,7 @@ impl Graphics {
     /// # use ponko::prelude::*;
     /// Game::new("probe", 1, 1).run_headless_with(0, |ctx| {
     ///     let e = ctx.world.spawn((ponko::d3::Transform::default(), ponko::d3::ReflectionProbe::default()));
-    ///     let err = ctx.gfx.try_load_reflection_probe(&mut ctx.world, e, "no/such.exr").unwrap_err();
+    ///     let err = ctx.gfx.try_load_reflection_probe(&mut ctx.world, e, "no/such.hdr").unwrap_err();
     ///     assert_eq!(err.kind(), ErrorKind::NotFound);
     /// });
     /// ```

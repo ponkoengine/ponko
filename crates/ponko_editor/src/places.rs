@@ -3,7 +3,7 @@
 //! the pointer among ten thousand entities reads no JSON.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use ponko::prelude::*;
 use ponko::{d2, d3};
@@ -185,9 +185,13 @@ pub fn quad(at: &d2::Transform, covers: Rect, z: f32, region: Rect, image: Strin
     }
 }
 
-/// The outlines of the parts of images shown so far.
+/// The lines around a picture, as long as somebody has that.
+type Drawn = (Weak<Picture>, Arc<Loops>);
+
+/// The outlines of the parts of pictures shown so far, by where a picture is
+/// in memory: one that was read or painted anew is another.
 #[derive(Default)]
-pub struct Outlines(HashMap<(String, [i32; 4]), Arc<Loops>>);
+pub struct Outlines(HashMap<(usize, [i32; 4]), Drawn>);
 
 impl Outlines {
     /// Lines around what `quad` shows, in the world.
@@ -197,10 +201,13 @@ impl Outlines {
         };
         let [min, max] = quad.region;
         let key = [min.x, min.y, max.x, max.y].map(|v| v.round() as i32);
-        let loops = self
-            .0
-            .entry((quad.image.clone(), key))
-            .or_insert_with(|| Arc::new(picture.outline(min, max)));
+        let key = (Arc::as_ptr(picture) as usize, key);
+        if !self.0.contains_key(&key) {
+            self.0.retain(|_, (of, _)| of.strong_count() > 0);
+            let loops = Arc::new(picture.outline(min, max));
+            self.0.insert(key, (Arc::downgrade(picture), loops));
+        }
+        let loops = &self.0[&key].1;
         if loops.is_empty() {
             return vec![quad.corners.to_vec()];
         }
@@ -231,8 +238,14 @@ mod tests {
         assert!(quad.hit(vec2(100.0, 57.0)));
         assert!(!quad.hit(vec2(100.0, 43.0)));
         assert!(!quad.hit(vec2(100.0, 61.0)), "past its edge");
-        let lines = Outlines::default().of(&quad);
+        let mut outlines = Outlines::default();
+        let lines = outlines.of(&quad);
         let [min, max] = bounds(&lines[0]);
         assert!((min - vec2(90.0, 50.0)).length() < 1e-3 && (max - vec2(110.0, 60.0)).length() < 1e-3);
+        // Painted anew it has other lines.
+        let full = image::RgbaImage::from_pixel(10, 10, image::Rgba([255; 4]));
+        quad.picture = Some(Arc::new(Picture::new(&full)));
+        let [min, max] = bounds(&outlines.of(&quad)[0]);
+        assert!((min - vec2(90.0, 40.0)).length() < 1e-3 && (max - vec2(110.0, 60.0)).length() < 1e-3);
     }
 }

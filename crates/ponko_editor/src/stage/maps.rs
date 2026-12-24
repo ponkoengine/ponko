@@ -155,15 +155,20 @@ impl Stage {
         // A huge one is looked at in larger steps.
         let step = (size.max_element() / CELLS + 1).max(1);
         let small = (size + step - 1) / step;
-        let mut seen = RgbaImage::new(small.x as u32, small.y as u32);
+        // Several dots for each tile, so that its corners aren't taken for
+        // pixels to be smoothed.
+        let dots = if small.max_element() <= 256 { 4 } else { 1 };
+        let mut seen = RgbaImage::new((small.x * dots) as u32, (small.y * dots) as u32);
         for layer in map.layers() {
             let Some(grid) = map.grids.get(&layer.id) else { continue };
             for (cell, _) in grid.tiles() {
                 let at = ((cell.as_vec2() * tile + layer.offset - lo) / tile + 0.01)
                     .floor()
                     .as_ivec2();
-                let at = (at / step).clamp(IVec2::ZERO, small - 1);
-                seen.put_pixel(at.x as u32, at.y as u32, Rgba([255; 4]));
+                let at = (at / step).clamp(IVec2::ZERO, small - 1) * dots;
+                for dot in cells::area(at, at + dots - 1) {
+                    seen.put_pixel(dot.x as u32, dot.y as u32, Rgba([255; 4]));
+                }
             }
         }
         let covers = Rect { min: lo, max: hi };
@@ -172,7 +177,7 @@ impl Stage {
             covers,
             corners: [lo, vec2(hi.x, lo.y), hi, vec2(lo.x, hi.y)],
             z: file["z"].as_f64().unwrap_or(0.0) as f32,
-            region: [Vec2::ZERO, small.as_vec2()],
+            region: [Vec2::ZERO, (small * dots).as_vec2()],
             image: String::new(),
             picture: Some(Arc::new(Picture::new(&seen))),
         })

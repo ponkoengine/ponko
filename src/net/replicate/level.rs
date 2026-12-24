@@ -147,6 +147,7 @@ impl Replication {
     }
 }
 
+/// # Playing over the network
 impl Ctx {
     /// Server: takes every player to the level in `assets/<path>`, and those
     /// who join later start in it. Every machine loads the file itself (as

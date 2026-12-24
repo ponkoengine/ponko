@@ -5,6 +5,8 @@
 tests/fixtures/render/*.png binary
 # Binary world saves: compared byte for byte, never text-converted.
 *.save binary
+# The modules of the code mods' tests, built from the .wat beside them.
+tests/code_mods/*.wasm binary
 # Release fixtures (tests/fixtures/releases): hashed in their manifests and
 # compared byte for byte, so never text-converted.
 tests/fixtures/releases/** -text

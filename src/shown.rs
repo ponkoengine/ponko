@@ -8,7 +8,7 @@
 //!
 //! 1. The program that shows it, the host, makes a [`Shown`] and starts the
 //!    game with [`Shown::address`] in the environment variable [`BY`].
-//!    [`Game::run`](crate::Game::run) then opens no window. Development
+//!    [`Game::run`](crate::game::Game::run) then opens no window. Development
 //!    builds listen to it, and release builds with the feature `control-env`.
 //! 2. Each time the host draws its window it calls [`Shown::next`], which lets
 //!    the game draw one more picture, and shows [`Shown::picture`], the newest

@@ -1906,7 +1906,7 @@ impl Graphics {
                 continue;
             };
             let owner = world.get::<super::SkinOf>(e).map_or(e, |s| s.0);
-            if world.get::<Skeleton>(owner).is_none_or(|s| s.morphs.is_empty()) {
+            if world.get::<Skeleton>(owner).is_none_or(|s| s.pose.morphs().is_empty()) {
                 continue;
             }
             let mut weights = world
@@ -1930,7 +1930,8 @@ impl Graphics {
             world
                 .get::<Skeleton>(owner)
                 .unwrap()
-                .morphs
+                .pose
+                .morphs()
                 .write_base(&morph.names, &base.1, &mut weights);
             base.2.clone_from(&weights);
             if world.get::<super::MorphWeights>(e).is_some() {
@@ -3234,10 +3235,8 @@ fn pose(data: &mut MeshData, skin: &gltf::LoadedSkin, skeleton: &Skeleton) {
 }
 
 impl Ctx {
-    /// Engine side, before drawing: collect the visible models and hand
-    /// them, the camera and the light to the renderer.
-    /// What each target camera into a real render target sees.
-    pub(crate) fn collect_views(&mut self, skins: &super::SkinFrame, fallback: Option<Material>) {
+    /// The cameras that reflection probes look around with this frame.
+    fn capture_cameras(&mut self) -> Vec<super::TargetCamera> {
         let mut capture_cameras = Vec::new();
         self.gfx.frame3d.probe_bakes.clear();
         self.gfx.frame3d.probe_uploads.clear();
@@ -3296,6 +3295,53 @@ impl Ctx {
             }
         }
         self.gfx.frame3d.probe_refresh = steps;
+        capture_cameras
+    }
+
+    /// Lists every camera, light and probe this frame's characters can be
+    /// seen by, so that only those are posed.
+    fn list_viewers(&mut self, viewers: &mut super::pose::Viewers, captures: &[super::TargetCamera]) {
+        viewers.clear();
+        let scene = &self.scene3d;
+        let lighting = &scene.lighting;
+        let shadows = lighting.shadows;
+        let window = std::iter::once(&scene.camera).chain(scene.views.iter().map(|v| &v.camera));
+        for camera in window {
+            viewers.add_camera(camera);
+            if shadows && lighting.shadow_distance > 0.0 {
+                viewers.add_shadows(camera, lighting);
+            }
+        }
+        if let Some(held) = &scene.view_model {
+            viewers.add_camera(&held.camera(&scene.camera));
+        }
+        for target in scene.passes.target_cameras.iter().chain(captures) {
+            viewers.add_camera(&target.eye());
+        }
+        if lighting.gi.active() && self.gfx.assets3d.gi_supported {
+            viewers.add_box(lighting.gi.reach(scene.camera.position));
+        }
+        if shadows {
+            viewers.add_lamps(&self.world);
+        }
+    }
+
+    /// [`collect_views_of`](Self::collect_views_of) with this frame's
+    /// reflection probes.
+    #[cfg(any(test, feature = "bench-internals"))]
+    pub(crate) fn collect_views(&mut self, skins: &super::SkinFrame, fallback: Option<Material>) {
+        let captures = self.capture_cameras();
+        self.collect_views_of(skins, fallback, &captures);
+    }
+
+    /// What each target camera into a real render target sees, and each of
+    /// `capture_cameras`.
+    pub(crate) fn collect_views_of(
+        &mut self,
+        skins: &super::SkinFrame,
+        fallback: Option<Material>,
+        capture_cameras: &[super::TargetCamera],
+    ) {
         self.gfx.frame3d.probes.fill(Default::default());
         for (t, p) in self
             .world
@@ -3517,7 +3563,8 @@ impl Ctx {
         )>();
         #[cfg(feature = "physics3d")]
         let mut animated = animated.filter::<ponko_ecs::Without<crate::d3::Ragdoll>>();
-        animated.for_each(|(animator, skeleton, transform, real)| {
+        // Clocks, events and root motion; the poses come when they are read.
+        animated.par_for_each(|(animator, skeleton, transform, real)| {
             if animator.manual {
                 return;
             }
@@ -3535,7 +3582,7 @@ impl Ctx {
         )>();
         #[cfg(feature = "physics3d")]
         let mut characters = characters.filter::<ponko_ecs::Without<crate::d3::Ragdoll>>();
-        characters.for_each(|(animator, skeleton, transform, real)| {
+        characters.par_for_each(|(animator, skeleton, transform, real)| {
             animator.update(passed.of(real), skeleton);
             if let (true, Some(t)) = (animator.moves(), transform) {
                 animator.root_motion().apply(t);
@@ -3698,13 +3745,15 @@ impl Ctx {
         let mut skins = std::mem::take(&mut self.gfx.frame3d.skins);
         // The last frame's poses are kept only while something reads motion.
         skins.motion = motion;
+        let captures = self.capture_cameras();
+        self.list_viewers(&mut skins.viewers, &captures);
         {
             crate::profile_scope!("render/collect/skins");
             skins.collect(&mut self.world, &self.gfx.assets3d);
         }
         {
             crate::profile_scope!("render/collect/target_views");
-            self.collect_views(&skins, fallback);
+            self.collect_views_of(&skins, fallback, &captures);
         }
         let Some(renderer) = self.gfx.renderer.as_mut() else {
             return;
@@ -3947,8 +3996,7 @@ impl FillView<'_> {
         isolated: bool,
     ) {
         let size = (camera.target.width(), camera.target.height());
-        let mut eye = camera.camera;
-        eye.set_viewport(glam::Vec2::new(size.0 as f32, size.1 as f32));
+        let eye = camera.eye();
         view.frame.lod = self.lod;
         view.frame.lod_dt = Some(self.dt);
         view.frame.cull_box = camera.cull_box;

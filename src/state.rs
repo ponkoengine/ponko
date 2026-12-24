@@ -1053,6 +1053,7 @@ pub fn in_stack<S: States>(state: S) -> Condition {
 
 // ---- Ctx shortcuts -----------------------------------------------------------
 
+/// # Screens (states) of the game
 impl Ctx {
     /// The current state of the game's state machine `S`
     /// ([`Game::state`]).

@@ -157,7 +157,7 @@ pub(crate) fn job_threads(threads: usize) -> usize {
 }
 
 /// The most frame threads a web build starts when the game doesn't say
-/// ([`Game::web_threads`](crate::Game::web_threads)): every worker holds
+/// ([`Game::web_threads`](crate::game::Game::web_threads)): every worker holds
 /// its own instance of the module and a stack.
 pub(crate) const WEB_DEFAULT_MAX_THREADS: usize = 16;
 

@@ -840,7 +840,9 @@ pub(crate) struct Motion {
     tracks: Vec<Track>,
     pub(super) exiting: Vec<Exiting>,
     next_group: u32,
-    pub(super) reduced: bool,
+    /// Whether there is less movement: what the player, the game or the
+    /// system said.
+    reduced: [Option<bool>; 3],
     /// When the last state transition that started ends.
     fading_until: f64,
 }
@@ -849,6 +851,10 @@ impl Motion {
     /// Whether a state transition may still be on its way.
     pub(super) fn fading(&self) -> bool {
         self.time < self.fading_until
+    }
+
+    fn less(&self) -> bool {
+        self.reduced.iter().find_map(|said| *said).unwrap_or(false)
     }
 }
 
@@ -1241,8 +1247,11 @@ impl Ui {
         self.motion.time
     }
 
-    /// Turns reduced motion on or off, for players who ask for less
-    /// movement: state transitions and screen transitions happen at once.
+    /// Turns reduced motion on or off for the game. Until then it is what the
+    /// player told their system (macOS, Windows, iOS, Android, GNOME, KDE and
+    /// browsers have a switch for it), and what they choose in
+    /// [`ctx.settings`](crate::settings::Settings::set_reduced_motion) goes
+    /// before both. With it, state transitions and screen transitions happen at once.
     /// Tweens and timelines the game plays still run; check
     /// [`reduced_motion`](Self::reduced_motion) before playing decoration.
     /// ```
@@ -1251,7 +1260,18 @@ impl Ui {
     /// assert!(ui.reduced_motion());
     /// ```
     pub fn set_reduced_motion(&mut self, on: bool) {
-        self.motion.reduced = on;
+        self.motion.reduced[1] = Some(on);
+    }
+
+    /// What the player chose in the game's settings: it goes first.
+    pub(crate) fn motion_wish(&mut self, less: Option<bool>) {
+        self.motion.reduced[0] = less;
+    }
+
+    /// What the player told their system, for a game that says nothing.
+    #[cfg(feature = "window")]
+    pub(crate) fn follow_system_motion(&mut self) {
+        self.motion.reduced[2] = Some(crate::platform::motion::less_motion());
     }
 
     /// Whether reduced motion is on ([`set_reduced_motion`](Self::set_reduced_motion)).
@@ -1259,7 +1279,7 @@ impl Ui {
     /// assert!(!ponko::ui::Ui::default().reduced_motion());
     /// ```
     pub fn reduced_motion(&self) -> bool {
-        self.motion.reduced
+        self.motion.less()
     }
 
     /// How node `id` is drawn as of the last layout ([`Ui::frame`], run by
@@ -1300,7 +1320,7 @@ impl Ui {
         self.motion
             .tracks
             .retain(|t| !(t.node == root && t.source != Source::Game));
-        if enter.is_none() || self.motion.reduced {
+        if enter.is_none() || self.motion.less() {
             if was_exiting && let Some(n) = self.node_mut(root) {
                 n.motion.look = Look::REST;
             }
@@ -1330,7 +1350,7 @@ impl Ui {
         self.motion
             .tracks
             .retain(|t| !(t.node == root && t.source != Source::Game));
-        if exit.is_none() || self.motion.reduced {
+        if exit.is_none() || self.motion.less() {
             if let Some(n) = self.node_mut(root) {
                 n.motion.look = Look::REST;
             }
@@ -1392,7 +1412,7 @@ impl Ui {
 
     /// Whether state changes animate now.
     fn states_animate(&self) -> bool {
-        !self.theme.transition.is_instant() && !self.motion.reduced
+        !self.theme.transition.is_instant() && !self.motion.less()
     }
 
     /// What node `id`'s state gives it with no transition.
