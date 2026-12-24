@@ -178,6 +178,7 @@ fn label(key: &str) -> String {
         "slice" => "Edge That Stays",
         "tiled" => "Repeats",
         "row" => "Row File",
+        "row_height" => "Row Height",
         "empty" => "While Empty",
         "headers" => "Names",
         "closes_screen" => "Closes Menu",
@@ -1092,7 +1093,10 @@ fn plain_row(ui: &mut Ui, panel: &mut Panel, key: &str, value: Value) {
 /// Where the lines of a text are.
 fn text_align(ui: &mut Ui, panel: &mut Panel, value: &Value) {
     let help = help_of(panel, "text_align");
-    let usual = if kinds::acts(tree::kind(panel.node)) {
+    let usual = if matches!(
+        tree::kind(panel.node),
+        "button" | "tab" | "number_field" | "key_binding"
+    ) {
         "center"
     } else {
         "start"
