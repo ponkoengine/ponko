@@ -131,10 +131,12 @@ impl Mood {
         if solid && options.shading == Shading::Unlit {
             scene.lighting.sun_intensity = 0.0;
             scene.lighting.ambient_intensity = 1.6;
+            scene.lighting.ambient_saturation = 0.0;
             scene.sky.atmosphere = false;
             scene.sky.sky_color = Color::rgb(0.6, 0.6, 0.6);
             scene.sky.equator_color = None;
             scene.sky.ground_color = scene.sky.sky_color;
+            scene.sky.land_color = scene.sky.sky_color;
             (scene.sky.fog_density, scene.sky.fog_start, scene.sky.fog_end) = (0.0, 0.0, 0.0);
             scene.post.exposure = 0.0;
             scene.post.auto_exposure.enabled = false;

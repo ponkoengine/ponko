@@ -336,7 +336,7 @@ const EFFECTS: [Effect; 4] = [
             stage.ctx.scene3d.post.ambient_occlusion.enabled = true;
             stage.ctx.scene3d.post.ao_temporal = false;
         },
-        fallback: |_| {},
+        fallback: |stage| stage.ctx.scene3d.post.ambient_occlusion.enabled = false,
         frames: 3,
     },
     Effect {

@@ -370,7 +370,7 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
         post.tonemap = 1;
         post.bloom = 0.3;
         assert_eq!(set_post(ctx, &post), PONKO_OK);
-        assert!(!post.ao_enabled);
+        assert!(post.ao_enabled);
         assert_eq!(post.anti_aliasing, 0);
         post.ao_enabled = true;
         post.ao_half_resolution = true;

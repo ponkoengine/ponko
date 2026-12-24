@@ -2,7 +2,15 @@
 // a 2D atlas so WebGL2 needs neither compute nor cube arrays.
 const PI: f32 = 3.14159265359;
 // equator.w: 1 for a three-color gradient (sky, equator, ground).
-struct Config { params: vec4<f32>, sky: vec4<f32>, ground: vec4<f32>, equator: vec4<f32> };
+// The sky as things reflect it is scaled by params.z; the light it gives
+// (diffuse) is softened (see `soft_sky`): `soften` holds the night's light,
+// which keeps its color, and how much of its own color the rest keeps;
+// `strength` how bright that light is (x), and the scale the source
+// already has (y).
+struct Config {
+    params: vec4<f32>, sky: vec4<f32>, ground: vec4<f32>, equator: vec4<f32>,
+    soften: vec4<f32>, strength: vec4<f32>,
+};
 @group(0) @binding(0) var image: texture_2d<f32>;
 @group(0) @binding(1) var linear_sampler: sampler;
 @group(0) @binding(2) var<uniform> config: Config;
@@ -21,6 +29,14 @@ fn gradient(d: vec3<f32>) -> vec3<f32> {
         return mix(config.equator.rgb, config.ground.rgb, -d.y);
     }
     return mix(config.ground.rgb, config.sky.rgb, d.y * 0.5 + 0.5);
+}
+// The light a surface gets from a part of the sky that looks like `c`:
+// `Lighting::ambient_saturation` of its color, `ambient_intensity` as
+// bright. The same rule as `SkyLight::soften` in sky.rs.
+fn soft_sky(c: vec3<f32>) -> vec3<f32> {
+    let day = c / max(config.strength.y, 1e-6) - config.soften.rgb;
+    let grey = dot(day, vec3<f32>(0.2126, 0.7152, 0.0722));
+    return (mix(vec3<f32>(grey), day, config.soften.w) + config.soften.rgb) * config.strength.x;
 }
 fn cube_dir(face: u32, uv: vec2<f32>) -> vec3<f32> {
     let p = uv * 2.0 - 1.0;
@@ -83,8 +99,8 @@ fn ggx(xi: vec2<f32>, roughness: f32) -> vec3<f32> {
 // them up by that many rows (a refresh's copy starts at row 0).
 // Scene maps carry unscaled radiance. Other sources were already scaled
 // when their cubes were generated.
-fn map_radiance(c: vec3<f32>) -> vec3<f32> {
-    return min(c * select(1.0, config.params.z, config.ground.w != 0.0), vec3<f32>(65504.0));
+fn map_radiance(c: vec3<f32>, strength: f32) -> vec3<f32> {
+    return min(c * select(1.0, strength, config.ground.w != 0.0), vec3<f32>(65504.0));
 }
 fn maps_row() -> f32 {
     return 128.0 + config.params.x * 256.0 - config.params.w;
@@ -97,14 +113,14 @@ fn maps_row() -> f32 {
     }
     if p.x >= size * 6.0 || p.y >= 255.0 { discard; }
     let n = cube_dir(u32(p.x / size), vec2<f32>(p.x % size, y) / size);
-    if mip == 0.0 { return vec4<f32>(map_radiance(source(n)), 1.0); }
+    if mip == 0.0 { return vec4<f32>(map_radiance(source(n), config.params.z), 1.0); }
     let tangent = basis(n); var color = vec3<f32>(0.0); var weight = 0.0;
     for (var i = 0u; i < 64u; i++) {
         let h = tangent * ggx(sequence(i), mip / 7.0);
         let l = reflect(-n, h); let w = max(dot(n, l), 0.0);
         if w > 0.0 { color += source(l) * w; weight += w; }
     }
-    return vec4<f32>(map_radiance(color / max(weight, 0.001)), 1.0);
+    return vec4<f32>(map_radiance(color / max(weight, 0.001), config.params.z), 1.0);
 }
 // The nine order-2 spherical harmonics at unit direction `d`.
 fn sh_basis(d: vec3<f32>, i: u32) -> f32 {
@@ -144,11 +160,16 @@ const SH_PARTS: u32 = 6u * SH_BANDS;
             let solid_angle = step * step / pow(1.0 + dot(p, p), 1.5);
             let d = cube_dir(face, uv);
             let pixel = vec2<f32>(f32(face) * 128.0, 0.0) + uv * 128.0;
-            var light = textureSampleLevel(image, linear_sampler, pixel / vec2<f32>(768.0, 128.0), 0.0).rgb;
+            // a: how much of the sky is seen there (all of it in the sky's
+            // own maps, some in a probe's).
+            let seen = textureSampleLevel(image, linear_sampler, pixel / vec2<f32>(768.0, 128.0), 0.0);
+            var light = seen.rgb;
             // A sky shader's sky with authored ambient colors (sky.w 1):
             // the diffuse light comes from those, as for the flat sky.
             if config.sky.w > 0.5 {
-                light = gradient(d);
+                light = mix(light, gradient(d), seen.a);
+            } else if config.params.y > 0.0 {
+                light = mix(light, soft_sky(light), seen.a);
             }
             sum += light * sh_basis(d, i) * solid_angle;
         }
@@ -172,7 +193,7 @@ const SH_PARTS: u32 = 6u * SH_BANDS;
         color += c * band[i] * sh_basis(n, i);
     }
     // A bright sun can ring below zero on the far side.
-    return vec4<f32>(map_radiance(max(color, vec3<f32>(0.0))), 1.0);
+    return vec4<f32>(map_radiance(max(color, vec3<f32>(0.0)), config.strength.x), 1.0);
 }
 @fragment fn brdf(in: Out) -> @location(0) vec4<f32> {
     let uv = (in.position.xy - vec2<f32>(800.0, 0.0)) / 128.0;
@@ -191,7 +212,7 @@ const SH_PARTS: u32 = 6u * SH_BANDS;
     return vec4<f32>(result / 64.0, 0.0, 1.0);
 }
 // A captured face over the sky: the capture is premultiplied, with alpha 0
-// where nothing was drawn (with an atmosphere the sky pass covers it all).
+// where nothing but the sky was drawn.
 @fragment fn capture(in: Out) -> @location(0) vec4<f32> {
     let face = u32(in.position.x / 128.0);
     let local = vec2<f32>(in.position.x - f32(face) * 128.0, in.position.y);
@@ -199,7 +220,9 @@ const SH_PARTS: u32 = 6u * SH_BANDS;
     let sky = gradient(d);
     // The cube layout is left-handed: the camera's right is the face's left.
     let c = textureLoad(image, vec2<i32>(127 - i32(local.x), i32(local.y)), 0);
-    return vec4<f32>(c.rgb + sky * (1.0 - c.a), 1.0);
+    // With one, the sky pass drew it, and left its alpha at 0.
+    let behind = select(sky, vec3<f32>(0.0), config.params.y > 0.0);
+    return vec4<f32>(c.rgb + behind * (1.0 - c.a), 1.0 - c.a);
 }
 // A refresh's copy of a slot's maps (`image`, starting at row 0) over the
 // atlas's: the pipeline blends it in by the blend constant.
