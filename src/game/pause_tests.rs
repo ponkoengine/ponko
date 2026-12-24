@@ -21,6 +21,7 @@ fn seen(ctx: &Ctx, [world, menu]: [Entity; 2]) -> [(f32, usize); 2] {
 fn the_games_clock_moves_the_world_and_not_the_pause_menu() {
     let mut game = Game::new("t", 1, 1);
     let mut ctx = Ctx::new(1.0 / 60.0, Vec2::new(800.0, 600.0));
+    ctx.gfx.headless = true;
     let mut clock = Clock::new(60);
     let sheet = SpriteSheet::new(Texture::new(0, 64, 16), 16, 16);
     let smoke = d2::ParticleSettings::default()

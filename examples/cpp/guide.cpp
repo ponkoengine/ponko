@@ -1155,7 +1155,7 @@ static bool physics3d_snippets() {
         // ANCHOR_END: physics3d_setup
         .sim_system([&](ponko::ctx& ctx) {
             if (ctx.sim_tick() == 1) {
-                saw_ground = look(ctx, {0, 10, 0}, {0, -1, 0}).has_value();
+                saw_ground = ::look(ctx, {0, 10, 0}, {0, -1, 0}).has_value();
                 // Dropped from 10 m up, a crate lands on the ground (at most
                 // 3.2 m high here), and the ground is within 5 m of it.
                 const auto stop = crate_stop(ctx, {0, 10, 0}, {0, -1, 0}, ponko::quat_identity());
