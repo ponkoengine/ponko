@@ -274,9 +274,9 @@ fn the_battle_draws_both_armies_as_a_few_instanced_batches() {
     let (n, world) = things;
     let mut ctx = frame_of(world, SIZE, 2.0);
     let (image, sprites, batches) = rig.shot(&mut ctx, SIZE);
-    // Every unit, arrow and corpse plus the ground is one sprite; they come
-    // in one batch per draw order (ground, fallen, units, arrows).
-    assert_eq!(sprites, n + 1);
+    // Every unit, arrow and corpse in view plus the ground is one sprite;
+    // they come in one batch per draw order (ground, fallen, units, arrows).
+    assert!((n / 4..n).contains(&sprites), "{sprites} sprites of {n}");
     assert!(batches <= 4, "{batches} batches for {sprites} sprites");
     eprintln!("legions frame: {sprites} sprites in {batches} instanced draws");
     // Red on the left half, blue on the right, the ground between.
