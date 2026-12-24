@@ -677,6 +677,12 @@ Version 3 adds `glint` and `glint_sharpness`, the [sun's glint](#the-suns-glint)
 not negative, `glint_sharpness` finite and above 0). A program built
 against an older version gets the default glint.
 
+Version 4 adds `wind_ripple_strength` (Rust
+`WaterDesc::wind_ripple_strength`): 1, the presets' value, is the usual fine
+ripples of the wind, 0 a smooth surface that still has its waves and contact
+ripples. Finite and not negative; a program built against an older version
+gets the usual ripples.
+
 Not bound yet: `WaterGlint::low_sun` (a C or C++ glint is the same at
 every sun height, the default), the setters `Water::set_color`, `set_foam`
 and `set_glint`, and `rebuild_water`; a C or C++ game changes the look or

@@ -278,6 +278,27 @@ unsafe extern "C" fn refuse(ctx: *mut PonkoCtx, _: *mut c_void) {
         d = good;
         d.glint = 0.0;
         assert_eq!(ponko_ctx_spawn_water(ctx, &d, &mut e), PONKO_OK, "no glint is allowed");
+        for bad in [-0.5, f32::NAN, f32::INFINITY] {
+            d = good;
+            d.wind_ripple_strength = bad;
+            assert_eq!(
+                ponko_ctx_spawn_water(ctx, &d, &mut e),
+                PONKO_INVALID_ARGUMENT,
+                "wind_ripple_strength {bad}"
+            );
+        }
+        d = good;
+        assert_eq!(d.wind_ripple_strength, 1.0, "the presets have the usual ripples");
+        d.wind_ripple_strength = 0.0;
+        assert_eq!(
+            ponko_ctx_spawn_water(ctx, &d, &mut e),
+            PONKO_OK,
+            "smooth water is allowed"
+        );
+        // A descriptor of version 3 ends before the wind ripples.
+        d.wind_ripple_strength = -1.0;
+        (d.version, d.struct_size) = (3, std::mem::offset_of!(PonkoWaterDesc, wind_ripple_strength) as u32);
+        assert_eq!(ponko_ctx_spawn_water(ctx, &d, &mut e), PONKO_OK, "a version 3 program");
         // A descriptor of version 2 ends before the glint: what is there is not read.
         d = good;
         d.glint = -1.0;

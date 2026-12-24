@@ -296,7 +296,7 @@ fn surface(s: Surface) -> Surface {
     var wave = water_wave_seen(s.uv1 + patches.xy, water_time(), footprint);
     wave.normal = normalize(vec3<f32>(wave.normal.x * patches.z, wave.normal.y, wave.normal.z * patches.z));
     let flow = water_flow(ground);
-    let slope = water_detail(ground + WATER_DETAIL_OFFSET, flow, t, footprint) + water_contact_slope(ground);
+    let slope = WATER_WIND_RIPPLE_STRENGTH * water_detail(ground + WATER_DETAIL_OFFSET, flow, t, footprint) + water_contact_slope(ground);
     let n = normalize(wave.normal + vec3<f32>(-slope.x, 0.0, -slope.y) * wave.normal.y);
     let view = s.view;
     let own = distance(s.world, frame.camera.xyz);
