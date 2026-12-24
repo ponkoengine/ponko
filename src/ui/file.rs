@@ -397,8 +397,12 @@ pub(super) fn key_order(key: &str) -> usize {
     let file = FILE_KEYS.iter().position(|(k, _)| *k == key);
     let node = || NODE_KEYS.iter().position(|k| k.name == key);
     let layout = || LAYOUT_KEYS.iter().position(|k| k.name == key);
-    let rule = || CONDITIONS.iter().position(|(k, ..)| *k == key);
-    file.or_else(node).or_else(layout).or_else(rule).unwrap_or(usize::MAX)
+    // The conditions of a rule stand before what it changes.
+    if let Some(at) = CONDITIONS.iter().position(|(k, ..)| *k == key) {
+        return at;
+    }
+    let other = file.or_else(node).or_else(layout);
+    other.map_or(usize::MAX, |at| at + CONDITIONS.len())
 }
 
 /// The name in `"{name}"`.
