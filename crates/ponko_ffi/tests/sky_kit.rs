@@ -147,5 +147,6 @@ fn day_night_sets_the_sun_and_the_kits_moon() {
         }
     }
     let mut d = day(12.0);
+    d.looks = false; // the sun as strong as it is set
     in_game(setup, (&raw mut d).cast());
 }

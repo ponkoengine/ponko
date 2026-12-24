@@ -125,6 +125,9 @@ Of a `control` colour alone the theme makes those for its states, and on a light
 | `background`, `color`, `accent` | The box, the text, what is marked or filled. |
 | `border`, `border_width`, `radius` | The edge and the corners. |
 | `font`, `text_size`, `text_align` | The text. |
+| `text_outline`, `text_outline_width` | [An outline](camera-ui.md#outlines-and-shadows) around the text: its color, and how wide it is. |
+| `text_shadow`, `text_shadow_offset`, `text_shadow_blur` | A shadow under it: its color, `[right, down]`, and how soft it is. |
+| `text_halo` | `false`: no soft edge where the text lies over the game. |
 | `texture`, `slice` | A picture as the background, and how many pixels of its edge keep their size. Without colours for them, its states tint it. |
 | `padding` | Room inside, for a panel or a card. |
 | `hover`, `pressed`, `focused`, `disabled`, `checked` | The states. |

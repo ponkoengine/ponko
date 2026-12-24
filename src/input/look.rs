@@ -4,6 +4,9 @@
 //! The camera rigs read it with
 //! [`FirstPersonCamera::look_input`](https://ponko.dev/guide/3d.html#camera-rigs).
 
+// Only the 3D camera rigs read it so far.
+#![cfg_attr(not(feature = "3d"), allow(dead_code))]
+
 use glam::Vec2;
 
 use super::since::Reader;

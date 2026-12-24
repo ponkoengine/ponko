@@ -38,22 +38,6 @@ const READY: [(&str, &str); 8] = [
     ("look:flat", include_str!("look/flat.json")),
 ];
 
-/// The names of the looks that need no file, as
-/// [`based_on`](LevelLook::based_on) takes them.
-///
-/// ```
-/// assert!(ponko::look::BUILT_IN_LOOKS.contains(&"look:evening"));
-/// ```
-pub const BUILT_IN_LOOKS: [&str; 8] = {
-    let mut names = [""; READY.len()];
-    let mut i = 0;
-    while i < READY.len() {
-        names[i] = READY[i].0;
-        i += 1;
-    }
-    names
-};
-
 /// A whole look in a word: sun, sky, fog and picture with values that fit
 /// each other.
 ///
@@ -110,7 +94,7 @@ impl Look {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// assert_eq!(Look::ALL.map(Look::name), ponko::look::BUILT_IN_LOOKS);
+    /// assert!(LevelLook::ready().eq(Look::ALL.map(Look::name)));
     /// ```
     pub const ALL: [Self; 8] = [
         Self::SunnyDay,
@@ -131,7 +115,7 @@ impl Look {
     /// ```
     #[must_use]
     pub const fn name(self) -> &'static str {
-        BUILT_IN_LOOKS[self as usize]
+        READY[self as usize].0
     }
 }
 
@@ -427,7 +411,7 @@ pub enum PictureCurve {
 #[non_exhaustive]
 pub struct LevelLook {
     /// The look this one starts from: a look file, or one of
-    /// [`BUILT_IN_LOOKS`], such as `look:evening`.
+    /// [those that are ready](Self::ready), such as `look:evening`.
     #[field(asset = "look")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub based_on: Option<String>,
@@ -466,7 +450,7 @@ fn unsaid<T: Default + PartialEq>(part: &T) -> bool {
 
 impl LevelLook {
     /// A look that is `look` with what else is set here: a look file, or one
-    /// of [`BUILT_IN_LOOKS`], such as `look:evening`.
+    /// of [those that are ready](Self::ready), such as `look:evening`.
     ///
     /// ```
     /// use ponko::prelude::*;
@@ -479,6 +463,17 @@ impl LevelLook {
             based_on: Some(look.to_string()),
             ..Self::default()
         }
+    }
+
+    /// The names of the looks that need no file, to be
+    /// [based on](Self::based_on).
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// assert!(LevelLook::ready().any(|name| name == "look:evening"));
+    /// ```
+    pub fn ready() -> impl Iterator<Item = &'static str> {
+        READY.iter().map(|(name, _)| *name)
     }
 
     /// The text of a look file: this look, for several levels to be
@@ -621,7 +616,7 @@ pub(crate) fn whole(look: LevelLook, read: &dyn Fn(&str) -> Result<String, Error
         let base = match READY.iter().find(|(ready, _)| *ready == name) {
             Some((_, text)) => parse(&name, text, &mut out.problems),
             None if name.starts_with("look:") => {
-                let near = crate::suggest::suggestions(&name, &BUILT_IN_LOOKS);
+                let near = crate::suggest::suggestions(&name, &Look::ALL.map(Look::name));
                 let near = near.first().copied().unwrap_or("look:sunny_day");
                 Err(Error::new(
                     ErrorKind::NotFound,

@@ -1,6 +1,7 @@
 //! What `ponko cook` checks in UI files (`"format": "ponko-ui"`) and themes
-//! (`"ponko-ui-theme"`): that they are JSON, and that the pictures, fonts and texts they name are there. The
-//! engine checks the kinds and keys, with the line, when it opens one.
+//! (`"ponko-ui-theme"`): that they are JSON, and that the parts, pictures, fonts
+//! and texts they name are there. The engine checks the kinds and keys, with the
+//! line, when it opens one.
 
 use super::normalize;
 use serde_json::Value;
@@ -87,7 +88,13 @@ fn node(
 ) {
     for (key, value) in json.as_object().into_iter().flatten() {
         match (key.as_str(), value) {
-            ("texture" | "font", value) => asset(key, value, file, files, problems),
+            ("texture" | "font" | "file" | "row", value) => asset(key, value, file, files, problems),
+            // What a part's nodes get instead of their own, by their names.
+            ("change", Value::Object(changes)) => {
+                for change in changes.values() {
+                    node(change, file, files, texts, problems);
+                }
+            }
             ("children", Value::Array(children)) => {
                 for child in children {
                     node(child, file, files, texts, problems);
@@ -131,7 +138,9 @@ mod tests {
         add(
             "ui/bad.json",
             r#"{ "format": "ponko-ui", "root": { "kind": "panel", "children": [
-                { "kind": "image", "texture": "coin.png" }, { "kind": "button", "text_key": "menu.quit" } ] } }"#,
+                { "kind": "image", "texture": "coin.png" }, { "kind": "button", "text_key": "menu.quit" },
+                { "kind": "list", "row": "./card.json" }, { "kind": "part", "file": "ui/good.json",
+                  "change": { "icon": { "texture": "ui/gone.png" } } } ] } }"#,
         );
         add(
             "ui/main.theme.json",
@@ -147,7 +156,8 @@ mod tests {
         assert_eq!(found["ui/main.theme.json"], "its texture \"ui/lit.png\" isn't there");
         assert_eq!(
             found["ui/bad.json"],
-            "its texture \"coin.png\" isn't there; no string table has \"menu.quit\""
+            "its texture \"coin.png\" isn't there; no string table has \"menu.quit\"; \
+             its row \"./card.json\" isn't there; its texture \"ui/gone.png\" isn't there"
         );
     }
 }

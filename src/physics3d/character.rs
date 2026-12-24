@@ -41,7 +41,9 @@ use std::sync::LazyLock;
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Component)]
 #[serde(default)]
 pub struct Character3D {
-    /// From feet to head, in meters (at least twice the radius).
+    /// From feet to head, in meters (at least twice the radius). Make it
+    /// smaller to crouch. Where there is no room for a larger one, the
+    /// character keeps its size until there is ([`cramped`](Self::cramped)).
     #[field(range = 0.5..=3.0, unit = "m")]
     pub height: f32,
     /// The capsule's radius.
@@ -83,6 +85,17 @@ pub struct Character3D {
     /// conveyor belt.
     #[field(read_only, unit = "m/s")]
     pub ground_velocity: Vec3,
+    /// It is smaller than [`height`](Self::height) and
+    /// [`radius`](Self::radius) say: they grew, and there is no room. It grows
+    /// as soon as there is.
+    #[field(read_only)]
+    pub cramped: bool,
+    /// It is inside something solid that doesn't give way (a wall, the ground,
+    /// a platform), as of the last step, and may not get out by walking: put
+    /// it somewhere else. It is never set inside a hollow mesh, which has no
+    /// inside. [`fits`](Self::fits) tells before.
+    #[field(read_only)]
+    pub stuck: bool,
 }
 
 impl Default for Character3D {
@@ -115,6 +128,8 @@ impl Character3D {
             grounded: false,
             ground: None,
             ground_velocity: Vec3::ZERO,
+            cramped: false,
+            stuck: false,
         }
     }
 
@@ -179,7 +194,7 @@ impl Character3D {
     pub fn fits(&self, physics: &Physics3D, entity: impl Into<Option<Entity>>, feet: Vec3) -> bool {
         let link = entity.into().and_then(|e| physics.link(e));
         let capsule = Capsule::of(self, link.map_or(Vec3::ONE, Link::character_scale));
-        feet.is_finite() && !capsule.overlaps(physics, link.map(|l| l.body), feet)
+        feet.is_finite() && !capsule.overlaps(physics, link.map(|l| l.body), feet, rp::QueryFilterFlags::empty())
     }
 }
 
@@ -214,11 +229,30 @@ impl Capsule {
     pub(super) fn shape(self) -> rp::Capsule {
         rp::Capsule::new_y(self.half_height, self.radius)
     }
+    /// This one, or one of the size it `has`, if it grew and there is no room.
+    pub(super) fn or_as_it_was(self, has: Self, physics: &Physics3D, body: rp::RigidBodyHandle, feet: Vec3) -> Self {
+        let grew = self.half_height + self.radius > has.half_height + has.radius || self.radius > has.radius;
+        if grew && self.overlaps(physics, Some(body), feet, rp::QueryFilterFlags::empty()) {
+            Self {
+                half_height: has.half_height,
+                radius: has.radius,
+                ..self
+            }
+        } else {
+            self
+        }
+    }
     /// Whether something solid is in it with its feet at `feet`, but for
-    /// `body`, its own, and for what it only touches.
-    fn overlaps(self, physics: &Physics3D, body: Option<rp::RigidBodyHandle>, feet: Vec3) -> bool {
+    /// `body`, its own, for what it only touches and for what `but` says.
+    fn overlaps(
+        self,
+        physics: &Physics3D,
+        body: Option<rp::RigidBodyHandle>,
+        feet: Vec3,
+        but: rp::QueryFilterFlags,
+    ) -> bool {
         let groups = groups_to_rp(physics.layers.groups(self.layer));
-        let mut filter = rp::QueryFilter::default().exclude_sensors().groups(groups);
+        let mut filter = rp::QueryFilter::from(but).exclude_sensors().groups(groups);
         if let Some(body) = body {
             filter = filter.exclude_rigid_body(body);
         }
@@ -282,6 +316,8 @@ pub(super) struct Plan {
     ground: Option<(Entity, Vec3)>,
     /// How far it goes with it: until something is in the way.
     ride: Vec3,
+    cramped: bool,
+    stuck: bool,
 }
 
 /// Fewer characters than this move on one thread: splitting the work
@@ -422,6 +458,7 @@ fn plan_from(
             ride = carried(physics, filter, &shape, &there, under, velocity * dt);
         }
     }
+    let there = feet + from_rp(moved.translation) + ride;
     Plan {
         body,
         controller,
@@ -433,6 +470,8 @@ fn plan_from(
         moved,
         ground,
         ride,
+        cramped: capsule != Capsule::of(c, capsule.scale),
+        stuck: capsule.overlaps(physics, body, there, rp::QueryFilterFlags::EXCLUDE_DYNAMIC),
     }
 }
 
@@ -508,6 +547,8 @@ impl Plan {
         c.velocity = self.velocity_after();
         c.grounded = self.moved.grounded;
         c.ground = self.ground.map(|(e, _)| e);
+        c.cramped = self.cramped;
+        c.stuck = self.stuck;
         if c.grounded {
             c.ground_velocity = self.ground.map_or(Vec3::ZERO, |(_, v)| v);
             if !stood {
@@ -593,8 +634,13 @@ impl Physics3D {
         }
         let link = self.link(entity);
         let body = link.map(|l| l.body);
-        let scale = link.map_or(Vec3::ONE, Link::character_scale);
-        let plan = plan_from(self, body, Capsule::of(character, scale), character, feet, dt, None);
+        let mut capsule = Capsule::of(character, link.map_or(Vec3::ONE, Link::character_scale));
+        if let Some(link) = link
+            && let LinkKind::Character(has) = link.kind
+        {
+            capsule = capsule.or_as_it_was(has, self, link.body, feet);
+        }
+        let plan = plan_from(self, body, capsule, character, feet, dt, None);
         feet + plan.end(character)
     }
 }

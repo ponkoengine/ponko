@@ -182,6 +182,22 @@ own point.
 
 Every drag is one step for **Undo**, however many things it moved.
 
+### Sizes and the ruler
+
+**Size**, under the scale in the inspector, is how large a picture or model is
+in the world: in pixels in 2D, in metres in 3D. Type another number and the
+scale follows; with the chain beside it the proportions stay. A model from the
+web that comes out a hundred metres high gets a button that makes it as tall
+as a person.
+
+While you scale something its size shows beside the mouse. With several things
+selected, the line at the bottom has the size of all of them together.
+
+The **Ruler** (**M**) measures from one point to another: drag. It catches
+corners and edges, and straight across a gap; hold Command (Ctrl) to have it
+let go. It shows the distance, how far that is along each axis, and the angle.
+Escape puts it away, and nothing of it stays in the level.
+
 ### Shapes and reach
 
 Select one thing, and what it reaches is drawn as thin lines with dots to drag:
@@ -217,6 +233,25 @@ In 2D the **z** of a sprite says what is drawn over what. You need not type it:
 name for a range of z: hide or lock all in it with the eye and the padlock,
 and click it to have new things go there. The names are kept in
 [`project.json`](project.md), for all levels.
+
+## Light and sky
+
+With nothing selected, the inspector shows the level itself. In 3D, pick a
+look under **Light and Sky** to begin with, such as **Evening**, and change
+from there what you like: sun, sky, fog, weather and picture. The view shows
+it as the game will. A dot marks what is different from the look, and a click
+on it takes that back.
+
+- Drag the sun in its dial, or press **O** and drag anywhere in the view.
+- The dots beside the title copy the light to paste into another level, put it
+  back, or **Save as a Look**: a file in `looks/` that several levels can use.
+  **Give Changes** puts what you changed in one level into that file, for all.
+- **Camera at Start** is what the player sees first. **Use this view** takes
+  it from the view.
+
+In 2D it is the background, the light, where the camera starts, and the edges
+it never shows past. [Light and sky of a level](looks.md) has what is written
+in the file.
 
 ## Files
 
