@@ -400,6 +400,7 @@ impl Graphics {
     /// });
     /// ```
     pub fn try_create_sprite_shader(&mut self, name: &str, source: &str) -> Result<SpriteShader, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("create_sprite_shader", name);
         let compiled = self.compile_sprite_shader(name, source, None);
         self.record_shader(name, crate::render::ShaderKind::Sprite, false, compiled)?;
         Ok(self.new_sprite_shader())

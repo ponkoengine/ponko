@@ -230,7 +230,8 @@ impl Perf {
     /// first use. Debug builds watch for them in every game with a window
     /// and say them as they happen; a release build does with
     /// [`Game::report_slow_frames`](crate::game::Game::report_slow_frames).
-    /// Headless runs and benchmarks have none.
+    /// So does one that draws without a window for a tool (`PONKO_CONTROL`).
+    /// Other headless runs and benchmarks have none.
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -665,6 +666,28 @@ impl Perf {
         self.state.end_frame(ms, &self.timings);
     }
 
+    /// Says why the frame before this one was slow, if it was.
+    pub(crate) fn watch_frame(&mut self, sample: &crate::profiler::FrameSample, ticks: u32) {
+        let stats = &self.last_render_stats;
+        let frame = crate::slow_frames::Frame {
+            timings: &self.timings,
+            pipelines: self
+                .last_render_detail
+                .map_or((0, 0.0), |d| (d.pipelines_created, d.pipeline_ms)),
+            drawn: crate::slow_frames::Drawn {
+                built: stats.pipelines_built,
+                things: stats.draw_calls + stats.sprites + stats.instances,
+                new_bytes: stats.uploads.meshes + stats.uploads.textures + stats.uploads.static_batches,
+            },
+            gpu_passes: &self.gpu_passes,
+            gpu_ms: self.last_render_detail.and_then(|d| Some(d.gpu_latest?.0)),
+            ticks,
+        };
+        if let Some(text) = self.slow.end_frame(sample, &frame) {
+            ponko_base::say!(Warn, "{text}");
+        }
+    }
+
     /// Hands one frame's timings to the profiler (`gpu_frame` is the
     /// renderer's GPU spans of a finished frame, if it has one). `true` when
     /// a benchmark run is done and the game should quit.
@@ -674,18 +697,7 @@ impl Perf {
         gpu_frame: Option<(&[crate::profiler::PassSpan], u64)>,
         ticks: u32,
     ) -> bool {
-        let frame = crate::slow_frames::Frame {
-            timings: &self.timings,
-            pipelines: self
-                .last_render_detail
-                .map_or((0, 0.0), |d| (d.pipelines_created, d.pipeline_ms)),
-            gpu_passes: &self.gpu_passes,
-            gpu_ms: self.last_render_detail.and_then(|d| Some(d.gpu_latest?.0)),
-            ticks,
-        };
-        if let Some(text) = self.slow.end_frame(&sample, &frame) {
-            ponko_base::say!(Warn, "{text}");
-        }
+        self.watch_frame(&sample, ticks);
         self.profiler.frame_state_changes = self.last_render_detail.and_then(|d| d.state_changes);
         self.profiler.frame_see_through_changes = self.last_render_detail.and_then(|d| d.see_through_changes);
         self.profiler.frame_shadow_views = self.last_render_detail.map_or(0, |d| d.shadow_views_drawn);

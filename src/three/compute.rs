@@ -320,6 +320,7 @@ impl Graphics {
     /// });
     /// ```
     pub fn try_create_compute(&mut self, name: &str, source: &str) -> Result<Compute, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("create_compute", name);
         let id = self.assets3d.compute_ids.next("compute");
         let compiled = self.compile_compute(name, source, id, false);
         self.record_shader(name, super::ShaderKind::Compute, false, compiled)?;

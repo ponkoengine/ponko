@@ -625,6 +625,11 @@ impl App {
         // paces the loop. So we can ask for the next frame right away.
         self.ctx.draw_perf_hud();
         self.show_messages();
+        // Saving a picture takes time that isn't the game's.
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.ctx.gfx.screenshot_waits() {
+            self.ctx.perf.slow.rest();
+        }
         let render_start = Instant::now();
         let status = self.ctx.render_frame();
         self.ctx.notice_gpu_loss();

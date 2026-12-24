@@ -673,7 +673,7 @@ fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "slow_frames",
-            description: "Why a running game hung for a moment: the last 32 frames that took more than twice as long as the frames before them, each with its cause in words and numbers (a file loaded in the middle of play, with the call and the system; a system that did more than usual; a shader's first use; the graphics card) and what to do. Start here when a game stutters. Debug builds with a window watch by themselves; a headless game has none.",
+            description: "Why a running game hung for a moment: the last 32 frames that took more than twice as long as the frames before them, each with its cause in words and numbers (a file loaded in the middle of play, with the call and the system; a system that did more than usual; a shader's first use; the graphics card) and what to do. Start here when a game stutters. Debug builds that draw, with a window or offscreen, watch by themselves.",
             writes: false,
             params: || json!({}),
             required: &[],

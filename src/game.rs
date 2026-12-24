@@ -3568,7 +3568,8 @@ impl Game {
     /// "models/boss.glb" (load_mesh, called in `spawn_boss`)". On in debug
     /// builds, off in release builds; turn it on there for a playtest. The
     /// last ones are in [`Perf::slow_frames`](crate::perf::Perf::slow_frames).
-    /// Headless runs and benchmarks never say it.
+    /// Benchmarks and headless runs never say it, except a game that draws
+    /// without a window for a tool (`PONKO_CONTROL`).
     ///
     /// ```no_run
     /// # use ponko::prelude::*;
@@ -4490,6 +4491,13 @@ impl Game {
         }
         let total = ticks + warmup.unwrap_or(0);
         let mut ran = 0;
+        // Tests say nothing about their speed; a game a tool plays does.
+        #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+        let watched = self.draw_offscreen && self.report_slow_frames && control.is_some();
+        #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+        ctx.perf.slow.watch(watched);
+        #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+        let mut frame_ms = 0.0;
         // Lists the systems before the first tick, for tools asking a paused game.
         self.begin_timings(&mut ctx);
         while ran < total && !ctx.quit_requested() {
@@ -4571,10 +4579,27 @@ impl Game {
                     crate::crash::report_error(&error);
                     return Err(error);
                 }
+                // Saving a picture takes time that isn't the game's.
+                if ctx.gfx.screenshot_waits() {
+                    ctx.perf.slow.rest();
+                }
+                let render_start_ms = tick_start.elapsed().as_secs_f32() * 1000.0;
                 ctx.render_frame();
                 ctx.notice_gpu_loss();
+                let drawn_ms = tick_start.elapsed().as_secs_f32() * 1000.0;
                 if let Some(renderer) = &ctx.gfx.renderer {
                     renderer.wait_for_gpu();
+                }
+                if watched {
+                    let sample = crate::profiler::FrameSample {
+                        frame_ms,
+                        render_start_ms,
+                        render_ms: drawn_ms - render_start_ms,
+                        ..Default::default()
+                    };
+                    let ticks = ctx.time.fixed_steps();
+                    ctx.perf.watch_frame(&sample, ticks);
+                    frame_ms = tick_start.elapsed().as_secs_f32() * 1000.0;
                 }
             }
             ctx.gfx.discard_draws();

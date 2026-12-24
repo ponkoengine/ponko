@@ -25,6 +25,10 @@ const START_MS: f64 = 2000.0;
 const REST_MS: f64 = 1000.0;
 /// Longer than this isn't the game: a debugger, a machine that slept.
 const LONGEST_MS: f32 = 10_000.0;
+/// A computer that was too busy for a frame is so for this long.
+const BUSY_MS: f64 = 2000.0;
+/// So long it may take one from any system without the game being at fault.
+const BUSY_TAKES_MS: f32 = 20.0;
 /// The same cause is said once in this time.
 const SAY_AGAIN_MS: f64 = 10_000.0;
 /// How many are kept.
@@ -91,7 +95,8 @@ pub struct SlowFrame {
     /// The median of the frames before it, in ms.
     pub usual_ms: f32,
     /// The one cause that explains at least half of the extra time, else the
-    /// three largest, largest first.
+    /// three largest, largest first. A file whose first drawing took longest
+    /// comes before that drawing.
     pub causes: Vec<SlowCause>,
     /// What to do about the first cause.
     pub advice: &'static str,
@@ -243,7 +248,7 @@ impl Drop for Loading<'_> {
             let Ok(mut list) = l.list.try_borrow_mut() else { return };
             let system = l.system.get();
             list.ms += ms;
-            if ["shader", "effect", "compute"].iter().any(|s| self.call.contains(s)) {
+            if builds_shaders(self.call) {
                 list.shaders_ms += ms;
             }
             if let Some(slot) = system.and_then(|(at, _)| list.by_system.get_mut(at)) {
@@ -262,6 +267,11 @@ impl Drop for Loading<'_> {
             }
         });
     }
+}
+
+/// Whether `call` is one that compiles a shader.
+fn builds_shaders(call: &str) -> bool {
+    ["shader", "effect", "compute"].iter().any(|s| call.contains(s))
 }
 
 /// The game's shader whose pipelines were built last, on any thread.
@@ -297,6 +307,27 @@ struct Measured {
     waiting: Usual,
     before_drawing_ms: f32,
     drawing_ms: f32,
+    drawn: Drawn,
+    /// How much a usual frame draws.
+    usually_drawn: f32,
+}
+
+/// What the renderer had to do for a frame.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Drawn {
+    /// Pipelines it built, or waited for.
+    pub built: usize,
+    /// Draw calls, sprites and models.
+    pub things: usize,
+    /// Bytes of new textures and meshes.
+    pub new_bytes: u64,
+}
+
+impl Drawn {
+    /// Whether it was more work than a frame that draws `usually` things.
+    fn more_than(&self, usually: f32) -> bool {
+        self.new_bytes > 256 * 1024 || self.things as f32 > usually * 1.25 + 10.0
+    }
 }
 
 /// A time in this frame, and in a usual one.
@@ -325,6 +356,7 @@ struct Said {
 pub(crate) struct Frame<'a> {
     pub timings: &'a [SystemTiming],
     pub pipelines: (usize, f32),
+    pub drawn: Drawn,
     pub gpu_passes: &'a [GpuPass],
     /// The latest picture's time on the graphics card that came back.
     pub gpu_ms: Option<f32>,
@@ -345,6 +377,8 @@ pub(crate) struct SlowFrames {
     sorted: Vec<f32>,
     measured: Measured,
     after_slow: bool,
+    /// Something else on the computer took the time of a frame before.
+    busy_until_ms: f64,
     kept: VecDeque<SlowFrame>,
     /// The last one's text and a line's end, for the overlay.
     last_text: String,
@@ -376,6 +410,12 @@ impl SlowFrames {
 
     pub fn kept(&self) -> &VecDeque<SlowFrame> {
         &self.kept
+    }
+
+    /// Keeps `slow`, as if it had just been.
+    #[cfg(test)]
+    pub fn keep(&mut self, slow: SlowFrame) {
+        self.kept.push_back(slow);
     }
 
     pub fn last_text(&self) -> &str {
@@ -431,6 +471,8 @@ impl SlowFrames {
         m.drawing_ms = (sample.render_ms - sample.wait_ms).max(0.0);
         m.drawing.next((m.drawing_ms - built_drawing).max(0.0));
         m.before_drawing_ms = sample.render_start_ms;
+        m.usually_drawn += (m.drawn.things as f32 - m.usually_drawn) * 0.05;
+        m.drawn = now.drawn;
     }
 
     /// The frame that was measured last took `ms`.
@@ -457,7 +499,7 @@ impl SlowFrames {
         }
         let causes = self.causes(ms - usual, now);
         let first = causes.first()?;
-        let kind = first.kind;
+        let (kind, took) = (first.kind, first.ms);
         let cause = (kind, first.name.clone());
         let slow = SlowFrame {
             // Counted up after it was measured.
@@ -477,9 +519,16 @@ impl SlowFrames {
         self.kept.push_back(slow);
         // Nothing in the game can be changed about it: it is kept, for who
         // asks, and not said.
-        (kind != SlowCauseKind::Waiting)
-            .then(|| self.say(cause, text))
-            .flatten()
+        if kind == SlowCauseKind::Waiting {
+            self.busy_until_ms = self.clock_ms + BUSY_MS;
+            return None;
+        }
+        // It hits whatever runs just then: a small system isn't to blame.
+        let anyone = matches!(kind, SlowCauseKind::System | SlowCauseKind::Engine | SlowCauseKind::Gpu);
+        if anyone && took < BUSY_TAKES_MS && self.clock_ms < self.busy_until_ms {
+            return None;
+        }
+        self.say(cause, text)
     }
 
     /// `text`, unless the same cause was said just now.
@@ -540,7 +589,12 @@ impl SlowFrames {
                 ms: loads.ms,
                 usual: 0.0,
             };
-            add(SlowCauseKind::Loading, &loads.path, time, loading_text(loads));
+            let kind = if builds_shaders(loads.call) {
+                SlowCauseKind::Shaders
+            } else {
+                SlowCauseKind::Loading
+            };
+            add(kind, &loads.path, time, loading_text(loads));
         }
         for (i, (time, t)) in m.systems.iter().zip(now.timings).enumerate() {
             let time = Usual {
@@ -565,7 +619,24 @@ impl SlowFrames {
         }
         add(SlowCauseKind::Shaders, &m.shader, shaders, text);
         let plain = |time: Usual, what: &str| format!("{} ms {what}, usually {} ms", Ms(time.ms), Ms(time.usual));
-        add(SlowCauseKind::Drawing, "", m.drawing, plain(m.drawing, "drawing"));
+        if m.drawn.built > m.pipelines {
+            // Built on other threads: drawing waited for them.
+            let text = format!("{} ms drawing, waiting for new render pipelines", Ms(m.drawing.ms));
+            add(SlowCauseKind::Shaders, &m.shader, m.drawing, text);
+        } else if m.drawn.more_than(m.usually_drawn) {
+            let mut text = plain(m.drawing, "drawing");
+            if m.drawn.new_bytes > 256 * 1024 {
+                let new = m.drawn.new_bytes as f32 / (1024.0 * 1024.0);
+                let _ = write!(text, ", with {new:.1} MB of new textures and meshes");
+            }
+            add(SlowCauseKind::Drawing, "", m.drawing, text);
+        } else {
+            // The same picture as before takes as long as before: something
+            // else had the processor or the graphics card.
+            let text =
+                plain(m.drawing, "drawing") + ", with no more to draw: the computer was busy with something else";
+            add(SlowCauseKind::Waiting, "", m.drawing, text);
+        }
         let engine = plain(m.engine, "in the engine, between the systems");
         add(SlowCauseKind::Engine, "", m.engine, engine);
         // The graphics card's times come back later, and not for every frame,
@@ -586,7 +657,17 @@ impl SlowFrames {
         }
         found.sort_by(|a, b| b.0.total_cmp(&a.0));
         let explained = found.first().is_some_and(|(most, _)| *most >= over / 2.0);
-        found.truncate(if explained { 1 } else { 3 });
+        // What a file brought is drawn for the first time in the same frame,
+        // and that often takes longer than reading it.
+        let drawn = |kind| matches!(kind, SlowCauseKind::Drawing | SlowCauseKind::Shaders);
+        let file = found.iter().position(|(_, c)| c.kind == SlowCauseKind::Loading);
+        match file.filter(|_| explained && drawn(found[0].1.kind)) {
+            Some(file) => {
+                found[..=file].rotate_right(1);
+                found.truncate(2);
+            }
+            None => found.truncate(if explained { 1 } else { 3 }),
+        }
         found.into_iter().map(|(_, cause)| cause).collect()
     }
 
@@ -641,6 +722,8 @@ impl SlowFrames {
 fn loading_text(loads: &Loaded) -> String {
     let doing = if loads.call.starts_with("save") {
         "saving"
+    } else if builds_shaders(loads.call) {
+        "building the shader"
     } else {
         "loading"
     };
@@ -693,11 +776,19 @@ mod tests {
 
     const SYSTEMS: [&str; 2] = ["game::walk", "game::find_paths"];
 
+    const SAME: Drawn = Drawn {
+        built: 0,
+        things: 40,
+        new_bytes: 0,
+    };
+
     /// Plays frames of 6 ms, and one in which `find_paths` takes `spike` ms.
     struct Play {
         slow: SlowFrames,
         said: Vec<String>,
         pending: f32,
+        drawn: Drawn,
+        drawing_ms: f32,
     }
 
     impl Play {
@@ -708,6 +799,8 @@ mod tests {
                 slow,
                 said: Vec::new(),
                 pending: 6.0,
+                drawn: SAME,
+                drawing_ms: 1.0,
             };
             play.usual(400);
             play
@@ -717,6 +810,16 @@ mod tests {
             for _ in 0..frames {
                 self.frame([1.0, 0.4], (0, 0.0), 1);
             }
+        }
+
+        /// A frame with 21 ms of drawing: what was said of it, and kept.
+        fn slow_drawing(&mut self, drawn: Drawn) -> (Option<String>, SlowFrame) {
+            (self.drawn, self.drawing_ms) = (drawn, 21.0);
+            self.usual(1);
+            (self.drawn, self.drawing_ms) = (SAME, 1.0);
+            self.usual(20);
+            let kept = self.slow.kept().back().expect("a slow frame").clone();
+            (self.said.pop(), kept)
         }
 
         fn frame(&mut self, ms: [f32; 2], pipelines: (usize, f32), ticks: u32) {
@@ -731,14 +834,15 @@ mod tests {
                 frame_ms: self.pending,
                 systems_ms,
                 render_start_ms: systems_ms + 0.1,
-                render_ms: 4.0 + pipelines.1,
+                render_ms: 3.0 + self.drawing_ms + pipelines.1,
                 wait_ms: 3.0,
                 ..FrameSample::default()
             };
-            self.pending = systems_ms + pipelines.1 + 4.6;
+            self.pending = systems_ms + pipelines.1 + self.drawing_ms + 3.6;
             let now = Frame {
                 timings: &timings,
                 pipelines,
+                drawn: self.drawn,
                 gpu_passes: &[],
                 gpu_ms: None,
                 ticks,
@@ -810,6 +914,63 @@ mod tests {
     }
 
     #[test]
+    fn slow_drawing_is_only_said_when_there_was_more_to_draw() {
+        let mut play = Play::new();
+        let (said, kept) = play.slow_drawing(SAME);
+        assert_eq!((said, kept.causes[0].kind), (None, SlowCauseKind::Waiting));
+        assert!(kept.causes[0].text.contains("no more to draw"), "{kept}");
+        // The next moment it is a system that has to wait.
+        play.frame([1.0, 15.0], (0, 0.0), 1);
+        play.usual(20);
+        assert!(play.said.is_empty(), "{:?}", play.said);
+        let (said, _) = play.slow_drawing(Drawn {
+            new_bytes: 3 << 20,
+            ..SAME
+        });
+        let said = said.expect("new things are the game's");
+        assert!(said.contains("21 ms drawing, usually "), "{said}");
+        assert!(said.contains(" ms, with 3.0 MB of new textures"), "{said}");
+        let (said, _) = play.slow_drawing(Drawn { built: 2, ..SAME });
+        let said = said.expect("so are shaders");
+        let wanted = "21 ms drawing, waiting for new render pipelines";
+        assert!(said.contains(wanted), "{said}");
+    }
+
+    #[test]
+    fn a_file_comes_before_its_first_drawing() {
+        let mut play = Play::new();
+        {
+            let _model = loading("load_mesh", "models/boss.glb");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        play.drawn.new_bytes = 20 << 20;
+        play.drawing_ms = 80.0;
+        play.usual(1);
+        (play.drawn, play.drawing_ms) = (SAME, 1.0);
+        play.usual(1);
+        let causes = &play.slow.kept()[0].causes;
+        let kinds: Vec<_> = causes.iter().map(|c| c.kind).collect();
+        assert_eq!(kinds, [SlowCauseKind::Loading, SlowCauseKind::Drawing]);
+        assert!(play.said[0].contains("Load it before it is needed"), "{}", play.said[0]);
+    }
+
+    #[test]
+    fn a_shader_that_a_system_compiles_is_named() {
+        let mut play = Play::new();
+        in_system(Some((1, SYSTEMS[1])));
+        {
+            let _shader = loading("create_shader", "tiles");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        in_system(None);
+        play.frame([1.0, 21.0], (0, 0.0), 1);
+        play.usual(1);
+        let said = &play.said[0];
+        let wanted = "ms building the shader \"tiles\" (create_shader, called in `find_paths`)";
+        assert!(said.contains(wanted), "{said}");
+    }
+
+    #[test]
     fn a_game_that_is_slow_all_the_time_says_so_once() {
         let mut play = Play::new();
         for _ in 0..1000 {
@@ -823,5 +984,44 @@ mod tests {
         );
         assert!(play.said[1].contains("pictures a second"), "{}", play.said[1]);
         assert!(play.said[1].contains("spent in `find_paths`"), "{}", play.said[1]);
+    }
+
+    /// Far below 1 % of a frame at 60 pictures a second, which is 0.16 ms.
+    #[test]
+    fn watching_a_hundred_systems_costs_little() {
+        let mut slow = SlowFrames::default();
+        slow.watch(true);
+        let timings: Vec<_> = (0..100)
+            .map(|_| SystemTiming {
+                name: SYSTEMS[0],
+                sim: false,
+                last_ms: 0.1,
+                avg_ms: 0.1,
+            })
+            .collect();
+        let sample = FrameSample {
+            frame_ms: 16.0,
+            ..FrameSample::default()
+        };
+        let frames = 5000;
+        let start = Instant::now();
+        for _ in 0..frames {
+            for (i, t) in timings.iter().enumerate() {
+                in_system(Some((i, t.name)));
+            }
+            in_system(None);
+            let now = Frame {
+                timings: &timings,
+                pipelines: (0, 0.0),
+                drawn: SAME,
+                gpu_passes: &[],
+                gpu_ms: None,
+                ticks: 1,
+            };
+            assert!(slow.end_frame(&sample, &now).is_none(), "a smooth game says nothing");
+        }
+        let each_ms = start.elapsed().as_secs_f32() * 1000.0 / frames as f32;
+        println!("{each_ms} ms a frame");
+        assert!(each_ms < 0.16, "{each_ms} ms a frame");
     }
 }

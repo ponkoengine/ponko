@@ -1497,6 +1497,42 @@ mod tests {
         assert_eq!(panels.frame_ms[9], (HISTORY + 9) as f32);
     }
 
+    #[test]
+    fn a_click_on_a_red_bar_explains_slow_frames() {
+        let (egui, mut panels, mut ctx, _) = small_scene();
+        for frame in 0..100 {
+            panels.record_frame(if frame == 50 { 60.0 } else { 5.0 }, frame);
+        }
+        ctx.perf.slow.keep(crate::perf::SlowFrame {
+            frame: 50,
+            ms: 60.0,
+            usual_ms: 5.0,
+            causes: vec![],
+            advice: "Load it earlier",
+        });
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, TALL)),
+            ..Default::default()
+        };
+        let mut out = egui.run_ui(input, |ui| panels.show(ui, &mut ctx));
+        out.textures_delta.clear();
+        let red = Color32::from_rgb(230, 90, 70);
+        let bars = out.shapes.iter().filter_map(|c| match &c.shape {
+            egui::Shape::Rect(r) if r.fill == red => Some(r.rect.center()),
+            _ => None,
+        });
+        let bars: Vec<_> = bars.collect();
+        assert_eq!(bars.len(), 1, "one red bar");
+        let says = |texts: &[(String, egui::Pos2)]| texts.iter().any(|(t, _)| t.starts_with("slow frame 50: 60 ms"));
+        assert!(!says(&overlay_texts(&egui, &mut panels, &mut ctx)));
+        // Two bars beside it is near enough.
+        let at = egui::pos2(bars[0].x + 4.0, bars[0].y);
+        tall_frame(&egui, &mut panels, &mut ctx, vec![egui::Event::PointerMoved(at)]);
+        tall_frame(&egui, &mut panels, &mut ctx, vec![button(at.x, at.y, true)]);
+        tall_frame(&egui, &mut panels, &mut ctx, vec![button(at.x, at.y, false)]);
+        assert!(says(&overlay_texts(&egui, &mut panels, &mut ctx)));
+    }
+
     // The overlay's sections and buttons, each used once: a section opens
     // onto something (an empty game included), a button changes what a
     // person sees. A section or button added without its effect fails.

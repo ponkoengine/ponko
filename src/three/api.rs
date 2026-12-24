@@ -1314,6 +1314,7 @@ impl Graphics {
     /// });
     /// ```
     pub fn try_create_shader(&mut self, name: &str, source: &str) -> Result<Shader, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("create_shader", name);
         let id = self.assets3d.shader_ids.next("shader");
         let compiled = self.compile_shader(name, source, id, false);
         self.record_shader(name, super::ShaderKind::Material, false, compiled)?;

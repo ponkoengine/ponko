@@ -123,6 +123,7 @@ impl Graphics {
     /// });
     /// ```
     pub fn try_create_sky_shader(&mut self, name: &str, source: &str) -> Result<SkyShader, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("create_sky_shader", name);
         let compiled = self.compile_sky_shader(name, source, None);
         self.record_shader(name, crate::render::ShaderKind::Sky, false, compiled)?;
         Ok(self.next_sky_shader())

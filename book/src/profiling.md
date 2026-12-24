@@ -29,7 +29,7 @@ ponko: slow frame 4812: 43 ms (usually 6 ms)
 |---|---|
 | `loading "models/boss.glb"` | A file was read in the middle of play. Load it [before it is needed](loading.md) |
 | ``49 ms in `find_paths`, usually 0.4 ms`` | One system did much more than usual. Spread it over frames with `ctx.time.turns(n)`, or do it ahead of time |
-| `building 3 render pipelines, first use of "water.wgsl"` | The graphics card saw a shader for the first time. Call `ctx.gfx.warm_render_pipelines()` once the level's things are loaded |
+| `building 3 render pipelines, first use of "water.wgsl"`, `building the shader "tiles"`, `waiting for new render pipelines` | The graphics card saw a shader for the first time. Make it in `setup` or behind a loading screen, and call `ctx.gfx.warm_render_pipelines()` once the level's things are loaded |
 | `drawing`, `on the graphics card` | Much appeared at once, or it is too much altogether: the rest of this chapter |
 | `in the engine, between the systems` | [Record a trace](performance.md) and look at that frame |
 
@@ -37,17 +37,19 @@ The same cause is said once in ten seconds, with how often it came back
 meanwhile. A game that is always below 30 pictures a second has no slow frame;
 after ten seconds it says once what takes the time. Nothing is said in the first
 two seconds, after the window changed its size, when you saved a changed file,
-or when the game only waited for the screen or a busy computer, which nothing
-in the game can change; `ctx.perf.slow_frames()` has those too, with the last 32
-of all of them.
+or when the game only waited for the screen or a busy computer (drawing took
+long although there was no more to draw), which nothing in the game can change.
+`ctx.perf.slow_frames()` has those too, with the last 32 of all of them.
 
 **F3** shows and hides the overlay in debug builds. Its first lines are the last
 slow frame. In the [inspector](inspector.md), a click on a red bar of the time
 graph says why that frame was slow.
 
 `Game::report_slow_frames(false)` turns it off; `true` turns it on in a release
-build, for a playtest. Headless runs, tests and benchmarks say nothing. In C and
-C++ it works the same, without the option and the list.
+build, for a playtest. Tests, benchmarks and other headless runs say nothing; a
+game that a tool plays
+[without a window](headless.md#pictures-without-a-window) does. In C and C++ it
+works the same, without the option and the list.
 
 ## 1. Measure
 

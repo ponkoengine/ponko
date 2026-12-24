@@ -286,6 +286,7 @@ impl Graphics {
     /// });
     /// ```
     pub fn try_create_effect(&mut self, name: &str, source: &str) -> Result<Effect, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("create_effect", name);
         let id = self.assets3d.effect_ids.next("effect");
         let compiled = self.compile_effect(name, source, id, false);
         self.record_shader(name, super::ShaderKind::Effect, false, compiled)?;

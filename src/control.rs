@@ -1441,7 +1441,7 @@ pub(crate) const METHODS: &[(&str, &str)] = &[
     ),
     (
         "perf.slow_frames",
-        "the last 32 frames that took more than twice as long as the frames before them, oldest first: frame, ms, usual_ms, causes (kind: loading, system, shaders, drawing, engine, gpu or waiting; name of the file, system, shader or pass; ms, usual_ms, text) and advice. Watched in debug builds of games with a window, and with Game::report_slow_frames(true)",
+        "the last 32 frames that took more than twice as long as the frames before them, oldest first: frame, ms, usual_ms, causes (kind: loading, system, shaders, drawing, engine, gpu or waiting; name of the file, system, shader or pass; ms, usual_ms, text) and advice. Watched in debug builds of games that draw, and with Game::report_slow_frames(true)",
     ),
     (
         "perf.hud",
