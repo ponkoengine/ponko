@@ -478,8 +478,8 @@ impl Flow {
                 continue; // A nearer way was found since.
             }
             *work -= 1;
-            for axis in 0..axes {
-                for step in [AXES[axis], -AXES[axis]] {
+            for (axis, &step) in AXES.iter().enumerate().take(axes) {
+                for step in [step, -step] {
                     let to = cell + step;
                     let Some(k) = self.index(to) else { continue };
                     if self.far[k] <= far {

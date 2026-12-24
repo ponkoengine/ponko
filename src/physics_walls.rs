@@ -42,7 +42,7 @@ macro_rules! walls {
 
             fn sound_line(&self, from: Vec3, to: Vec3, solid: bool, seen: Seen) -> Option<(f32, Entity)> {
                 let (way, length) = (to - from, from.distance(to));
-                if !(length > 1e-6) || !from.is_finite() || !to.is_finite() {
+                if !from.is_finite() || !to.is_finite() || length <= 1e-6 {
                     return None;
                 }
                 let ray = $rp::Ray::new($to(from), $to(way / length));
