@@ -3,8 +3,8 @@
 //! See [Block maps](https://ponko.dev/guide/blocks.html) in the guide.
 //!
 //! **Maturity: tested**, from the guide chapter `blocks.md`. Game: none yet. Tests:
-//! `tests/blocks.rs`. Platforms: Linux, macOS and Windows, headless (the workspace tests in the list
-//! of checks). Graphics: pictures of the editor, looked at on macOS.
+//! `tests/blocks.rs`. Platforms: Linux, macOS and Windows, headless (the workspace tests in the
+//! list of checks). Graphics: pictures of the editor, looked at on macOS.
 
 #![deny(missing_docs)]
 
@@ -121,9 +121,9 @@ fn cell_of(chunk: IVec3, slot: usize) -> IVec3 {
 }
 
 /// A level built of blocks: walls, ramps and stairs, one to a cell of a 3D
-/// grid, and a floor under each that has one. It is the quick way to rooms that can be walked in, painted in
-/// the editor (**Add > 3D > Block Map**) or set from code, also while the game
-/// runs.
+/// grid, and a floor under each that has one. It is the quick way to rooms
+/// that can be walked in, painted in the editor (**Add > Block Map**) or set
+/// from code, also while the game runs.
 ///
 /// ```
 /// use ponko::prelude::*;
