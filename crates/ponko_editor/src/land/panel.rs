@@ -284,7 +284,9 @@ impl TerrainPanel {
                 Mode::Flatten => "To the height where you begin. A right click takes another.",
                 Mode::Smooth => "Takes the edges off. Also with the command key and any other tool.",
                 Mode::Rough => "Makes it uneven, as weather does. Hold Shift to smooth.",
-                Mode::Stamp => "Press and drag to its place. The wheel turns it, Shift presses it into the ground.",
+                Mode::Stamp => {
+                    "Press and drag to its place: the wheel turns it meanwhile. Shift presses it into the ground."
+                }
                 Mode::Holes => "The ground is gone there, and one falls through: into a cave. Shift closes it.",
                 Mode::Ramp => "Drag from the bottom to the top. The wheel sets how wide it is.",
                 Mode::Paint => "Paints the chosen layer. With Shift it follows the rules again.",

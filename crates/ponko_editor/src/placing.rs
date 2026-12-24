@@ -876,7 +876,7 @@ fn first_clip(project: &Project, name: &str) -> Option<String> {
 }
 
 /// Names it after its file.
-fn named(mut entity: Entity, name: &str) -> Entity {
+pub fn named(mut entity: Entity, name: &str) -> Entity {
     let name = match pieces::split(name) {
         // Who plays it is the model.
         (file, Some(Piece::Clip(_))) => file,

@@ -427,23 +427,33 @@ places of the grey blocks with the same names, and the level stays as it is.
 
 Hills, coasts and valleys are shaped with brushes: in a 3D level press `T`, or
 select a terrain and press `Tab`. In a level without ground the panel
-**Terrain** makes one. The ring lies on the ground and shows how far the brush
-reaches; from the inner ring on it fades out.
+**Terrain** makes some: flat, hills, an island, or from a picture of heights
+(a 16-bit PNG, or the RAW file other terrain programs write). It comes with
+grass, and with rock, sand and snow that find their places by themselves. The
+ring lies on the ground and shows how far the brush reaches; from the inner ring
+on it fades out.
 
 | | |
 |---|---|
 | `1` | Raise. The longer you hold, the higher it gets; with `Shift` lower |
 | `2` | Flatten, to the height where you begin, or one you type |
-| `3` | Smooth |
-| `4` | Ramp: drag from one end to the other, or click both. The wheel sets how wide it is |
-| `5` | Paint the chosen layer; with `Shift` take paint away |
+| `3` | Ramp: drag from one end to the other, or click both. The wheel sets how wide it is |
+| `4` | Smooth |
+| `5` | Rough: uneven, as weather makes it |
+| `6` | Stamp a mountain, a crater, a plateau, a dune, a canyon or a picture of yours: press, drag it to its place, turn it with the wheel. With `Shift` it goes into the ground |
+| `7` | Paint the chosen layer; with `Shift` take paint away |
+| `8` | Holes, for the way into a cave: nothing is drawn there, and one falls through. `Shift` closes them |
 | `⌘` (`Ctrl`) | Smooths, with any of them |
 | `[` `]` | The size; with `Shift` how strong it is |
 | Right click | Takes the height there to flatten to, or the layer there to paint |
 
 **Natural** in the panel is how uneven a hill gets: at 0 it is as round as a
 dome. One stroke is one step to undo. The ground is saved with the level, in the
-terrain's own files.
+terrain's own files. Its heights are a 16-bit PNG: open it in another program,
+and what you save there comes back in.
+
+What stands on the ground goes up and down with it: trees, houses, lamps. The
+tree in the bar turns that off.
 
 The **layers** are pictures that repeat: grass, rock, sand. The first covers
 everything, the others lie over it where you paint them, or by themselves: with
@@ -451,8 +461,9 @@ everything, the others lie over it where you paint them, or by themselves: with
 **Lower than** 1 m there is sand along the water. Where you painted by hand the
 rules leave the ground alone, until you take the paint away.
 
-Terrains of the same size and detail that lie side by side are shaped as one: a
-stroke goes on over the edge.
+A **+** at every edge makes more ground there, which goes on with the heights and
+the paint of what it touches. Terrains of the same size and detail that lie side
+by side are shaped as one: a stroke goes on over the edge, without a seam.
 
 ## Light and sky
 

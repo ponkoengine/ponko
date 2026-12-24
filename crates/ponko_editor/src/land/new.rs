@@ -12,7 +12,7 @@ use super::{looks, store};
 use crate::document::Id;
 use crate::editor::Editor;
 use crate::transform;
-use crate::{level_view, settings};
+use crate::{level_view, placing, settings};
 
 /// The most heights along a side.
 pub const MOST: usize = 8193;
@@ -288,10 +288,10 @@ pub fn beside(editor: &mut Editor, id: Id, side: Vec3) -> Result<(), String> {
     write(editor, &map, &name)?;
     let mut level = editor.take_level(&front).ok_or("There is no level open")?;
     let mut entity = (*entity).clone();
-    entity.components.remove("EntityName");
     entity
         .components
         .insert("TerrainFile".into(), serde_json::json!({ "path": name }));
+    let entity = placing::named(entity, &name);
     level.doc.edit("New Terrain Beside", |tx| {
         let id = tx.spawn(entity);
         let at = ponko::d3::Transform::at(corner);
@@ -300,4 +300,37 @@ pub fn beside(editor: &mut Editor, id: Id, side: Vec3) -> Result<(), String> {
     });
     editor.put_level(level);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn heights_go_out_to_a_picture_of_ground_and_come_in_again_without_a_loss() {
+        let hill = Plan {
+            form: Form::Hills,
+            size: 64.0,
+            ..Plan::default()
+        };
+        let mut there = TerrainMap::flat(hill.points(), hill.size, hill.low..=hill.high, 0.0);
+        shape(&mut there, |at| hill.height(at));
+        let folder = std::env::temp_dir().join(format!("ponko-heights-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("ground-heights.png");
+        let (_, bytes) = there.files("ground.json").into_iter().find(|(n, _)| n.ends_with("heights.png")).unwrap();
+        std::fs::write(&file, bytes).unwrap();
+        let picture = Heights::read(&file).unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
+        let back = Plan {
+            form: Form::Picture,
+            picture: Some((file, picture)),
+            ..hill
+        };
+        let mut here = TerrainMap::flat(back.points(), back.size, back.low..=back.high, 0.0);
+        shape(&mut here, |at| back.height(at));
+        assert_eq!(here.points(), there.points());
+        let same = here.all().points().all(|(x, z)| here.height(x, z) == there.height(x, z));
+        assert!(same, "every height as it was");
+    }
 }
