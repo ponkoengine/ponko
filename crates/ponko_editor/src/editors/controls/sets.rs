@@ -198,15 +198,14 @@ mod tests {
 
     #[test]
     fn no_set_clashes_and_all_are_files() {
-        let mut whole = ActionMap::default();
         for set in &ALL {
             let mut map = ActionMap::default();
             for (name, action) in (set.actions)() {
                 map.set(name, action);
             }
-            assert_eq!(map.clashes(), [], "{}", set.name);
+            let shared = map.shared_bindings();
+            assert!(shared.is_empty(), "{}: {shared:?}", set.name);
             assert_eq!(ActionMap::from_json(&map.to_json().unwrap()).unwrap(), map);
-            whole.apply(&map);
         }
     }
 
