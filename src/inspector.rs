@@ -1050,13 +1050,13 @@ fn pick(ctx: &mut Ctx, at: Vec2) -> Option<Entity> {
     let camera = *crate::d2::View::camera_at(&ctx.camera, &ctx.views2d, at);
     let world_at = camera.screen_to_world(at);
     let mut top: Option<(f32, Entity)> = None;
-    for (e, t, s) in (ctx
+    for (e, t, s, slice) in (ctx
         .world
-        .query::<(Entity, &Transform2D, &Sprite)>()
+        .query::<(Entity, &Transform2D, &Sprite, Option<&crate::d2::SpriteSlice>)>()
         .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>())
     .iter()
     {
-        let size = ctx.gfx.resized.drawn_size(s.texture, s.region) * t.scale.abs();
+        let size = crate::sprite_slice::sprite_size(&ctx.gfx.resized, s, slice) * t.scale.abs();
         let min = t.position - size * s.pivot;
         let rect = Rect { min, max: min + size };
         if rect.contains(world_at) && top.is_none_or(|(z, _)| s.z >= z) {

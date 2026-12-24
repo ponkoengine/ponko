@@ -1239,6 +1239,17 @@ impl UiBuilder<'_> {
             p.slice = slice;
         })
     }
+    /// Its image repeats instead of being stretched: all of it, or with a
+    /// nine-slice border what is between the corners.
+    /// ```
+    /// use ponko::prelude::*;
+    /// # fn f(ui: &mut ponko::ui::Ui, root: ponko::ui::UiId, wood: Texture) {
+    /// ui.panel(root).texture(wood, 6.0).tiled();
+    /// # }
+    /// ```
+    pub fn tiled(self) -> Self {
+        self.paint_with(|p| p.tiled = true)
+    }
     /// Replace the whole paint; see [`Ui::set_paint`].
     /// ```
     /// use ponko::prelude::*;

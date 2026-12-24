@@ -161,7 +161,8 @@ pub(super) fn shape2d(ctx: &Ctx, e: Entity, t: crate::d2::Transform) -> crate::e
     use crate::edit2d::align::Shape;
     match ctx.world.get::<crate::ecs::Sprite>(e) {
         Some(s) => {
-            let size = ctx.gfx.resized.drawn_size(s.texture, s.region) * t.scale.abs();
+            let slice = ctx.world.get::<crate::d2::SpriteSlice>(e);
+            let size = crate::sprite_slice::sprite_size(&ctx.gfx.resized, s, slice) * t.scale.abs();
             let min = t.position - size * s.pivot;
             Shape {
                 position: t.position,

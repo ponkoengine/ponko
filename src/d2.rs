@@ -90,6 +90,7 @@ pub use crate::camera::views::View2D as View;
 pub use crate::camera2d::Camera2D as Camera;
 #[doc(inline)]
 pub use crate::ecs::{Sprite, Transform2D as Transform};
+pub use crate::sprite_slice::SpriteSlice;
 #[doc(inline)]
 pub use crate::light2d::{
     DirectionalLight2D as DirectionalLight, Occluder2D as Occluder, PointLight2D as PointLight,

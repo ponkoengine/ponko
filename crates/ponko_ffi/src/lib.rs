@@ -812,6 +812,10 @@ pub(crate) fn component(world: &World, id: u32) -> Result<(ComponentId, Kind), F
         Some(t) if t == TypeId::of::<ponko::attach::Attached3D>() => Kind::Plain,
         // repr(C), layout checked against PonkoAnimation; `looping` must be 0 or 1.
         Some(t) if t == TypeId::of::<ponko::sheet::Animation>() => Kind::Plain,
+        // repr(C), layouts checked against PonkoSpriteSlice (`tiled` must be 0
+        // or 1) and PonkoParallax.
+        Some(t) if t == TypeId::of::<ponko::d2::SpriteSlice>() => Kind::Plain,
+        Some(t) if t == TypeId::of::<ponko::tilemap::Parallax>() => Kind::Plain,
         Some(t) if t == TypeId::of::<Sprite>() => Kind::Mirror(&SPRITE),
         // repr(C), layout checked against PonkoTransform3D / PonkoModel;
         // any bits are a valid value (unknown meshes draw nothing).
