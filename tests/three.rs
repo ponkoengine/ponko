@@ -8,18 +8,19 @@ use common::TempAsset;
 #[allow(unused_imports)]
 #[cfg(feature = "3d")]
 use ponko::d3::{PointLight, SpotLight, Transform};
+#[allow(unused_imports)]
+#[cfg(feature = "3d")]
+use ponko::d3::{Post, ScreenEffect};
 use ponko::prelude::*;
 #[allow(unused_imports)]
 #[cfg(feature = "3d")]
 use ponko::render::Blend;
 use ponko::render::RenderTarget;
-#[allow(unused_imports)]
-#[cfg(feature = "3d")]
 use ponko::render::{
     AmbientOcclusion, AntiAliasing, BakeModel, BakedLighting, CloudQuality, ComputePass, DayNight, GlobalIllumination,
     GpuBuffer, GraphicsQuality, InstanceBatch, InstanceBatchOptions, InstanceLevel, LightShaftMode, LodGroup,
     LodHysteresis, LodLevel, LodPick, LodRenderer, LodShadow, Material, MaterialDesc, Mesh, MeshData, Model,
-    ModelEmissive, ModelMaterial, Post, ScreenEffect, Sky, SkyKit, TargetCamera, TargetEffect, Tonemap,
+    ModelEmissive, ModelMaterial, Sky, SkyKit, TargetCamera, TargetEffect, Tonemap,
 };
 #[allow(unused_imports)]
 #[cfg(feature = "3d")]
@@ -1936,7 +1937,7 @@ fn the_temporal_upscaler_is_a_post_setting_off_by_default() {
         post.upscaler = Upscaler::Temporal;
         // ANCHOR_END: upscaler
         assert_eq!(ctx.scene3d.quality(), None, "no preset sets it");
-        let back = ponko::render::Post::lerp(&ctx.scene3d.post, &ponko::render::Post::default(), 0.25);
+        let back = ponko::d3::Post::lerp(&ctx.scene3d.post, &ponko::d3::Post::default(), 0.25);
         assert_eq!(back.upscaler, Upscaler::Temporal, "a choice switches halfway");
     });
 }

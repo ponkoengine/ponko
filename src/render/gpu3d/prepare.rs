@@ -120,7 +120,7 @@ impl Renderer3D {
         let fsr_post;
         let fsr_scene;
         let scene = if scene.post.upscaler == crate::render::Upscaler::Dlss && !self.dlss_usable(device) {
-            fsr_post = crate::render::Post {
+            fsr_post = crate::d3::Post {
                 upscaler: crate::render::Upscaler::Fsr,
                 ..*scene.post
             };
@@ -449,7 +449,7 @@ impl Renderer3D {
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        post: &crate::render::Post,
+        post: &crate::d3::Post,
         view: &FrameView,
         previous: Mat4,
     ) {

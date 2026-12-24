@@ -8,9 +8,10 @@
 //!
 //! - Space: stop or go on walking.  Escape: quit.
 //! - `SHOT=volumes.png` saves the frame halfway into the cave and exits.
+use ponko::d3::Post;
 use ponko::d3::Transform;
 use ponko::prelude::*;
-use ponko::render::{MaterialDesc, MeshData, Model, Post, PostVolume};
+use ponko::render::{MaterialDesc, MeshData, Model, PostVolume};
 
 /// Where the walk turns back, and how fast it goes (meters a second).
 const START: f32 = 12.0;

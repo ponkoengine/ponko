@@ -8,12 +8,13 @@
 #[allow(unused_imports)]
 #[cfg(feature = "3d")]
 use ponko::d3::Transform;
-use ponko::prelude::*;
 #[allow(unused_imports)]
 #[cfg(feature = "3d")]
+use ponko::d3::{Effect, ScreenEffect};
+use ponko::prelude::*;
 use ponko::render::{
-    Compute, ComputePass, Effect, GpuBuffer, InstanceBatch, InstanceBatchOptions, Material, MaterialDesc, Mesh,
-    MeshData, Model, ModelMaterial, ScreenEffect, Shader, TargetCamera,
+    Compute, ComputePass, GpuBuffer, InstanceBatch, InstanceBatchOptions, Material, MaterialDesc, Mesh, MeshData,
+    Model, ModelMaterial, Shader, TargetCamera,
 };
 #[allow(unused_imports)]
 #[cfg(feature = "3d")]
