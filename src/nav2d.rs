@@ -443,6 +443,10 @@ fn walk(
     }
     let change = (want - a.state.velocity).clamp_length_max(a.acceleration * dt);
     a.state.velocity += change;
+    if a.destination == Some(at) && want == Vec2::ZERO {
+        // It is there: the speed it came with must not carry it past.
+        a.state.velocity = Vec2::ZERO;
+    }
     let to = match a.state.heading {
         // The last bit: exactly there.
         Heading::Straight(to) if left <= speed * dt && apart == Vec2::ZERO => to,
