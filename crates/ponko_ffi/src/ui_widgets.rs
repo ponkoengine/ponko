@@ -168,16 +168,16 @@ unsafe fn build(
         return Err(invalid("output is null"));
     }
     // SAFETY: forwarded caller contract.
-    let style = unsafe { layout.as_ref() }
+    let layout = unsafe { layout.as_ref() }
         // SAFETY: as above.
-        .map(|_| unsafe { crate::ui_retained::style_or_default(layout) })
+        .map(|_| unsafe { crate::ui_retained::layout_or_default(layout) })
         .transpose()?;
     // SAFETY: as above.
     unsafe {
         with_ui(ctx, target, |ui| {
             let id = make(ui)?;
-            if let Some(style) = style {
-                ui.set_layout(id, ponko::ui::UiLayout::unstable_custom(style));
+            if let Some(layout) = layout {
+                ui.set_layout(id, layout);
             }
             out(out_id, id.bits())
         })

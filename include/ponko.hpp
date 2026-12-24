@@ -5867,6 +5867,20 @@ enum class content : std::uint32_t { normal = 0, start = 1, end = 2, flex_start 
 /// Horizontal text alignment within a node: the shared ponko::text_align.
 using text_align = ponko::text_align;
 
+/// Where a node is pinned in its parent.
+enum class pin : std::uint32_t {
+    none = PONKO_UI_PIN_NONE, top_left = PONKO_UI_PIN_TOP_LEFT, top = PONKO_UI_PIN_TOP, top_right = PONKO_UI_PIN_TOP_RIGHT,
+    left = PONKO_UI_PIN_LEFT, center = PONKO_UI_PIN_CENTER, right = PONKO_UI_PIN_RIGHT,
+    bottom_left = PONKO_UI_PIN_BOTTOM_LEFT, bottom = PONKO_UI_PIN_BOTTOM, bottom_right = PONKO_UI_PIN_BOTTOM_RIGHT,
+};
+
+/// What the player uses, for the rules of UI files (`"touch"` and `"controller"` in `"when"`).
+enum class device : std::uint32_t {
+    /// For tree::set_device: whatever the player uses.
+    in_use = PONKO_UI_DEVICE_IN_USE,
+    pointer = PONKO_UI_DEVICE_POINTER, touch = PONKO_UI_DEVICE_TOUCH, controller = PONKO_UI_DEVICE_CONTROLLER,
+};
+
 /// A node's layout (Rust `ui_layout::Style`), built by chaining:
 /// `ui::layout().column().size(ui::percent(1), ui::points(40)).padding(8).gap(4)`.
 class layout {
@@ -5920,6 +5934,27 @@ public:
     layout& min_size(length width, length height) { c_.min_width = width; c_.min_height = height; return *this; }
     /// Largest width and height.
     layout& max_size(length width, length height) { c_.max_width = width; c_.max_height = height; return *this; }
+    /// Never narrower than this, in points.
+    layout& min_width(float w) { c_.min_width = points(w); return *this; }
+    /// Never lower than this, in points.
+    layout& min_height(float h) { c_.min_height = points(h); return *this; }
+    /// Never wider than this, in points: a page of text that stays easy to read in a wide window.
+    layout& max_width(float w) { c_.max_width = points(w); return *this; }
+    /// Never higher than this, in points.
+    layout& max_height(float h) { c_.max_height = points(h); return *this; }
+    /// As wide as the parent lets it: in a row, the room its neighbours leave.
+    layout& fill_width(bool on = true) { c_.fill_width = on; return *this; }
+    /// As high as the parent lets it: in a column, the room its neighbours leave.
+    layout& fill_height(bool on = true) { c_.fill_height = on; return *this; }
+    /// Out of the flow, at one place of its parent, inside the parent's padding: a clock in the top right corner,
+    /// a dialog in the middle. A screen's root is pinned in the window.
+    layout& pin(ui::pin p) { c_.pin = static_cast<std::uint32_t>(p); return *this; }
+    /// Moves a pinned node: `x` to the right and `y` down of its place, whatever it is pinned to.
+    layout& offset(float x, float y) { c_.offset = {x, y}; return *this; }
+    /// A pinned node or a screen's root goes to the edges of the window, also under a phone's notch; what is in it stays clear of that.
+    layout& bleed(bool on = true) { c_.bleed = on; return *this; }
+    /// Whether left and right change places in a language written from right to left, as they do by themselves: `false` for a map or the keys of a keyboard.
+    layout& mirrored(bool on) { c_.mirrored = on; return *this; }
     /// Width over height to keep when only one is set.
     layout& aspect_ratio(float width_over_height) { c_.aspect_ratio = width_over_height; return *this; }
     /// Outside space; `automatic()` margins absorb free space (to center a node).
@@ -6291,9 +6326,18 @@ public:
         else if constexpr (std::is_convertible_v<T, PonkoColor>) { c.kind = PONKO_UI_CELL_COLOR; c.color = value; }
         else if constexpr (std::is_convertible_v<T, PonkoTexture>) { c.kind = PONKO_UI_CELL_TEXTURE; c.texture = value; }
         else { c.kind = PONKO_UI_CELL_TEXT; text = texts_.size(); texts_.emplace_back(value); }
-        auto column = static_cast<std::size_t>(std::find(columns_.begin(), columns_.end(), name) - columns_.begin());
-        if (column == columns_.size()) columns_.push_back(name);
-        cells_.push_back({count_ - 1, column, c, text});
+        put(name, c, text);
+        return *this;
+    }
+    /// Fills a list in this row, as tree::fill does one of a screen: the quests of a day.
+    template <typename Items, typename F>
+    list_row& fill(const std::string& name, const Items& items, F&& row) {
+        auto inner = std::make_unique<list_row>();
+        for (const auto& item : items) { inner->next(); row(item, *inner); }
+        PonkoUiCell c{};
+        c.kind = PONKO_UI_CELL_ROWS;
+        put(name, c, lists_.size());
+        lists_.push_back(std::move(inner));
         return *this;
     }
     /// Says which item this is, by an id that no other row has: the focus stays on it when the order changes.
@@ -6301,11 +6345,35 @@ public:
 
 private:
     friend class tree;
-    struct value { std::size_t row, column; PonkoUiCell cell; std::size_t text; };
+    // `at`: which of texts_ or lists_ the cell has.
+    struct value { std::size_t row, column; PonkoUiCell cell; std::size_t at; };
     void next() { ++count_; }
+    void put(const std::string& name, const PonkoUiCell& c, std::size_t at) {
+        auto column = static_cast<std::size_t>(std::find(columns_.begin(), columns_.end(), name) - columns_.begin());
+        if (column == columns_.size()) columns_.push_back(name);
+        cells_.push_back({count_ - 1, column, c, at});
+    }
+    // For C; valid until this row changes.
+    const PonkoUiRows& raw() {
+        names_.clear();
+        for (const auto& column : columns_) names_.push_back(column.c_str());
+        flat_.assign(names_.size() * count_, PonkoUiCell{});
+        for (const auto& v : cells_) {
+            PonkoUiCell c = v.cell;
+            if (c.kind == PONKO_UI_CELL_TEXT) c.text = texts_[v.at].c_str();
+            if (c.kind == PONKO_UI_CELL_ROWS) c.rows = &lists_[v.at]->raw();
+            flat_[v.row * names_.size() + v.column] = c;
+        }
+        raw_ = {names_.data(), names_.size(), flat_.data(), keys_.size() == count_ ? keys_.data() : nullptr, count_};
+        return raw_;
+    }
     std::vector<std::string> columns_, texts_;
     std::vector<value> cells_;
     std::vector<std::uint64_t> keys_;
+    std::vector<std::unique_ptr<list_row>> lists_;
+    std::vector<const char*> names_;
+    std::vector<PonkoUiCell> flat_;
+    PonkoUiRows raw_{};
     std::size_t count_ = 0;
 };
 
@@ -6745,20 +6813,21 @@ public:
     void fill(id screen, const std::string& name, const Items& items, F&& row) {
         list_row r;
         for (const auto& item : items) { r.next(); row(item, r); }
-        std::vector<const char*> names;
-        for (const auto& column : r.columns_) names.push_back(column.c_str());
-        std::vector<PonkoUiCell> cells(names.size() * r.count_);
-        for (auto [at_row, column, value, text] : r.cells_) {
-            if (value.kind == PONKO_UI_CELL_TEXT) value.text = r.texts_[text].c_str();
-            cells[at_row * names.size() + column] = value;
-        }
-        detail::check(ponko_ctx_ui_fill(raw_, target_, screen, name.c_str(), names.data(), names.size(), cells.data(),
-                                        r.keys_.size() == r.count_ ? r.keys_.data() : nullptr, r.count_));
+        const PonkoUiRows& rows = r.raw();
+        detail::check(ponko_ctx_ui_fill(raw_, target_, screen, name.c_str(), rows.columns, rows.column_count, rows.cells, rows.keys, rows.row_count));
     }
     /// In which row of a list the player used something since this system last ran: `if (auto i = ui.action_row(shop, "goods/buy")) buy(stock[*i]);`.
     std::optional<std::size_t> action_row(id screen, const std::string& name) const {
         std::int64_t row = -1; detail::check(ponko_ctx_ui_action_row(raw_, target_, screen, name.c_str(), &row));
         return row < 0 ? std::nullopt : std::optional<std::size_t>(static_cast<std::size_t>(row));
+    }
+    /// `action_row` for a list in the row of another one: the rows from the outer list's to the one it was in, none if
+    /// nothing was used. `if (auto at = ui.action_rows(log, "days/quests/claim"); !at.empty()) claim(days[at[0]].quests[at[1]]);`.
+    std::vector<std::size_t> action_rows(id screen, const std::string& name) const {
+        std::vector<std::size_t> rows(16);
+        std::size_t n = 0; detail::check(ponko_ctx_ui_action_rows(raw_, target_, screen, name.c_str(), rows.data(), rows.size(), &n));
+        rows.resize((std::min)(n, rows.size()));
+        return rows;
     }
     /// From which row to which the player dragged something since this system last ran, out of list `from` and onto a
     /// row of list `to`, which can be the same one: `if (auto d = ui.dropped_row(screen, "bag", "bag")) std::swap(bag[d->first], bag[d->second]);`.
@@ -6768,6 +6837,10 @@ public:
         if (a < 0) return std::nullopt;
         return std::pair(static_cast<std::size_t>(a), static_cast<std::size_t>(b));
     }
+    /// What the rules of UI files go by now (`"touch"` and `"controller"` in `"when"`).
+    ui::device device() const { std::uint32_t d = 0; detail::check(ponko_ctx_ui_device(raw_, target_, &d)); return static_cast<ui::device>(d); }
+    /// Has them go by `d`, whatever the player uses: a setting for a game that is played on a television.
+    void set_device(ui::device d) { detail::check(ponko_ctx_ui_set_device(raw_, target_, static_cast<std::uint32_t>(d))); }
     /// Gives this UI the theme of a file: its colours, its font and its named styles. A saved file changes the open screens.
     void load_theme(const std::string& path) { detail::check(ponko_ctx_ui_load_theme(raw_, target_, path.c_str())); }
     /// Gives a node the look of a named style of the theme, or of `primary` or `title`; an empty name takes it back.

@@ -4437,6 +4437,19 @@ static void build_shop(ponko::ctx& ctx) {
     });
     if (auto i = tree.action_row(shop, "goods/buy")) stock.erase(stock.begin() + *i);
     // ANCHOR_END: ui_fill
+
+    // ANCHOR: ui_fill_rows
+    struct day { std::string name; std::vector<std::string> quests; };
+    std::vector<day> days{{"Monday", {"Fish", "Sweep"}}, {"Sunday", {}}};
+    auto log = tree.open("menus/log.json");
+    tree.fill(log, "days", days, [](const day& d, ui::list_row& row) {
+        row.set("day", d.name);
+        row.fill("quests", d.quests, [](const std::string& quest, ui::list_row& r) { r.set("title", quest); });
+    });
+    if (auto at = tree.action_rows(log, "days/quests/claim"); !at.empty())
+        std::printf("claimed: %s\n", days[at[0]].quests[at[1]].c_str());
+    // ANCHOR_END: ui_fill_rows
+    tree.close(log);
     tree.close(shop);
     tree.close(pause);
     tree.close(hud);
@@ -7013,6 +7026,29 @@ struct wall_count {
     ctx.freeze_quality_autotune(false);
     ctx.clear_quality_autotune(); // keeps what it chose, stops tuning
     // ANCHOR_END: quality_autotune
+}
+[[maybe_unused]] static void pins_guide(ponko::ctx& ctx) {
+    // ANCHOR: ui_pins
+    namespace u = ponko::ui;
+    u::tree ui = ctx.ui_retained();
+    const u::id screen = ui.add_panel(u::none, u::layout().size(u::percent(1), u::percent(1)));
+    const u::id bar = ui.add_panel(screen, u::layout().pin(u::pin::top).fill_width().row()
+        .justify_content(u::content::space_between).padding(12));
+    ui.add_label(bar, "Level 3");
+    ui.add_label(bar, "120 coins");
+    const u::id map = ui.add_panel(screen, u::layout().height(u::points(320)).aspect_ratio(1.5f).pin(u::pin::center));
+    ui.add_button(map, "", u::layout().size(20, 20).pin(u::pin::top_left).offset(150, 90));
+    // ANCHOR_END: ui_pins
+}
+[[maybe_unused]] static void action_hints(ponko::ctx& ctx, ponko::ui::id root, ponko::entity door) {
+    // ANCHOR: ui_action_hints
+    ponko::ui::tree ui = ctx.ui_retained();
+    ui.set_rich(ui.add_label(root, "Press [action=jump] to jump, hold [action=dash] to dash"));
+    // A sign above a door.
+    const auto sign = ui.add_label(ui.world_layer(), "[action=use] Open");
+    ui.set_rich(sign);
+    ui.pin_to(sign, door, {0, 2.4f, 0});
+    // ANCHOR_END: ui_action_hints
 }
 // ANCHOR: rich_text
 [[maybe_unused]] static void dialogue(ponko::ctx& ctx) {

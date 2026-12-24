@@ -4821,6 +4821,110 @@ static void rich_text() {
     });
 }
 
+// Nodes pinned to places of their parent, the room that is left, and limits.
+static void pinned_layouts() {
+    ponko::game("c++ pins", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
+        namespace u = ponko::ui;
+        u::tree ui = ctx.ui_retained();
+        const u::id hud = ui.add_panel(u::none, u::layout().column().size(u::percent(1), u::percent(1)).padding(16).max_width(700));
+        const u::id clock = ui.add_panel(hud, u::layout().size(80, 30).pin(u::pin::top_right).offset(-4, 2));
+        const u::id bar = ui.add_panel(hud, u::layout().row().height(u::points(40)).fill_width().shrink(0));
+        ui.add_panel(bar, u::layout().size(100, 40).shrink(0));
+        const u::id rest = ui.add_panel(bar, u::layout().height(u::points(40)).fill_width().min_width(20));
+        const u::id body = ui.add_panel(hud, u::layout().fill_height().fill_width().max_height(300));
+        ui.push_modal(hud);
+        ui.layout_for({800, 600});
+        CHECK(ui.rect(hud).max.x - ui.rect(hud).min.x == 700);
+        CHECK(ui.rect(clock).max.x == ui.rect(hud).max.x - 20 && ui.rect(clock).min.y == 18);
+        CHECK(ui.rect(bar).min.y == 16); // the clock takes no room
+        CHECK(ui.rect(rest).max.x - ui.rect(rest).min.x == 700 - 32 - 100);
+        CHECK(ui.rect(body).max.y - ui.rect(body).min.y == 300);
+
+        PonkoUiLayout bad = u::layout().raw();
+        bad.pin = 10;
+        CHECK(ponko_ctx_ui_set_layout(ctx.raw(), PONKO_UI_SCREEN, clock, &bad) == PONKO_INVALID_ARGUMENT);
+        CHECK(ui.rect(clock).min.y == 18);
+
+        ui.set_device(u::device::controller);
+        CHECK(ui.device() == u::device::controller);
+        std::uint32_t device = 0;
+        CHECK(ponko_ctx_ui_device(ctx.raw(), PONKO_UI_SCREEN, &device) == PONKO_OK && device == PONKO_UI_DEVICE_CONTROLLER);
+        CHECK(ponko_ctx_ui_set_device(ctx.raw(), PONKO_UI_SCREEN, 4) == PONKO_INVALID_ARGUMENT);
+        ui.set_device(u::device::in_use);
+    });
+}
+
+// The quests of a day: a list in the row of another list.
+static void lists_in_rows() {
+    const auto dir = std::filesystem::temp_directory_path() / "ponko-cpp-lists-in-rows";
+    std::filesystem::create_directories(dir);
+    std::ofstream(dir / "quest.json") << R"({ "format": "ponko-ui", "version": 1, "root": { "kind": "row", "layout": { "height": 30 }, "children": [
+        { "kind": "label", "name": "title", "text": "{title}" },
+        { "kind": "button", "name": "claim", "text": "Claim", "action": "claim" } ] } })";
+    std::ofstream(dir / "day.json") << R"({ "format": "ponko-ui", "version": 1, "root": { "kind": "column", "layout": { "height": 150 }, "children": [
+        { "kind": "label", "name": "day", "text": "{day}" },
+        { "kind": "list", "name": "quests", "row": "./quest.json", "layout": { "height": 100 } } ] } })";
+    std::ofstream(dir / "log.json") << R"({ "format": "ponko-ui", "version": 1, "root": { "kind": "column", "children": [
+        { "kind": "list", "name": "days", "row": "./day.json", "layout": { "height": 320 } } ] } })";
+    ponko::game("c++ lists in rows", 1, 1).run_headless(0, [&](ponko::ctx& ctx) {
+        namespace u = ponko::ui;
+        struct day { std::string name; std::vector<std::string> quests; };
+        const std::vector<day> days{{"Monday", {"Fish", "Sweep"}}, {"Sunday", {}}, {"Friday", {"Rest"}}};
+        u::tree ui = ctx.ui_retained();
+        const u::id log = ui.open((dir / "log.json").string());
+        ui.fill(log, "days", days, [](const day& d, u::list_row& row) {
+            row.key(d.name[0]).set("day", d.name);
+            row.fill("quests", d.quests, [](const std::string& quest, u::list_row& r) { r.set("title", quest); });
+        });
+        const auto frame = [&](bool confirm, float down) {
+            auto input = u::default_input();
+            input.confirm = confirm;
+            input.direction = {0, down};
+            ui.frame({800, 600}, input);
+        };
+        for (int i = 0; i < 2; ++i) frame(false, 0);
+        CHECK(ui.access_text().find("Sweep") != std::string::npos);
+        std::vector<std::vector<std::size_t>> visited;
+        for (int i = 0; i < 6; ++i) {
+            frame(true, 0);
+            auto rows = ui.action_rows(log, "days/quests/claim");
+            if (!rows.empty() && (visited.empty() || visited.back() != rows)) visited.push_back(rows);
+            frame(false, 0);
+            frame(false, 1);
+            frame(false, 0);
+        }
+        CHECK((visited == std::vector<std::vector<std::size_t>>{{0, 0}, {0, 1}, {2, 0}}));
+        CHECK(ui.action_rows(log, "days/quests/claim").empty());
+
+        // A cell with no rows changes nothing.
+        PonkoUiCell cell{};
+        cell.kind = PONKO_UI_CELL_ROWS;
+        const char* column = "quests";
+        CHECK(ponko_ctx_ui_fill(ctx.raw(), PONKO_UI_SCREEN, log, "days", &column, 1, &cell, nullptr, 1) == PONKO_INVALID_ARGUMENT);
+    });
+    std::filesystem::remove_all(dir);
+}
+
+// "Press Space to jump": the button of an action in a text.
+static void actions_in_rich_text() {
+    ponko::ui::id hint = 0;
+    std::string said;
+    ponko::game("c++ action hints", 640, 480)
+        .headless_frames(true)
+        .sim_system([&](ponko::ctx& ctx) { said = ctx.ui_retained().accessible_name(hint); }, "read")
+        .run_headless(4, [&](ponko::ctx& ctx) {
+            ponko::action_map map;
+            map.set("jump", ponko::action::button({ponko::action_binding::key(PONKO_KEY_SPACE)}));
+            ctx.set_actions(map);
+            ponko::ui::tree ui = ctx.ui_retained();
+            const auto root = ui.add_panel(ponko::ui::none);
+            hint = ui.add_label(root, "Press [action=jump] to jump");
+            ui.set_rich(hint);
+            ui.push_modeless(root);
+        });
+    CHECK(said == "Press Space to jump");
+}
+
 // A terrain file (assets/terrain/bump.json) spawned as a tile with its corner where asked.
 static void terrain_files() {
     ponko::game("c++ terrain files", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
@@ -7053,6 +7157,9 @@ int main() {
     quality_autotune();
     newest_look_fields();
     rich_text();
+    pinned_layouts();
+    lists_in_rows();
+    actions_in_rich_text();
     terrain_files();
     abi_version_is_checked();
     declared_access();

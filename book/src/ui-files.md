@@ -277,6 +277,12 @@ In C++:
 {{#include ../../examples/cpp/guide.cpp:ui_fill}}
 ```
 
+and the quests of a day:
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:ui_fill_rows}}
+```
+
 What a player changes in a row, a toggle or a text, is part of the item: read it
 when its action comes, keep it, and give it back with `row.set`.
 
