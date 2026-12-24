@@ -1,5 +1,6 @@
 //! The 3D methods on [`Ctx`]: making meshes and materials, loading models.
 
+use crate::color::Color;
 use crate::error::OrPanic as _;
 use crate::handle::INDEX_MASK;
 use std::ops::Range;
@@ -1171,12 +1172,24 @@ impl Graphics {
     }
 }
 
+/// What stands in for data without triangles: one without a size, so that the
+/// mesh has a place in the storage and bounds, and nothing of it is drawn.
+fn no_triangles(data: &MeshData) -> Option<MeshData> {
+    data.indices.is_empty().then(|| MeshData {
+        positions: vec![Vec3::ZERO; 3],
+        indices: vec![0, 1, 2],
+        ..MeshData::default()
+    })
+}
+
 /// # Making 3D assets in code
 ///
 /// Meshes, materials and shaders the game builds, and changing them later.
 impl Graphics {
     /// Puts triangles on the GPU as a [`Mesh`] of one material. Draw it by
     /// spawning entities with a [`Model`](crate::render::Model) of it.
+    /// Data without triangles is a mesh that shows nothing, such as a road
+    /// that is being drawn and has no length yet.
     ///
     /// ```
     /// use ponko::{prelude::*, render::MeshData};
@@ -1195,6 +1208,60 @@ impl Graphics {
     #[track_caller]
     pub fn create_mesh(&mut self, data: &MeshData, material: Material) -> Mesh {
         self.try_create_mesh(data, material).or_panic()
+    }
+
+    /// A thing of one color to put in the world: `data` in a plain, matt
+    /// material of `color`, as the [`Model`](crate::render::Model) to spawn.
+    /// One that lets light through (an alpha below 1) is see-through.
+    ///
+    /// ```
+    /// use ponko::{prelude::*, render::MeshData};
+    ///
+    /// Game::new("Grey boxes", 1, 1).run_headless_with(0, |ctx| {
+    ///     let crate_box = ctx.gfx.shape(MeshData::cube(1.0), Color::hex(0xF29A4A));
+    ///     let hero = ctx.gfx.shape(MeshData::capsule(1.8, 0.35), Color::hex(0x5AA9E6));
+    ///     ctx.world.spawn((ponko::d3::Transform::at(vec3(2.0, 0.5, 0.0)), crate_box));
+    ///     ctx.world.spawn((ponko::d3::Transform::at(vec3(0.0, 0.9, 0.0)), hero));
+    /// });
+    /// ```
+    ///
+    /// Asked again for the same triangles and color it gives the same mesh,
+    /// and for the same color the same material, so a level of a hundred
+    /// boxes costs one of each. To change one of them later
+    /// ([`update_mesh`](Self::update_mesh),
+    /// [`update_material`](Self::update_material)), make it with
+    /// [`create_mesh`](Self::create_mesh) instead.
+    ///
+    /// # Panics
+    ///
+    /// If the data doesn't fit together (see [`MeshData::check`]).
+    #[track_caller]
+    pub fn shape(&mut self, data: MeshData, color: Color) -> crate::render::Model {
+        let paint = [color.r, color.g, color.b, color.a].map(f32::to_bits);
+        let key = data.shape_key(paint);
+        if let Some(mesh) = self.assets3d.shapes.get(&key).copied().filter(|m| self.is_live(*m)) {
+            return crate::render::Model::new(mesh);
+        }
+        let material = self.plain_material(color);
+        let mesh = self.create_mesh(&data, material);
+        self.assets3d.shapes.insert(key, mesh);
+        crate::render::Model::new(mesh)
+    }
+
+    /// The one matt material of `color`, made when first asked for.
+    pub(super) fn plain_material(&mut self, color: Color) -> Material {
+        let paint = [color.r, color.g, color.b, color.a].map(f32::to_bits);
+        let made = self.assets3d.shape_materials.get(&paint).copied();
+        if let Some(material) = made.filter(|m| self.is_live(*m)) {
+            return material;
+        }
+        let mut desc = MaterialDesc::color(color).with_roughness(0.8);
+        if color.a < 1.0 {
+            desc = desc.with_blend(crate::render::Blend::Transparent);
+        }
+        let material = self.create_material(desc);
+        self.assets3d.shape_materials.insert(paint, material);
+        material
     }
 
     /// [`create_mesh`](Self::create_mesh) with errors as values.
@@ -1216,6 +1283,8 @@ impl Graphics {
     /// ```
     pub fn try_create_mesh(&mut self, data: &MeshData, material: Material) -> Result<Mesh, crate::error::Error> {
         use crate::error::{Error, ErrorKind};
+        let nothing = no_triangles(data);
+        let data = nothing.as_ref().unwrap_or(data);
         data.problem()
             .map_err(|e| Error::new(ErrorKind::Invalid, format!("create_mesh: {e}")))?;
         if !self.assets3d.materials_live.was_made(material.id) {
@@ -1240,7 +1309,8 @@ impl Graphics {
     /// The new geometry goes where the old was in the shared mesh storage
     /// when it fits (the rest is freed), and moves when it doesn't (the old
     /// place is freed), so updating every frame neither grows the storage
-    /// nor uses new handles. It is drawn with the mesh's material.
+    /// nor uses new handles. It is drawn with the mesh's material. Data
+    /// without triangles makes it show nothing until the next update.
     ///
     /// Instance batches showing the mesh (in any of their levels) are built
     /// again around its new bounds and uploaded whole, as
@@ -1298,6 +1368,8 @@ impl Graphics {
     /// ```
     pub fn try_update_mesh(&mut self, mesh: Mesh, data: &MeshData) -> Result<(), crate::error::Error> {
         use crate::error::{Error, ErrorKind};
+        let nothing = no_triangles(data);
+        let data = nothing.as_ref().unwrap_or(data);
         data.problem()
             .map_err(|e| Error::new(ErrorKind::Invalid, format!("update_mesh: {e}")))?;
         if !data.joints.is_empty() || !data.morph_targets.is_empty() {

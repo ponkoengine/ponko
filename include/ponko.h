@@ -6184,8 +6184,6 @@ enum PonkoStatus ponko_ctx_load_asset_with(struct PonkoCtx *ctx,
 
 enum PonkoStatus ponko_attached_component(struct PonkoWorld *world, uint32_t *out_id);
 
-enum PonkoStatus ponko_game_follow_attachments(struct PonkoGame *game);
-
 enum PonkoStatus ponko_attached3d_component(struct PonkoWorld *world, uint32_t *out_id);
 
 struct PonkoAudioEffects ponko_audio_effects_default(void);
@@ -8022,8 +8020,6 @@ enum PonkoStatus ponko_ctx_navmesh_update_carving(struct PonkoCtx *ctx,
                                                   bool *pending);
 
 enum PonkoStatus ponko_ctx_remove_nav(struct PonkoCtx *ctx, uint64_t entity_bits);
-
-enum PonkoStatus ponko_game_navmesh3d(struct PonkoGame *game);
 
 enum PonkoStatus ponko_ctx_set_nav_avoidance(struct PonkoCtx *ctx,
                                              uint64_t entity_bits,
@@ -10060,6 +10056,16 @@ struct PonkoMeshData *ponko_mesh_data_plane(float size);
 
 struct PonkoMeshData *ponko_mesh_data_sphere(float radius, uint32_t segments);
 
+struct PonkoMeshData *ponko_mesh_data_cuboid(struct PonkoVec3 size);
+
+struct PonkoMeshData *ponko_mesh_data_capsule(float height, float radius);
+
+struct PonkoMeshData *ponko_mesh_data_cylinder(float height, float radius);
+
+struct PonkoMeshData *ponko_mesh_data_cone(float height, float radius);
+
+struct PonkoMeshData *ponko_mesh_data_torus(float radius, float tube);
+
 struct PonkoMeshData *ponko_mesh_data_heightfield(const float *heights,
                                                   size_t count,
                                                   float size,
@@ -10141,6 +10147,11 @@ enum PonkoStatus ponko_ctx_create_mesh(struct PonkoCtx *ctx,
                                        const struct PonkoMeshData *data,
                                        struct PonkoMaterial material,
                                        struct PonkoMesh *out_mesh);
+
+enum PonkoStatus ponko_ctx_shape(struct PonkoCtx *ctx,
+                                 const struct PonkoMeshData *data,
+                                 struct PonkoColor color,
+                                 struct PonkoModel *out_model);
 
 enum PonkoStatus ponko_ctx_create_plain_mesh(struct PonkoCtx *ctx,
                                              const struct PonkoMeshData *data,

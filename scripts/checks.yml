@@ -896,10 +896,11 @@ jobs:
         run: |
           cargo test -p ponko --no-fail-fast --features 3d,system-fonts --test text_shaping
           cargo test -p ponko --no-fail-fast --features 3d,system-fonts --lib text
-      # A game drawn into its host's texture (skipped without a GPU).
+      # A game drawn into its host's texture, and one that another process
+      # shows (skipped without a GPU).
       - name: Tests, embed
         if: ${{ !cancelled() }}
-        run: cargo test -p ponko --features embed,3d --test embed --test builtin_shapes --test level_pictures --test sprite_slices --test post2d --test sprite_masks --test draw_order_2d
+        run: cargo test -p ponko --features embed,3d --test embed --test shown --test builtin_shapes --test level_pictures --test sprite_slices --test post2d --test sprite_masks --test draw_order_2d
       # `.aseprite` source files loaded without an export beside them.
       - name: Tests, aseprite-source
         if: ${{ !cancelled() }}

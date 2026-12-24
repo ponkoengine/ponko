@@ -106,6 +106,27 @@ fn agent_reaches_destination_headless() {
     assert!(p.distance(vec3(5.0, 0.1, 0.0)) < 0.25, "{p:?}");
 }
 #[test]
+fn an_agent_takes_one_step_a_tick_whoever_runs_it() {
+    let walk = |game: Game| {
+        let mut world = game.fixed_hz(60).run_headless_with(60, |ctx| {
+            ctx.world.insert_resource(bake(&[floor()]));
+            let agent = NavAgent3D {
+                destination: Some(vec3(5.0, 0.0, 0.0)),
+                ..Default::default()
+            };
+            ctx.world.spawn((Transform3D::at(vec3(-5.0, 0.0, 0.0)), agent));
+        });
+        world.query::<&Transform3D>().iter().next().unwrap().position.x
+    };
+    let game = || Game::new("navigation", 1, 1);
+    let by_itself = walk(game());
+    assert!((-4.5..0.0).contains(&by_itself), "{by_itself}");
+    // Added where the game wants it, or called from a system of its own.
+    assert_eq!(walk(game().add(Phase::Input, systems::step_navmesh3d)), by_itself);
+    assert_eq!(walk(game().sim_system(|ctx| systems::step_navmesh3d(ctx))), by_itself);
+    assert_eq!(walk(game().remove(Systems::STEP_NAVMESH3D)), -5.0);
+}
+#[test]
 fn struct_update_agent_keeps_named_settings_and_defaults_the_rest() {
     let agent = NavAgent3D {
         speed: 2.0,

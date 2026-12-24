@@ -13,7 +13,23 @@
 /// assert_eq!(ghost.a, 0.5);
 /// assert_eq!(orange.r, 1.0);
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+///
+/// In a data file a color is written either way:
+///
+/// ```
+/// # use ponko_base as ponko;
+/// # use ponko::prelude::*;
+/// #[derive(serde::Deserialize)]
+/// struct Truck { paint: Color, lights: Color }
+///
+/// let truck: Truck = serde_json::from_str(
+///     r##"{ "paint": "#8a5a2b", "lights": { "r": 1.0, "g": 0.9, "b": 0.6, "a": 1.0 } }"##,
+/// )?;
+/// assert_eq!(truck.paint, Color::hex(0x8A5A2B));
+/// # assert_eq!(truck.lights.g, 0.9);
+/// # Ok::<(), serde_json::Error>(())
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
 #[repr(C)] // shared with C/C++ (`PonkoColor`)
 pub struct Color {
     /// Red, 0 to 1.
@@ -316,6 +332,59 @@ impl std::str::FromStr for Color {
     }
 }
 
+/// Reads what [`Color`] is written as, `{"r": 1.0, "g": 0.5, "b": 0.0, "a": 1.0}`,
+/// and hex text (`"#ff8000"`) where the format says what it holds (JSON).
+impl<'de> serde::Deserialize<'de> for Color {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        use serde::de::value::{MapAccessDeserializer, SeqAccessDeserializer};
+        use serde::de::{Deserializer, Error, MapAccess, SeqAccess, Visitor};
+
+        const FIELDS: &[&str] = &["r", "g", "b", "a"];
+
+        #[derive(serde::Deserialize)]
+        #[serde(rename = "Color")]
+        struct Parts {
+            r: f32,
+            g: f32,
+            b: f32,
+            a: f32,
+        }
+        impl From<Parts> for Color {
+            fn from(p: Parts) -> Self {
+                Color::rgba(p.r, p.g, p.b, p.a)
+            }
+        }
+
+        struct Reader;
+        impl<'de> Visitor<'de> for Reader {
+            type Value = Color;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str(r##"a color, "#rrggbb" or {"r": 1.0, "g": 0.5, "b": 0.0, "a": 1.0}"##)
+            }
+            // The formats that hold names and texts are asked what is there;
+            // the others need to be told.
+            fn visit_newtype_struct<D: Deserializer<'de>>(self, d: D) -> Result<Color, D::Error> {
+                if d.is_human_readable() {
+                    d.deserialize_any(self)
+                } else {
+                    d.deserialize_struct("Color", FIELDS, self)
+                }
+            }
+            fn visit_str<E: Error>(self, text: &str) -> Result<Color, E> {
+                text.parse().map_err(|e: crate::error::Error| E::custom(e.message()))
+            }
+            fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Color, A::Error> {
+                <Parts as serde::Deserialize>::deserialize(MapAccessDeserializer::new(map)).map(Color::from)
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<Color, A::Error> {
+                <Parts as serde::Deserialize>::deserialize(SeqAccessDeserializer::new(seq)).map(Color::from)
+            }
+        }
+        deserializer.deserialize_newtype_struct("Color", Reader)
+    }
+}
+
 /// Writes a color as hex text, the other half of [`FromStr`](std::str::FromStr):
 /// lowercase `#rrggbb` for an opaque color and `#rrggbbaa` otherwise. Each
 /// channel is clamped to 0..=1 and rounded to the nearest byte, the same
@@ -381,6 +450,24 @@ mod tests {
     #[test]
     fn hex_parses_channels() {
         assert_eq!(Color::hex(0xFF8000).to_rgba8(), [255, 128, 0, 255]);
+    }
+
+    #[test]
+    fn json_colors_are_hex_text_or_four_parts() {
+        let orange = Color::hex(0xFF8800);
+        for text in [
+            r##""#ff8800""##,
+            r##""#f80""##,
+            &serde_json::to_string(&orange).unwrap(),
+        ] {
+            assert_eq!(serde_json::from_str::<Color>(text).unwrap(), orange, "{text}");
+            let value: serde_json::Value = serde_json::from_str(text).unwrap();
+            assert_eq!(serde_json::from_value::<Color>(value).unwrap(), orange, "{text}");
+        }
+        let error = |text| serde_json::from_str::<Color>(text).unwrap_err().to_string();
+        assert!(error(r##""#ff88""##).contains("4 hex digits"));
+        assert!(error("7").contains("\"#rrggbb\""), "{}", error("7"));
+        assert!(error(r#"{"r": 1.0, "g": 1.0, "b": 1.0}"#).contains("missing field `a`"));
     }
 
     #[test]

@@ -54,6 +54,7 @@ pub(crate) fn screen_projection(size: Vec2) -> Mat4 {
 /// | [`ui`](Self::ui) | [`Ui`](crate::ui::Ui): the retained widget tree and the immediate debug widgets. |
 /// | [`assets`](Self::assets) | [`Assets`](crate::assets::Assets): asset sources, data files, saving scenes and prefabs, hot reload. |
 /// | [`perf`](Self::perf) | [`Perf`](crate::perf::Perf): timings, the HUD, traces, profiling reports. |
+/// | [`settings`](Self::settings) | [`Settings`](crate::settings::Settings): the player's volume, language, text size, graphics and keys. |
 /// | [`storage`](Self::storage) | [`Storage`](crate::storage::Storage): the player's saves and settings, crash-safe, on the desktop and the web. |
 #[cfg_attr(
     feature = "3d",
@@ -460,6 +461,18 @@ pub struct Ctx {
     /// # }
     /// ```
     pub storage: crate::storage::Storage,
+    /// What the player chose: volume, language, text size, window, graphics
+    /// and keys, kept from one start to the next with
+    /// [`Game::player_settings`](crate::game::Game::player_settings).
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx) {
+    /// ctx.settings.set_volume("music", 0.6);
+    /// ctx.settings.set_language("hr");
+    /// # }
+    /// ```
+    pub settings: crate::settings::Settings,
 }
 
 impl Ctx {
@@ -668,6 +681,7 @@ impl Ctx {
             perf: crate::perf::Perf::new(),
             debug: crate::debug::DebugDraw::default(),
             storage: crate::storage::Storage::default(),
+            settings: Default::default(),
         };
         ctx.gfx.ui_files.lend(&mut ctx.ui);
         ctx.window.set_logical_size(window_size);

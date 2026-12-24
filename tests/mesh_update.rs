@@ -116,6 +116,21 @@ fn bad_data_and_meshes_that_cant_change_return_errors_and_keep_their_geometry() 
 }
 
 #[test]
+fn data_without_triangles_is_a_mesh_that_can_be_filled_later() {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+        let material = ctx.gfx.default_material();
+        let mesh = ctx.gfx.create_mesh(&MeshData::default(), material);
+        assert!(ctx.is_live(mesh));
+        ctx.gfx.update_mesh(mesh, &MeshData::cube(2.0));
+        let (_, full) = ctx.gfx.mesh_bounds(mesh).unwrap();
+        assert!(full > 1.0);
+        ctx.gfx.update_mesh(mesh, &MeshData::default());
+        let (_, empty) = ctx.gfx.mesh_bounds(mesh).unwrap();
+        assert_eq!(empty, 0.0, "nothing left of the cube");
+    });
+}
+
+#[test]
 #[should_panic(expected = "update_mesh: that mesh was freed")]
 fn update_mesh_panics_with_the_reason() {
     Game::new("t", 1, 1).run_headless_with(0, |ctx| {

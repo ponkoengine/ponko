@@ -8,6 +8,8 @@ use ponko_ecs::Entity;
 use crate::color::Color;
 use crate::rect::Rect;
 
+pub use crate::noise::Noise;
+
 /// The seed games use unless `Game::seed` sets one, so
 /// runs are reproducible by default.
 pub const DEFAULT_SEED: u64 = 0x00C0_FFEE_C4AB_B1E5;

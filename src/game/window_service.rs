@@ -567,7 +567,7 @@ fn browser_clipboard() -> Result<web_sys::Clipboard, Error> {
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
-fn clipboard_error(e: arboard::Error) -> Error {
+pub(super) fn clipboard_error(e: arboard::Error) -> Error {
     unsupported(format!(
         "cannot access clipboard: {e}; ensure a desktop clipboard is available, allow access and retry"
     ))
