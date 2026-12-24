@@ -118,6 +118,24 @@ impl UiRow<'_> {
 }
 
 impl Filled {
+    pub fn screen(&self) -> UiId {
+        self.screen
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    /// What `item` was given, by name.
+    pub fn values(&self, item: usize) -> impl Iterator<Item = (&str, &UiVar<'static>)> {
+        let columns = self.columns.iter();
+        columns.filter_map(move |column| Some((column.name.as_str(), column.cells.get(item)?.as_ref()?)))
+    }
+
     fn who(&self, item: usize) -> u64 {
         self.keys.get(item).copied().unwrap_or(item as u64)
     }
@@ -269,6 +287,28 @@ impl Ui {
     /// ```
     pub fn action_row(&mut self, screen: UiId, name: &str) -> Option<usize> {
         self.used_action(screen, name)?
+    }
+
+    /// From which row to which the player dragged something since this
+    /// system last ran: out of list `from` and onto a row of list `to`,
+    /// which can be the same one. The row's file says what can be dragged,
+    /// `"draggable": true`, and what it can be let go on, `"drop_target":
+    /// true`. Nothing moves by itself.
+    ///
+    /// They are the rows' places when the player picked it up and let it go.
+    /// ```no_run
+    /// # fn f(ui: &mut ponko::ui::Ui, screen: ponko::ui::UiId, bag: &mut Vec<u32>, chest: &mut Vec<u32>) {
+    /// if let Some((from, to)) = ui.dropped_row(screen, "bag", "bag") {
+    ///     bag.swap(from, to);
+    /// }
+    /// if let Some((from, to)) = ui.dropped_row(screen, "bag", "chest") {
+    ///     std::mem::swap(&mut bag[from], &mut chest[to]);
+    /// }
+    /// # }
+    /// ```
+    pub fn dropped_row(&mut self, screen: UiId, from: &str, to: &str) -> Option<(usize, usize)> {
+        let (from, to) = (self.find_in(screen, from)?, self.find_in(screen, to)?);
+        self.events.row_drop(from, to)
     }
 
     /// The list `name` and the file of its rows; says why there is none.

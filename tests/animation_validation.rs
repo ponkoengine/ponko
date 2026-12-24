@@ -215,7 +215,7 @@ fn morph_builders_keep_names_tracks_and_offsets() {
         "blink",
         AnimationTrack::new(vec![0.0, 0.5], vec![Vec4::ZERO, Vec4::X], Interpolation::Linear),
     );
-    assert_eq!(channel.name, "blink");
+    assert_eq!(&*channel.name, "blink");
     assert_eq!(channel.track.times(), &[0.0, 0.5]);
     let target = ponko::anim::MorphTarget::new("blink", vec![Vec3::Y; 3]);
     assert_eq!(target.positions.len(), 3);

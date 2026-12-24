@@ -238,6 +238,21 @@ pub(super) struct Opened {
     gone: u32,
 }
 
+impl Opened {
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+
+    pub fn is_row(&self) -> bool {
+        self.row.is_some()
+    }
+
+    /// The values that the game gave it.
+    pub fn values(&self) -> impl Iterator<Item = (&str, &UiVar<'static>)> {
+        self.values.iter().map(|held| (held.name.as_str(), &held.var))
+    }
+}
+
 /// What a file that isn't a whole screen by itself stands in: a button alone,
 /// or the row of a list.
 fn in_a_box(mut node: FileNode, row: bool, alone: bool) -> FileNode {
@@ -272,6 +287,8 @@ pub(super) struct UiFiles {
     pub parts: HashMap<String, Result<Arc<ReadFile>, String>>,
     /// The last of each of them that could be read.
     pub right: HashMap<String, Arc<ReadFile>>,
+    /// Texts that an editor has stand for files while they are changed there.
+    pub given: HashMap<String, String>,
     /// The lists the game filled.
     pub fills: Vec<Filled>,
     /// The pictures that values name by their file.
@@ -362,6 +379,9 @@ impl UiFiles {
 
     /// The text of file `path`; a game is also told when it changes.
     pub(super) fn read(&self, path: &str) -> Result<String, Error> {
+        if let Some(text) = self.given.get(path) {
+            return Ok(text.clone());
+        }
         let found = HOMES.with_borrow(|homes| match homes.iter().find(|h| Some(h.id) == self.home) {
             Some(home) => {
                 if let Some(place) = crate::assets::place_of(&home.sources, path) {
@@ -1078,7 +1098,8 @@ impl Ui {
             (_, action) => self.set_action(id, action.unwrap_or_default()),
         }
         if node.keys.contains_key("draggable") || before.is_some() {
-            self.set_draggable(id, node.flag("draggable").unwrap_or(false));
+            let on = self.files.open[at].flag(&node, "draggable");
+            self.set_draggable(id, on.unwrap_or(false));
         }
         if node.keys.contains_key("drop_target") || before.is_some() {
             self.set_drop_target(id, node.flag("drop_target").unwrap_or(false));
@@ -1737,6 +1758,7 @@ impl Ui {
             ];
             let (look, place) = (look.iter().any(|k| says(k)), says("shown") || says("texture"));
             let (enabled, value, selected) = (says("enabled"), says("value"), says("selected"));
+            let draggable = says("draggable").then(|| file.flag(&b.node, "draggable")).flatten();
             let wrong = file
                 .value(name)
                 .filter(|_| !file.quiet)
@@ -1751,6 +1773,10 @@ impl Ui {
                 let id = b.id;
                 self.set_enabled(id, on);
                 self.focus_late(at, index);
+            }
+            if let Some(on) = draggable {
+                let id = self.files.open[at].built[index].id;
+                self.set_draggable(id, on);
             }
             if value {
                 self.dress_value(at, index);
@@ -2255,7 +2281,9 @@ impl Built {
                     matches!(held.var, UiVar::Texture(_) | UiVar::Text(_)),
                     "a picture, or the name of its file",
                 ),
-                "shown" | "enabled" => (!matches!(held.var, UiVar::Color(_) | UiVar::Texture(_)), "yes or no"),
+                "shown" | "enabled" | "draggable" => {
+                    (!matches!(held.var, UiVar::Color(_) | UiVar::Texture(_)), "yes or no")
+                }
                 "value" if matches!(self.node.kind, Kind::ColorPicker | Kind::ColorButton) => {
                     (matches!(held.var, UiVar::Color(_)), "a colour")
                 }

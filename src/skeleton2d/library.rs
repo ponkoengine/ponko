@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use super::{Skeleton, SkeletonData, SpineAtlas};
 use crate::ctx::Ctx;
+use crate::reflect::parts::Part;
 use crate::stand_in::{Missing, Named};
 use crate::time::{Passed, RealTime};
 
@@ -53,6 +54,13 @@ fn parse(world: &mut ponko_ecs::World, name: &str, text: &str, atlas: Option<&st
 fn atlas_name(path: &str) -> String {
     let stem = path.strip_suffix(".json").unwrap_or(path);
     format!("{stem}.atlas")
+}
+
+::inventory::submit! {
+    Part::Shared(|world, copy| match world.get_resource::<SkeletonLibrary>() {
+        Some(library) => copy.insert_resource(library.beside()),
+        None => drop(copy.remove_resource::<SkeletonLibrary>()),
+    })
 }
 
 impl SkeletonLibrary {
@@ -210,7 +218,7 @@ impl Ctx {
                 if let Some((image, texture)) = a.attachment.texture_mut()
                     && !image.is_empty()
                 {
-                    self.load_named(Named::Texture, image, missing)?;
+                    self.load_named(Named::Texture, image, &serde_json::Value::Null, missing)?;
                     *texture = self.gfx.texture_names.get(image).expect("just loaded");
                 }
             }

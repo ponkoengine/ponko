@@ -392,7 +392,7 @@ aseprite-source = ["dep:ponko_aseprite"]
 # Unstable benchmark drivers for `crates/ponko_bench` (`ponko::render::SceneBench`,
 # `LodBench`, `RecordBench`, `ExtractionBench`). Not part of the public API:
 # they change without notice in any release.
-bench-internals = []
+bench-internals = ["ponko_base/bench-internals"]
 # Contributors only: builds the offscreen GPU tests and the renderer's
 # benchmarks (`src/render/*_render_test.rs`, `*_bench.rs`; the guide's "GPU
 # regression tests") into the engine's unit tests. They are a sixth of the

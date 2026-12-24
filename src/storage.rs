@@ -61,6 +61,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::time::Duration;
 
 use crate::error::{Error, ErrorKind};
 use crate::reflect::{SaveFormat, WorldCapture};
@@ -110,6 +111,11 @@ pub struct Storage {
     /// The capture the last background save is done with, so the next
     /// one reuses its memory.
     spare: Arc<Mutex<Option<WorldCapture>>>,
+    /// What the saves say about themselves.
+    note: SaveNote,
+    pictures: slots::Pictures,
+    /// The game's save version ([`SaveMigrations`](crate::reflect::SaveMigrations)).
+    pub(crate) game_version: u32,
     /// Large state saved beside the world by region saves.
     sections: regions::Sections,
     /// What the saves hold beside the world.
@@ -118,6 +124,8 @@ pub struct Storage {
 
 /// A slot save's simulation tick, beside the world's `"entities"`.
 const SIM_TICK: &str = "sim_tick";
+/// How long the game was played, in seconds.
+const PLAYTIME: &str = "playtime";
 /// Whose each thing is, in a game that is played together.
 pub(crate) const MULTIPLAYER: &str = "multiplayer";
 
@@ -128,6 +136,8 @@ pub(crate) struct Beside {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) sim_tick: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) playtime: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     multiplayer: Option<serde_json::Value>,
 }
 
@@ -136,6 +146,9 @@ impl Beside {
     fn put(self, save: &mut serde_json::Value) {
         if let Some(tick) = self.sim_tick {
             save[SIM_TICK] = tick.into();
+        }
+        if let Some(seconds) = self.playtime {
+            save[PLAYTIME] = seconds.into();
         }
         if let Some(players) = self.multiplayer {
             save[MULTIPLAYER] = players;
@@ -234,6 +247,9 @@ impl Storage {
             scratch: Mutex::default(),
             spare: Arc::default(),
             sections: regions::Sections::default(),
+            note: SaveNote::default(),
+            pictures: Default::default(),
+            game_version: 0,
             beside: Beside::default(),
         }
     }
@@ -604,9 +620,11 @@ impl Storage {
         let (file, other) = self.slot_files(slot)?;
         let mut save = crate::reflect::WorldReflect::save(world)?;
         self.beside.clone().put(&mut save);
-        let folder = regions::folder_of_file(&file);
-        self.queue.wait_for(|n| n == file || n == other || n == folder);
-        self.backend.write_slot(&file, &other, &self.format.encode(&save))
+        let about = self.about(slot).of(&save);
+        let files = self.files_of(slot)?;
+        self.queue.wait_for(|n| files.iter().any(|file| n == file));
+        self.backend
+            .write_slot(slot, [&file, &other], &self.format.encode(&save), about)
     }
 
     /// The work of [`Ctx::save_world_in_background`](crate::ctx::Ctx::save_world_in_background).
@@ -622,8 +640,8 @@ impl Storage {
         let mut capture = lock_spare(&self.spare).take().unwrap_or_default();
         capture.capture(world);
         let (format, backend, beside) = (self.format, self.backend.clone(), self.beside.clone());
-        let folder = regions::folder_of_file(&file);
-        let ticket = self.queue.ticket(vec![file.clone(), other.clone(), folder]);
+        let (about, slot) = (self.about(slot), slot.to_string());
+        let ticket = self.queue.ticket(self.files_of(&slot)?);
         let spare = Arc::clone(&self.spare);
         // In a browser the database belongs to the page's thread, so the
         // save runs there, at once, even when the game has threads.
@@ -634,10 +652,10 @@ impl Storage {
             }
             *lock_spare(&spare) = Some(capture);
             // The save is freed here too, not on the game's thread.
-            let bytes = save.map(|save| format.encode(&save));
+            let saved = save.map(|save| (format.encode(&save), about.of(&save)));
             ticket.wait_turn();
-            ticket.report(match bytes {
-                Ok(bytes) => backend.write_slot(&file, &other, &bytes),
+            ticket.report(match saved {
+                Ok((bytes, about)) => backend.write_slot(&slot, [&file, &other], &bytes, about),
                 Err(e) => Err(e.into()),
             })
         }))
@@ -719,8 +737,22 @@ impl Storage {
         Ok((slot_file(slot, self.format)?, slot_file(slot, other)?))
     }
 
-    /// The save slots [`save_world`](crate::ctx::Ctx::save_world) wrote (in either
-    /// format), sorted.
+    /// Every file of slot `slot`, the region folder as one; the one that is
+    /// written now first.
+    fn files_of(&self, slot: &str) -> Result<Vec<String>, Error> {
+        let (file, other) = self.slot_files(slot)?;
+        let [about, picture] = slots::beside(slot);
+        Ok(vec![file, other, regions::folder(slot), about, picture])
+    }
+
+    /// What a save of `slot` made now says about itself.
+    fn about(&mut self, slot: &str) -> slots::About {
+        self.pictures.slot_changed(slot, self.note.picture);
+        slots::About::new(&self.note, self.beside.playtime)
+    }
+
+    /// The names of the save slots [`save_world`](crate::ctx::Ctx::save_world) wrote (in either
+    /// format), sorted. [`slots`](Self::slots) says what is in them.
     ///
     /// # Errors
     ///
@@ -749,19 +781,20 @@ impl Storage {
     }
 
     /// Deletes the save slot `slot` (in either format, or a
-    /// [region save](crate::ctx::Ctx::save_world_by_region)) and its backup.
+    /// [region save](crate::ctx::Ctx::save_world_by_region)), its backup and
+    /// what [`slots`](Self::slots) tells about it.
     ///
     /// # Errors
     ///
     /// As [`delete`](Self::delete).
     pub fn delete_world(&mut self, slot: &str) -> Result<(), Error> {
-        let (file, other) = self.slot_files(slot)?;
-        let folder = regions::folder(slot);
-        self.queue.wait_for(|n| n == file || n == other || n == folder);
-        self.backend.batch(&file, || {
-            self.backend.delete_regions(&folder)?;
-            self.backend.delete(&file)?;
-            self.backend.delete(&other)
+        let files = self.files_of(slot)?;
+        self.queue.wait_for(|n| files.iter().any(|file| n == file));
+        self.pictures.slot_changed(slot, false);
+        self.backend.batch(&files[0], || {
+            self.backend.delete_regions(&regions::folder(slot))?;
+            let singles = files.iter().filter(|file| !file.ends_with('/'));
+            singles.into_iter().try_for_each(|file| self.backend.delete(file))
         })
     }
 }
@@ -795,8 +828,41 @@ impl crate::ctx::Ctx {
     /// a save is never missing something silently. The slot keeps what it
     /// had on any error.
     pub fn save_world(&mut self, slot: &str) -> Result<(), Error> {
-        self.storage.beside.multiplayer = self.multiplayer_save();
+        self.note_beside_world();
         self.with_levels_noted(|ctx| ctx.storage.save_world(&ctx.world, slot))
+    }
+
+    /// What a save made now holds beside the world.
+    fn note_beside_world(&mut self) {
+        self.storage.beside.multiplayer = self.multiplayer_save();
+        self.storage.beside.playtime = Some(self.time.playtime().as_secs_f64());
+    }
+
+    /// [`save_world`](Self::save_world) with a line of text for the load menu,
+    /// and a picture if the note asks for one: [`Storage::slots`] has an
+    /// example of the menu. [`Storage::set_save_note`] does it for saves made
+    /// in the background and by region.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::storage::SaveNote;
+    /// # let dir = std::env::temp_dir().join(format!("ponko-doc-save-slot-{}", std::process::id()));
+    /// Game::new("Crabs", 800, 600).data_dir(&dir).run_headless_with(0, |ctx| {
+    ///     ctx.save_slot("slot1", SaveNote::text("Forest, level 7").with_picture()).unwrap();
+    ///     let last = ctx.storage.latest_slot().unwrap().unwrap();
+    ///     assert_eq!((&*last.name, &*last.text), ("slot1", "Forest, level 7"));
+    /// });
+    /// # let _ = std::fs::remove_dir_all(dir);
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// As [`save_world`](Self::save_world).
+    pub fn save_slot(&mut self, slot: &str, note: impl Into<SaveNote>) -> Result<(), Error> {
+        let usual = std::mem::replace(&mut self.storage.note, note.into());
+        let saved = self.save_world(slot);
+        self.storage.note = usual;
+        saved
     }
 
     /// [`save_world`](Self::save_world), with only a copy of the world's
@@ -847,7 +913,7 @@ impl crate::ctx::Ctx {
     /// name, [`ErrorKind::Unsupported`] when storage is off. The job's result
     /// has the other errors of [`save_world`](Self::save_world).
     pub fn save_world_in_background(&mut self, slot: &str) -> Result<Job<Result<(), Error>>, Error> {
-        self.storage.beside.multiplayer = self.multiplayer_save();
+        self.note_beside_world();
         self.with_levels_noted(|ctx| ctx.storage.save_world_in_background(&ctx.world, slot))
     }
 
@@ -897,7 +963,7 @@ impl crate::ctx::Ctx {
     /// name, [`ErrorKind::Unsupported`] when storage is off. The job's
     /// result has the other errors of [`save_world`](Self::save_world).
     pub fn save_world_by_region(&mut self, slot: &str) -> Result<Job<Result<RegionSaveStats, Error>>, Error> {
-        self.storage.beside.multiplayer = self.multiplayer_save();
+        self.note_beside_world();
         self.with_levels_noted(|ctx| ctx.storage.save_world_by_region(&ctx.world, slot))
     }
 
@@ -985,6 +1051,12 @@ impl crate::ctx::Ctx {
     /// they had one leave it alone.
     fn resume_clock(&mut self, save: &serde_json::Value) {
         crate::timers::clock_loaded(&mut self.world, save);
+        if let Some(played) = save[PLAYTIME]
+            .as_f64()
+            .and_then(|s| Duration::try_from_secs_f64(s).ok())
+        {
+            self.time.set_playtime(played);
+        }
         // They were about the world before.
         self.sequences.stop_all();
         // More than `sim_time` can count (2^53) is a damaged file's.
@@ -1156,6 +1228,16 @@ impl Backend {
         }
     }
 
+    /// How many bytes the file `name` has, if it is there.
+    fn length(&self, name: &str) -> Option<u64> {
+        match self {
+            Backend::Off => None,
+            Backend::Folder(dir) => std::fs::metadata(dir.join(name)).ok().map(|file| file.len()),
+            #[cfg(target_arch = "wasm32")]
+            Backend::Browser => web::read(name).map(|bytes| bytes.len() as u64),
+        }
+    }
+
     /// The names of the files in the folder `folder` (ending in `/`), as
     /// written there (unfinished writes and backups too), without the
     /// folder. None when the folder doesn't exist.
@@ -1180,12 +1262,14 @@ impl Backend {
 
     /// Writes a save slot's `file`, then removes the slot's file in the
     /// other format (`other`), which is older now: each slot has one file.
-    fn write_slot(&self, file: &str, other: &str, bytes: &[u8]) -> Result<(), Error> {
+    /// `about` goes with it.
+    fn write_slot(&self, slot: &str, [file, other]: [&str; 2], bytes: &[u8], about: slots::About) -> Result<(), Error> {
         self.batch(file, || {
             self.write(file, bytes, Crash::Never)?;
             self.delete(other)?;
             // A region save of the slot is older now too.
-            self.delete_regions(&regions::folder_of_file(file))
+            self.delete_regions(&regions::folder(slot))?;
+            about.write(self, slot, bytes)
         })
     }
 
@@ -1284,10 +1368,14 @@ impl SaveQueue {
     /// once when none has (always on the web, where saves finish before
     /// they return, so this never waits there).
     fn wait_for(&self, touches: impl Fn(&str) -> bool) {
-        let mut q = self.lock();
-        while q.files.iter().any(|(_, files)| files.iter().any(|f| touches(f))) {
-            q = self.0.1.wait(q).unwrap_or_else(PoisonError::into_inner);
-        }
+        wait_for(&self.0, touches);
+    }
+}
+
+fn wait_for(shared: &Shared, touches: impl Fn(&str) -> bool) {
+    let mut q = lock(shared);
+    while q.files.iter().any(|(_, files)| files.iter().any(|f| touches(f))) {
+        q = shared.1.wait(q).unwrap_or_else(PoisonError::into_inner);
     }
 }
 
@@ -1580,7 +1668,9 @@ fn list_folder(dir: &Path, prefix: &str, names: &mut Vec<String>) -> std::io::Re
 #[cfg(any(target_arch = "wasm32", test))]
 mod memory;
 mod regions;
+mod slots;
 pub use regions::{RegionSaveStats, SaveRegion, SaveSection, SectionWriter};
+pub use slots::{SaveNote, SaveSlot};
 
 #[cfg(target_arch = "wasm32")]
 mod web;

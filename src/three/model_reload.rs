@@ -14,7 +14,7 @@ use crate::hot_reload::Asset;
 use crate::inventory::AssetClass;
 
 /// The image files that changed, while the models that use them are read
-/// again (`Assets3D::image_changes`).
+/// again (`Files3D::image_changes`).
 #[derive(Default)]
 pub(crate) struct ImageChanges {
     pub files: HashSet<Origin>,
@@ -107,7 +107,7 @@ impl Graphics {
         } else {
             Origin::File(at.clone())
         };
-        if !self.assets3d.file_materials.contains_key(&file) {
+        if !self.files3d.file_materials.contains_key(&file) {
             return Ok(false);
         }
         let bytes = assets::read(&at).map_err(|e| e.to_string())?;
@@ -130,14 +130,14 @@ impl Graphics {
             Origin::File(at.clone())
         };
         let stand_in = self.stand_ins.meshes.get(path).filter(|m| self.is_live(**m));
-        let Some(mesh) = self.assets3d.loaded.get(&file).or(stand_in).copied() else {
+        let Some(mesh) = self.files3d.loaded.get(&file).or(stand_in).copied() else {
             return Ok(None);
         };
         let bytes = assets::read(&at).map_err(|e| e.to_string())?;
         let (mut loaded, image_keys) = self.decode_gltf(path, &bytes, true).map_err(|e| e.to_string())?;
         // From here on nothing fails.
         self.stand_ins.meshes.remove(path);
-        self.assets3d.loaded.insert(file.clone(), mesh);
+        self.files3d.loaded.insert(file.clone(), mesh);
         let mut notes = Vec::new();
         let levels = Self::take_levels(&mut loaded);
         let size = loaded.data.extent();
@@ -159,25 +159,25 @@ impl Graphics {
             loaded.clip_materials,
         );
         let changed_clips = self.reload_clips(&file, clips, &mut notes);
-        self.assets3d
+        self.files3d
             .loaded_placed
             .insert(file.clone(), (loaded.lights, loaded.cameras));
 
-        let old = self.assets3d.loaded_skeletons.remove(&file);
+        let old = self.files3d.loaded_skeletons.remove(&file);
         let mut new = None;
         let skin = loaded.skin.map(|skin| {
             let skeleton = Skeleton::from_shared(skin.joints);
             let joints = skeleton.shared_joints().clone();
-            self.assets3d.loaded_skeletons.insert(file.clone(), skeleton.clone());
+            self.files3d.loaded_skeletons.insert(file.clone(), skeleton.clone());
             new = Some(skeleton);
             MeshSkin::new(joints, skin.slots, skin.inverse_binds, &loaded.data)
         });
         self.replace_mesh(mesh, &loaded.data, &parts, skin, loaded.morph_defaults);
         let mut meshes = vec![mesh];
 
-        if let Some(before) = self.assets3d.loaded_levels.get(&file).cloned() {
+        if let Some(before) = self.files3d.loaded_levels.get(&file).cloned() {
             let mut kept: Vec<Mesh> = before.levels.iter().skip(1).map(|l| l.mesh).collect();
-            kept.extend(self.assets3d.spare_levels.remove(&file).unwrap_or_default());
+            kept.extend(self.files3d.spare_levels.remove(&file).unwrap_or_default());
             kept.retain(|m| self.is_live(*m));
             // Levels that are gone show the cheapest one there is.
             let spare = kept.split_off(levels.len().min(kept.len()));
@@ -223,10 +223,10 @@ impl Graphics {
             meshes.extend(now.iter().skip(1).map(|l| l.mesh));
             meshes.extend(&spare);
             if !spare.is_empty() {
-                self.assets3d.spare_levels.insert(file.clone(), spare);
+                self.files3d.spare_levels.insert(file.clone(), spare);
             }
             let levels = crate::render::MeshLevels::new(size, now);
-            self.assets3d.loaded_levels.insert(file.clone(), levels);
+            self.files3d.loaded_levels.insert(file.clone(), levels);
         }
 
         if let Err(e) = self.rebake_crowds(&meshes, &changed_clips, old.as_ref(), new.as_ref()) {
@@ -244,8 +244,8 @@ impl Graphics {
         clips: Vec<AnimationClip>,
         notes: &mut Vec<String>,
     ) -> Vec<AnimationClip> {
-        let mut old = self.assets3d.loaded_clips.remove(file).unwrap_or_default();
-        old.extend(self.assets3d.lost_clips.remove(file).unwrap_or_default());
+        let mut old = self.files3d.loaded_clips.remove(file).unwrap_or_default();
+        old.extend(self.files3d.lost_clips.remove(file).unwrap_or_default());
         let mut lost: Vec<String> = Vec::new();
         let mut changed = Vec::new();
         let now: Vec<AnimationClip> = clips
@@ -274,9 +274,9 @@ impl Graphics {
                 if lost.len() == 1 { "" } else { "s" },
                 lost.join(", ")
             ));
-            self.assets3d.lost_clips.insert(file.clone(), old);
+            self.files3d.lost_clips.insert(file.clone(), old);
         }
-        self.assets3d.loaded_clips.insert(file.clone(), now);
+        self.files3d.loaded_clips.insert(file.clone(), now);
         changed
     }
 }
@@ -306,7 +306,7 @@ impl Ctx {
         if files.is_empty() {
             return;
         }
-        self.gfx.assets3d.image_changes = Some(images);
+        self.gfx.files3d.image_changes = Some(images);
         for (name, what) in files {
             match self.reload_model_file(&name, &what) {
                 // Freed since it was loaded.
@@ -320,7 +320,7 @@ impl Ctx {
                 Err(e) => self.assets.report_reload(name, Err(e)),
             }
         }
-        self.gfx.assets3d.image_changes = None;
+        self.gfx.files3d.image_changes = None;
     }
 
     /// Reloads what the game made of glTF file `path`. `None` if nothing of
@@ -331,7 +331,7 @@ impl Ctx {
             match self.gfx.reload_model(path)? {
                 Some(reloaded) => {
                     notes = Some(self.follow_skeleton(reloaded));
-                    self.gfx.assets3d.characters.clear();
+                    self.gfx.files3d.characters.clear();
                     self.world.query::<&mut CharacterAnimator>().for_each(|a| a.reload());
                 }
                 None => self.assets.watcher.forget_named(path, Asset::Model),

@@ -5,10 +5,11 @@
 
 use glam::{Vec2, Vec3};
 
+use super::text_frame::{TextFrame, TextVertex};
 use super::{Camera3D, Transform3D, linear};
 use crate::locale::Strings;
 use crate::text::{SDF_PX, SDF_SPREAD, Text, TextAlign};
-use crate::{color::Color, ctx::Ctx, text::Font, texture::Texture};
+use crate::{color::Color, ctx::Ctx, text::Font};
 use ponko_ecs::Component;
 
 /// Text in the world, drawn on its entity's [`d3::Transform`](crate::d3::Transform): a shop sign,
@@ -97,154 +98,127 @@ pub(crate) const MAX_REACH: f32 = (SDF_SPREAD as f32 - 0.5) / SDF_PX;
 /// point, as a share of the distance: a label on a surface stays readable.
 const LABEL_PULL: f32 = 0.005;
 
-/// One corner of a glyph quad.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
-pub(crate) struct TextVertex {
-    pub position: [f32; 3],
-    pub uv: [f32; 2],
-    pub color: [f32; 4],
-    pub outline: [f32; 4],
-    /// The outline's reach and the softness, in the atlas' distance units
-    /// (0.5 is the full spread).
-    pub params: [f32; 2],
+/// Adds `t`'s glyph quads placed by `at`, laid out in `text` (whose
+/// SDF atlas its texture coordinates are in).
+pub(crate) fn push(
+    frame: &mut TextFrame,
+    t: &Text3D,
+    at: &Transform3D,
+    camera: &Camera3D,
+    text: &mut Text,
+    strings: Option<&Strings>,
+) {
+    let Some(strings) = strings.filter(|s| s.contains(&t.text)) else {
+        return push_str(frame, &t.text, (t, t.font), at, camera, text, false);
+    };
+    let font = strings.font().unwrap_or(t.font);
+    push_str(frame, &strings.get(&t.text), (t, font), at, camera, text, false);
 }
 
-/// This frame's 3D text: glyph quads (a triangle list), farthest text
-/// first, and the atlas they sample.
-#[derive(Default)]
-pub(crate) struct TextFrame {
-    pub vertices: Vec<TextVertex>,
-    /// How many of the last `vertices` are debug labels on top (target
-    /// cameras only), drawn after everything else without a depth test.
-    pub on_top: usize,
-    pub atlas: Option<Texture>,
-    /// Scratch: (depth, entity) of each text to draw.
-    order: Vec<(f32, ponko_ecs::Entity)>,
-}
-
-impl TextFrame {
-    /// Adds `t`'s glyph quads placed by `at`, laid out in `text` (whose
-    /// SDF atlas its texture coordinates are in).
-    pub(crate) fn push(
-        &mut self,
-        t: &Text3D,
-        at: &Transform3D,
-        camera: &Camera3D,
-        text: &mut Text,
-        strings: Option<&Strings>,
-    ) {
-        let Some(strings) = strings.filter(|s| s.contains(&t.text)) else {
-            return self.push_str(&t.text, (t, t.font), at, camera, text, false);
-        };
-        let font = strings.font().unwrap_or(t.font);
-        self.push_str(&strings.get(&t.text), (t, font), at, camera, text, false);
+/// A depth-tested debug label (`ctx.debug.text(..).depth_tested()`):
+/// `string` facing the camera, `pixels` high at its distance, its
+/// top-left corner at `at`, pulled a little toward the camera so a label
+/// on a surface isn't cut by it. Nothing while `at` is behind the near plane.
+fn push_label(
+    frame: &mut TextFrame,
+    string: &str,
+    at: Vec3,
+    (color, pixels): (Color, f32),
+    camera: &Camera3D,
+    text: &mut Text,
+) {
+    let depth = (at - camera.position).dot(camera.forward());
+    let height = camera.viewport().y;
+    if !(depth > camera.near && height > 0.0) || string.is_empty() {
+        return;
     }
+    let at = camera.position + (at - camera.position) * (1.0 - LABEL_PULL);
+    let depth = depth * (1.0 - LABEL_PULL);
+    let meters_per_pixel = 2.0 * depth * (camera.fov_y * 0.5).tan() / height;
+    let style = Text3D {
+        text: String::new(),
+        size: pixels * meters_per_pixel,
+        color,
+        align: TextAlign::Start,
+        billboard: true,
+        ..Text3D::new(String::new())
+    };
+    push_str(
+        frame,
+        string,
+        (&style, Font::DEFAULT),
+        &Transform3D::at(at),
+        camera,
+        text,
+        true,
+    );
+}
 
-    /// A depth-tested debug label (`ctx.debug.text(..).depth_tested()`):
-    /// `string` facing the camera, `pixels` high at its distance, its
-    /// top-left corner at `at`, pulled a little toward the camera so a label
-    /// on a surface isn't cut by it. Nothing while `at` is behind the near plane.
-    pub(crate) fn push_label(
-        &mut self,
-        string: &str,
-        at: Vec3,
-        (color, pixels): (Color, f32),
-        camera: &Camera3D,
-        text: &mut Text,
-    ) {
-        let depth = (at - camera.position).dot(camera.forward());
-        let height = camera.viewport().y;
-        if !(depth > camera.near && height > 0.0) || string.is_empty() {
-            return;
+/// `string` placed and styled by `t` (its own text and font unused); with
+/// `top_left` the block's top-left corner is at the transform's
+/// position instead of its center.
+fn push_str(
+    frame: &mut TextFrame,
+    string: &str,
+    (t, font): (&Text3D, Font),
+    at: &Transform3D,
+    camera: &Camera3D,
+    text: &mut Text,
+    top_left: bool,
+) {
+    let block = text.layout_sdf(string, font);
+    let side = text.sdf.side() as f32;
+    let meters = t.size.max(0.0) / SDF_PX;
+    let widths = text.line_widths();
+    let place = |local: Vec2| -> Vec3 {
+        let local = local * meters;
+        if t.billboard {
+            let (right, up) = (camera.rotation * Vec3::X, camera.rotation * Vec3::Y);
+            at.position + (right * local.x * at.scale.x) + (up * local.y * at.scale.y)
+        } else {
+            at.matrix().transform_point3(local.extend(0.0))
         }
-        let at = camera.position + (at - camera.position) * (1.0 - LABEL_PULL);
-        let depth = depth * (1.0 - LABEL_PULL);
-        let meters_per_pixel = 2.0 * depth * (camera.fov_y * 0.5).tan() / height;
-        let style = Text3D {
-            text: String::new(),
-            size: pixels * meters_per_pixel,
+    };
+    let color = premultiplied(t.color);
+    let outline = premultiplied(t.outline);
+    let units = |lines: f32| lines.clamp(0.0, MAX_REACH) * SDF_PX / (2.0 * SDF_SPREAD as f32);
+    let params = [units(t.outline_width), units(t.softness)];
+    // Whether the current line reads right to left, found once per line.
+    let mut rtl = (u32::MAX, false);
+    for p in text.placed() {
+        let Some(atlas_at) = p.glyph.at else { continue };
+        let size = Vec2::new(p.glyph.size[0] as f32, p.glyph.size[1] as f32);
+        let line = widths.get(p.line as usize).copied().unwrap_or(0.0);
+        if rtl.0 != p.line {
+            let words = string.split('\n').nth(p.line as usize).unwrap_or("");
+            rtl = (p.line, Text::is_rtl(words));
+        }
+        let shift = match (t.align, rtl.1) {
+            (TextAlign::Start, false) | (TextAlign::End, true) => -block.x / 2.0,
+            (TextAlign::Center, _) => -line / 2.0,
+            (TextAlign::End, false) | (TextAlign::Start, true) => block.x / 2.0 - line,
+        };
+        // Pixels (y down from the block's top) to the block's plane
+        // (y up from its center).
+        let anchor = if top_left {
+            Vec2::new(block.x / 2.0, -block.y / 2.0)
+        } else {
+            Vec2::ZERO
+        };
+        let corner = |dx: f32, dy: f32| {
+            anchor + Vec2::new(p.pos.x + dx * size.x + shift, block.y / 2.0 - (p.pos.y + dy * size.y))
+        };
+        let uv0 = Vec2::new(atlas_at[0] as f32, atlas_at[1] as f32) / side;
+        let uv = |dx: f32, dy: f32| (uv0 + Vec2::new(dx, dy) * size / side).to_array();
+        let v = |dx: f32, dy: f32| TextVertex {
+            position: place(corner(dx, dy)).to_array(),
+            uv: uv(dx, dy),
             color,
-            align: TextAlign::Start,
-            billboard: true,
-            ..Text3D::new(String::new())
+            outline,
+            params,
         };
-        self.push_str(
-            string,
-            (&style, Font::DEFAULT),
-            &Transform3D::at(at),
-            camera,
-            text,
-            true,
-        );
-    }
-
-    /// `string` placed and styled by `t` (its own text and font unused); with
-    /// `top_left` the block's top-left corner is at the transform's
-    /// position instead of its center.
-    fn push_str(
-        &mut self,
-        string: &str,
-        (t, font): (&Text3D, Font),
-        at: &Transform3D,
-        camera: &Camera3D,
-        text: &mut Text,
-        top_left: bool,
-    ) {
-        let block = text.layout_sdf(string, font);
-        let side = text.sdf.side() as f32;
-        let meters = t.size.max(0.0) / SDF_PX;
-        let widths = text.line_widths();
-        let place = |local: Vec2| -> Vec3 {
-            let local = local * meters;
-            if t.billboard {
-                let (right, up) = (camera.rotation * Vec3::X, camera.rotation * Vec3::Y);
-                at.position + (right * local.x * at.scale.x) + (up * local.y * at.scale.y)
-            } else {
-                at.matrix().transform_point3(local.extend(0.0))
-            }
-        };
-        let color = premultiplied(t.color);
-        let outline = premultiplied(t.outline);
-        let units = |lines: f32| lines.clamp(0.0, MAX_REACH) * SDF_PX / (2.0 * SDF_SPREAD as f32);
-        let params = [units(t.outline_width), units(t.softness)];
-        // Whether the current line reads right to left, found once per line.
-        let mut rtl = (u32::MAX, false);
-        for p in text.placed() {
-            let Some(atlas_at) = p.glyph.at else { continue };
-            let size = Vec2::new(p.glyph.size[0] as f32, p.glyph.size[1] as f32);
-            let line = widths.get(p.line as usize).copied().unwrap_or(0.0);
-            if rtl.0 != p.line {
-                let words = string.split('\n').nth(p.line as usize).unwrap_or("");
-                rtl = (p.line, Text::is_rtl(words));
-            }
-            let shift = match (t.align, rtl.1) {
-                (TextAlign::Start, false) | (TextAlign::End, true) => -block.x / 2.0,
-                (TextAlign::Center, _) => -line / 2.0,
-                (TextAlign::End, false) | (TextAlign::Start, true) => block.x / 2.0 - line,
-            };
-            // Pixels (y down from the block's top) to the block's plane
-            // (y up from its center).
-            let anchor = if top_left {
-                Vec2::new(block.x / 2.0, -block.y / 2.0)
-            } else {
-                Vec2::ZERO
-            };
-            let corner = |dx: f32, dy: f32| {
-                anchor + Vec2::new(p.pos.x + dx * size.x + shift, block.y / 2.0 - (p.pos.y + dy * size.y))
-            };
-            let uv0 = Vec2::new(atlas_at[0] as f32, atlas_at[1] as f32) / side;
-            let uv = |dx: f32, dy: f32| (uv0 + Vec2::new(dx, dy) * size / side).to_array();
-            let v = |dx: f32, dy: f32| TextVertex {
-                position: place(corner(dx, dy)).to_array(),
-                uv: uv(dx, dy),
-                color,
-                outline,
-                params,
-            };
-            let (tl, tr, br, bl) = (v(0.0, 0.0), v(1.0, 0.0), v(1.0, 1.0), v(0.0, 1.0));
-            self.vertices.extend([tl, bl, br, tl, br, tr]);
-        }
+        let (tl, tr, br, bl) = (v(0.0, 0.0), v(1.0, 0.0), v(1.0, 1.0), v(0.0, 1.0));
+        frame.vertices.extend([tl, bl, br, tl, br, tr]);
     }
 }
 
@@ -287,15 +261,21 @@ impl Ctx {
         let labels_for = |on: bool| (labels && on).then_some(lines);
         self.gfx.text.fit_sdf(max, |text| {
             // The window's cameras draw the labels on top as screen text.
-            frame3d
-                .particles
-                .texts
-                .lay_out(world, (main, origin), (labels_for(!lines.hidden), false), true, text);
+            lay_out(
+                &mut frame3d.particles.texts,
+                world,
+                (main, origin),
+                (labels_for(!lines.hidden), false),
+                true,
+                text,
+            );
             for (frame, view) in frame3d.window_views.iter_mut().zip(&self.scene3d.views) {
                 let labels = labels_for(view.camera.draws_debug(false));
-                frame.particles.texts.lay_out(
+                let origin = frame.particles.origin;
+                lay_out(
+                    &mut frame.particles.texts,
                     world,
-                    (&view.camera, frame.particles.origin),
+                    (&view.camera, origin),
                     (labels, false),
                     true,
                     text,
@@ -306,9 +286,11 @@ impl Ctx {
                 // debug drawing, which has a flag of its own.
                 if let Some(eye) = view.eye.filter(|_| view.particles || view.debug) {
                     let labels = labels_for(view.debug);
-                    view.frame.particles.texts.lay_out(
+                    let origin = view.frame.particles.origin;
+                    lay_out(
+                        &mut view.frame.particles.texts,
                         world,
-                        (&eye, view.frame.particles.origin),
+                        (&eye, origin),
                         (labels, true),
                         view.particles,
                         text,
@@ -346,69 +328,69 @@ impl Ctx {
     }
 }
 
-impl TextFrame {
-    /// Nothing to draw (keeping the storage and the atlas).
-    pub(crate) fn clear(&mut self) {
-        self.vertices.clear();
-        self.on_top = 0;
-    }
-
-    /// Lays out every [`Text3D`] in `world` for `camera` (with `texts`),
-    /// farthest first, then `labels`' depth-tested labels and, with
-    /// `on_top`, its labels on top last (the last [`on_top`](Self::on_top)
-    /// vertices).
-    fn lay_out(
-        &mut self,
-        world: &mut ponko_ecs::World,
-        (camera, origin): (&Camera3D, Vec3),
-        (labels, on_top): (Option<&crate::debug::GpuLines>, bool),
-        texts: bool,
-        text: &mut Text,
-    ) {
-        self.vertices.clear();
-        // Measured from `origin` (see `ParticleFrame::origin`): a glyph's
-        // corners are small steps from its text's place.
-        let camera = &super::collect::camera_from(camera, origin);
-        let mut order = std::mem::take(&mut self.order);
-        order.clear();
-        let (eye, forward) = (camera.position, camera.forward());
-        world
-            .query::<(ponko_ecs::Entity, &Text3D, &Transform3D)>()
-            .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>()
-            .for_each(|(e, t, at)| {
-                if texts && !t.text.is_empty() && t.size > 0.0 {
-                    order.push(((at.position - origin - eye).dot(forward), e));
-                }
-            });
-        order.sort_by(|a, b| b.0.total_cmp(&a.0));
-        let strings = world.get_resource::<Strings>();
-        for &(_, e) in &order {
-            let (Some(t), Some(at)) = (world.get::<Text3D>(e), world.get::<Transform3D>(e)) else {
-                continue;
-            };
-            self.push(t, &super::collect::transform_from(at, origin), camera, text, strings);
-        }
-        self.order = order;
-        if let Some(lines) = labels {
-            for l in lines.labels.iter().filter(|l| !l.on_top) {
-                let string = &lines.text[l.text.clone()];
-                self.push_label(string, l.at - origin, (l.color, l.size), camera, text);
+/// Lays out every [`Text3D`] in `world` for `camera` (with `texts`),
+/// farthest first, then `labels`' depth-tested labels and, with
+/// `on_top`, its labels on top last (the last [`on_top`](Self::on_top)
+/// vertices).
+fn lay_out(
+    frame: &mut TextFrame,
+    world: &mut ponko_ecs::World,
+    (camera, origin): (&Camera3D, Vec3),
+    (labels, on_top): (Option<&crate::render::line_lists::GpuLines>, bool),
+    texts: bool,
+    text: &mut Text,
+) {
+    frame.vertices.clear();
+    // Measured from `origin` (see `ParticleFrame::origin`): a glyph's
+    // corners are small steps from its text's place.
+    let camera = &super::collect::camera_from(camera, origin);
+    let mut order = std::mem::take(&mut frame.order);
+    order.clear();
+    let (eye, forward) = (camera.position, camera.forward());
+    world
+        .query::<(ponko_ecs::Entity, &Text3D, &Transform3D)>()
+        .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>()
+        .for_each(|(e, t, at)| {
+            if texts && !t.text.is_empty() && t.size > 0.0 {
+                order.push(((at.position - origin - eye).dot(forward), e));
             }
-        }
-        let below = self.vertices.len();
-        if let Some(lines) = labels.filter(|_| on_top) {
-            for l in lines.labels.iter().filter(|l| l.on_top) {
-                let string = &lines.text[l.text.clone()];
-                self.push_label(string, l.at - origin, (l.color, l.size), camera, text);
-            }
-        }
-        self.on_top = self.vertices.len() - below;
+        });
+    order.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let strings = world.get_resource::<Strings>();
+    for &(_, e) in &order {
+        let (Some(t), Some(at)) = (world.get::<Text3D>(e), world.get::<Transform3D>(e)) else {
+            continue;
+        };
+        push(
+            frame,
+            t,
+            &super::collect::transform_from(at, origin),
+            camera,
+            text,
+            strings,
+        );
     }
+    frame.order = order;
+    if let Some(lines) = labels {
+        for l in lines.labels.iter().filter(|l| !l.on_top) {
+            let string = &lines.text[l.text.clone()];
+            push_label(frame, string, l.at - origin, (l.color, l.size), camera, text);
+        }
+    }
+    let below = frame.vertices.len();
+    if let Some(lines) = labels.filter(|_| on_top) {
+        for l in lines.labels.iter().filter(|l| l.on_top) {
+            let string = &lines.text[l.text.clone()];
+            push_label(frame, string, l.at - origin, (l.color, l.size), camera, text);
+        }
+    }
+    frame.on_top = frame.vertices.len() - below;
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::texture::Texture;
     use glam::Quat;
 
     fn quads(t: &Text3D, at: &Transform3D) -> Vec<TextVertex> {
@@ -416,7 +398,7 @@ mod tests {
         let mut camera = Camera3D::new(Vec2::new(800.0, 600.0));
         // Level, looking down -Z.
         camera.rotation = Quat::IDENTITY;
-        frame.push(t, at, &camera, &mut Text::new(), None);
+        push(&mut frame, t, at, &camera, &mut Text::new(), None);
         frame.vertices
     }
 
@@ -577,7 +559,7 @@ mod tests {
         let mut heights = Vec::new();
         for (at, depth) in [(Vec3::new(0.0, 0.0, -10.0), 10.0), (Vec3::new(4.0, 2.0, -40.0), 40.0)] {
             let mut frame = TextFrame::default();
-            frame.push_label("Hi", at, (Color::WHITE, size), &camera, &mut Text::new());
+            push_label(&mut frame, "Hi", at, (Color::WHITE, size), &camera, &mut Text::new());
             assert_eq!(frame.vertices.len(), 2 * 6, "a quad per letter");
             // Facing the camera: flat in its view plane, a little nearer than the point.
             for v in &frame.vertices {
@@ -600,14 +582,16 @@ mod tests {
         );
         // Behind the camera, or empty: nothing.
         let mut frame = TextFrame::default();
-        frame.push_label(
+        push_label(
+            &mut frame,
             "Hi",
             Vec3::new(0.0, 0.0, 5.0),
             (Color::WHITE, size),
             &camera,
             &mut Text::new(),
         );
-        frame.push_label(
+        push_label(
+            &mut frame,
             "",
             Vec3::new(0.0, 0.0, -5.0),
             (Color::WHITE, size),

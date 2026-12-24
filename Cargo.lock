@@ -4093,6 +4093,7 @@ dependencies = [
  "ponko_ecs",
  "serde",
  "serde_json",
+ "web-sys",
  "web-time",
 ]
 

@@ -48,7 +48,7 @@
 #![deny(missing_docs)]
 
 #[doc(inline)]
-pub use crate::particles2d::{ParticleCurve, ParticleGradient, ParticleSpace};
+pub use ponko_base::particles::{ParticleCurve, ParticleGradient, ParticleSpace};
 
 use glam::Vec2;
 use ponko_ecs::{Component, Entity};
@@ -57,10 +57,10 @@ use crate::ctx::Ctx;
 use crate::d2;
 #[cfg(feature = "3d")]
 use crate::d3;
-use crate::particles2d::Particle;
 use crate::reflect::NotSaved;
 #[cfg(feature = "3d")]
 use glam::{Quat, Vec3};
+use ponko_base::particles::Particle;
 
 /// Most pools kept for the next effects.
 const MAX_SPARE: usize = 256;

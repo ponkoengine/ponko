@@ -89,7 +89,7 @@ impl Renderer3D {
 
     pub(in crate::render) fn check_material_inputs(&self, desc: &MaterialDesc) -> Result<(), Error> {
         let mode = desc.shader.map_or(MaterialInputMode::Legacy, |shader| {
-            let slot = (shader.id & crate::handle::INDEX_MASK) + 1;
+            let slot = (shader.id & ponko_base::slots::INDEX_MASK) + 1;
             self.shaders
                 .requested_inputs
                 .get(&slot)

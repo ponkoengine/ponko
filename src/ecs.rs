@@ -153,4 +153,5 @@ impl Sprite {
 /// ```
 pub fn draw_sprites(ctx: &mut Ctx) {
     ctx.draw_world_sprites();
+    ctx.draw_world_texts();
 }

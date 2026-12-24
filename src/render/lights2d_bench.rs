@@ -223,7 +223,7 @@ impl Lights2DBench {
             NormalMaps::new()
         };
         let (w, h) = (scene.size.0 as f32, scene.size.1 as f32);
-        let projection = crate::ctx::screen_projection(Vec2::new(w, h));
+        let projection = crate::render::screen_projection(Vec2::new(w, h));
         let camera_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: None,
             contents: bytemuck::cast_slice(&projection.to_cols_array()),
@@ -358,7 +358,7 @@ impl Lights2DBench {
                 &self.device,
                 &self.queue,
                 &self.frame,
-                crate::ctx::screen_projection(Vec2::new(w, h)),
+                crate::render::screen_projection(Vec2::new(w, h)),
                 std::iter::empty(),
                 [self.scene.size.0, self.scene.size.1],
                 &self.normal_maps,

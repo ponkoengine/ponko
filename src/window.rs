@@ -18,6 +18,8 @@ use crate::{
 use glam::{DVec2, IVec2, UVec2, Vec2};
 use serde::{Deserialize, Serialize};
 
+pub use crate::render::report::RefreshRange;
+
 /// A display mode in physical pixels and millihertz.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -66,31 +68,6 @@ pub struct Monitor {
     pub variable_refresh: Option<RefreshRange>,
 }
 
-/// A display's variable refresh range ([`Monitor::variable_refresh`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RefreshRange {
-    /// The lowest refresh rate, in millihertz.
-    pub min_millihertz: u32,
-    /// The highest refresh rate, in millihertz.
-    pub max_millihertz: u32,
-}
-
-impl RefreshRange {
-    /// A frame cap that keeps frames inside the range with vsync on: a
-    /// little under the highest rate (`3600 max / (3600 + max)`: 138 at
-    /// 144 Hz, 116 at 120 Hz, 59 at 60 Hz), so a frame never
-    /// waits for the next refresh as it would at the top of the range.
-    ///
-    /// ```
-    /// # use ponko::window::RefreshRange;
-    /// let range = RefreshRange { min_millihertz: 48_000, max_millihertz: 144_000 };
-    /// assert_eq!(range.frame_cap_hz().round(), 138.0);
-    /// ```
-    pub fn frame_cap_hz(&self) -> f32 {
-        let max = self.max_millihertz as f32 / 1000.0;
-        3600.0 * max / (3600.0 + max)
-    }
-}
 /// Runtime presentation choice. Web supports borderless only after a user gesture.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -1420,17 +1397,6 @@ impl SafeInsets {
         let max = (size - Vec2::new(s.right, s.bottom)).max(min);
         crate::camera::Rect { min, max }
     }
-}
-
-/// The size of the window's drawable area in physical pixels: the whole
-/// window. winit's `inner_size` is that everywhere but iOS, where it is the
-/// safe area's (the outer size is the screen's, which the view fills).
-#[cfg(feature = "window")]
-pub(crate) fn surface_size(window: &winit::window::Window) -> winit::dpi::PhysicalSize<u32> {
-    #[cfg(target_os = "ios")]
-    return window.outer_size();
-    #[cfg(not(target_os = "ios"))]
-    window.inner_size()
 }
 
 /// The insets of the part of the window nothing covers (`inner`, as an

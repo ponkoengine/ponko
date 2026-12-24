@@ -815,6 +815,8 @@ inline constexpr system_id update_animators{PONKO_SYSTEM_UPDATE_ANIMATORS};
 inline constexpr system_id update_particles{PONKO_SYSTEM_UPDATE_PARTICLES};
 /// Positional audio; stays at the end of phase::draw, after the drawing systems.
 inline constexpr system_id update_audio3d{PONKO_SYSTEM_UPDATE_AUDIO3D};
+/// Sounds with a place in the 2D world; stays at the end of phase::draw.
+inline constexpr system_id update_audio2d{PONKO_SYSTEM_UPDATE_AUDIO2D};
 /// 2D particle drawing, after the sprites.
 inline constexpr system_id draw_particles{PONKO_SYSTEM_DRAW_PARTICLES};
 /// 2D skeletons advancing and posing; stays at the end of phase::animate.
@@ -843,6 +845,28 @@ enum class service : uint32_t {
     physics = PONKO_SERVICE_PHYSICS,
     physics3d = PONKO_SERVICE_PHYSICS3D,
     net = PONKO_SERVICE_NET,
+};
+/// A text in the 2D world (Rust `d2::Text`), drawn among the sprites. Hand it to ctx::set_text2d.
+struct text2d {
+    /// What it says; '\\n' starts a new line.
+    std::string text;
+    ponko::font font{};
+    /// Line height in world units.
+    float size = 24;
+    PonkoColor color{1, 1, 1, 1};
+    /// Draw order, among the sprites: higher is in front.
+    float z = 0;
+    text_align align = text_align::center;
+    /// The line around the letters; a width of 0 is none.
+    PonkoColor outline{0, 0, 0, 0};
+    float outline_width = 0;
+    /// The shadow; see-through is none.
+    PonkoColor shadow{0, 0, 0, 0};
+    vec2 shadow_offset{};
+    float shadow_blur = 0;
+    /// A thin soft edge that keeps the letters readable, unless they have an outline or a shadow.
+    bool halo = true;
+    explicit text2d(std::string value = "") : text(std::move(value)) {}
 };
 /// Owned world text, in meters. Settings follow Rust Text3D defaults.
 struct text3d {
@@ -926,6 +950,11 @@ struct bus_snapshot {
     std::vector<effect_override> effects;  ///< New settings for effects in its chain.
 };
 /// Settings of a positional sound (Rust `AudioSettings3D`): fade distances in meters, rolloff, bus. Start
+/// How a sound with a place in the 2D world is heard (Rust `d2::AudioSource`); start from
+/// audio_source2d_defaults().
+using audio_source2d = PonkoAudioSource2D;
+/// Played once, at full volume within 100 pixels, silent from 800 on.
+inline audio_source2d audio_source2d_defaults() { return ponko_audio_source2d_default(); }
 /// from audio_settings3d_defaults().
 using audio_settings3d = PonkoAudioSettings3D;
 /// Where the ears are (Rust `AudioListener3D`): +X right, -Z forward.
@@ -2242,6 +2271,10 @@ template<> struct field_type<std::uint64_t> { static constexpr PonkoFieldType va
 template<> struct field_type<bool> { static constexpr PonkoFieldType value = PONKO_FIELD_BOOL; };
 template<> struct field_type<PonkoVec2> { static constexpr PonkoFieldType value = PONKO_FIELD_VEC2; };
 template<> struct field_type<PonkoColor> { static constexpr PonkoFieldType value = PONKO_FIELD_COLOR; };
+template<std::size_t N> struct field_type<char[N]> {
+    static_assert(N > 1 && N < 65536, "a text field has room for 1 to 65534 bytes and the NUL");
+    static constexpr std::uint32_t value = std::uint32_t(PONKO_FIELD_TEXT) + std::uint32_t(N);
+};
 }
 /// The settings of a quality preset (minimal, low, medium, high or ultra; throws for
 /// quality_level::custom). Change single fields before applying them.
@@ -2297,7 +2330,8 @@ template<class T> struct field_info {
 };
 /// Describes member `m` of component `T` for reflection: tools and agents
 /// see it as JSON under `name`, and world saves include it. Fields of type
-/// float, double, (u)int8..64_t, bool, vec2 and color; for an entity use entity_field.
+/// float, double, (u)int8..64_t, bool, vec2, color and `char[N]` for a text of
+/// up to N - 1 bytes; for an entity use entity_field.
 template<class T, class M> field_info<T> field(const char* name, M T::*m) {
     static_assert(std::is_default_constructible<T>::value, "reflected components must be default-constructible");
     const T sample{};
@@ -6324,6 +6358,14 @@ public:
     std::optional<std::size_t> action_row(id screen, const std::string& name) const {
         std::int64_t row = -1; detail::check(ponko_ctx_ui_action_row(raw_, target_, screen, name.c_str(), &row));
         return row < 0 ? std::nullopt : std::optional<std::size_t>(static_cast<std::size_t>(row));
+    }
+    /// From which row to which the player dragged something since this system last ran, out of list `from` and onto a
+    /// row of list `to`, which can be the same one: `if (auto d = ui.dropped_row(screen, "bag", "bag")) std::swap(bag[d->first], bag[d->second]);`.
+    /// The row's file says what can be dragged and dropped on: `"draggable": true`, `"drop_target": true`.
+    std::optional<std::pair<std::size_t, std::size_t>> dropped_row(id screen, const std::string& from, const std::string& to) const {
+        std::int64_t a = -1, b = -1; detail::check(ponko_ctx_ui_dropped_row(raw_, target_, screen, from.c_str(), to.c_str(), &a, &b));
+        if (a < 0) return std::nullopt;
+        return std::pair(static_cast<std::size_t>(a), static_cast<std::size_t>(b));
     }
     /// Gives this UI the theme of a file: its colours, its font and its named styles. A saved file changes the open screens.
     void load_theme(const std::string& path) { detail::check(ponko_ctx_ui_load_theme(raw_, target_, path.c_str())); }
@@ -12242,6 +12284,14 @@ public:
     void draw_circle(vec2 center, float radius, color c) { detail::check(ponko_ctx_draw_circle(raw_, center, radius, c)); }
 
 
+    /// Shows `t` where `e` is in the 2D world, or changes what it shows; `e` needs a 2D transform.
+    void set_text2d(entity e, const ponko::text2d& t) {
+        PonkoText2D v{t.font, t.size, t.color, t.z, static_cast<uint32_t>(t.align), t.outline, t.outline_width,
+                       t.shadow, t.shadow_offset, t.shadow_blur, t.halo};
+        detail::check(ponko_ctx_set_text2d(raw_, e, t.text.c_str(), &v));
+    }
+    /// Takes the text off `e`; a live entity without one is unchanged.
+    void remove_text2d(entity e) { detail::check(ponko_ctx_remove_text2d(raw_, e)); }
     /// Adds or replaces owned SDF text on an entity with a Transform3D.
     void set_text3d(entity e, const ponko::text3d& t) {
         PonkoText3D v{t.font, t.size, t.color, t.outline, t.outline_width,
@@ -12568,6 +12618,18 @@ public:
     /// Plays a sound from a point; it follows the listener every frame.
     playing play_sound_at(sound s, vec3 position, const audio_settings3d& settings = audio_settings3d_defaults()) {
         playing p{}; detail::check(ponko_ctx_play_sound_at(raw_, s, position, &settings, &p)); return p;
+    }
+    /// Makes `e` (with a 2D transform) play `s` from where it is, following it (Rust `d2::AudioSource`). It is
+    /// heard from the middle of the camera's view.
+    void set_audio_source2d(entity e, sound s, const audio_source2d& settings = audio_source2d_defaults()) {
+        detail::check(ponko_ctx_set_audio_source2d(raw_, e, s, &settings));
+    }
+    /// Stops `e`'s sound in the 2D world and takes it off; nothing if it has none.
+    void remove_audio_source2d(entity e) { detail::check(ponko_ctx_remove_audio_source2d(raw_, e)); }
+    /// Puts the ear for sounds in the 2D world on the player, say; std::nullopt goes back to the camera.
+    void set_audio_listener2d(std::optional<vec2> at) {
+        const PonkoVec2 v = at ? PonkoVec2(*at) : PonkoVec2{};
+        detail::check(ponko_ctx_set_audio_listener2d(raw_, at ? &v : nullptr));
     }
     /// Makes `e` (with a 3D transform) play `s` from where it is, following it.
     void set_audio_source3d(entity e, sound s, const audio_settings3d& settings = audio_settings3d_defaults()) {
@@ -14710,6 +14772,9 @@ public:
     /// Stops the game's clock as long as state `s` is on the stack, as ctx::pause does: all a pause menu needs
     /// (Rust `Game::pause_in`). Call state() first.
     template<class S> game& pause_in(S s) { return check(ponko_game_pause_in(raw_, static_cast<std::uint32_t>(s))); }
+    /// Begins in state `s` when the editor's Play starts the game with the level that is open there, so that a
+    /// game with a title menu goes straight to it (Rust `Game::play_from`). Call state() first.
+    template<class S> game& play_from(S s) { return check(ponko_game_play_from(raw_, static_cast<std::uint32_t>(s))); }
     /// Pauses the `buses` named (made if missing) while state `s` is on the stack (Rust
     /// `Game::pause_audio_in`): a pause menu pushed over play pauses the world's sound. Call state() first.
     template<class S> game& pause_audio_in(S s, const std::vector<const char*>& buses) {

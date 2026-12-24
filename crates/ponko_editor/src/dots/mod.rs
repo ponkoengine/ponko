@@ -7,6 +7,7 @@
 //! `tools/dots.rs`.
 
 mod marks;
+pub mod path;
 mod table;
 
 use ponko::prelude::*;
@@ -61,6 +62,8 @@ pub struct Line {
     pub points: Vec<Vec3>,
     /// Less important than the others.
     pub faint: bool,
+    /// Something goes along it, from the first point to the last.
+    pub goes: bool,
 }
 
 /// How a dot goes with the pointer.
@@ -121,6 +124,14 @@ pub enum Does {
     },
     /// A place: two or three numbers, each with its own scale.
     Point { field: String, scale: Vec3, count: usize },
+    /// The line of a path at point `i`, which is at `own`: on `side` 0 where
+    /// it comes from, on 1 where it goes to.
+    Bend {
+        i: usize,
+        side: usize,
+        own: Vec3,
+        scale: Vec3,
+    },
     /// The angle at `from`, from `zero` on towards `side`.
     Angle {
         field: String,
@@ -304,6 +315,21 @@ impl Dot {
                 }
                 one(to)
             }
+            Does::Bend { i, side, own, scale } => {
+                let to = Vec3::from_array(std::array::from_fn(|k| {
+                    let to = stepped(pull.to[k], k, frame, pull.steps) - own[k];
+                    to / nonzero(scale[k])
+                }));
+                path::bend(&mut value, *i, *side, to, pull.middle);
+                one((to * *scale).length())
+            }
+            Does::Point { field, scale, .. } if pull.middle && path::bends(start) => {
+                let to = (pull.to - self.at) / scale.map(nonzero);
+                if let Some((_, i)) = self.corner() {
+                    path::pull_out(&mut value, i, to);
+                }
+                one((to * *scale).length())
+            }
             Does::Point { field, scale, count } => {
                 // It may be counted from somewhere else than the entity.
                 let zero = self.at - vector(start, field).unwrap_or_default() * *scale;
@@ -399,6 +425,9 @@ fn counter(field: &str) -> Option<String> {
 /// `value` with one more point in the list at `field`, after point `after`,
 /// half way to the next one. `None` when there is no room.
 pub fn with_point(value: &Value, field: &str, after: usize, at: Vec3) -> Option<Value> {
+    if let Some(value) = path::with_point(value, field, after, at) {
+        return Some(value);
+    }
     let count = points(value, field);
     let mut value = value.clone();
     let counted = counter(field).filter(|c| number(&value, c).is_some());
@@ -422,6 +451,9 @@ pub fn with_point(value: &Value, field: &str, after: usize, at: Vec3) -> Option<
 /// `value` without point `i` of the list at `field`; `None` if too few would
 /// be left.
 pub fn without_point(value: &Value, field: &str, i: usize) -> Option<Value> {
+    if path::is_path(value, field) {
+        return path::without_point(value, i);
+    }
     let count = points(value, field);
     let mut value = value.clone();
     let counted = counter(field).filter(|c| number(&value, c).is_some());
@@ -515,16 +547,20 @@ pub fn start_2d(look: &Value, window: Vec2) -> Option<(Vec2, f32)> {
     Some((center.unwrap_or(window / 2.0), zoom))
 }
 
-pub use table::camera;
+pub use table::{Place, camera, place};
 
 /// A closed line through `points`.
 fn closed(mut points: Vec<Vec3>) -> Line {
     points.extend(points.first().copied());
-    Line { points, faint: false }
+    open(points, false)
 }
 
 fn open(points: Vec<Vec3>, faint: bool) -> Line {
-    Line { points, faint }
+    Line {
+        points,
+        faint,
+        goes: false,
+    }
 }
 
 /// Parts of a circle.

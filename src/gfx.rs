@@ -70,6 +70,7 @@ use crate::ctx::region;
 use crate::hot_reload::Asset;
 use crate::render::Renderer;
 use crate::render::batch::{DrawList, SpriteInstance, uv_region};
+pub use crate::render::report::PresentSupport;
 use crate::text::{Font, Text, TextParams, TextShaping};
 use crate::texture::{DrawParams, Texture, TextureFilter};
 
@@ -165,9 +166,9 @@ pub struct Graphics {
     /// The frame being built (for shader status reports).
     pub(crate) frame: u64,
     /// Texture ids handed out while headless (no GPU to allocate them).
-    pub(crate) headless_textures: crate::handle::SlotCounter,
+    pub(crate) headless_textures: ponko_base::slots::SlotCounter,
     /// The textures the game made and hasn't freed.
-    pub(crate) textures_live: crate::handle::SlotLiveSet,
+    pub(crate) textures_live: ponko_base::slots::SlotLiveSet,
     /// How the game's textures are sampled from when they are made.
     pub(crate) default_filter: TextureFilter,
     /// The textures sampled with [`TextureFilter::Nearest`].
@@ -213,7 +214,6 @@ pub struct Graphics {
     #[cfg(feature = "3d")]
     pub(crate) material_names: crate::reflect::MaterialNames,
     /// Those of fonts, so a text in a level can name its own.
-    #[cfg(feature = "3d")]
     pub(crate) font_names: crate::reflect::FontNames,
     pub(crate) renderer: Option<Renderer>,
     /// Why the renderer's GPU is lost, once the game was told: the run ends
@@ -224,12 +224,14 @@ pub struct Graphics {
     pub(crate) stand_ins: crate::stand_in::StandIns,
     /// Sprite shaders and materials.
     pub(crate) sprites: crate::sprite_material::SpriteAssets,
+    /// The texts in the 2D world as they were last laid out.
+    pub(crate) texts2d: crate::text2d::Texts2D,
     /// Full-screen looks over the 2D world: bloom, a vignette, a color
     /// table, an old television, and the game's own effects. Off by default.
     pub post2d: crate::post2d::Post2D,
     pub(crate) effects2d: crate::post2d::EffectAssets,
     /// What masks this frame's draws.
-    pub(crate) masks: crate::sprite_mask::MaskTable,
+    pub(crate) masks: crate::render::masks::MaskTable,
     /// Room for `follow_masks`.
     pub(crate) masked: Vec<ponko_ecs::Entity>,
     /// 2D lighting: the ambient light, normal maps and this frame's lights.
@@ -245,7 +247,7 @@ pub struct Graphics {
     pub(crate) ui_list: DrawList,
     /// This frame's 2D cameras when there are views (the main one first);
     /// empty while the main camera alone draws the whole window.
-    pub(crate) cameras2d: Vec<crate::camera::views::Camera2DFrame>,
+    pub(crate) cameras2d: Vec<crate::render::viewport::Camera2DFrame>,
     pub(crate) clear_color: Color,
     /// HDR output settings (`render/hdr.rs`).
     pub(crate) hdr_output: crate::render::HdrOutput,
@@ -255,7 +257,7 @@ pub struct Graphics {
     /// Reused for the glyphs `draw_text_ex` lays out.
     glyph_scratch: Vec<GlyphQuad>,
     /// The glyph atlas's pages (`Text::atlas_pages`), made as they are drawn from.
-    font_pages: Vec<Texture>,
+    pub(crate) font_pages: Vec<Texture>,
     pub(crate) scale_factor: f32,
     /// A 1x1 white texture, for rectangles and lines.
     white: Option<Texture>,
@@ -265,6 +267,10 @@ pub struct Graphics {
     rings: std::collections::HashMap<(u16, u16), Texture>,
     #[cfg(feature = "3d")]
     pub(crate) assets3d: crate::three::Assets3D,
+    #[cfg(feature = "3d")]
+    pub(crate) files3d: crate::three::Files3D,
+    #[cfg(feature = "3d")]
+    pub(crate) instance_cells: crate::three::instance_cells::InstanceCells,
     #[cfg(feature = "3d")]
     pub(crate) frame3d: crate::three::Frame3D,
     /// Where the game's 3D coordinates sit in a larger world (see
@@ -301,19 +307,6 @@ pub struct Graphics {
     /// isn't in focus (`set_background_frame_limit`).
     pub(crate) frame_limit: Option<f32>,
     background_frame_limit: Option<f32>,
-}
-
-/// Which presentation modes the window's surface offers
-/// ([`Graphics::present_support`]).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct PresentSupport {
-    /// Adaptive vsync (relaxed FIFO): see [`Graphics::set_adaptive_vsync`].
-    pub adaptive: bool,
-    /// Frames shown at once, tearing (immediate): what vsync off uses.
-    pub immediate: bool,
-    /// The newest frame replaces a waiting one without tearing (mailbox).
-    pub mailbox: bool,
 }
 
 /// # Everyday drawing
@@ -854,7 +847,6 @@ impl Graphics {
             crate::error::Error::decode(path, format!("{what}: {}", e.message()))
         })?;
         self.loaded_fonts.insert(origin.clone(), AssetKind::Font, font);
-        #[cfg(feature = "3d")]
         self.font_names.set(font.0, path, font);
         if let assets::Origin::File(file) = origin {
             self.watcher.watch(path, file, Asset::Font(font.0));
@@ -988,7 +980,7 @@ impl Graphics {
         let texture = self.make_texture(width, height, rgba);
         self.add_game_texture(texture);
         #[cfg(feature = "3d")]
-        if let Some(sources) = self.assets3d.bake_sources.as_mut() {
+        if let Some(sources) = self.files3d.bake_sources.as_mut() {
             sources.texture_made(texture.id, width, height, rgba);
         }
         texture
@@ -1757,8 +1749,8 @@ impl Graphics {
         texture_names: crate::reflect::TextureNames,
         sprite_material_names: crate::reflect::SpriteMaterialNames,
         clip_files: crate::import::ClipFiles,
-        #[cfg(feature = "3d")] mesh_names: crate::reflect::MeshNames,
-        #[cfg(feature = "3d")] (material_names, font_names): (crate::reflect::MaterialNames, crate::reflect::FontNames),
+        font_names: crate::reflect::FontNames,
+        #[cfg(feature = "3d")] (mesh_names, material_names): (crate::reflect::MeshNames, crate::reflect::MaterialNames),
     ) -> Self {
         Self {
             residency: Default::default(),
@@ -1766,7 +1758,7 @@ impl Graphics {
             sim_tick: 0,
             headless: false,
             frame: 0,
-            headless_textures: crate::handle::SlotCounter::starting_at(1),
+            headless_textures: ponko_base::slots::SlotCounter::starting_at(1),
             textures_live: Default::default(),
             default_filter: TextureFilter::default(),
             nearest: Default::default(),
@@ -1791,13 +1783,13 @@ impl Graphics {
             mesh_names,
             #[cfg(feature = "3d")]
             material_names,
-            #[cfg(feature = "3d")]
             font_names,
             renderer: None,
             gpu_lost: None,
             material_files: Default::default(),
             stand_ins: Default::default(),
             sprites: Default::default(),
+            texts2d: Default::default(),
             post2d: Default::default(),
             effects2d: Default::default(),
             masks: Default::default(),
@@ -1823,6 +1815,10 @@ impl Graphics {
             rings: Default::default(),
             #[cfg(feature = "3d")]
             assets3d: Default::default(),
+            #[cfg(feature = "3d")]
+            files3d: Default::default(),
+            #[cfg(feature = "3d")]
+            instance_cells: Default::default(),
             // The main view's frame looks only at the models that changed:
             // the game loop keeps the removal logs it reads.
             #[cfg(feature = "3d")]
@@ -2095,7 +2091,7 @@ impl Graphics {
         name: &str,
         limit: Option<u32>,
     ) -> Result<Texture, String> {
-        let halvings = crate::import::halvings(width, height, limit);
+        let halvings = crate::render::block_format::halvings(width, height, limit);
         self.fits_gpu(width >> halvings, height >> halvings, name)?;
         let was = self.resized.now(texture);
         let texture = Texture::new(texture.id, width, height);
@@ -2106,7 +2102,7 @@ impl Graphics {
             self.put_pixels(was, texture, rgba);
         }
         #[cfg(feature = "3d")]
-        if let Some(sources) = self.assets3d.bake_sources.as_mut() {
+        if let Some(sources) = self.files3d.bake_sources.as_mut() {
             sources.texture_made(texture.id, width, height, rgba);
         }
         Ok(texture)
@@ -2239,7 +2235,7 @@ impl Graphics {
         self.asset_ledger
             .made(crate::inventory::AssetClass::Texture, texture.id);
         self.textures_live.insert(texture.id);
-        if let Some(sources) = self.assets3d.bake_sources.as_mut() {
+        if let Some(sources) = self.files3d.bake_sources.as_mut() {
             sources.texture_made(texture.id, width, height, &chain[..full]);
         }
         texture
@@ -2322,7 +2318,7 @@ impl Graphics {
         #[cfg(feature = "3d")]
         {
             self.assets3d.render_targets.retain(|t| t.id != id);
-            self.assets3d.shared_images.retain(|_, t| t.id != id);
+            self.files3d.shared_images.retain(|_, t| t.id != id);
         }
         // The slot goes to the next texture made, under a new id.
         if self.headless {
@@ -2338,7 +2334,6 @@ impl Graphics {
             return;
         }
         self.loaded_fonts.release(&[AssetKind::Font], |f| f.0 == id);
-        #[cfg(feature = "3d")]
         self.font_names.remove(id);
         self.watcher.forget(|a| matches!(a, Asset::Font(f) if *f == id));
     }
@@ -2748,17 +2743,17 @@ fn push_sprite(
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct GlyphQuad {
     /// From the run's origin, in physical pixels.
-    pos: Vec2,
+    pub(crate) pos: Vec2,
     /// In window pixels.
-    size: [f32; 2],
-    uv: [u16; 4],
+    pub(crate) size: [f32; 2],
+    pub(crate) uv: [u16; 4],
     /// The atlas page it is on.
-    page: u16,
+    pub(crate) page: u16,
     /// Where on it, in pixels.
-    at: [f32; 2],
+    pub(crate) at: [f32; 2],
     /// 0: a letter; 1 and 2: a shape under one, in the order of
     /// [`TextParams::under`].
-    layer: u8,
+    pub(crate) layer: u8,
 }
 
 impl GlyphQuad {

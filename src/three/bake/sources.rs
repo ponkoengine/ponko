@@ -121,9 +121,9 @@ impl Graphics {
     /// ```
     pub fn keep_bake_sources(&mut self, keep: bool) {
         if !keep {
-            self.assets3d.bake_sources = None;
-        } else if self.assets3d.bake_sources.is_none() {
-            self.assets3d.bake_sources = Some(BakeSources::default());
+            self.files3d.bake_sources = None;
+        } else if self.files3d.bake_sources.is_none() {
+            self.files3d.bake_sources = Some(BakeSources::default());
         }
     }
 }
@@ -245,7 +245,7 @@ impl LightBakeScene {
     /// [`ErrorKind::Invalid`] when `gfx` keeps no mesh data
     /// ([`Graphics::keep_bake_sources`] is off).
     pub fn add_world(&mut self, world: &mut World, gfx: &Graphics) -> Result<WorldBake, Error> {
-        let Some(sources) = gfx.assets3d.bake_sources.as_ref() else {
+        let Some(sources) = gfx.files3d.bake_sources.as_ref() else {
             return Err(Error::new(
                 ErrorKind::Invalid,
                 "add_world: no mesh data was kept; call ctx.gfx.keep_bake_sources(true) before making or loading the level's meshes",

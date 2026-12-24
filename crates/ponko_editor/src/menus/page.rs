@@ -463,9 +463,10 @@ impl Page {
         let response = canvas::sense(ui, &self.name, whole);
         self.arrange(ui, editor, whole);
         let tried = state(editor, &self.name).tried;
-        let pose = {
+        let poses: Vec<_> = {
             let state = state(editor, &self.name);
-            state.pose.and_then(|pose| Some((state.primary()?.clone(), pose)))
+            let pose = state.pose.and_then(|pose| Some((state.primary()?.clone(), pose)));
+            pose.into_iter().collect()
         };
         let ppp = ui.ctx().pixels_per_point();
         let active = self.active;
@@ -486,7 +487,8 @@ impl Page {
             scale: frame.rect.width() / frame.screen.size[0] * ppp,
             theme: theme_file.clone(),
             language: frame.language.clone(),
-            pose: pose.clone(),
+            poses: poses.clone(),
+            seen: true,
             behind,
             touch: frame.screen.touch,
             insets: frame.screen.insets,
@@ -510,6 +512,7 @@ impl Page {
         state.placed.clone_from(&preview.placed);
         state.problems.clone_from(&preview.problems);
         state.colors.clone_from(&preview.colors);
+        state.seen.clone_from(&preview.seen);
         state.window = Some(Rect::from_min_size(Pos2::ZERO, vec2(size[0], size[1])));
         let picked = state.picked.clone();
         for i in 0..self.frames.len() {
@@ -959,13 +962,14 @@ impl AssetEditor for Page {
                     ui,
                     editor,
                     &self.name,
+                    "This menu can't be read",
                     "There is no \"root\" in it: the box that holds everything",
                     &text,
                 );
                 return;
             }
             Err((why, text)) => {
-                broken(ui, editor, &self.name, &why, &text);
+                broken(ui, editor, &self.name, "This menu can't be read", &why, &text);
                 return;
             }
         };
@@ -978,7 +982,7 @@ impl AssetEditor for Page {
 }
 
 /// A file that can't be read: its text, with the line that is wrong.
-fn broken(ui: &mut Ui, editor: &mut Editor, name: &str, why: &str, text: &str) {
+pub(super) fn broken(ui: &mut Ui, editor: &mut Editor, name: &str, title: &str, why: &str, text: &str) {
     let t = theme(ui);
     let line: Option<usize> = why
         .split("line ")
@@ -987,7 +991,7 @@ fn broken(ui: &mut Ui, editor: &mut Editor, name: &str, why: &str, text: &str) {
     egui::Frame::new().inner_margin(egui::Margin::same(16)).show(ui, |ui| {
         ui.horizontal(|ui| {
             ui.label(RichText::new(icons::WARNING).size(18.0).color(t.warn));
-            let title = RichText::new("This menu can't be read").font(theme::medium(size::TITLE));
+            let title = RichText::new(title).font(theme::medium(size::TITLE));
             ui.label(title);
             if widgets::button(ui, icons::APP_WINDOW, "Open It as Text").clicked() {
                 crate::files::open_outside(editor, &format!("assets/{name}"));

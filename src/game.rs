@@ -26,8 +26,6 @@ mod own_settings;
 mod plugin;
 mod project;
 pub(crate) use own_settings::OwnSettings;
-#[cfg(feature = "window")]
-pub(crate) mod refresh_range;
 mod server;
 #[cfg(test)]
 mod startup_stack_tests;
@@ -97,10 +95,11 @@ pub enum Phase {
     Animate,
     /// Per-frame work after animation and before drawing.
     Late,
-    /// Per-frame drawing after final positions are available. With the `3d`
-    /// feature, positional audio ([`Systems::UPDATE_AUDIO3D`]) runs at the
-    /// end of this phase, after the drawing systems, so sound follows where
-    /// everything ended up this frame.
+    /// Per-frame drawing after final positions are available. Sounds with a
+    /// place ([`Systems::UPDATE_AUDIO2D`] and, with the `3d` feature,
+    /// [`Systems::UPDATE_AUDIO3D`]) are moved at the end of this phase, after
+    /// the drawing systems, so they follow where everything ended up this
+    /// frame.
     Draw,
 }
 
@@ -288,6 +287,9 @@ impl Systems {
     /// Despawns entities whose [`Lifetime`](crate::timers::Lifetime) is over.
     /// Stays at the end of [`Phase::SimLast`].
     pub const EXPIRE_LIFETIMES: SystemId = SystemId(17);
+    /// Moves the sounds with a place in the 2D world to this frame's camera.
+    /// Stays at the end of [`Phase::Draw`], after the drawing systems.
+    pub const UPDATE_AUDIO2D: SystemId = SystemId(21);
     /// Moves on the [tweens](crate::tween). Stays at the end of
     /// [`Phase::BeforePhysics`].
     pub const PLAY_TWEENS: SystemId = SystemId(18);
@@ -334,7 +336,6 @@ fn builtin_id(name: &str) -> Option<(SystemId, &'static str)> {
             ]
         };
     }
-    #[cfg(feature = "3d")]
     let one = |name: &'static str| [name, name];
     let entries = [
         (builtin!(sheet::animate_sprites), Systems::ANIMATE_SPRITES),
@@ -378,6 +379,10 @@ fn builtin_id(name: &str) -> Option<(SystemId, &'static str)> {
         (
             one(std::any::type_name_of_val(&crate::systems::update_animators)),
             Systems::UPDATE_ANIMATORS,
+        ),
+        (
+            one(std::any::type_name_of_val(&crate::systems::update_audio2d)),
+            Systems::UPDATE_AUDIO2D,
         ),
         #[cfg(feature = "3d")]
         (
@@ -570,6 +575,7 @@ fn run_setups(setups: Vec<SetupFn>, ctx: &mut Ctx) -> Result<Vec<SystemFn>, crat
     project::before_setups(ctx);
     let there = ctx.world.len();
     for setup in setups {
+        ctx.follow_save_version();
         frame_fns.extend(setup(ctx)?);
         ctx.apply_commands();
         ctx.follow_settings();
@@ -872,6 +878,7 @@ fn before_tick(ctx: &mut Ctx, tick: u64) {
     let time = ctx.net.replication.level_time();
     let time = time.unwrap_or_else(|| tick as f64 * f64::from(dt));
     crate::moving_platform::before_tick(&mut ctx.world, time, dt);
+    crate::path::before_tick(ctx, dt);
 }
 
 /// Predicted steps are about to run: the level they ask is what the last
@@ -1239,6 +1246,7 @@ impl Game {
         game.insert_system(Phase::Animate, System::last(crate::systems::update_skeletons2d));
         game.insert_system(Phase::Animate, System::last(crate::systems::update_particles));
         game.insert_system(Phase::Animate, System::last(crate::systems::update_camera_rigs));
+        game.insert_system(Phase::Draw, System::last(crate::systems::update_audio2d));
         #[cfg(feature = "3d")]
         game.insert_system(Phase::Draw, System::last(crate::systems::update_audio3d));
         game
@@ -2164,7 +2172,7 @@ impl Game {
         let index = self.states.len();
         let shared = crate::state::transitions::<S>(index);
         self.states.push((id, Box::new(shared.clone())));
-        let paused = shared.clone();
+        let (paused, begun) = (shared.clone(), shared.clone());
         self.state_changes.push(Box::new(move |ctx: &mut Ctx| {
             crate::state::apply_state(ctx, &paused, false)
         }));
@@ -2177,7 +2185,9 @@ impl Game {
                 ctx.world.reflect::<crate::state::DespawnOnExit<S>>();
                 // A rollback brings it back.
                 ctx.world.snapshot_resource::<crate::state::State<S>>();
-                ctx.world.insert_resource(crate::state::State::new(initial));
+                let begins = begun.borrow_mut().begins.take();
+                ctx.world
+                    .insert_resource(crate::state::State::new(begins.unwrap_or(initial)));
                 Ok(None)
             }),
         );
@@ -2302,6 +2312,40 @@ impl Game {
     #[track_caller]
     pub fn pause_in<S: crate::state::States>(self, state: S) -> Self {
         self.transitions::<S>("pause_in").borrow_mut().pauses.push(state);
+        self
+    }
+
+    /// Begins in `state` when the editor's Play starts the game with the level
+    /// that is open there: a game with a title menu then goes straight to
+    /// that level. For players, who start it any other way, nothing changes,
+    /// and **Play > From the Beginning** in the editor shows the title too.
+    ///
+    /// `state` is the one whose [`on_enter`](Self::on_enter) work loads a
+    /// level. Whatever level it names, the open one is loaded in its place
+    /// ([`Ctx::load_scene`]). To know which that is, ask
+    /// [`Ctx::level_to_play`].
+    ///
+    /// ```no_run
+    /// use ponko::prelude::*;
+    /// # #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+    /// # enum Screen { Title, Playing }
+    /// Game::from_project(ponko::project!("assets/coin_dash/project.json"))
+    ///     .state(Screen::Title)
+    ///     .play_from(Screen::Playing)
+    ///     .on_enter(Screen::Playing, |ctx: &mut Ctx| {
+    ///         ctx.load_scene("levels/one.json").expect("the first level");
+    ///     })
+    ///     .run();
+    /// ```
+    ///
+    /// # Panics
+    /// If the game has no state of type `S` yet: call [`state`](Self::state) first.
+    #[track_caller]
+    pub fn play_from<S: crate::state::States>(self, state: S) -> Self {
+        let transitions = self.transitions::<S>("play_from");
+        if crate::played::asked(crate::played::LEVEL).is_some() {
+            transitions.borrow_mut().begins = Some(state);
+        }
         self
     }
 
@@ -4505,7 +4549,7 @@ impl Game {
                 observe(&mut ctx, tick_start.elapsed());
             }
         }
-        ctx.save_settings();
+        ctx.before_leaving();
         let report = warmup.map(|_| ctx.perf.report());
         Ok((std::mem::take(&mut ctx.world), report))
     }
@@ -4913,6 +4957,7 @@ mod tests {
             .remove(Systems::UPDATE_PARTICLES)
             .remove(Systems::UPDATE_SKELETONS2D)
             .remove(Systems::UPDATE_CAMERA_RIGS)
+            .remove(Systems::UPDATE_AUDIO2D)
             .remove(Systems::UPDATE_AUDIO3D)
             .remove(Systems::EXPIRE_LIFETIMES)
             .remove(Systems::PLAY_TWEENS)
@@ -5102,12 +5147,12 @@ mod tests {
             .remove(Systems::FOLLOW_ATTACHMENTS)
             .remove(Systems::EXPIRE_LIFETIMES);
         assert!(game.sim_systems.is_empty());
-        // Only positional audio (feature `3d`) is left in `Draw`.
-        assert!(
-            game.draw_systems
-                .iter()
-                .all(|s| s.builtin == Some(Systems::UPDATE_AUDIO3D))
-        );
+        // Only positional audio is left in `Draw`.
+        assert!(game.draw_systems.iter().all(|s| {
+            [Systems::UPDATE_AUDIO2D, Systems::UPDATE_AUDIO3D]
+                .map(Some)
+                .contains(&s.builtin)
+        }));
     }
 
     #[test]

@@ -28,7 +28,8 @@
 //! none (servers, CI), the feature is off, or the run is headless,
 //! everything here still works and is simply silent (a game with a window
 //! built without the feature says so once, on its first sound), so game
-//! code never needs a special case. Positional sound needs the `3d` feature.
+//! code never needs a special case. Sounds with a place in a 2D world are
+//! [`d2::AudioSource`](crate::d2::AudioSource)s; those in 3D need the `3d` feature.
 
 #![deny(missing_docs)]
 
@@ -36,6 +37,7 @@
 mod ambient;
 #[cfg(feature = "3d")]
 pub(crate) mod spatial;
+mod spatial2d;
 use crate::error::OrPanic as _;
 #[cfg(feature = "3d")]
 pub use ambient::{AmbientEmitter, AmbientHeard, AmbientId, AmbientShape, AmbientStats};
@@ -43,6 +45,8 @@ pub use ambient::{AmbientEmitter, AmbientHeard, AmbientId, AmbientShape, Ambient
 pub use spatial::AudioRolloff;
 #[cfg(feature = "3d")]
 pub(crate) use spatial::*;
+pub use spatial2d::AudioSource2D;
+pub(crate) use spatial2d::update_audio2d;
 
 /// A loaded sound. Cheap to copy. Get one from
 /// [`Audio::load_sound`](crate::audio::Audio::load_sound) or
@@ -480,7 +484,6 @@ mod backend {
         tuned: (f32, f32),
         /// The last positional volume, pan and speed, and how much of the
         /// pan is the place's (the rest is its own).
-        #[cfg(feature = "3d")]
         spatial: Option<[f32; 4]>,
         /// The reverb send's gain as last set.
         send_gain: f32,
@@ -517,7 +520,6 @@ mod backend {
                 effects,
                 params,
                 tuned: (1.0, 1.0),
-                #[cfg(feature = "3d")]
                 spatial: None,
                 send_gain: 1.0,
                 gain: Fade::new(1.0),
@@ -564,9 +566,8 @@ mod backend {
         /// The volume, pan and speed to play at now.
         fn heard(&self) -> (f32, f32, f32) {
             let (gain, rate) = (self.gain.value * self.tuned.0, self.rate.value * self.tuned.1);
-            #[cfg(feature = "3d")]
             if let Some([volume, pan, speed, blend]) = self.spatial {
-                let pan = super::spatial::mix(self.pan.value, pan, blend);
+                let pan = super::spatial2d::mix(self.pan.value, pan, blend);
                 return (volume * gain, pan, speed * rate);
             }
             let volume = match &self.level {
@@ -697,7 +698,7 @@ mod backend {
         sounds: Vec<Clip>,
         /// Each slot's length and loop points.
         meta: Vec<Meta>,
-        ids: crate::handle::SlotIds,
+        ids: ponko_base::slots::SlotIds,
         playing: HashMap<u64, Voice>,
         /// Where [`chance`](Self::chance) is.
         chances: u64,
@@ -1016,7 +1017,7 @@ mod backend {
         /// Puts `clip` in a freed slot or a new one; returns its id.
         fn push(&mut self, clip: Clip, seconds: f64, rate: f64) -> u32 {
             let id = self.ids.make(self.sounds.len(), "sound");
-            let slot = (id & crate::handle::INDEX_MASK) as usize;
+            let slot = (id & ponko_base::slots::INDEX_MASK) as usize;
             let meta = Meta {
                 seconds,
                 made: seconds as f32,
@@ -1406,7 +1407,6 @@ mod backend {
                 }
             }
         }
-        #[cfg(feature = "3d")]
         pub fn spatialize(&mut self, id: u64, volume: f32, pan: f32, speed: f32, blend: f32) {
             if let Some(v) = self.playing.get_mut(&id) {
                 v.spatial = Some([volume, pan, speed, blend]);
@@ -1706,7 +1706,7 @@ mod backend {
     #[derive(Default)]
     pub struct Audio {
         /// Sound ids: a freed sound's slot goes to the next one made.
-        ids: crate::handle::SlotCounter,
+        ids: ponko_base::slots::SlotCounter,
         /// Sounds made and not freed (`Ctx::free` frees each id once).
         live: u32,
         next: u64,
@@ -1871,7 +1871,6 @@ mod backend {
         }
         pub fn sync_buses(&mut self) {}
         pub fn effects(&mut self, _id: u64, _effects: AudioEffects) {}
-        #[cfg(feature = "3d")]
         pub fn spatialize(&mut self, _id: u64, _volume: f32, _pan: f32, _speed: f32, _blend: f32) {}
         pub fn hold(&mut self, id: u64, held: bool) {
             if let Some(v) = self.playing.get_mut(&id) {
@@ -2053,12 +2052,11 @@ pub struct Audio {
     /// The mixer: kira, or the silent stand-in without the `audio` feature.
     pub(crate) backend: Backend,
     /// The game's sounds, by id, live or freed.
-    pub(crate) sounds_live: crate::handle::SlotLiveSet,
+    pub(crate) sounds_live: ponko_base::slots::SlotLiveSet,
     /// Sounds and streams loaded from files, by origin: loading one again
     /// returns the same handle.
     pub(crate) loaded: crate::asset_cache::AssetCache<Sound>,
     /// Their file names, by which the world saves the sounds in it.
-    #[cfg(feature = "3d")]
     pub(crate) names: crate::reflect::SoundNames,
     /// Where named assets come from, shared with the other loading services.
     pub(crate) asset_sources: crate::assets::SharedSources,
@@ -2087,6 +2085,8 @@ pub struct Audio {
     pub(crate) chosen_device: Option<String>,
     /// Loop points by sound id ([`Audio::set_loop`]).
     pub(crate) loops: std::collections::HashMap<u32, (f32, Option<f32>)>,
+    /// The sounds of `AudioSource2D`s.
+    pub(crate) placed2d: spatial2d::State2D,
     /// Ambient emitters and their grid ([`Audio::add_ambient`]).
     #[cfg(feature = "3d")]
     pub(crate) ambient: ambient::AmbientState,
@@ -2267,7 +2267,6 @@ impl Audio {
         self.ledger.own(crate::inventory::AssetClass::Sound, id, path);
         self.loaded
             .insert(origin.clone(), crate::asset_cache::AssetKind::Sound, sound);
-        #[cfg(feature = "3d")]
         self.names.set(id, path, sound);
         if let crate::assets::Origin::File(file) = origin {
             self.watcher.watch(path, file, crate::hot_reload::Asset::Sound(id));
@@ -2319,7 +2318,6 @@ impl Audio {
         self.ledger.own(crate::inventory::AssetClass::Sound, id, path);
         self.loaded
             .insert(origin.clone(), crate::asset_cache::AssetKind::Sound, sound);
-        #[cfg(feature = "3d")]
         self.names.set(id, path, sound);
         if let crate::assets::Origin::File(file) = origin {
             self.watcher.watch(path, file, crate::hot_reload::Asset::Sound(id));
@@ -2493,7 +2491,6 @@ impl Audio {
             return;
         }
         self.loops.remove(&id);
-        #[cfg(feature = "3d")]
         self.names.remove(id);
         self.ledger.freed(crate::inventory::AssetClass::Sound, id);
         {
@@ -2520,6 +2517,7 @@ impl Audio {
     pub fn stop(&mut self, playing: Playing) {
         #[cfg(feature = "3d")]
         self.backend.spatial.remove(playing);
+        self.placed2d.remove(playing);
         self.backend.stop(playing.0);
     }
 

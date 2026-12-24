@@ -78,7 +78,9 @@ first: `world.reflect<Unit>("Soldier", {...})`.
 
 Fields can be `float`, `double`, the fixed-width integers, `bool`,
 `ponko::prelude::vec2` (`[x, y]` in JSON) and `ponko::color` (`{"r", "g", "b", "a"}`).
-Entities are `uint64_t`, which is how Rust saves an `Entity` too. Fields you
+Entities are `uint64_t`, which is how Rust saves an `Entity` too. A `char name[24]`
+is a string, UTF-8 and up to 23 bytes long (in C the kind is
+`PONKO_FIELD_TEXT + sizeof(name)`). Fields you
 leave out keep what `T{}` gives them in values made from JSON, and editing a
 field leaves them alone.
 
@@ -127,7 +129,7 @@ enum Mood { #[default] Sleepy, Angry }
 | `limit = 0.0..=1.0` | A range that tools don't let anyone leave: an agent's `set_component` outside it is an error. |
 | `unit = "m/s"` | What is counted. |
 | `angle` | Saved in radians, shown in degrees. |
-| `asset = "sound"` | The kind of file it names: `image`, `model`, `sound`, `prefab`, `level`, `material`, `look`, `terrain`, `skeleton`, `font`, `shader`, `text` or `tilemap`. |
+| `asset = "sound"` | The kind of file it names: `image`, `model`, `sound`, `prefab`, `level`, `material`, `look`, `terrain`, `skeleton`, `menu`, `theme`, `font`, `shader`, `text` or `tilemap`. |
 | `handle = "points"` | What an editor draws in the level to drag it by: a `radius`, a `point`, a list of `points` or a `box`. A `box` is a size, with the entity in the middle, or a struct with `min` and `max`; `points` are the corners of a closed shape as `Vec2` and a path as `Vec3`. All are seen from the entity, and turned and scaled with it. |
 | `layers` | Each bit of the number is a layer or group that is on or off. |
 | `read_only` | The game works it out; setting it does nothing. |

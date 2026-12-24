@@ -102,7 +102,7 @@ impl Renderer {
         let scale = layer.scale.max(f32::MIN_POSITIVE);
         let [w, h] = layer.texture_size;
         let origin = Vec2::new(layer.origin[0] as f32, layer.origin[1] as f32) / scale;
-        let view = crate::ctx::screen_projection(Vec2::new(w as f32, h as f32) / scale)
+        let view = crate::render::screen_projection(Vec2::new(w as f32, h as f32) / scale)
             * Mat4::from_translation(Vec3::new(-origin.x, -origin.y, 0.0));
         self.queue.uploading(Upload::Uniforms).write_buffer(
             &self.ui_layer_cameras[i].0,

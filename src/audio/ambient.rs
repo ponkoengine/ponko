@@ -19,7 +19,8 @@
 //! [`ctx.gfx.world_origin()`](crate::gfx::Graphics::world_origin), so a
 //! game that shifts the origin ([`origin::shift`](crate::origin::shift))
 //! keeps every emitter where it was, with nothing to move.
-use super::spatial::{Motion, blend, doppler, gain, mix, pan};
+use super::spatial::{Motion, blend, doppler, gain, pan};
+use super::spatial2d::mix;
 use super::{Audio, AudioSettings3D, Playing, Sound};
 use glam::{DVec3, Quat, Vec3};
 use std::collections::HashMap;
@@ -66,6 +67,15 @@ pub enum AmbientShape {
         /// The opposite corner.
         max: DVec3,
     },
+}
+
+/// All along the path: a river, a road.
+impl From<&crate::path::Path> for AmbientShape {
+    fn from(path: &crate::path::Path) -> Self {
+        let mut points: Vec<DVec3> = path.line().iter().map(|p| p.as_dvec3()).collect();
+        points.extend(points.first().copied().filter(|_| path.is_closed()));
+        Self::Polyline(points)
+    }
 }
 
 impl AmbientShape {

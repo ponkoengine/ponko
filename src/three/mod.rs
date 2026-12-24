@@ -49,10 +49,14 @@ pub use bake::{
 mod clip;
 pub(crate) mod collect;
 mod compute;
+mod day_night;
 mod effect;
+pub(crate) mod gpu_material;
+pub use day_night::DayNight;
 mod environment_map;
 #[cfg(any(test, feature = "bench-internals"))]
 mod extraction_bench;
+mod files;
 pub(crate) mod readback;
 #[cfg(any(test, feature = "bench-internals"))]
 pub use extraction_bench::{ExtractionBench, ExtractionSample};
@@ -65,20 +69,23 @@ pub(crate) mod gltf_motion;
 mod gltf_parts;
 pub(crate) mod gltf_props;
 mod gltf_scene;
+pub(crate) mod held_item;
 mod ik;
+pub(crate) mod joints;
+pub use held_item::HeldItem;
 pub(crate) mod instances;
 mod retarget;
 #[cfg(test)]
 mod shadow_tent_test;
-pub use instances::{BatchCulling, InstanceBatch, InstanceBatchOptions, InstanceLevel};
+pub use instances::{BatchCulling, InstanceBatch, InstanceBatchOptions, InstanceCell, InstanceLevel};
 pub(crate) mod paths;
-pub use paths::{InstancePath, MAX_INSTANCE_PATHS, PathEnd, PathMotion};
+pub use paths::{InstancePath, MAX_INSTANCE_PATHS, PathMotion};
 pub(crate) mod crowd;
 pub use crowd::{
     Crowd, CrowdAnimation, CrowdClip, CrowdInstance, CrowdLevel, CrowdOptions, MAX_CROWD_INSTANCES, MAX_CROWD_LEVELS,
 };
 pub(crate) mod instance_cells;
-pub use instance_cells::{InstanceCell, InstanceCellData};
+pub use instance_cells::InstanceCellData;
 mod lod;
 pub(crate) mod occlusion;
 pub use gi::GlobalIllumination;
@@ -152,6 +159,7 @@ pub use text3d::Text3D;
 mod far_cells;
 mod far_terrain;
 mod ground_entity;
+pub(crate) mod text_frame;
 pub(crate) use ground_entity::GroundVersions;
 pub(crate) mod large_terrain;
 pub use far_cells::FarCellBuilder;
@@ -185,7 +193,7 @@ mod texture_transforms;
 use texture_transforms::OrmMaps;
 pub use texture_transforms::{TextureMap, TextureTransformOverrides};
 pub(crate) mod view_model;
-pub use view_model::{HeldItem, VIEW_MODEL_LAYER, ViewModel};
+pub use view_model::{VIEW_MODEL_LAYER, ViewModel};
 
 pub(crate) use animator::character;
 pub use animator::character::{CharacterAnimator, PlayOnce};
@@ -193,15 +201,15 @@ pub use animator::{
     AnimationGraph, AnimationLayer, AnimationState, Animator, JointMask, LayerBlend, LayerId, Motion, MotionChild,
     RootMotion,
 };
-pub(crate) use api::GpuMaterialDesc;
-#[cfg(feature = "window")]
-pub(crate) use api::GpuMaterialInputs;
-#[cfg(feature = "window")]
-pub(crate) use api::{MaterialTextures, MaterialUniform};
 pub use clip::{
     AnimatedProperty, AnimationClip, AnimationTrack, Interpolation, JointAnimation, MaterialProperty, MorphAnimation,
     PropertyAnimation,
 };
+pub(crate) use gpu_material::GpuMaterialDesc;
+#[cfg(feature = "window")]
+pub(crate) use gpu_material::GpuMaterialInputs;
+#[cfg(feature = "window")]
+pub(crate) use gpu_material::{MaterialTextures, MaterialUniform};
 pub(crate) mod motion;
 pub(crate) use auto_quality::AutoQuality;
 pub use autotune::{QualityAutotune, QualityAutotuneReason, QualityAutotuneStatus, QualityChange};
@@ -214,11 +222,14 @@ pub(crate) use collect::{Frame3D, MAX_SHADOW_RESOLUTION, MIN_SHADOW_RESOLUTION, 
 pub use compute::{Compute, ComputePass, GpuBuffer};
 pub use effect::{Effect, ScreenEffect, TargetEffect};
 pub use environment_map::EnvironmentMap;
-pub use gltf_ext::{ModelCamera, ModelLight, ModelLightKind, ModelProjection};
+pub(crate) use files::{Files3D, SharedImage};
+pub use gltf_ext::{ModelCamera, ModelProjection};
+mod model_light;
 pub use gltf_motion::GltfAnimation;
 pub use gltf_props::{NodeBody, NodeCollider, NodeProperties, gltf_properties_schema};
 pub use gltf_scene::{GltfNode, GltfOptions, GltfRoot, GltfScene, GltfSceneNode, SpawnPoint};
 pub use mesh::{MeshData, MorphFrame, MorphTarget};
+pub use model_light::{ModelLight, ModelLightKind};
 pub use post::Upscaler;
 pub use post::{
     AmbientOcclusion, AntiAliasing, AutoExposure, AutoExposureResponse, DepthOfField, Post, PostVolume, SplitToning,
@@ -246,7 +257,7 @@ pub(crate) use sky::SkyLight;
 pub use sky::{LightShaftMode, Sky, SkyShader};
 #[cfg(feature = "window")]
 pub(crate) use sky_kit::CLOUD_SHADOW_TEXELS;
-pub use sky_kit::{CloudQuality, Clouds, DayNight, KitSun, Moon, SkyKit};
+pub use sky_kit::{CloudQuality, Clouds, KitSun, Moon, SkyKit};
 pub use sweep::{SweepFrame, SweepOptions};
 pub use target::{RenderTarget, TargetCamera};
 pub use terrain::{Heightfield, TERRAIN_LODS, TerrainMaterialDesc, TerrainTile, TerrainTileData};
@@ -302,7 +313,7 @@ impl Mesh {
     pub const NONE: Mesh = Mesh { id: u32::MAX };
 
     /// Its slot in the engine's mesh tables and the renderer: the id
-    /// without its generation (see [`SlotIds`](crate::handle::SlotIds)).
+    /// without its generation (see [`SlotIds`](ponko_base::slots::SlotIds)).
     #[inline]
     pub(crate) fn slot(self) -> u32 {
         self.id & SLOT_MASK
@@ -310,8 +321,8 @@ impl Mesh {
 }
 
 /// The slot bits of a [`Mesh`] or [`GpuBuffer`] id (see
-/// [`SlotIds`](crate::handle::SlotIds)).
-pub(crate) const SLOT_MASK: u32 = crate::handle::INDEX_MASK;
+/// [`SlotIds`](ponko_base::slots::SlotIds)).
+pub(crate) const SLOT_MASK: u32 = ponko_base::slots::INDEX_MASK;
 
 /// What one mesh cost to draw in the last frame, from
 /// [`Graphics::mesh_costs`](crate::gfx::Graphics::mesh_costs).
@@ -1955,14 +1966,10 @@ pub(crate) struct Assets3D {
     pub half_sizes: Vec<Vec3>,
     /// The id each mesh slot was last given out as, and the freed ones
     /// the next meshes take (under a new generation).
-    pub mesh_ids: crate::handle::SlotIds,
+    pub mesh_ids: ponko_base::slots::SlotIds,
     /// The id the next mesh made takes instead (a resident mesh reloaded
     /// after eviction; see `three::resident`).
     pub reuse_mesh_id: Option<u32>,
-    /// The meshes and materials [`Graphics::shape`](crate::gfx::Graphics::shape)
-    /// made, by their triangles and color, and by color.
-    pub shapes: std::collections::HashMap<u64, Mesh>,
-    pub shape_materials: std::collections::HashMap<[u32; 4], Material>,
     /// Each mesh's estimated GPU bytes (`asset_inventory`), by id; 0 once freed.
     pub mesh_bytes: Vec<u64>,
     /// The material of each mesh drawn with one material over all its
@@ -1973,11 +1980,6 @@ pub(crate) struct Assets3D {
     /// The names the parts of each mesh have in its file, by slot; shorter
     /// than `bounds` when the last ones have none.
     pub mesh_parts: Vec<Option<std::sync::Arc<PartNames>>>,
-    /// The materials that came from material files.
-    pub material_files: material_file::MaterialFiles,
-    /// How many times a glTF file was parsed for a scene
-    /// (`Graphics::load_node_meshes`): spawns of an unchanged file don't.
-    pub gltf_scene_parses: u64,
     pub probes: probe::ProbeAssets,
     /// How each skinned mesh binds to joints, by mesh id; shorter than
     /// `bounds` when the last ones aren't skinned.
@@ -1985,27 +1987,6 @@ pub(crate) struct Assets3D {
     /// Each mesh's morph targets, by mesh id; shorter than `bounds` when
     /// the last ones have none.
     pub morphs: Vec<Option<std::sync::Arc<MeshMorph>>>,
-    /// Shared animation clips of skinned glTF files, by where they were found (file or asset source).
-    pub loaded_clips: std::collections::HashMap<crate::assets::Origin, Vec<AnimationClip>>,
-    /// The joints of skinned glTF files, by where they were found (file or asset source).
-    pub loaded_skeletons: std::collections::HashMap<crate::assets::Origin, Skeleton>,
-    /// The levels of detail of glTF files loaded with
-    /// `Graphics::load_mesh_levels`, by where they were found; the first
-    /// level is the file's mesh in `loaded`.
-    pub loaded_levels: std::collections::HashMap<crate::assets::Origin, MeshLevels>,
-    /// Levels of detail a file had before it was exported again without
-    /// them, while the game runs: they draw its cheapest level until the
-    /// file has them again.
-    pub spare_levels: std::collections::HashMap<crate::assets::Origin, Vec<Mesh>>,
-    /// Clips a file had before it was exported again without them: they
-    /// play on, and follow the file when it has them again.
-    pub lost_clips: std::collections::HashMap<crate::assets::Origin, Vec<AnimationClip>>,
-    /// The clips of the files characters play by name, each set once.
-    pub characters: Vec<std::sync::Arc<character::Library>>,
-    /// While hot reload applies changed models: which image files changed.
-    pub(crate) image_changes: Option<model_reload::ImageChanges>,
-    /// The lights and cameras glTF files place, by where they were found.
-    pub loaded_placed: std::collections::HashMap<crate::assets::Origin, (Vec<ModelLight>, Vec<ModelCamera>)>,
     /// Meshes set to cast no shadow (`Graphics::set_mesh_shadows`), by id;
     /// shorter than `bounds` when the last ones cast.
     pub shadowless: Vec<bool>,
@@ -2013,37 +1994,27 @@ pub(crate) struct Assets3D {
     /// (`MaterialLayers`), once a material had layers.
     pub layered_shader: Option<u32>,
     pub multi_uv_shaders: [Option<u32>; 2],
-    pub material_ids: crate::handle::SlotCounter,
+    pub material_ids: ponko_base::slots::SlotCounter,
     /// What each material was last made or updated with: what clips that
     /// animate a material start from.
     pub material_descs: std::collections::HashMap<u32, MaterialDesc>,
-    /// The materials clips animate (`AnimatedProperty::Material`), by id.
-    pub animated_materials: std::collections::HashMap<u32, animated_material::AnimatedMaterial>,
-    /// What glTF files say of the materials their clips animate, beyond
-    /// the description (emissive strength apart from its color), by id.
-    pub material_factors: std::collections::HashMap<u32, animated_material::MaterialFactors>,
-    /// The animated materials' new descriptions this frame (reused).
-    pub animated_writes: Vec<(Material, MaterialDesc)>,
-    pub shader_ids: crate::handle::SlotCounter,
-    pub compute_ids: crate::handle::SlotCounter,
-    pub effect_ids: crate::handle::SlotCounter,
-    pub array_ids: crate::handle::SlotCounter,
+    pub shader_ids: ponko_base::slots::SlotCounter,
+    pub compute_ids: ponko_base::slots::SlotCounter,
+    pub effect_ids: ponko_base::slots::SlotCounter,
+    pub array_ids: ponko_base::slots::SlotCounter,
     /// Names whose status stays visible while a shader, effect or compute is live.
     pub shader_names: std::collections::HashMap<(ShaderKind, u32), String>,
     /// Which materials, shaders, compute passes, effects and texture
     /// arrays are live (made and not freed), by id.
-    pub materials_live: crate::handle::SlotLiveSet,
-    pub shaders_live: crate::handle::SlotLiveSet,
-    pub computes_live: crate::handle::SlotLiveSet,
-    pub effects_live: crate::handle::SlotLiveSet,
-    pub arrays_live: crate::handle::SlotLiveSet,
+    pub materials_live: ponko_base::slots::SlotLiveSet,
+    pub shaders_live: ponko_base::slots::SlotLiveSet,
+    pub computes_live: ponko_base::slots::SlotLiveSet,
+    pub effects_live: ponko_base::slots::SlotLiveSet,
+    pub arrays_live: ponko_base::slots::SlotLiveSet,
     /// Texture arrays made so far, by id.
     pub arrays: Vec<TextureArray>,
     /// Whether each was made as `TextureKind::Data`, by id.
     pub array_data: Vec<bool>,
-    /// Terrain tiles made from terrain files, for scenes that load them
-    /// again and entities that move them (see `terrain_file::follow_files`).
-    pub(crate) terrain_files: terrain_file::FileTiles,
     /// The texture array decals take their images from.
     pub decal_array: Option<TextureArray>,
     /// Whether the renderer can draw projected decals (its GPU has a spare
@@ -2055,19 +2026,13 @@ pub(crate) struct Assets3D {
     /// Baked lighting set with `Graphics::set_baked_lighting` that the
     /// renderer hasn't taken yet: `Some(None)` takes it away.
     pub(crate) baked_upload: Option<Option<bake::BakedLayers>>,
-    /// What each water body made, for `water::update_water` to free when
-    /// the body is gone.
-    pub(crate) water_parts: Vec<crate::water::WaterParts>,
-    /// Meshes' and materials' data kept for world bakes
-    /// (`Graphics::keep_bake_sources`); `None` while off.
-    pub(crate) bake_sources: Option<bake::BakeSources>,
     /// Render targets made so far.
     pub render_targets: Vec<crate::texture::Texture>,
     /// GPU buffers' lengths, by slot; 0 for a freed one.
     pub gpu_buffers: Vec<u32>,
     /// The id each GPU buffer slot was last given out as, and the freed
     /// ones the next buffers take.
-    pub gpu_buffer_ids: crate::handle::SlotIds,
+    pub gpu_buffer_ids: ponko_base::slots::SlotIds,
     /// Reads of GPU buffers and render targets back to the CPU
     /// (`Graphics::read_gpu_buffer`).
     pub(crate) readbacks: readback::Readbacks,
@@ -2085,50 +2050,20 @@ pub(crate) struct Assets3D {
     pub(crate) moved_cells: Vec<u32>,
     /// Crowds (`Graphics::create_crowd`), by id; `None` once freed.
     pub crowds: Vec<Option<crowd::CrowdData>>,
-    /// Instance cells: their handles, and which rows of `instance_batches` they have.
-    pub instance_cells: instance_cells::InstanceCells,
     /// Freed GPU buffers' ids whose compute passes haven't been removed yet;
     /// they are released to `gpu_buffer_ids` then.
     pub unlinking_gpu_buffers: Vec<u32>,
     /// Buffer-driven meshes' own bounds (before `set_mesh_gpu_bounds`
     /// grew them), by mesh id.
     pub gpu_mesh_bounds: std::collections::HashMap<u32, (Vec3, f32)>,
-    pub loaded_computes: std::collections::HashMap<crate::assets::Origin, Compute>,
     /// Sky shaders made so far (ids are never reused).
     pub sky_shaders: u32,
     /// The sky shaders not freed.
-    pub sky_shaders_live: crate::handle::LiveSet,
-    /// Sky shaders loaded from files, by where they were found.
-    pub loaded_sky_shaders: std::collections::HashMap<crate::assets::Origin, SkyShader>,
-    /// Effects loaded from files, by where they were found (file or asset source).
-    pub loaded_effects: std::collections::HashMap<crate::assets::Origin, Effect>,
-    /// The built-in terrain shader, once a terrain material needs it.
-    pub terrain_shader: Option<Shader>,
+    pub sky_shaders_live: ponko_base::slots::LiveSet,
     /// The terrain height map the game made, if it did (see `terrain_height.rs`).
     pub terrain_height: Option<TerrainHeightMapDesc>,
-    /// Shaders loaded from files, by where they were found (file or asset source).
-    pub loaded_shaders: std::collections::HashMap<crate::assets::Origin, Shader>,
     /// The material handed out for meshes without one.
     pub default_material: Option<Material>,
-    /// The tone mapping effect of item icons (`Graphics::render_icon`), once
-    /// one is drawn.
-    pub icon_effect: Option<Effect>,
-    /// Meshes loaded from files, by where they were found (file or asset source).
-    pub loaded: std::collections::HashMap<crate::assets::Origin, Mesh>,
-    /// Material handles survive geometry eviction; reloading must preserve
-    /// user shader edits and must not allocate another material/texture set.
-    pub file_materials: std::collections::HashMap<crate::assets::Origin, Vec<Material>>,
-    /// The textures each glTF file's materials use, by image index in the
-    /// file (shared images included): kept with `file_materials`, freed by
-    /// `Graphics::unload_mesh`.
-    pub file_textures: std::collections::HashMap<crate::assets::Origin, Vec<crate::texture::Texture>>,
-    /// Images that glTF files take from files of their own, by where those
-    /// files were found (see `gltf::Loaded::image_sources`): many models
-    /// share them, and the same name in two asset sources is two images.
-    pub shared_images: std::collections::HashMap<SharedImage, crate::texture::Texture>,
-    /// Materials loaded from glTF files, by their name in the file, with
-    /// what they were made from (`Graphics::loaded_materials`).
-    pub loaded_materials: std::collections::HashMap<String, Vec<(Material, MaterialDesc)>>,
 }
 
 /// What the parts of a mesh are called.
@@ -2146,9 +2081,9 @@ impl Assets3D {
         parts.map_or(&[], |p| &p.keys)
     }
 
-    /// Notes what the materials of `parts` are called in their file.
-    fn name_parts(&mut self, slot: usize, parts: &[(std::ops::Range<u32>, Material)]) {
-        let names: Box<[String]> = parts.iter().map(|(_, m)| self.file_material_name(*m)).collect();
+    /// Notes what the materials of the parts of the mesh in `slot` are
+    /// called in their file (empty: no name).
+    fn name_parts(&mut self, slot: usize, names: Box<[String]>) {
         let named = names.iter().any(|name| !name.is_empty()).then(|| {
             let keys = names.iter().map(|name| part_key(name)).collect();
             std::sync::Arc::new(PartNames { names, keys })
@@ -2162,108 +2097,13 @@ impl Assets3D {
         self.mesh_parts[slot] = named;
     }
 
-    /// The name in its file of a material loaded from one (empty: none).
-    fn file_material_name(&self, material: Material) -> String {
-        self.loaded_materials
-            .iter()
-            .find(|(_, list)| list.iter().any(|(m, _)| *m == material))
-            .map_or_else(String::new, |(name, _)| name.clone())
-    }
-
-    /// The file `material` came from now calls it `name` and describes it
-    /// as `desc`.
-    fn rename_file_material(&mut self, material: Material, name: &str, desc: MaterialDesc) {
-        for list in self.loaded_materials.values_mut() {
-            list.retain(|(m, _)| *m != material);
-        }
-        self.loaded_materials.retain(|_, list| !list.is_empty());
-        if !name.is_empty() {
-            let list = self.loaded_materials.entry(name.to_string()).or_default();
-            list.push((material, desc));
-        }
-    }
-
     /// A known array retains its white fallback even after its slot is reused.
     fn knows_array(&self, array: TextureArray) -> bool {
         self.arrays_live.was_made(array.id)
             && self
                 .arrays
-                .get((array.id & crate::handle::INDEX_MASK) as usize)
+                .get((array.id & ponko_base::slots::INDEX_MASK) as usize)
                 .is_some_and(|current| current.id != array.id || *current == array)
-    }
-
-    /// Calls `f` with the id and estimated bytes of every live handle of
-    /// `class` (`Graphics::asset_handles`); bytes as `inventory` counts them.
-    pub(crate) fn records(
-        &self,
-        class: crate::inventory::AssetClass,
-        textures_live: &crate::handle::SlotLiveSet,
-        mut f: impl FnMut(u32, u64),
-    ) {
-        use crate::inventory::{AssetClass, mip_chain_bytes};
-        match class {
-            AssetClass::RenderTarget => {
-                for t in self.render_targets.iter().filter(|t| textures_live.contains(t.id)) {
-                    f(t.id, u64::from(t.width()) * u64::from(t.height()) * 8);
-                }
-            }
-            AssetClass::TextureArray => {
-                for a in self.arrays.iter().filter(|a| self.arrays_live.contains(a.id)) {
-                    f(a.id, mip_chain_bytes(a.width, a.height, 4) * u64::from(a.layers));
-                }
-            }
-            AssetClass::Mesh => {
-                for (slot, _) in self.bounds.iter().enumerate().filter(|(_, b)| b.1 >= 0.0) {
-                    let id = self.mesh_ids.id_in(slot);
-                    f(id, self.mesh_bytes.get(slot).copied().unwrap_or(0));
-                }
-            }
-            AssetClass::GpuBuffer => {
-                for (slot, &len) in self.gpu_buffers.iter().enumerate().filter(|(_, l)| **l > 0) {
-                    let id = self.gpu_buffer_ids.id_in(slot);
-                    f(id, u64::from(len) * 16);
-                }
-            }
-            AssetClass::Material => self.materials_live.ids().for_each(|id| f(id, 0)),
-            AssetClass::Shader => self.shaders_live.ids().for_each(|id| f(id, 0)),
-            AssetClass::Effect => self.effects_live.ids().for_each(|id| f(id, 0)),
-            AssetClass::Compute => self.computes_live.ids().for_each(|id| f(id, 0)),
-            AssetClass::Texture | AssetClass::Sound => {}
-        }
-    }
-
-    /// Live 3D handles by class, counted from the tables that decide
-    /// whether each handle is live (`Ctx::asset_inventory`).
-    /// Freed ones aren't counted; `textures_live` says which render
-    /// targets are.
-    pub(crate) fn inventory(&self, textures_live: &crate::handle::SlotLiveSet) -> [crate::inventory::AssetCount; 8] {
-        use crate::inventory::{AssetClass, mip_chain_bytes};
-        let count = |class, live: usize, bytes: u64| crate::inventory::AssetCount { class, live, bytes };
-        // Render targets are linear HDR: 8 bytes a pixel.
-        let live_targets = self.render_targets.iter().filter(|t| textures_live.contains(t.id));
-        let targets: u64 = live_targets
-            .clone()
-            .map(|t| u64::from(t.width()) * u64::from(t.height()) * 8)
-            .sum();
-        let arrays: u64 = self
-            .arrays
-            .iter()
-            .filter(|a| self.arrays_live.contains(a.id))
-            .map(|a| mip_chain_bytes(a.width, a.height, 4) * u64::from(a.layers))
-            .sum();
-        let meshes = self.bounds.iter().filter(|&&(_, r)| r >= 0.0).count();
-        let buffers = self.gpu_buffers.iter().filter(|&&len| len > 0).count();
-        let buffer_bytes: u64 = self.gpu_buffers.iter().map(|&len| u64::from(len) * 16).sum();
-        [
-            count(AssetClass::RenderTarget, live_targets.count(), targets),
-            count(AssetClass::TextureArray, self.arrays_live.len(), arrays),
-            count(AssetClass::Material, self.materials_live.len(), 0),
-            count(AssetClass::Shader, self.shaders_live.len(), 0),
-            count(AssetClass::Mesh, meshes, self.mesh_bytes.iter().sum()),
-            count(AssetClass::GpuBuffer, buffers, buffer_bytes),
-            count(AssetClass::Effect, self.effects_live.len(), 0),
-            count(AssetClass::Compute, self.computes_live.len(), 0),
-        ]
     }
 
     /// Mesh `id`'s bounds, unless there's no such mesh or it was freed.
@@ -2344,6 +2184,18 @@ pub(crate) fn linear(c: Color) -> [f32; 4] {
         }
     };
     [lin(c.r), lin(c.g), lin(c.b), c.a]
+}
+
+/// Linear light back to sRGB.
+pub(crate) fn to_srgb(linear: f32) -> f32 {
+    // Exact for white, which the formula misses by a rounding step.
+    if linear == 1.0 {
+        1.0
+    } else if linear <= 0.003_130_8 {
+        linear * 12.92
+    } else {
+        1.055 * linear.powf(1.0 / 2.4) - 0.055
+    }
 }
 
 #[cfg(test)]
@@ -2496,50 +2348,6 @@ mod tests {
             ndc.x.abs() < 1e-4 && ndc.y.abs() < 1e-4 && (0.0..1.0).contains(&ndc.z),
             "{ndc}"
         );
-    }
-}
-
-/// Where a glTF image shared between models came from: the cache key of
-/// `Assets3d::shared_images`.
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
-pub(crate) enum SharedImage {
-    /// An image file of its own.
-    Image(crate::assets::Origin),
-    /// An ORM image made from a metallic-roughness and an occlusion image
-    /// (either can be missing).
-    Orm(Option<crate::assets::Origin>, Option<crate::assets::Origin>),
-}
-
-impl SharedImage {
-    /// The files it was made from.
-    pub(crate) fn files(&self) -> impl Iterator<Item = &crate::assets::Origin> {
-        let (a, b) = match self {
-            Self::Image(file) => (Some(file), None),
-            Self::Orm(m, o) => (m.as_ref(), o.as_ref()),
-        };
-        a.into_iter().chain(b)
-    }
-
-    /// The key of a glTF image source (`gltf::Loaded::image_sources`): an
-    /// asset name, or `orm:<name>|<name>` with an empty name for a missing
-    /// image. Each name is keyed by the source that has it, so a model from
-    /// one source shares images only with models whose images came from
-    /// the same place. `None` if a name is in no source.
-    pub(crate) fn of(sources: &crate::assets::SharedSources, image_source: &str) -> Option<Self> {
-        let locate = |name: &str| sources.locate(name);
-        match image_source.strip_prefix("orm:").and_then(|rest| rest.split_once('|')) {
-            Some((m, o)) => {
-                let part = |name: &str| {
-                    if name.is_empty() {
-                        Some(None)
-                    } else {
-                        locate(name).map(Some)
-                    }
-                };
-                Some(Self::Orm(part(m)?, part(o)?))
-            }
-            None => locate(image_source).map(Self::Image),
-        }
     }
 }
 

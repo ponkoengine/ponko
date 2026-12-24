@@ -296,6 +296,7 @@ impl Editor {
             || self.code_wanted.is_some()
             || !matches!(self.helper, crate::playing::Helper::Unasked)
             || self.running.left.is_some()
+            || self.menus.styles.asking.is_some()
     }
 
     /// The Files panel has the keys in this frame.

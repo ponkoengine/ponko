@@ -495,8 +495,7 @@ impl Ctx {
         if let Some(level) = self.world.get::<LevelRoot>(root) {
             for &e in &level.entities {
                 if let Some(o) = self.world.get::<LevelObject>(e) {
-                    let key = o.properties.str("iid").map_or_else(|| o.id.to_string(), str::to_string);
-                    out.push((key, vec![o.class.clone(), o.name.clone()], e));
+                    out.push((o.key(), vec![o.class.clone(), o.name.clone()], e));
                 }
             }
         }

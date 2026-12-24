@@ -144,7 +144,7 @@ impl Backend {
         };
         WindowState {
             physical_size: {
-                let size = crate::window::surface_size(&self.window);
+                let size = crate::render::surface_size(&self.window);
                 UVec2::new(size.width, size.height)
             },
             scale_factor: self.window.scale_factor() as f32,
@@ -199,7 +199,7 @@ pub(super) fn monitor_info(m: &MonitorHandle, primary: Option<&MonitorHandle>) -
         scale_factor: m.scale_factor() as f32,
         refresh_millihertz: m.refresh_rate_millihertz(),
         modes: m.video_modes().map(|v| video(&v)).collect(),
-        variable_refresh: super::refresh_range::of_monitor(m),
+        variable_refresh: crate::render::refresh_range::of_monitor(m),
     }
 }
 /// The attributes the first window is created with, so it opens with

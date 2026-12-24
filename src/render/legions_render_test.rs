@@ -16,7 +16,6 @@
 use super::batch::SpriteInstance;
 use super::gpu::{GpuTexture, Renderer, SpritePass, sprite_pipeline};
 use super::render_test_support::*;
-use crate::camera::views::Camera2DFrame;
 use crate::ctx::Ctx;
 use crate::prelude::*;
 use crate::render::shader_code::ShaderDevice as _;
@@ -149,7 +148,7 @@ impl Rig {
     fn shot(&self, ctx: &mut Ctx, size: (u32, u32)) -> (Image, usize, usize) {
         let device = &self.gpu.device;
         ctx.place_cameras();
-        let frame = Camera2DFrame::of(&ctx.camera, None);
+        let frame = ctx.camera.frame(None);
         let (sprites, batches) = ctx.gfx.draw_list.finish();
         let counts = (sprites.len(), batches.len());
         let instances = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {

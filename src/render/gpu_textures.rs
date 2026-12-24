@@ -8,7 +8,7 @@
 //! stand-in (what a freed texture always showed).
 
 use super::gpu::GpuTexture;
-use crate::handle::{INDEX_BITS, INDEX_MASK, SlotIds};
+use ponko_base::slots::{INDEX_BITS, INDEX_MASK, SlotIds};
 
 struct Slot {
     texture: GpuTexture,
