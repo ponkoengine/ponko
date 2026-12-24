@@ -264,7 +264,6 @@ static void setup(PonkoCtx* ctx, void* user) {
         CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_BASELINE, PONKO_GPU_FEATURE_TEMPORAL_ANTIALIASING, &on) == PONKO_OK && on);
         CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_BASELINE, PONKO_GPU_FEATURE_DECALS, &on) == PONKO_OK && !on);
         CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_DESKTOP, PONKO_GPU_FEATURE_GLOBAL_ILLUMINATION, &on) == PONKO_OK && on);
-        CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_DESKTOP, PONKO_GPU_FEATURE_METALFX_SPATIAL_UPSCALING, &on) == PONKO_OK && !on);
         CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_DESKTOP, PONKO_GPU_FEATURE_FRAME_GENERATION, &on) == PONKO_OK && on);
         CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_DESKTOP, 14, &on) == PONKO_INVALID_ARGUMENT);
         CHECK(ponko_gpu_tier_report(PONKO_GPU_TIER_DESKTOP, NULL, 0, &len) == PONKO_OK);

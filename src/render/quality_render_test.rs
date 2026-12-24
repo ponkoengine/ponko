@@ -371,6 +371,8 @@ fn ctx_scene_size(ctx: &Ctx) -> (u32, u32) {
 fn a_scaled_scene_is_the_same_picture_at_the_windows_size() {
     let Some(mut f) = Fixture::new() else { return };
     f.ctx.scene3d.lighting.shadows = false;
+    // The stretch: the temporal upscaler has tests of its own.
+    f.ctx.scene3d.post.upscaler = crate::render::Upscaler::Bilinear;
     let full = f.draw();
     assert_eq!(f.renderer.scene_size(), Some((W, H)));
     assert!(!f.renderer.scales_output(), "no extra pass at scale 1");
@@ -419,6 +421,8 @@ fn a_scaled_scene_is_the_same_picture_at_the_windows_size() {
 fn a_new_size_or_mode_keeps_smaas_compiled_shaders() {
     let Some(mut f) = Fixture::new() else { return };
     f.ctx.scene3d.post.anti_aliasing = AntiAliasing::Smaa;
+    // The stretch keeps SMAA; the temporal upscaler replaces it.
+    f.ctx.scene3d.post.upscaler = crate::render::Upscaler::Bilinear;
     let first = f.draw();
     let compiled = f.renderer.smaa_pipeline();
     assert!(compiled.is_some());

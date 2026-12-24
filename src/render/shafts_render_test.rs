@@ -569,29 +569,20 @@ fn a_moving_camera_matches_the_march_frame_by_frame() {
 }
 
 #[test]
-fn the_temporal_upscalers_match_the_march() {
-    for upscaler in [Upscaler::Fsr, Upscaler::MetalFxTemporal, Upscaler::Temporal] {
-        // Twice the side: the frame is drawn at half of it, and a quarter
-        // of that leaves the pass blocks of 4 x 4 of 128 x 128 pixels.
-        let Some(mut ctx) = shaft_game_at(2 * SHOT, 1) else {
-            return;
-        };
-        ctx.scene3d.post.upscaler = upscaler;
-        ctx.scene3d.post.render_scale = 0.5;
-        if upscaler == Upscaler::Temporal {
-            ctx.scene3d.post.anti_aliasing = AntiAliasing::Taa;
-        }
-        let feature = match upscaler {
-            Upscaler::Fsr => crate::render::GpuFeature::FsrUpscaling,
-            Upscaler::MetalFxTemporal => crate::render::GpuFeature::MetalFxTemporalUpscaling,
-            _ => crate::render::GpuFeature::TemporalAntialiasing,
-        };
-        if !ctx.gfx.gpu_capabilities().is_some_and(|c| c.available(feature)) {
-            eprintln!("skipped {upscaler:?}: not on this GPU");
-            continue;
-        }
-        assert_matches_march(&mut ctx, 24, &format!("{upscaler:?}"));
+fn the_temporal_upscaler_matches_the_march() {
+    // Twice the side: the frame is drawn at half of it, and a quarter
+    // of that leaves the pass blocks of 4 x 4 of 128 x 128 pixels.
+    let Some(mut ctx) = shaft_game_at(2 * SHOT, 1) else {
+        return;
+    };
+    ctx.scene3d.post.upscaler = Upscaler::Temporal;
+    ctx.scene3d.post.render_scale = 0.5;
+    let feature = crate::render::GpuFeature::TemporalAntialiasing;
+    if !ctx.gfx.gpu_capabilities().is_some_and(|c| c.available(feature)) {
+        crate::render::render_test_support::skip("no temporal upscaler on this GPU");
+        return;
     }
+    assert_matches_march(&mut ctx, 24, "temporal");
 }
 
 #[test]

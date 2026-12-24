@@ -1705,7 +1705,7 @@ mod reference_workflow {
     }
 
     /// The files that may open a GPU device themselves, and why.
-    const OWN_DEVICE: [(&str, &str); 15] = [
+    const OWN_DEVICE: [(&str, &str); 14] = [
         ("crates/ponko_render/src/render/gpu.rs", "the engine's own device"),
         (
             "crates/ponko_render/src/render/shared_gpu.rs",
@@ -1752,10 +1752,6 @@ mod reference_workflow {
         (
             "crates/ponko_render/src/render/hdr_output.rs",
             "a surface on a bare CAMetalLayer needs an adapter compatible with it; no adapter goes through no_gpu",
-        ),
-        (
-            "crates/ponko_render/src/render/dlss.rs",
-            "opens the window's GPU on a Vulkan instance with the extensions NGX asks for (made from wgpu-hal);              without NGX, which is the usual case, it steps aside and says so",
         ),
         (
             "tests/common/picture.rs",

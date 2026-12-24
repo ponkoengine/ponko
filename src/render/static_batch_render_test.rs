@@ -10,7 +10,7 @@ use crate::d3::{Camera as Camera3D, PointLight as PointLight3D, SpotLight as Spo
 use crate::prelude::*;
 use crate::render::traffic;
 use crate::render::{
-    AntiAliasing, GpuFeature, InstanceBatch, InstanceBatchOptions, InstanceLevel, MaterialDesc, Mesh, MeshData, Model,
+    GpuFeature, InstanceBatch, InstanceBatchOptions, InstanceLevel, MaterialDesc, Mesh, MeshData, Model,
 };
 use crate::three::occlusion::OcclusionGrid;
 use crate::three::paths::PathCall;
@@ -335,7 +335,7 @@ impl BatchRig {
         let mut frame = std::mem::take(&mut self.frame);
         frame.lod = ctx.scene3d.lod;
         frame.occlusion = self.grid.take();
-        frame.motion.enabled = ctx.scene3d.post.anti_aliasing == AntiAliasing::Taa;
+        frame.motion.enabled = ctx.scene3d.post.reads_motion(self.renderer.window_render_scale_cap);
         let mut skins = SkinFrame::default();
         if self.skins {
             crate::three::joints::pose_skeletons(&mut ctx.world, &mut skins, &ctx.gfx.assets3d);
