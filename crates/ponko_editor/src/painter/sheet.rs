@@ -86,6 +86,11 @@ impl<'s> Tiles<'s> {
 
     /// Adds the tile `gid`, turned as it says, over `at`.
     pub fn add(&mut self, gid: u32, at: Rect, tint: Color32) {
+        self.add_lying(gid, at, tint, false);
+    }
+
+    /// The same on a map of hexagons, or not: they turn by 60°.
+    pub fn add_lying(&mut self, gid: u32, at: Rect, tint: Color32, hexagons: bool) {
         let number = cells::tile(gid);
         let Some(which) = self
             .sets
@@ -107,11 +112,17 @@ impl<'s> Tiles<'s> {
         for (x, y) in [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)] {
             let mut u = if has(cells::FLIP_X) { 1.0 - x } else { x };
             let mut v = if has(cells::FLIP_Y) { 1.0 - y } else { y };
-            if has(cells::FLIP_D) {
+            if has(cells::FLIP_D) && !hexagons {
                 (u, v) = (v, u);
             }
+            let mut pos = pos2(at.left() + x * at.width(), at.top() + y * at.height());
+            if hexagons {
+                let by = |flip: u32, degrees: f32| if has(flip) { degrees } else { 0.0 };
+                let turn = by(cells::FLIP_D, 60.0) + by(cells::TURN_120, 120.0);
+                pos = at.center() + eframe::egui::emath::Rot2::from_angle(turn.to_radians()) * (pos - at.center());
+            }
             mesh.vertices.push(Vertex {
-                pos: pos2(at.left() + x * at.width(), at.top() + y * at.height()),
+                pos,
                 uv: pos2(
                     (from.x as f32 + u * tile.x as f32) / whole.x.max(1) as f32,
                     (from.y as f32 + v * tile.y as f32) / whole.y.max(1) as f32,

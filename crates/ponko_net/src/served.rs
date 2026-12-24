@@ -276,7 +276,6 @@ const DROPPED_HISTORY_LIMIT: u8 = 7;
 /// assert!(!server.has_player());
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct ServeOptions {
     /// Player slots (1 to [`MAX_SERVED_PLAYERS`]; default 64). The server's
     /// own player, if it has one, takes slot 0.

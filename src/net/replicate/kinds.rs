@@ -32,6 +32,17 @@ pub(crate) trait KindAccess: Send + Sync {
     /// Client, interpolated kinds: sets every buffered entity's value to
     /// what it was its buffer's delay before server time `remote_now`.
     fn sample(&self, _world: &mut World, _remote_now: f64) {}
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
+    /// Whether it is shown between received values.
+    fn is_interpolated(&self) -> bool {
+        false
+    }
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
+    /// Whether what it shows at server time `remote_now` is the newest value
+    /// that came.
+    fn shows_newest(&self, _world: &World, _e: Entity, _remote_now: f64) -> bool {
+        true
+    }
     /// Client: forgets the entity's buffered values (it became ours, or the
     /// component went away).
     fn unbuffer(&self, _world: &mut World, _e: Entity) {}
@@ -53,6 +64,12 @@ pub(crate) struct Kind {
 impl Kind {
     pub(crate) fn words(&self) -> usize {
         self.specs.len()
+    }
+
+    /// Whether it is one of the engine's transforms.
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
+    pub(crate) fn is_transform(&self) -> bool {
+        self.type_id.is_some() && self.places()
     }
 
     /// Whether it may say where an entity is: a transform, or something
@@ -155,11 +172,30 @@ impl<T: Replicate + Component + Copy> KindAccess for Interpolated<T> {
         true
     }
     fn sample(&self, world: &mut World, remote_now: f64) {
-        world.query::<(&NetBuffer<T>, &mut T)>().for_each(|(b, value)| {
+        let show = |(b, value): (&NetBuffer<T>, &mut T)| {
             if let Some(s) = b.buffer.sample(remote_now) {
                 *value = s.value.0;
             }
-        });
+        };
+        #[cfg(any(feature = "physics", feature = "physics3d"))]
+        if super::smoothing::is_transform::<T>() {
+            // What is simulated here is where it is simulated.
+            let shown = world.query::<(&NetBuffer<T>, &mut T)>();
+            return shown.filter::<ponko_ecs::Without<super::near::Ahead>>().for_each(show);
+        }
+        world.query::<(&NetBuffer<T>, &mut T)>().for_each(show);
+    }
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
+    fn is_interpolated(&self) -> bool {
+        true
+    }
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
+    fn shows_newest(&self, world: &World, e: Entity, remote_now: f64) -> bool {
+        let Some(NetBuffer { buffer }) = world.get::<NetBuffer<T>>(e) else {
+            return true;
+        };
+        let shown = remote_now - buffer.config().delay;
+        buffer.latest_time().is_none_or(|newest| newest <= shown)
     }
     fn unbuffer(&self, world: &mut World, e: Entity) {
         world.remove::<NetBuffer<T>>(e);

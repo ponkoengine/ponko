@@ -84,7 +84,6 @@ pub struct Unseen {
 /// The answer of [`Ctx::why_not_visible`]. As text it is "visible", or the
 /// reasons, one a line.
 #[derive(Debug, Clone, PartialEq, Default)]
-#[non_exhaustive]
 pub struct Visibility {
     /// Everything that keeps it off the screen, the first to change first;
     /// none if it is on it.
@@ -339,14 +338,7 @@ impl Ctx {
                 Some(turned(&t, crate::sprite_slice::sprite_box(&self.gfx.resized, s, slice)))
             }
             // Its turn and size don't count.
-            None => tiles.map(|m| {
-                Rect::new(
-                    0.0,
-                    0.0,
-                    m.size.x as f32 * m.tile_size.x,
-                    m.size.y as f32 * m.tile_size.y,
-                )
-            }),
+            None => tiles.map(TileMap::bounds),
         };
         let layers = world.get::<RenderLayers>(e).copied().unwrap_or_default();
         let parallax = world.get::<Parallax>(e).copied();

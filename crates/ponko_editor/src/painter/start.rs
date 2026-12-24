@@ -14,7 +14,7 @@ use crate::editor::Editor;
 use crate::log::Level as Weight;
 use crate::maps::guess::{self, Cuts};
 use crate::maps::sets::{self, Set};
-use crate::maps::{self, Change, Map, block, look, terrain};
+use crate::maps::{self, Change, Map, block, look, shape, terrain};
 use crate::project::{AssetKind, Project};
 use crate::{live, manifest, settings, thumbnails};
 
@@ -93,6 +93,17 @@ fn make(editor: &mut Editor, id: Option<Id>, name: &str) -> Result<(), String> {
     let called = project.free_name(MAPS, &title, ".tmj");
     let file = project.file(&called);
     let mut map = Map::new(set.tile());
+    if let Some(picture) = set.image().and_then(|image| thumbnails::open_image(&image).ok()) {
+        let by = Cuts {
+            tile: set.tile(),
+            margin: set.margin(),
+            spacing: set.spacing(),
+        };
+        let shape = guess::shape(&picture, by, name);
+        if !shape.is_square() {
+            map.set_shape(shape, shape::cell_for(shape, set.tile()));
+        }
+    }
     let first = map.add_set(&file, &tiles, count);
     settings::write_file(&file, &map.text(false)).map_err(|e| e.to_string())?;
     let id = id.filter(|&id| file_of(&level.doc, id).is_some());

@@ -139,6 +139,8 @@ pub(super) struct Fit {
     pub bleed: bool,
     /// Left stays left, whatever the language.
     pub sides: bool,
+    /// It said "no padding": the room of its style isn't for it.
+    pub bare: bool,
 }
 
 /// What the edges of the window take from a node that bleeds, in UI units:
@@ -479,6 +481,7 @@ impl UiLayout {
             right: length(right),
             bottom: length(bottom),
         };
+        self.fit.bare = [left, top, right, bottom] == [0.0; 4];
         self
     }
 

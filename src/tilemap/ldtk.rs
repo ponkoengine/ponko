@@ -376,6 +376,7 @@ pub(super) fn read(text_: &str, path: &str, wanted: Option<&str>, reader: &mut R
         size: (px / cell).ceil().as_uvec2(),
         infinite: false,
         cell_size: Vec2::splat(cell),
+        shape: super::TileShape::Square,
         background: level
             .get("__bgColor")
             .or_else(|| level.get("bgColor"))

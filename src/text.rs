@@ -169,7 +169,6 @@ impl Default for TextShadow {
 /// from `TextParams::default()` and chain the `with_*` methods (or set the
 /// public fields on a mutable value).
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct TextParams {
     /// The font to draw with.
     pub font: Font,
