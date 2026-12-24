@@ -102,7 +102,20 @@ fn one_line(value: &Value, room: usize) -> Option<String> {
 /// A number as JSON with the digits an `f32` really has: 0.3, not
 /// 0.30000001192092896.
 pub fn num(value: f32) -> Value {
-    let short = value.to_string().parse::<f64>().unwrap_or(0.0);
+    // With up to six digits there is only one shortest: thousands that are
+    // moved needn't be written out for it.
+    let one = match value.abs() {
+        size if size < 1e3 => 1e3,
+        size if size < 1e4 => 1e2,
+        size if size < 1e5 => 1e1,
+        _ => 1.0,
+    };
+    let round = (f64::from(value) * one).round() / one;
+    let short = if round as f32 == value && round.abs() < 1e6 {
+        round
+    } else {
+        value.to_string().parse::<f64>().unwrap_or(0.0)
+    };
     serde_json::Number::from_f64(short).map_or(Value::from(0.0), Value::Number)
 }
 
@@ -134,5 +147,11 @@ mod tests {
     fn numbers_keep_the_digits_they_have() {
         assert_eq!(num(0.3).to_string(), "0.3");
         assert_eq!(nums(&[1.0, -2.25]).to_string(), "[1.0,-2.25]");
+        for i in -4000..4000 {
+            for by in [0.001_f32, 0.0137, 0.25, 7.3, 33.33, 1000.1] {
+                let v = i as f32 * by;
+                assert_eq!(num(v), Value::from(v.to_string().parse::<f64>().unwrap()), "{v}");
+            }
+        }
     }
 }

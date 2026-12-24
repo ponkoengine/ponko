@@ -23,20 +23,61 @@ pub(crate) fn to_json<T: Serialize + ?Sized>(value: &T) -> Result<Value, String>
 
 /// The value `json` holds, from [`to_json`] or a file made by hand.
 pub(crate) fn from_json<T: DeserializeOwned>(json: Value) -> Result<T, String> {
-    let read = if has_special(&json) {
-        T::deserialize(Reader(json))
+    read_json(&json)
+}
+
+/// [`from_json`] from a value to keep. The error starts with the field that
+/// doesn't fit, if one can be told.
+pub(crate) fn read_json<T: DeserializeOwned>(json: &Value) -> Result<T, String> {
+    read(json).map_err(|why| match misfit::<T>(json, &why) {
+        Some(field) => format!("`{field}`: {why}"),
+        None => why,
+    })
+}
+
+fn read<T: DeserializeOwned>(json: &Value) -> Result<T, String> {
+    let read = if has_special(json) {
+        T::deserialize(Reader(json.clone()))
     } else {
-        serde_json::from_value(json)
+        T::deserialize(json)
     };
     read.map_err(|err| err.to_string())
 }
 
-/// [`from_json`] from a value to keep.
-pub(crate) fn read_json<T: DeserializeOwned>(json: &Value) -> Result<T, String> {
-    if has_special(json) {
-        return from_json(json.clone());
+/// The field (`one_way`, `shape.radius`) that makes `json` fail with `why`.
+/// Serde doesn't say, but without that field the error is another one. Not
+/// looked for among very many fields: each costs a read of the whole.
+fn misfit<T: DeserializeOwned>(json: &Value, why: &str) -> Option<String> {
+    let (mut at, mut names) = (String::new(), Vec::new());
+    while let Some(Value::Object(fields)) = json.pointer(&at) {
+        let mut found = None;
+        if fields.len() > 100 {
+            break;
+        }
+        for name in fields.keys() {
+            let mut without = json.clone();
+            if let Some(Value::Object(fields)) = without.pointer_mut(&at) {
+                fields.remove(name);
+            }
+            let now = read::<T>(&without).err();
+            // Required fields: which one is missing says nothing about this one.
+            let missing = |why: &str| why.starts_with("missing field");
+            if now.as_deref() == Some(why) || missing(why) && now.as_deref().is_some_and(missing) {
+                continue;
+            }
+            // Two: one of them is the tag that says how to read the others.
+            if found.replace(name).is_some() {
+                found = None;
+                break;
+            }
+        }
+        let Some(name) = found else { break };
+        at = format!("{at}/{}", name.replace('~', "~0").replace('/', "~1"));
+        names.push(name.as_str());
     }
-    T::deserialize(json).map_err(|err| err.to_string())
+    // An unknown field's name is in the error already.
+    let named = names.last().is_some_and(|name| why.contains(&format!("`{name}`")));
+    (!named && !names.is_empty()).then(|| names.join("."))
 }
 
 pub(crate) fn f32_json(v: f32) -> Value {

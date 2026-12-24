@@ -90,13 +90,18 @@ fn sprite_shaders_follow_the_hook_contract() {
         "@group(3) @binding(0) var<uniform> mine: vec4<f32>;\nfn fragment(p: SpritePixel) -> vec4<f32> { return mine; }",
     );
     assert!(binding.contains("may not declare bindings"), "{binding}");
-    // A trailing comma and any parameter name are fine.
+    // `vec3f` is another type; `vec4f` is `vec4<f32>` itself.
+    assert!(error_for("fn fragment(p: SpritePixel) -> vec3f { return p.color.rgb; }").contains("wrong signature"));
+    // A trailing comma, any parameter name and the short type names are fine.
     Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.gfx
             .try_create_sprite_shader(
                 "ok.wgsl",
                 "fn fragment(pixel: SpritePixel,) -> vec4<f32> { return pixel.tint; }",
             )
+            .unwrap();
+        ctx.gfx
+            .try_create_sprite_shader("short.wgsl", "fn fragment(p: SpritePixel) -> vec4f { return p.color; }")
             .unwrap();
     });
 }

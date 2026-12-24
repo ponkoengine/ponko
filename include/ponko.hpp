@@ -3520,7 +3520,8 @@ public:
         const std::int64_t x0 = cell((center.x - radius) * v_.inv_cell), y0 = cell((center.y - radius) * v_.inv_cell);
         const std::int64_t x1 = cell((center.x + radius) * v_.inv_cell), y1 = cell((center.y + radius) * v_.inv_cell);
         const Entry* e = entries();
-        if ((x1 - x0 + 1) * (y1 - y0 + 1) > std::int64_t(v_.len)) {
+        // Compared without multiplying: the widest box has 2^64 cells, more than fit.
+        if (x1 - x0 + 1 > std::int64_t(v_.len) / (y1 - y0 + 1)) {
             for (std::size_t i = 0; i < v_.len; ++i)
                 if (length_squared(e[i].position - center) <= r2) f(e[i]);
             return;
@@ -11174,7 +11175,7 @@ public:
     /// there (Rust `SkinOf`), binding joints by name.
     void set_skin_of(entity e, entity skeleton) { detail::check(ponko_ctx_set_skin_of(raw_, e, skeleton)); }
     /// Keeps `e`'s transform on joint `j` of `skeleton`, moved by `offset`
-    /// in the joint's space (Rust `AttachToJoint`).
+    /// along the joint's axes, in the units of `skeleton`'s entity (Rust `AttachToJoint`).
     void attach_to_joint(entity e, entity skeleton, std::size_t j, const transform3d& offset) {
         detail::check(ponko_ctx_attach_to_joint(raw_, e, skeleton, j, &offset));
     }
