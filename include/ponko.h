@@ -1390,6 +1390,7 @@ typedef enum PonkoUiCellKind {
   PONKO_UI_CELL_FLAG,
   PONKO_UI_CELL_COLOR,
   PONKO_UI_CELL_TEXTURE,
+  PONKO_UI_CELL_ROWS,
 } PonkoUiCellKind;
 
 typedef enum PonkoUiLengthKind {
@@ -1965,6 +1966,40 @@ enum PonkoPress
 };
 #ifndef __cplusplus
 typedef uint32_t PonkoPress;
+#endif // __cplusplus
+
+enum PonkoUiPin
+#ifdef __cplusplus
+  : uint32_t
+#endif // __cplusplus
+ {
+  PONKO_UI_PIN_NONE = 0,
+  PONKO_UI_PIN_TOP_LEFT,
+  PONKO_UI_PIN_TOP,
+  PONKO_UI_PIN_TOP_RIGHT,
+  PONKO_UI_PIN_LEFT,
+  PONKO_UI_PIN_CENTER,
+  PONKO_UI_PIN_RIGHT,
+  PONKO_UI_PIN_BOTTOM_LEFT,
+  PONKO_UI_PIN_BOTTOM,
+  PONKO_UI_PIN_BOTTOM_RIGHT,
+};
+#ifndef __cplusplus
+typedef uint32_t PonkoUiPin;
+#endif // __cplusplus
+
+enum PonkoUiDevice
+#ifdef __cplusplus
+  : uint32_t
+#endif // __cplusplus
+ {
+  PONKO_UI_DEVICE_IN_USE = 0,
+  PONKO_UI_DEVICE_POINTER,
+  PONKO_UI_DEVICE_TOUCH,
+  PONKO_UI_DEVICE_CONTROLLER,
+};
+#ifndef __cplusplus
+typedef uint32_t PonkoUiDevice;
 #endif // __cplusplus
 
 typedef struct PonkoAccess PonkoAccess;
@@ -4158,6 +4193,14 @@ typedef struct PonkoUiSounds {
   float gap;
 } PonkoUiSounds;
 
+typedef struct PonkoUiRows {
+  const char *const *columns;
+  size_t column_count;
+  const struct PonkoUiCell *cells;
+  const uint64_t *keys;
+  size_t row_count;
+} PonkoUiRows;
+
 typedef struct PonkoUiCell {
   uint32_t kind;
   const char *text;
@@ -4165,6 +4208,7 @@ typedef struct PonkoUiCell {
   double number;
   struct PonkoColor color;
   struct PonkoTexture texture;
+  const struct PonkoUiRows *rows;
 } PonkoUiCell;
 
 typedef struct PonkoUiNavigation {
@@ -4278,6 +4322,12 @@ typedef struct PonkoUiLayout {
   const char *const *grid_row_names;
   size_t grid_row_name_count;
   const char *grid_area;
+  uint32_t pin;
+  struct PonkoVec2 offset;
+  bool fill_width;
+  bool fill_height;
+  bool bleed;
+  bool mirrored;
 } PonkoUiLayout;
 
 typedef struct PonkoUiPaint {
@@ -11264,6 +11314,18 @@ enum PonkoStatus ponko_ctx_ui_action_row(struct PonkoCtx *ctx,
                                          uint64_t screen,
                                          const char *name,
                                          int64_t *out_row);
+
+enum PonkoStatus ponko_ctx_ui_action_rows(struct PonkoCtx *ctx,
+                                          uint64_t target,
+                                          uint64_t screen,
+                                          const char *name,
+                                          size_t *out_rows,
+                                          size_t capacity,
+                                          size_t *out_count);
+
+enum PonkoStatus ponko_ctx_ui_device(struct PonkoCtx *ctx, uint64_t target, uint32_t *out_device);
+
+enum PonkoStatus ponko_ctx_ui_set_device(struct PonkoCtx *ctx, uint64_t target, uint32_t device);
 
 enum PonkoStatus ponko_ctx_ui_dropped_row(struct PonkoCtx *ctx,
                                           uint64_t target,

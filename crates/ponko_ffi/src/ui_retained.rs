@@ -25,6 +25,7 @@ use ponko::ui::UiEvent;
 use ponko::ui::UiId;
 use ponko::ui::UiLayout;
 use ponko::ui::UiPaint;
+use ponko::ui::UiPin;
 use ponko::ui::UiTheme;
 use ponko::ui::UiWidget;
 use ponko::ui::unstable_taffy::{
@@ -537,6 +538,51 @@ pub struct PonkoUiLayout {
     pub grid_row_name_count: usize,
     /// Optional area name for all four placement edges. Null leaves numeric placement.
     pub grid_area: *const c_char,
+    /// A `PonkoUiPin`: out of the flow, at one place of its parent, inside the
+    /// parent's padding. Default none.
+    pub pin: u32,
+    /// How far right and down of its pin it is. Alone it pins to the top left.
+    pub offset: PonkoVec2,
+    /// As wide as the parent lets it: in a row, the room its neighbours leave.
+    pub fill_width: bool,
+    /// As high as the parent lets it: in a column, the room its neighbours leave.
+    pub fill_height: bool,
+    /// A pinned node or a screen's root goes to the edges of the window, also
+    /// under a phone's notch; what is in it stays clear of that.
+    pub bleed: bool,
+    /// Whether left and right change places in a language written from right
+    /// to left. Default true.
+    pub mirrored: bool,
+}
+
+/// Where a node is pinned in its parent (Rust `UiPin`).
+/// ```
+/// assert_eq!(ponko_ffi::PonkoUiPin::PONKO_UI_PIN_BOTTOM_RIGHT as u32, 9);
+/// ```
+#[allow(non_camel_case_types)] // C names
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PonkoUiPin {
+    /// Not pinned.
+    PONKO_UI_PIN_NONE = 0,
+    /// The top left corner.
+    PONKO_UI_PIN_TOP_LEFT,
+    /// The middle of the top side.
+    PONKO_UI_PIN_TOP,
+    /// The top right corner.
+    PONKO_UI_PIN_TOP_RIGHT,
+    /// The middle of the left side.
+    PONKO_UI_PIN_LEFT,
+    /// The middle.
+    PONKO_UI_PIN_CENTER,
+    /// The middle of the right side.
+    PONKO_UI_PIN_RIGHT,
+    /// The bottom left corner.
+    PONKO_UI_PIN_BOTTOM_LEFT,
+    /// The middle of the bottom side.
+    PONKO_UI_PIN_BOTTOM,
+    /// The bottom right corner.
+    PONKO_UI_PIN_BOTTOM_RIGHT,
 }
 
 /// A node's looks, independent of layout (Rust `UiPaint`).
@@ -719,6 +765,12 @@ pub extern "C" fn ponko_ui_layout_default() -> PonkoUiLayout {
         grid_row_names: std::ptr::null(),
         grid_row_name_count: 0,
         grid_area: std::ptr::null(),
+        pin: 0,
+        offset: PonkoVec2 { x: 0.0, y: 0.0 },
+        fill_width: false,
+        fill_height: false,
+        bleed: false,
+        mirrored: true,
     }
 }
 
@@ -1155,16 +1207,47 @@ unsafe fn layout_style(l: &PonkoUiLayout) -> Result<Style, Failure> {
     Ok(style)
 }
 
-/// The style for an optional C layout (null is the default).
+/// Every pin in C's order, from 1.
+const PINS: [UiPin; 9] = [
+    UiPin::TopLeft,
+    UiPin::Top,
+    UiPin::TopRight,
+    UiPin::Left,
+    UiPin::Center,
+    UiPin::Right,
+    UiPin::BottomLeft,
+    UiPin::Bottom,
+    UiPin::BottomRight,
+];
+
+/// The layout for an optional C layout (null is the default).
 ///
 /// # Safety
 /// `layout` is null or a readable layout whose arrays and UTF-8 string pointers are valid.
-pub(crate) unsafe fn style_or_default(layout: *const PonkoUiLayout) -> Result<Style, Failure> {
+pub(crate) unsafe fn layout_or_default(layout: *const PonkoUiLayout) -> Result<UiLayout, Failure> {
     // SAFETY: caller contract.
-    match unsafe { layout.as_ref() } {
-        Some(layout) => unsafe { layout_style(layout) },
-        None => Ok(UiLayout::auto().into_unstable_style()),
+    let Some(l) = (unsafe { layout.as_ref() }) else {
+        return Ok(UiLayout::auto());
+    };
+    // SAFETY: caller contract.
+    let mut layout = UiLayout::unstable_custom(unsafe { layout_style(l)? });
+    if l.pin != 0 {
+        layout = layout.pin(pick(&PINS, l.pin - 1, "unknown PonkoUiPin")?);
     }
+    let (x, y) = (l.offset.x, l.offset.y);
+    if !(x.is_finite() && y.is_finite()) {
+        return Err(invalid("a layout's offset must be finite"));
+    }
+    if (x, y) != (0.0, 0.0) {
+        layout = layout.offset(x, y);
+    }
+    if l.fill_width {
+        layout = layout.fill_width();
+    }
+    if l.fill_height {
+        layout = layout.fill_height();
+    }
+    Ok(layout.bleed(l.bleed).mirrored(l.mirrored))
 }
 
 fn paint_to_c(p: &UiPaint) -> PonkoUiPaint {
@@ -1334,14 +1417,14 @@ pub(crate) unsafe fn add(
         return Err(invalid("output is null"));
     }
     // SAFETY: forwarded caller contract.
-    let style = unsafe { style_or_default(layout)? };
+    let layout = unsafe { layout_or_default(layout)? };
     // SAFETY: as above.
     unsafe {
         with_ui(ctx, target, |ui| {
             let parent = (parent != PONKO_UI_NONE).then(|| existing(ui, parent)).transpose()?;
             let id = match parent {
-                Some(parent) => ui.add_child(parent, widget, UiLayout::unstable_custom(style)),
-                None => ui.add(widget, UiLayout::unstable_custom(style)),
+                Some(parent) => ui.add_child(parent, widget, layout),
+                None => ui.add(widget, layout),
             };
             ui.set_text(id, start.text);
             if let Some(paint) = start.paint {
@@ -1637,10 +1720,10 @@ pub unsafe extern "C" fn ponko_ctx_ui_set_layout(
 ) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
     boundary(|| unsafe {
-        let style = style_or_default(layout)?;
+        let layout = layout_or_default(layout)?;
         with_ui(ctx, target, |ui| {
             let id = existing(ui, id)?;
-            ui.set_layout(id, UiLayout::unstable_custom(style));
+            ui.set_layout(id, layout);
             Ok(())
         })
     })
@@ -1656,13 +1739,11 @@ unsafe fn update_style(
     unsafe {
         with_ui(ctx, target, |ui| {
             let id = existing(ui, id)?;
-            let mut style = ui
-                .node_layout(id)
-                .ok_or_else(|| invalid("UI node has no style"))?
-                .into_unstable_style();
-            f(&mut style)?;
-            prepare_grid_names(&mut style);
-            ui.set_layout(id, UiLayout::unstable_custom(style));
+            let mut layout = ui.node_layout(id).ok_or_else(|| invalid("UI node has no style"))?;
+            let style = layout.unstable_style_mut();
+            f(style)?;
+            prepare_grid_names(style);
+            ui.set_layout(id, layout);
             Ok(())
         })
     }
@@ -2648,19 +2729,13 @@ pub unsafe extern "C" fn ponko_ctx_ui_add_title(
         if out_id.is_null() {
             return Err(invalid("output is null"));
         }
-        let (text, style) = (optional_text(text)?, style_or_default(layout)?);
+        let (text, layout) = (optional_text(text)?, layout_or_default(layout)?);
         with_ui(ctx, target, |ui| {
             if parent == PONKO_UI_NONE {
                 return Err(invalid("a title needs a parent"));
             }
             let parent = existing(ui, parent)?;
-            out(
-                out_id,
-                ui.title(parent, text)
-                    .layout(UiLayout::unstable_custom(style))
-                    .id()
-                    .bits(),
-            )
+            out(out_id, ui.title(parent, text).layout(layout).id().bits())
         })
     })
 }
@@ -2838,8 +2913,8 @@ mod tests {
         let style = unsafe { layout_style(&ponko_ui_layout_default()) }.ok().unwrap();
         assert_eq!(style, UiLayout::auto().into_unstable_style());
         // SAFETY: null selects the default style.
-        let implicit = unsafe { style_or_default(std::ptr::null()) }.ok().unwrap();
-        assert_eq!(implicit, style);
+        let implicit = unsafe { layout_or_default(std::ptr::null()) }.ok().unwrap();
+        assert_eq!(implicit.into_unstable_style(), style);
     }
 
     #[test]
