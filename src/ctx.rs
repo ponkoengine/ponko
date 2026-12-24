@@ -566,6 +566,7 @@ impl Ctx {
         crate::reflect::reflect_skeleton2d(&mut world);
         crate::reflect::reflect_audio_source2d(&mut world);
         crate::reflect::reflect_text2d(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::d2::NavAgent>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::ai::Brain>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::ai::Blackboard>(&mut world);
         #[cfg(feature = "3d")]

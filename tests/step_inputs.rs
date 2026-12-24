@@ -438,6 +438,7 @@ mod physics3d {
                         .insert_resource(NavMesh3D::bake(&[floor], NavBakeSettings::default()).unwrap());
                     let agent = NavAgent3D {
                         destination: Some(vec3(8.0, 0.0, 0.0)),
+                        avoidance: false,
                         ..Default::default()
                     };
                     ctx.world.spawn((
@@ -491,6 +492,7 @@ mod navmesh {
     fn walker(to: Vec3) -> (Transform3D, NavAgent3D) {
         let agent = NavAgent3D {
             destination: Some(to),
+            avoidance: false,
             ..Default::default()
         };
         (Transform3D::at(vec3(-5.0, 0.0, 0.0)), agent)

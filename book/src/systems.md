@@ -170,7 +170,7 @@ framework: they are the ordinary systems above, in the phases above.
 |---|---|---|---|
 | Physics | `step_physics`, `step_physics3d` | `Physics`, added by `Game::physics` / `physics3d` | picks up new, changed and removed bodies, simulates, writes poses and velocities back, sends `CollisionStarted` / `CollisionStopped` |
 | Character motion | inside `step_physics3d` | `Physics` | every `d3::Character` moves by its `velocity` first, then the bodies are simulated |
-| Navigation | `step_navmesh3d` | end of `AfterPhysics`, or where you add it | moves every `d3::NavAgent`'s transform along its path |
+| Navigation | `step_navmesh3d`, `step_nav2d` | end of `AfterPhysics`, or where you add it | moves every `d3::NavAgent`'s and `d2::NavAgent`'s transform along its path |
 | Interpolation | `interpolate_physics`, `interpolate_physics3d` | first in `Frame`, added by `Game::physics` / `physics3d` | between two steps, sets moving bodies' `Transform` to a blend of their last two poses |
 
 What follows from that:
@@ -274,6 +274,7 @@ The functions are in `ponko::systems`; the ids in `Systems` name them for
 | `step_physics` | `Systems::PHYSICS` | `Game::physics` | `Physics` |
 | `step_physics3d` | `Systems::PHYSICS3D` | `Game::physics3d` | `Physics` |
 | `step_navmesh3d` | `Systems::STEP_NAVMESH3D` | always, with `navmesh` | end of `AfterPhysics` |
+| `step_nav2d` | `Systems::STEP_NAV2D` | always | end of `AfterPhysics` |
 | `follow_attachments` | `Systems::FOLLOW_ATTACHMENTS` | always | end of `SimLast` |
 | `expire_lifetimes` | `Systems::EXPIRE_LIFETIMES` | always | end of `SimLast` |
 | `interpolate_physics` | `Systems::INTERPOLATE_PHYSICS` | `Game::physics` | `Frame` |
