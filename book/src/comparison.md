@@ -280,8 +280,8 @@ headless Chromium, Firefox and WebKit (see [Web builds](web.md)). That does not 
 feature works on every browser. Mobile and
 consoles are not currently validated release targets.
 [STABILITY.md](../../STABILITY.md)
-is the compatibility contract: ordinary 0.x minor releases may break the API
-and C ABI, with each break listed under Breaking changes in the CHANGELOG.
+says what to expect of a release: a 0.x release may break the API and the C
+ABI.
 
 Bevy has a broader public contributor/plugin ecosystem; Unity has a much
 longer production history, commercial content/tooling ecosystem and broader

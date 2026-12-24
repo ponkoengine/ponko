@@ -34,13 +34,7 @@ window, the `3d` feature, nothing).
 
 Every call is spelled on its service: `ctx.time.dt()`,
 `ctx.input.key_pressed(Key::Space)`, `ctx.gfx.draw(texture, pos)`,
-`ctx.audio.play(sound)`. Up to 0.1 a few of them were also methods of
-`Ctx` (`ctx.dt()`, `ctx.key_down(k)`, `ctx.key_pressed(k)`,
-`ctx.key_released(k)`, `ctx.mouse_pos()`, `ctx.draw(..)`,
-`ctx.draw_text(..)`, `ctx.load_texture(..)`, `ctx.load_sound(..)`,
-`ctx.play_sound(..)`); 0.2 deprecated them and 0.3 removed them
-([Migrating from 0.2 to 0.3](migrating-to-0.3.md) has the table).
-`ctx.quit()` is the context's own.
+`ctx.audio.play(sound)`. `ctx.quit()` is the context's own.
 
 A few more methods stay on `Ctx` because they use several areas at once:
 `ctx.free(handle)`, `ctx.is_live(handle)` and `ctx.live_counts()` (see

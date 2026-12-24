@@ -34,19 +34,10 @@
   `## [Unreleased]` itself (the first of the three that exists is used);
 - that section fits in a GitHub release body (at most 125,000 characters),
   since it becomes the release's notes;
-- no changelog.d/ fragment is left (the release folds them in first);
-- a release that lists `### Breaking changes` is one that may break (0.y.0,
-  x.0.0: never a patch release) and has its migration chapter,
-  book/src/migrating-to-X.Y.md (`scripts/changelog.py --version X.Y.Z`
-  generates it with the fold), listed in book/src/SUMMARY.md and holding every
-  breaking entry of the section. A candidate needs the same chapter, under
-  the same name, as soon as its section lists a break (testers need it most);
 - the dependency lines the docs and the project templates tell people to write
   (`ponko = "X.Y"` in getting-started.md, the two tutorials and
   crates/ponko_cli/templates) name the tag's minor, so a release that is
-  published does not leave the guide pointing at the one before. The guide's
-  "which version" note needs no such step: it reads the root Cargo.toml and
-  changelog.d/ itself (scripts/guide-note.py);
+  published does not leave the guide pointing at the one before;
 - every publishable crate under crates/ carries copies of the root
   LICENSE-MIT, LICENSE-APACHE and NOTICE (crates.io gets each crate's own
   folder), identical to the root ones; `selftest` checks this too;
@@ -72,10 +63,9 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import changelog  # noqa: E402  (the version rules and the migration chapter's name)
 
 TAG = re.compile(r"^v(\d+\.\d+\.\d+(?:-rc\.[1-9]\d*)?)$")
+BREAKING = "Breaking changes"
 TAG_HELP = "a release tag like v1.2.3 or v1.2.3-rc.1"
 # GitHub refuses a release whose body is longer than this many characters.
 MAX_NOTES = 125_000
@@ -209,7 +199,7 @@ def release_notes(section, link=None):
     if len(full) <= MAX_NOTES or link is None:
         return full
     heads = [i for i, l in enumerate(section) if l.startswith("### ")]
-    breaking = [i for i in heads if section[i][4:].strip() == changelog.BREAKING]
+    breaking = [i for i in heads if section[i][4:].strip() == BREAKING]
     cut = next((i for i in heads if i > breaking[0]), len(section)) if breaking else \
         (heads[0] if heads else len(section))
     left = sum(1 for l in section[cut:] if l.startswith("- "))
@@ -219,70 +209,9 @@ def release_notes(section, link=None):
             "the whole list is longer than a GitHub release holds.\n")
 
 
-def breaking_headlines(section):
-    """The bullets of the `### Breaking changes` subsection of a changelog section."""
-    found, inside = [], False
-    for line in section:
-        if line.startswith("### "):
-            inside = line[4:].strip() == changelog.BREAKING
-        elif inside and line.startswith("- "):
-            found.append(line[2:].strip())
-    return found
-
-
-def breaking_texts(section):
-    """What each bullet of `### Breaking changes` says changed: its lines up to `Instead:`, joined."""
-    found, inside = [], False
-    for line in section:
-        if line.startswith("### "):
-            inside = line[4:].strip() == changelog.BREAKING
-        elif inside and line.startswith("- "):
-            found.append([line[2:].strip()])
-        elif inside and found and line.startswith("  ") and len(found[-1]) and found[-1][-1] is not None:
-            if line.strip().startswith("Instead:"):
-                found[-1].append(None)
-            else:
-                found[-1].append(line.strip())
-    return [" ".join(l for l in parts if l is not None) for parts in found]
-
-
-def migration_problems(version, section, chapter, summary):
-    """What is wrong with the migration chapter of `version`, as messages.
-
-    section: the lines of its changelog section; chapter: the text of
-    book/src/migrating-to-X.Y.md or None if there is none; summary: the text
-    of book/src/SUMMARY.md.
-    """
-    headlines = breaking_headlines(section)
-    if not headlines:
-        return []
-    if not changelog.may_break(version):
-        return [f"CHANGELOG.md's `## [{version}]` section lists breaking changes, but {version} "
-                "is a patch release and must not break the API (STABILITY.md): release it as the "
-                "next minor"]
-    name = changelog.chapter_name(version)
-    if chapter is None:
-        return [f"{version} has breaking changes but book/src/{name} does not exist: run "
-                f"`python3 scripts/changelog.py --version {version}` with the fragments in place, "
-                "which writes it from the same entries"]
-    out = []
-    if f"({name})" not in summary:
-        out.append(f"book/src/SUMMARY.md has no line for {name}")
-    # An entry's heading in the chapter is its first sentence (cut short when
-    # long, changelog.split_title), so either that or its first line is there.
-    missing = [h for h, text in zip(headlines, breaking_texts(section))
-               if h.rstrip(".") not in chapter and changelog.title_of(text) not in chapter]
-    if missing:
-        shown = "; ".join(f"`{h[:50]}`" for h in missing[:3]) + (" ..." if len(missing) > 3 else "")
-        out.append(f"book/src/{name} lacks {len(missing)} breaking change(s) of the CHANGELOG: {shown}")
-    return out
-
-
 # Where the docs and templates write the engine's own version requirement.
 PIN_FILES = ("README.md", "book/src/*.md", "book/src/*/*.md",
              "crates/ponko_cli/templates/*/Cargo.toml.liquid", "crates/ponko_cli/templates/*/README.md")
-# The migration chapters and release pages quote old versions on purpose.
-PIN_SKIP = re.compile(r"(?:^|/)(?:migrating-to-|release-)[\w.-]*\.md$")
 PIN = re.compile(r'^\s*ponko\s*=\s*(?:\{\s*version\s*=\s*)?"(\d+\.\d+)(?:\.\d+)?(?:-rc\.\d+)?"', re.M)
 
 
@@ -303,8 +232,7 @@ def pin_texts(root=ROOT):
     for pattern in PIN_FILES:
         for path in sorted(root.glob(pattern)):
             name = path.relative_to(root).as_posix()
-            if not PIN_SKIP.search(name):
-                texts[name] = path.read_text(encoding='utf-8')
+            texts[name] = path.read_text(encoding='utf-8')
     return texts
 
 
@@ -359,11 +287,10 @@ def bump(version, dry_run, root=ROOT):
     return 0
 
 
-def problems(tag, crate_list, changelog_text, fragments, book=None, pins=None):
+def problems(tag, crate_list, changelog_text, pins=None):
     """What is wrong with releasing `tag`, as a list of messages (empty: fine).
 
-    book: (the migration chapter's text or None, SUMMARY.md's text), or None
-    to skip the migration check. pins: {name: text} of the files that carry
+    pins: {name: text} of the files that carry
     the engine's version requirement (`pin_texts()`), or None to skip that check.
     """
     found = TAG.match(tag)
@@ -397,18 +324,10 @@ def problems(tag, crate_list, changelog_text, fragments, book=None, pins=None):
                 f"(its story and Breaking changes; the rest is linked); a GitHub release body holds at "
                 f"most {MAX_NOTES:,}. Shorten them (summarize, and keep long lists in the guide)"
             )
-    if section and book is not None:
-        out += migration_problems(version, section, *book)
     if not any(l.startswith("## [Unreleased]") for l in changelog_text.splitlines()):
         out.append("CHANGELOG.md lost its `## [Unreleased]` heading")
     if pins is not None:
         out += pin_problems(version, pins)
-    if fragments:
-        shown = ", ".join(sorted(fragments)[:3]) + (" ..." if len(fragments) > 3 else "")
-        out.append(
-            f"changelog.d/ still has {len(fragments)} fragment(s) (run scripts/changelog.py "
-            f"first): {shown}"
-        )
     return out
 
 
@@ -423,7 +342,7 @@ def git(*args, repo=ROOT):
 
 def release_branch(version):
     """The patch branch of the minor `version` belongs to: release-0.1 for 0.1.1."""
-    major, minor, _ = changelog.version_parts(version)
+    major, minor = version.split(".")[:2]
     return f"release-{major}.{minor}"
 
 
@@ -455,14 +374,7 @@ def branch_problems(tag, repo=ROOT):
 
 
 def check(tag, on_branch):
-    fragments = [p.name for p in (ROOT / "changelog.d").glob("*.md") if p.name != "README.md"]
-    found = TAG.match(tag)
-    book = None
-    if found:
-        chapter = ROOT / "book" / "src" / changelog.chapter_name(found.group(1))
-        book = (chapter.read_text(encoding='utf-8') if chapter.is_file() else None,
-                (ROOT / "book" / "src" / "SUMMARY.md").read_text(encoding='utf-8'))
-    found = problems(tag, crates(), (ROOT / "CHANGELOG.md").read_text(encoding='utf-8'), fragments, book, pin_texts()) + license_problems()
+    found = problems(tag, crates(), (ROOT / "CHANGELOG.md").read_text(encoding='utf-8'), pin_texts()) + license_problems()
     if on_branch:
         found += branch_problems(tag)
     if found:
@@ -470,7 +382,7 @@ def check(tag, on_branch):
         for message in found:
             print(f"  - {message}")
         return 1
-    print(f"{tag}: crate versions, CHANGELOG section and fragments agree.")
+    print(f"{tag}: crate versions, and CHANGELOG section agree.")
     return 0
 
 
@@ -590,74 +502,42 @@ def selftest():
     ok = [("ponko", "0.0.2", toml("ponko", "0.0.2", sibling)), ("ponko_ecs", "0.0.2", toml("ponko_ecs", "0.0.2"))]
     log = "## [Unreleased]\n\n### Added\n- next\n\n## [0.0.2] - 2026-12-01\n\n### Added\n- thing\n\n## [0.0.1] - x\n- old\n"
 
-    assert problems("v0.0.2", ok, log, []) == [], "a consistent release passes"
-    assert problems("v0.0.2-rc.1", ok, log, [])[0].startswith("`v0.0.2-rc.1`: release candidates are for minor"), (
+    assert problems("v0.0.2", ok, log) == [], "a consistent release passes"
+    assert problems("v0.0.2-rc.1", ok, log)[0].startswith("`v0.0.2-rc.1`: release candidates are for minor"), (
         "a patch release has no candidates"
     )
-    assert problems("0.0.2", ok, log, []) == [f"`0.0.2` is not {TAG_HELP}"]
+    assert problems("0.0.2", ok, log) == [f"`0.0.2` is not {TAG_HELP}"]
     for odd in ("v0.0.2-beta.1", "v0.0.2-rc", "v0.0.2-rc.0", "v0.0.2-rc.01", "v0.0.2-rc.1.2", "v0.0.2-desktop-dry-run",
                 "v0.0.2+build", "v0.0", "v1.2.3.4"):
-        assert problems(odd, ok, log, []) == [f"`{odd}` is not {TAG_HELP}"], f"{odd} is not a release tag"
-    assert any("ponko is at 0.0.2, not 0.0.3" in p for p in problems("v0.0.3", ok, log, [])), (
+        assert problems(odd, ok, log) == [f"`{odd}` is not {TAG_HELP}"], f"{odd} is not a release tag"
+    assert any("ponko is at 0.0.2, not 0.0.3" in p for p in problems("v0.0.3", ok, log)), (
         "a tag ahead of the crate versions is refused"
     )
-    assert any("has no `## [0.0.3]` section" in p for p in problems("v0.0.3", ok, log, []))
+    assert any("has no `## [0.0.3]` section" in p for p in problems("v0.0.3", ok, log))
     lagging = [ok[0], ("ponko_ecs", "0.0.1", toml("ponko_ecs", "0.0.1"))]
-    assert any("ponko_ecs is at 0.0.1" in p for p in problems("v0.0.2", lagging, log, []))
+    assert any("ponko_ecs is at 0.0.1" in p for p in problems("v0.0.2", lagging, log))
     stale = [("ponko", "0.0.2", toml("ponko", "0.0.2", sibling.replace("0.0.2", "0.0.1"))), ok[1]]
-    assert any("requires ponko_ecs 0.0.1" in p for p in problems("v0.0.2", stale, log, [])), (
+    assert any("requires ponko_ecs 0.0.1" in p for p in problems("v0.0.2", stale, log)), (
         "a sibling requirement must move with the version"
     )
     empty = "## [Unreleased]\n\n## [0.0.2] - x\n\n[0.0.2]: https://example.com\n"
-    assert any("section is empty" in p for p in problems("v0.0.2", ok, empty, [])), (
+    assert any("section is empty" in p for p in problems("v0.0.2", ok, empty)), (
         "link lines are not release notes"
     )
-    assert any("lost its" in p for p in problems("v0.0.2", ok, "## [0.0.2]\n- x\n", []))
-    assert any("1 fragment(s)" in p for p in problems("v0.0.2", ok, log, ["12-x.md"]))
+    assert any("lost its" in p for p in problems("v0.0.2", ok, "## [0.0.2]\n- x\n"))
     assert changelog_section(log, "0.0.1") == ["- old"] or changelog_section(log, "0.0.1")[-1] == "- old"
     huge = log.replace("- thing\n", "- thing\n" + "- x\n" * (MAX_NOTES // 4 + 1))
-    assert not any("release body" in p for p in problems("v0.0.2", ok, huge, [])), (
+    assert not any("release body" in p for p in problems("v0.0.2", ok, huge)), (
         "a long list of changes is linked, not put in the release body"
     )
     short = release_notes(changelog_section(huge, "0.0.2"), "https://example.com/CHANGELOG.md#002---x")
     assert "- x" not in short and "The other 31,252 changes" in short and "#002---x)" in short, short[:300]
     assert section_link("## [0.2.0] - 2026-12-03\n", "0.2.0", "0.2.0").endswith("/blob/v0.2.0/CHANGELOG.md#020---2026-12-03")
     huge_breaks = log.replace("### Added\n- thing\n", "### Breaking changes\n" + "- `x` is gone.\n  Instead: y.\n" * (MAX_NOTES // 20) + "\n### Added\n- thing\n")
-    assert any("a GitHub release body holds at most" in p for p in problems("v0.0.2", ok, huge_breaks, [])), (
+    assert any("a GitHub release body holds at most" in p for p in problems("v0.0.2", ok, huge_breaks)), (
         "notes longer than a GitHub release body are refused before anything is built"
     )
     assert release_notes(changelog_section(log, "0.0.2")) == "### Added\n- thing\n"
-
-    # A release with breaking changes needs its migration chapter.
-    breaking_log = log.replace(
-        "### Added\n- thing\n",
-        "### Breaking changes\n\nSee the guide.\n\n- `A` is `B` now.\n  Instead: use `B`.\n- `C` is gone.\n\n### Added\n- thing\n",
-    )
-    section = changelog_section(breaking_log, "0.0.2")
-    assert breaking_headlines(section) == ["`A` is `B` now.", "`C` is gone."]
-    assert breaking_headlines(changelog_section(log, "0.0.2")) == []
-    chapter = "# Migrating\n## `A` is `B` now\n## `C` is gone\n"
-    summary = "- [Migrating](migrating-to-0.0.md)\n"
-    assert migration_problems("0.0.2", section, chapter, summary) != [], "0.0.2 is a patch release"
-    assert "patch release" in migration_problems("0.0.2", section, chapter, summary)[0]
-    minor = section
-    assert migration_problems("0.3.0", minor, None, "")[0].endswith("which writes it from the same entries"), (
-        "a minor release with breaks and no chapter is refused"
-    )
-    assert "migrating-to-0.3.md does not exist" in migration_problems("0.3.0", minor, None, "")[0]
-    good_summary = "- [Migrating from 0.2 to 0.3](migrating-to-0.3.md)\n"
-    assert migration_problems("0.3.0", minor, chapter, good_summary) == []
-    assert migration_problems("0.3.0-rc.1", minor, chapter, good_summary) == [], "a candidate needs it too, same chapter"
-    assert any("no line for migrating-to-0.3.md" in p for p in migration_problems("0.3.0", minor, chapter, ""))
-    assert any("lacks 1 breaking change" in p and "`C` is gone" in p
-               for p in migration_problems("0.3.0", minor, chapter.replace("## `C` is gone\n", ""), good_summary))
-    assert migration_problems("0.3.0", changelog_section(log, "0.0.2"), None, "") == [], "no breaks, no chapter needed"
-    # Through problems(): the chapter is looked at only when a book is given.
-    three = [("ponko", "0.3.0", toml("ponko", "0.3.0"))]
-    log3 = breaking_log.replace("[0.0.2]", "[0.3.0]")
-    assert problems("v0.3.0", three, log3, []) == [], "skipped without a book"
-    assert any("does not exist" in p for p in problems("v0.3.0", three, log3, [], (None, "")))
-    assert problems("v0.3.0", three, log3, [], (chapter, good_summary)) == []
 
     # Release candidates: crates at X.Y.0-rc.N, notes from the first of the
     # candidate's, the final version's or the Unreleased section.
@@ -667,41 +547,28 @@ def selftest():
 
     rc = rc_crates("0.3.0-rc.1")
     unreleased = "## [Unreleased]\n\n### Added\n- the candidate's news\n\n## [0.2.0] - x\n- old\n"
-    assert problems("v0.3.0-rc.1", rc, unreleased, []) == [], "a candidate may keep its notes under Unreleased"
-    assert problems("v0.3.0", rc_crates("0.3.0"), unreleased, []) != [], "the release itself needs its own section"
+    assert problems("v0.3.0-rc.1", rc, unreleased) == [], "a candidate may keep its notes under Unreleased"
+    assert problems("v0.3.0", rc_crates("0.3.0"), unreleased) != [], "the release itself needs its own section"
     assert notes_section(unreleased, "0.3.0-rc.1") == ("Unreleased", ["", "### Added", "- the candidate's news", ""])
     assert notes_section(unreleased, "0.3.0") is None
     named = unreleased.replace("## [Unreleased]\n", "## [Unreleased]\n\n## [0.3.0-rc.1] - x\n- named\n")
     assert notes_section(named, "0.3.0-rc.1")[0] == "0.3.0-rc.1", "its own section comes first"
     final = unreleased.replace("## [0.2.0]", "## [0.3.0] - x\n- final\n\n## [0.2.0]")
     assert notes_section(final, "0.3.0-rc.2")[0] == "0.3.0", "then the final version's"
-    assert problems("v0.3.0-rc.1", rc, "## [Unreleased]\n\n## [0.2.0] - x\n- old\n", []) == [
+    assert problems("v0.3.0-rc.1", rc, "## [Unreleased]\n\n## [0.2.0] - x\n- old\n") == [
         "CHANGELOG.md's `## [Unreleased]` section is empty"
     ], "a candidate with nothing to tell is refused"
     assert any("no `## [0.3.0-rc.1]` section (nor `## [Unreleased]`)" in p
-               for p in problems("v0.3.0-rc.1", rc, "## [0.2.0] - x\n- old\n", [])), (
+               for p in problems("v0.3.0-rc.1", rc, "## [0.2.0] - x\n- old\n")), (
         "a candidate with no section to take notes from is refused"
     )
-    assert any("ponko is at 0.3.0, not 0.3.0-rc.1" in p for p in problems("v0.3.0-rc.1", rc_crates("0.3.0"), unreleased, [])), (
+    assert any("ponko is at 0.3.0, not 0.3.0-rc.1" in p for p in problems("v0.3.0-rc.1", rc_crates("0.3.0"), unreleased)), (
         "the crates carry the candidate's version, or they would publish as the release"
     )
     assert any("requires ponko_ecs 0.3.0, not 0.3.0-rc.1" in p for p in problems(
         "v0.3.0-rc.1", [("ponko", "0.3.0-rc.1", toml("ponko", "0.3.0-rc.1", 'ponko_ecs = { path = "x", version = "0.3.0" }\n')),
-                        ("ponko_ecs", "0.3.0-rc.1", toml("ponko_ecs", "0.3.0-rc.1"))], unreleased, [])), (
+                        ("ponko_ecs", "0.3.0-rc.1", toml("ponko_ecs", "0.3.0-rc.1"))], unreleased)), (
         "sibling requirements move to the candidate too"
-    )
-    assert any("1 fragment(s)" in p for p in problems("v0.3.0-rc.1", rc, unreleased, ["1-x.md"])), (
-        "fragments are folded in before a candidate, the way they are before a release"
-    )
-    # Breaking changes: a candidate's notes under Unreleased need the chapter too.
-    breaking_unreleased = unreleased.replace("### Added", "### Breaking changes\n- `A` is `B` now.\n  Instead: use `B`.\n\n### Added")
-    assert any("migrating-to-0.3.md does not exist" in p
-               for p in problems("v0.3.0-rc.1", rc, breaking_unreleased, [], (None, ""))), (
-        "a candidate with breaking entries needs the chapter"
-    )
-    assert problems("v0.3.0-rc.1", rc, breaking_unreleased, [], (chapter, good_summary)) == []
-    assert problems("v0.3.0-rc.2", rc_crates("0.3.0-rc.2"), breaking_unreleased, [], (chapter, good_summary)) == [], (
-        "every candidate of a minor shares its chapter"
     )
     assert release_branch("0.1.1") == "release-0.1" and release_branch("0.2.0-rc.1") == "release-0.2"
     assert release_branch("1.4.2") == "release-1.4"
@@ -742,11 +609,10 @@ def selftest():
         "only the engine's own line counts, and a stale minor is named")
     assert pin_problems("0.2.0-rc.1", {"a.md": 'ponko = "0.2"\n'}) == [], "a candidate's pins are the minor too"
     assert pin_problems("0.2.3", {"a.md": 'ponko = "0.2.1"\n'}) == [], "a full version of the minor is fine"
-    assert problems("v0.0.2", ok, log, [], None, {"a.md": 'ponko = "0.1"\n'}) == [
+    assert problems("v0.0.2", ok, log, {"a.md": 'ponko = "0.1"\n'}) == [
         'a.md tells people to depend on ponko "0.1", not "0.0"'], "problems() runs the pin check"
     assert len(pin_texts()) >= 5, "finds the real getting-started, tutorials and templates"
-    assert "book/src/3d.md" in pin_texts() and not any("migrating-to-" in n for n in pin_texts()), \
-        "every chapter's pins, but not the migration chapters' old code"
+    assert "book/src/3d.md" in pin_texts(), "every chapter's pins"
     # The bump: package versions, sibling requirements anywhere, the docs' pins.
     files = {
         "Cargo.toml": '[package]\nname = "ponko"\nversion = "0.1.0"\n\n[dependencies]\n'

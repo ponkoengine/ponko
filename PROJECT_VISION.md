@@ -166,8 +166,8 @@ No arbitrary release dates or blanket promises for every issue.
 
 ## Compatibility and contribution
 
-[STABILITY.md](STABILITY.md) is authoritative for public APIs, semver,
-MSRV, C ABI, saved worlds, MCP contracts, platforms and determinism within its
+[STABILITY.md](STABILITY.md) is authoritative for public APIs, MSRV,
+the C ABI, saved worlds, platforms and determinism within its
 stated scope. Ponko is at 0.x, where a minor release may break things, but
 every break is listed with its replacement. When a proposal conflicts with a
 contract, document the conflict and prefer an additive design; name any
