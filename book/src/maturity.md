@@ -29,7 +29,7 @@ are written in `STABILITY.md`; here they are again:
   `python3 scripts/maturity.py` fails when a chapter or a top-level module
   has no level, and regenerates the list and the module docs (`--write`).
 
-Chapters: 0 proven, 100 tested, 17 experimental.
+Chapters: 0 proven, 101 tested, 17 experimental.
 
 ## Chapters
 
@@ -113,6 +113,7 @@ Chapters: 0 proven, 100 tested, 17 experimental.
 | [Randomness, determinism and saving](determinism.md) | **tested** | Ember Hop's autopilot gives the same result on Linux, macOS and Windows with `physics-determinism` | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
 | [Spatial queries](spatial.md) | **tested** | none (the Legions showcase uses it) | a reference game that uses it |
 | [Pathfinding with flow fields](pathfinding.md) | **tested** | none (the Legions showcase uses it) | a reference game that uses it |
+| [Fog of war](fog.md) | **tested** | none | a reference game that uses it, and the picture on Windows, Linux and the web |
 | [Game AI: behaviour trees and utility scoring](ai.md) | **tested** | none: the reference games keep their AI state by hand | a reference game that uses it |
 | [Declared system access](system-access.md) | **tested** | none | a reference game that uses it |
 | [Parallel systems](parallel-systems.md) | **tested** | none | a reference game that uses it |
@@ -184,6 +185,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::error` | **tested** | [When something fails: reading the message](errors.md) |
 | `ponko::events` | **tested** | [Events: messages between systems](events.md) |
 | `ponko::flow` | **tested** | [Pathfinding with flow fields](pathfinding.md) |
+| `ponko::fog` | **tested** | [Fog of war](fog.md) |
 | `ponko::game` | **tested** | [Systems and the frame](systems.md) |
 | `ponko::gfx` | **tested** | [Drawing](drawing.md) |
 | `ponko::handle` | **tested** | [Handles: freeing what you made](handles.md) |

@@ -147,6 +147,7 @@ not measured again.
 | `determinism.md` | 0.2.1 | `9ea329d7` | an agent | `Rng::unit_vec2` integer disk sampling, `world_hash` order-free sum match the sources; the 0.45 ms hash figure is dated, not re-measured |  |
 | `spatial.md` | — | | | | |
 | `pathfinding.md` | — | | | | |
+| `fog.md` | — | | | | |
 | `ai.md` | 0.2.1 | `9ea329d7` | an agent | node kinds, curves, parallel defaults (all/any), error path format (tests/ai.rs), two inline actions (SmallVec<[Act;2]>) match; "152 bytes plus 24 a node" had no test | #PR |
 | `system-access.md` | — | | | | |
 | `parallel-systems.md` | — | | | | |

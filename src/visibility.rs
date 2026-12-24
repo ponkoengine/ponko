@@ -47,6 +47,8 @@ pub enum Why {
     Disabled,
     /// It, or something above it, is hidden.
     Hidden,
+    /// The team on the screen doesn't see it in the fog of war.
+    InFog,
     /// Nothing on it can be drawn.
     NothingToDraw,
     /// It has no transform, or one of the other dimension.
@@ -421,6 +423,14 @@ fn switched_off(world: &World, e: Entity) -> Vec<Unseen> {
     look(Why::Hidden, "hidden", "set_hidden", &|e| {
         world.get::<Hidden>(e).map(|h| h.itself)
     });
+    if crate::fog::hides(world, e) {
+        out.push(Unseen {
+            why: Why::InFog,
+            text: "nobody of the team on the screen sees it in the fog of war: `FogPicture` says whose fog is shown"
+                .into(),
+            entity: e,
+        });
+    }
     out
 }
 

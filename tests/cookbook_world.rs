@@ -7,6 +7,7 @@
 use ponko::actions::InputEvent;
 use ponko::assets::AssetGroup;
 use ponko::d2::*;
+use ponko::fog::{FogLook, FogOfWar, FogPicture, Team};
 use ponko::prelude::*;
 use ponko::scenario::InputScenario;
 use ponko::tilemap::{LevelObject, LevelOptions};
@@ -363,6 +364,53 @@ fn the_sword_follows_the_hero_and_goes_when_the_hero_does() {
         })
         .run_headless(2);
     assert_eq!(world.query::<&Sword>().count(), 0, "no hero, no sword");
+}
+
+// ANCHOR: unknown_land
+/// 100 by 60 cells of 16 pixels that nobody has seen yet. Once seen, a place
+/// stays as it is.
+fn unknown_land(ctx: &mut Ctx) {
+    ctx.world.insert_resource(FogOfWar::new(uvec2(100, 60), 16.0));
+    let stays = FogLook {
+        remembered: 1.0,
+        saturation: 1.0,
+        ..default()
+    };
+    ctx.world.insert_resource(FogPicture::default().with_look(stays));
+}
+
+fn draw_the_map_in(ctx: &mut Ctx) {
+    let heroes = ctx
+        .world
+        .query::<(&Transform, &Hero)>()
+        .iter()
+        .map(|(t, _)| t.position)
+        .collect::<Vec<_>>();
+    let fog = ctx.world.resource_mut::<FogOfWar>();
+    for at in heroes {
+        fog.reveal(Team(0), at, 120.0);
+    }
+}
+// ANCHOR_END: unknown_land
+
+#[test]
+fn the_map_fills_in_where_the_hero_has_been_and_stays() {
+    let world = Game::new("map", 800, 600)
+        .setup(|ctx| {
+            unknown_land(ctx);
+            ctx.world.spawn((Transform::at(vec2(200.0, 300.0)), Hero));
+        })
+        .sim_system(|ctx: &mut Ctx| {
+            ctx.world
+                .query::<(&mut Transform, &Hero)>()
+                .for_each(|(t, _)| t.position.x += 20.0);
+        })
+        .sim_system(draw_the_map_in)
+        .run_headless(30);
+    let fog = world.resource::<FogOfWar>();
+    let known = |x: f32| fog.explored(Team(0), vec2(x, 300.0));
+    assert!(known(220.0) && known(800.0) && !known(1200.0));
+    assert!(fog.explored_part(Team(0)) < 0.3);
 }
 
 // ANCHOR: debug_draw

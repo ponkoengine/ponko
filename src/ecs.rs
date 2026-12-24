@@ -155,6 +155,8 @@ impl Sprite {
 ///     .run();
 /// ```
 pub fn draw_sprites(ctx: &mut Ctx) {
-    ctx.draw_world_sprites();
-    ctx.draw_world_texts();
+    crate::fog::without_hidden(ctx, |ctx| {
+        ctx.draw_world_sprites();
+        ctx.draw_world_texts();
+    });
 }

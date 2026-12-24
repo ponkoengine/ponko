@@ -51,8 +51,8 @@ impl Curve {
             Curve::Cubic => x * x * x,
             Curve::Sqrt => x.sqrt(),
             Curve::Smooth => x * x * (3.0 - 2.0 * x),
-            Curve::Power(k) => x.powf(k),
-            Curve::Logistic(k) => 1.0 / (1.0 + (-k * (x - 0.5)).exp()),
+            Curve::Power(k) => ponko_base::same_maths::powf(x, k),
+            Curve::Logistic(k) => 1.0 / (1.0 + ponko_base::same_maths::exp(-k * (x - 0.5))),
             Curve::Step(t) => {
                 if x >= t {
                     1.0
