@@ -170,7 +170,7 @@ framework: they are the ordinary systems above, in the phases above.
 |---|---|---|---|
 | Physics | `step_physics`, `step_physics3d` | `Physics`, added by `Game::physics` / `physics3d` | picks up new, changed and removed bodies, simulates, writes poses and velocities back, sends `CollisionStarted` / `CollisionStopped` |
 | Character motion | inside `step_physics3d` | `Physics` | every `d3::Character` moves by its `velocity` first, then the bodies are simulated |
-| Navigation | `step_navmesh3d` | where you add it | moves every `d3::NavAgent`'s transform along its path |
+| Navigation | `step_navmesh3d` | end of `AfterPhysics`, or where you add it | moves every `d3::NavAgent`'s transform along its path |
 | Interpolation | `interpolate_physics`, `interpolate_physics3d` | first in `Frame`, added by `Game::physics` / `physics3d` | between two steps, sets moving bodies' `Transform` to a blend of their last two poses |
 
 What follows from that:
@@ -202,9 +202,9 @@ What follows from that:
   its transform changed by anything else plans again from where it is. A
   kinematic body or a sensor that only *follows* an agent is fine: add the
   navigation step in `BeforePhysics`, and the physics step moves the body to
-  the agent's new place in the same tick (as a teleport). Added after the
-  step (`sim_system`), the body, and every physics query, is one tick
-  behind the agent. To walk a `d3::Character` along a path, ask the mesh
+  the agent's new place in the same tick (as a teleport). Where the engine runs
+  it by itself, after the step, the body, and every physics query, is one
+  tick behind the agent. To walk a `d3::Character` along a path, ask the mesh
   for the path (`NavMesh::find_path`) and set the character's `velocity`
   in `BeforePhysics`; leave `NavAgent` off that entity.
 - **Destinations and obstacles go before the navigation step**, in the
@@ -273,6 +273,8 @@ The functions are in `ponko::systems`; the ids in `Systems` name them for
 | `play_tweens` | `Systems::PLAY_TWEENS` | always | end of `BeforePhysics` |
 | `step_physics` | `Systems::PHYSICS` | `Game::physics` | `Physics` |
 | `step_physics3d` | `Systems::PHYSICS3D` | `Game::physics3d` | `Physics` |
+| `step_navmesh3d` | `Systems::STEP_NAVMESH3D` | always, with `navmesh` | end of `AfterPhysics` |
+| `follow_attachments` | `Systems::FOLLOW_ATTACHMENTS` | always | end of `SimLast` |
 | `expire_lifetimes` | `Systems::EXPIRE_LIFETIMES` | always | end of `SimLast` |
 | `interpolate_physics` | `Systems::INTERPOLATE_PHYSICS` | `Game::physics` | `Frame` |
 | `interpolate_physics3d` | `Systems::INTERPOLATE_PHYSICS3D` | `Game::physics3d` | `Frame` |
@@ -284,8 +286,6 @@ The functions are in `ponko::systems`; the ids in `Systems` name them for
 | `draw_tilemaps` | `Systems::DRAW_TILEMAPS` | always | `Draw` |
 | `draw_sprites` | `Systems::DRAW_SPRITES` | always | `Draw` |
 | `draw_particles` | `Systems::DRAW_PARTICLES` | always | `Draw` |
-| `follow_attachments` | `Systems::FOLLOW_ATTACHMENTS` | you | where you add it |
-| `step_navmesh3d` | `Systems::STEP_NAVMESH3D` | you | where you add it |
 | `apply_net_poses` | | you | where you add it |
 
 In C the ids are `PONKO_SYSTEM_DRAW_SPRITES` and so on; in C++,
@@ -296,6 +296,9 @@ those spellings are gone, so import them from `ponko::systems`
 ([Naming and compatibility](naming.md#the-root-glob)).
 
 ### Replacing a built-in
+
+The built-ins that run at the end of a phase make room by themselves: add one
+where you want it, and the engine's own copy goes, so it still runs once.
 
 `Game::remove` takes a built-in out by its id. Add your own system, or the
 same function in another place (C++ `game::add_builtin`, C

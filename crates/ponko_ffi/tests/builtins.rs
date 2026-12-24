@@ -56,13 +56,15 @@ fn a_removed_builtin_comes_back_in_the_phase_it_is_added_to() {
         assert_eq!(ponko_game_remove(game, PONKO_SYSTEM_DRAW_TILEMAPS), PONKO_OK);
         assert!(!plan(game).contains("draw_tilemaps"));
 
-        // A built-in the engine never adds by itself.
-        assert!(!plan(game).contains("follow_attachments"));
+        // One the engine keeps at the end of a phase: added again, the
+        // engine's own goes.
+        assert!(phase_part(&plan(game), "SimLast").contains("follow_attachments"));
         assert_eq!(
             ponko_game_add_builtin(game, late, PONKO_SYSTEM_FOLLOW_ATTACHMENTS),
             PONKO_OK
         );
         assert!(phase_part(&plan(game), "Late").contains("follow_attachments"));
+        assert_eq!(plan(game).matches("follow_attachments").count(), 1);
 
         assert_eq!(ponko_game_add_builtin(game, late, 999), PONKO_INVALID_ARGUMENT);
         assert!(last_error().contains("PONKO_SYSTEM_"), "{}", last_error());

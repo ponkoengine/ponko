@@ -90,7 +90,8 @@ fn crowd(agents: usize, ticks: u64) -> PonkoNavCrowdStats {
         let g = ponko_game_new(c"crowd".as_ptr(), 1, 1);
         assert_eq!(ponko_game_hot_reload(g, false), PONKO_OK);
         assert_eq!(ponko_game_fixed_hz(g, 60), PONKO_OK);
-        assert_eq!(ponko_game_navmesh3d(g), PONKO_OK);
+        let after = PonkoPhase::PONKO_PHASE_AFTER_PHYSICS as u32;
+        assert_eq!(ponko_game_add_builtin(g, after, PONKO_SYSTEM_STEP_NAVMESH3D), PONKO_OK);
         let user = (&raw mut seen).cast();
         // After the navigation step, in the same tick.
         assert_eq!(

@@ -7,8 +7,7 @@
 
 Health bars over units, turrets on tanks, selection rings, a carried flag:
 entities that should stay at some place relative to another entity. Give
-them an `Attached` component and add the built-in `systems::follow_attachments`
-system after the systems that move things:
+them an `Attached` component, and they follow:
 
 <div class="lang-pair">
 <div>
@@ -27,10 +26,13 @@ system after the systems that move things:
 </div>
 </div>
 
-Without the system nothing goes along with anything; a debug build says so once
-in the log.
+You add no system for it: the engine places them at the end of every tick, after
+your systems and before the frame. If a system of yours needs them in place
+earlier in the tick, add `systems::follow_attachments` before it (in C++
+`game::add_builtin(phase, ponko::systems::follow_attachments)`); the engine then
+doesn't run its own. `Game::remove(Systems::FOLLOW_ATTACHMENTS)` leaves it out.
 
-Every tick, each attached entity's `d2::Transform` gets:
+At the end of a tick, each attached entity's `d2::Transform` gets:
 
 - **position**: the followed entity's position plus `offset`, turned by its
   rotation and stretched by its scale (so flipping a sprite with a negative
@@ -78,7 +80,7 @@ ponko_bench -- attach/`: the steady tick is `(spawn+100 − spawn+10) / 90`,
 machine, run in turns with it (it had no linking to do, so its first tick
 cost no more). Entities without `Attached` cost nothing.
 
-Attachments are a sim system, so they're deterministic, saved with the world
+Attachments are part of the simulation, so they're deterministic, saved with the world
 (`Attached` is reflected) and visible to tools and agents like any other
 component.
 
@@ -88,8 +90,8 @@ component.
 `offset` is a whole transform in the followed entity's space, so the
 attached entity's position, rotation **and** scale are the parent's
 composed with it (a lamp on a post, a sword in a hand, a turret on a tank
-that turns with it). The same `follow_attachments` system places both
-kinds, parents first; chains, loops and despawns work as in 2D.
+that turns with it). Both kinds are placed together,
+parents first; chains, loops and despawns work as in 2D.
 
 ```rust
 # use ponko::prelude::*;
