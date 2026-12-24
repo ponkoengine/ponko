@@ -105,7 +105,7 @@ fn surface(s: Surface) -> Surface {
     let wet = ponko_weather_at(s.world).y * material.uv_transform[1].w;
     if wet > 0.0 {
         let shine = mix(0.45, 0.15, smoothstep(0.3, 0.85, n.y));
-        out.roughness *= mix(1.0, 0.75, wet) / mix(1.0, shine, wet);
+        out.roughness *= mix(1.0, 0.75, wet) / mix(1.0, shine, wet); // rough while dry
     }
     return out;
 }
