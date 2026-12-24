@@ -307,7 +307,12 @@ fn games_reflect_the_builtin_components_by_default() {
     // This file's own derive serde, so they are in too.
     let own = ["Follows", "Shield", "Team"];
     let every = |name: &&str| !own.contains(name) && ponko::reflect::feature_of(name).is_none();
-    let new: Vec<_> = names.iter().copied().filter(every).filter(|n| !EVERY.contains(n)).collect();
+    let new: Vec<_> = names
+        .iter()
+        .copied()
+        .filter(every)
+        .filter(|n| !EVERY.contains(n))
+        .collect();
     assert!(
         new.is_empty(),
         "new engine components {new:?}: add each to EVERY in tests/reflect.rs, or to FEATURE_COMPONENTS in \

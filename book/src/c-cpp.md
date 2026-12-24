@@ -566,7 +566,7 @@ where C++ does the same thing another way:
 | `ponko_entity_bits` | `ponko::bits(entity)`, inline |
 | `ponko_ctx_spawn_level`, `ponko_ctx_spawn_level_without_saved_objects`, `ponko_ctx_spawn_ldtk_level` | `ctx::spawn_level` and `ctx::spawn_ldtk_level` call `ponko_ctx_spawn_level_ex`, which has every option |
 | `ponko_ui_sounds_default` | `ponko::ui::sounds` starts with the same values |
-| `ponko_text3d_default` | `ponko::text3d{}`: its member initializers are the same defaults |
+| `ponko_text2d_default`, `ponko_text3d_default` | `ponko::text2d{}`, `ponko::text3d{}`: their member initializers are the same defaults |
 | `ponko_game_plugin` | `game::plugin(object)`, for any object with `build(ponko::game&)` and an optional `setup(ponko::ctx&)` |
 | `ponko_ctx_spawn_later` | `ctx::spawn_later` calls `ponko_ctx_spawn_later_entity`, so it can return the new entity |
 | `ponko_ctx_cast_ray_filtered`, `ponko_ctx_overlap_ball` (2D) | `ctx::cast_ray_filtered` and `ctx::overlap_ball` call `ponko_ctx_cast_ray2d_ex` and `ponko_ctx_overlap_circle2d_ex`, which also take the `filter2d`'s collision groups |

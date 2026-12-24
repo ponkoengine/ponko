@@ -10098,6 +10098,12 @@ enum PonkoStatus ponko_ctx_text2d(struct PonkoCtx *ctx,
                                   uint64_t entity,
                                   struct PonkoText2D *output);
 
+enum PonkoStatus ponko_ctx_text2d_text(struct PonkoCtx *ctx,
+                                       uint64_t entity,
+                                       char *buffer,
+                                       size_t capacity,
+                                       size_t *length);
+
 enum PonkoStatus ponko_ctx_remove_text2d(struct PonkoCtx *ctx, uint64_t entity);
 
 struct PonkoText3D ponko_text3d_default(void);
@@ -10156,12 +10162,6 @@ struct PonkoTerrainMaterialDesc ponko_terrain_material_desc(struct PonkoTextureA
                                                             struct PonkoVec2 size);
 
 enum PonkoStatus ponko_ctx_create_texture_array(struct PonkoCtx *ctx,
-enum PonkoStatus ponko_ctx_text2d_text(struct PonkoCtx *ctx,
-                                       uint64_t entity,
-                                       char *buffer,
-                                       size_t capacity,
-                                       size_t *length);
-
                                                 uint32_t width,
                                                 uint32_t height,
                                                 const uint8_t *rgba,

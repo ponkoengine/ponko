@@ -866,6 +866,7 @@ struct text2d {
     float shadow_blur = 0;
     /// A thin soft edge that keeps the letters readable, unless they have an outline or a shadow.
     bool halo = true;
+    /// The text `value` with the defaults above.
     explicit text2d(std::string value = "") : text(std::move(value)) {}
 };
 /// Owned world text, in meters. Settings follow Rust Text3D defaults.
@@ -886,7 +887,6 @@ struct text3d {
 /// Options for ctx::draw_text_ex (Rust `TextParams`): font, size in pixels, color. Start from
 /// text_defaults().
 using text_params = PonkoTextParams;
-    /// The text `value` with the defaults above.
 /// Colors and sizes of the immediate-mode UI widgets (Rust `UiStyle`); start from ui_style_defaults().
 using ui_style = PonkoUiStyle;
 /// A sound handle (Rust `Sound`) from ctx::load_sound, ctx::load_stream or ctx::create_sound. Copyable; free
@@ -12308,6 +12308,18 @@ public:
                        t.shadow, t.shadow_offset, t.shadow_blur, t.halo};
         detail::check(ponko_ctx_set_text2d(raw_, e, t.text.c_str(), &v));
     }
+    /// The text of `e`, or no value when it has none.
+    std::optional<ponko::text2d> text2d(entity e) const {
+        PonkoText2D v{};
+        const PonkoStatus status = ponko_ctx_text2d(raw_, e, &v);
+        if (status == PONKO_NOT_FOUND) return std::nullopt;
+        detail::check(status);
+        ponko::text2d t(detail::read_text([&](char* b, std::size_t n, std::size_t* len) { return ponko_ctx_text2d_text(raw_, e, b, n, len); }));
+        t.font = v.font; t.size = v.size; t.color = v.color; t.z = v.z;
+        t.align = static_cast<text_align>(v.align); t.outline = v.outline; t.outline_width = v.outline_width;
+        t.shadow = v.shadow; t.shadow_offset = v.shadow_offset; t.shadow_blur = v.shadow_blur; t.halo = v.halo;
+        return t;
+    }
     /// Takes the text off `e`; a live entity without one is unchanged.
     void remove_text2d(entity e) { detail::check(ponko_ctx_remove_text2d(raw_, e)); }
     /// Adds or replaces owned SDF text on an entity with a Transform3D.
@@ -12397,18 +12409,6 @@ public:
     }
     /// The languages with a table, the reference language first: for a language menu.
     std::vector<string_language> languages() const {
-    /// The text of `e`, or no value when it has none.
-    std::optional<ponko::text2d> text2d(entity e) const {
-        PonkoText2D v{};
-        const PonkoStatus status = ponko_ctx_text2d(raw_, e, &v);
-        if (status == PONKO_NOT_FOUND) return std::nullopt;
-        detail::check(status);
-        ponko::text2d t(detail::read_text([&](char* b, std::size_t n, std::size_t* len) { return ponko_ctx_text2d_text(raw_, e, b, n, len); }));
-        t.font = v.font; t.size = v.size; t.color = v.color; t.z = v.z;
-        t.align = static_cast<text_align>(v.align); t.outline = v.outline; t.outline_width = v.outline_width;
-        t.shadow = v.shadow; t.shadow_offset = v.shadow_offset; t.shadow_blur = v.shadow_blur; t.halo = v.halo;
-        return t;
-    }
         std::size_t n = 0;
         detail::check(ponko_ctx_strings_language_count(raw_, &n));
         std::vector<string_language> out;

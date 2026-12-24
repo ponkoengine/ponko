@@ -546,10 +546,7 @@ fn immediate_widgets_match_the_retained_ones_at_1x_and_2x() {
     // comparison above sees it.
     let (image, [_, button, _, i_button]) = mixed_screen(&painter, 1.0, 10.0);
     let control = Color::rgb(0.5, 0.1, 0.3).to_rgba8();
-    let (retained, immediate) = (
-        ink(&image, button, 1.0, control),
-        ink(&image, i_button, 1.0, control),
-    );
+    let (retained, immediate) = (ink(&image, button, 1.0, control), ink(&image, i_button, 1.0, control));
     assert!(
         immediate.y < retained.y * 0.7,
         "retained {retained}, immediate {immediate}"

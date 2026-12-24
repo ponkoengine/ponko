@@ -3540,8 +3540,13 @@ static void world_text2d() {
         CHECK(standard.size == sign.size && standard.halo == sign.halo && standard.align == std::uint32_t(sign.align));
         const auto shown = ctx.text2d(e);
         CHECK(shown && shown->text == "Shop" && shown->size == sign.size && shown->halo);
+        PonkoText2D look{};
+        std::size_t length = 0;
+        CHECK(ponko_ctx_text2d(ctx.raw(), e, &look) == PONKO_OK && look.size == sign.size);
+        CHECK(ponko_ctx_text2d_text(ctx.raw(), e, nullptr, 0, &length) == PONKO_OK && length == 4);
         ctx.remove_text2d(e);
         CHECK(!ctx.text2d(e));
+        CHECK(ponko_ctx_text2d_text(ctx.raw(), e, nullptr, 0, &length) == PONKO_NOT_FOUND);
         ctx.remove_audio_source2d(e); // nothing to take off
     });
 }
@@ -6661,6 +6666,7 @@ int main() {
     mods();
     code_mods();
     world_text();
+    world_text2d();
     three_d();
     skeletons();
     crowds();
@@ -6743,4 +6749,3 @@ int main() {
     brain_values_ripples_and_ui_area();
     std::cout << "C++ wrapper tests passed\n";
 }
-    world_text2d();
