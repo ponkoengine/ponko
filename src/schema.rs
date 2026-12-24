@@ -128,7 +128,7 @@ pub struct FieldNotes {
     pub angle: bool,
     /// The kind of file it names: `"image"`, `"model"`, `"sound"`,
     /// `"prefab"`, `"level"`, `"material"`, `"look"`, `"terrain"`, `"skeleton"`, `"font"`, `"shader"`,
-    /// `"text"` or `"tilemap"`.
+    /// `"text"`, `"tilemap"` or `"graph"`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub asset: Option<String>,
     /// What an editor draws in the level to drag it by: `"radius"`,

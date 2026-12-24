@@ -66,7 +66,7 @@ impl App {
         let ctx = ui.ctx().clone();
         self.size = ui.max_rect().size();
         self.editor.update();
-        self.editor.menus.busy = false;
+        self.editor.page_loads = false;
         // What a press begins is never a part of what was typed before.
         if ctx.input(|i| i.pointer.any_pressed()) {
             self.editor.seal();

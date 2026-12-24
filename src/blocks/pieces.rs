@@ -290,7 +290,7 @@ impl Set {
         let look = object.and_then(|object| {
             let path = format!("{}#{object}", self.file);
             let look = ctx.gfx.load_block_mesh(&path);
-            look.map_err(|e| eprintln!("ponko: error: {e}")).ok()
+            look.map_err(|e| ponko_base::say!(Error, "error: {e}")).ok()
         });
         let look = look.map(|(mesh, data, parts)| Arc::new(Look { mesh, data, parts }));
         self.looks.insert(name.to_string(), look.clone());
@@ -320,7 +320,7 @@ impl Set {
                 triangles.map(|t| t.map(corner).to_vec()).filter(real).collect()
             }
             None => grey(name, of).unwrap_or_else(|| {
-                eprintln!("ponko: error: no block is called \"{name}\"{}", {
+                ponko_base::say!(Error, "error: no block is called \"{name}\"{}", {
                     let file = &self.file;
                     if file.is_empty() {
                         String::new()
