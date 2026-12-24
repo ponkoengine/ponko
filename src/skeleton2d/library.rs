@@ -120,6 +120,7 @@ impl Ctx {
     /// image, [`Decode`](crate::error::ErrorKind::Decode) for a file that
     /// isn't a skeleton or an image that doesn't decode.
     pub fn try_load_skeleton2d(&mut self, path: &str) -> Result<Arc<SkeletonData>, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_skeleton2d", path);
         let known = library(&mut self.world);
         if let Some(data) = known.get(path).filter(|_| !known.stand_ins.contains(path)) {
             return Ok(data.clone());
