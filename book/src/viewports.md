@@ -96,7 +96,8 @@ view can turn antialiasing off in its own `Post` instead.
 camera draws. Things are on layer 0 (`RenderLayers::DEFAULT`) unless they
 have a `RenderLayers` component; cameras draw every layer
 (`RenderLayers::ALL`) unless told otherwise. A thing is drawn by a camera
-when their layers share one.
+when their layers share one. That goes for models, sprites, text in the world,
+particles, trails and lines.
 
 <div class="lang-pair">
 <div>

@@ -11,6 +11,7 @@ use glam::Vec3;
 
 use super::particles::ParticleBlend3D;
 use super::{Camera3D, Transform3D};
+use crate::camera::RenderLayers;
 use crate::particles::{ParticleCurve, ParticleGradient};
 use crate::{color::Color, texture::Texture};
 use ponko_ecs::Component;
@@ -229,12 +230,12 @@ impl StripFrame {
         self.runs.clear();
         let (vertices, runs, points) = (&mut self.vertices, &mut self.runs, &mut self.points);
         world
-            .query::<(&Trail3D, &Transform3D)>()
+            .query::<(&Trail3D, &Transform3D, Option<&RenderLayers>)>()
             .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>()
-            .for_each(|(t, at)| {
+            .for_each(|(t, at, layers)| {
                 points.clear();
                 let n = t.points.len();
-                if n == 0 {
+                if n == 0 || !camera.draws(layers) {
                     return;
                 }
                 let lifetime = t.lifetime.max(1e-4);
@@ -253,11 +254,11 @@ impl StripFrame {
                 build(vertices, runs, points, camera, t.texture, t.blend);
             });
         world
-            .query::<(&Line3D, &Transform3D)>()
+            .query::<(&Line3D, &Transform3D, Option<&RenderLayers>)>()
             .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>()
-            .for_each(|(l, at)| {
+            .for_each(|(l, at, layers)| {
                 points.clear();
-                if l.points.len() < 2 {
+                if l.points.len() < 2 || !camera.draws(layers) {
                     return;
                 }
                 let matrix = super::collect::transform_from(at, origin).matrix();
