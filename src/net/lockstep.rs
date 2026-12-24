@@ -1368,7 +1368,10 @@ impl Lockstep {
 
     fn classic_end_tick(&mut self, world: &World, tick: u64) {
         let Some(s) = self.session.as_deref_mut() else { return };
-        if (s.capture_wanted || s.resync_due(tick + 1)) && s.capturing.is_none() {
+        // The ticks before the input delay have no inputs that could be sent:
+        // a joiner starts after them, or everyone would wait for it for ever.
+        let begun = tick + 1 >= u64::from(self.delay);
+        if begun && (s.capture_wanted || s.resync_due(tick + 1)) && s.capturing.is_none() {
             s.capture_wanted = false;
             s.joins += 1;
             let game_only = self.sections.game_only;

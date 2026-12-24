@@ -1254,6 +1254,22 @@ fn a_third_player_joins_a_running_session_and_runs_the_same_world() {
     assert_eq!(host.bytes, stats.bytes);
 }
 
+/// The first `input_delay` ticks have no inputs to send. Players who come
+/// in them (everybody presses Join at once) start after them; they waited
+/// for those inputs, and the whole session for them.
+#[test]
+fn a_player_joins_in_the_first_ticks_of_a_session() {
+    let mut s = Session::started_with(3, 1, |n| n.checksum_every(4).input_delay(8), |n| n.delay = 0).simulated();
+    s.input_len = 4;
+    s.run_to(1);
+    let joiners = [s.add_joiner(|n| n), s.add_joiner(|n| n)];
+    for j in joiners {
+        s.run_peer_to(j, 40);
+        assert_eq!(s.first[j], 8, "from the first tick with inputs");
+    }
+    s.assert_agree();
+}
+
 #[test]
 fn a_join_under_loss_duplication_and_reordering_costs_only_time() {
     third_joins(20, 60, |n| {
