@@ -152,6 +152,7 @@ not measured again.
 | `system-access.md` | — | | | | |
 | `parallel-systems.md` | — | | | | |
 | `headless.md` | — | | | | |
+| `friends.md` | — | | | | |
 | `multiplayer.md` | — | | | | |
 | `replication.md` | — | | | | |
 | `shared-levels.md` | — | | | | |
