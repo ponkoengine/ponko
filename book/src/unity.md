@@ -45,7 +45,10 @@ space.
   shaders that use the same property names: base color and map, normal
   map, metallic and smoothness (packed into glTF's occlusion, roughness
   and metalness image), emission, tiling, cutout, transparency and
-  two-sided, plus occlusion. A custom shader is drawn as plain PBR by the
+  two-sided, plus occlusion. The built-in pipeline's Standard shader (also
+  its Specular setup) reads the same way, its Rendering Mode included:
+  Cutout, Fade and Transparent. A specular map or color doesn't come over:
+  such a material has no metal. A custom shader is drawn as plain PBR by the
   same rules; the report lists the shaders used, so you know which need a
   Ponko [shader](3d.md) of their own.
 - **Textures** from image files, at most as large as their import settings
