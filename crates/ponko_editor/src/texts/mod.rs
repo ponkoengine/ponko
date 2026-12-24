@@ -621,8 +621,35 @@ pub fn rename(editor: &mut Editor, book: &Book, old: &str, new: &str) {
 
 /// Whether `text` begins with letters that are read from the right.
 pub fn is_from_right(text: &str) -> bool {
-    let from_right = |c: char| matches!(c, '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{fefc}');
     text.chars().find(|c| c.is_alphabetic()).is_some_and(from_right)
+}
+
+/// Whether some of its letters are read from the right, which only the
+/// engine can write.
+pub fn has_from_right(text: &str) -> bool {
+    text.chars().any(from_right)
+}
+
+/// One line with its words in the order they are seen in, for the editor's
+/// own letters: those know how to join, but not that Arabic goes on to the
+/// left.
+pub fn in_order(line: &str) -> Cow<'_, str> {
+    if !is_from_right(line) {
+        return line.into();
+    }
+    let mut words: Vec<&str> = line.split(' ').rev().collect();
+    // Words from the left keep their own order among each other.
+    let from_left = |word: &&str| !has_from_right(word) && word.chars().any(char::is_alphanumeric);
+    for run in words.chunk_by_mut(|a, b| from_left(a) && from_left(b)) {
+        if from_left(&run[0]) {
+            run.reverse();
+        }
+    }
+    words.join(" ").into()
+}
+
+fn from_right(c: char) -> bool {
+    matches!(c, '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{fefc}')
 }
 
 /// The languages of the open project, and which of them the levels show.
@@ -709,7 +736,8 @@ impl Texts {
             strings.insert(table);
         }
         strings.set_language(&now.1);
-        stage.engine().world.insert_resource(strings);
+        let font = self.at(&now.1).and_then(|at| self.book.tables[at].font.as_deref());
+        stage.speak(strings, font);
         stage.speaks = Some(now);
     }
 }
@@ -830,5 +858,16 @@ pub fn set_font(editor: &mut Editor, book: &Book, at: usize, font: Option<&str>)
             rearrange::write_files(editor, vec![(table.file.clone(), Some(text.into_bytes()))], label);
         }
         Err(why) => editor.toast(Weight::Error, format!("Nothing was changed. {}: {why}", table.file)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn words_from_the_right_are_turned_and_those_from_the_left_among_them_stay() {
+        assert_eq!(in_order("Play now"), "Play now");
+        assert_eq!(in_order("اب Coin Dash جد"), "جد Coin Dash اب");
     }
 }

@@ -15,6 +15,7 @@ use ponko::assets::{AssetGroup, AssetSource, GroupId, GroupState};
 use ponko::debug::DebugView;
 use ponko::embed::{self, Embedded};
 use ponko::gfx::Graphics;
+use ponko::locale::Strings;
 use ponko::prelude::*;
 use ponko::{d2, d3};
 use serde_json::{Value, json};
@@ -861,7 +862,47 @@ impl Stage {
             // The engine only moves it.
             spot.body = Some(Body::new(d3::Transform::at(at.position), shape));
         }
+        if let Some(at) = spot.solid.filter(|_| entity.has("Text3D")) {
+            spot.body = self.plate(id).map(|shape| Body::new(at, Arc::new(shape)));
+        }
         self.spots.insert(id, spot);
+    }
+
+    /// As much room as the letters of `id` take, to be clicked.
+    fn plate(&mut self, id: Id) -> Option<Shape> {
+        let ctx = self.game.ctx();
+        let text = ctx.world.get::<d3::Text>(Entity::from_bits(id))?;
+        let (mut said, mut font, high) = (text.text.clone(), text.font, text.size);
+        if let Some(strings) = ctx.world.get_resource::<Strings>().filter(|s| s.contains(&said)) {
+            said = strings.get(&said).into_owned();
+            font = strings.font().unwrap_or(font);
+        }
+        const SHARP: f32 = 32.0;
+        let size = ctx.gfx.measure_text_ex(&said, font, SHARP) * (high / SHARP);
+        let mut plate = ponko::render::MeshData::cube(1.0);
+        for point in &mut plate.positions {
+            let whole = Vec3::from(*point) * size.extend(high * 0.05);
+            *point = whole.into();
+        }
+        Shape::new(&plate)
+    }
+
+    /// The languages that signs are written in, and the file of the font
+    /// they have in the current one.
+    pub fn speak(&mut self, mut strings: Strings, font: Option<&str>) {
+        if let Some(Ok(font)) = font.map(|name| self.font(Some(name))) {
+            let language = strings.language().to_string();
+            strings.set_font(&language, font);
+        }
+        self.game.ctx().world.insert_resource(strings);
+        let signs = self.applied.iter().filter(|(_, entity)| entity.has("Text3D"));
+        let signs: Vec<Id> = signs.map(|(id, _)| *id).collect();
+        for id in signs {
+            if let Some(spot) = self.spots.get(&id).cloned() {
+                self.place(id, spot);
+            }
+        }
+        self.frames = self.frames.max(2);
     }
 
     /// Where `id` is, and what it shows there.
@@ -963,7 +1004,15 @@ impl Stage {
         let before = before.unwrap_or_default();
         let is_place = |name: &String| PLACES.contains(&name.as_str());
         let shows = |name: &String| {
-            ["Sprite", "SpriteSlice", "SpriteAnimator", "Model", "TerrainFile"].contains(&name.as_str())
+            [
+                "Sprite",
+                "SpriteSlice",
+                "SpriteAnimator",
+                "Model",
+                "TerrainFile",
+                "Text3D",
+            ]
+            .contains(&name.as_str())
         };
         let seen = |name: &String| is_place(name) || shows(name);
         let empty = Arc::default();

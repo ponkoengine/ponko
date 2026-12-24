@@ -1,6 +1,7 @@
 //! Text that the engine writes in the table, as the game does: what runs
 //! from right to left, which the editor's own letters can't.
 
+use eframe::egui::emath::GuiRounding as _;
 use eframe::egui::{self, Color32, Painter, Pos2, Rect, Shape, TextEdit, Ui, pos2, vec2};
 use ponko::prelude::Vec2 as Point;
 
@@ -17,6 +18,8 @@ const LINE: f32 = 17.0;
 #[derive(Default)]
 pub struct Written {
     stage: Option<Stage>,
+    /// The project it was made for.
+    folder: Option<std::path::PathBuf>,
     /// Why there is none.
     failed: bool,
     body: Option<(Rect, Painter, egui::layers::ShapeIdx)>,
@@ -31,16 +34,16 @@ impl Written {
     pub fn begin(&mut self, ui: &Ui, body: Rect) {
         self.words.clear();
         self.boxes.clear();
-        self.below = body.height();
+        self.below = body.height().ceil();
         let painter = ui.painter().with_clip_rect(body);
         let under = painter.add(Shape::Noop);
         self.body = Some((body, painter, under));
     }
 
     /// Writes one line of `table` in `room`.
-    pub fn add(&mut self, text: &str, room: Rect, table: &Table, text_color: Color32) {
+    pub fn add(&mut self, editor: &Editor, text: &str, room: Rect, table: &Table, text_color: Color32) {
         let Some((body, ..)) = &self.body else { return };
-        let from_right = is_from_right(text);
+        let from_right = table.rtl || is_from_right(text);
         let x = if from_right { room.right() } else { room.left() };
         self.words.push(Words {
             text: text.to_string(),
@@ -48,20 +51,28 @@ impl Written {
             size: LINE,
             color: color(text_color),
             from_right,
-            font: table.font.clone(),
+            font: font_of(editor, table),
             width: Some(room.width()),
         });
     }
 
     fn stage(&mut self, editor: &Editor) -> Option<&mut Stage> {
+        let assets = editor.project.as_ref().map(crate::project::Project::assets_folder);
+        if self.folder != assets {
+            (self.stage, self.failed) = (None, false);
+            self.folder.clone_from(&assets);
+        }
         if self.stage.is_none() && !self.failed {
-            let assets = editor.project.as_ref().map(crate::project::Project::assets_folder);
             let made = editor
                 .gpu
                 .as_ref()
                 .and_then(|gpu| Stage::new(gpu, assets.as_deref()).ok());
             self.failed = made.is_none();
-            self.stage = made;
+            self.stage = made.map(|mut stage| {
+                // Without a font of its own a language is still to be read.
+                stage.engine().gfx.set_system_font_fallback(true);
+                stage
+            });
         }
         self.stage.as_mut()
     }
@@ -78,8 +89,9 @@ impl Written {
     ) -> egui::Response {
         let t = theme(ui);
         // Left is where the text goes on.
+        let turned = is_from_right(text);
         ui.input_mut(|i| {
-            for event in &mut i.events {
+            for event in i.events.iter_mut().filter(|_| turned) {
                 if let egui::Event::Key { key, .. } = event {
                     *key = match *key {
                         egui::Key::ArrowLeft => egui::Key::ArrowRight,
@@ -102,13 +114,14 @@ impl Written {
                 ui.add(edit)
             })
             .inner;
-        let rect = response.rect;
+        // On whole pixels, so that the letters are sharp.
+        let rect = response.rect.round_to_pixels(ui.ctx().pixels_per_point());
         let painter = ui.painter().clone();
         let under = painter.add(Shape::Noop);
         let top = self.below;
         self.boxes.push((rect, painter.clone(), under, top));
         self.below += rect.height();
-        let font = table.font.clone();
+        let font = font_of(editor, table);
         let mut state = TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
         let range = state.cursor.char_range();
         let byte = |index: usize| text.char_indices().nth(index).map_or(text.len(), |(at, _)| at);
@@ -195,13 +208,20 @@ impl Written {
         let size = vec2(wide, self.below);
         let scale = ui.ctx().pixels_per_point();
         let pixels = [(size.x * scale).round() as u32, (size.y * scale).round() as u32];
-        let words = std::mem::take(&mut self.words);
+        let mut words = std::mem::take(&mut self.words);
         let Some(stage) = self.stage(editor).filter(|_| pixels[0] > 7 && pixels[1] > 7) else {
             return;
         };
-        if stage.write(words).is_err() {
-            return;
+        // Fonts for Arabic have high lines: the letters stay in the middle.
+        for words in &mut words {
+            let high = stage.measured(words.font.as_deref(), |gfx, font| {
+                gfx.measure_text_ex(" ", font, LINE).y
+            });
+            words.at.y += (LINE - high) / 2.0;
         }
+        // A broken font is told where its letters are looked for: here the
+        // engine's own takes its place.
+        let _ = stage.write(words);
         let picture = stage.draw(&Camera::default(), pixels, scale, &look(back), Vec::new());
         let busy = stage.is_busy();
         let Some(picture) = picture else { return };
@@ -221,6 +241,12 @@ impl Written {
             ui.ctx().request_repaint();
         }
     }
+}
+
+/// The font of a language, if the project has it.
+fn font_of(editor: &Editor, table: &Table) -> Option<String> {
+    let project = editor.project.as_ref()?;
+    table.font.clone().filter(|font| project.asset(font).is_some())
 }
 
 /// A line in a font of the project.

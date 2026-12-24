@@ -10,7 +10,7 @@ use ponko::locale::PluralCategory;
 use super::written::Written;
 use crate::editor::Editor;
 use crate::icons;
-use crate::texts::{Book, Text, check, examples, is_from_right};
+use crate::texts::{Book, Text, check, examples, has_from_right};
 use crate::theme::{self, size, theme};
 
 /// How the box was left.
@@ -21,7 +21,6 @@ pub enum Went {
     /// By a click somewhere else.
     Stay,
     Down,
-    Up,
     Right,
     Left,
 }
@@ -118,6 +117,14 @@ impl Edit {
         Some((now, format!("{} in {}", self.key, table.title)))
     }
 
+    /// What the file says by now, if somebody else wrote it while this was
+    /// typed.
+    pub fn overtaken<'b>(&self, book: &'b Book) -> Option<&'b Text> {
+        let table = book.tables.get(self.column.checked_sub(1)?)?;
+        let now = table.texts.get(&self.key).filter(|text| !text.is_empty());
+        now.filter(|now| Some(*now) != self.was.as_ref() && **now != self.text())
+    }
+
     /// Draws it over `cell`; how it was left, once it is.
     pub fn ui(
         &mut self,
@@ -167,7 +174,7 @@ impl Edit {
         let many = self.fields.len() > 1;
         let wide = cell
             .width()
-            .max(if many { 330.0 } else { 120.0 })
+            .max(if many { 400.0 } else { 120.0 })
             .min(body.width().max(120.0));
         let at = egui::pos2(cell.left().min(body.right() - wide).max(body.left()), cell.top());
         let area = egui::Area::new(id).order(egui::Order::Foreground).fixed_pos(at);
@@ -182,7 +189,7 @@ impl Edit {
                 ui.set_width(wide - 15.0);
                 ui.spacing_mut().item_spacing.y = 3.0;
                 for (n, (form, text)) in self.fields.iter_mut().enumerate() {
-                    let mut field = |ui: &mut Ui| match table.filter(|t| t.rtl || is_from_right(text)) {
+                    let mut field = |ui: &mut Ui| match table.filter(|t| t.rtl || has_from_right(text)) {
                         Some(table) => written.typed(ui, editor, text, ids[n], table),
                         None => ui.add(text_box(text, ids[n])),
                     };

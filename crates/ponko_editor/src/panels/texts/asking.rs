@@ -57,7 +57,7 @@ impl Asking {
                 let line = widgets::sub_menu(ui, "", "Write Only One…");
                 egui::containers::menu::SubMenu::new().show(ui, &line, |ui| {
                     for (at, table) in book.tables.iter().enumerate().skip(1) {
-                        let title = plain(ui, &table.title, &table.code);
+                        let title = plain(&table.title, &table.code);
                         if widgets::menu_item(ui, "", &title, None, true).clicked() {
                             wish = Some(Wish::Write(csv::write(book, &[0, at])));
                         }
@@ -148,7 +148,7 @@ impl Asking {
                     .iter()
                     .any(|name| name.to_lowercase().contains(&low));
                 if found && !is_there(code) {
-                    let own = plain(ui, own, code);
+                    let own = plain(own, code);
                     rows.push((
                         code,
                         if own == english {
@@ -160,7 +160,8 @@ impl Asking {
                 }
             }
             let typed = search.trim().to_string();
-            if is_code(&typed) && !is_there(&typed) && !rows.iter().any(|(code, _)| code.eq_ignore_ascii_case(&typed)) {
+            // "pol" is Polish, not a code of its own.
+            if is_code(&typed) && !is_there(&typed) && rows.is_empty() {
                 rows.push((&typed, "By its code".into()));
             }
             let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
@@ -298,7 +299,7 @@ impl Asking {
         let Some((old, new, code)) = &self.rename else { return };
         let mut answer = None;
         let closed = widgets::modal(ctx, "another key", 600.0, |ui| {
-            ui.label(RichText::new(format!("Call {old} {new}?")).font(theme::medium(size::TITLE)));
+            ui.label(RichText::new(format!("Rename {old} to {new}?")).font(theme::medium(size::TITLE)));
             ui.add_space(space::S);
             let text = "The languages, levels, prefabs and menus follow. The code doesn't: these lines have to be changed by hand.";
             ui.label(text);
@@ -342,7 +343,11 @@ fn change(ui: &mut Ui, book: &Book, at: usize, key: &str, text: Option<&texts::T
     let (y, wide) = (rect.center().y, rect.width() - 20.0);
     let mut x = rect.left() + 10.0;
     let mut put = |text: &str, share: f32, color: Color32| {
-        let mut job = egui::text::LayoutJob::simple_singleline(text.to_string(), theme::regular(size::SMALL), color);
+        let mut job = egui::text::LayoutJob::simple_singleline(
+            texts::in_order(text).into_owned(),
+            theme::regular(size::SMALL),
+            color,
+        );
         job.wrap = egui::text::TextWrapping::truncate_at_width(wide * share - 10.0);
         let galley = ui.ctx().fonts_mut(|fonts| fonts.layout_job(job));
         ui.painter().galley(pos2(x, y - galley.size().y / 2.0), galley, color);

@@ -23,7 +23,7 @@ inventory::submit! {
             let mut text = if mixed { String::new() } else { own };
             // Return ends it, Shift and Return begin a new line; it grows
             // with what is in it.
-            let key = field.env.texts.and_then(|texts| texts.said(&text)).map(std::borrow::Cow::into_owned);
+            let key = field.env.texts.and_then(|texts| texts.said(&text)).map(|said| crate::texts::in_order(&said).into_owned());
             let globe = field.env.texts.is_some() && !mixed && !field.fixed && (key.is_some() || has_words(&text));
             let edit = TextEdit::multiline(&mut text)
                 .desired_rows(1)

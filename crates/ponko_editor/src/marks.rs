@@ -104,7 +104,11 @@ fn wanted(level: &mut crate::level::Parts, kind: Kind, options: &Options) -> Vec
             Kind::Flat => spot.flat.is_some(),
             Kind::Solid => spot.solid.is_some(),
         });
-        if !there || stage.has_picture(id, entity, picture) || level.hidden.contains(&id) {
+        if !there
+            || stage.has_picture(id, entity, picture)
+            || (kind == Kind::Solid && stage.has_picture(id, entity, "Text3D"))
+            || level.hidden.contains(&id)
+        {
             continue;
         }
         if !options.sounds && entities::icon(entity).0 == icons::SPEAKER_HIGH {

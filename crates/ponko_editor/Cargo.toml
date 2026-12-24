@@ -24,6 +24,8 @@ ponko_cli = { path = "../ponko_cli", version = "0.2.0", default-features = false
 # Changes one line of a project's Cargo.toml and leaves the rest as it is.
 toml_edit = "0.25"
 eframe = { version = "0.37", default-features = false, features = ["accesskit", "default_fonts", "system_fonts", "wayland", "x11", "wgpu_no_default_features"] }
+# The letters of any language, as eframe looks for them.
+egui_system_font_provider = "0.37"
 egui-wgpu = { version = "0.37", default-features = false }
 egui_dock = { version = "0.22", features = ["serde"] }
 rfd = "0.18"

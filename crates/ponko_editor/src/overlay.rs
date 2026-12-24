@@ -320,7 +320,7 @@ pub fn languages(ui: &mut Ui, editor: &mut Editor) {
         }
     };
     for table in &editor.texts.book.tables {
-        let name = panels::texts::plain(ui, &table.title, &table.code);
+        let name = panels::texts::plain(&table.title, &table.code);
         item(ui, &table.code, &name);
     }
     ui.separator();

@@ -673,6 +673,7 @@ impl Editor {
         asset_settings::settle(self, false);
         if let Some(project) = &self.project {
             self.thumbnails.work(&self.ctx, self.gpu.as_ref(), project);
+            self.texts.look(project);
         }
         self.write_files();
         self.go_on_with_sheets();

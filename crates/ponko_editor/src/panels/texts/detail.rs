@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use super::grid::{Act, font_menu, plain, said};
 use crate::editor::Editor;
 use crate::fields::{self, Env, Field};
-use crate::texts::{Book, Note, Problem, State, uses::Place};
+use crate::texts::{Book, Note, Problem, State, in_order, uses::Place};
 use crate::theme::{self, size, space, theme};
 use crate::{icons, widgets};
 
@@ -21,7 +21,7 @@ pub struct Detail {
 }
 
 /// Below this the notes go under the rest.
-const NARROW: f32 = 560.0;
+const NARROW: f32 = 400.0;
 
 pub fn height(width: f32) -> f32 {
     if width < NARROW { 176.0 } else { 128.0 }
@@ -58,7 +58,7 @@ impl Detail {
         let (left, right) = if rect.width() < NARROW {
             inner.split_top_bottom_at_y(inner.bottom() - 58.0)
         } else {
-            let side = (inner.width() * 0.4).clamp(220.0, 380.0);
+            let side = (inner.width() * 0.42).clamp(170.0, 380.0);
             let (left, right) = inner.split_left_right_at_x(inner.right() - side);
             let x = right.left() - 2.0;
             ui.painter().vline(x, rect.y_range(), Stroke::new(1.0, t.line));
@@ -168,7 +168,7 @@ fn about(ui: &mut Ui, editor: &Editor, book: &Book, key: &str, at: usize, fonts:
     ui.horizontal(|ui| {
         ui.label(RichText::new(key).font(theme::medium(size::BODY)).color(t.text));
         ui.label(
-            RichText::new(plain(ui, &table.title, &table.code))
+            RichText::new(plain(&table.title, &table.code))
                 .size(size::SMALL)
                 .color(t.text_faint),
         );
@@ -176,7 +176,7 @@ fn about(ui: &mut Ui, editor: &Editor, book: &Book, key: &str, at: usize, fonts:
     let state = book.state_of(key, at).cloned().unwrap_or_default();
     // The original, for who writes a translation of it.
     if let Some(original) = book.tables[0].text(key).filter(|_| at > 0) {
-        let text = RichText::new(original.line().into_owned()).color(t.text_dim);
+        let text = RichText::new(in_order(&original.line()).into_owned()).color(t.text_dim);
         ui.add(Label::new(text).wrap());
     }
     problems(ui, book, key, (at, &state), fonts, acts);

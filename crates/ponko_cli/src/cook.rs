@@ -72,6 +72,7 @@ cooked files with the same calls (`load_texture(\"bricks.png\")`):
                       validated as the engine compiles it; kept as it is
   Aseprite            hero.aseprite -> hero.json and hero.png, the JSON
                       Array sheet load_aseprite reads (no export step)
+  lang/notes.json     left out: it is for translators, the game never reads it
   anything else       copied
 Results are cached by content (--cache, default target/cook-cache): a second
 cook of unchanged files reads them back. The same input always gives the
@@ -1213,9 +1214,20 @@ fn texture_json_kinds(_: &BTreeMap<String, Vec<u8>>) -> Result<BTreeMap<String, 
     Ok(BTreeMap::new())
 }
 
+/// Whether a file is the editor's notes about the texts beside it.
+fn is_for_translators(name: &str, bytes: &[u8]) -> bool {
+    let format = || {
+        serde_json::from_slice::<serde_json::Value>(bytes).ok()?["format"]
+            .as_str()
+            .map(str::to_string)
+    };
+    name.rsplit('/').next() == Some("notes.json") && format().as_deref() == Some("ponko-text-notes")
+}
+
 /// Cooks `files` ((name, bytes): every asset, named by its path inside the
 /// asset folder) with `config`'s rules. The config file itself
-/// ([`CONFIG`]) is left out of the output. Files are cooked on every core;
+/// ([`CONFIG`]) is left out of the output, and so is what the editor writes
+/// down for translators (`lang/notes.json`). Files are cooked on every core;
 /// the output is sorted by name and the same for the same input. A shader
 /// that doesn't validate, a broken model or sound, or an unreadable image
 /// fails the cook, naming every such file.
@@ -1231,7 +1243,7 @@ pub fn cook_files(files: Vec<(String, Vec<u8>)>, config: &Config, settings: &Set
     let texture_json = texture_json_kinds(&all)?;
     let jobs: Vec<Job> = all
         .iter()
-        .filter(|(name, _)| name.as_str() != CONFIG)
+        .filter(|(name, bytes)| name.as_str() != CONFIG && !is_for_translators(name, bytes))
         .map(|(name, bytes)| Job {
             name,
             bytes,

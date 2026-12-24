@@ -184,7 +184,7 @@ impl TextsPanel {
         let below = if whole.height() < 230.0 {
             0.0
         } else {
-            detail::height(whole.width()).min(whole.height() * 0.45)
+            detail::height(whole.width()).min((whole.height() * 0.45).max(100.0))
         };
         let split = whole.bottom() - below;
         let top = Rect::from_min_max(whole.min, pos2(whole.right(), split));
@@ -208,6 +208,15 @@ impl TextsPanel {
                 .ui(&mut child, editor, book, place, &self.fonts.1, &mut acts);
         }
         ui.advance_cursor_after_rect(whole);
+        if self.grid.has_keys {
+            editor.has_keys(ui.ctx());
+            let (command, shift) = (egui::Modifiers::COMMAND, egui::Modifiers::SHIFT);
+            for (keys, step) in [(command | shift, "files.redo"), (command, "files.undo")] {
+                if ui.input_mut(|i| i.consume_key(keys, egui::Key::Z)) {
+                    editor.run(step);
+                }
+            }
+        }
         for act in acts {
             self.act(editor, book, act);
         }
@@ -222,7 +231,7 @@ impl TextsPanel {
         let (title, text) = match &self.only {
             Only::Open(Some(code)) => {
                 let table = book.tables.iter().find(|t| t.code == *code);
-                let title = table.map_or_else(|| code.clone(), |t| plain(ui, &t.title, &t.code));
+                let title = table.map_or_else(|| code.clone(), |t| plain(&t.title, &t.code));
                 (
                     format!("{title} is complete"),
                     "Every text is there and says what the original says.",
@@ -304,13 +313,22 @@ impl TextsPanel {
                 }
             });
         });
-        for table in book.tables.iter().filter(|t| t.wrong.is_some()) {
-            let why = table.wrong.as_deref().unwrap_or("");
+        for table in &book.tables {
+            let project = editor.project.as_ref();
+            let there = |font: &String| project.is_some_and(|p| p.asset(font).is_some());
+            let text = match (&table.wrong, &table.font) {
+                (Some(why), _) => format!("The game can't read {}: {why}", table.file),
+                (None, Some(font)) if !there(font) => {
+                    let title = plain(&table.title, &table.code);
+                    format!("The font of {title}, {font}, isn't in the project")
+                }
+                _ => continue,
+            };
             let color = theme(ui).error;
             egui::Frame::new()
                 .inner_margin(egui::Margin::symmetric(10, 4))
                 .show(ui, |ui| {
-                    let text = format!("{}  The game can't read {}: {why}", icons::WARNING, table.file);
+                    let text = format!("{}  {text}", icons::WARNING);
                     ui.label(RichText::new(text).size(size::SMALL).color(color));
                 });
         }

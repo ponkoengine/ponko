@@ -505,3 +505,66 @@ fn a_sign_in_a_level_keeps_its_key_and_the_name_of_its_font() {
         assert!(ctx.world.save().unwrap().to_string().contains(r#""font":null"#));
     });
 }
+
+/// What the editor's menu "Language" does to a running game.
+#[test]
+fn a_running_game_changes_its_language_when_a_tool_asks() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::time::Duration;
+    let (send, addr) = std::sync::mpsc::channel();
+    let (say, said) = std::sync::mpsc::channel();
+    let game = std::thread::spawn(move || {
+        let mut last = String::new();
+        Game::new("languages", 1, 1)
+            .control_endpoint(true)
+            .sim_system(move |ctx| {
+                let now = ctx.world.resource::<Strings>().get("play").into_owned();
+                if now != last {
+                    last.clone_from(&now);
+                    let _ = say.send(now);
+                }
+            })
+            .run_headless_with(u64::MAX, move |ctx| {
+                let table = |code: &str, text: &str| {
+                    let mut table = StringTable::new(code);
+                    table.set("play", text);
+                    table
+                };
+                let mut strings = Strings::default();
+                strings.insert(table("en", "Play"));
+                strings.insert(table("de", "Spielen"));
+                ctx.world.insert_resource(strings);
+                send.send(ctx.control_addr().unwrap()).unwrap();
+            })
+    });
+    let addr = addr.recv_timeout(Duration::from_secs(10)).unwrap();
+    let folder = std::env::var_os("PONKO_INSTANCES_DIR").map_or_else(
+        || match std::env::var_os("LOCALAPPDATA").filter(|_| cfg!(windows)) {
+            Some(data) => PathBuf::from(data).join("ponko/instances"),
+            None => PathBuf::from(std::env::var_os("HOME").unwrap()).join(".ponko/instances"),
+        },
+        PathBuf::from,
+    );
+    let info = std::fs::read_to_string(folder.join(format!("{}-{}.json", std::process::id(), addr.port()))).unwrap();
+    let info: serde_json::Value = serde_json::from_str(&info).unwrap();
+    let mut stream = std::net::TcpStream::connect(addr).unwrap();
+    stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    let mut answers = BufReader::new(stream.try_clone().unwrap()).lines();
+    let mut ask = |method: &str, params: serde_json::Value| {
+        let ask = serde_json::json!({ "id": 1, "token": info["token"], "method": method, "params": params });
+        writeln!(stream, "{ask}").unwrap();
+        serde_json::from_str::<serde_json::Value>(&answers.next().unwrap().unwrap()).unwrap()
+    };
+    assert_eq!(said.recv_timeout(Duration::from_secs(10)).unwrap(), "Play");
+    let answer = ask("texts.language", serde_json::json!({ "language": "de" }));
+    assert_eq!(
+        answer["result"],
+        serde_json::json!({ "language": "de", "languages": ["en", "de"] })
+    );
+    assert_eq!(said.recv_timeout(Duration::from_secs(10)).unwrap(), "Spielen");
+    let answer = ask("texts.language", serde_json::json!({ "language": "fr" }));
+    assert!(answer["error"].as_str().unwrap().contains("en, de"), "{answer}");
+    ask("game.quit", serde_json::json!({}));
+    drop(said);
+    game.join().unwrap();
+}

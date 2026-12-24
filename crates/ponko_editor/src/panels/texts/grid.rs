@@ -11,7 +11,7 @@ use eframe::egui::{
 
 use super::typed::{Edit, Went};
 use super::written::Written;
-use crate::texts::{Book, Problem, Set, State, Text, is_from_right};
+use crate::texts::{Book, Problem, Set, State, Text, has_from_right};
 use crate::theme::{self, size, theme};
 use crate::{icons, widgets};
 
@@ -64,6 +64,8 @@ pub struct Grid {
     /// The row after the last is being typed.
     pub adds: bool,
     written: Written,
+    /// It has the keys: they are for its cells, not for the level.
+    pub has_keys: bool,
 }
 
 pub struct Shown<'a> {
@@ -79,10 +81,6 @@ impl Grid {
     pub fn place(&self) -> Option<(&str, Option<usize>)> {
         let (key, column) = self.at.as_ref()?;
         Some((key, column.checked_sub(1)))
-    }
-
-    pub fn is_typed(&self) -> bool {
-        self.edit.is_some()
     }
 
     pub fn go(&mut self, key: &str, column: usize) {
@@ -125,6 +123,14 @@ impl Grid {
         let t = theme(ui);
         let whole = ui.available_rect_before_wrap();
         ui.allocate_rect(whole, Sense::hover());
+        if self.at.as_ref().is_none_or(|(key, _)| shown.book.row(key).is_none()) {
+            // Where one was deleted the next takes its place.
+            let (was, column) = self.at.take().unwrap_or_else(|| (String::new(), 1));
+            let keys = || shown.rows.iter().map(|row| &shown.book.keys[*row]);
+            let next = keys().find(|key| **key >= was).or(keys().last());
+            self.at = next.map(|key| (key.clone(), column));
+            self.end = None;
+        }
         let tables = &shown.book.tables;
         let key = self.width("", 200.0).min(whole.width() * 0.5);
         let share = ((whole.width() - key - 10.0) / tables.len().max(1) as f32).clamp(150.0, 420.0);
@@ -144,9 +150,8 @@ impl Grid {
             && let Some([(row, column), _]) = area
         {
             let id = inside.make_persistent_id(egui::IdSalt::new("table"));
-            let now = egui::scroll_area::State::load(inside.ctx(), id)
-                .unwrap_or_default()
-                .offset();
+            let now = egui::scroll_area::State::load(inside.ctx(), id).unwrap_or_default();
+            let now = now.unclamped_offset();
             let mut to = now;
             let top = row as f32 * ROW;
             to.y = to.y.clamp((top + ROW * 2.0 - body.height()).max(0.0), top.max(0.0));
@@ -185,6 +190,7 @@ impl Grid {
         self.head(ui, head, &place, shown, acts);
         self.keys(ui, &response, shown, acts);
         self.typing(ui, &response, &place, shown, acts);
+        self.has_keys = response.has_focus();
         self.written.end(ui, shown.editor);
         // A line where the keys end.
         let x = body.left() + key;
@@ -277,7 +283,7 @@ impl Grid {
             pos2(rect.left() + EDGE, rect.top()),
             pos2(done.left() - 6.0, rect.bottom()),
         );
-        let title = plain(ui, &table.title, &table.code);
+        let title = plain(&table.title, &table.code);
         line(ui, room, &title, theme::medium(size::BODY), t.text, false);
         let hint = match &table.wrong {
             Some(why) => format!("The game can't read {}: {why}", table.file),
@@ -355,7 +361,7 @@ impl Grid {
                     rect,
                     table.text(&book.keys[row]),
                     state,
-                    (table, column > 1),
+                    (shown.editor, table, column > 1),
                 );
             }
         }
@@ -414,7 +420,7 @@ impl Grid {
         rect: Rect,
         text: Option<&Text>,
         state: &State,
-        (table, translated): (&crate::texts::Table, bool),
+        (editor, table, translated): (&crate::editor::Editor, &crate::texts::Table, bool),
     ) {
         let t = theme(ui);
         let Some(text) = text else {
@@ -446,14 +452,15 @@ impl Grid {
         } else {
             t.text
         };
-        if is_from_right(&words) {
-            self.written.add(&words, room, table, color);
-            return;
-        }
         let lacks = state.problems.iter().find_map(|p| match p {
             Problem::Letters(letters) => Some(letters.as_str()),
             _ => None,
         });
+        if has_from_right(&words) {
+            let color = if lacks.is_some() { t.error } else { color };
+            self.written.add(editor, &words, room, table, color);
+            return;
+        }
         let font = theme::regular(size::BODY);
         let Some(lacks) = lacks else {
             let painter = painter.clone();
@@ -859,7 +866,6 @@ impl Grid {
             }
             Some(Went::Stay) => (0, 0),
             Some(Went::Down) => (1, 0),
-            Some(Went::Up) => (-1, 0),
             Some(Went::Right) => (0, 1),
             Some(Went::Left) => (0, -1),
         };
@@ -883,6 +889,13 @@ impl Grid {
             return;
         }
         if let Some((text, label)) = edit.done(shown.book) {
+            if let Some(other) = edit.overtaken(shown.book) {
+                let other = other.line();
+                acts.push(Act::Say(format!(
+                    "{} was changed outside meanwhile, to \"{other}\". What you typed is there now; undo brings the other back",
+                    edit.key
+                )));
+            }
             acts.push(Act::Set(vec![(edit.column - 1, edit.key.clone(), text)], label));
         }
         if step != (0, 0) {
@@ -935,15 +948,10 @@ pub fn said(book: &Book, state: &State) -> String {
     lines.join("\n")
 }
 
-/// The name of a language, or its code where the editor hasn't the letters.
-pub fn plain(ui: &Ui, title: &str, code: &str) -> String {
-    let font = theme::regular(size::BODY);
-    let can = !is_from_right(title) && ui.ctx().fonts_mut(|fonts| fonts.has_glyphs(&font, title));
-    if can {
-        title.to_string()
-    } else {
-        crate::texts::names::english(code).unwrap_or(code).to_string()
-    }
+/// What the makers of the game call a language: the name it has for its
+/// speakers may be in letters they can't read.
+pub fn plain(title: &str, code: &str) -> String {
+    crate::texts::names::english(code).unwrap_or(title).to_string()
 }
 
 /// The fonts of the project to choose from, and the engine's own.

@@ -12,7 +12,7 @@ use crate::project::{AssetKind, Project};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Problem {
-    /// The original shows `{name}`, this doesn't.
+    /// The original shows `{name}`, this or one of its forms doesn't.
     Lost(String),
     /// It asks for `{name}`, which the original has no word of.
     Unknown(String),
@@ -55,7 +55,16 @@ pub fn problems(table: &Table, text: &Text, original: Option<&Text>, lacks: &BTr
                 .collect::<BTreeSet<_>>()
         };
         let (own, wanted) = (names(text), names(original));
-        for name in wanted.difference(&own) {
+        // Each form has to say all that every form of the original says.
+        let of = |text: &str| arguments(text).into_iter().map(str::to_string).collect::<BTreeSet<_>>();
+        let common = original.all().map(of).reduce(|a, b| &a & &b).unwrap_or_default();
+        let short = |name: &&String| {
+            text.all()
+                .filter(|t| !t.is_empty())
+                .any(|text| !of(text).contains(*name))
+        };
+        let lost: BTreeSet<&String> = wanted.difference(&own).chain(common.iter().filter(short)).collect();
+        for name in lost {
             if !(name == "count" && counts(text)) {
                 all.push(Problem::Lost(name.clone()));
             }
@@ -209,6 +218,11 @@ mod tests {
         assert_eq!(
             found("de", coins, r#"{ "one": "eine Münze", "other": "{count} Münzen" }"#),
             []
+        );
+        let timed = r#"{ "one": "{count} in {s}", "other": "{count} in {s}" }"#;
+        assert_eq!(
+            found("de", timed, r#"{ "one": "{count} in {s}", "other": "{count} in" }"#),
+            [Lost("s".into())]
         );
         assert_eq!(found("ja", coins, r#""{count} 枚""#), []);
         assert_eq!(

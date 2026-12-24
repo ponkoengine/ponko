@@ -170,6 +170,7 @@ pub fn icon(name: &str, from_game: bool) -> &'static str {
         "Transform2D" | "Transform3D" => icons::ARROWS_OUT_CARDINAL,
         "Sprite" => icons::IMAGE,
         "Model" => icons::CUBE,
+        "Text3D" => icons::TEXT_T,
         _ if from_game => icons::GAME_CONTROLLER,
         _ if has("Light") => icons::LIGHTBULB,
         _ if has("Particle") => icons::SPARKLE,

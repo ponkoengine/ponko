@@ -194,6 +194,8 @@ struct Made {
     loading: bool,
     problems: usize,
     order: usize,
+    /// The language of the signs, which are as wide as their words.
+    speaks: Option<(u64, String)>,
 }
 
 /// What a click in a component's head or menu asks for.
@@ -1458,6 +1460,7 @@ impl Shown {
             loading: stage.is_some_and(|s| s.progress().is_some()),
             problems: stage.map_or(0, |s| s.problems().count()),
             order: editor.workspace.fields.order.len(),
+            speaks: stage.and_then(|s| s.speaks.clone()),
         };
         let same = self.made.as_ref() == Some(&now);
         if same && self.settled {
