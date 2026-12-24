@@ -953,6 +953,7 @@ presets! {
     3 "Shapes" "Cylinder" CYLINDER Some(Kind::Solid) => { "Model": { "mesh": "shape:cylinder" } };
     4 "Shapes" "Cone" TRIANGLE Some(Kind::Solid) => { "Model": { "mesh": "shape:cone" } };
     5 "Shapes" "Capsule" CYLINDER Some(Kind::Solid) => { "Model": { "mesh": "shape:capsule" } };
+    6 "Shapes" "Ring" CIRCLE Some(Kind::Solid) => { "Model": { "mesh": "shape:torus" } };
     // As large as the pictures of shapes are: 128 pixels, and the scale makes
     // both smaller.
     3 "Shapes" "Tilemap" GRID_NINE Some(Kind::Flat) => { "TileMapFile": { "path": "" } };
