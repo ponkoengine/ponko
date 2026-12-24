@@ -123,6 +123,8 @@ pub use ponko_base::profile_scope;
 pub(crate) use ponko_base::{alloc_count, frame_pool, scope};
 
 pub mod anim;
+#[cfg(feature = "3d")]
+pub mod blocks;
 pub mod d2;
 #[cfg(feature = "3d")]
 pub mod d3;
