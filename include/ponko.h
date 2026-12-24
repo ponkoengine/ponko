@@ -2736,6 +2736,8 @@ typedef struct PonkoCharacter3D {
   bool on_ground;
   uint64_t ground;
   struct PonkoVec3 ground_velocity;
+  bool cramped;
+  bool stuck;
 } PonkoCharacter3D;
 
 typedef struct PonkoNavCrowdStats {
