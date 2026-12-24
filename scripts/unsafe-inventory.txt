@@ -18,11 +18,11 @@
 # ---- The engine --------------------------------------------------------------
 
 # The allocator that counts allocations for profiling.
-src/alloc_count.rs | impl GlobalAlloc for CountingAllocator | src/alloc_count.rs::the_counting_allocator_forwards_every_call_to_the_system_allocator | miri
-src/alloc_count.rs | CountingAllocator::alloc | src/alloc_count.rs::the_counting_allocator_forwards_every_call_to_the_system_allocator | miri
-src/alloc_count.rs | CountingAllocator::alloc_zeroed | src/alloc_count.rs::the_counting_allocator_forwards_every_call_to_the_system_allocator | miri
-src/alloc_count.rs | CountingAllocator::dealloc | src/alloc_count.rs::the_counting_allocator_forwards_every_call_to_the_system_allocator | miri
-src/alloc_count.rs | CountingAllocator::realloc | src/alloc_count.rs::the_counting_allocator_forwards_every_call_to_the_system_allocator | miri
+crates/ponko_base/src/alloc_count.rs | impl GlobalAlloc for CountingAllocator | crates/ponko_base/src/alloc_count.rs::the_counting_allocator_forwards_every_call_to_the_system_allocator | miri
+crates/ponko_base/src/alloc_count.rs | CountingAllocator::alloc | crates/ponko_base/src/alloc_count.rs::the_counting_allocator_forwards_every_call_to_the_system_allocator | miri
+crates/ponko_base/src/alloc_count.rs | CountingAllocator::alloc_zeroed | crates/ponko_base/src/alloc_count.rs::the_counting_allocator_forwards_every_call_to_the_system_allocator | miri
+crates/ponko_base/src/alloc_count.rs | CountingAllocator::dealloc | crates/ponko_base/src/alloc_count.rs::the_counting_allocator_forwards_every_call_to_the_system_allocator | miri
+crates/ponko_base/src/alloc_count.rs | CountingAllocator::realloc | crates/ponko_base/src/alloc_count.rs::the_counting_allocator_forwards_every_call_to_the_system_allocator | miri
 
 # Sprites written into the draw list from many threads.
 src/ctx.rs | Ctx::draw_world_sprites | src/ctx.rs::many_sprites_are_queued_once_each_from_many_threads | miri

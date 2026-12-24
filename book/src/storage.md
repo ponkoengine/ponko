@@ -135,6 +135,52 @@ don't have it. With [replication](replication.md) the server loads it and takes
 the others along, each with the character they had:
 [Go on from a save](shared-levels.md#go-on-from-a-save).
 
+### A load menu
+
+`ctx.save_slot(slot, note)` is `save_world` with something for the menu to show:
+a line of text, and a picture if you ask for one.
+
+```rust
+{{#include ../../examples/save_slots.rs:save}}
+```
+
+`ctx.storage.slots()` lists the saves, the newest first, without reading a
+world:
+
+| Field | What |
+|---|---|
+| `name` | The slot, for `load_world` and `delete_world` |
+| `text` | The line the save was made with |
+| `saved_at`, `ago()` | When |
+| `playtime` | How long it was played (`ctx.time.playtime()`): real time without the pauses. Loading goes on from it; set it to zero with `ctx.time.set_playtime` where a new game begins. |
+| `picture(&mut ctx.gfx)` | The picture as a texture, or `None` |
+| `from_newer_version` | A newer version of the game made it ([`SaveMigrations`](reflection.md)), this one can't load it |
+| `broken` | It is damaged. It stays in the list, so the player can delete it. |
+| `loads()` | Neither of the two |
+
+`ctx.storage.latest_slot()` is the newest one that can be loaded, for
+"Continue".
+
+The picture is the world as the next frame draws it, without the UI, 320 pixels
+wide. The game doesn't stop for it: it is there a few frames after the save, and
+a "save and quit" waits for it. Headless runs draw nothing, so they make none.
+
+An autosave gets the same from `ctx.storage.set_save_note(note)`: every save
+from then on has it, also those made [in the background](#large-worlds) and [by
+region](#saving-by-region). Set it where the player gets to a new place.
+
+The whole menu of the [`save_slots`](https://github.com/ponkoengine/ponko/blob/main/examples/save_slots.rs)
+example, whose rows are [UI files](ui-files.md):
+
+```rust
+{{#include ../../examples/save_slots.rs:menu}}
+```
+
+Beside `saves/<slot>.json` there are `saves/<slot>.about` (the text, the times
+and the version) and `saves/<slot>.png`. The engine writes and deletes them with
+the save, in the browser too. [Steam's cloud](steam.md) takes them along with
+`"saves/"`. A save that comes without them is listed with what it says itself.
+
 ### Clocks
 
 A slot remembers the simulation clock, and `load_world` puts it back:

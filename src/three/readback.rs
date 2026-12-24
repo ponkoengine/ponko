@@ -13,8 +13,8 @@ use super::compute::GpuBuffer;
 use super::target::RenderTarget;
 use crate::error::{Error, ErrorKind};
 use crate::gfx::Graphics;
-use crate::handle::{INDEX_MASK, SlotIds};
 use glam::{UVec2, Vec4};
+use ponko_base::slots::{INDEX_MASK, SlotIds};
 
 /// A read of GPU memory back to the CPU that is under way: made by
 /// [`Graphics::read_gpu_buffer`] or [`Graphics::read_render_target`], and

@@ -43,6 +43,19 @@ pub enum PonkoFieldType {
     PONKO_FIELD_COLOR = 12,
     /// An entity id (`uint64_t`), a JSON number.
     PONKO_FIELD_ENTITY = 13,
+    /// A text in an array of `char`, UTF-8 that ends with a NUL; a string in
+    /// JSON. The kind of `char name[24]` is this plus the array's size,
+    /// `PONKO_FIELD_TEXT + sizeof(((Item*)0)->name)`, at most 65535 bytes.
+    PONKO_FIELD_TEXT = 65536,
+}
+
+/// The type of a `PonkoField::kind`.
+fn field_type(kind: u32) -> Option<FieldType> {
+    let text = kind.checked_sub(PonkoFieldType::PONKO_FIELD_TEXT as u32);
+    match text {
+        Some(size) => u16::try_from(size).ok().filter(|&size| size > 0).map(FieldType::Text),
+        None => TYPES.get(kind as usize).copied(),
+    }
 }
 
 const TYPES: [FieldType; 14] = [
@@ -73,7 +86,7 @@ const TYPES: [FieldType; 14] = [
 pub struct PonkoField {
     /// NUL-terminated UTF-8; copied.
     pub name: *const c_char,
-    /// A `PonkoFieldType`.
+    /// A `PonkoFieldType`; for a text `PONKO_FIELD_TEXT` plus its size.
     pub kind: u32,
     /// Byte offset in the component.
     pub offset: usize,
@@ -103,9 +116,7 @@ pub(crate) unsafe fn fields_from_c(fields: *const PonkoField, len: usize) -> Res
         let name = unsafe { CStr::from_ptr(f.name) }
             .to_str()
             .map_err(|_| invalid("a field name is not UTF-8"))?;
-        let ty = *TYPES
-            .get(f.kind as usize)
-            .ok_or_else(|| invalid("unknown PonkoFieldType"))?;
+        let ty = field_type(f.kind).ok_or_else(|| invalid("unknown PonkoFieldType"))?;
         if f.offset.checked_add(ty.size()).is_none() {
             return Err(invalid("field offset overflows"));
         }

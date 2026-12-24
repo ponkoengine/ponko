@@ -1,0 +1,36 @@
+{
+  "format": "ponko-ui",
+  "version": 1,
+  "examples": { "text": "Beach, 3 shells", "when": "5 minutes ago, played 1 h 12 min", "loads": true, "delete": "Delete", "has_picture": false },
+  "root": {
+    "kind": "row",
+    "background": "#ffffff10",
+    "layout": { "gap": [14, 6], "padding": 8, "align": "center", "wrap": true },
+    "children": [
+      {
+        "kind": "panel",
+        "background": "#00000060",
+        "layout": { "width": 128, "height": 72, "padding": 0 },
+        "children": [
+          { "kind": "image", "texture": "{picture}", "shown": "{has_picture}", "layout": { "width": 128, "height": 72 } }
+        ]
+      },
+      {
+        "kind": "column",
+        "layout": { "width": 200, "grow": 1, "gap": 4 },
+        "children": [
+          { "kind": "label", "text": "{text}", "wrap": true },
+          { "kind": "label", "text": "{when}", "wrap": true, "text_size": 15 }
+        ]
+      },
+      {
+        "kind": "row",
+        "layout": { "gap": 8 },
+        "children": [
+          { "kind": "button", "name": "load", "text": "Load", "action": "load", "enabled": "{loads}" },
+          { "kind": "button", "name": "delete", "text": "{delete}", "action": "delete" }
+        ]
+      }
+    ]
+  }
+}

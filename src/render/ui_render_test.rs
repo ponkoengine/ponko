@@ -142,7 +142,7 @@ impl Painter {
     /// Gives `screen` texture `id` with `rgba`, made as a size-only handle
     /// with no renderer to make it (see [`Screen::headless_textures`]).
     pub(super) fn upload(&self, screen: &mut Screen, id: u32, size: [u32; 2], rgba: &[u8]) {
-        let slot = (id & crate::handle::INDEX_MASK) as usize;
+        let slot = (id & ponko_base::slots::INDEX_MASK) as usize;
         while screen.textures.len() <= slot {
             screen.textures.push(self.texture(1, Some(&[255; 4])));
         }
@@ -296,7 +296,7 @@ impl Screen {
     /// size-only handles come after the three stand-ins, for
     /// [`Painter::upload`].
     pub(super) fn headless_textures(&mut self) {
-        self.ctx.gfx.headless_textures = crate::handle::SlotCounter::starting_at(self.textures.len());
+        self.ctx.gfx.headless_textures = ponko_base::slots::SlotCounter::starting_at(self.textures.len());
     }
 }
 

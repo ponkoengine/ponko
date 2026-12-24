@@ -140,9 +140,15 @@ impl LoopTally {
     }
 }
 
-/// How many threads a parallel loop started on this thread may use.
+/// How many threads a parallel loop started on this thread may use: rayon's
+/// natively, the runner's on a web page with threads, 1 on one without.
 #[inline]
-pub(crate) fn threads() -> usize {
+pub fn threads() -> usize {
+    // Without threads rayon isn't asked: that would set up a pool of the
+    // page's own thread for nothing.
+    if cfg!(all(target_family = "wasm", not(target_feature = "atomics"))) {
+        return 1;
+    }
     #[cfg(all(target_family = "wasm", target_feature = "atomics"))]
     if let Some(runner) = web::runner_for_this_thread() {
         return runner.threads.max(1);
@@ -154,7 +160,7 @@ pub(crate) fn threads() -> usize {
 /// returns its result: here (natively, and on a thread of the web runner's
 /// pool), or through the web runner.
 #[inline]
-pub(crate) fn run<R: Send>(op: impl FnOnce() -> R + Send) -> R {
+pub fn run<R: Send>(op: impl FnOnce() -> R + Send) -> R {
     #[cfg(all(target_family = "wasm", target_feature = "atomics"))]
     if let Some(runner) = web::runner_for_this_thread() {
         return web::run_with(runner, op);

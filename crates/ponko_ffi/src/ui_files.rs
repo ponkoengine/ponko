@@ -650,3 +650,35 @@ pub unsafe extern "C" fn ponko_ctx_ui_action_row(
         })
     })
 }
+
+/// From which row to which the player dragged something since this system
+/// last ran, out of list `from` and onto a row of list `to`, which can be the
+/// same one: writes their places, or -1 to both (Rust `Ui::dropped_row`).
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_dropped_row(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, 0, c"bag".as_ptr(), c"bag".as_ptr(), &mut 0, &mut 0) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `from` and `to` NUL-terminated; `out_from` and
+/// `out_to` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_ui_dropped_row(
+    ctx: *mut PonkoCtx,
+    target: u64,
+    screen: u64,
+    from: *const c_char,
+    to: *const c_char,
+    out_from: *mut i64,
+    out_to: *mut i64,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let (from, to) = (text(from)?, text(to)?);
+        with_ui(ctx, target, |ui| {
+            let screen = existing(ui, screen).ok();
+            let rows = screen.and_then(|screen| ui.dropped_row(screen, from, to));
+            let (from, to) = rows.map_or((-1, -1), |(from, to)| (from as i64, to as i64));
+            out(out_from, from)?;
+            out(out_to, to)
+        })
+    })
+}

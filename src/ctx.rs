@@ -752,6 +752,10 @@ impl Ctx {
         self.cover_the_rest();
         self.draw_wipe();
         let capture = !self.gfx.screenshots.is_empty();
+        #[cfg(feature = "window")]
+        if let Some(renderer) = self.gfx.renderer.as_mut() {
+            renderer.want_picture(self.storage.picture_wanted());
+        }
         #[cfg(feature = "3d")]
         self.follow_auto_quality();
         #[cfg(feature = "3d")]
@@ -838,6 +842,8 @@ impl Ctx {
         self.gfx.draw_list.clear();
         self.gfx.ui_list.clear();
         self.gfx.masks.clear();
+        #[cfg(feature = "window")]
+        self.follow_picture(false);
         if let Some(shot) = self.gfx.renderer.as_mut().and_then(Renderer::take_screenshot) {
             for req in self.gfx.screenshots.drain(..) {
                 let result = match req.claimed {
@@ -859,6 +865,40 @@ impl Ctx {
         status
     }
 
+    /// Hands the picture of a save from the GPU to the storage, once it is
+    /// there; with `wait`, waits for it.
+    #[cfg(feature = "window")]
+    fn follow_picture(&mut self, wait: bool) {
+        let Some(renderer) = self.gfx.renderer.as_mut() else {
+            return;
+        };
+        if renderer.picture_recorded() {
+            self.storage.picture_taken();
+        }
+        if let Some(shot) = renderer.take_picture(wait) {
+            self.storage.keep_picture(shot);
+        }
+    }
+
+    /// What must be on the disk before the program may end: the player's
+    /// settings, and the picture of a save made in the last frame.
+    pub(crate) fn before_leaving(&mut self) {
+        self.save_settings();
+        #[cfg(feature = "window")]
+        if self.gfx.renderer.is_some() && self.gpu_loss_error().is_none() {
+            // "Save and quit": the frame that ends the game isn't drawn.
+            if self.storage.picture_wanted() {
+                self.render_frame();
+            }
+            self.follow_picture(true);
+        }
+    }
+
+    /// The version that saves get, for the list of slots.
+    pub(crate) fn follow_save_version(&mut self) {
+        self.storage.game_version = crate::reflect::game_version(&self.world).unwrap_or(0);
+    }
+
     // ------------------------------------------------- engine steps of a frame
     //
     // The windowed loop (`window.rs`, then `Game::run_systems`) runs these
@@ -874,6 +914,7 @@ impl Ctx {
     /// streaming and residency step, and moves mixer snapshot fades along. Windowed and headless loops both run it.
     pub(crate) fn frame_prepare_services(&mut self, now: web_time::Instant) {
         self.follow_window_size();
+        self.follow_save_version();
         self.reload_changed_assets(now);
         self.pump_asset_groups();
         self.pump_streaming();
@@ -2037,6 +2078,18 @@ fn save_png(path: &Path, shot: &Screenshot, max_size: u32) -> Result<Value, Stri
         .save(path)
         .map_err(|e| format!("could not save the screenshot to {}: {e}", path.display()))?;
     Ok(serde_json::json!({ "path": path, "width": image.width(), "height": image.height() }))
+}
+
+/// `shot` as a PNG, its longer side at most `max_size` pixels.
+#[cfg(feature = "window")]
+pub(crate) fn small_png(shot: Screenshot, max_size: u32) -> Result<Vec<u8>, String> {
+    // Nobody looks through it at the menu.
+    let image = image::DynamicImage::ImageRgba8(fitted(&shot, max_size)?).into_rgb8();
+    let mut png = std::io::Cursor::new(Vec::new());
+    image
+        .write_to(&mut png, image::ImageFormat::Png)
+        .map_err(|e| e.to_string())?;
+    Ok(png.into_inner())
 }
 
 /// [`save_png`] into a file the control endpoint claimed, through its

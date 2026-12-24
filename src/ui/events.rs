@@ -18,7 +18,12 @@ struct Kept {
     /// The item of the list row its node is in, once looked for: rows show
     /// others later.
     row: Option<Option<usize>>,
+    /// The list rows a dropped item came from and went to.
+    drop: Option<RowDrop>,
 }
+
+/// From which row of which list to which, of a [`UiEvent::Dropped`].
+type RowDrop = [(UiId, usize); 2];
 
 /// How far one reader has read.
 #[derive(Clone, Copy)]
@@ -68,7 +73,29 @@ impl UiEvents {
             frame: self.frame,
             tick: self.clock.map_or(0, |c| c.0),
             row: None,
+            drop: None,
         });
+    }
+
+    /// An item was dropped on `target`, from one list row to another if it
+    /// was in one.
+    pub fn push_drop(&mut self, item: UiId, target: UiId, rows: Option<RowDrop>) {
+        self.push(UiEvent::Dropped(item, target));
+        if let Some(kept) = self.items.back_mut() {
+            kept.drop = rows;
+        }
+    }
+
+    /// The rows of the first drop from list `from` to list `to` since the
+    /// reader's last run.
+    pub fn row_drop(&mut self, from: UiId, to: UiId) -> Option<(usize, usize)> {
+        let r = *self.reader();
+        let place = |at: u64| (at.max(self.base) - self.base) as usize;
+        let (first, end) = (place(r.from), place(r.to).max(place(r.from)));
+        self.items.range(first..end).find_map(|kept| {
+            let [a, b] = kept.event.and(kept.drop)?;
+            (a.0 == from && b.0 == to).then_some((a.1, b.1))
+        })
     }
 
     /// A new frame, or a second pass of the same one: drops what expired.
