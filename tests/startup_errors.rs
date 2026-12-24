@@ -17,7 +17,7 @@ fn missing_window_feature_is_recoverable() {
 }
 
 use ponko::error;
-#[path = "../src/render/startup.rs"]
+#[path = "../crates/ponko_render/src/render/startup.rs"]
 mod startup;
 
 #[test]

@@ -196,10 +196,10 @@ impl RecordBench {
         }
         let meshes: Vec<Mesh> = (0..scene.meshes.max(1))
             .map(|i| {
-                let desc = MaterialDesc {
+                let desc = literal!(MaterialDesc {
                     color: crate::color::Color::rgb(0.3 + 0.7 * (i % 7) as f32 / 7.0, 0.6, 0.5),
                     ..Default::default()
-                };
+                });
                 let data = MeshData::cube(0.3 + 0.01 * (i % 16) as f32);
                 let material = ctx.gfx.create_material(desc);
                 let mesh = ctx.gfx.create_mesh(&data, material);

@@ -322,7 +322,7 @@ is one the game's code can't declare too, so the engine reserves the prefix
 - Every name it adds starts with `ponko_` (helpers such as
   `ponko_terrain_height`, internal functions and bindings, and hooks such as
   `ponko_drawn_position`). A few short names are older than the rule; the
-  test `src/render/gpu3d/shader_namespace_test.rs` holds their list, which
+  test `crates/ponko_render/src/render/gpu3d/shader_namespace_test.rs` holds their list, which
   doesn't grow.
 - A game's shader doesn't declare names that start with `ponko_`, other
   than the hooks documented under the prefix. Any other name is the game's.

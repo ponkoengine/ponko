@@ -265,20 +265,20 @@ fn rgb(pixels: &[u8], x: u32, y: u32) -> Vec3 {
 }
 
 fn matte(color: Color) -> MaterialDesc {
-    MaterialDesc {
+    literal!(MaterialDesc {
         color,
         roughness: 1.0,
         ..Default::default()
-    }
+    })
 }
 
 fn mirror(color: Color) -> MaterialDesc {
-    MaterialDesc {
+    literal!(MaterialDesc {
         color,
         metallic: 1.0,
         roughness: 0.04,
         ..Default::default()
-    }
+    })
 }
 
 fn glowing(r: f32) -> MaterialDesc {
@@ -286,12 +286,12 @@ fn glowing(r: f32) -> MaterialDesc {
 }
 
 fn glowing_colour(emissive: Color) -> MaterialDesc {
-    MaterialDesc {
+    literal!(MaterialDesc {
         color: Color::BLACK,
         emissive,
         roughness: 1.0,
         ..Default::default()
-    }
+    })
 }
 
 #[test]
@@ -1205,11 +1205,11 @@ fn turning_a_sky_shader_off_brings_the_atmosphere_back_unchanged() {
 fn the_default_sky_draws_as_it_did_before_sky_shaders() {
     let Some(mut rig) = Rig::new() else { return };
     sky_scene(&mut rig);
-    rig.ctx.scene3d.sky = Sky {
+    rig.ctx.scene3d.sky = literal!(Sky {
         fog_density: 0.02,
         fog_sun_glow: 0.1,
         ..Sky::default()
-    };
+    });
     rig.ctx.scene3d.lighting.sun_intensity = 3.0;
     rig.ctx.scene3d.lighting.sun_direction = vec3(0.2, -0.05, 1.0);
     rig.ctx.scene3d.camera.look_at(vec3(0.2, 0.1, 1.0));

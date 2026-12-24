@@ -2865,8 +2865,9 @@ impl Game {
     /// renderer into a picture of the game's size that is never shown, so
     /// [`Graphics::save_screenshot`](crate::gfx::Graphics::save_screenshot) and the
     /// tools' `screenshot` work without a window. Each frame waits for the
-    /// GPU. Without a GPU the run fails: `run_headless` panics with the
-    /// reason, `try_run_headless` returns it.
+    /// GPU, unless `PONKO_BENCH` measures the run. Without a GPU the run
+    /// fails: `run_headless` panics with the reason, `try_run_headless`
+    /// returns it.
     ///
     /// The environment variable `PONKO_OFFSCREEN=1` does the same to any game
     /// without a change to its code: headless runs draw, and
@@ -4428,6 +4429,14 @@ impl Game {
         self.profile_headless_with(warmup, ticks, |_| {})
     }
 
+    /// Whether a headless run draws ([`draw_offscreen`](Self::draw_offscreen)).
+    fn draws_offscreen(&self) -> bool {
+        #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+        return self.draw_offscreen;
+        #[cfg(not(all(feature = "window", not(target_arch = "wasm32"))))]
+        false
+    }
+
     fn run_headless_inner(
         mut self,
         ticks: u64,
@@ -4443,6 +4452,18 @@ impl Game {
             self = self.draw_offscreen(true);
         }
         let mut ctx = self.build_ctx(true);
+        #[cfg(not(target_arch = "wasm32"))]
+        if bench_asked() && !self.draws_offscreen() {
+            let help = if cfg!(feature = "window") {
+                "set PONKO_OFFSCREEN=1 too"
+            } else {
+                "build it with the engine's `window` feature and set PONKO_OFFSCREEN=1 too"
+            };
+            ponko_base::say!(
+                Warn,
+                "PONKO_BENCH measures drawn frames, and this run draws none: {help}"
+            );
+        }
         #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
         if self.draw_offscreen {
             let size = (self.width.max(1), self.height.max(1));
@@ -4452,6 +4473,13 @@ impl Game {
                     // Only the window and audio device are absent. Setup
                     // must create real GPU assets for offscreen drawing.
                     ctx.gfx.headless = false;
+                    // Its frames are measured as a window's are.
+                    ctx.perf.headless = false;
+                    ctx.perf.profiler = crate::profiler::Profiler::from_env().without_window();
+                    if let Some(step) = ctx.perf.profiler.bench_step() {
+                        self.headless_frame_duration = Some(Duration::from_secs_f64(step));
+                    }
+                    ctx.sync_profiling();
                 }
                 Err(why) => {
                     return Err(crate::error::Error::new(
@@ -4550,6 +4578,8 @@ impl Game {
             }
             ran += 1;
             let tick_start = Instant::now();
+            #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+            let start_ns = crate::scope::now_ns();
             let game = if ctx.time.paused_by_state() { 0.0 } else { timing.game };
             ctx.begin_frame(FrameTiming { game, ..timing });
             ctx.frame_prepare_services(frame_clock.unwrap_or_else(Instant::now));
@@ -4560,11 +4590,7 @@ impl Game {
                 self.run_headless_frame(&mut ctx);
                 // As before a drawn frame, so a test finds them in the UI; one
                 // that is drawn does it itself.
-                #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
-                let drawn = self.draw_offscreen;
-                #[cfg(not(all(feature = "window", not(target_arch = "wasm32"))))]
-                let drawn = false;
-                if !drawn {
+                if !self.draws_offscreen() {
                     crate::interact::show_prompts(&mut ctx);
                     crate::ui::follow_world(&mut ctx, true);
                 }
@@ -4590,29 +4616,46 @@ impl Game {
                 if ctx.gfx.screenshot_waits() {
                     ctx.perf.slow.rest();
                 }
-                let render_start_ms = tick_start.elapsed().as_secs_f32() * 1000.0;
-                ctx.render_frame();
+                ctx.draw_perf_hud();
+                let systems_ms = tick_start.elapsed().as_secs_f32() * 1000.0;
+                let render_start = Instant::now();
+                let status = ctx.render_frame();
                 ctx.notice_gpu_loss();
-                let drawn_ms = tick_start.elapsed().as_secs_f32() * 1000.0;
-                if let Some(renderer) = &ctx.gfx.renderer {
+                let render_ms = render_start.elapsed().as_secs_f32() * 1000.0;
+                // A benchmark lets two frames wait on the GPU, as a window
+                // does; anything else sees each frame finished.
+                if !ctx.perf.profiler.benchmarking()
+                    && let Some(renderer) = &ctx.gfx.renderer
+                {
                     renderer.wait_for_gpu();
                 }
-                if watched {
-                    let sample = crate::profiler::FrameSample {
-                        frame_ms,
-                        render_start_ms,
-                        render_ms: drawn_ms - render_start_ms,
-                        ..Default::default()
-                    };
-                    let ticks = ctx.time.fixed_steps();
-                    ctx.perf.watch_frame(&sample, ticks);
-                    frame_ms = tick_start.elapsed().as_secs_f32() * 1000.0;
+                // As in a window: how long the frame before took, with what
+                // this one did.
+                let sample = crate::profiler::FrameSample {
+                    frame_ms,
+                    systems_start_ms: 0.0,
+                    systems_ms,
+                    render_start_ms: systems_ms,
+                    render_ms,
+                    wait_ms: ctx.perf.display_wait_ms(),
+                    gpu_ms: ctx.perf.last_render_stats.gpu_ms,
+                    presented: status.drew(),
+                    start_ns,
+                };
+                if ctx.record_frame(sample) {
+                    #[cfg(feature = "3d")]
+                    window::print_mesh_costs(&ctx);
+                    ctx.quit();
                 }
+                frame_ms = tick_start.elapsed().as_secs_f32() * 1000.0;
             }
             ctx.gfx.discard_draws();
             ctx.input.end_frame();
             if ctx.perf.state.on {
-                ctx.end_perf_frame(tick_start.elapsed().as_secs_f32() * 1000.0);
+                // A drawn frame was recorded with its drawing above.
+                if !self.draws_offscreen() {
+                    ctx.end_perf_frame(tick_start.elapsed().as_secs_f32() * 1000.0);
+                }
                 if warmup == Some(ran) {
                     ctx.perf.state.collector.clear();
                 }
@@ -4739,6 +4782,12 @@ impl Game {
             ))
         }
     }
+}
+
+/// `PONKO_BENCH=<frames>`: the run is a benchmark.
+#[cfg(not(target_arch = "wasm32"))]
+fn bench_asked() -> bool {
+    std::env::var("PONKO_BENCH").is_ok_and(|v| v.trim().parse::<u64>().is_ok_and(|n| n > 0))
 }
 
 /// `PONKO_OFFSCREEN=1`: draw without a window ([`Game::draw_offscreen`]).

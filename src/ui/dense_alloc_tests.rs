@@ -124,7 +124,7 @@ fn a_dense_screen_standing_still_allocates_nothing() {
     for _ in 0..30 {
         frame(&mut ctx, &d, &mut text);
     }
-    let ((), still) = crate::three::lights::tests::count_allocations(|| {
+    let ((), still) = crate::three::test_alloc::count_allocations(|| {
         for _ in 0..60 {
             frame(&mut ctx, &d, &mut text);
         }
@@ -133,7 +133,7 @@ fn a_dense_screen_standing_still_allocates_nothing() {
     // The control: a label that changes every frame is laid out again,
     // and the layout allocates (Taffy's scratch for each container on the
     // way to it), so the count sees the frames.
-    let ((), changing) = crate::three::lights::tests::count_allocations(|| {
+    let ((), changing) = crate::three::test_alloc::count_allocations(|| {
         for i in 0..60 {
             text.clear();
             let _ = write!(text, "00:{i:02}");

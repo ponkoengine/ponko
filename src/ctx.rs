@@ -960,7 +960,9 @@ impl Ctx {
         let lights = &mut self.gfx.lights2d;
         let views =
             std::iter::once(self.camera.visible_rect()).chain(self.views2d.iter().map(|v| v.camera.visible_rect()));
-        lights.frame.collect(&mut self.world, views, lights.ambient);
+        lights
+            .frame
+            .collect(&mut self.world, views, lights.ambient, crate::light2d::map_shadows);
     }
 
     /// This frame's 2D cameras for the renderer: none while the main camera
@@ -1967,7 +1969,7 @@ impl Ctx {
     /// Hands one frame's timings to the profiler. `true` when a benchmark
     /// run is done and the game should quit.
     pub(crate) fn record_frame(&mut self, sample: crate::profiler::FrameSample) -> bool {
-        if self.perf.state.on && !self.headless && self.perf.state.gpu_memory_due(self.perf.gpu_memory.is_some()) {
+        if self.perf.state.on && !self.perf.headless && self.perf.state.gpu_memory_due(self.perf.gpu_memory.is_some()) {
             let before = crate::perf::alloc_counts();
             self.perf.gpu_memory = self.gfx.renderer.as_ref().and_then(Renderer::gpu_memory);
             // Counting isn't the game's allocation.

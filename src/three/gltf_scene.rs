@@ -1959,6 +1959,7 @@ impl Ctx {
                     lighting.sun_color = color;
                     lighting.sun_intensity = intensity;
                 }
+                _ => {}
             }
         }
     }

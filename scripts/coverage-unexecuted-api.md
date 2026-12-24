@@ -90,10 +90,10 @@ before using the list to evaluate API changes.
 | `ponko::prelude::Ctx::load_texture` | `src/ctx.rs:1417` | unexecuted |
 | `ponko::prelude::Turns::dt` | `src/time.rs:634` | unexecuted |
 | `ponko::reflect::Migration::is_empty` | `src/reflect/migrate.rs:309` | unexecuted |
-| `ponko::render::PipelineManifest::is_empty` | `src/render/pipeline_stats.rs:163` | unexecuted |
-| `ponko::render::PipelineManifest::merge` | `src/render/pipeline_stats.rs:168` | unexecuted |
-| `ponko::render::PipelineWarmup::done` | `src/render/pipeline_stats.rs:103` | unexecuted |
-| `ponko::render::PipelineWarmup::fraction` | `src/render/pipeline_stats.rs:109` | unexecuted |
+| `ponko::render::PipelineManifest::is_empty` | `crates/ponko_render/src/render/pipeline_stats.rs:163` | unexecuted |
+| `ponko::render::PipelineManifest::merge` | `crates/ponko_render/src/render/pipeline_stats.rs:168` | unexecuted |
+| `ponko::render::PipelineWarmup::done` | `crates/ponko_render/src/render/pipeline_stats.rs:103` | unexecuted |
+| `ponko::render::PipelineWarmup::fraction` | `crates/ponko_render/src/render/pipeline_stats.rs:109` | unexecuted |
 | `ponko::skeleton2d::IkConstraint::bend_negative` | `src/skeleton2d/data.rs:565` | unexecuted |
 | `ponko::skeleton2d::Skeleton::set_bool` | `src/skeleton2d/skeleton.rs:536` | unexecuted |
 | `ponko::skeleton2d::SkeletonGraph::states` | `src/skeleton2d/graph.rs:201` | unexecuted |

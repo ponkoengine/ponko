@@ -30,11 +30,11 @@ fn batch_prepare_ms(count: usize, see_through: bool) -> Option<f64> {
         ..Default::default()
     })?;
     rig.ctx.scene3d.camera.far = 2000.0;
-    let material = MaterialDesc {
+    let material = literal!(MaterialDesc {
         color: Color::rgba(0.8, 0.8, 0.8, if see_through { 0.5 } else { 1.0 }),
         blend: if see_through { Blend::Transparent } else { Blend::Opaque },
         ..Default::default()
-    };
+    });
     let cube = rig.mesh(&MeshData::cube(0.5), material);
     // A square field in front of the camera, all of it in view.
     let side = (count as f32).sqrt().ceil() as usize;
@@ -44,11 +44,11 @@ fn batch_prepare_ms(count: usize, see_through: bool) -> Option<f64> {
             Mat4::from_translation(vec3(x - side as f32 / 2.0, 0.0, -z - 5.0))
         })
         .collect();
-    let options = InstanceBatchOptions {
+    let options = literal!(InstanceBatchOptions {
         cast_shadows: false,
         culling: BatchCulling::PreferCpu,
         ..Default::default()
-    };
+    });
     rig.batch(cube, &transforms, options);
     let mut times = Vec::with_capacity(FRAMES);
     for frame in 0..WARM_UP + FRAMES {
@@ -78,10 +78,10 @@ fn particle_collect_ms(emitters: usize, per_emitter: usize) -> f64 {
                 )
             })
             .collect();
-        let settings = ParticleSettings3D {
+        let settings = literal!(ParticleSettings3D {
             max_particles: per_emitter,
             ..Default::default()
-        };
+        });
         world.spawn((
             Transform3D::default(),
             ParticleEmitter3D::at_points_for_test(settings, &points),

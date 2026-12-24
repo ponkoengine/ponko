@@ -36,7 +36,7 @@ mod demux;
 #[cfg(target_arch = "wasm32")]
 mod web;
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) mod yuv;
+pub(crate) use ponko_render::video::yuv;
 
 use std::sync::{Arc, OnceLock};
 
