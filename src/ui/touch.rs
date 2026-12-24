@@ -312,7 +312,8 @@ fn place(specs: &[Spec], view: Vec2) -> Vec<(Vec2, f32, f32)> {
     let base = view.x.min(view.y);
     let stick = (base * 0.14).clamp(44.0, 96.0);
     let button = (base * 0.075).clamp(26.0, 48.0);
-    let corner = (base * 0.045).clamp(18.0, 28.0);
+    // 44 across is what a finger hits without looking.
+    let corner = (base * 0.045).clamp(22.0, 28.0);
     let margin = (base * 0.04).clamp(12.0, 32.0);
     let right_stick = specs.iter().any(|s| matches!(s, Spec::Stick { right: true, .. }));
     let first_button = if right_stick {
