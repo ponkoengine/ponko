@@ -56,6 +56,39 @@ the type: `ctx.assets.load_reflected_resource_json::<T>(&mut ctx.world, path)` a
   executable, say); see [Asset sources](asset-sources.md). Those are not
   hot reloaded.
 
+## A file for each thing
+
+Vehicles, buildings, items, waves: with one file for each, adding one is
+adding a file, without a change to the code. `ctx.assets.files_under(prefix)`
+gives their names, sorted, from `assets/`, the pack of a packaged game, the
+[mods](mods.md) and every other [asset source](asset-sources.md):
+
+```rust
+# use ponko::prelude::*;
+#[derive(serde::Deserialize)]
+struct Vehicle {
+    name: String,
+    paint: [f32; 3],
+}
+struct Vehicles(Vec<Vehicle>);
+
+fn load_vehicles(ctx: &mut Ctx) {
+    let mut all = Vec::new();
+    for file in ctx.assets.files_under("data/vehicles/") {
+        let read = |bytes: &[u8]| {
+            serde_json::from_slice(bytes).map_err(|e| Error::new(ErrorKind::Json, e.to_string()))
+        };
+        match ctx.assets.load_with::<Vehicle>(&file, read) {
+            Ok(vehicle) => all.push(vehicle),
+            Err(e) => eprintln!("{e}"), // a mod's mistake doesn't stop the game
+        }
+    }
+    ctx.world.insert_resource(Vehicles(all));
+}
+```
+
+Call it in setup, after mounting the mods.
+
 ## Loader failure policy
 
 Every `load_*` follows one of two rules, so you can tell from the name what a
