@@ -20,7 +20,8 @@ ponko package --web    # for a web page
 | Through a plank | down and jump | down and jump |
 | Pause | Escape or P | Start |
 
-On a phone there are a stick and buttons on the screen.
+The player can change the keys under Options; yours are in
+`assets/input.json`. On a phone there are a stick and buttons on the screen.
 
 Start with `assets/player.json` while the game runs: save the file and the
 player runs faster or jumps higher at once. What to try next is in the guide,

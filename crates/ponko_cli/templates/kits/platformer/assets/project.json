@@ -12,5 +12,6 @@
     "gravity": [0, 900],
     "layers": ["player", "enemy"],
     "apart": [["player", "player"], ["player", "enemy"]]
-  }
+  },
+  "input": "input.json"
 }

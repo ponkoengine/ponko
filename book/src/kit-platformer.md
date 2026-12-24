@@ -26,6 +26,7 @@ dash through it. A flag saves the game.
 | To change | Look in |
 |---|---|
 | How it moves | `assets/player.json` for the numbers, `src/player.rs` for the rules |
+| Keys and buttons | `assets/input.json`; in the editor, File > Controls |
 | The enemies | `src/enemies.rs`, one component and one system each |
 | The boss | `src/boss.rs` |
 | Coins, hearts, springs, spikes, flags, doors, signs | `src/things.rs` |

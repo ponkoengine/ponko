@@ -72,7 +72,8 @@ impl Run {
 }
 
 /// The whole game, ready to `run()` in a window or `run_headless(ticks)`.
-/// Title, window, gravity and layers are in `assets/project.json`.
+/// Title, window, gravity and layers are in `assets/project.json`, the keys
+/// in `assets/input.json`.
 pub fn game() -> Game {
     Game::from_project(ponko::project!())
         .player_settings::<()>()
@@ -88,7 +89,6 @@ pub fn game() -> Game {
 }
 
 fn setup(ctx: &mut Ctx) -> Result<(), Error> {
-    ctx.input.set_actions(keys());
     ctx.input.set_touch_controls(
         TouchControls::new()
             .stick("move")
@@ -104,15 +104,4 @@ fn setup(ctx: &mut Ctx) -> Result<(), Error> {
             .with_dead_zone(vec2(8.0, 28.0)),
     );
     level::first_screen(ctx)
-}
-
-/// What the player can do, and the keys and buttons that do it.
-fn keys() -> ActionMap {
-    use GamepadButton::{RightTrigger, South, Start, West};
-    let mut map = ActionMap::default();
-    map.move2d("move"); // WASD, the arrow keys, the left stick and the d-pad
-    map.button("jump", (Key::Space, Key::Z, South));
-    map.button("dash", (Key::LeftShift, Key::X, West, RightTrigger));
-    map.button("pause", (Key::Escape, Key::P, Start));
-    map
 }

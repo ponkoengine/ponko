@@ -12,13 +12,12 @@ use std::path::{Path, PathBuf};
 const KITS: [(&str, &str); 1] = [("platformer", "2d")];
 
 /// What a kit has from that template, as the files are called there.
-const FROM_TEMPLATE: [&str; 7] = [
+const FROM_TEMPLATE: [&str; 6] = [
     ".cargo/config.toml",
     ".gitignore",
     ".mcp.json",
     "CLAUDE.md",
     "Cargo.toml.liquid",
-    "assets/settings.json",
     "src/main.rs",
 ];
 

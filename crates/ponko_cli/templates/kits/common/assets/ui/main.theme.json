@@ -16,7 +16,11 @@
       "focused": { "background": "#5b4a80", "border": "accent" },
       "pressed": { "scale": 0.96 }
     },
-    "primary": { "background": "accent" },
+    "primary": {
+      "background": "accent",
+      "color": "#241d38",
+      "focused": { "background": "#ffc070", "border": "#fff6e0" }
+    },
     "game_title": {
       "text_size": 84,
       "color": "#fff6e0",

@@ -40,7 +40,7 @@ impl Plugin for Menus {
 
 fn pause_key(ctx: &mut Ctx) {
     let playing = *ctx.state::<Screen>() == Screen::Playing;
-    if playing && ctx.input.action_pressed("pause") && !ctx.wipe_covers() && !ctx.ui.wants_keyboard() {
+    if playing && ctx.input.action_pressed("pause") && !ctx.wipe_covers() {
         ctx.push_state(Screen::Paused);
     }
 }

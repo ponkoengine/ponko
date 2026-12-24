@@ -184,7 +184,7 @@ fn show_hint(ctx: &mut Ctx) {
     }
     for action in ["move", "jump", "dash"] {
         let key = ctx.input.action_glyphs(action).to_string();
-        text = text.replace(&format!("{{{action}}}"), &key);
+        text = text.replace(&["{", action, "}"].concat(), &key);
     }
     ctx.ui.set(hud, "has_hint", !text.is_empty());
     ctx.ui.set(hud, "hint", text);

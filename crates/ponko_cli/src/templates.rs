@@ -297,7 +297,7 @@ mod tests {
         for kind in Kind::ALL {
             for (name, text) in kind.texts() {
                 if name.starts_with("tests/") {
-                    assert!(text.contains("run_headless("), "{name} runs headless");
+                    assert!(text.contains(".run_headless"), "{name} runs headless");
                     assert!(
                         !text.contains(".run()"),
                         "templates/{}/{name} must not open a window",

@@ -662,6 +662,7 @@ fn tile_named(names: &[String], info: &TileInfo) -> bool {
 /// [`Ctx::despawn_level`]; editing the file (with hot reload on) spawns it
 /// again in place.
 #[derive(Clone, Debug, PartialEq, Component)]
+#[component(no_reflect)] // a load spawns the level anew, and its root with it
 #[non_exhaustive]
 pub struct LevelRoot {
     /// The level file, as passed to [`Ctx::spawn_level`].

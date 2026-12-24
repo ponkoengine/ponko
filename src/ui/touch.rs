@@ -536,7 +536,6 @@ impl Ctx {
         let root = ui
             .root()
             .layout(UiLayout::fill())
-            .background(Color::TRANSPARENT)
             .name("touch.controls")
             .id();
         let disc = |color: Color, image: Option<Texture>| UiPaint {

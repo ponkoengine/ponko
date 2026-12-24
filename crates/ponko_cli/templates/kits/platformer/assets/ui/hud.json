@@ -21,7 +21,7 @@
       },
       {
         "kind": "row",
-        "layout": { "pin": "top_right", "gap": 6, "align": "center" },
+        "layout": { "pin": "top_left", "offset": [14, 66], "gap": 6, "align": "center" },
         "children": [
           { "kind": "image", "texture": "art/coin_icon.png", "layout": { "width": 48, "height": 48 } },
           { "kind": "label", "text": "{coins}", "style": "hud" }

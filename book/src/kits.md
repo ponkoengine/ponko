@@ -7,7 +7,7 @@
 
 A starter kit is a small finished game that you change into your own. It has
 what every game needs and nobody likes to write first: a title, a pause menu,
-saving, sounds, a second level, a way to win and to lose, and it plays with
+options, saving, sounds, a second level, a way to win and to lose, and it plays with
 the keyboard, a gamepad and on a phone.
 
 ```sh
@@ -33,6 +33,8 @@ with a player and coins. The plain templates are in
 - **`src/menus.rs` and `src/level.rs` are the same in every kit**: the title,
   the pause, going to a level and saving. A menu's look is in `assets/ui`,
   what its buttons do is in `menus.rs`.
+- **The options page** is [the engine's](options-page.md), in the look of the
+  kit's `ui/main.theme.json`; the keys are in `assets/input.json`.
 - **`Run`** in `src/lib.rs` is what the player has done so far. It is saved
   with the world, so add a field and it is in the save.
 - **The tests press keys** and look at the world, with no window.

@@ -15,14 +15,15 @@
 
 | File | What is in it |
 |---|---|
-| `src/lib.rs` | The screens, what a run remembers (`Run`), the keys, the list of plugins |
+| `src/lib.rs` | The screens, what a run remembers (`Run`), the list of plugins, the buttons on a phone |
+| `assets/input.json` | The keys and gamepad buttons of every action, such as `"jump"`; File > Controls in the editor changes them |
 | `src/player.rs` | Running, jumping, wall jump, dash, getting hurt; its numbers are in `assets/player.json` and reload while the game runs |
 | `src/enemies.rs` | The slug and the bat |
 | `src/boss.rs` | The toad and its seeds |
 | `src/things.rs` | What the player touches: coins, hearts, springs, spikes, checkpoints, doors, signs |
 | `src/level.rs` | Going to a level, saving, loading |
 | `src/menus.rs` | What the buttons do and what the HUD shows |
-| `src/effects.rs` | Particles, squashing, blinking, shaking, sounds |
+| `src/effects.rs` | Particles, squashing, blinking, sounds |
 | `assets/levels`, `assets/prefabs`, `assets/ui` | Levels, prefabs, menus: JSON the editor opens |
 | `assets/maps` | The tiles of the levels, in the Tiled editor's format; Ponko's editor paints them |
 
@@ -60,6 +61,9 @@ what looks at the result in `Phase::AfterPhysics`, menus in `.system(..)`
    with what it does.
 3. For another page: a file in `assets/ui`, a state in `Screen`, and a line
    `state_screen_file` in `Menus::build`.
+4. A setting of the game's own goes on the options page, which is the
+   engine's: `OptionsPage::default().toggle(..)` in `buttons`, see
+   <https://ponko.dev/guide/options-page.html>.
 
 ## Driving the running game (MCP)
 
