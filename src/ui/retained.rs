@@ -917,6 +917,8 @@ pub(crate) struct UiUsed {
     pub(crate) menu: bool,
     pub(crate) pointer: bool,
     pub(crate) secondary: bool,
+    /// The on-screen keyboard is open: the controller's buttons are its own.
+    pub(crate) typing: bool,
     /// What a listening key-binding field took.
     pub(crate) captured: Option<crate::actions::ButtonBinding>,
     /// Which gamepad buttons confirm, cancel and open menus.
@@ -925,7 +927,13 @@ pub(crate) struct UiUsed {
 
 impl UiUsed {
     pub(crate) fn any(&self) -> bool {
-        self.confirm || self.cancel || self.menu || self.pointer || self.secondary || self.captured.is_some()
+        self.confirm
+            || self.cancel
+            || self.menu
+            || self.pointer
+            || self.secondary
+            || self.typing
+            || self.captured.is_some()
     }
 }
 
@@ -1003,6 +1011,8 @@ pub struct Ui {
     pub(super) widgets: Marked<super::widgets::WidgetState>,
     /// The animations: the UI clock, playing tracks, screens going off.
     pub(super) motion: Marked<super::anim::Motion>,
+    /// The on-screen keyboard.
+    pub(super) typing: Marked<super::keyboard::Typing>,
     /// How keys and gamepads drive it ([`Ui::set_navigation`]).
     pub(super) navigation: super::UiNavigation,
     /// The keys held, and when they repeat.
@@ -1143,6 +1153,7 @@ impl Default for Ui {
             drag: None,
             widgets: Default::default(),
             sounds: Default::default(),
+            typing: Default::default(),
             motion: Default::default(),
             navigation: Default::default(),
             key_repeat: Default::default(),
@@ -1423,6 +1434,9 @@ impl Ui {
         self.window_removed(id);
         self.picker_removed(id);
         self.motion_removed(id);
+        if self.typing.field == Some(id) {
+            self.typing.field = None;
+        }
     }
     /// Replace the node's layout (flex, grid, absolute positioning and
     /// constraints). [`Ui::node_layout`] reads it back.
@@ -2954,14 +2968,17 @@ impl Ui {
             min: Vec2::ZERO,
             size: area.size() / self.scale,
         };
+        // Above the on-screen keyboard.
+        let up = self.typing.lifted.filter(|l| l.0 == root).map_or(0.0, |l| l.1);
+        let corner = area.min - vec2(0.0, up);
         let layout = self.node(root).and_then(|n| self.tree.layout(n.layout).ok());
         if let Some(own) = layout
             && let Some(at) = self.pinned_at(root, own, whole, whole.size)
         {
             // `place` adds where the layout library put it.
-            return area.min + (at - vec2(own.location.x, own.location.y)) * self.scale;
+            return corner + (at - vec2(own.location.x, own.location.y)) * self.scale;
         }
-        area.min + self.root_offset(root, area.size())
+        corner + self.root_offset(root, area.size())
     }
     /// Where a screen root's `auto` margins move it: they take its area's
     /// free space, as they do for a child of a flex container (both sides
@@ -3137,6 +3154,7 @@ impl Ui {
     pub fn frame(&mut self, viewport: Vec2, input: &UiInput) {
         self.used = UiUsed {
             buttons: self.navigation,
+            typing: self.typing.field.is_some(),
             ..Default::default()
         };
         // A second pass in a frame (input a system fed) keeps the first's
@@ -3344,9 +3362,10 @@ impl Ui {
                 || self.owner == PointerOwner::Immediate;
         }
         let focused = self.focus.and_then(|id| Some((id, self.node(id)?.widget)));
-        let editing = focused.is_some_and(|(_, w)| w == UiWidget::TextInput);
-        if editing && direction.y == 0.0 {
-            self.edit(input, steps, ime_keys);
+        if let Some((id, UiWidget::TextInput)) = focused
+            && direction.y == 0.0
+        {
+            self.edit(id, input, steps, ime_keys);
         } else if let Some((id, UiWidget::NumberField)) = focused
             && !ime_keys
             && self.type_number(id, input, steps.backspace)
@@ -3449,7 +3468,11 @@ impl Ui {
                 let v = 1.0 - self.value(id).unwrap();
                 self.change_value(id, v);
             }
-            UiWidget::TextInput => self.events.push(UiEvent::Submitted(id)),
+            UiWidget::TextInput => {
+                if !self.asks_for_keyboard(id, false) {
+                    self.events.push(UiEvent::Submitted(id));
+                }
+            }
             _ => self.activate_widget(id),
         }
     }
@@ -3546,7 +3569,9 @@ impl Ui {
     /// the focus shows its start. While the pointer drags in it, only
     /// `drag_text` scrolls it: the text stands still under a still pointer.
     fn scroll_text_fields(&mut self) {
-        let focus = self.focus.filter(|&id| self.widget(id) == Some(UiWidget::TextInput));
+        let focus = self
+            .typed_into()
+            .filter(|&id| self.widget(id) == Some(UiWidget::TextInput));
         if self.scrolled_field != focus
             && let Some(n) = std::mem::replace(&mut self.scrolled_field, focus).and_then(|id| self.node_mut(id))
         {
@@ -3600,15 +3625,14 @@ impl Ui {
         let from = |id: Option<UiId>| id.and_then(|id| self.scroll(id)).unwrap_or_default();
         (x.is_some() || y.is_some()).then(|| Drag::Scroll([x, y], pointer, vec2(from(x).x, from(y).y)))
     }
-    /// Applies this frame's editing to the focused text input. With
+    /// Applies this frame's editing to text input `id`. With
     /// `ime_keys`, a composition owns the keys: only committed text goes in.
-    fn edit(&mut self, input: &UiInput, steps: super::navigation::KeySteps, ime_keys: bool) {
-        let id = self.focus.unwrap();
+    pub(super) fn edit(&mut self, id: UiId, input: &UiInput, steps: super::navigation::KeySteps, ime_keys: bool) {
         let moves = input.select_all || input.home || input.end || steps.direction.x != 0.0;
         if !(moves || steps.backspace || steps.delete) && input.text.is_empty() {
             return;
         }
-        let n = self.node_mut(id).unwrap();
+        let Some(n) = self.node_mut(id) else { return };
         let mut changed = false;
         let keys = !ime_keys;
         let (backspace, delete) = (steps.backspace, steps.delete);

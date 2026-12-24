@@ -138,6 +138,10 @@ impl Ui {
     pub fn check(&self, screen: UiId, limits: &UiLimits) -> Vec<UiFlaw> {
         let mut flaws = Vec::new();
         let reached = limits.controller.then(|| self.reached(screen));
+        // The engine's keyboard makes its keys as large as the window allows.
+        let keyboard = self.node(screen).is_some_and(|n| n.name.starts_with("ui.keyboard"));
+        // Moved up for a keyboard, it is not where it stands otherwise.
+        let lifted = self.typing.lifted.is_some_and(|(root, _)| root == screen);
         for &id in &self.visible {
             let Some(n) = self.node(id).filter(|_| self.is_inside(id, screen)) else {
                 continue;
@@ -158,7 +162,7 @@ impl Ui {
             if let Some(over) = cut {
                 found(UiFlawKind::Cut, format!("is {} for its place", too(over)));
             }
-            if says || control {
+            if (says || control) && !lifted {
                 let window = Rect::new(0.0, 0.0, self.viewport.x, self.viewport.y);
                 if let Some(over) = self.sticks_out(id, n.rect).filter(|_| cut.is_none()) {
                     found(UiFlawKind::Outside, format!("sticks {} out of its box", points(over)));
@@ -186,7 +190,7 @@ impl Ui {
                 found(UiFlawKind::Action, what);
             }
             let size = n.rect.size();
-            if control && n.widget != UiWidget::Splitter && size.min_element() < limits.target - NOTHING {
+            if control && !keyboard && n.widget != UiWidget::Splitter && size.min_element() < limits.target - NOTHING {
                 let [w, h] = [size.x, size.y].map(short);
                 let what = format!("is {w} \u{d7} {h}, a finger needs {}", short(limits.target));
                 found(UiFlawKind::Target, what);

@@ -124,6 +124,15 @@ pub(crate) fn overlay_covers_the_game() -> bool {
     lock(&STARTED).upgrade().is_some_and(|steam| *lock(&steam.overlay_open))
 }
 
+/// The Steam that shows its keyboard for a text field: the game's resource,
+/// else the one it started.
+pub(crate) fn typing(world: &ponko_ecs::World) -> Option<Steam> {
+    if let Some(steam) = world.get_resource::<Steam>() {
+        return Some(steam.clone());
+    }
+    lock(&STARTED).upgrade().map(|inner| Steam { inner })
+}
+
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
