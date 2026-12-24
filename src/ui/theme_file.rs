@@ -6,6 +6,7 @@ use std::collections::HashMap;
 
 use serde_json::{Map, Value};
 
+use super::UiImage;
 use super::build::{UiTheme, follow_look, reads_badly, shades};
 use super::file::{self, Takes, near};
 use super::file_text::{Spot, line_of};
@@ -19,7 +20,6 @@ use crate::reflect::parts::Part;
 use crate::reflect::{ValueSchema, schema_item};
 use crate::schema::FieldNotes;
 use crate::text::{Font, TextAlign, TextOutline, TextShadow};
-use super::UiImage;
 use crate::texture::Texture;
 use glam::Vec2;
 

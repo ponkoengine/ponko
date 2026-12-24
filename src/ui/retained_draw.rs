@@ -1149,17 +1149,11 @@ impl Ctx {
                 // Images keep their own colors, and their edges go on
                 // physical pixels like the text around them.
                 let size = Vec2::new(item.width, item.image_height);
-                self.retained_image(
-                    image,
-                    Rect {
-                        min: self.gfx.snap_to_pixels(at),
-                        max: self.gfx.snap_to_pixels(at + size),
-                    },
-                    0.0,
-                    (scale, false),
-                    Color::WHITE,
-                    z,
-                );
+                let on_pixels = Rect {
+                    min: self.gfx.snap_to_pixels(at),
+                    max: self.gfx.snap_to_pixels(at + size),
+                };
+                self.retained_image(image.into(), (on_pixels, None), 0.0, (scale, false), Color::WHITE, z);
             } else {
                 let params = TextParams {
                     font,
@@ -1239,10 +1233,7 @@ impl Ctx {
                 let end = rect.min + Vec2::new(x.to, y.to);
                 let first = (part.min + Vec2::new(x.at, y.at)).max(from);
                 let last = (part.min + Vec2::new(x.at + x.len, y.at + y.len)).min(to);
-                let uv = uv_region(
-                    (first / whole).into(),
-                    ((last - first).max(Vec2::ZERO) / whole).into(),
-                );
+                let uv = uv_region((first / whole).into(), ((last - first).max(Vec2::ZERO) / whole).into());
                 let quad = SpriteInstance::new(at.into(), (end - at).into(), [0.0, 0.0], 0.0, color);
                 list.push(texture.id, z, quad.with_uv(uv));
             });

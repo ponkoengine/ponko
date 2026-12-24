@@ -59,12 +59,15 @@ impl Cards {
     fn deal(&mut self, ui: &mut Ui, picture: u32) {
         let card = ui
             .image(self.deck, self.sheet.image(BACK))
-            .draggable(true)
+            .radius(9.0)
+            .draggable()
             .accessible_name(NAMES[picture as usize])
             .id();
         let front = self.sheet.image(picture);
         ui.fly_to(card, self.hand, 0.4);
-        ui.flip(card, 0.4, move |ui, card| show(ui, card, front, NAMES[picture as usize]));
+        ui.flip(card, 0.4, move |ui, card| {
+            show(ui, card, front, NAMES[picture as usize])
+        });
         self.held.push(card);
         self.arrange(ui);
     }
@@ -96,9 +99,10 @@ impl Cards {
     /// Lifts the card under the pointer, or the one that has the focus, over
     /// the others.
     fn lift(&mut self, ui: &mut Ui) {
-        let by_pointer = ui.device() == UiDevice::Pointer;
-        let chosen = ui.hovered().filter(|_| by_pointer).or(ui.focus());
-        let chosen = ui.dragging().or(chosen).filter(|card| self.held.contains(card));
+        let in_hand = |card: &UiId| self.held.contains(card);
+        let under = ui.hovered().filter(|_| ui.device() == UiDevice::Pointer);
+        let chosen = ui.dragging().or(under.filter(in_hand)).or(ui.focus());
+        let chosen = chosen.filter(in_hand);
         if chosen == self.lifted {
             return;
         }
@@ -106,9 +110,11 @@ impl Cards {
             ui.animate(card, UiTween::offset(Vec2::ZERO).seconds(0.15));
             ui.animate(card, UiTween::scale(1.0).seconds(0.15));
         }
-        if let Some(card) = chosen {
-            // The last child is drawn over the others.
+        // The last child is drawn over the others.
+        for &card in self.held.iter().chain(&chosen) {
             ui.set_parent(card, self.hand);
+        }
+        if let Some(card) = chosen {
             let up = Vec2::from_angle(ui.rotation(card)).rotate(vec2(0.0, -26.0));
             ui.animate(card, UiTween::offset(up).seconds(0.15));
             ui.animate(card, UiTween::scale(1.12).seconds(0.15));
@@ -134,11 +140,12 @@ impl Cards {
         ui.animate(card, UiTween::scale(1.0).seconds(0.2));
         self.lying.push((card, 1.3));
         self.arrange(ui);
-        if ui.focus() == Some(self.table) || ui.focus() == Some(card) {
-            match self.held.get(at).or(self.held.last()) {
-                Some(&next) if ui.device() != UiDevice::Touch => drop(ui.set_focus(next)),
-                _ => ui.clear_focus(),
-            }
+        // A press left the focus on the card. With the keys it was on the
+        // table: on to the next card.
+        let by_keys = ui.focus() != Some(card);
+        ui.clear_focus();
+        if let Some(&next) = self.held.get(at).or(self.held.last()).filter(|_| by_keys) {
+            ui.set_focus(next);
         }
     }
 
@@ -196,7 +203,14 @@ fn cards(ctx: &mut Ctx) {
     ui.set(cards.screen, "over", over);
     let say = match (cards.lifted, over) {
         (_, true) => "That was the last one".to_string(),
-        (Some(card), _) => format!("Play {}?", ui.accessible_name(card).unwrap_or_default()),
+        (Some(card), _) => {
+            let name = ui.accessible_name(card).unwrap_or_default();
+            match ui.dragging().is_some() {
+                true => format!("Put {name} on the table"),
+                false => format!("Play {name}?"),
+            }
+        }
+        _ if ui.device() == UiDevice::Controller => "Choose a card".to_string(),
         _ => "Drag a card onto the table".to_string(),
     };
     ui.set(cards.screen, "say", say);

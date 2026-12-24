@@ -632,7 +632,10 @@ impl Ui {
             }
             // Scrolled out of an area the focus isn't in: not on screen.
             if ui.scroll_around(id).is_some_and(|a| !ui.is_inside(focus, a))
-                && intersect(n.motion.hit.map_rect(n.rect), n.clip).size().cmple(Vec2::ZERO).any()
+                && intersect(n.motion.hit.map_rect(n.rect), n.clip)
+                    .size()
+                    .cmple(Vec2::ZERO)
+                    .any()
             {
                 return None;
             }
@@ -641,7 +644,13 @@ impl Ui {
             span = span.map(|v| v + hidden);
             let ahead = middle(span) - middle(along);
             let aside = (middle(side) - middle(across)).abs();
-            (ahead > 0.0).then_some((span, ahead, aside, shared(across, side) > touch))
+            let in_line = shared(across, side) > touch;
+            // Boxes that lie on each other, as cards in a hand: the next one
+            // is beside this one, even when it lies a little higher.
+            if in_line && aside > ahead && shared(along, span) > touch {
+                return None;
+            }
+            (ahead > 0.0).then_some((span, ahead, aside, in_line))
         };
         // The nearest control in line, whose row (or column) is the next one.
         let mut row: Option<([f32; 2], f32)> = None;

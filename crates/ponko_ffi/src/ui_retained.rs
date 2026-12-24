@@ -1551,7 +1551,7 @@ pub unsafe extern "C" fn ponko_ctx_ui_add_image(
     // Like the Rust API, an image has no background of its own.
     let paint = UiPaint {
         background: Color::rgba(0.0, 0.0, 0.0, 0.0),
-        texture: Some(texture_from_c(texture)),
+        texture: Some(texture_from_c(texture).into()),
         ..UiPaint::default()
     };
     // SAFETY: forwarded caller contract.

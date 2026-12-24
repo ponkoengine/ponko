@@ -170,7 +170,7 @@ impl UiVar<'_> {
             Self::Whole(n) => Arg::Int(*n),
             Self::Number(n) => Arg::Number(*n),
             Self::Flag(on) => Arg::Text(on.to_string()),
-            Self::Color(_) | Self::Texture(_) => Arg::Text(String::new()),
+            Self::Color(_) | Self::Image(_) => Arg::Text(String::new()),
         }
     }
 
@@ -189,7 +189,7 @@ impl UiVar<'_> {
             Self::Whole(_) | Self::Number(_) => "a number",
             Self::Flag(_) => "yes or no",
             Self::Color(_) => "a colour",
-            Self::Texture(_) => "a picture",
+            Self::Image(_) => "a picture",
         }
     }
 }
@@ -2091,7 +2091,8 @@ impl Ui {
                     b.texture = Some(now);
                 }
                 let file = &self.files.open[at];
-                if self.files.picture(file, &file.built[index]) == Some(now) {
+                let shown = self.files.picture(file, &file.built[index]);
+                if shown.is_some_and(|image| image.texture == now) {
                     self.dress_look(at, index);
                     self.dress_place(at, index);
                 }

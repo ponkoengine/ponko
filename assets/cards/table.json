@@ -25,6 +25,7 @@
         "drop_target": true,
         "glides": 0.25,
         "background": "#173d39",
+        "hover": "#23574f",
         "border": "#3f8077",
         "border_width": 2,
         "radius": 22,
@@ -33,7 +34,7 @@
       },
       {
         "kind": "image",
-        "texture": "cards.png",
+        "texture": "cards/cards.png",
         "region": [0, 0, 240, 336],
         "turn": -4,
         "color": "#9aa7a5",
@@ -42,7 +43,7 @@
       {
         "kind": "image",
         "name": "deck",
-        "texture": "cards.png",
+        "texture": "cards/cards.png",
         "region": [0, 0, 240, 336],
         "layout": { "pin": "top_left", "offset": [54, 98], "width": 120, "height": 168 }
       },

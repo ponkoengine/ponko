@@ -37,6 +37,11 @@ impl UiImage {
         self.region = Some(part);
         self
     }
+
+    /// How large it is, in the image's pixels.
+    pub(crate) fn size(&self) -> glam::Vec2 {
+        self.region.map_or(self.texture.size(), |part| part.size())
+    }
 }
 
 impl From<Texture> for UiImage {

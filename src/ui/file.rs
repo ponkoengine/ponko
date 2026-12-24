@@ -475,10 +475,7 @@ impl Takes {
                 numbers(&[1, 2, 4], &number),
                 "a number, [across, down] or [left, top, right, bottom]",
             ),
-            Takes::Region => (
-                numbers(&[4], &positive),
-                "four numbers, [left, top, width, height]",
-            ),
+            Takes::Region => (numbers(&[4], &positive), "four numbers, [left, top, width, height]"),
             Takes::Corners => (
                 numbers(&[1, 4], &positive),
                 "a number, or four, clockwise from the top left",

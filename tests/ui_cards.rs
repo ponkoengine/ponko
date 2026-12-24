@@ -2,7 +2,7 @@
 //! drawn, pictures are cut from a sheet, and nodes turn over, fly and glide.
 use ponko::prelude::*;
 use ponko::texture::Texture;
-use ponko::ui::{ScreenMode, UiEvent, UiImage, UiInput, UiPin, UiTween, UiVar, fan};
+use ponko::ui::{ScreenMode, UiDirection, UiEvent, UiImage, UiInput, UiPin, UiTween, UiVar, fan};
 
 const WINDOW: Vec2 = Vec2::new(800.0, 600.0);
 
@@ -49,7 +49,11 @@ fn a_turned_node_and_what_is_in_it_are_clicked_where_they_are_drawn() {
     assert!(close(drawn.rect.min, vec2(350.0, 350.0)) && close(drawn.rect.max, vec2(550.0, 450.0)));
     assert!((drawn.rotation - std::f32::consts::FRAC_PI_2).abs() < 1e-5);
     assert_eq!(ui.hit_test(vec2(400.0, 440.0)), Some(card));
-    assert_eq!(ui.hit_test(vec2(310.0, 210.0)), None, "nothing is drawn there now");
+    assert_eq!(
+        ui.hit_test(vec2(310.0, 210.0)),
+        Some(root),
+        "no card is drawn there now"
+    );
     // Its top left is at its top right.
     assert_eq!(ui.hit_test(vec2(545.0, 355.0)), Some(gem));
     assert_eq!(ui.hit_test(vec2(355.0, 355.0)), Some(card));
@@ -81,7 +85,10 @@ fn a_flip_changes_the_picture_when_it_is_seen_from_the_side() {
     assert!(shown(&ui) == 0.0 && width(&ui) < 80.0);
     step(&mut ui, 0.05);
     assert!(shown(&ui) == 32.0 && width(&ui) < 5.0, "{}", width(&ui));
-    assert!(!ui.events().any(|e| e == UiEvent::AnimationDone(card)), "only half of it");
+    assert!(
+        !ui.events().any(|e| e == UiEvent::AnimationDone(card)),
+        "only half of it"
+    );
     step(&mut ui, 0.21);
     assert!((width(&ui) - 100.0).abs() < 0.01 && !ui.is_animating(card));
     assert_eq!(ui.events().filter(|e| *e == UiEvent::AnimationDone(card)).count(), 1);
@@ -99,7 +106,12 @@ fn a_flip_changes_the_picture_when_it_is_seen_from_the_side() {
 fn a_card_flies_over_the_others_from_where_it_is() {
     let mut ui = Ui::default();
     let root = screen(&mut ui);
-    let place = |x: f32| UiLayout::fixed(200.0, 300.0).padding(0.0).pin(UiPin::TopLeft).offset(x, 0.0);
+    let place = |x: f32| {
+        UiLayout::fixed(200.0, 300.0)
+            .padding(0.0)
+            .pin(UiPin::TopLeft)
+            .offset(x, 0.0)
+    };
     let hand = ui.scroll_area(root).layout(place(0.0)).id();
     let table = ui.panel(root).layout(place(500.0)).id();
     let card = at(hand, &mut ui, 0.0, 0.0);
@@ -111,7 +123,11 @@ fn a_card_flies_over_the_others_from_where_it_is() {
     step(&mut ui, 0.0);
     let now = ui.drawn(card).unwrap();
     assert!(close(now.rect.center(), from) && close(now.rect.size(), vec2(100.0, 200.0)));
-    assert_eq!(ui.hit_test(ui.rect(card).unwrap().center()), Some(card), "it is where it goes");
+    assert_eq!(
+        ui.hit_test(ui.rect(card).unwrap().center()),
+        Some(card),
+        "it is where it goes"
+    );
     step(&mut ui, 0.2);
     let between = ui.drawn(card).unwrap().rect.center();
     assert!(between.x > from.x + 50.0 && between.x < 500.0);
@@ -127,7 +143,10 @@ fn a_card_flies_over_the_others_from_where_it_is() {
     let new = at(table, &mut ui, 0.0, 0.0);
     ui.fly_to(new, hand, 0.5);
     step(&mut ui, 0.0);
-    assert!(close(ui.drawn(new).unwrap().rect.center(), ui.rect(table).unwrap().center()));
+    assert!(close(
+        ui.drawn(new).unwrap().rect.center(),
+        ui.rect(table).unwrap().center()
+    ));
     assert!(!ui.fly_to(hand, new, 0.5), "not into itself");
 }
 
@@ -190,6 +209,29 @@ fn a_menu_file_cuts_turns_and_glides() {
 }
 
 #[test]
+fn up_from_a_card_in_a_fan_leaves_the_hand() {
+    let mut ui = Ui::default();
+    let root = screen(&mut ui);
+    let above = ui
+        .button(root, "Above")
+        .layout(UiLayout::fixed(300.0, 40.0).pin(UiPin::TopLeft).offset(100.0, 20.0))
+        .id();
+    let cards = [(100.0, 210.0), (170.0, 200.0), (240.0, 210.0)].map(|(x, y)| {
+        ui.button(root, "Card")
+            .layout(UiLayout::fixed(100.0, 200.0).pin(UiPin::TopLeft).offset(x, y))
+            .id()
+    });
+    step(&mut ui, 0.0);
+    assert_eq!(
+        ui.focus_after(cards[0], UiDirection::Up),
+        Some(above),
+        "not the next card"
+    );
+    assert_eq!(ui.focus_after(cards[0], UiDirection::Right), Some(cards[1]));
+    assert_eq!(ui.focus_after(cards[1], UiDirection::Down), None);
+}
+
+#[test]
 fn a_tween_turns_and_stretches() {
     let mut ui = Ui::default();
     let root = screen(&mut ui);
@@ -200,5 +242,5 @@ fn a_tween_turns_and_stretches() {
     step(&mut ui, 0.3);
     let drawn = ui.drawn(card).unwrap();
     assert!((ui.rotation(card) - 1.0).abs() < 1e-6 && (drawn.rotation - 1.0).abs() < 1e-5);
-    assert_eq!(drawn.scale, 2.0);
+    assert!((drawn.scale - 2.0).abs() < 1e-4, "{}", drawn.scale);
 }

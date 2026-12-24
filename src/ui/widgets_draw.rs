@@ -344,15 +344,6 @@ pub(crate) enum PaintState {
     Disabled,
 }
 
-/// An outline `width` thick just inside `rect`.
-pub(super) fn outline(gfx: &mut crate::gfx::Graphics, rect: Rect, width: f32, color: Color, z: f32) {
-    let (min, max, w) = (rect.min, rect.max, width);
-    gfx.ui_fill(Rect::new(min.x, min.y, rect.size().x, w), color, z);
-    gfx.ui_fill(Rect::new(min.x, max.y - w, rect.size().x, w), color, z);
-    gfx.ui_fill(Rect::new(min.x, min.y, w, rect.size().y), color, z);
-    gfx.ui_fill(Rect::new(max.x - w, min.y, w, rect.size().y), color, z);
-}
-
 impl Ctx {
     /// What node `id`'s widget draws inside its `content` box, under its
     /// text; `text` is narrowed to leave room for it.
@@ -512,6 +503,19 @@ impl Ctx {
         }
     }
 
+    /// A line around node `id` where it is drawn, turned and scaled with it
+    /// and with its corners.
+    fn draw_outline(&mut self, ui: &Ui, id: UiId, width: f32, color: Color, z: f32) {
+        let Some(n) = ui.node(id) else { return };
+        let (start, xf) = (self.gfx.ui_list.len(), n.motion.xf);
+        self.gfx.ui_ring(n.rect, color, z, ui.corners(id), width);
+        if !xf.is_identity() {
+            self.gfx
+                .ui_list
+                .map_from(start, xf.axes.to_cols_array_2d(), xf.shift.into(), 1.0);
+        }
+    }
+
     /// What goes over the whole tree at `z`: the item being dragged (and
     /// where it would land), the item carried with the keyboard, the tooltip.
     ///
@@ -526,20 +530,17 @@ impl Ctx {
         let ring = 2.0 * scale;
         if let Some(item) = ui.widgets.carrying {
             let there = ui.is_where_taken(item);
-            if let Some(r) = ui.rect(item).filter(|_| there) {
-                outline(&mut self.gfx, r, ring, theme.accent, z);
+            if there {
+                self.draw_outline(ui, item, ring, theme.accent, z);
             }
-            if let Some(target) = ui.focus().filter(|&t| (t != item || !there) && ui.is_drop_target(t))
-                && let Some(r) = ui.rect(target)
-            {
-                outline(&mut self.gfx, r, ring, theme.accent, z);
+            if let Some(target) = ui.focus().filter(|&t| (t != item || !there) && ui.is_drop_target(t)) {
+                self.draw_outline(ui, target, ring, theme.accent, z);
             }
         }
         if let Some(item) = ui.widgets.dragging
             && let Some(target) = ui.drop_target_at(item, ui.pointer)
-            && let Some(r) = ui.rect(target)
         {
-            outline(&mut self.gfx, r, ring, theme.accent, z);
+            self.draw_outline(ui, target, ring, theme.accent, z);
         }
         if let (Some(item), Some(Drag::Item(_, start))) = (ui.widgets.dragging, ui.drag)
             && let Some(n) = ui.node(item)

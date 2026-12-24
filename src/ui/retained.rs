@@ -3077,9 +3077,7 @@ impl Ui {
                     from += (at - vec2(own.location.x, own.location.y)) * scale;
                 }
             }
-            if glides
-                && let Some(own) = self.node(child).and_then(|n| self.tree.layout(n.layout).ok())
-            {
+            if glides && let Some(own) = self.node(child).and_then(|n| self.tree.layout(n.layout).ok()) {
                 let at = (from - (pos - scroll)) / scale + vec2(own.location.x, own.location.y);
                 let size = vec2(own.size.width, own.size.height);
                 self.glide_child(child, id, (at, size), room_changed);

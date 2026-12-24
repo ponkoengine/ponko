@@ -1806,6 +1806,9 @@ mod tests {
             assert!(xf.back(xf.map(p)).abs_diff_eq(p, 1e-3), "{p}");
         }
         assert!((xf.angle() - 0.4).abs() < 1e-5);
-        assert!(xf.map(Vec2::new(40.0, 130.0)).abs_diff_eq(Vec2::new(48.0, 112.0), 1e-3), "the pivot only moves");
+        assert!(
+            xf.map(Vec2::new(40.0, 130.0)).abs_diff_eq(Vec2::new(48.0, 112.0), 1e-3),
+            "the pivot only moves"
+        );
     }
 }
