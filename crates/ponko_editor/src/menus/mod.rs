@@ -7,16 +7,20 @@
 
 mod canvas;
 mod checks;
-mod frames;
+pub mod frames;
+mod ink;
 mod inspect;
-mod kinds;
+pub mod kinds;
 mod outline;
 mod page;
-mod preview;
+pub mod preview;
 mod route;
-mod tree;
+mod rules;
+pub mod styles;
+pub mod tree;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use ponko::ui::{UiFile, UiPose};
 use serde_json::{Value, json};
@@ -25,6 +29,7 @@ pub use self::frames::Screens;
 pub use self::inspect::inspect;
 pub use self::outline::outline;
 pub use self::page::blank;
+use self::page::broken;
 use self::preview::Placed;
 use self::tree::{Flow, Path};
 use crate::editor::Editor;
@@ -44,6 +49,7 @@ pub struct Menus {
     copied: Option<Vec<Value>>,
     /// Pictures that are still being drawn, for tests.
     pub busy: bool,
+    pub styles: styles::Styles,
 }
 
 /// How one menu is looked at.
@@ -52,6 +58,8 @@ pub struct State {
     pub picked: Vec<Path>,
     /// What the pointer is over, in the tree or in the picture.
     pub over: Option<Path>,
+    /// The frame in which it last was.
+    over_at: u64,
     /// All that is where the menu of the right button was opened.
     pub here: Vec<Path>,
     /// The menu that this one is a part of, and was opened from.
@@ -65,6 +73,8 @@ pub struct State {
     pub adds: bool,
     /// What the picked node is shown as.
     pub pose: Option<UiPose>,
+    /// The rule that changes go into, of those in the menu's `"when"`.
+    pub rule: Option<usize>,
     /// Pressed instead of changed.
     pub tried: bool,
     /// The view is to show the picked, or everything.
@@ -72,6 +82,8 @@ pub struct State {
     /// Where everything is, as it was drawn last, and what is wrong.
     pub placed: Vec<Placed>,
     pub problems: Vec<String>,
+    /// What the nodes are drawn with.
+    pub seen: Arc<BTreeMap<Path, preview::Seen>>,
     /// The colours that the theme names.
     pub colors: Vec<(String, eframe::egui::Color32)>,
     /// The game's window, in its points.
@@ -102,6 +114,20 @@ impl State {
         self.pose = None;
     }
 
+    /// The pointer is over `path` now.
+    pub fn points_at(&mut self, ui: &eframe::egui::Ui, path: Path) {
+        self.over = Some(path);
+        self.over_at = ui.cumulative_frame_nr();
+    }
+
+    /// Forgets what the pointer was over, unless something else said just now
+    /// that it still is.
+    pub fn points_no_more(&mut self, ui: &eframe::egui::Ui) {
+        if ui.cumulative_frame_nr() > self.over_at + 1 {
+            self.over = None;
+        }
+    }
+
     pub fn placed(&self, path: &[usize]) -> Option<&Placed> {
         self.placed.iter().find(|p| p.path == path)
     }
@@ -124,20 +150,30 @@ pub fn front(editor: &Editor) -> Option<String> {
     (project.kind(name) == Kind::Menu).then(|| name.clone())
 }
 
-/// Menu `name` as it is now.
+/// Whether the hierarchy and the inspector show what is in front, and not
+/// the level.
+pub fn has_panels(editor: &Editor) -> bool {
+    front(editor).is_some() || styles::front(editor).is_some()
+}
+
+/// Menu `name` as it is now, with the rule that is chosen.
 pub fn json(editor: &mut Editor, name: &str) -> Value {
-    editor
-        .sheet(name)
-        .map(|sheet| sheet.value().clone())
-        .unwrap_or_default()
+    let rule = editor.menus.open.get(name).and_then(|state| state.rule);
+    let Ok(sheet) = editor.sheet(name) else {
+        return Value::Null;
+    };
+    match rule {
+        Some(at) => rules::shown(sheet.value(), at),
+        None => sheet.value().clone(),
+    }
 }
 
 pub fn state<'e>(editor: &'e mut Editor, name: &str) -> &'e mut State {
     editor.menus.open.entry(name.to_string()).or_default()
 }
 
-/// Changes menu `name`. What `change` gives is picked then; with nothing,
-/// the menu stays as it was. Whether it changed.
+/// Changes menu `name`, or the rule of it that is chosen. What `change` gives
+/// is picked then; with nothing, the menu stays as it was. Whether it changed.
 pub fn change(
     editor: &mut Editor,
     name: &str,
@@ -145,8 +181,8 @@ pub fn change(
     joins: Option<u64>,
     change: impl FnOnce(&mut Value) -> Option<Vec<Path>>,
 ) -> bool {
-    let Ok(sheet) = editor.sheet(name) else { return false };
-    let mut json = sheet.value().clone();
+    let view = json(editor, name);
+    let mut json = view.clone();
     let focus = json["focus"].as_str().map(str::to_string);
     let focus = focus.filter(|focus| tree::names(&json).contains(focus));
     let Some(picked) = change(&mut json) else { return false };
@@ -154,8 +190,21 @@ pub fn change(
     if focus.is_some_and(|focus| json["focus"] == *focus && !tree::names(&json).contains(&focus)) {
         json.as_object_mut().map(|json| json.remove("focus"));
     }
-    if json == *sheet.value() {
+    if json == view {
         return false;
+    }
+    let rule = state(editor, name).rule;
+    let Ok(sheet) = editor.sheet(name) else { return false };
+    let mut label = label.to_string();
+    if let Some(at) = rule {
+        label = format!("{label}, {}", rules::title(&view["when"][at]));
+        match rules::store(sheet.value(), at, &view, &json) {
+            Ok(stored) => json = stored,
+            Err(why) => {
+                editor.toast(Weight::Info, why);
+                return false;
+            }
+        }
     }
     sheet.edit(label, joins, json);
     state(editor, name).picked = picked;
@@ -163,9 +212,45 @@ pub fn change(
     true
 }
 
+/// Makes the values that the running game shows the examples of the menu in
+/// front: `answer` is that of `ui.values`.
+pub fn take_values(editor: &mut Editor, answer: &Value) {
+    let Some(name) = front(editor) else { return };
+    let shown = answer.as_array().into_iter().flatten();
+    let Some(shown) = shown.into_iter().find(|one| one["file"] == *name) else {
+        editor.toast(Weight::Info, "This menu isn't on the screen in the game now");
+        return;
+    };
+    let given = shown["values"].as_object().cloned().unwrap_or_default();
+    let json = json(editor, &name);
+    let mut known: Vec<String> = preview::wanted(&json).into_iter().map(|(name, _)| name).collect();
+    known.extend(tree::names(&json));
+    let given: Vec<_> = given.into_iter().filter(|(name, _)| known.contains(name)).collect();
+    if given.is_empty() {
+        editor.toast(Weight::Info, "The game gave this menu no values");
+        return;
+    }
+    let count = given.len();
+    let picked = state(editor, &name).picked.clone();
+    change(editor, &name, "Take Values from the Game", None, |json| {
+        if !json["examples"].is_object() {
+            json["examples"] = json!({});
+        }
+        for (name, value) in given {
+            json["examples"][name] = value;
+        }
+        Some(picked)
+    });
+    let values = if count == 1 { "value" } else { "values" };
+    editor.toast(Weight::Info, format!("Took {count} {values} from the game"));
+}
+
 /// Forgets what is picked and isn't there any more, as after an undo.
 pub fn tidy(editor: &mut Editor, name: &str, json: &Value) {
     let state = state(editor, name);
+    if state.rule.is_some_and(|at| at >= rules::all(json).len()) {
+        state.rule = None;
+    }
     state.picked.retain(|path| tree::node(json, path).is_some());
     if state.over.as_ref().is_some_and(|path| tree::node(json, path).is_none()) {
         state.over = None;
@@ -296,6 +381,10 @@ pub fn can(editor: &Editor, id: &str) -> Option<bool> {
         "view.theme" | "view.larger" | "view.smaller" | "view.usual_size" | "view.layout" | "view.new_inspector"
     ) {
         return None;
+    }
+    // A theme has nothing of a level in it, and keys of its own.
+    if styles::front(editor).is_some() {
+        return Some(false);
     }
     let name = front(editor)?;
     let state = editor.menus.open.get(&name);

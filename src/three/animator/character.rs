@@ -252,7 +252,7 @@ impl Library {
         let mut told = self.told.lock().unwrap_or_else(PoisonError::into_inner);
         if told.len() < MOST_TOLD && !told.iter().any(|t| t == name) {
             told.push(name.to_string());
-            eprintln!("ponko: {}: {}", self.files[0], unknown(what, name, known));
+            ponko_base::say!(Warn in &self.files[0], "{}: {}", self.files[0], unknown(what, name, known));
         }
     }
 
@@ -1090,7 +1090,7 @@ impl crate::ctx::Ctx {
                     }
                     Err(e) => {
                         a.failed = true;
-                        eprintln!("ponko: {e}");
+                        ponko_base::say!(Warn, "{e}");
                     }
                 }
             });

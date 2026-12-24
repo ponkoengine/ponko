@@ -31,10 +31,7 @@ pub(crate) struct SkeletonLibrary {
 /// Says `message` where a developer sees it: stderr, or the browser's
 /// console on the web.
 fn warn(message: &str) {
-    #[cfg(target_arch = "wasm32")]
-    web_sys::console::warn_1(&wasm_bindgen::JsValue::from_str(&format!("ponko: {message}")));
-    #[cfg(not(target_arch = "wasm32"))]
-    eprintln!("ponko: {message}");
+    ponko_base::say!(Warn, "{message}");
 }
 
 /// Parses skeleton file `name` from `text` (with its atlas, if it has
@@ -218,7 +215,7 @@ impl Ctx {
                 if let Some((image, texture)) = a.attachment.texture_mut()
                     && !image.is_empty()
                 {
-                    self.load_named(Named::Texture, image, missing)?;
+                    self.load_named(Named::Texture, image, &serde_json::Value::Null, missing)?;
                     *texture = self.gfx.texture_names.get(image).expect("just loaded");
                 }
             }
@@ -265,7 +262,7 @@ impl Ctx {
                     });
                 }
                 Ok(_) => {}
-                Err(e) => eprintln!("ponko: reloading a skeleton failed: {e}"),
+                Err(e) => ponko_base::say!(Warn, "reloading a skeleton failed: {e}"),
             }
         }
         self.advance_skeletons2d(self.time.passed());

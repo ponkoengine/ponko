@@ -9,9 +9,9 @@ use serde_json::{Value, json};
 use super::drag::{Drag, Grab};
 use super::gizmo::{Frame, Grip, Handles, LENGTH, Mode, Ray, point_size};
 use super::guides::{Area, Guide, line_up};
-use super::motion::{Motion, Pose, WORLD};
+use super::motion::{Motion, Pose, Steps, WORLD};
 use super::select::Select;
-use super::{Tool, ToolDef, View, handles, motion, pick, typed};
+use super::{Switch, Tool, ToolDef, View, handles, motion, pick, typed};
 use crate::document::Id;
 use crate::editor::Editor;
 use crate::ids::{ById, Ids};
@@ -124,6 +124,7 @@ struct Going {
     /// The pointer as the drag sees it: slower than the real one with Shift.
     at: Vec2,
     last: Vec2,
+    switch: Switch,
     /// What was selected before.
     before: Vec<Id>,
     copied: bool,
@@ -276,7 +277,7 @@ impl Transform {
         };
         let free = mode == Mode::Move && matches!(grip, Grip::Thing | Grip::Middle);
         let foot = (solid && free && view.options.surface).then(|| {
-            let low = pick::lowest(view.stage, &self.held.along).unwrap_or(middle.y);
+            let low = pick::heights(view.stage, &self.held.along).map_or(middle.y, |[low, _]| low);
             vec3(middle.x, low, middle.z)
         });
         let Some(drag) = Drag::new(grab) else { return };
@@ -297,6 +298,7 @@ impl Transform {
             drag,
             at: from,
             last: at,
+            switch: Switch::default(),
             before: copied.clone().unwrap_or_else(|| view.selection.ids().to_vec()),
             copied: copied.is_some(),
             along: self.held.along.clone(),
@@ -415,10 +417,10 @@ impl Going {
             self.at += (pointer - self.last) * if fine { 0.1 } else { 1.0 };
             self.last = pointer;
         }
-        let steps = view.steps();
+        let steps = view.steps_of_drag(&mut self.switch);
         self.drag.update(&view.ray(self.at), steps.as_ref());
         if self.drag.typed.is_empty() && !self.drag.done {
-            self.pull(view);
+            self.pull(view, steps);
         }
         let now = (self.drag.motion, self.drag.lean);
         if self.written == Some(now) || (self.written.is_none() && self.drag.is_nothing()) {
@@ -443,7 +445,7 @@ impl Going {
 
     /// What is near the pointer has its say: corners, surfaces, and what
     /// to line up with.
-    fn pull(&mut self, view: &View) {
+    fn pull(&mut self, view: &View, steps: Option<Steps>) {
         self.guides.clear();
         self.meets = None;
         self.drag.lean = None;
@@ -458,21 +460,21 @@ impl Going {
                 self.meets = Some(to);
             }
         } else if let Some(foot) = self.foot.filter(|_| self.drag.lock.is_none()) {
-            self.stand(view, foot);
-        } else if view.options.guides && view.steps().is_some() && self.drag.axes() == WORLD {
+            self.stand(view, foot, steps);
+        } else if view.options.guides && steps.is_some() && self.drag.axes() == WORLD {
             self.line_up(view);
         }
     }
 
     /// Has it stand on what is under the pointer.
-    fn stand(&mut self, view: &View, foot: Vec3) {
+    fn stand(&mut self, view: &View, foot: Vec3, steps: Option<Steps>) {
         let ray = view.ray(self.at);
         let others = |id: Id| !self.along.contains(&id);
         let ground = || (ray.dir.y < -1e-3).then(|| (ray.ground(0.0, 0.0), Vec3::Y));
         let Some((mut to, mut normal)) = pick::surface(view.doc, view.stage, &ray, others).or_else(ground) else {
             return;
         };
-        if let Some(steps) = view.steps() {
+        if let Some(steps) = steps {
             let first = self.drag.grab.starts[0].1.position();
             let by = steps.length(to - foot, &WORLD, [true, false, true], first);
             let above = vec3(foot.x + by.x, to.y + steps.length * 2.0 + 0.1, foot.z + by.z);

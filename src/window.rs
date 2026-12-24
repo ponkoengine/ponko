@@ -1104,7 +1104,7 @@ impl WindowService {
             Err(e) => return Err(e),
         };
         if let Some(reason) = unavailable_mode(&s.mode, &self.monitors()) {
-            eprintln!("ponko: restoring window settings in windowed mode: {reason}");
+            ponko_base::say!(Warn, "restoring window settings in windowed mode: {reason}");
             s.mode = WindowMode::Windowed;
         }
         if cfg!(target_arch = "wasm32") {
@@ -1115,7 +1115,7 @@ impl WindowService {
             if !matches!(s.mode, WindowMode::Windowed)
                 && matches!(e.kind(), ErrorKind::Unsupported | ErrorKind::NotFound)
             {
-                eprintln!("ponko: restoring window settings in windowed mode: {e}");
+                ponko_base::say!(Warn, "restoring window settings in windowed mode: {e}");
                 s.mode = WindowMode::Windowed;
                 self.request(WindowRequest::Settings(s))
             } else {
@@ -1174,19 +1174,22 @@ pub(crate) fn startup_settings(
         Ok(s) => s,
         Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::Unsupported) => return defaults,
         Err(e) => {
-            eprintln!("ponko: opening the window with its default settings: {e}");
+            ponko_base::say!(Warn, "opening the window with its default settings: {e}");
             return defaults;
         }
     };
     if let Err(e) = validate_request(&WindowRequest::Settings(s.clone())) {
-        eprintln!("ponko: opening the window with its default settings: {SETTINGS_FILE}: {e}");
+        ponko_base::say!(
+            Warn,
+            "opening the window with its default settings: {SETTINGS_FILE}: {e}"
+        );
         return defaults;
     }
     // These are the game's to say, not the player's.
     s.title = defaults.title;
     s.resizable = defaults.resizable;
     if let Some(reason) = unavailable_mode(&s.mode, monitors) {
-        eprintln!("ponko: restoring window settings in windowed mode: {reason}");
+        ponko_base::say!(Warn, "restoring window settings in windowed mode: {reason}");
         s.mode = WindowMode::Windowed;
     }
     bring_into_view(&mut s, monitors);
@@ -1240,8 +1243,9 @@ fn bring_into_view(s: &mut WindowSettings, monitors: &[Monitor]) {
     if stays {
         return;
     }
-    eprintln!(
-        "ponko: the saved window's place ({}, {}) is out of view on the connected monitors: opening it on {}",
+    ponko_base::say!(
+        Warn,
+        "the saved window's place ({}, {}) is out of view on the connected monitors: opening it on {}",
         at.x,
         at.y,
         onto.name.as_deref().unwrap_or("another monitor")

@@ -162,14 +162,14 @@ impl Log {
     /// Adds a line as the game of `player` printed it.
     pub fn print(&mut self, player: usize, text: &str) {
         let text = plain(text);
-        let text = text.trim_end().to_string();
+        let text = ours(text.trim_end()).to_string();
         let place = place_in(&text, &self.root);
         self.add(level_of(&text), Source::Game(player), text, place);
     }
 
     /// A line of the editor's own.
     pub fn say(&mut self, level: Level, text: impl Into<String>) {
-        let text = text.into();
+        let text = ours(&text.into()).to_string();
         let place = place_in(&text, &self.root);
         self.add(level, Source::Editor, text, place);
     }
@@ -201,8 +201,8 @@ impl Log {
 }
 
 fn level_of(text: &str) -> Level {
-    // "ponko: warning: ..." and "[2026-12-23T10:00:00Z WARN  reef] ...".
-    let start = text.trim_start().trim_start_matches("ponko: ");
+    // "warning: ..." and "[2026-12-23T10:00:00Z WARN  reef] ...".
+    let start = text.trim_start();
     let start = match start.strip_prefix('[').and_then(|s| s.split_once(']')) {
         Some((head, _)) if head.contains("ERROR") => return Level::Error,
         Some((head, _)) if head.contains("WARN") => return Level::Warn,
@@ -248,25 +248,29 @@ fn in_data(text: &str, root: &Path) -> Option<(Place, std::ops::Range<usize>)> {
     None
 }
 
-/// As in `src/lib.rs:42:9`.
+/// As in `src/lib.rs:42:9`, or `water.wgsl:41` for a file in `assets`.
 fn in_code(text: &str, root: &Path) -> Option<(Place, std::ops::Range<usize>)> {
-    for (dot, _) in text.match_indices(".rs:") {
-        let start = text[..dot]
+    for (colon, _) in text.match_indices(':') {
+        let start = text[..colon]
             .rfind(|c: char| c.is_whitespace() || "\"'`(<[".contains(c))
             .map_or(0, |i| i + text[i..].chars().next().map_or(1, char::len_utf8));
-        let rest = &text[dot + 4..];
+        let name = text[start..colon].trim_start_matches("./");
+        if !name.contains('.') {
+            continue;
+        }
+        let rest = &text[colon + 1..];
         let digits = |s: &str| s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
         let line = digits(rest);
         let Ok(number) = rest[..line].parse() else { continue };
-        let (mut end, mut column) = (dot + 4 + line, 1);
+        let (mut end, mut column) = (colon + 1 + line, 1);
         if let Some(more) = text[end..].strip_prefix(':')
             && let Ok(found) = more[..digits(more)].parse()
         {
             column = found;
             end += 1 + digits(more);
         }
-        let file = root.join(text[start..dot + 3].trim_start_matches("./"));
-        if file.is_file() {
+        let known = [root.join(name), root.join("assets").join(name)];
+        if let Some(file) = known.into_iter().find(|file| file.is_file()) {
             let place = Place {
                 file,
                 line: number,
@@ -276,6 +280,11 @@ fn in_code(text: &str, root: &Path) -> Option<(Place, std::ops::Range<usize>)> {
         }
     }
     None
+}
+
+/// What the engine says, without the name it has in front in a terminal.
+pub fn ours(text: &str) -> &str {
+    text.strip_prefix("ponko: ").unwrap_or(text)
 }
 
 /// Text without the escapes that colour a terminal.
@@ -319,6 +328,7 @@ mod tests {
         use Level::{Error, Info, Warn};
         let levels: Vec<Level> = log.lines().iter().map(|l| l.level).collect();
         assert_eq!(levels, [Info, Warn, Error, Warn, Info, Info]);
+        assert_eq!(log.lines()[1].text, "warning: the level has bodies");
         assert_eq!(log.lines()[5].count, 2);
         let (place, range) = log.lines()[2].place.clone().unwrap();
         assert_eq!((place.line, place.column), (42, 9));
@@ -339,6 +349,7 @@ mod tests {
             Some(("Cargo.toml".into(), 18, 15)),
             "the last one named is wrong"
         );
+        assert_eq!(of("ponko: error: README.md:7: odd"), Some(("README.md:7".into(), 7, 1)));
         assert_eq!(of("waiting at line 3 of nothing.json"), None);
         assert_eq!(of("gone.json: expected a comma at line 3 column 1"), None);
     }

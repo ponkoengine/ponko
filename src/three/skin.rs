@@ -781,11 +781,33 @@ pub(crate) struct SkinFrame {
     /// The meshes worn with a [`SkinOf`]: the skeleton's entity (sorted by
     /// it), the mesh and its [`morph_reach`].
     worn: Vec<(Entity, u32, f32)>,
+    /// The material overrides of the models, for every frame collected with
+    /// these skins.
+    overrides: std::sync::Mutex<super::collect::OverrideKeeper>,
     /// How many animated skeletons nobody saw, so that they weren't posed.
     pub unposed: usize,
 }
 
 impl SkinFrame {
+    /// The material overrides, brought up to date (see
+    /// [`OverrideKeeper`](super::collect::OverrideKeeper)).
+    pub fn follow_overrides(
+        &self,
+        world: &mut World,
+        assets: &Assets3D,
+        ids: u32,
+        track: bool,
+    ) -> Arc<super::collect::Overrides> {
+        let mut keeper = self.overrides.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        keeper.follow(world, assets, ids, track)
+    }
+
+    /// The change tick up to which the overrides have read `world`'s removals.
+    pub fn overrides_seen(&self, world: &World) -> Option<ponko_ecs::Tick> {
+        let keeper = self.overrides.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        keeper.changes_seen(world)
+    }
+
     /// Lists the skinned models, posed as their skeletons are now (see
     /// [`pose_skeletons`](super::joints::pose_skeletons)).
     pub fn collect(&mut self, world: &mut World, assets: &Assets3D) {
@@ -1236,10 +1258,13 @@ fn add(
         }
         _ => return,
     };
+    let mirror = if matrix.determinant() < 0.0 { -1.0 } else { 1.0 };
+    let dither = fade.map_or(0.0, super::ModelFade::dither);
+    assets.draw_needs.note(Vec3::new(mirror, 1.0, 1.0), dither);
     let mut model = matrix.to_cols_array_2d();
     model[0][3] = super::projected::receiver_mask(receives);
     model[3][3] = emissive.map_or(1.0, super::ModelEmissive::strength);
-    model[1][3] = fade.map_or(0.0, super::ModelFade::dither);
+    model[1][3] = dither;
     out.draws.push(SkinDraw {
         mesh: m.mesh.slot(),
         instance: Instance3D {

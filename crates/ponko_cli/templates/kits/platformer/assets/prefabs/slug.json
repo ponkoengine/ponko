@@ -1,0 +1,13 @@
+{
+  "format": "ponko-prefab",
+  "version": 1,
+  "components": {
+    "Transform2D": {},
+    "Slug": {},
+    "Sprite": {"texture": "art/slug.png", "region": {"min": [0, 0], "max": [16, 16]}, "z": 0.3},
+    "SpriteAnimator": {"file": "art/slug.png", "clip": "move"},
+    "RigidBody": {"kind": "Kinematic"},
+    "Velocity": {},
+    "Collider": {"shape": {"Rect": {"size": [12, 9]}}, "sensor": true, "offset": [0, 3.5]}
+  }
+}

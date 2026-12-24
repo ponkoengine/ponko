@@ -181,7 +181,7 @@ impl Playing {
                 Ok(start) => self.starts[i] = Some(start),
                 Err(why) => {
                     if !why.is_empty() {
-                        eprintln!("ponko: a tween can't change {} of {e:?}: {why}", step.change);
+                        ponko_base::say!(Warn, "a tween can't change {} of {e:?}: {why}", step.change);
                     }
                     self.tween.steps[i].change = Change::Wait;
                     self.starts[i] = Some(0.0.into());
@@ -219,7 +219,7 @@ impl Playing {
             if let Change::Call(set) = &step.change {
                 after.push(After::Set(set.clone(), value));
             } else if let Err(why) = write(world, Some(&mut *gfx), e, &step.change, value) {
-                eprintln!("ponko: a tween can't change {} of {e:?}: {why}", step.change);
+                ponko_base::say!(Warn, "a tween can't change {} of {e:?}: {why}", step.change);
             }
         }
     }
@@ -347,15 +347,16 @@ pub(crate) fn draw_smoothly(world: &mut World, e: Entity) {
 /// Whether physics draws `e` smoothly.
 fn is_body(world: &World, e: Entity) -> bool {
     let _ = (world, e);
+    let mut body = false;
     #[cfg(feature = "physics")]
-    if world.has::<crate::d2::RigidBody>(e) {
-        return true;
+    {
+        body |= world.has::<crate::d2::RigidBody>(e);
     }
     #[cfg(feature = "physics3d")]
-    if world.has::<crate::d3::RigidBody>(e) {
-        return true;
+    {
+        body |= world.has::<crate::d3::RigidBody>(e);
     }
-    false
+    body
 }
 
 /// One tick of the tweens that follow the game's clock.

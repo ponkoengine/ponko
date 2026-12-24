@@ -16,6 +16,7 @@ pub mod asset;
 pub mod choice;
 pub mod color;
 mod entity;
+mod groups;
 mod keys;
 mod layers;
 mod list;
@@ -605,8 +606,16 @@ pub fn line(ui: &mut Ui, field: &mut Field, value: &mut Value, open: Option<bool
         ui.painter().set(behind, shape);
     }
     let focus = ui.memory(|m| m.focused());
+    // Its place alone: `read_response` takes the keys from what has just got
+    // them, in the frame of a click somewhere else.
+    let place = |focus| {
+        ui.ctx().viewport(|v| {
+            let now = v.this_pass.widgets.get(focus);
+            now.or_else(|| v.prev_pass.widgets.get(focus)).copied()
+        })
+    };
     if focus
-        .and_then(|focus| ui.ctx().read_response(focus))
+        .and_then(place)
         .is_some_and(|r| full.contains(r.rect.center()) && r.layer_id == ui.layer_id())
     {
         ui.data_mut(|d| d.insert_temp(focused, id));

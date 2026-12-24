@@ -11,7 +11,7 @@ use super::canvas::{self, Canvas, Map};
 use super::frames::{self, Frame, Screen, View};
 use super::preview::{Amount, Look, Preview, WAYS};
 use super::route::Walk;
-use super::{change, checks, context_menu, kinds, state, tree};
+use super::{change, checks, context_menu, kinds, rules, state, tree};
 use crate::editor::{Editor, Request};
 use crate::editors::{AssetEditor, EditorDef, said};
 use crate::project::AssetKind;
@@ -45,8 +45,10 @@ struct Page {
     active: usize,
     /// The one whose picture is brought up to date next.
     turn: usize,
-    /// The one screen of a view that has one.
+    /// The one screen of a view that has one, and the one before a rule
+    /// that isn't seen on it was chosen.
     screen: &'static str,
+    before: Option<&'static str>,
     behind: usize,
     /// How large the player wants the text.
     text: f32,
@@ -80,6 +82,7 @@ impl Page {
             active: 0,
             turn: 0,
             screen: "Game's Window",
+            before: None,
             behind: 0,
             text: 1.0,
             amount: Amount::Set,
@@ -119,6 +122,9 @@ impl Page {
             }
             if self.view != View::Languages {
                 language_button(ui, editor);
+            }
+            if rules::button(ui, editor, &self.name) {
+                self.suit(editor);
             }
             self.look_button(ui);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -317,6 +323,46 @@ impl Page {
         });
     }
 
+    /// Shows the menu on a screen where the chosen rule applies, and on the
+    /// one it was on once none is.
+    fn suit(&mut self, editor: &mut Editor) {
+        let screens = frames::screens(editor);
+        let rule = self.rule(editor);
+        let Some(rule) = rule else {
+            if let Some(before) = self.before.take() {
+                (self.screen, self.zoom, self.pan) = (before, None, Vec2::ZERO);
+            }
+            return;
+        };
+        if !self.is_single() || self.shows(&rule, &self.screen(&screens)) {
+            return;
+        }
+        self.before.get_or_insert(self.screen);
+        self.screen = match rules::screen_for(&rule, &screens, self.text) {
+            Ok(name) => name,
+            Err(size) => {
+                editor.settings.screens.own = size;
+                editor.settings.save();
+                frames::OWN
+            }
+        };
+        (self.zoom, self.pan) = (None, Vec2::ZERO);
+    }
+
+    /// The rule that is chosen.
+    fn rule(&self, editor: &mut Editor) -> Option<Value> {
+        let at = state(editor, &self.name).rule?;
+        let sheet = editor.sheet(&self.name).ok()?;
+        rules::all(sheet.value()).get(at).cloned()
+    }
+
+    /// Whether `rule` applies on `screen`: the page takes the device for it.
+    fn shows(&self, rule: &Value, screen: &Screen) -> bool {
+        let size = screen.size.map(|n| n / self.text);
+        let (touch, controller) = self.view.device(Some(rule), screen);
+        rules::applies(rule, size, touch, controller)
+    }
+
     fn is_single(&self) -> bool {
         matches!(self.view, View::Edit | View::Controller)
     }
@@ -348,6 +394,14 @@ impl Page {
             return;
         }
         if tried || self.canvas.is_busy() || self.walk.is_busy() {
+            return;
+        }
+        if state(editor, &self.name).picked.is_empty()
+            && state(editor, &self.name).rule.is_some()
+            && pressed(Key::Escape)
+        {
+            state(editor, &self.name).rule = None;
+            self.suit(editor);
             return;
         }
         // Out of a part, once nothing in it is picked.
@@ -463,9 +517,10 @@ impl Page {
         let response = canvas::sense(ui, &self.name, whole);
         self.arrange(ui, editor, whole);
         let tried = state(editor, &self.name).tried;
-        let pose = {
+        let poses: Vec<_> = {
             let state = state(editor, &self.name);
-            state.pose.and_then(|pose| Some((state.primary()?.clone(), pose)))
+            let pose = state.pose.and_then(|pose| Some((state.primary()?.clone(), pose)));
+            pose.into_iter().collect()
         };
         let ppp = ui.ctx().pixels_per_point();
         let active = self.active;
@@ -482,13 +537,18 @@ impl Page {
         let theme_file = editor.project.as_ref().and_then(frames::theme_of);
         let (name, behind, text) = (self.name.clone(), BEHIND[self.behind].1, self.text);
         let (amount, route) = (self.amount, self.view == View::Controller);
+        let rule = self.rule(editor);
+        let view = self.view;
+        let device = |screen: &Screen| view.device(rule.as_ref(), screen);
         let look = |frame: &Frame| Look {
             scale: frame.rect.width() / frame.screen.size[0] * ppp,
             theme: theme_file.clone(),
             language: frame.language.clone(),
-            pose: pose.clone(),
+            poses: poses.clone(),
+            seen: true,
             behind,
-            touch: frame.screen.touch,
+            touch: device(&frame.screen).0,
+            controller: device(&frame.screen).1,
             insets: frame.screen.insets,
             text,
             amount,
@@ -510,11 +570,13 @@ impl Page {
         state.placed.clone_from(&preview.placed);
         state.problems.clone_from(&preview.problems);
         state.colors.clone_from(&preview.colors);
+        state.seen.clone_from(&preview.seen);
         state.window = Some(Rect::from_min_size(Pos2::ZERO, vec2(size[0], size[1])));
         let picked = state.picked.clone();
         for i in 0..self.frames.len() {
             if self.frames[i].rect.expand(30.0).intersects(whole) {
                 self.one(ui, i, &picked, tried);
+                self.ruled(ui, i, json, rule.as_ref());
             }
         }
         if tried {
@@ -624,6 +686,30 @@ impl Page {
             let at = pos2(window.right() - galley.size().x, y - galley.size().y);
             ui.painter().galley(at, galley, t.text_faint);
         }
+    }
+
+    /// Says which rules of the menu apply in frame `i`.
+    fn ruled(&self, ui: &Ui, i: usize, json: &Value, rule: Option<&Value>) {
+        let t = theme(ui);
+        let frame = &self.frames[i];
+        let size = frame.screen.size.map(|n| n / self.text);
+        let (touch, controller) = self.view.device(rule, &frame.screen);
+        if self.is_single() && rule.is_some_and(|rule| !self.shows(rule, &frame.screen)) {
+            rules::elsewhere(ui, frame.rect);
+        }
+        let Some(on) = rules::on(json, size, touch, controller) else {
+            return;
+        };
+        let text = format!("{}  {on}", icons::ARROWS_OUT_LINE_HORIZONTAL);
+        let galley = ui.painter().layout_no_wrap(text, theme::regular(size::SMALL), t.guide);
+        let below = pos2(frame.rect.left(), frame.rect.bottom() + 4.0);
+        let painter = ui
+            .painter()
+            .with_clip_rect(ui.clip_rect().intersect(Rect::from_x_y_ranges(
+                frame.rect.x_range(),
+                f32::NEG_INFINITY..=f32::INFINITY,
+            )));
+        painter.galley(below, galley, t.guide);
     }
 
     /// Moves and zooms the view with the mouse.
@@ -959,26 +1045,31 @@ impl AssetEditor for Page {
                     ui,
                     editor,
                     &self.name,
+                    "This menu can't be read",
                     "There is no \"root\" in it: the box that holds everything",
                     &text,
                 );
                 return;
             }
             Err((why, text)) => {
-                broken(ui, editor, &self.name, &why, &text);
+                broken(ui, editor, &self.name, "This menu can't be read", &why, &text);
                 return;
             }
         };
         super::tidy(editor, &self.name, &json);
         ui.spacing_mut().item_spacing.y = 0.0;
         self.tools(ui, editor);
+        if rules::bar(ui, editor, &self.name) {
+            self.suit(editor);
+        }
+        let json = super::json(editor, &self.name);
         self.keys(ui, editor, &json);
         self.picture(ui, editor, &json);
     }
 }
 
 /// A file that can't be read: its text, with the line that is wrong.
-fn broken(ui: &mut Ui, editor: &mut Editor, name: &str, why: &str, text: &str) {
+pub(super) fn broken(ui: &mut Ui, editor: &mut Editor, name: &str, title: &str, why: &str, text: &str) {
     let t = theme(ui);
     let line: Option<usize> = why
         .split("line ")
@@ -987,7 +1078,7 @@ fn broken(ui: &mut Ui, editor: &mut Editor, name: &str, why: &str, text: &str) {
     egui::Frame::new().inner_margin(egui::Margin::same(16)).show(ui, |ui| {
         ui.horizontal(|ui| {
             ui.label(RichText::new(icons::WARNING).size(18.0).color(t.warn));
-            let title = RichText::new("This menu can't be read").font(theme::medium(size::TITLE));
+            let title = RichText::new(title).font(theme::medium(size::TITLE));
             ui.label(title);
             if widgets::button(ui, icons::APP_WINDOW, "Open It as Text").clicked() {
                 crate::files::open_outside(editor, &format!("assets/{name}"));

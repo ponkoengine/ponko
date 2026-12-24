@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use super::gizmo::Ray;
 use super::motion::Pose;
-use super::{View, handles, typed};
+use super::{Switch, View, handles, typed};
 use crate::components;
 use crate::document::Document;
 use crate::dots::{self, Does, Dot, Form, Frame, Of, Pull, Steps, Way};
@@ -61,6 +61,7 @@ struct Drag {
     start: Value,
     /// Where the pointer took hold of it, on what the dot goes along.
     from: Vec3,
+    switch: Switch,
     label: String,
     typed: String,
     /// Enter was pressed: the pointer changes nothing any more.
@@ -568,6 +569,7 @@ impl Drag {
             dot,
             start,
             from,
+            switch: Switch::default(),
             label,
             typed: String::new(),
             done: false,
@@ -618,7 +620,7 @@ impl Drag {
             typed: typed::numbers(&self.typed, count),
             even: keys.shift,
             middle: keys.alt,
-            steps: view.steps().map(|s| Steps {
+            steps: view.steps_of_drag(&mut self.switch).map(|s| Steps {
                 length: s.length,
                 angle: s.angle,
                 on_grid: s.on_grid,

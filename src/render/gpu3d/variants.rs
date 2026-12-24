@@ -25,8 +25,10 @@
 //! same pipelines draw them. Unlit is selected inside `surface` with `s.unlit = true`; it does not
 //! require another pipeline set.
 //!
-//! The plain variants are built with the shader, the others the first time a
-//! frame draws them (or all up front by `Renderer3D::warm_pipelines`). The
+//! The plain variants are built with the shader, the others in the
+//! background once the loaded content can need them (`shaders/ahead.rs`), by
+//! the frame that first draws them, or all up front by
+//! `Renderer3D::warm_pipelines`. The
 //! sets are cached by shader code, composed features, target formats and
 //! samples (`pipeline_cache.rs`), which also lists the renderer's fixed
 //! pipelines.

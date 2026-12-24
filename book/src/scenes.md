@@ -248,7 +248,8 @@ come back half-broken, whatever the next update does to `cart.json`.
 
 Rooms the player goes back to, from level files, Tiled, LDtk or glTF, are easiest
 with `enter_level`: each [remembers what happened in it](tiles.md#levels-that-remember),
-also in saves.
+also in saves. `go_to_level` is `load_scene` with that memory, for a game that
+shows one level at a time.
 
 ## A level beside the one that is running
 

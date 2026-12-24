@@ -5,12 +5,15 @@
 use glam::vec2;
 use serde_json::Value;
 
+use super::color_picker::hex_of;
 use super::file::key_order;
 use super::file_text::{Spot, patched};
+use super::file_tree::UiVar;
 use super::retained::Node;
 use super::widgets_draw::PaintState;
 use super::{Ui, UiId};
 use crate::camera::Rect;
+use crate::color::Color;
 use crate::error::{Error, ErrorKind};
 
 /// A state that a widget can be shown in ([`Ui::show_state`]).
@@ -25,6 +28,21 @@ pub enum UiPose {
     Focused,
     /// It can't be used.
     Disabled,
+}
+
+/// What a node is drawn with now ([`Ui::shown_as`]): its own values, those of
+/// its styles and of the state it is in, put together.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct UiShown {
+    /// The colour of its box.
+    pub background: Color,
+    /// The colour of its text.
+    pub color: Color,
+    /// The colour of its edge; with the focus, of the ring.
+    pub border: Color,
+    /// How wide that is.
+    pub border_width: f32,
 }
 
 /// A node of a UI file and what it became on the screen
@@ -70,6 +88,42 @@ pub fn patched_text(before: &str, now: &Value) -> Result<String, Error> {
 
 /// # For editors of menus
 impl Ui {
+    /// The files that are on the screen with the values the game gave them,
+    /// lists as arrays of their rows, for a tool that wants to show them the
+    /// same way.
+    pub(crate) fn file_values(&self) -> Vec<Value> {
+        const ROWS: usize = 500;
+        let json = |var: &UiVar| match var {
+            UiVar::Text(text) => Some(Value::from(text.as_ref())),
+            UiVar::Whole(n) => Some((*n).into()),
+            UiVar::Number(n) => Some((*n).into()),
+            UiVar::Flag(on) => Some((*on).into()),
+            UiVar::Color(color) => Some(hex_of(*color, color.a < 1.0).into()),
+            // It has no name any more.
+            UiVar::Texture(_) => None,
+        };
+        let screens = self.files.open.iter();
+        let screens = screens.filter(|open| !open.is_row() && self.is_shown(open.root));
+        screens
+            .map(|open| {
+                let mut values = serde_json::Map::new();
+                for (name, var) in open.values() {
+                    values.extend(json(var).map(|value| (name.to_string(), value)));
+                }
+                for list in self.files.fills.iter().filter(|f| f.screen() == open.root) {
+                    let rows = (0..list.len().min(ROWS)).map(|i| {
+                        let row = list
+                            .values(i)
+                            .filter_map(|(name, var)| Some((name.to_string(), json(var)?)));
+                        Value::Object(row.collect())
+                    });
+                    values.insert(list.name().to_string(), rows.collect());
+                }
+                serde_json::json!({ "file": open.path(), "values": values })
+            })
+            .collect()
+    }
+
     /// The nodes of the file that `screen` was made from, those around others
     /// first. What is inside a part belongs to the part's own file and isn't
     /// among them; the part itself is.
@@ -124,6 +178,110 @@ impl Ui {
         self.posed.extend(state.map(|state| (id, state)));
         // It may stand still, and is drawn from its picture then.
         self.node_mut(id);
+    }
+
+    /// What node `id` is drawn with in the state it is in, or is
+    /// [shown in](Self::show_state). `None` for a removed node.
+    /// ```
+    /// use ponko::ui::{Ui, UiPose};
+    /// let mut ui = Ui::default();
+    /// let root = ui.root().id();
+    /// let quit = ui.button(root, "Quit").id();
+    /// ui.show_state(quit, Some(UiPose::Hovered));
+    /// assert_eq!(ui.shown_as(quit).unwrap().background, ui.paint(quit).unwrap().hover);
+    /// ```
+    #[must_use]
+    pub fn shown_as(&self, id: UiId) -> Option<UiShown> {
+        let state = self.paint_state(id);
+        let (border_width, border) = self.edge(self.node(id)?);
+        Some(UiShown {
+            background: self.fill_in(id, state)?,
+            color: self.ink_in(id, state)?,
+            border,
+            border_width,
+        })
+    }
+
+    /// The styles in which a value of node `id` is looked up, one after the
+    /// other, before that of the theme: its own style, what that is based on,
+    /// and the one that is named like its widget. A style may be among them
+    /// that the theme has no values for.
+    /// ```
+    /// let mut ui = ponko::ui::Ui::default();
+    /// let root = ui.root().id();
+    /// let play = ui.button(root, "Play").style("primary").id();
+    /// assert_eq!(ui.style_order(play), ["primary", "button"]);
+    /// ```
+    #[must_use]
+    pub fn style_order(&self, id: UiId) -> Vec<&str> {
+        self.node(id).map_or_else(Vec::new, |n| self.styles.order(n.look))
+    }
+
+    /// What widget `id` consists of that has a style of its own: the names of
+    /// tabs, radio buttons, the rows of a list that are on the screen, the
+    /// entries of an open dropdown; in their order.
+    /// ```
+    /// use ponko::ui::Ui;
+    /// let mut ui = Ui::default();
+    /// let root = ui.root().id();
+    /// let choice = ui.dropdown(root, ["Low", "High"]).id();
+    /// ui.push(root);
+    /// ui.open_dropdown(choice);
+    /// assert_eq!(ui.parts(choice).len(), 2);
+    /// ```
+    #[must_use]
+    pub fn parts(&self, id: UiId) -> Vec<UiId> {
+        let owned = |child: &UiId| self.extra(*child).is_some_and(|e| e.owner == Some(id));
+        if self.popup_owner() == Some(id) {
+            let root = self
+                .nodes
+                .iter()
+                .flatten()
+                .find(|n| n.widget == super::UiWidget::Menu && owned(&n.id));
+            return root.map_or_else(Vec::new, |n| n.children.clone());
+        }
+        let Some(own) = self.extra(id) else { return Vec::new() };
+        let mut parts: Vec<UiId> = own
+            .parts
+            .iter()
+            .copied()
+            .filter(|part| self.node(*part).is_some())
+            .collect();
+        if self.widget(id) == Some(super::UiWidget::List) {
+            let at = |part: &UiId| self.extra(*part).map_or(usize::MAX, |e| e.index);
+            parts.retain(|part| at(part) != usize::MAX);
+            parts.sort_by_key(at);
+        }
+        parts
+    }
+
+    /// Opens the entries of dropdown `id` as a press on it does. Does
+    /// nothing for another widget, or one that isn't shown.
+    /// ```
+    /// use ponko::ui::Ui;
+    /// let mut ui = Ui::default();
+    /// let root = ui.root().id();
+    /// let choice = ui.dropdown(root, ["Low", "High"]).id();
+    /// ui.push(root);
+    /// ui.open_dropdown(choice);
+    /// assert_eq!(ui.popup_owner(), Some(choice));
+    /// ```
+    pub fn open_dropdown(&mut self, id: UiId) {
+        let other = self.popup_owner() != Some(id);
+        if other && self.is_shown(id) && self.widget(id) == Some(super::UiWidget::Dropdown) {
+            self.activate_widget(id);
+        }
+    }
+
+    /// Has `text` stand for what is in the UI file or theme file `path`, for
+    /// everything made from it, until `None` lets the file count again. For
+    /// changes that an editor hasn't saved.
+    pub(crate) fn give_file(&mut self, path: &str, text: Option<String>) -> Result<(), Error> {
+        match text {
+            Some(text) => drop(self.files.given.insert(path.to_string(), text)),
+            None => drop(self.files.given.remove(path)),
+        }
+        self.read_file_again(path)
     }
 
     /// The state a tool shows `id` in.

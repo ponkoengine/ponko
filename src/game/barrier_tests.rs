@@ -36,6 +36,7 @@ fn bare(game: Game) -> Game {
         .remove(Systems::DRAW_PARTICLES)
         .remove(Systems::UPDATE_ANIMATORS)
         .remove(Systems::UPDATE_PARTICLES)
+        .remove(Systems::UPDATE_AUDIO2D)
         .remove(Systems::UPDATE_AUDIO3D)
 }
 

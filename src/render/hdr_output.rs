@@ -131,11 +131,11 @@ pub(crate) fn encoding_override() -> Option<HdrEncoding> {
     let value = std::env::var(ENCODING_VAR).ok()?;
     match parse_encoding(&value) {
         Ok(encoding) => {
-            eprintln!("ponko: {ENCODING_VAR} limits HDR output to {encoding:?}");
+            ponko_base::say!(Info, "{ENCODING_VAR} limits HDR output to {encoding:?}");
             Some(encoding)
         }
         Err(message) => {
-            eprintln!("ponko: {message}");
+            ponko_base::say!(Warn, "{message}");
             None
         }
     }

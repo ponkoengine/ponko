@@ -221,6 +221,9 @@ pub(super) struct Opened {
     given: Vec<Held>,
     /// The files of its parts.
     uses: Vec<String>,
+    /// What it was made from, and which of its rules apply now.
+    pub(super) read: Option<Arc<ReadFile>>,
+    pub(super) on: Vec<bool>,
     /// It is a row of this list: its actions are `list/action`.
     row: Option<String>,
     /// Another copy of it says what is wrong.
@@ -236,6 +239,21 @@ pub(super) struct Opened {
     /// Frames it has been up, and has been closed again.
     up: u32,
     gone: u32,
+}
+
+impl Opened {
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+
+    pub fn is_row(&self) -> bool {
+        self.row.is_some()
+    }
+
+    /// The values that the game gave it.
+    pub fn values(&self) -> impl Iterator<Item = (&str, &UiVar<'static>)> {
+        self.values.iter().map(|held| (held.name.as_str(), &held.var))
+    }
 }
 
 /// What a file that isn't a whole screen by itself stands in: a button alone,
@@ -272,6 +290,8 @@ pub(super) struct UiFiles {
     pub parts: HashMap<String, Result<Arc<ReadFile>, String>>,
     /// The last of each of them that could be read.
     pub right: HashMap<String, Arc<ReadFile>>,
+    /// Texts that an editor has stand for files while they are changed there.
+    pub given: HashMap<String, String>,
     /// The lists the game filled.
     pub fills: Vec<Filled>,
     /// The pictures that values name by their file.
@@ -281,6 +301,10 @@ pub(super) struct UiFiles {
     scratch: String,
     /// The name of the value that is being shown.
     name: String,
+    /// What the rules were worked out for last.
+    pub(super) situation: super::file_when::Situation,
+    /// Where the focus was when a rule changed a screen.
+    pub(super) focus_at: Option<glam::Vec2>,
 }
 
 thread_local! {
@@ -332,9 +356,11 @@ impl UiFiles {
     pub(super) fn say_problems(&mut self, path: &str, problems: Vec<String>) {
         if self.problems.get(path).is_none_or(|old| *old != problems) {
             for problem in &problems {
-                eprintln!("ponko: {path}: {problem}");
+                ponko_base::say!(Error in path, "{path}: {problem}");
             }
             self.problems.insert(path.to_string(), problems);
+        } else {
+            ponko_base::messages::still_so(path);
         }
     }
 
@@ -355,13 +381,16 @@ impl UiFiles {
     fn add_problem(&mut self, path: &str, what: String) {
         let problems = self.problems.entry(path.to_string()).or_default();
         if !problems.contains(&what) {
-            eprintln!("ponko: {path}: {what}");
+            ponko_base::say!(Error in path, "{path}: {what}");
             problems.push(what);
         }
     }
 
     /// The text of file `path`; a game is also told when it changes.
     pub(super) fn read(&self, path: &str) -> Result<String, Error> {
+        if let Some(text) = self.given.get(path) {
+            return Ok(text.clone());
+        }
         let found = HOMES.with_borrow(|homes| match homes.iter().find(|h| Some(h.id) == self.home) {
             Some(home) => {
                 if let Some(place) = crate::assets::place_of(&home.sources, path) {
@@ -504,6 +533,8 @@ impl Ui {
             values: Vec::new(),
             given: Vec::new(),
             uses: Vec::new(),
+            read: None,
+            on: Vec::new(),
             row: row.map(|r| r.0.to_string()),
             quiet: row.is_some_and(|r| r.1),
             told: Vec::new(),
@@ -683,8 +714,9 @@ impl Ui {
             // One in a part with no name has none for code.
             let names = file.built.iter().filter_map(|b| b.node.text("name"));
             let names: Vec<&str> = names.filter(|n| !n.starts_with('#')).collect();
-            eprintln!(
-                "ponko: {}: no node is named \"{name}\"{}",
+            ponko_base::say!(
+                Warn,
+                "{}: no node is named \"{name}\"{}",
                 file.path,
                 there_are(name, &names)
             );
@@ -710,7 +742,7 @@ impl Ui {
 
     /// Makes opened file `at` what `read` says. One that can't be read leaves
     /// the old nodes, or says so where the screen would be.
-    fn show_file(&mut self, at: usize, read: &Result<Arc<ReadFile>, String>) {
+    pub(super) fn show_file(&mut self, at: usize, read: &Result<Arc<ReadFile>, String>) {
         let (root, parent) = (self.files.open[at].root, self.parent(self.files.open[at].root));
         let read = match read {
             Ok(read) => read,
@@ -745,7 +777,9 @@ impl Ui {
             let new = list.iter().filter(|held| !same(held, there));
             other.extend(new.map(|held| held.name.clone()));
         }
-        let mut tree = read.root.clone();
+        let on = self.rules_on(&read.rules);
+        let mut tree = super::file_when::applied(&read.root, &read.rules, &on);
+        (self.files.open[at].read, self.files.open[at].on) = (Some(read.clone()), on);
         fill_slot(&mut tree, &mut Some(Vec::new()));
         if self.files.open[at].row.is_some() || !tree.kind.can_be_screen() {
             tree = in_a_box(tree, self.files.open[at].row.is_some(), parent.is_none());
@@ -786,8 +820,7 @@ impl Ui {
             self.show_name(at, &name);
         }
         self.check_given(at);
-        let plain = tree.kind != Kind::Panel && !tree.keys.contains_key("background");
-        let safe = read.safe_area.unwrap_or(plain && parent.is_none());
+        let safe = read.safe_area.unwrap_or(parent.is_none());
         self.set_inside_safe_area(root, safe);
         let file = &mut self.files.open[at];
         let set: Vec<String> = file.values.iter().map(|v| v.name.clone()).collect();
@@ -1454,6 +1487,9 @@ impl Ui {
                 _ => l.fill_width().fill_height(),
             };
         }
+        if let Some(on) = node.layout.get("mirror").and_then(Value::as_bool) {
+            l = l.mirrored(on);
+        }
         if let Some(pin) = word("pin") {
             l = match pin {
                 "fill" => l.pin(UiPin::TopLeft).fill_width().fill_height(),
@@ -1539,7 +1575,16 @@ impl Ui {
             };
             l = l.spanning(columns as u16, rows as u16);
         }
-        l
+        // A screen that is drawn itself reaches the edges of the window.
+        let drawn =
+            node.kind == Kind::Panel || node.keys.contains_key("background") || node.keys.contains_key("texture");
+        match node.layout.get("bleed").and_then(Value::as_bool) {
+            Some(on) => l.bleed(on),
+            None => {
+                let whole = l.fills();
+                l.bleed(root && detached && drawn && whole)
+            }
+        }
     }
 
     // ---- parts and rows ---------------------------------------------------
@@ -1636,7 +1681,7 @@ impl Ui {
         if let Some(file) = self.files.open.iter_mut().find(|f| f.root == screen)
             && !file.told.contains(&what)
         {
-            eprintln!("ponko: {}: {what}", file.path);
+            ponko_base::say!(Warn in &file.path, "{}: {what}", file.path);
             file.told.push(what);
         }
     }
@@ -1774,7 +1819,7 @@ impl Ui {
             if let Some(what) = wrong {
                 let file = &mut self.files.open[at];
                 if !file.told.contains(&what) {
-                    eprintln!("ponko: {}: {what}", file.path);
+                    ponko_base::say!(Warn in &file.path, "{}: {what}", file.path);
                     file.told.push(what);
                 }
             }
@@ -1933,9 +1978,11 @@ impl Ui {
                         continue;
                     }
                     let hint = there_are(word, &theme.colors());
-                    eprintln!(
-                        "ponko: {}: {}: \"{key}\": the theme has no colour \"{word}\"{hint}",
-                        file.path, b.node.place
+                    ponko_base::say!(
+                        Warn,
+                        "{}: {}: \"{key}\": the theme has no colour \"{word}\"{hint}",
+                        file.path,
+                        b.node.place
                     );
                     file.told.push(word.to_string());
                 }
@@ -2180,8 +2227,9 @@ impl Opened {
     /// Whether something in the file says `{name}`.
     fn shows(&self, name: &str) -> bool {
         let mut found = false;
-        for b in &self.built {
-            b.node.values(&mut |n| found |= n == name);
+        let rules = self.read.iter().flat_map(|read| &read.rules);
+        for node in self.built.iter().map(|b| &b.node).chain(rules.flat_map(|r| r.nodes())) {
+            node.values(&mut |n| found |= n == name);
         }
         found
     }
@@ -2217,8 +2265,9 @@ impl Opened {
             });
         }
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        eprintln!(
-            "ponko: {}: the game sets \"{name}\", which nothing in it shows{}",
+        ponko_base::say!(
+            Warn,
+            "{}: the game sets \"{name}\", which nothing in it shows{}",
             self.path,
             there_are(&name, &names)
         );
@@ -2240,8 +2289,9 @@ impl Opened {
         }
         if !names.is_empty() {
             let list: Vec<String> = names.iter().map(|n| format!("\"{n}\"")).collect();
-            eprintln!(
-                "ponko: {}: it shows {}, which the game hasn't set: they are empty",
+            ponko_base::say!(
+                Warn,
+                "{}: it shows {}, which the game hasn't set: they are empty",
                 self.path,
                 list.join(", ")
             );

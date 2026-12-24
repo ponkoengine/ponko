@@ -91,7 +91,7 @@ impl Game {
             game.collision_layers = layers(&file, &text, &mut problems);
         }
         for problem in &problems {
-            eprintln!("ponko: assets/{}: {problem}", project.name());
+            ponko_base::say!(Error in project.name(), "assets/{}: {problem}", project.name());
         }
         let made = game.settings();
         let running = RunningProject {
@@ -232,6 +232,10 @@ pub(super) fn before_setups(ctx: &mut Ctx) {
     if let Some(mixer) = &file.sound {
         tell("sound", ctx.audio.try_load_mixer(mixer));
     }
+    if let Some(theme) = &file.theme {
+        // What is wrong in it the UI says itself.
+        ctx.ui.load_theme(theme);
+    }
     #[cfg(feature = "3d")]
     if let Some(quality) = file.quality.here()
         && ctx.scene3d.is_auto_quality()
@@ -246,7 +250,7 @@ pub(super) fn before_setups(ctx: &mut Ctx) {
         tell("icon", ctx.show_project_icon(icon));
     }
     for problem in &wrong {
-        eprintln!("ponko: assets/{}: {problem}", project.name);
+        ponko_base::say!(Error in &project.name, "assets/{}: {problem}", project.name);
     }
     project.problems.extend(wrong);
     ctx.project = Some(project);
@@ -465,6 +469,9 @@ impl Ctx {
         {
             problems.push(crate::project::at(text, &["sound"], &e.to_string()));
         }
+        if let Some(theme) = file.theme.as_ref().filter(|_| file.theme != project.file.theme) {
+            self.ui.load_theme(theme);
+        }
         #[cfg(feature = "3d")]
         if let Some(quality) = file.quality.here()
             && project.file.quality.here() != Some(quality)
@@ -477,7 +484,7 @@ impl Ctx {
             self.world.insert_resource(layers);
         }
         for problem in &problems {
-            eprintln!("ponko: assets/{}: {problem}", project.name);
+            ponko_base::say!(Error in &project.name, "assets/{}: {problem}", project.name);
         }
         // Everything but what was just done.
         let later = |of: &ProjectFile| {
@@ -486,6 +493,7 @@ impl Ctx {
             of.icon = None;
             of.input = None;
             of.sound = None;
+            of.theme = None;
             of.game = None;
             of.quality = Default::default();
             // These are chosen when the textures are loaded; with bars the
@@ -505,8 +513,8 @@ impl Ctx {
             of
         };
         if later(&file) != later(&project.file) {
-            eprintln!(
-                "ponko: assets/{}: some of what changed counts when the game starts next",
+            ponko_base::say!(Warn in &project.name,
+                "assets/{}: some of what changed counts when the game starts next",
                 project.name
             );
         }
@@ -553,7 +561,7 @@ impl Ctx {
             self.gfx.set_vsync(new.vsync.unwrap_or(true));
         }
         for error in done.into_iter().filter_map(Result::err) {
-            eprintln!("ponko: {error}");
+            ponko_base::say!(Warn, "{error}");
         }
     }
 }

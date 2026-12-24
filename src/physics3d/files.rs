@@ -216,7 +216,7 @@ impl Ctx {
             Err(e) if missing == Missing::Fails => return Err(e),
             Err(e) => {
                 // As large as the cube that is shown for a missing model.
-                eprintln!("ponko: error: {e}");
+                ponko_base::say!(Error in path, "error: {e}");
                 let cube = shape_of(path, &MeshData::cube(1.0), scale, convex)?;
                 if let Some(place) = self.gfx.place_of(path) {
                     self.assets.watcher.watch(path, place, Asset::CollisionMesh);

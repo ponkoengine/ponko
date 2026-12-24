@@ -148,7 +148,7 @@ impl Number {
     }
 
     /// The ends of the slider, as shown.
-    fn slider(&self) -> Option<(f64, f64)> {
+    pub fn slider(&self) -> Option<(f64, f64)> {
         self.range.map(|(from, to)| (self.out(from), self.out(to)))
     }
 
@@ -173,6 +173,13 @@ impl Number {
     pub fn within(&self, shown: f64) -> f64 {
         let shown = if self.whole { shown.round() } else { shown };
         shown.clamp(self.out(self.least), self.out(self.most))
+    }
+
+    /// The number nearest to `shown` that a hand can mean on a line `width`
+    /// points wide.
+    pub fn on_line(&self, shown: f64, width: f32) -> f64 {
+        let (from, to) = self.slider().unwrap_or((0.0, 1.0));
+        self.within(tidy(shown, (to - from) / f64::from(width.max(1.0)) / 4.0))
     }
 
     /// How much an arrow key changes it.
@@ -615,7 +622,10 @@ fn paint(ui: &Ui, rect: Rect, number: &Number, shown: f64, refused: Option<&Typi
     let (text, color) = match refused {
         Some(typing) => (typing.text.clone(), t.error),
         None if number.mixed => (super::DIFFER.into(), t.text_dim),
-        None if ui.is_enabled() && !nothing => (whole.clone(), t.text),
+        None if ui.is_enabled() && !nothing => {
+            // Grey where somebody else says it.
+            (whole.clone(), ui.visuals().override_text_color.unwrap_or(t.text))
+        }
         None => (whole.clone(), t.text_dim),
     };
     let mut galley = line(text, theme::regular(size::BODY), color);

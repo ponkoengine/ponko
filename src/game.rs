@@ -95,10 +95,11 @@ pub enum Phase {
     Animate,
     /// Per-frame work after animation and before drawing.
     Late,
-    /// Per-frame drawing after final positions are available. With the `3d`
-    /// feature, positional audio ([`Systems::UPDATE_AUDIO3D`]) runs at the
-    /// end of this phase, after the drawing systems, so sound follows where
-    /// everything ended up this frame.
+    /// Per-frame drawing after final positions are available. Sounds with a
+    /// place ([`Systems::UPDATE_AUDIO2D`] and, with the `3d` feature,
+    /// [`Systems::UPDATE_AUDIO3D`]) are moved at the end of this phase, after
+    /// the drawing systems, so they follow where everything ended up this
+    /// frame.
     Draw,
 }
 
@@ -286,6 +287,9 @@ impl Systems {
     /// Despawns entities whose [`Lifetime`](crate::timers::Lifetime) is over.
     /// Stays at the end of [`Phase::SimLast`].
     pub const EXPIRE_LIFETIMES: SystemId = SystemId(17);
+    /// Moves the sounds with a place in the 2D world to this frame's camera.
+    /// Stays at the end of [`Phase::Draw`], after the drawing systems.
+    pub const UPDATE_AUDIO2D: SystemId = SystemId(21);
     /// Moves on the [tweens](crate::tween). Stays at the end of
     /// [`Phase::BeforePhysics`].
     pub const PLAY_TWEENS: SystemId = SystemId(18);
@@ -332,7 +336,6 @@ fn builtin_id(name: &str) -> Option<(SystemId, &'static str)> {
             ]
         };
     }
-    #[cfg(feature = "3d")]
     let one = |name: &'static str| [name, name];
     let entries = [
         (builtin!(sheet::animate_sprites), Systems::ANIMATE_SPRITES),
@@ -376,6 +379,10 @@ fn builtin_id(name: &str) -> Option<(SystemId, &'static str)> {
         (
             one(std::any::type_name_of_val(&crate::systems::update_animators)),
             Systems::UPDATE_ANIMATORS,
+        ),
+        (
+            one(std::any::type_name_of_val(&crate::systems::update_audio2d)),
+            Systems::UPDATE_AUDIO2D,
         ),
         #[cfg(feature = "3d")]
         (
@@ -501,6 +508,8 @@ pub struct Game {
     inspector: bool,
     /// From `debug_draw`: `None` keeps the build's default.
     debug_draw: Option<bool>,
+    /// From `on_screen_messages`.
+    on_screen_messages: bool,
     /// Scheduled input from `input_scenario`, fed at the start of sim ticks.
     input_scenario: Option<crate::scenario::InputScenario>,
     /// Whether tools may start input scenarios through the control endpoint.
@@ -1105,18 +1114,11 @@ where
     })
 }
 
-/// With the `hotpatch` feature: connects to `dx serve --hotpatch` (when the
-/// game was started by it) so patches are applied as they arrive.
+/// With the `hotpatch` feature: takes patches from `ponko run --hot` or the
+/// editor, whichever started the game.
 fn connect_hotpatch() {
-    #[cfg(feature = "hotpatch")]
-    {
-        static ONCE: std::sync::Once = std::sync::Once::new();
-        ONCE.call_once(|| {
-            // stdout: `dx` shows stderr lines as errors.
-            subsecond::register_handler(std::sync::Arc::new(|| println!("ponko: code patched")));
-            dioxus_devtools::connect_subsecond();
-        });
-    }
+    #[cfg(all(feature = "hotpatch", not(target_arch = "wasm32")))]
+    crate::hot::connect();
 }
 
 /// What a [`Game::setup`] closure may return: nothing, or a closure to run every frame.
@@ -1200,6 +1202,7 @@ impl Game {
             level_classes: Default::default(),
             image_limits: None,
             inspector: cfg!(debug_assertions),
+            on_screen_messages: cfg!(debug_assertions),
             debug_draw: None,
             input_scenario: None,
             input_injection: false,
@@ -1246,6 +1249,7 @@ impl Game {
         game.insert_system(Phase::Animate, System::last(crate::systems::update_skeletons2d));
         game.insert_system(Phase::Animate, System::last(crate::systems::update_particles));
         game.insert_system(Phase::Animate, System::last(crate::systems::update_camera_rigs));
+        game.insert_system(Phase::Draw, System::last(crate::systems::update_audio2d));
         #[cfg(feature = "3d")]
         game.insert_system(Phase::Draw, System::last(crate::systems::update_audio3d));
         game
@@ -2500,7 +2504,7 @@ impl Game {
         if let Some(link) = std::env::var("PONKO_NET_LINK").ok().filter(|l| !l.is_empty()) {
             match link.parse() {
                 Ok(quality) => ctx.net.simulate_link(Some(quality)),
-                Err(why) => eprintln!("ponko: PONKO_NET_LINK: {why}"),
+                Err(why) => ponko_base::say!(Warn, "PONKO_NET_LINK: {why}"),
             }
         }
         if let Some(replication) = self.replication.take() {
@@ -3262,6 +3266,21 @@ impl Game {
         self
     }
 
+    /// Whether what the engine and [`warn!`](crate::warn) have to say is
+    /// also shown at the bottom left of the window ([`crate::messages`]).
+    /// On by default in debug builds, off in release builds. The environment
+    /// variable `PONKO_MESSAGES=0` (or `1`) overrides this.
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// // For a trailer, recorded from a debug build.
+    /// Game::new("Crabs", 1280, 720).on_screen_messages(false).run();
+    /// ```
+    pub fn on_screen_messages(mut self, on: bool) -> Self {
+        self.on_screen_messages = on;
+        self
+    }
+
     /// Whether debug drawing ([`ctx.debug`](crate::ctx::Ctx::debug)) draws
     /// when the game starts. On by default in debug builds, off in release
     /// builds, where every debug drawing call is then one branch that
@@ -3354,8 +3373,9 @@ impl Game {
             return None;
         }
         if cfg!(target_arch = "wasm32") {
-            eprintln!(
-                "ponko: the native control endpoint is unavailable in web builds; use the web-control feature with ponko-mcp --web-bridge"
+            ponko_base::say!(
+                Warn,
+                "the native control endpoint is unavailable in web builds; use the web-control feature with ponko-mcp --web-bridge"
             );
             return None;
         }
@@ -3365,7 +3385,7 @@ impl Game {
                 Some(c)
             }
             Err(e) => {
-                eprintln!("ponko: could not open the control endpoint: {e}");
+                ponko_base::say!(Warn, "could not open the control endpoint: {e}");
                 None
             }
         }
@@ -3767,8 +3787,9 @@ impl Game {
                 if crate::window::valid_settings(&decided) {
                     decided
                 } else {
-                    eprintln!(
-                        "ponko: first_window gave unusable settings (a size that isn't positive and finite); using the others"
+                    ponko_base::say!(
+                        Warn,
+                        "first_window gave unusable settings (a size that isn't positive and finite); using the others"
                     );
                     settings
                 }
@@ -4416,7 +4437,7 @@ impl Game {
             let settings = self.first_window_settings(&ctx.storage, &ctx.window.monitors(), true);
             ctx.set_window_size(settings.size);
             if let Err(e) = ctx.window.request(crate::window::WindowRequest::Settings(settings)) {
-                eprintln!("ponko: opening the window with its default settings: {e}");
+                ponko_base::say!(Warn, "opening the window with its default settings: {e}");
             }
         }
         let control = self.start_control(&mut ctx, true);
@@ -4641,7 +4662,7 @@ impl Game {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(ticks) = smoke_ticks(std::env::var(ENV_SMOKE).ok().as_deref()) {
             let world = self.headless_frames(true).try_run_headless(ticks)?;
-            eprintln!("ponko: smoke run passed: {ticks} ticks, {} entities", world.len());
+            ponko_base::say!(Info, "smoke run passed: {ticks} ticks, {} entities", world.len());
             return Ok(());
         }
         #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
@@ -4688,14 +4709,15 @@ impl Game {
         let mut written = Ok(());
         let run = crate::crash::caught(|| self.try_run_headless_with(0, |ctx| written = ctx.write_schema(out)));
         if !matches!(run, Ok(Ok(_))) {
-            eprintln!(
-                "ponko: the game's setup failed, so the schema misses what it registers itself (events, and \
+            ponko_base::say!(
+                Warn,
+                "the game's setup failed, so the schema misses what it registers itself (events, and \
                  components without a derive)"
             );
             Game::new("Schema", 1, 1).try_run_headless_with(0, |ctx| written = ctx.write_schema(out))?;
         }
         written?;
-        eprintln!("ponko: wrote the schema to {}", out.display());
+        ponko_base::say!(Info, "wrote the schema to {}", out.display());
         Ok(())
     }
 }
@@ -4721,7 +4743,7 @@ fn leave_schema(ctx: &Ctx, project: &std::path::Path) {
         std::fs::write(&file, &schema)
     };
     if let Err(e) = write() {
-        eprintln!("ponko: can't write {} for the Blender add-on: {e}", file.display());
+        ponko_base::say!(Warn, "can't write {} for the Blender add-on: {e}", file.display());
     }
 }
 
@@ -4740,7 +4762,7 @@ fn smoke_ticks(value: Option<&str>) -> Option<u64> {
         Ok(ticks) => Some(ticks),
         Err(_) if value.is_empty() => None,
         Err(_) => {
-            eprintln!("ponko: ignoring {ENV_SMOKE}={value:?}: it takes a number of ticks");
+            ponko_base::say!(Warn, "ignoring {ENV_SMOKE}={value:?}: it takes a number of ticks");
             None
         }
     }
@@ -4956,6 +4978,7 @@ mod tests {
             .remove(Systems::UPDATE_PARTICLES)
             .remove(Systems::UPDATE_SKELETONS2D)
             .remove(Systems::UPDATE_CAMERA_RIGS)
+            .remove(Systems::UPDATE_AUDIO2D)
             .remove(Systems::UPDATE_AUDIO3D)
             .remove(Systems::EXPIRE_LIFETIMES)
             .remove(Systems::PLAY_TWEENS)
@@ -5145,12 +5168,12 @@ mod tests {
             .remove(Systems::FOLLOW_ATTACHMENTS)
             .remove(Systems::EXPIRE_LIFETIMES);
         assert!(game.sim_systems.is_empty());
-        // Only positional audio (feature `3d`) is left in `Draw`.
-        assert!(
-            game.draw_systems
-                .iter()
-                .all(|s| s.builtin == Some(Systems::UPDATE_AUDIO3D))
-        );
+        // Only positional audio is left in `Draw`.
+        assert!(game.draw_systems.iter().all(|s| {
+            [Systems::UPDATE_AUDIO2D, Systems::UPDATE_AUDIO3D]
+                .map(Some)
+                .contains(&s.builtin)
+        }));
     }
 
     #[test]

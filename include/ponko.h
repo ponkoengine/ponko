@@ -35,7 +35,7 @@
  *
  * Enums (PonkoKey, PonkoMouseButton, PonkoGamepadButton, PonkoGamepadAxis,
  * PonkoControllerFamily, PonkoDeviceKind, PonkoGlyphKind, PonkoConsoleType,
- * PonkoTextAlign3D, PonkoBodyKind, PonkoShapeKind, PonkoShape3DKind, PonkoNetState, PonkoPhase, PonkoService, PonkoHandleKind, PonkoAssetClass, PonkoAssetOwner, PonkoResidencyKind, PonkoAssetState, PonkoAssetGroupState, PonkoAssetGroupKind, PonkoGpuTier, PonkoGpuFeature, PonkoScenarioStatus, PonkoWaterQuality, PonkoWaterReflection, PonkoHookKind, PonkoCloudQuality, PonkoJointChannel, PonkoEventTarget, PonkoCrashReportsMode, PonkoCrashKind, PonkoNavAgentStatus, PonkoNavPathResult, PonkoGltfPlay, PonkoToastKind, PonkoToastPlace, PonkoSequenceControl, PonkoPlayerAway, and the
+ * PonkoTextAlign3D, PonkoBodyKind, PonkoShapeKind, PonkoShape3DKind, PonkoNetState, PonkoPhase, PonkoService, PonkoHandleKind, PonkoAssetClass, PonkoAssetOwner, PonkoResidencyKind, PonkoAssetState, PonkoAssetGroupState, PonkoAssetGroupKind, PonkoGpuTier, PonkoGpuFeature, PonkoScenarioStatus, PonkoWaterQuality, PonkoWaterReflection, PonkoHookKind, PonkoCloudQuality, PonkoJointChannel, PonkoEventTarget, PonkoCrashReportsMode, PonkoCrashKind, PonkoNavAgentStatus, PonkoFlowStatus, PonkoNavPathResult, PonkoGltfPlay, PonkoToastKind, PonkoToastPlace, PonkoSequenceControl, PonkoPlayerAway, and the
  * PonkoUi* layout and paint enums) are passed as uint32_t.
  * Last-error text is thread-local, borrowed until the next failed call;
  * successful calls leave it unchanged.
@@ -167,6 +167,8 @@
 #define PONKO_SYSTEM_PLAY_REAL_TIME_TWEENS 19
 
 #define PONKO_SYSTEM_PLAY_SEQUENCES 20
+
+#define PONKO_SYSTEM_UPDATE_AUDIO2D 21
 
 #define PONKO_HANDLE_NONE UINT32_MAX
 
@@ -510,6 +512,13 @@ typedef enum PonkoQuantize {
   PONKO_QUANTIZE_BEAT = 1,
   PONKO_QUANTIZE_BAR = 2,
 } PonkoQuantize;
+
+typedef enum PonkoFlowStatus {
+  PONKO_FLOW_NO_WAY = 0,
+  PONKO_FLOW_MOVING = 1,
+  PONKO_FLOW_ARRIVED = 2,
+  PONKO_FLOW_AS_NEAR_AS_POSSIBLE = 3,
+} PonkoFlowStatus;
 
 typedef enum PonkoHdrEncoding {
   PONKO_HDR_ENCODING_SDR = 0,
@@ -1807,6 +1816,7 @@ typedef enum PonkoNavAgentStatus {
   PONKO_NAV_AGENT_ARRIVED = 2,
   PONKO_NAV_AGENT_NO_ROUTE = 3,
   PONKO_NAV_AGENT_INVALID_SETTINGS = 4,
+  PONKO_NAV_AGENT_AS_NEAR_AS_POSSIBLE = 5,
 } PonkoNavAgentStatus;
 
 typedef enum PonkoNavPathResult {
@@ -2109,11 +2119,6 @@ typedef bool (*PonkoAssetContainsFn)(void *user, const char *name);
 
 typedef void (*PonkoUserFreeFn)(void *user);
 
-typedef struct PonkoAudioEffects {
-  float low_pass_hz;
-  float reverb;
-} PonkoAudioEffects;
-
 typedef struct PonkoSoundParams {
   float volume;
   float speed;
@@ -2124,6 +2129,26 @@ typedef struct PonkoAudioBus {
   size_t index;
 } PonkoAudioBus;
 
+typedef struct PonkoAudioEffects {
+  float low_pass_hz;
+  float reverb;
+} PonkoAudioEffects;
+
+typedef struct PonkoAudioSource2D {
+  struct PonkoSoundParams params;
+  struct PonkoAudioBus bus;
+  struct PonkoAudioEffects effects;
+  float near_distance;
+  float far_distance;
+  bool random_start;
+  uint8_t priority;
+} PonkoAudioSource2D;
+
+typedef struct PonkoSound {
+  uint32_t id;
+  float seconds;
+} PonkoSound;
+
 typedef struct PonkoAudioSettings3D {
   struct PonkoSoundParams sound;
   struct PonkoAudioBus bus;
@@ -2133,11 +2158,6 @@ typedef struct PonkoAudioSettings3D {
   enum PonkoAudioRolloff rolloff;
   float doppler;
 } PonkoAudioSettings3D;
-
-typedef struct PonkoSound {
-  uint32_t id;
-  float seconds;
-} PonkoSound;
 
 typedef struct PonkoPlaying {
   uint64_t id;
@@ -3649,6 +3669,20 @@ typedef struct PonkoLine3D {
   uint32_t blend;
   float texture_length;
 } PonkoLine3D;
+
+typedef struct PonkoText2D {
+  struct PonkoFont font;
+  float size;
+  struct PonkoColor color;
+  float z;
+  uint32_t align;
+  struct PonkoColor outline;
+  float outline_width;
+  struct PonkoColor shadow;
+  struct PonkoVec2 shadow_offset;
+  float shadow_blur;
+  bool halo;
+} PonkoText2D;
 
 typedef struct PonkoText3D {
   struct PonkoFont font;
@@ -6203,6 +6237,17 @@ enum PonkoStatus ponko_attached_component(struct PonkoWorld *world, uint32_t *ou
 
 enum PonkoStatus ponko_attached3d_component(struct PonkoWorld *world, uint32_t *out_id);
 
+struct PonkoAudioSource2D ponko_audio_source2d_default(void);
+
+enum PonkoStatus ponko_ctx_set_audio_source2d(struct PonkoCtx *ctx,
+                                              uint64_t entity,
+                                              struct PonkoSound sound,
+                                              const struct PonkoAudioSource2D *settings);
+
+enum PonkoStatus ponko_ctx_remove_audio_source2d(struct PonkoCtx *ctx, uint64_t entity);
+
+enum PonkoStatus ponko_ctx_set_audio_listener2d(struct PonkoCtx *ctx, const struct PonkoVec2 *at);
+
 struct PonkoAudioEffects ponko_audio_effects_default(void);
 
 struct PonkoAudioSettings3D ponko_audio_settings3d_default(void);
@@ -7085,6 +7130,13 @@ enum PonkoStatus ponko_flow_compute(struct PonkoFlowField *flow,
                                     const struct PonkoNavGrid *nav,
                                     const struct PonkoVec2 *goals,
                                     size_t count);
+
+enum PonkoStatus ponko_flow_compute_exact(struct PonkoFlowField *flow,
+                                          const struct PonkoNavGrid *nav,
+                                          const struct PonkoVec2 *goals,
+                                          size_t count);
+
+enum PonkoFlowStatus ponko_flow_status(const struct PonkoFlowField *flow, struct PonkoVec2 pos);
 
 struct PonkoVec2 ponko_flow_direction(const struct PonkoFlowField *flow, struct PonkoVec2 pos);
 
@@ -10034,6 +10086,19 @@ enum PonkoStatus ponko_ctx_terrain_tile_spawn_from_file(struct PonkoCtx *ctx,
                                                         const char *path,
                                                         struct PonkoVec3 at,
                                                         uint64_t *out_entity);
+
+struct PonkoText2D ponko_text2d_default(void);
+
+enum PonkoStatus ponko_ctx_set_text2d(struct PonkoCtx *ctx,
+                                      uint64_t entity,
+                                      const char *string,
+                                      const struct PonkoText2D *value);
+
+enum PonkoStatus ponko_ctx_text2d(struct PonkoCtx *ctx,
+                                  uint64_t entity,
+                                  struct PonkoText2D *output);
+
+enum PonkoStatus ponko_ctx_remove_text2d(struct PonkoCtx *ctx, uint64_t entity);
 
 struct PonkoText3D ponko_text3d_default(void);
 

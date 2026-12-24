@@ -47,6 +47,9 @@ change on the same machine. If the build or the window fails, see
 | `--3d` | the defaults plus `3d` and `physics3d` | a level with a spinning cube, a pillar and a ball on a ground, in sunlight |
 | `--headless` | none (`default-features = false`): no window, GPU or sound | a thousand walkers bouncing around a square, and a summary |
 
+A whole small game to change into your own, with a title, saving and levels, is
+a [starter kit](kits.md): `ponko new my_game --kit platformer`.
+
 Each project has:
 
 - `Cargo.toml` with the engine and a fast debug profile (below);

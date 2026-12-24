@@ -4,14 +4,15 @@
 use glam::{Mat4, Vec3, Vec4};
 
 use super::lights::{LightShadows, MAX_LIGHT_SHADOW_VIEWS};
-use super::retained::{self, Lists, OverrideIds, Tracked, Transients};
+use super::retained::{self, Lists, Tracked, Transients};
 use super::{
     Assets3D, Camera3D, Lighting, LodFadeTime, LodGroup, LodHysteresis, LodPick, LodRenderer, LodSettings, LodShadow,
     Model, ModelMaterial, ModelMaterials, ReceivesDecals, ShadowMesh, ShadowOnly, SkinFrame, TERRAIN_LODS, TerrainTile,
     Transform3D, linear,
 };
 use crate::hierarchy::Hidden;
-use ponko_ecs::{Or, With, Without, World};
+use ponko_ecs::{Changed, Or, QueryFilter, Tick, With, Without, World};
+use std::sync::Arc;
 
 /// Default width and height of each of the sun's shadow maps, in texels.
 pub(crate) const SHADOW_MAP_SIZE: u32 = 2048;
@@ -124,6 +125,56 @@ pub(crate) fn transform_from(t: &Transform3D, origin: Vec3) -> Transform3D {
     Transform3D {
         position: t.position - origin,
         ..*t
+    }
+}
+
+/// What a world's models are drawn with besides their materials' plain
+/// pipelines. Once set it stays: what was there may come back.
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct DrawNeeds {
+    /// It has groups with levels of detail, which can crossfade.
+    pub crossfade: bool,
+    /// A model fades by itself ([`ModelFade`](super::ModelFade)).
+    pub model_fade: bool,
+    /// A model's transform mirrors its mesh.
+    pub mirrored: bool,
+}
+
+impl DrawNeeds {
+    pub fn add(&mut self, other: Self) {
+        self.crossfade |= other.crossfade;
+        self.model_fade |= other.model_fade;
+        self.mirrored |= other.mirrored;
+    }
+}
+
+/// [`DrawNeeds`] noted from the tasks that work the models out.
+#[derive(Default)]
+pub(crate) struct NotedNeeds {
+    model_fade: std::sync::atomic::AtomicBool,
+    mirrored: std::sync::atomic::AtomicBool,
+}
+
+impl NotedNeeds {
+    /// Notes a model with this scale and dither.
+    #[inline]
+    pub fn note(&self, scale: Vec3, fade: f32) {
+        use std::sync::atomic::Ordering::Relaxed;
+        if scale.x * scale.y * scale.z < 0.0 {
+            self.mirrored.store(true, Relaxed);
+        }
+        if fade != 0.0 {
+            self.model_fade.store(true, Relaxed);
+        }
+    }
+
+    pub fn get(&self) -> DrawNeeds {
+        use std::sync::atomic::Ordering::Relaxed;
+        DrawNeeds {
+            crossfade: false,
+            model_fade: self.model_fade.load(Relaxed),
+            mirrored: self.mirrored.load(Relaxed),
+        }
     }
 }
 
@@ -248,10 +299,12 @@ pub(crate) struct Frame3D {
     /// back: the renderer keeps a view whose number is the one it drew it
     /// with without comparing its casters again.
     pub shadow_generations: [u64; MAX_SHADOW_VIEWS],
-    /// Last frame's material overrides (`override_base`, `material_overrides`
-    /// list and parts): when they differ, what an override id stands for may
-    /// have changed, so every shadow view counts as changed.
-    last_overrides: (u32, Vec<MaterialOverride>, Vec<(u32, u32)>),
+    /// What the world's models are drawn with, seen or not.
+    pub needs: DrawNeeds,
+    /// The [`Overrides::numbering`] of the last frame: when it differs, what an
+    /// override id stands for may have changed, so every shadow view counts
+    /// as changed.
+    last_numbering: u64,
     /// What each far cascade's shadow map holds, from the frame that drew it.
     cascade_cache: [Option<CachedCascade>; MAX_CASCADES],
     /// Counts frames, for taking turns redrawing the far cascades.
@@ -321,11 +374,9 @@ pub(crate) struct Frame3D {
     pub gi_leave_out: super::gi::GiLeaveOut,
     /// The meshes drawn with other materials than their own (a
     /// [`ModelMaterial`], [`ModelMaterials`] or both), each combination
-    /// once, in the world's order. In `runs`, entry `k` is mesh id
-    /// `override_base + k`. Every frame collected from the same world
-    /// numbers them alike, so target cameras and probe views share the main
-    /// frame's.
-    pub material_overrides: Overrides,
+    /// once. In `runs`, entry `k` is mesh id `override_base + k`. Every
+    /// frame collected with the same [`SkinFrame`] has the same table.
+    pub material_overrides: Arc<Overrides>,
     /// The first mesh id of `material_overrides`: past the meshes and the
     /// skinned models.
     pub override_base: u32,
@@ -385,30 +436,281 @@ impl MaterialOverride {
     }
 }
 
-/// A frame's [`MaterialOverride`]s. Keeps its tables between frames, so a
-/// warm frame doesn't allocate.
-#[derive(Default)]
+/// The [`MaterialOverride`]s of a world. An entry keeps its place (and with
+/// it the mesh id its models are drawn with) for as long as a model uses it,
+/// whatever is added or goes. Kept by an [`OverrideKeeper`].
+#[derive(Default, Clone)]
 pub(crate) struct Overrides {
     pub list: Vec<MaterialOverride>,
     /// `(part, material)` of every distinct per-part list, each sorted by
     /// part, and what those with names are in the meshes that have them.
     pub parts: Vec<(u32, u32)>,
+    /// The first mesh id past the meshes and the skinned models: entry `k`
+    /// is drawn as mesh `base + k`. With room to spare, so another mesh or
+    /// character doesn't move it.
+    pub base: u32,
+    /// Another number whenever an id that a model may still use stands for
+    /// something else. No other table has it.
+    pub numbering: u64,
     /// Each distinct per-part list's place in `parts`.
     sets: Vec<(u32, u32)>,
     /// A list's hash to its number in `sets` (a clash takes the next hash).
     set_index: std::collections::HashMap<u64, u32, super::far_cells::Fast>,
     /// (mesh, material, list number) to its place in `list`. Looked up for
-    /// every model with an override on every frame, so with a fast hash.
+    /// every changed model with an override, so with a fast hash.
     index: std::collections::HashMap<(u32, u32, u32), u32, super::far_cells::Fast>,
 }
 
-impl Overrides {
+/// Keeps a world's [`Overrides`] from frame to frame, looking only at the
+/// models that changed. One for every frame collected with the same
+/// [`SkinFrame`], so their ids are the same.
+#[derive(Default)]
+pub(crate) struct OverrideKeeper {
+    /// What the last frames draw with: changed in place once they let go.
+    table: Arc<Overrides>,
+    /// The meshes of the lists with names, and a hash of the names of their
+    /// parts when the lists were numbered.
+    named: Vec<(u32, u64)>,
+    /// Entries no model used at the last full look, to give out again.
+    free: Vec<u32>,
+    /// Per entry: whether a model used it (only during a full look).
+    used: Vec<bool>,
+    /// How many entries were in use at the last full look.
+    kept: usize,
+    /// The world it follows, and up to which change tick; `None`: the next
+    /// frame looks at every model.
+    since: Option<(u64, Tick)>,
+    /// The world whose changes are recorded for it.
+    tracking: u64,
+}
+
+/// Entries that may be added before every model is looked at for the ones that
+/// nothing uses any more.
+const OVERRIDES_SPARE: usize = 256;
+/// Per-part materials kept at most before the table is made anew.
+const OVERRIDE_PARTS: usize = 1 << 16;
+
+/// Calls `each` with the mesh slot and overrides of every model, LOD renderer
+/// and terrain level that has one, of those that `M`, `G` and `T` let through.
+fn each_override<M: QueryFilter, G: QueryFilter, T: QueryFilter>(
+    world: &mut World,
+    since: Tick,
+    mut each: impl FnMut(u32, Option<&ModelMaterial>, Option<&ModelMaterials>),
+) {
+    type Overridden = Or<(With<ModelMaterial>, With<ModelMaterials>)>;
+    // Switched off or not: it may be switched on again unchanged.
+    world
+        .query::<(&Model, Option<&ModelMaterial>, Option<&ModelMaterials>)>()
+        .filter::<Overridden>()
+        .filter::<M>()
+        .include_disabled()
+        .since(since)
+        .for_each(|(m, o, parts)| each(m.mesh.slot(), o, parts));
+    world
+        .query::<(&LodGroup, Option<&ModelMaterial>, Option<&ModelMaterials>)>()
+        .filter::<Overridden>()
+        .filter::<G>()
+        .include_disabled()
+        .since(since)
+        .for_each(|(g, o, parts)| {
+            for r in g.levels.iter().flat_map(|l| &l.renderers) {
+                each(r.mesh.slot(), o, parts);
+            }
+        });
+    world
+        .query::<(&TerrainTile, Option<&ModelMaterial>, Option<&ModelMaterials>)>()
+        .filter::<Overridden>()
+        .filter::<T>()
+        .include_disabled()
+        .since(since)
+        .for_each(|(tile, o, parts)| {
+            for lod in tile.lods {
+                each(lod.slot(), o, parts);
+            }
+        });
+}
+
+fn name_hash(keys: &[u32]) -> u64 {
+    keys.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &k| {
+        (h ^ u64::from(k)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
+}
+
+impl OverrideKeeper {
+    /// The table brought up to date with `world`, in which mesh ids below
+    /// `ids` are taken. `track`: have the world record changes, so that later
+    /// calls look only at them.
+    pub fn follow(&mut self, world: &mut World, assets: &Assets3D, ids: u32, track: bool) -> Arc<Overrides> {
+        self.catch_up(world, assets, ids, track);
+        Arc::clone(&self.table)
+    }
+
+    fn catch_up(&mut self, world: &mut World, assets: &Assets3D, ids: u32, track: bool) {
+        if ids > self.table.base || self.table.numbering == 0 {
+            let table = Arc::make_mut(&mut self.table);
+            table.base = (ids + ids / 4 + 1).next_multiple_of(256);
+            table.renumbered();
+        }
+        if track && self.tracking != world.id() {
+            world.track_changes::<Model>();
+            world.track_changes::<ModelMaterial>();
+            world.track_changes::<ModelMaterials>();
+            world.track_changes::<LodGroup>();
+            world.track_changes::<TerrainTile>();
+            self.tracking = world.id();
+            self.since = None;
+        }
+        // The names of a mesh's parts changed: its lists mean other parts.
+        let renamed = |&(mesh, keys): &(u32, u64)| name_hash(assets.part_keys(mesh)) != keys;
+        let crowded = self.table.parts.len() > OVERRIDE_PARTS;
+        if self.since.is_some_and(|(id, _)| id != world.id()) || crowded || self.named.iter().any(renamed) {
+            self.clear();
+        }
+        // The tick ends before the models are looked at: what is written from
+        // here on is seen by the next frame.
+        let tracked = self.tracking == world.id();
+        let look = tracked.then(|| (world.id(), world.advance_change_tick()));
+        let since = self.since.filter(|&(_, tick)| tick >= world.history_start());
+        self.since = look;
+        if since.is_none() && tracked {
+            self.look_at_all(world, assets);
+            return;
+        }
+        if let Some((_, since)) = since {
+            self.look_at_changed(world, assets, since);
+        } else {
+            each_override::<(), (), ()>(world, Tick::default(), |mesh, o, parts| {
+                self.add(assets, mesh, o, parts);
+            });
+        }
+        if self.table.list.len() - self.free.len() > self.kept * 2 + OVERRIDES_SPARE {
+            self.look_at_all(world, assets);
+        }
+    }
+
+    /// Adds what the models written since `since` use.
+    fn look_at_changed(&mut self, world: &mut World, assets: &Assets3D, since: Tick) {
+        type Written<T> = Or<(Changed<T>, Changed<ModelMaterial>, Changed<ModelMaterials>)>;
+        each_override::<Written<Model>, Written<LodGroup>, Written<TerrainTile>>(world, since, |mesh, o, parts| {
+            self.add(assets, mesh, o, parts);
+        });
+        // One of two overrides taken off leaves the other alone.
+        let removed = world.removed_since::<ModelMaterial>(since);
+        for &e in removed.iter().chain(world.removed_since::<ModelMaterials>(since)) {
+            let (o, parts) = (world.get::<ModelMaterial>(e), world.get::<ModelMaterials>(e));
+            if o.is_none() && parts.is_none() {
+                continue;
+            }
+            if let Some(m) = world.get::<Model>(e) {
+                self.add(assets, m.mesh.slot(), o, parts);
+            }
+            for r in (world.get::<LodGroup>(e).into_iter()).flat_map(|g| g.levels.iter().flat_map(|l| &l.renderers)) {
+                self.add(assets, r.mesh.slot(), o, parts);
+            }
+            for lod in world.get::<TerrainTile>(e).into_iter().flat_map(|t| t.lods) {
+                self.add(assets, lod.slot(), o, parts);
+            }
+        }
+    }
+
+    /// Adds what any model uses, and frees what none does.
+    fn look_at_all(&mut self, world: &mut World, assets: &Assets3D) {
+        self.used.clear();
+        self.used.resize(self.table.list.len(), false);
+        each_override::<(), (), ()>(world, Tick::default(), |mesh, o, parts| {
+            if let Some(k) = self.add(assets, mesh, o, parts) {
+                if self.used.len() <= k as usize {
+                    self.used.resize(k as usize + 1, false);
+                }
+                self.used[k as usize] = true;
+            }
+        });
+        let used = &self.used;
+        self.free.clear();
+        self.kept = used.iter().filter(|used| **used).count();
+        if self.kept == used.len() {
+            return;
+        }
+        let table = Arc::make_mut(&mut self.table);
+        table.index.retain(|_, k| used[*k as usize]);
+        self.free
+            .extend((0..used.len() as u32).rev().filter(|&k| !used[k as usize]));
+        for &k in &self.free {
+            table.list[k as usize] = MaterialOverride {
+                mesh: 0,
+                material: MaterialOverride::NONE.0,
+                parts: MaterialOverride::NONE.1,
+            };
+        }
+    }
+
     fn clear(&mut self) {
-        self.list.clear();
-        self.parts.clear();
-        self.sets.clear();
-        self.set_index.clear();
-        self.index.clear();
+        let table = Arc::make_mut(&mut self.table);
+        table.list.clear();
+        table.parts.clear();
+        table.sets.clear();
+        table.set_index.clear();
+        table.index.clear();
+        table.renumbered();
+        self.named.clear();
+        self.free.clear();
+        self.kept = 0;
+        self.since = None;
+    }
+
+    /// Notes that `mesh` is drawn with these overrides: their place in
+    /// `list`, if there is one.
+    fn add(
+        &mut self,
+        assets: &Assets3D,
+        mesh: u32,
+        material: Option<&ModelMaterial>,
+        listed: Option<&ModelMaterials>,
+    ) -> Option<u32> {
+        let parts = listed.map(ModelMaterials::raw).filter(|p| !p.is_empty());
+        if material.is_none() && parts.is_none() {
+            return None;
+        }
+        let material = material.map_or(u32::MAX, |m| m.0.id);
+        if let Some(k) = self.table.find_ids(mesh, material, listed) {
+            return Some(k); // as nearly always
+        }
+        let table = Arc::make_mut(&mut self.table);
+        let set = parts.map_or(u32::MAX, |p| table.add_set(p));
+        let parts = match listed {
+            _ if set == u32::MAX => (0, 0),
+            // Names are other numbers in every mesh.
+            Some(listed) if listed.has_names() => {
+                let keys = assets.part_keys(mesh);
+                if self.named.iter().all(|n| n.0 != mesh) {
+                    self.named.push((mesh, name_hash(keys)));
+                }
+                listed.numbered(keys, &mut table.parts)
+            }
+            _ => table.sets[set as usize],
+        };
+        let entry = MaterialOverride { mesh, material, parts };
+        let k = if let Some(k) = self.free.pop() {
+            table.list[k as usize] = entry;
+            k
+        } else {
+            table.list.push(entry);
+            table.list.len() as u32 - 1
+        };
+        table.index.insert((mesh, material, set), k);
+        Some(k)
+    }
+
+    /// The change tick up to which it has read `world`'s removals.
+    pub fn changes_seen(&self, world: &World) -> Option<Tick> {
+        self.since.filter(|&(id, _)| id == world.id()).map(|(_, tick)| tick)
+    }
+}
+
+impl Overrides {
+    fn renumbered(&mut self) {
+        static NUMBERINGS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        self.numbering = NUMBERINGS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
     pub(crate) fn hash(parts: &[(u32, crate::render::Material)]) -> u64 {
@@ -454,27 +756,6 @@ impl Overrides {
         self.parts.extend(parts.iter().map(|&(part, m)| (part, m.id)));
         self.set_index.insert(h, set);
         set
-    }
-
-    /// Notes that `mesh` is drawn with these overrides (at least one).
-    fn add(&mut self, assets: &Assets3D, mesh: u32, material: Option<&ModelMaterial>, listed: Option<&ModelMaterials>) {
-        let parts = listed.map(ModelMaterials::raw).filter(|p| !p.is_empty());
-        if material.is_none() && parts.is_none() {
-            return;
-        }
-        let set = parts.map_or(u32::MAX, |p| self.add_set(p));
-        let material = material.map_or(u32::MAX, |m| m.0.id);
-        let next = self.list.len() as u32;
-        if let std::collections::hash_map::Entry::Vacant(slot) = self.index.entry((mesh, material, set)) {
-            slot.insert(next);
-            let parts = match listed {
-                _ if set == u32::MAX => (0, 0),
-                // Names are other numbers in every mesh.
-                Some(listed) if listed.has_names() => listed.numbered(assets.part_keys(mesh), &mut self.parts),
-                _ => self.sets[set as usize],
-            };
-            self.list.push(MaterialOverride { mesh, material, parts });
-        }
     }
 
     /// Where `mesh` with these overrides is in `list`, if it has any.
@@ -867,41 +1148,17 @@ impl Frame3D {
         }
         motion.begin();
         let all_decals = super::projected::receiver_mask(None);
-        // Material overrides: each mesh with its overriding materials
-        // gets a mesh id of its own past the skinned models, so its models
-        // batch together and the rest keep the plain per-mesh path. Only
-        // the entities that have an override are visited.
         let real_meshes = assets.bounds.len() as u32;
         // Posed models whose pose changed have motion of their own.
         motion.posed(real_meshes, skins.draws.iter().map(|d| d.posed_motion));
-        let override_base = real_meshes + skins.draws.len() as u32;
+        // Material overrides: each mesh with its overriding materials
+        // gets a mesh id of its own past the skinned models, so its models
+        // batch together and the rest keep the plain per-mesh path.
+        let ids = real_meshes + skins.draws.len() as u32;
+        self.material_overrides = skins.follow_overrides(world, assets, ids, self.tracked.follows());
+        let overrides = Arc::clone(&self.material_overrides);
+        let override_base = overrides.base;
         self.override_base = override_base;
-        let overrides = &mut self.material_overrides;
-        overrides.clear();
-        world
-            .query::<(&Model, &ModelMaterial)>()
-            .filter::<Without<ModelMaterials>>()
-            .for_each(|(m, o)| overrides.add(assets, m.mesh.slot(), Some(o), None));
-        world
-            .query::<(&Model, &ModelMaterials, Option<&ModelMaterial>)>()
-            .for_each(|(m, parts, o)| overrides.add(assets, m.mesh.slot(), o, Some(parts)));
-        world
-            .query::<(&LodGroup, Option<&ModelMaterial>, Option<&ModelMaterials>)>()
-            .filter::<Or<(With<ModelMaterial>, With<ModelMaterials>)>>()
-            .for_each(|(g, o, parts)| {
-                for r in g.levels.iter().flat_map(|l| &l.renderers) {
-                    overrides.add(assets, r.mesh.slot(), o, parts);
-                }
-            });
-        world
-            .query::<(&TerrainTile, Option<&ModelMaterial>, Option<&ModelMaterials>)>()
-            .filter::<Or<(With<ModelMaterial>, With<ModelMaterials>)>>()
-            .for_each(|(tile, o, parts)| {
-                for lod in tile.lods {
-                    overrides.add(assets, lod.slot(), o, parts);
-                }
-            });
-        let overrides = &self.material_overrides;
         // A mesh id as the entity draws it: its override's, if it has one.
         let overridden = |mesh: u32, o: Option<&ModelMaterial>, parts: Option<&ModelMaterials>| {
             overrides.find(mesh, o, parts).map_or(mesh, |k| override_base + k)
@@ -910,18 +1167,8 @@ impl Frame3D {
         // when it or the views changed (on all cores), and only then are its
         // instances written again.
         let models_scope = crate::perf::ProfileScope::enter(&MODELS_SCOPE);
-        self.tracked.sync(
-            world,
-            assets,
-            &culler,
-            &OverrideIds {
-                table: overrides,
-                base: override_base,
-            },
-            &mut lists,
-            &mut arena,
-            &mut motion,
-        );
+        self.tracked
+            .sync(world, assets, &culler, &overrides, &mut lists, &mut arena, &mut motion);
         drop(models_scope);
         if self.models_only {
             // Nothing else is kept up to date: the transients keep what they
@@ -1103,6 +1350,7 @@ impl Frame3D {
                 )| {
                     // A `ModelFade` dithers the levels that aren't crossfading.
                     let own_fade = own_fade.map_or(0.0, super::ModelFade::dither);
+                    assets.draw_needs.note(t.scale, own_fade);
                     // On none of the camera's layers: only its shadows are drawn.
                     let keep = if layers.copied().unwrap_or_default().0 & camera.layers.0 == 0 {
                         !1
@@ -1301,15 +1549,15 @@ impl Frame3D {
             });
         transients.finish(&mut lists, &mut arena);
         motion.finish();
+        self.needs.add(DrawNeeds {
+            crossfade: !self.lod_picks.is_empty(),
+            ..assets.draw_needs.get()
+        });
         // What an override id stands for may have changed: every shadow
         // view's casters count as changed.
-        let overrides = &self.material_overrides;
-        let last = &mut self.last_overrides;
-        if last.0 != self.override_base || last.1 != overrides.list || last.2 != overrides.parts {
+        if self.last_numbering != overrides.numbering {
             lists.touch(!1);
-            last.0 = self.override_base;
-            last.1.clone_from(&overrides.list);
-            last.2.clone_from(&overrides.parts);
+            self.last_numbering = overrides.numbering;
         }
         lists.finish(&mut arena);
         self.occluded = culler.occluded.into_inner();
@@ -1380,7 +1628,10 @@ impl Frame3D {
     /// this frame's and its target cameras' views' (those waiting to draw
     /// again too).
     pub(crate) fn changes_seen(&mut self, world: &ponko_ecs::World) -> Option<ponko_ecs::Tick> {
+        // The overrides' table is as old as the oldest of them, or a little
+        // older.
         let own = self.tracked.changes_seen(world);
+        let own = own.map(|seen| self.skins.overrides_seen(world).map_or(seen, |t| t.min(seen)));
         let views = self.views.iter_mut().chain(&mut self.spare_views);
         views.fold(own, |seen, view| match (seen, view.frame.changes_seen(world)) {
             (Some(a), Some(b)) => Some(a.min(b)),
@@ -2307,9 +2558,10 @@ mod tests {
         world.spawn((at(3.0), rock, wet, ShadowMesh(Some(Mesh { id: 1 }))));
         let mut frame = Frame3D::default();
         frame.collect(&mut world, &assets, &SkinFrame::default(), &camera, &lighting);
-        // Past the two meshes (no skinned models): one id per pair, in the
+        // Past the two meshes, with room for more: one id per pair, in the
         // world's order (archetypes as made: wet, dry, then wet with a shadow mesh).
-        assert_eq!(frame.override_base, 2);
+        let base = frame.override_base;
+        assert!(base > 2);
         let pair = |mesh, material| MaterialOverride {
             mesh,
             material,
@@ -2318,16 +2570,19 @@ mod tests {
         assert_eq!(frame.material_overrides.list, vec![pair(0, 7), pair(0, 3)]);
         assert_eq!(frame.visible, 6);
         // Wet rocks batch into one run, apart from the plain and dry ones.
-        assert_eq!(frame.runs, vec![(0, 0, 1), (1, 1, 1), (2, 2, 3), (3, 5, 1)]);
+        assert_eq!(frame.runs, vec![(0, 0, 1), (1, 1, 1), (base, 2, 3), (base + 1, 5, 1)]);
         // Shadows: the plain rock, the two wet and the dry one, plus the
         // two mesh-1 casters (the other mesh and the shadow mesh).
-        assert_eq!(frame.shadow_runs[0], vec![(0, 6, 1), (1, 7, 2), (2, 9, 2), (3, 11, 1)]);
+        assert_eq!(
+            frame.shadow_runs[0],
+            vec![(0, 6, 1), (1, 7, 2), (base, 9, 2), (base + 1, 11, 1)]
+        );
         // Another frame of the same world numbers the pairs alike.
         let mut view = Frame3D::default();
         view.collect(&mut world, &assets, &SkinFrame::default(), &camera, &lighting);
         assert_eq!(
             (view.override_base, &view.material_overrides.list),
-            (2, &frame.material_overrides.list)
+            (base, &frame.material_overrides.list)
         );
     }
 
@@ -2386,12 +2641,15 @@ mod tests {
                 (3, none, vec![(0, 8)]),
             ]
         );
-        // Ids 4.. are the entries. The plain rock and the plain group keep
-        // their meshes; the tile draws its finest level.
-        assert_eq!(frame.override_base, 4);
+        // The plain rock and the plain group keep their meshes; the tile
+        // draws its finest level.
+        let base = frame.override_base;
         let meshes: Vec<_> = frame.runs.iter().map(|&(mesh, _, count)| (mesh, count)).collect();
-        assert_eq!(meshes, vec![(0, 1), (1, 1), (4, 2), (5, 1), (6, 1), (7, 1)]);
-        // A warm frame keeps its tables: the same entries again.
+        assert_eq!(
+            meshes,
+            vec![(0, 1), (1, 1), (base, 2), (base + 1, 1), (base + 2, 1), (base + 3, 1)]
+        );
+        // Another table of the same world has the same entries.
         frame.collect(&mut world, &assets, &SkinFrame::default(), &camera, &lighting);
         assert_eq!(frame.material_overrides.list.len(), 5);
         // Three distinct lists: the tile's two meshes share theirs.
@@ -2706,8 +2964,9 @@ mod tests {
     fn far_cascades_take_turns_and_keep_their_maps_in_between() {
         let (mut world, assets, camera, lighting) = cache_scene(2);
         let mut frame = Frame3D::default();
+        let skins = SkinFrame::default();
         let mut collect = |frame: &mut Frame3D, camera: &Camera3D, lighting: &Lighting| {
-            frame.collect(&mut world, &assets, &SkinFrame::default(), camera, lighting);
+            frame.collect(&mut world, &assets, &skins, camera, lighting);
             (frame.redrawn, frame.sun_view_proj, frame.shadow_generations)
         };
         let (first, matrices, _) = collect(&mut frame, &camera, &lighting);

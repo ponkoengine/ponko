@@ -10,7 +10,7 @@ use crate::camera::Rect;
 use crate::color::Color;
 use crate::ctx::Ctx;
 use crate::text::TextAlign;
-use crate::ui::{UiEvent, UiId, UiLayout};
+use crate::ui::{UiEvent, UiId, UiLayout, UiPaint, UiWidget};
 
 /// The panel's width at most, in UI units.
 const CARD_WIDTH: f32 = 360.0;
@@ -115,10 +115,15 @@ impl Ctx {
     /// asked for; `before` is the arrangement Cancel puts back.
     fn open_touch_arrange(&mut self, before: TouchLayout) {
         let ui = &mut self.ui;
+        let clear = UiPaint {
+            background: Color::TRANSPARENT,
+            border_width: 0.0,
+            ..ui.theme().paint(UiWidget::Panel)
+        };
         let root = ui
             .root()
             .layout(UiLayout::fill())
-            .background(Color::TRANSPARENT)
+            .paint(clear)
             .name("touch.arrange")
             .accessible_name("Arrange the controls")
             .id();

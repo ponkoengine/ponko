@@ -3,6 +3,7 @@ use ponko_ffi::*;
 use std::mem::MaybeUninit;
 use std::ptr::{null, null_mut};
 
+use PonkoFlowStatus::*;
 use PonkoStatus::*;
 
 fn v(x: f32, y: f32) -> PonkoVec2 {
@@ -99,7 +100,13 @@ fn unreachable_points_report_not_found() {
     let goal = v(3.5, 0.5);
     let mut d = 7.0;
     unsafe {
+        // As near as possible, and it says so.
         assert_eq!(ponko_flow_compute(flow, nav, &goal, 1), PONKO_OK);
+        assert_eq!(ponko_flow_status(flow, v(0.5, 0.5)), PONKO_FLOW_AS_NEAR_AS_POSSIBLE);
+        assert_eq!(ponko_flow_status(flow, v(2.5, 0.5)), PONKO_FLOW_MOVING);
+        assert_eq!(ponko_flow_status(flow, v(3.5, 0.5)), PONKO_FLOW_ARRIVED);
+        assert_eq!(ponko_flow_status(flow, v(9.5, 0.5)), PONKO_FLOW_NO_WAY);
+        assert_eq!(ponko_flow_compute_exact(flow, nav, &goal, 1), PONKO_OK);
         assert_eq!(ponko_flow_distance(flow, v(0.5, 0.5), &mut d), PONKO_NOT_FOUND);
         assert_eq!(d, 7.0, "untouched");
         // No goals at all: nothing is reachable.

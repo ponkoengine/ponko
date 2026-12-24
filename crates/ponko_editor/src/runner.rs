@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant, SystemTime};
 
 use eframe::egui;
+use ponko_cli::hot::{self, Hot, Ready};
 use serde_json::{Value, json};
 
 use crate::cargo::{self, About, Built, Handle, Missing, Outcome, Program, Said, Unknown};
@@ -68,6 +69,17 @@ pub struct Building {
     pub waiting: bool,
 }
 
+impl Building {
+    fn new() -> Self {
+        Self {
+            since: Instant::now(),
+            parts: None,
+            now: String::new(),
+            waiting: false,
+        }
+    }
+}
+
 /// What the runner reports.
 pub enum Event {
     BuildStarted,
@@ -88,6 +100,8 @@ pub enum Event {
     Looked(usize, Value),
     /// The game's systems with their times in ms.
     Times(usize, Value),
+    /// What its menus were given, as `ui.values` says it.
+    MenuValues(Value),
     /// A change of the running game that it refused, and why.
     Refused(String),
     /// A game is over; why, unless it went well.
@@ -96,6 +110,15 @@ pub enum Event {
     Trouble(String),
     /// The project's code or its manifest has changed on disk.
     CodeChanged,
+    /// Changing code needs a helper that isn't there: [`hot::install`].
+    WantsHelper,
+    /// New code runs in the game; the milliseconds since it was saved, and
+    /// the functions that ran at its start and won't again.
+    Patched(u128, Vec<String>),
+    /// A change can't go into the running game, and why; it is built anew.
+    NeedsRestart(String),
+    /// What was built for that is there: the game can start again.
+    CanRestart,
 }
 
 /// A game that didn't end well.
@@ -116,9 +139,12 @@ enum Report {
     Info(u64, Game),
     Looked(u64, Value),
     Times(u64, Value),
+    MenuValues(u64, Value),
     Refused(u64, String),
     Ended(u64, Option<Crash>),
     CodeChanged,
+    /// What [`Hot`] says, by the id of the [`Changing`].
+    Hot(u64, hot::Said),
 }
 
 enum Order {
@@ -142,6 +168,17 @@ struct Running {
     leaving: bool,
     /// Its name, if somebody else started it.
     elsewhere: Option<String>,
+}
+
+/// The building of a game whose code can change while it runs.
+struct Changing {
+    id: u64,
+    hot: Hot,
+    program: Program,
+    state: Building,
+    /// The program, until a game was started from it: one that starts later
+    /// would lack what was changed since.
+    ready: Option<Ready>,
 }
 
 /// What belongs to the open project.
@@ -183,6 +220,9 @@ pub struct Runner {
     pub last_build: Option<Duration>,
     /// Set for the games' processes, on top of the editor's own.
     pub extra_env: Vec<(String, String)>,
+    /// Whether changed code goes into the running game.
+    pub changes_code: bool,
+    changing: Option<Changing>,
 }
 
 fn id() -> u64 {
@@ -212,6 +252,8 @@ impl Runner {
             program: None,
             last_build: None,
             extra_env: Vec::new(),
+            changes_code: false,
+            changing: None,
         }
     }
 
@@ -223,7 +265,16 @@ impl Runner {
     }
 
     pub fn building(&self) -> Option<&Building> {
-        self.job.as_ref().map(|job| &job.state)
+        let hot = self
+            .changing
+            .as_ref()
+            .filter(|c| c.ready.is_none() && self.next.is_some());
+        hot.map(|c| &c.state).or(self.job.as_ref().map(|job| &job.state))
+    }
+
+    /// Whether the running game takes changed code.
+    pub fn takes_code(&self) -> bool {
+        self.changing.is_some() && !self.games.is_empty()
     }
 
     /// Whether Play was asked for and waits for the build.
@@ -304,6 +355,7 @@ impl Runner {
     /// Ends everything of the open project.
     pub fn close(&mut self) {
         self.stop_build();
+        self.changing = None;
         if let Some(open) = self.open.take() {
             open.asking.stop();
         }
@@ -328,8 +380,113 @@ impl Runner {
     pub fn play(&mut self, plan: Plan) {
         self.repeated = false;
         self.next = Some(plan);
+        if self.changes_code {
+            self.play_changing();
+            return;
+        }
+        self.changing = None;
         if self.job.is_none() {
             self.go_on();
+        }
+    }
+
+    /// [`play`](Self::play), with a program that can be changed while it
+    /// runs.
+    fn play_changing(&mut self) {
+        // Known as soon as cargo has said what there is.
+        let Some((program, open)) = self.chosen().cloned().zip(self.open.as_ref()) else {
+            return;
+        };
+        if let Some(changing) = self.changing.as_mut().filter(|c| c.program == program) {
+            if changing.ready.is_some() {
+                self.start_changing();
+            } else if !self.games.is_empty() {
+                changing.state = Building::new();
+                changing.hot.again();
+            }
+            return;
+        }
+        self.changing = None;
+        let path = cargo::search_path();
+        let Some(dx) = hot::find(path) else {
+            self.next = None;
+            self.events.push(Event::WantsHelper);
+            return;
+        };
+        let wanted = hot::Wanted {
+            root: open.root.clone(),
+            package: Some(program.package.clone()),
+            program: Some(program.name.clone()),
+            example: program.example,
+            features: program.features.clone(),
+            dx,
+            path: std::env::join_paths(path).ok(),
+        };
+        let (id, send, ctx) = (id(), self.send.clone(), self.ctx.clone());
+        let started = Hot::start(wanted, move |said| {
+            // Nobody listens any more once the project is closed.
+            if send.send(Report::Hot(id, said)).is_ok() {
+                ctx.request_repaint();
+            }
+        });
+        match started {
+            Ok(hot) => {
+                self.changing = Some(Changing {
+                    id,
+                    hot,
+                    program,
+                    state: Building::new(),
+                    ready: None,
+                });
+            }
+            Err(e) => {
+                self.next = None;
+                self.events
+                    .push(Event::Trouble(format!("Changed code can't go into the game: {e}")));
+            }
+        }
+    }
+
+    fn start_changing(&mut self) {
+        self.failed = false;
+        self.quit();
+        self.start_games();
+    }
+
+    fn take_changing(&mut self, said: hot::Said) {
+        let Some(changing) = &mut self.changing else { return };
+        match said {
+            hot::Said::Progress(done, all, now) => {
+                changing.state.parts = Some((done, all));
+                changing.state.now = now;
+            }
+            hot::Said::Line(line) => self.events.push(Event::BuildLine(line)),
+            hot::Said::Ready(ready) => {
+                changing.ready = Some(ready);
+                if self.next.is_some() {
+                    self.start_changing();
+                } else if !self.games.is_empty() {
+                    self.events.push(Event::CanRestart);
+                }
+            }
+            hot::Said::Patched(took, ran_already) => {
+                self.events.push(Event::Patched(took.as_millis(), ran_already));
+            }
+            hot::Said::Restart(why) => {
+                changing.state = Building::new();
+                self.events.push(Event::NeedsRestart(why));
+            }
+            // An ordinary build says what is wrong, with the places.
+            hot::Said::Failed => {
+                self.next = None;
+                self.build();
+            }
+            hot::Said::Over(why) => {
+                self.changing = None;
+                self.next = None;
+                self.events
+                    .push(Event::Trouble(format!("Changed code can't go into the game: {why}")));
+            }
         }
     }
 
@@ -354,6 +511,10 @@ impl Runner {
         // What the last build wrote itself is no reason for another.
         let own = |end: SystemTime| self.current().and_then(Built::newest).is_some_and(|t| t <= end);
         if self.repeated && self.ended.is_some_and(own) {
+            return;
+        }
+        // The change goes into the game; both at once would only take longer.
+        if self.takes_code() {
             return;
         }
         let about = self.open.as_ref().and_then(|o| o.about.as_ref());
@@ -410,6 +571,7 @@ impl Runner {
     pub fn stop(&mut self) {
         // A build that only Play asked for goes on: it is needed next time.
         self.next = None;
+        self.changing = None;
         self.quit();
     }
 
@@ -496,12 +658,7 @@ impl Runner {
         self.job = Some(Job {
             id,
             handle,
-            state: Building {
-                since: Instant::now(),
-                parts: None,
-                now: String::new(),
-                waiting: false,
-            },
+            state: Building::new(),
         });
         let read = self.read;
         spawn("build", move || {
@@ -550,20 +707,29 @@ impl Runner {
         if !self.games.is_empty() {
             return;
         }
-        let (Some(open), Some(built)) = (&self.open, self.current()) else {
+        let Some(open) = &self.open else { return };
+        let root = open.root.clone();
+        let built = self.current().map(|b| (b.file.clone(), b.libraries.clone()));
+        let (file, libraries, envs) = if let Some(changing) = &mut self.changing {
+            let Some(ready) = changing.ready.take() else { return };
+            (ready.file, built.map(|b| b.1).unwrap_or_default(), ready.envs)
+        } else if let Some((file, libraries)) = built {
+            (file, libraries, Vec::new())
+        } else {
             return;
         };
-        let (root, built) = (open.root.clone(), built.clone());
         let Some(plan) = self.next.take() else { return };
         self.events.push(Event::GameStarted);
         for (player, args) in plan.players.iter().enumerate() {
             let folder = root.join(format!("target/ponko-editor/player-{}", player + 1));
-            let mut command = game(&root, &built.file, &built.libraries);
-            command.args(words(args));
+            let mut command = game(&root, &file, &libraries);
+            command.args(words(args)).envs(envs.iter().cloned());
             command
                 .env("PONKO_CONTROL", "1")
                 .env("PONKO_INSTANCES_DIR", folder.join("run"));
             command.env("PONKO_PLAY_KEYS", "1").env("PONKO_END_WITH_STDIN", "1");
+            // The Log sorts what the engine says by how bad it is.
+            command.env("PONKO_MESSAGE_LEVELS", "1");
             if let Some(link) = &plan.link {
                 command.env("PONKO_NET_LINK", link);
             }
@@ -669,7 +835,11 @@ impl Runner {
                     }
                     open.about = Some(about);
                 }
-                if self.job.is_none() {
+                if self.next.is_some() && self.changes_code {
+                    if self.changing.is_none() {
+                        self.play_changing();
+                    }
+                } else if self.job.is_none() {
                     if self.next.is_some() {
                         self.go_on();
                     } else if std::mem::take(&mut self.asked) {
@@ -738,6 +908,10 @@ impl Runner {
                 self.events
                     .extend(self.player_of(id).map(|player| Event::Times(player, times)));
             }
+            Report::MenuValues(id, answer) => {
+                self.events
+                    .extend(self.player_of(id).map(|_| Event::MenuValues(answer)));
+            }
             Report::Refused(id, why) => {
                 self.events.extend(self.player_of(id).map(|_| Event::Refused(why)));
             }
@@ -748,8 +922,17 @@ impl Runner {
                 let running = self.games.remove(i);
                 let crash = crash.filter(|_| !running.leaving);
                 self.events.push(Event::Ended(crash));
-                if self.games.is_empty() && self.next.is_some() && self.job.is_none() {
+                let can = self.job.is_none() || self.changing.is_some();
+                if self.games.is_empty() && self.next.is_some() && can {
                     self.start_games();
+                } else if self.games.is_empty() && self.next.is_none() {
+                    // Nothing is left to change.
+                    self.changing = None;
+                }
+            }
+            Report::Hot(id, said) => {
+                if self.changing.as_ref().is_some_and(|c| c.id == id) {
+                    self.take_changing(said);
                 }
             }
             Report::CodeChanged => {
@@ -769,7 +952,9 @@ impl Runner {
     }
 
     fn done(&mut self, outcome: Result<Outcome, String>, took: Duration) {
-        let wanted = self.next.is_some();
+        // One that goes on beside a game that takes changed code is only for
+        // what the compiler says.
+        let wanted = self.next.is_some() && self.changing.is_none();
         self.failed = false;
         self.ended = Some(SystemTime::now());
         match outcome {
@@ -1104,12 +1289,13 @@ impl Worker {
 
     fn order(&self, remote: &mut Option<Remote>, method: &str, params: &Value) {
         // A game that is ending answers no more.
-        if let Some(remote) = remote
-            && let Err(Silence::Refused(why)) = remote.call(method, params)
+        match remote.as_mut().map(|remote| remote.call(method, params)) {
             // What is gone from the game is seen there.
-            && !why.contains("does not exist")
-        {
-            self.tell(Report::Refused(self.id, why));
+            Some(Err(Silence::Refused(why))) if !why.contains("does not exist") => {
+                self.tell(Report::Refused(self.id, why));
+            }
+            Some(Ok(answer)) if method == "ui.values" => self.tell(Report::MenuValues(self.id, answer)),
+            _ => {}
         }
     }
 
