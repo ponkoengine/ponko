@@ -97,6 +97,12 @@
       "category": "intentional history",
       "reason": "Preserved project instructions, README text, release history or legal attribution."
     },
+    "crates/ponko_net/NOTICE": {
+      "occurrences": 1,
+      "path_occurrences": 0,
+      "category": "intentional history",
+      "reason": "Preserved project instructions, README text, release history or legal attribution."
+    },
     "crates/ponko_mcp/src/lib.rs": {
       "occurrences": 1,
       "path_occurrences": 0,

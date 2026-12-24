@@ -3,10 +3,10 @@
 
 use ponko_ecs::World;
 
-use super::engine::{Engine, HashParts, Pending, Work, WorldCopy};
-use super::join::{Arrival, JoinState, Payload};
+use super::JoinState;
 use crate::jobs::Job;
 use crate::reflect::{SaveFormat, WorldCapture, WorldHashParts};
+use ponko_net::internal::{Arrival, Engine, HashParts, Payload, Pending, Work, WorldCopy};
 
 /// The world hash, the world save and the job threads.
 pub(crate) struct EngineWorld;

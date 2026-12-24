@@ -61,7 +61,7 @@ pub use crate::ecs::draw_sprites;
 #[cfg(feature = "navmesh")]
 pub use crate::nav3d::{step_navmesh3d, step_navmesh3d_access};
 #[cfg(feature = "3d")]
-pub use crate::net::snapshots::apply_net_poses;
+pub use crate::net::poses::apply_net_poses;
 #[cfg(feature = "physics")]
 pub use crate::physics::{interpolate_physics, interpolate_physics_access, step_physics, step_physics_access};
 #[cfg(feature = "physics3d")]
