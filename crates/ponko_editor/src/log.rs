@@ -162,14 +162,14 @@ impl Log {
     /// Adds a line as the game of `player` printed it.
     pub fn print(&mut self, player: usize, text: &str) {
         let text = plain(text);
-        let text = text.trim_end().to_string();
+        let text = ours(text.trim_end()).to_string();
         let place = place_in(&text, &self.root);
         self.add(level_of(&text), Source::Game(player), text, place);
     }
 
     /// A line of the editor's own.
     pub fn say(&mut self, level: Level, text: impl Into<String>) {
-        let text = text.into();
+        let text = ours(&text.into()).to_string();
         let place = place_in(&text, &self.root);
         self.add(level, Source::Editor, text, place);
     }
@@ -201,8 +201,8 @@ impl Log {
 }
 
 fn level_of(text: &str) -> Level {
-    // "ponko: warning: ..." and "[2026-12-23T10:00:00Z WARN  reef] ...".
-    let start = text.trim_start().trim_start_matches("ponko: ");
+    // "warning: ..." and "[2026-12-23T10:00:00Z WARN  reef] ...".
+    let start = text.trim_start();
     let start = match start.strip_prefix('[').and_then(|s| s.split_once(']')) {
         Some((head, _)) if head.contains("ERROR") => return Level::Error,
         Some((head, _)) if head.contains("WARN") => return Level::Warn,
@@ -282,6 +282,11 @@ fn in_code(text: &str, root: &Path) -> Option<(Place, std::ops::Range<usize>)> {
     None
 }
 
+/// What the engine says, without the name it has in front in a terminal.
+pub fn ours(text: &str) -> &str {
+    text.strip_prefix("ponko: ").unwrap_or(text)
+}
+
 /// Text without the escapes that colour a terminal.
 pub fn plain(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -323,6 +328,7 @@ mod tests {
         use Level::{Error, Info, Warn};
         let levels: Vec<Level> = log.lines().iter().map(|l| l.level).collect();
         assert_eq!(levels, [Info, Warn, Error, Warn, Info, Info]);
+        assert_eq!(log.lines()[1].text, "warning: the level has bodies");
         assert_eq!(log.lines()[5].count, 2);
         let (place, range) = log.lines()[2].place.clone().unwrap();
         assert_eq!((place.line, place.column), (42, 9));

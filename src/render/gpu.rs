@@ -3961,6 +3961,7 @@ impl Renderer {
         if self.loss.is_lost() {
             return FrameStatus::Skipped;
         }
+        let _frame = super::shader_code::InFrame::enter();
         // HDR output: the display's peak and headroom, asked now and then,
         // and the HDR10 metadata that follows from them.
         if self.hdr.pass.is_some() {
@@ -4838,7 +4839,25 @@ impl Renderer {
         if let Some(capture) = self.generated_capture.take() {
             self.screenshot = Some(capture.read(&self.device));
         }
+        // What later frames will draw with, now that this one is done.
+        #[cfg(feature = "3d")]
+        if let Some(three) = &mut self.three {
+            three.build_ahead();
+        }
         status
+    }
+
+    /// Builds 3D pipelines ahead of the frames that draw with them, as in a
+    /// game (offscreen tests build them in the frame, else).
+    #[cfg(all(test, feature = "3d", feature = "gpu-tests"))]
+    pub(super) fn build_pipelines_ahead(&mut self) {
+        self.three().build_parts_off_frame(true);
+    }
+
+    /// Waits until everything the last frame's content can need is built.
+    #[cfg(all(test, feature = "3d", feature = "gpu-tests"))]
+    pub(super) fn finish_pipelines_ahead(&mut self) {
+        self.three().finish_ahead();
     }
 
     /// Hands the renderer the inspector's drawing for the next frame. A

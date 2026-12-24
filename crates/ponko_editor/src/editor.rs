@@ -864,7 +864,7 @@ impl Editor {
         text: impl Into<String>,
         button: Option<(&'static str, &'static str)>,
     ) {
-        let text = text.into();
+        let text = text.into().replace("ponko: ", "");
         self.toasts.retain(|t| t.text != text);
         self.toasts.push(Toast {
             weight,

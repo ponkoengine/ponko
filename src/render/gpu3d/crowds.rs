@@ -1517,7 +1517,7 @@ impl Renderer3D {
                                 set.builder.as_ref()?,
                                 variant,
                                 role,
-                                None,
+                                (None, true),
                             )
                         })
                     } else {
@@ -1597,7 +1597,7 @@ impl Renderer3D {
                     continue;
                 };
                 let shader = &self.shaders.sets[m.shader as usize];
-                let variant = level.variant(m.double_sided, fade);
+                let variant = shader.drawable(level.variant(m.double_sided, fade));
                 let Some(pipeline) = self.draw_pipeline(shader, material, variant, kind, role) else {
                     continue;
                 };

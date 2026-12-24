@@ -25,6 +25,7 @@ use ponko_ecs::{Component, Entity, With, World};
 
 mod character;
 pub(crate) mod level;
+mod nav;
 mod one_way;
 mod query;
 mod state;

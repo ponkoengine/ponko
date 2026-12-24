@@ -199,7 +199,7 @@ fn make_map(size: UVec2, seed: u64) -> (NavGrid, [Vec2; 2]) {
     }
     // If the blobs cut the bases off from each other, dig a road between them.
     let mut flow = FlowField::new();
-    flow.compute(&nav, &[bases[1]]);
+    flow.compute_exact(&nav, &[bases[1]]);
     if flow.distance_at(bases[0]).is_none() {
         let y = (bases[0].y / CELL) as u32;
         for x in 1..size.x - 1 {
@@ -301,15 +301,8 @@ fn fight() -> impl FnMut(&mut Ctx) {
                 let slow = b.nav.cell_at(me).and_then(|c| b.nav.cost(c.x, c.y)).unwrap_or(1).max(1) as f32;
                 want = want / slow + unit.push * SPEED;
                 unit.vel = unit.vel.lerp(want, 0.2) + rng.unit_vec2() * 2.0;
-                // Slide along walls instead of walking into them.
-                let next = me + unit.vel * dt;
-                if b.nav.walkable(next) {
-                    t.position = next;
-                } else if b.nav.walkable(vec2(next.x, me.y)) {
-                    t.position.x = next.x;
-                } else if b.nav.walkable(vec2(me.x, next.y)) {
-                    t.position.y = next.y;
-                }
+                // Along walls instead of into them.
+                t.position = b.nav.slide(me, me + unit.vel * dt);
             });
         ctx.world.insert_resource(battle);
     }
@@ -526,10 +519,7 @@ fn controls(ctx: &mut Ctx) {
         None
     };
     if let Some(at) = rally {
-        let b = ctx.world.resource_mut::<Battle>();
-        if b.nav.walkable(at) {
-            b.set_rally(Team::Red, at);
-        }
+        ctx.world.resource_mut::<Battle>().set_rally(Team::Red, at);
     }
     if ctx.input.key_pressed(Key::R) {
         start_round(ctx);
