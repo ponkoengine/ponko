@@ -537,6 +537,7 @@ impl Ctx {
             crate::reflect::WorldReflect::reflect::<crate::three::HeldItem>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::three::held_item::HeldLayers>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::three::TerrainFile>(&mut world);
+            crate::reflect::WorldReflect::reflect::<crate::three::ScatterFile>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::blocks::BlockMap>(&mut world);
             crate::reflect::WorldReflect::reflect_resource::<crate::roads::RoadNetwork>(&mut world);
         }
@@ -819,7 +820,9 @@ impl Ctx {
         {
             // Spawned or moved since the frame began: drawn in place.
             crate::three::follow_terrain_files(self);
+            crate::three::follow_scatters(self);
             crate::three::draw_terrain_files(self);
+            crate::three::draw_scatters(self);
             #[cfg(feature = "3d")]
             crate::blocks::follow(self);
             self.prepare_3d();
@@ -976,7 +979,10 @@ impl Ctx {
         crate::tilemap::follow_maps(self);
         // Tiles for entities naming a terrain file, wherever they came from.
         #[cfg(feature = "3d")]
-        crate::three::follow_terrain_files(self);
+        {
+            crate::three::follow_terrain_files(self);
+            crate::three::follow_scatters(self);
+        }
     }
 
     /// The 3D frame takes the sample count in `scene3d.post.msaa`, when the

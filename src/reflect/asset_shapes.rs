@@ -367,6 +367,10 @@ pub(in crate::reflect) mod tests {
                 crate::three::TerrainFile,
                 crate::three::TerrainFile::new("terrain/hill.json")
             );
+            check!(
+                crate::three::ScatterFile,
+                crate::three::ScatterFile::new("scatter/forest.json")
+            );
         }
         check!(crate::camera::RenderLayers, crate::camera::RenderLayers::layer(1));
         check!(crate::camera::CameraTarget, crate::camera::CameraTarget);
