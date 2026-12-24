@@ -29,7 +29,7 @@ are written in `STABILITY.md`; here they are again:
   `python3 scripts/maturity.py` fails when a chapter or a top-level module
   has no level, and regenerates the list and the module docs (`--write`).
 
-Chapters: 0 proven, 101 tested, 16 experimental.
+Chapters: 0 proven, 101 tested, 17 experimental.
 
 ## Chapters
 
@@ -98,6 +98,7 @@ Chapters: 0 proven, 101 tested, 16 experimental.
 | [Loading screens: asset groups with progress](loading.md) | **tested** | none | a reference game that uses it |
 | [Streaming: memory budgets and loading without waiting](streaming.md) | **tested** | none | a reference game that uses it |
 | [Data files: tune without restarting](data-files.md) | **tested** | none | a reference game that uses it |
+| [Tables from a spreadsheet](tables.md) | **experimental** | none | a reference game with a table in it |
 | [Import settings: what an asset is meant to be](import.md) | **tested** | Ember Hop (one cuts its hero into frames) | — |
 | [Asset sources: assets that don't live in `assets/`](asset-sources.md) | **tested** | none | a reference game that uses it |
 | [Mods: what players can add and change](mods.md) | **tested** | a sample mod for Ember Hop, run by `tests/mod_sample.rs` | a shipped game that loads players' mods |
@@ -231,6 +232,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::streaming` | **tested** | [Streaming: memory budgets and loading without waiting](streaming.md) |
 | `ponko::system_view` | **tested** | [Declared system access](system-access.md) |
 | `ponko::systems` | **tested** | [Systems and the frame](systems.md) |
+| `ponko::table` | **experimental** | [Tables from a spreadsheet](tables.md) |
 | `ponko::terrain` | **tested** | [3D: meshes, materials and the sun](3d.md) |
 | `ponko::text` | **tested** | [Camera, text and UI](camera-ui.md) |
 | `ponko::texture` | **tested** | [Drawing](drawing.md) |

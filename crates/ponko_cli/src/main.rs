@@ -12,7 +12,8 @@
 //! turns source assets into runtime-ready ones ([`cook`]); `ponko editor`
 //! starts the editor ([`editor`]); `ponko run` starts the game, and with
 //! `--hot` changes its code while it runs ([`run`]), and `ponko open-report`
-//! starts it where a player reported a problem ([`report`]). Arguments are parsed by hand.
+//! starts it where a player reported a problem ([`report`]); `ponko strings`
+//! turns a game's texts into one table and back ([`strings`]). Arguments are parsed by hand.
 
 #![deny(missing_docs)]
 
@@ -25,6 +26,7 @@ mod package;
 mod report;
 mod run;
 mod schema;
+mod strings;
 #[cfg(feature = "textures")]
 mod textures;
 
@@ -47,6 +49,7 @@ Usage:
   ponko textures [<folder>] [--out <folder>] [--force] [--check]
   ponko image-diff <a.png> <b.png> [--tolerance <0..255>] [--threshold <percent>] [--heatmap <out.png>]
   ponko schema [--out <file>] [--bin <name> | --example <name>] [...]
+  ponko strings export | import <file.csv> | check [<folder>]
   ponko blender install [--blender <path> | --zip <file>]
   ponko help [<command>]
   ponko --version
@@ -66,6 +69,8 @@ Commands:
   image-diff
            Compare two PNG images; optionally write where they differ
   schema   Write the glTF custom properties schema of a game (for editors)
+  strings  All texts of a game in one table for a spreadsheet, and back; what is
+           missing, unused or there twice
   blender  Put the add-on into Blender that exports to the game when you save
   help     This text, or a command's options: `ponko help package`
 
@@ -166,6 +171,13 @@ fn run(args: &[String]) -> Result<String, String> {
             let dir = std::env::current_dir().map_err(|e| format!("can't read the current folder: {e}"))?;
             schema::schema_command(&options, &dir)
         }
+        "strings" => {
+            if rest.iter().any(|a| a == "-h" || a == "--help") {
+                return Ok(strings::USAGE.to_string());
+            }
+            let dir = std::env::current_dir().map_err(|e| format!("can't read the current folder: {e}"))?;
+            strings::run(rest, &dir)
+        }
         "blender" => {
             if rest.iter().any(|a| a == "-h" || a == "--help") {
                 return Ok(blender::USAGE.to_string());
@@ -199,6 +211,7 @@ fn run(args: &[String]) -> Result<String, String> {
             Some("pack") => Ok(pack::USAGE.to_string()),
             Some("cook") => Ok(cook::USAGE.to_string()),
             Some("schema") => Ok(schema::USAGE.to_string()),
+            Some("strings") => Ok(strings::USAGE.to_string()),
             Some("blender") => Ok(blender::USAGE.to_string()),
             #[cfg(feature = "textures")]
             Some("textures") => Ok(textures::USAGE.to_string()),
