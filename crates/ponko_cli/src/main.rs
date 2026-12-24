@@ -11,7 +11,8 @@
 //! into KTX2 textures ([`textures`], feature `textures`); `ponko cook`
 //! turns source assets into runtime-ready ones ([`cook`]); `ponko editor`
 //! starts the editor ([`editor`]); `ponko run` starts the game, and with
-//! `--hot` changes its code while it runs ([`run`]). Arguments are parsed by hand.
+//! `--hot` changes its code while it runs ([`run`]), and `ponko open-report`
+//! starts it where a player reported a problem ([`report`]). Arguments are parsed by hand.
 
 #![deny(missing_docs)]
 
@@ -21,6 +22,7 @@ mod editor;
 mod image_diff;
 mod pack;
 mod package;
+mod report;
 mod run;
 mod schema;
 #[cfg(feature = "textures")]
@@ -33,9 +35,10 @@ const USAGE: &str = "\
 ponko: the command-line tool for Ponko games
 
 Usage:
-  ponko new <path> [--2d | --3d | --headless | --server | --plugin] [--path <engine> | --git <url>]
+  ponko new <path> [--2d | --3d | --headless | --server | --plugin | --kit <name>] [--path <engine> | --git <url>]
   ponko editor [<project>] [--open <file>]
   ponko run [<project>] [--hot] [-- <arguments>]
+  ponko open-report <report.zip> [<project>] [-- <arguments>]
   ponko package [--bin <name> | --example <name>] [--web [--threads]] [--format <list>] [...]
   ponko notices --out <file> [-p <package>] [...]
   ponko pack [<folder>] [--out <file>] [--exclude <pattern>]... [--textures] [--cook] [...]
@@ -52,6 +55,8 @@ Commands:
   new      Make a new game project from a template
   editor   Make and edit games: projects, levels, assets, play
   run      Start the game; with --hot, change its code while it runs
+  open-report
+           Start the game at the moment a player's problem report was made
   package  Build the game and package it for players (zip, app, dmg, tar.gz, web)
   notices  Write THIRD-PARTY-NOTICES.txt for a crate
   pack     Pack a folder of assets into one asset pack (what games ship)
@@ -133,6 +138,10 @@ fn run(args: &[String]) -> Result<String, String> {
             let dir = std::env::current_dir().map_err(|e| format!("can't read the current folder: {e}"))?;
             run::run(rest, &dir)
         }
+        "open-report" => {
+            let dir = std::env::current_dir().map_err(|e| format!("can't read the current folder: {e}"))?;
+            report::open(rest, &dir)
+        }
         "pack" => {
             if rest.iter().any(|a| a == "-h" || a == "--help") {
                 return Ok(pack::USAGE.to_string());
@@ -184,6 +193,7 @@ fn run(args: &[String]) -> Result<String, String> {
             Some("new") => Ok(new::USAGE.to_string()),
             Some("editor") => Ok(editor::USAGE.to_string()),
             Some("run") => Ok(run::USAGE.to_string()),
+            Some("open-report") => Ok(report::USAGE.to_string()),
             Some("package") => Ok(package::USAGE.to_string()),
             Some("notices") => Ok(package::NOTICES_USAGE.to_string()),
             Some("pack") => Ok(pack::USAGE.to_string()),

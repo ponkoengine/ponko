@@ -17,6 +17,7 @@ use super::build::{UiBuilder, UiLayout};
 use super::navigation::KeySteps;
 use super::retained::{Drag, Screen, Ui, UiEvent, UiId, UiInput, UiWidget};
 use super::still::Sought;
+use super::widgets_draw::PaintState;
 use crate::actions::ButtonBinding;
 use crate::camera::Rect;
 use crate::input::Key;
@@ -1028,10 +1029,14 @@ impl Ui {
     /// assert_eq!(ui.number(count), Some(3.0));
     /// ```
     pub fn number(&self, id: UiId) -> Option<f64> {
-        let e = self
-            .extra(id)
-            .filter(|_| self.widget(id) == Some(UiWidget::NumberField))?;
-        Some(e.number.value)
+        Some(self.number_of(id)?.value)
+    }
+
+    /// What number field `id` knows; one that shows 0 between the usual
+    /// bounds has nothing extra for it.
+    fn number_of(&self, id: UiId) -> Option<Number> {
+        let field = self.widget(id) == Some(UiWidget::NumberField);
+        field.then(|| self.extra(id).map(|e| e.number).unwrap_or_default())
     }
 
     /// Set a number field's number, kept in its range. Queues no event.
@@ -1104,18 +1109,13 @@ impl Ui {
     /// assert_eq!(ui.number_range(count), Some((0.0, 100.0, 1.0)));
     /// ```
     pub fn number_range(&self, id: UiId) -> Option<(f64, f64, f64)> {
-        let n = self
-            .extra(id)
-            .filter(|_| self.widget(id) == Some(UiWidget::NumberField))?
-            .number;
+        let n = self.number_of(id)?;
         Some((n.min, n.max, n.step))
     }
 
     /// Steps a number field `steps` steps; queues `Changed` if it moved.
     fn step_number(&mut self, id: UiId, steps: f64) {
-        let Some(n) = self.extra(id).map(|e| e.number) else {
-            return;
-        };
+        let Some(n) = self.number_of(id) else { return };
         self.set_number_by_player(id, n.value + steps * n.step);
     }
 
@@ -1820,7 +1820,11 @@ impl Ui {
     /// The drop target under `pointer` that `item` can go to: not the item
     /// itself or a node under it.
     pub(super) fn drop_target_at(&self, item: UiId, pointer: Vec2) -> Option<UiId> {
-        let mut at = self.hit_test(pointer);
+        self.drop_target_around(item, self.hit_test(pointer))
+    }
+
+    /// The drop target that node `at` is or is in, and `item` can go to.
+    fn drop_target_around(&self, item: UiId, mut at: Option<UiId>) -> Option<UiId> {
         while let Some(a) = at {
             if a == item && self.is_where_taken(item) {
                 // The item itself, or under it: look past it.
@@ -1833,6 +1837,22 @@ impl Ui {
             at = self.parent(a);
         }
         None
+    }
+
+    /// How drop target `id` is drawn while the item that is dragged or
+    /// carried would land on it.
+    pub(super) fn landing_state(&self, id: UiId) -> Option<PaintState> {
+        let item = self.dragging()?;
+        if !self.is_drop_target(id) {
+            return None;
+        }
+        if self.widgets.dragging.is_some() {
+            // What the pointer is over is known already: no hit test for
+            // each slot of an inventory.
+            return (self.drop_target_around(item, self.hovered) == Some(id)).then_some(PaintState::Hovered);
+        }
+        let itself = id == item && self.is_where_taken(item);
+        (self.focus == Some(id) && !itself).then_some(PaintState::Focused)
     }
 
     /// A pointer press and release on `id`.

@@ -73,13 +73,11 @@ fn main() {
             ctx.world
                 .spawn((Transform::at(left).scaled(4.0), Sprite::new(crab).with_z(1.0)));
 
-            // Outline: a sprite material with a shader and two parameters.
+            // Outline: a sprite material with a shader, and a value of it.
             let outline = ctx.gfx.load_sprite_shader("shaders/sprite_outline.wgsl");
-            let outlined = ctx.gfx.create_sprite_material(
-                SpriteMaterialDesc::new(outline)
-                    .with_param(0, vec4(1.0, 0.85, 0.2, 1.0))
-                    .with_param(1, vec4(1.0, 0.0, 0.0, 0.0)),
-            );
+            let outlined = ctx.gfx.create_sprite_material(SpriteMaterialDesc::new(outline));
+            ctx.gfx
+                .set_shader_value(outlined, "outline", Color::rgb(1.0, 0.93, 0.5));
             ctx.world.spawn((
                 Transform::at(vec2(400.0, 300.0)).scaled(4.0),
                 Sprite::new(crab),
@@ -88,10 +86,8 @@ fn main() {
 
             // Dissolve: a material with a noise texture, its progress animated.
             let dissolve = ctx.gfx.load_sprite_shader("shaders/sprite_dissolve.wgsl");
-            let burn = SpriteMaterialDesc::new(dissolve)
-                .with_param(1, vec4(1.0, 0.45, 0.1, 1.0))
-                .with_texture(0, noise);
-            let burning = ctx.gfx.create_sprite_material(burn);
+            let burning = ctx.gfx.create_sprite_material(SpriteMaterialDesc::new(dissolve));
+            ctx.gfx.set_shader_image(burning, "noise", Some(noise));
             ctx.world.spawn((
                 Transform::at(vec2(600.0, 300.0)).scaled(4.0),
                 Sprite::new(crab),
@@ -102,8 +98,7 @@ fn main() {
                 let t = ctx.time.elapsed() as f32;
                 // Burn away over two seconds, wait, come back.
                 let burned = ((t * 0.4).fract() * 1.4 - 0.2).clamp(0.0, 1.0);
-                ctx.gfx
-                    .update_sprite_material(burning, burn.with_param(0, vec4(burned, 0.0, 0.0, 0.0)));
+                ctx.gfx.set_shader_value(burning, "burned", burned);
 
                 // An immediate additive draw: light where the mouse is.
                 ctx.gfx.draw_ex(

@@ -109,9 +109,11 @@ pub struct Editor {
     pub menus: crate::menus::Menus,
     /// How the open animation graphs are looked at.
     pub graphs: crate::graphs::Graphs,
-    /// Goes up when an image, a model or a shader changed: what shows them
-    /// is drawn anew.
+    /// Goes up when an image or a model changed: what shows them is drawn
+    /// anew.
     pub drawn: u64,
+    /// Goes up when a shader did, with its name.
+    pub shaders: (u64, String),
     /// Goes up when a material did: what shows it is told.
     pub materials: u64,
     /// The name of the level in front.
@@ -224,6 +226,7 @@ impl Editor {
             menus: crate::menus::Menus::default(),
             graphs: crate::graphs::Graphs::default(),
             drawn: 0,
+            shaders: (0, String::new()),
             materials: 0,
             active: None,
             runner: Runner::new(ctx),
@@ -821,7 +824,7 @@ impl Editor {
         let drawn = |name: &String| {
             matches!(
                 kind(name),
-                AssetKind::Image | AssetKind::Model | AssetKind::Shader | AssetKind::Terrain | AssetKind::Other
+                AssetKind::Image | AssetKind::Model | AssetKind::Terrain | AssetKind::Other
             )
         };
         let materials: Vec<String> = written
@@ -829,6 +832,8 @@ impl Editor {
             .filter(|name| kind(name) == AssetKind::Material)
             .cloned()
             .collect();
+        let shaders = touched.iter().filter(|name| kind(name) == AssetKind::Shader);
+        let shaders: Vec<String> = shaders.cloned().collect();
         // What was in a file that is gone isn't known any more: it may have
         // been a material.
         let lost = |name: &String| kind(name) == AssetKind::Text;
@@ -841,6 +846,9 @@ impl Editor {
         } else {
             for name in &materials {
                 self.material_shown(name);
+            }
+            for name in &shaders {
+                self.shader_shown(name);
             }
         }
     }
@@ -861,6 +869,16 @@ impl Editor {
         self.materials += 1;
         for level in &mut self.levels {
             level.material_changed(name);
+        }
+        self.ctx.request_repaint();
+    }
+
+    /// Has everything that shows something with shader `name` show it as its
+    /// file is now. One that is broken for a moment stays as it was.
+    fn shader_shown(&mut self, name: &str) {
+        self.shaders = (self.shaders.0 + 1, name.to_string());
+        for level in &mut self.levels {
+            level.shader_changed(name);
         }
         self.ctx.request_repaint();
     }

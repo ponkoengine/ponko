@@ -42,6 +42,13 @@ struct Shared {
     just_composed: bool,
 }
 
+impl Shared {
+    /// What is being composed isn't wanted any more.
+    fn drop_composition(&mut self) {
+        self.discard |= self.composing;
+    }
+}
+
 struct WebIme {
     textarea: HtmlTextAreaElement,
     canvas: HtmlCanvasElement,
@@ -84,7 +91,7 @@ pub(crate) fn apply(window: &winit::window::Window, allowed: bool, reset: bool, 
         let Some(ime) = slot else { return };
         if !allowed {
             if ime.focused() {
-                ime.shared.borrow_mut().discard |= ime.shared.borrow().composing;
+                ime.shared.borrow_mut().drop_composition();
                 let _ = ime.textarea.blur();
                 ime.textarea.set_value("");
                 let _ = ime.canvas.focus();
@@ -94,7 +101,7 @@ pub(crate) fn apply(window: &winit::window::Window, allowed: bool, reset: bool, 
         if reset {
             // Blurring ends the composition; most browsers commit it then,
             // which is dropped.
-            ime.shared.borrow_mut().discard |= ime.shared.borrow().composing;
+            ime.shared.borrow_mut().drop_composition();
             let _ = ime.textarea.blur();
             ime.textarea.set_value("");
         }

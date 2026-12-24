@@ -1070,6 +1070,13 @@ impl Physics {
             ..rp::PhysicsWorld::new()
         };
     }
+
+    /// Makes every body again at the next step, from the components, as on a
+    /// machine that just loaded the world.
+    pub(crate) fn start_over(&mut self) {
+        self.forget_bodies();
+        self.world_loads = u64::MAX;
+    }
 }
 
 /// The body's own mass and center of mass, if it has them, on its collider

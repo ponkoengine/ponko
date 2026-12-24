@@ -2,11 +2,12 @@
 //! `Ui::add_file`, `Ui::close`, `Ui::set` and `Ui::find_in`), theme files and
 //! named styles (`Ui::load_theme`, `Ui::set_style`), the sounds of menus
 //! (`Ui::set_sounds`), and lists that the game
-//! fills (`Ui::fill`, `Ui::action_row`).
+//! fills (`Ui::fill`, `Ui::action_row`), and the device that menus go by
+//! (`Ui::device`).
 
 use std::ffi::c_char;
 
-use ponko::ui::{UiSounds, UiVar};
+use ponko::ui::{UiDevice, UiRow, UiSounds, UiVar};
 
 use crate::audio3d::{PonkoAudioBus, bus_from_c};
 use crate::ctx::{out, text};
@@ -518,6 +519,8 @@ pub enum PonkoUiCellKind {
     PONKO_UI_CELL_COLOR,
     /// `texture`.
     PONKO_UI_CELL_TEXTURE,
+    /// `rows`: the rows of a list in this row. Its column is the list's name.
+    PONKO_UI_CELL_ROWS,
 }
 
 /// One value of one row of `ponko_ctx_ui_fill`: the field that `kind` says.
@@ -539,6 +542,86 @@ pub struct PonkoUiCell {
     pub color: PonkoColor,
     /// A picture.
     pub texture: PonkoTexture,
+    /// The rows of a list in this row; read during the call only.
+    pub rows: *const PonkoUiRows,
+}
+
+/// The rows of a list, as `ponko_ctx_ui_fill` takes them: for a list in the
+/// row of another one (Rust `UiRow::fill`).
+/// ```
+/// assert_eq!(std::mem::offset_of!(ponko_ffi::PonkoUiRows, columns), 0);
+/// ```
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct PonkoUiRows {
+    /// The names of the values that its row's file has.
+    pub columns: *const *const c_char,
+    /// How many there are.
+    pub column_count: usize,
+    /// One for each column, row after row.
+    pub cells: *const PonkoUiCell,
+    /// Null, or one id for each row.
+    pub keys: *const u64,
+    /// How many rows there are.
+    pub row_count: usize,
+}
+
+/// Rows read from C, before they change anything.
+struct Rows<'a> {
+    columns: Vec<&'a str>,
+    cells: Vec<Cell<'a>>,
+    keys: Option<&'a [u64]>,
+    count: usize,
+}
+
+enum Cell<'a> {
+    Empty,
+    Value(UiVar<'a>),
+    Rows(Rows<'a>),
+}
+
+impl<'a> Rows<'a> {
+    /// # Safety
+    /// As `ponko_ctx_ui_fill`; what they point to outlives `'a`.
+    unsafe fn read(from: &PonkoUiRows) -> Result<Self, crate::Failure> {
+        let count = from
+            .column_count
+            .checked_mul(from.row_count)
+            .ok_or_else(|| invalid("too many cells"))?;
+        if (from.columns.is_null() && from.column_count > 0) || (from.cells.is_null() && count > 0) {
+            return Err(invalid("columns and cells must not be null"));
+        }
+        // SAFETY: caller contract, for all of them.
+        unsafe {
+            Ok(Rows {
+                columns: (0..from.column_count)
+                    .map(|i| text(*from.columns.add(i)))
+                    .collect::<Result<_, _>>()?,
+                cells: (0..count)
+                    .map(|i| cell(&*from.cells.add(i)))
+                    .collect::<Result<_, _>>()?,
+                keys: (!from.keys.is_null()).then(|| std::slice::from_raw_parts(from.keys, from.row_count)),
+                count: from.row_count,
+            })
+        }
+    }
+
+    fn give(&self, i: usize, row: &mut UiRow<'_>) {
+        if let Some(keys) = self.keys {
+            row.key(keys[i]);
+        }
+        for (name, cell) in self.columns.iter().zip(&self.cells[i * self.columns.len()..]) {
+            match cell {
+                Cell::Empty => {}
+                Cell::Value(value) => {
+                    row.set(name, value.clone());
+                }
+                Cell::Rows(inner) => {
+                    row.fill(name, 0..inner.count, |i, row| inner.give(i, row));
+                }
+            }
+        }
+    }
 }
 
 /// Fills list `name` of a screen from a file, whose `row` names the file that
@@ -546,7 +629,8 @@ pub struct PonkoUiCell {
 /// has one cell for each of them, row after row. `keys` may be null, or have
 /// one id for each row: the focus then stays on its item when the order
 /// changes. Call it when the items change; with the same ones nothing happens
-/// (Rust `Ui::fill`).
+/// (Rust `Ui::fill`). A cell can have the rows of a list in its row, to any
+/// depth: the quests of a day.
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_fill(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, 0, c"goods".as_ptr(), std::ptr::null(), 0, std::ptr::null(), std::ptr::null(), 0) } as u32, 1);
 /// ```
@@ -570,48 +654,32 @@ pub unsafe extern "C" fn ponko_ctx_ui_fill(
     // SAFETY: forwarded caller contract.
     boundary(|| unsafe {
         let name = text(name)?;
-        let count = column_count
-            .checked_mul(row_count)
-            .ok_or_else(|| invalid("too many cells"))?;
-        if (columns.is_null() && column_count > 0) || (cells.is_null() && count > 0) {
-            return Err(invalid("columns and cells must not be null"));
-        }
-        let mut names = Vec::with_capacity(column_count);
-        for i in 0..column_count {
-            names.push(text(*columns.add(i))?);
-        }
         // Read first: a cell that is wrong changes nothing.
-        let mut values = Vec::with_capacity(count);
-        for i in 0..count {
-            values.push(cell(&*cells.add(i))?);
-        }
+        let rows = Rows::read(&PonkoUiRows {
+            columns,
+            column_count,
+            cells,
+            keys,
+            row_count,
+        })?;
         with_ui(ctx, target, |ui| {
-            let Ok(screen) = existing(ui, screen) else {
-                return Ok(());
-            };
-            ui.fill(screen, name, 0..row_count, |i, row| {
-                if !keys.is_null() {
-                    row.key(*keys.add(i));
-                }
-                for (name, value) in names.iter().zip(&values[i * column_count..]) {
-                    if let Some(value) = value {
-                        row.set(name, value.clone());
-                    }
-                }
-            });
+            if let Ok(screen) = existing(ui, screen) {
+                ui.fill(screen, name, 0..rows.count, |i, row| rows.give(i, row));
+            }
             Ok(())
         })
     })
 }
 
-/// The value of a cell; `None` for an empty one.
+/// What a cell says.
 ///
 /// # Safety
-/// A text is NUL-terminated and outlives `'a`.
-unsafe fn cell<'a>(c: &PonkoUiCell) -> Result<Option<UiVar<'a>>, crate::Failure> {
+/// A text is NUL-terminated, rows are as `ponko_ctx_ui_fill` takes them, and
+/// both outlive `'a`.
+unsafe fn cell<'a>(c: &PonkoUiCell) -> Result<Cell<'a>, crate::Failure> {
     use PonkoUiCellKind::*;
-    Ok(Some(match c.kind {
-        k if k == PONKO_UI_CELL_NONE as u32 => return Ok(None),
+    Ok(Cell::Value(match c.kind {
+        k if k == PONKO_UI_CELL_NONE as u32 => return Ok(Cell::Empty),
         // SAFETY: forwarded caller contract.
         k if k == PONKO_UI_CELL_TEXT as u32 => unsafe { text(c.text)? }.into(),
         k if k == PONKO_UI_CELL_WHOLE as u32 => c.whole.into(),
@@ -621,6 +689,12 @@ unsafe fn cell<'a>(c: &PonkoUiCell) -> Result<Option<UiVar<'a>>, crate::Failure>
             ponko::prelude::Color::rgba(c.color.r, c.color.g, c.color.b, c.color.a).into()
         }
         k if k == PONKO_UI_CELL_TEXTURE as u32 => texture_from_c(c.texture).into(),
+        k if k == PONKO_UI_CELL_ROWS as u32 => {
+            // SAFETY: forwarded caller contract.
+            let rows = unsafe { c.rows.as_ref() }.ok_or_else(|| invalid("a cell's rows are null"))?;
+            // SAFETY: the same.
+            return unsafe { Rows::read(rows) }.map(Cell::Rows);
+        }
         _ => return Err(invalid("unknown PonkoUiCellKind")),
     }))
 }
@@ -647,6 +721,112 @@ pub unsafe extern "C" fn ponko_ctx_ui_action_row(
         with_ui(ctx, target, |ui| {
             let row = existing(ui, screen).ok().and_then(|screen| ui.action_row(screen, name));
             out(out_row, row.map_or(-1, |row| row as i64))
+        })
+    })
+}
+
+/// `ponko_ctx_ui_action_row` for a list in the row of another one, such as
+/// `days/quests/claim`: writes the rows from the outer list's to the one it was
+/// in, up to `capacity` of them, and how many there are to `out_count`; 0 when
+/// nothing was used (Rust `Ui::action_rows`).
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_action_rows(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, 0, c"days/quests/claim".as_ptr(), std::ptr::null_mut(), 0, &mut 0) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `name` NUL-terminated; `out_rows` writable for
+/// `capacity` rows, or null with 0; `out_count` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_ui_action_rows(
+    ctx: *mut PonkoCtx,
+    target: u64,
+    screen: u64,
+    name: *const c_char,
+    out_rows: *mut usize,
+    capacity: usize,
+    out_count: *mut usize,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        if out_count.is_null() || (out_rows.is_null() && capacity > 0) {
+            return Err(invalid("output is null"));
+        }
+        let name = text(name)?;
+        with_ui(ctx, target, |ui| {
+            let screen = existing(ui, screen).ok();
+            let rows = screen
+                .and_then(|screen| ui.action_rows(screen, name))
+                .unwrap_or_default();
+            for (i, &row) in rows.iter().take(capacity).enumerate() {
+                out_rows.add(i).write(row);
+            }
+            out(out_count, rows.len())
+        })
+    })
+}
+
+/// What the player uses, for the rules of UI files (Rust `UiDevice`).
+/// ```
+/// assert_eq!(ponko_ffi::PonkoUiDevice::PONKO_UI_DEVICE_CONTROLLER as u32, 3);
+/// ```
+#[allow(non_camel_case_types)] // C names
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PonkoUiDevice {
+    /// For `ponko_ctx_ui_set_device`: whatever the player uses.
+    PONKO_UI_DEVICE_IN_USE = 0,
+    /// A mouse and a keyboard.
+    PONKO_UI_DEVICE_POINTER,
+    /// Fingers on the screen.
+    PONKO_UI_DEVICE_TOUCH,
+    /// A gamepad.
+    PONKO_UI_DEVICE_CONTROLLER,
+}
+
+/// Which `PonkoUiDevice` the rules of UI files (`"touch"` and `"controller"`
+/// in `"when"`) go by now; never `PONKO_UI_DEVICE_IN_USE` (Rust `Ui::device`).
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_device(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, &mut 0) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `out_device` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_ui_device(ctx: *mut PonkoCtx, target: u64, out_device: *mut u32) -> PonkoStatus {
+    use PonkoUiDevice::*;
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        with_ui(ctx, target, |ui| {
+            let device = match ui.device() {
+                UiDevice::Pointer => PONKO_UI_DEVICE_POINTER,
+                UiDevice::Touch => PONKO_UI_DEVICE_TOUCH,
+                UiDevice::Controller => PONKO_UI_DEVICE_CONTROLLER,
+            };
+            out(out_device, device as u32)
+        })
+    })
+}
+
+/// Has the rules of UI files go by this `PonkoUiDevice`, whatever the player
+/// uses: a setting for a game that is played on a television.
+/// `PONKO_UI_DEVICE_IN_USE` goes by the player again (Rust `Ui::set_device`).
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_set_device(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, 3) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_ui_set_device(ctx: *mut PonkoCtx, target: u64, device: u32) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let device = match device {
+            0 => None,
+            1 => Some(UiDevice::Pointer),
+            2 => Some(UiDevice::Touch),
+            3 => Some(UiDevice::Controller),
+            _ => return Err(invalid("unknown PonkoUiDevice")),
+        };
+        with_ui(ctx, target, |ui| {
+            ui.set_device(device);
+            Ok(())
         })
     })
 }

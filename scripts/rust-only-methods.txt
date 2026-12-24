@@ -1,0 +1,42 @@
+# Public methods of Ctx and Game that C and C++ have no function for, each with
+# the reason they need none. What they are still missing is in the "Still
+# Rust-only" table of book/src/c-cpp.md instead.
+# scripts/check-ffi-coverage.py reads both.
+#
+# Format: <Type::method>  # <why C and C++ do without>
+
+# C and C++ do it another way.
+Ctx::block_map_surface             # for tools that build with block maps; a level file's work from C
+Ctx::block_shape                   # the same
+Ctx::captions                      # goes with Ctx::caption, a row of the table
+Ctx::clear_captions                # the same
+Ctx::immediate_ui                  # ponko_ctx_ui_panel and the other immediate widgets are called on the context
+Ctx::level_memory                  # ponko_ctx_forget_level and ponko_ctx_remembers_level
+Ctx::load_scene_assets             # ponko_ctx_load_scene and the prefab calls load what a file names
+Ctx::reload_graph                  # hot reload does it; for tools that make a graph in memory
+Ctx::reload_shader                 # hot reload does it for a changed file
+Ctx::seconds_in_state              # ponko_ctx_state_ticks times the fixed step
+Ctx::spawn_level_with              # ponko_ctx_spawn_level_ex
+Ctx::timers_held                   # the game set it itself with ponko_ctx_hold_timers
+Ctx::try_load_collision_mesh_with  # goes with Ctx::load_collision_mesh_with, a row of the table
+Game::run_headless_scenario_with   # ponko_game_input_scenario, then ponko_game_run_headless
+Game::run_headless_with            # ponko_game_run_headless with a setup function
+Game::try_run_headless_with        # the same: it returns a status
+Game::profile_headless_with        # ponko_game_profile_headless with a setup function
+Game::window_fit                   # window.fit in the project file
+
+# Of use to Rust plugins and embedders only, or for tests and logs.
+Ctx::control_addr                  # tools find the endpoint in the instance registry
+Ctx::player_left                   # the engine calls it; a game's own reasons to pause are ponko_ctx_push_state
+Game::check_order                  # C systems keep the order they were added in
+Game::embed                        # takes the host's wgpu device, a Rust type
+Game::first_window                 # takes a Rust closure over the connected displays
+Game::headless_frame_rate          # for tools and tests that draw without a window
+Game::gamepad_backend              # GamepadBackend is a row of the table
+Game::has_plugin                   # a C game knows which ponko_game_plugin calls it made
+Game::has_state                    # C has one state machine, ponko_game_state
+Game::headless_frame_duration      # for the engine's own tests of the frame clock
+Game::input_injection              # PONKO_INPUT_INJECTION=1; C starts scenarios with ponko_ctx_start_scenario
+Game::parallel_threshold           # C systems run alone whatever it is
+Game::system_count                 # C systems have no SystemId
+Game::web_threads                  # C and C++ games run on one thread in the browser

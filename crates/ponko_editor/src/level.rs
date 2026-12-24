@@ -458,6 +458,16 @@ impl Level {
         }
     }
 
+    /// The file of shader `name` changed.
+    pub fn shader_changed(&mut self, name: &str) {
+        if let Some(stage) = &mut self.stage
+            && !stage.shader_changed(name)
+        {
+            // It couldn't be loaded before, and may be now.
+            self.redraw();
+        }
+    }
+
     /// Material `name` changed: whatever has it shows it so.
     pub fn material_changed(&mut self, name: &str) {
         if let Some(stage) = &mut self.stage {

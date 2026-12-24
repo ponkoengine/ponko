@@ -10,7 +10,8 @@ terminal nobody looks at. With crash reports, the game leaves a text file in
 the player's data folder that says what happened, on which system and GPU,
 with which settings, and what the game printed just before. The player can
 send it; the game can offer to send it for them. The engine itself never
-sends anything anywhere.
+sends anything anywhere. For problems that aren't crashes there are
+[problem reports](problem-reports.md).
 
 ## Turning them on
 

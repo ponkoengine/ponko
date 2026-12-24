@@ -32,6 +32,7 @@ mod particles;
 pub(crate) mod pipeline_stats;
 mod shader_status;
 
+pub use crate::shader_api::{DeclaresValues, HasShaderValues};
 pub use crate::sprite_material::{BlendMode, SpriteMaterial, SpriteMaterialDesc, SpriteShader};
 #[cfg(feature = "3d")]
 pub use crate::three::{QualityAutotune, QualityAutotuneReason, QualityAutotuneStatus, QualityChange};
@@ -60,6 +61,10 @@ pub use hdr::{HdrEncoding, HdrMetadata, HdrOffReason, HdrOutput, HdrStatus};
 ))]
 pub use lights2d_bench::{Lights2DBench, Lights2DFrame, Lights2DScene};
 pub use pipeline_stats::{PipelineDiskCache, PipelineManifest, PipelineStats, PipelineWarmup};
+#[cfg(feature = "window")]
+#[doc(hidden)]
+pub use ponko_render::render::ShownValue;
+pub use ponko_render::render::{ParamValue, ShaderImage, ShaderValue, ShaderValues, ValueKind};
 pub use shader_status::{ShaderDiagnostic, ShaderKind, ShaderOutcome, ShaderStatus};
 #[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
 pub use shared_gpu::Gpu;

@@ -128,7 +128,7 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
         assert_eq!(ponko_ctx_remove_occluder2d(ctx, e), OK);
         assert_eq!(ponko_ctx_remove_occluder2d(null_mut(), e), BAD);
 
-        // A tilemap's walls: a 2 x 1 block in a 4 x 3 map is one outline.
+        // The walls of a tilemap.
         let mut pixels = vec![255u8; 32 * 16 * 4];
         pixels[3] = 255;
         let mut tex = NO_TEXTURE;
@@ -147,17 +147,10 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
         *map.tiles.add(5) = 1; // (1, 1)
         *map.tiles.add(6) = 1; // (2, 1)
         let wall = [1u16];
-        assert_eq!(ponko_ctx_set_tilemap_occluder(ctx, room, wall.as_ptr(), 1), OK);
-        assert_eq!(edges(ctx, room), 4);
-        let floor = [0u16];
-        assert_eq!(ponko_ctx_set_tilemap_occluder(ctx, room, floor.as_ptr(), 1), OK);
-        assert_eq!(edges(ctx, room), 0, "no tile is 0: nothing to outline");
-        assert_eq!(ponko_ctx_set_tilemap_occluder(ctx, room, null(), 1), BAD);
-        assert_eq!(
-            ponko_ctx_set_tilemap_occluder(ctx, e, wall.as_ptr(), 1),
-            BAD,
-            "no tilemap"
-        );
+        assert_eq!(ponko_ctx_set_tile_shadows(ctx, room, wall.as_ptr(), 1), OK);
+        assert_eq!(ponko_ctx_set_tile_shadows(ctx, room, null(), 1), BAD);
+        assert_eq!(ponko_ctx_set_tile_shadows(ctx, room, null(), 0), OK, "none block it");
+        assert_eq!(ponko_ctx_set_tile_shadows(ctx, e, wall.as_ptr(), 1), BAD, "no tilemap");
 
         // The ambient light.
         let (mut on, mut color) = (

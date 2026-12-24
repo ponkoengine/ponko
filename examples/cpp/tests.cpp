@@ -269,6 +269,24 @@ static void data_files() {
         const ponko::entity e = world.spawn(game::Tuning{0, 9});
         ctx.load_json<game::Tuning>(path.c_str(), e);
         CHECK(world.get<game::Tuning>(e).speed == 2.5f);
+
+        // Lists: the file itself, or a field of it.
+        const auto fields = {ponko::field("speed", &game::Tuning::speed), ponko::field("waves", &game::Tuning::waves)};
+        const std::string lists = R"({"easy": {"waves": [{"speed": 1}, {"speed": 2.5, "waves": 3}]}, "prices": [1.5, 20], "none": []})";
+        const auto waves = ponko::read_list<game::Tuning>(lists, fields, "easy.waves");
+        CHECK(waves.size() == 2 && waves[0].speed == 1 && waves[0].waves == 0 && waves[1].speed == 2.5f && waves[1].waves == 3);
+        CHECK((ponko::read_list<float>(lists, "prices") == std::vector<float>{1.5f, 20.0f}));
+        CHECK(ponko::read_list<float>(lists, "none").empty());
+        throws([&] { ponko::read_list<float>(lists, "hard"); });
+        throws([&] { ponko::read_list<float>(lists, "easy"); });
+        throws([&] { ponko::read_list<float>("[1, \"two\"]"); });
+        throws([&] { ponko::read_list<float>("[1, "); });
+        const auto list_file = std::filesystem::temp_directory_path() / "ponko-cpp-list.json";
+        std::ofstream(list_file) << lists;
+        CHECK(ctx.load_list<game::Tuning>(list_file.string().c_str(), fields, "easy.waves").size() == 2);
+        CHECK(ctx.load_list<float>(list_file.string().c_str(), "prices")[1] == 20.0f);
+        std::filesystem::remove(list_file);
+        throws([&] { ctx.load_list<float>("no/such.json"); });
     });
     CHECK(w.resource<game::Tuning>().speed == 2.5f && w.resource<game::Tuning>().waves == 3);
     std::filesystem::remove(file);
@@ -3011,7 +3029,7 @@ static void navigation_links() {
             };
             ponko::nav_sources sources;
             const auto cube = ponko::mesh_data::cube(1);
-            sources.add_mesh(cube, slab({0, -0.5f, 0}, {20, 1, 20}));
+            sources.add_mesh(cube, slab({0, -0.5f, 0}, {24, 1, 20}));
             sources.add_mesh(cube, slab({16, 1, 0}, {8, 4, 20}));   // 3 m up, right behind it
             sources.add_mesh(cube, slab({26, 1, 0}, {8, 4, 20}));   // over a gap of 2 m
             sources.add_zone({0, 0, 0}, {4, 2, 14}, mud);
@@ -3117,9 +3135,9 @@ static void navigation_save_load() {
         // A house is built, and only the tiles around it are baked.
         ponko::nav_sources built;
         built.add_mesh(ponko::mesh_data::plane(20), ponko::transform3d_at({0, 0, 0}));
-        built.add_mesh(ponko::mesh_data::cube(3), ponko::transform3d_at({4, 1, 4}));
+        built.add_mesh(ponko::mesh_data::cube(3), ponko::transform3d_at({4, 0, 4}));   // too low to stand in
         CHECK(ctx.navmesh_sample_position({4, 0, 4}, 0.3f));
-        CHECK(ctx.navmesh_rebake(built, {4, 1, 4}, {3, 3, 3}) <= 9);
+        CHECK(ctx.navmesh_rebake(built, {4, 0, 4}, {3, 3, 3}) <= 9);
         CHECK(!ctx.navmesh_sample_position({4, 0, 4}, 0.3f));
         throws([&] { ctx.navmesh_rebake(built, {4, NAN, 4}, {3, 3, 3}); });
         ctx.load_navmesh(bytes);
@@ -4545,6 +4563,18 @@ static void levels_and_tilemaps() {
         CHECK(ponko::enter_level3d(ctx, "levels/courtyard.gltf", at, {}, "other") != 0);
         throws([&] { world.set_level(yard, 0); });
 
+        // What an id in a level's file is now.
+        const ponko::entity ids = ponko::spawn_scene(ctx, "levels/cave.json", {0, 0});
+        const auto parts = ponko::scene_entities(ctx, ids);
+        CHECK(!parts.empty() && !ponko::scene_entity(ctx, ids, 987654));
+        bool named = false;
+        for (std::uint64_t id = 0; id < 64 && !named; ++id) named = ponko::scene_entity(ctx, ids, id) == parts[0];
+        CHECK(named);
+        world.despawn(parts[0]);
+        CHECK(ponko::scene_entities(ctx, ids).size() < parts.size());
+        CHECK(ponko::despawn_level(ctx, ids));
+        throws([&] { ponko::scene_entity(ctx, ids, 0); });
+
         // A level file beside what is there.
         for (const ponko::entity cave : {ponko::spawn_scene_transform2d(ctx, "levels/cave.json", ponko::transform_at({100, 0})),
                                          ponko::spawn_scene3d(ctx, "levels/cave.json", at)}) {
@@ -4554,6 +4584,40 @@ static void levels_and_tilemaps() {
         throws([&] { ponko::spawn_scene(ctx, "levels/nowhere.json", {0, 0}); });
     });
     std::filesystem::remove(file);
+}
+
+// Bindings that say how a button is pressed, and what a text field of the game's own asks.
+static void presses_and_carets() {
+    ponko::game("c++ presses", 1, 1).resizable(false).run_headless(0, [](ponko::ctx& ctx) {
+        using binding = ponko::action_binding;
+        ponko::action_map map;
+        map.button("save", {binding::key(PONKO_KEY_S).with(PONKO_KEY_LEFT_CTRL)});
+        map.button("dash", {binding::key(PONKO_KEY_D).twice()});
+        map.button("open", {binding::key(PONKO_KEY_E).held(0.5f)});
+        ctx.set_actions(map);
+        ctx.feed_input(ponko::input_event::key(PONKO_KEY_S, true));
+        CHECK(!ctx.action_down("save"));
+        ctx.feed_input(ponko::input_event::key(PONKO_KEY_LEFT_CTRL, true));
+        CHECK(ctx.action_down("save"));
+        ctx.feed_input(ponko::input_event::key(PONKO_KEY_D, true));
+        ctx.feed_input(ponko::input_event::key(PONKO_KEY_E, true));
+        CHECK(!ctx.action_down("dash") && !ctx.action_down("open"));
+        // What was bound comes back as it was.
+        const auto now = ctx.actions();
+        const auto open = now.get("open")->bindings[0], save = now.get("save")->bindings[0];
+        CHECK(open.press == PONKO_PRESS_HELD && open.press_seconds == 0.5f && now.get("dash")->bindings[0].press == PONKO_PRESS_TWICE);
+        CHECK(save.together && save.with_kind == PONKO_ACTION_KEY && save.with_first == std::uint32_t(PONKO_KEY_LEFT_CTRL));
+        // Each player's copy asks that player's controller for both buttons.
+        const auto both = ponko::action::button({binding(PONKO_GAMEPAD_SOUTH).with(PONKO_GAMEPAD_EAST)}).for_pad(ponko::gamepad{1});
+        CHECK(both.bindings[0].pad == 1 && both.bindings[0].with_pad == 1);
+        throws([&] { ponko::action_map m; m.set("walk", ponko::action::axis({binding(PONKO_GAMEPAD_LEFT_STICK_X).twice()})); });
+
+        const ponko::font f{};
+        const float end = ctx.text_caret("caret", f, 16, 5);
+        CHECK(ctx.text_caret("caret", f, 16, 0) == 0 && end > 0);
+        CHECK(ctx.text_index_at("caret", f, 16, -5) == 0 && ctx.text_index_at("caret", f, 16, end + 50) == 5);
+        CHECK(ctx.text_index_at("caret", f, 16, ctx.text_caret("caret", f, 16, 2)) == 2);
+    });
 }
 
 static void gltf_scenes() {
@@ -4628,6 +4692,237 @@ static void scene_lighting() {
         ctx.set_studio_environment();
         CHECK(ctx.has_environment());
     });
+}
+
+// What a glTF file places besides its meshes: lights and cameras, by name.
+static void model_lights_and_cameras() {
+    const std::string stage = R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0,1,2,3]}],
+        "extensionsUsed":["KHR_lights_punctual"],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1}]}],
+        "buffers":[{"byteLength":60,"uri":"data:application/octet-stream;base64,AAAAwAAAAAAAAABAAAAAQAAAAAAAAABAAAAAQAAAAAAAAADAAAAAwAAAAAAAAADAAAABAAIAAAACAAMA"}],
+        "bufferViews":[{"buffer":0,"byteLength":48},{"buffer":0,"byteOffset":48,"byteLength":12}],
+        "accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-2,0,-2],"max":[2,0,2]},
+            {"bufferView":1,"componentType":5123,"count":6,"type":"SCALAR"}],
+        "extensions":{"KHR_lights_punctual":{"lights":[{"type":"point","intensity":683},{"type":"directional","intensity":4}]}},
+        "cameras":[{"type":"perspective","perspective":{"yfov":0.5,"znear":0.2,"zfar":80}}],
+        "nodes":[{"name":"Lantern","translation":[1,2,3],"extensions":{"KHR_lights_punctual":{"light":0}}},
+                 {"name":"Sun","extensions":{"KHR_lights_punctual":{"light":1}}},
+                 {"name":"Shot","translation":[0,1,5],"camera":0},
+                 {"name":"Floor","mesh":0}]})";
+    ponko::game("c++ model lights", 1, 1).run_headless(0, [&](ponko::ctx& ctx) {
+        ctx.add_asset_source(ponko::memory_source("stage").with("stage.gltf", stage));
+        const ponko::transform3d at = ponko::transform3d_at({10, 0, 0});
+        const std::vector<ponko::model_light> lights = ctx.load_lights("stage.gltf");
+        CHECK(lights.size() == 2 && std::string(lights[0].name) == "Lantern" && std::string(lights[1].name) == "Sun");
+        CHECK(lights[0].kind == PONKO_MODEL_LIGHT_POINT && lights[1].kind == PONKO_MODEL_LIGHT_SUN);
+        CHECK(lights[1].sun_intensity == 4 && lights[0].joint == -1);
+        const auto lantern = ctx.spawn_light(lights[0], at);
+        CHECK(lantern && std::fabs(ctx.world().get<ponko::point_light3d>(*lantern).intensity - 1) < 1e-4f);
+        CHECK(std::fabs(ctx.world().get<ponko::transform3d>(*lantern).position.x - 11) < 1e-4f);
+        CHECK(!ctx.spawn_light(lights[1], at)); // a sun is the scene's
+
+        const std::vector<ponko::model_camera> shots = ctx.load_cameras("stage.gltf");
+        CHECK(shots.size() == 1 && std::string(shots[0].name) == "Shot" && !shots[0].orthographic && shots[0].aspect == 0);
+        const ponko::camera3d view = ponko::model_camera_view(shots[0], ctx.camera3d(), at);
+        CHECK(view.fov_y == 0.5f && std::fabs(view.position.x - 10) < 1e-4f && std::fabs(view.position.z - 5) < 1e-4f);
+        CHECK(ctx.load_cameras("levels/courtyard.gltf").empty() && ctx.load_lights("levels/courtyard.gltf").size() == 1);
+        throws_kind([&] { (void)ctx.load_lights("nowhere.gltf"); }, PONKO_ERROR_NOT_FOUND);
+    });
+}
+
+// Automatic quality leaves alone what the game chose, and headless runs never tune.
+static void quality_autotune() {
+    ponko::game("c++ quality autotune", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
+        CHECK(!ctx.quality_autotune_status()); // off by default
+        ponko::quality_autotune policy = ponko::quality_autotune_default();
+        policy.min_render_scale = 0.6f;
+        ctx.set_quality_autotune(policy);
+        ctx.pin_shadow_resolution(1024);
+        ctx.freeze_quality_autotune();
+        const auto status = ctx.quality_autotune_status();
+        CHECK(status && status->frozen && status->shadow_resolution_pinned && !status->render_scale_pinned);
+        CHECK(status->shadow_resolution == 1024 && status->policy.min_render_scale == 0.6f && status->changes == 0);
+        ctx.pin_render_scale(0.75f);
+        CHECK(ctx.quality_autotune_status()->render_scale_pinned && ctx.graphics_quality().render_scale == 0.75f);
+        throws_kind([&] { ctx.pin_render_scale(9); }, PONKO_ERROR_INVALID);
+        throws_kind([&] { ctx.pin_shadow_resolution(1); }, PONKO_ERROR_INVALID);
+        policy.target_gpu_ms = 0;
+        throws_kind([&] { ctx.set_quality_autotune(policy); }, PONKO_ERROR_INVALID);
+        ctx.clear_quality_autotune();
+        CHECK(!ctx.quality_autotune_status());
+    });
+}
+
+// The newest fields of the sun, the picture and a material reach the engine and come back.
+static void newest_look_fields() {
+    ponko::game("c++ newest look fields", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
+        ponko::post_ex post = ctx.post_ex();
+        CHECK(post.motion_blur == 0 && post.film_grain == 0);
+        post.motion_blur = 0.5f;
+        post.film_grain = 0.25f;
+        post.film_grain_response = 0.75f;
+        ctx.set_post(post);
+        CHECK(ctx.post_ex().motion_blur == 0.5f && ctx.post_ex().film_grain == 0.25f && ctx.post_ex().film_grain_response == 0.75f);
+
+        ponko::lighting_ex light = ctx.lighting_ex();
+        CHECK(light.shadow_splits[0] == 0 && !light.shadow_lag);
+        light.shadow_splits[0] = 0.1f;
+        light.shadow_splits[1] = 0.3f;
+        light.shadow_splits[2] = 0.6f;
+        light.shadow_lag = true;
+        ctx.set_lighting(light);
+        CHECK(ctx.lighting_ex().shadow_splits[1] == 0.3f && ctx.lighting_ex().shadow_lag);
+
+        ponko::sky sky = ctx.sky();
+        CHECK(sky.fog_distance_glow == 1 && sky.fog_sun_tint.g == 1 && sky.fog_away_tint.g == 1);
+        sky.fog_distance_glow = 0.8f;
+        sky.fog_sun_tint = ponko::rgb(1, 0.5f, 0.25f);
+        ctx.set_sky(sky);
+        CHECK(ctx.sky().fog_distance_glow == 0.8f && ctx.sky().fog_sun_tint.g == 0.5f);
+    });
+}
+
+// One text with a colored name, a picture and two links; a click on a link says which.
+static void rich_text() {
+    ponko::game("c++ rich text", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
+        namespace u = ponko::ui;
+        u::tree ui = ctx.ui_retained();
+        const std::uint8_t dot[4] = {255, 255, 255, 255};
+        ui.set_inline_image("coin", ctx.create_texture(1, 1, dot, sizeof dot));
+        ui.set_inline_font("shout", ponko::font{});
+        const u::id root = ui.add_panel(u::none, u::layout().column().size(u::percent(1), u::percent(1)).align_items(u::align::start));
+        const u::id text = ui.add_label(root, "See [link=rules]the rules[/link] or [link=map]the map[/link].");
+        ui.set_rich(text);
+        ui.set_italic(text);
+        ui.push_modeless(root);
+        ui.layout_for({640, 200});
+        CHECK(ui.link(text, 0) == "rules" && ui.link(text, 1) == "map");
+        std::size_t length = 0;
+        CHECK(ponko_ctx_ui_link(ctx.raw(), PONKO_UI_SCREEN, text, 0, nullptr, 0, &length) == PONKO_OK && length == 5);
+        throws_kind([&] { (void)ui.link(text, 2); }, PONKO_ERROR_NOT_FOUND);
+
+        const ponko::rect box = ui.rect(text);
+        auto click = [&](float x) {
+            auto input = u::default_input();
+            input.pointer = {x, (box.min.y + box.max.y) / 2};
+            input.pressed = input.held = true;
+            ui.frame({640, 200}, input);
+            input.pressed = input.held = false;
+            input.released = true;
+            ui.frame({640, 200}, input);
+            return ui.events();
+        };
+        CHECK(click(box.min.x + 3).empty()); // "See " is no link
+        const auto events = click(box.max.x - 12);
+        CHECK(events.size() == 1 && events[0].kind == u::event_kind::link_clicked && events[0].node == text && events[0].index == 1);
+        ui.set_rich(text, false);
+        throws_kind([&] { (void)ui.link(text, 0); }, PONKO_ERROR_NOT_FOUND); // plain text again
+        throws_kind([&] { ui.set_inline_image("gone", ponko::texture{}); }, PONKO_ERROR_INVALID);
+    });
+}
+
+// Nodes pinned to places of their parent, the room that is left, and limits.
+static void pinned_layouts() {
+    ponko::game("c++ pins", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
+        namespace u = ponko::ui;
+        u::tree ui = ctx.ui_retained();
+        const u::id hud = ui.add_panel(u::none, u::layout().column().size(u::percent(1), u::percent(1)).padding(16).max_width(700));
+        const u::id clock = ui.add_panel(hud, u::layout().size(80, 30).pin(u::pin::top_right).offset(-4, 2));
+        const u::id bar = ui.add_panel(hud, u::layout().row().height(u::points(40)).fill_width().shrink(0));
+        ui.add_panel(bar, u::layout().size(100, 40).shrink(0));
+        const u::id rest = ui.add_panel(bar, u::layout().height(u::points(40)).fill_width().min_width(20));
+        const u::id body = ui.add_panel(hud, u::layout().fill_height().fill_width().max_height(300));
+        ui.push_modal(hud);
+        ui.layout_for({800, 600});
+        CHECK(ui.rect(hud).max.x - ui.rect(hud).min.x == 700);
+        CHECK(ui.rect(clock).max.x == ui.rect(hud).max.x - 20 && ui.rect(clock).min.y == 18);
+        CHECK(ui.rect(bar).min.y == 16); // the clock takes no room
+        CHECK(ui.rect(rest).max.x - ui.rect(rest).min.x == 700 - 32 - 100);
+        CHECK(ui.rect(body).max.y - ui.rect(body).min.y == 300);
+
+        PonkoUiLayout bad = u::layout().raw();
+        bad.pin = 10;
+        CHECK(ponko_ctx_ui_set_layout(ctx.raw(), PONKO_UI_SCREEN, clock, &bad) == PONKO_INVALID_ARGUMENT);
+        CHECK(ui.rect(clock).min.y == 18);
+
+        ui.set_device(u::device::controller);
+        CHECK(ui.device() == u::device::controller);
+        std::uint32_t device = 0;
+        CHECK(ponko_ctx_ui_device(ctx.raw(), PONKO_UI_SCREEN, &device) == PONKO_OK && device == PONKO_UI_DEVICE_CONTROLLER);
+        CHECK(ponko_ctx_ui_set_device(ctx.raw(), PONKO_UI_SCREEN, 4) == PONKO_INVALID_ARGUMENT);
+        ui.set_device(u::device::in_use);
+    });
+}
+
+// The quests of a day: a list in the row of another list.
+static void lists_in_rows() {
+    const auto dir = std::filesystem::temp_directory_path() / "ponko-cpp-lists-in-rows";
+    std::filesystem::create_directories(dir);
+    std::ofstream(dir / "quest.json") << R"({ "format": "ponko-ui", "version": 1, "root": { "kind": "row", "layout": { "height": 30 }, "children": [
+        { "kind": "label", "name": "title", "text": "{title}" },
+        { "kind": "button", "name": "claim", "text": "Claim", "action": "claim" } ] } })";
+    std::ofstream(dir / "day.json") << R"({ "format": "ponko-ui", "version": 1, "root": { "kind": "column", "layout": { "height": 150 }, "children": [
+        { "kind": "label", "name": "day", "text": "{day}" },
+        { "kind": "list", "name": "quests", "row": "./quest.json", "layout": { "height": 100 } } ] } })";
+    std::ofstream(dir / "log.json") << R"({ "format": "ponko-ui", "version": 1, "root": { "kind": "column", "children": [
+        { "kind": "list", "name": "days", "row": "./day.json", "layout": { "height": 320 } } ] } })";
+    ponko::game("c++ lists in rows", 1, 1).run_headless(0, [&](ponko::ctx& ctx) {
+        namespace u = ponko::ui;
+        struct day { std::string name; std::vector<std::string> quests; };
+        const std::vector<day> days{{"Monday", {"Fish", "Sweep"}}, {"Sunday", {}}, {"Friday", {"Rest"}}};
+        u::tree ui = ctx.ui_retained();
+        const u::id log = ui.open((dir / "log.json").string());
+        ui.fill(log, "days", days, [](const day& d, u::list_row& row) {
+            row.key(d.name[0]).set("day", d.name);
+            row.fill("quests", d.quests, [](const std::string& quest, u::list_row& r) { r.set("title", quest); });
+        });
+        const auto frame = [&](bool confirm, float down) {
+            auto input = u::default_input();
+            input.confirm = confirm;
+            input.direction = {0, down};
+            ui.frame({800, 600}, input);
+        };
+        for (int i = 0; i < 2; ++i) frame(false, 0);
+        CHECK(ui.access_text().find("Sweep") != std::string::npos);
+        std::vector<std::vector<std::size_t>> visited;
+        for (int i = 0; i < 6; ++i) {
+            frame(true, 0);
+            auto rows = ui.action_rows(log, "days/quests/claim");
+            if (!rows.empty() && (visited.empty() || visited.back() != rows)) visited.push_back(rows);
+            frame(false, 0);
+            frame(false, 1);
+            frame(false, 0);
+        }
+        CHECK((visited == std::vector<std::vector<std::size_t>>{{0, 0}, {0, 1}, {2, 0}}));
+        CHECK(ui.action_rows(log, "days/quests/claim").empty());
+
+        // A cell with no rows changes nothing.
+        PonkoUiCell cell{};
+        cell.kind = PONKO_UI_CELL_ROWS;
+        const char* column = "quests";
+        CHECK(ponko_ctx_ui_fill(ctx.raw(), PONKO_UI_SCREEN, log, "days", &column, 1, &cell, nullptr, 1) == PONKO_INVALID_ARGUMENT);
+    });
+    std::filesystem::remove_all(dir);
+}
+
+// "Press Space to jump": the button of an action in a text.
+static void actions_in_rich_text() {
+    ponko::ui::id hint = 0;
+    std::string said;
+    ponko::game("c++ action hints", 640, 480)
+        .headless_frames(true)
+        .sim_system([&](ponko::ctx& ctx) { said = ctx.ui_retained().accessible_name(hint); }, "read")
+        .run_headless(4, [&](ponko::ctx& ctx) {
+            ponko::action_map map;
+            map.set("jump", ponko::action::button({ponko::action_binding::key(PONKO_KEY_SPACE)}));
+            ctx.set_actions(map);
+            ponko::ui::tree ui = ctx.ui_retained();
+            const auto root = ui.add_panel(ponko::ui::none);
+            hint = ui.add_label(root, "Press [action=jump] to jump");
+            ui.set_rich(hint);
+            ui.push_modeless(root);
+        });
+    CHECK(said == "Press Space to jump");
 }
 
 // A terrain file (assets/terrain/bump.json) spawned as a tile with its corner where asked.
@@ -4739,6 +5034,20 @@ static void remaining_bindings() {
         CHECK((ctx.storage_world_slots() == std::vector<std::string>{"a", "b"}));
         ctx.delete_world("a");
         CHECK((ctx.storage_world_slots() == std::vector<std::string>{"b"}));
+        // What a load menu shows.
+        ctx.set_save_note("Autosave");
+        ctx.save_world("auto");
+        ctx.save_slot("mine", "Forest, level 7", true);
+        const auto slots = ctx.save_slots();
+        CHECK(slots.size() == 3 && ctx.latest_save_slot().has_value());
+        for (const auto& slot : slots) {
+            CHECK(slot.loads() && slot.saved_at_ms.has_value() && slot.seconds_ago.has_value());
+            CHECK(slot.text == (slot.name == "mine" ? "Forest, level 7" : slot.name == "auto" ? "Autosave" : ""));
+            CHECK(!slot.picture(ctx)); // a run without a screen draws none
+        }
+        ctx.set_save_note("");
+        ctx.delete_world("mine");
+        ctx.delete_world("auto");
         CHECK(ctx.storage_is_persistent() && !ctx.storage_is_saving());
         CHECK(ctx.storage_is_available());
 
@@ -6844,6 +7153,13 @@ int main() {
     levels_and_tilemaps();
     gltf_scenes();
     scene_lighting();
+    model_lights_and_cameras();
+    quality_autotune();
+    newest_look_fields();
+    rich_text();
+    pinned_layouts();
+    lists_in_rows();
+    actions_in_rich_text();
     terrain_files();
     abi_version_is_checked();
     declared_access();
@@ -6934,6 +7250,7 @@ int main() {
     focus_huds_and_collision_files();
     ime_composition();
     touch_input();
+    presses_and_carets();
     versioned_descriptors_retargeting_and_prediction();
     versioned_render_descriptors();
     camera_rigs();

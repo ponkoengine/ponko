@@ -24,6 +24,7 @@ fn source(kind: PonkoActionSource, first: u32, scale: f32) -> PonkoActionBinding
         third: 0,
         fourth: 0,
         deadzone: scale,
+        ..Default::default()
     }
 }
 
