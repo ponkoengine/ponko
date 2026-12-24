@@ -445,16 +445,14 @@ pub(crate) fn draw(
                     }
                 }
                 Attachment::Path(_) => {}
-                Attachment::Clipping(mask) => {
-                    if !clipper.active {
-                        let deform = s.deform(slot, a);
-                        clipper.start(
-                            (0..mask.vertices.len()).map(|v| entity.transform_point2(skin(s, named, deform, v))),
-                            mask.end,
-                        );
-                    }
+                Attachment::Clipping(mask) if !clipper.active => {
+                    let deform = s.deform(slot, a);
+                    clipper.start(
+                        (0..mask.vertices.len()).map(|v| entity.transform_point2(skin(s, named, deform, v))),
+                        mask.end,
+                    );
                 }
-                // A kind added to `ponko_anim` shows nothing until it is drawn here.
+                // Another mask while one is active, or a kind that isn't drawn.
                 _ => {}
             }
         }
