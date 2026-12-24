@@ -684,7 +684,7 @@ impl Perf {
             ticks,
         };
         if let Some(text) = self.slow.end_frame(&sample, &frame) {
-            eprintln!("ponko: {text}");
+            ponko_base::say!(Warn, "{text}");
         }
         self.profiler.frame_state_changes = self.last_render_detail.and_then(|d| d.state_changes);
         self.profiler.frame_see_through_changes = self.last_render_detail.and_then(|d| d.see_through_changes);
