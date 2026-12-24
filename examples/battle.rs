@@ -628,9 +628,13 @@ fn draw_map(ctx: &mut Ctx) {
     ctx.gfx.draw_circle(rally, 5.0, Color::rgba(1.0, 0.9, 0.3, 0.9));
     if ctx.input.last_device().gamepad().is_some() {
         // Where a controller's rally goes.
-        let (middle, arm) = (ctx.camera.screen_to_world(ctx.window_size() / 2.0), 9.0 / ctx.camera.zoom);
+        let (middle, arm) = (
+            ctx.camera.screen_to_world(ctx.window_size() / 2.0),
+            9.0 / ctx.camera.zoom,
+        );
         for arm in [vec2(arm, 0.0), vec2(0.0, arm)] {
-            ctx.gfx.draw_line(middle - arm, middle + arm, arm.length() * 0.2, Color::WHITE);
+            ctx.gfx
+                .draw_line(middle - arm, middle + arm, arm.length() * 0.2, Color::WHITE);
         }
     }
 }
