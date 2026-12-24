@@ -656,6 +656,60 @@ fn the_atmosphere_lights_a_rough_sphere_and_follows_the_sun_down() {
     );
 }
 
+/// A rough floor mirrors the blurred sky, whose cube has a face for each side:
+/// where the reflection goes from one face to the next no line may show.
+#[test]
+fn a_rough_floor_under_a_low_sun_shows_no_line_of_the_skys_cube() {
+    let Some(mut rig) = Rig::new() else { return };
+    let floor = rig.mesh(
+        &MeshData::plane(400.0),
+        literal!(MaterialDesc {
+            color: Color::WHITE,
+            metallic: 1.0,
+            roughness: 0.95,
+            ..Default::default()
+        }),
+    );
+    rig.ctx.world.spawn((Transform3D::default(), Model::new(floor)));
+    rig.ctx.scene3d.sky.atmosphere = true;
+    rig.ctx.scene3d.lighting.sun_direction = vec3(-0.9, -0.18, -0.35);
+    rig.ctx.scene3d.lighting.sun_intensity = 3.0;
+    rig.ctx.scene3d.camera.position = vec3(0.0, 4.0, 0.0);
+    let mut sharpest = 0.0f32;
+    let mut brightest = 0.0f32;
+    for side in [
+        vec3(1.0, -0.8, 0.0),
+        vec3(0.7, -0.8, 0.7),
+        vec3(0.0, -0.8, 1.0),
+        vec3(-0.7, -0.8, -0.7),
+    ] {
+        rig.ctx.scene3d.camera.look_at(rig.ctx.scene3d.camera.position + side);
+        let pixels = rig.draw();
+        super::render_test_support::keep_image(&super::render_test_support::Image {
+            width: SIZE,
+            height: SIZE,
+            rgba: pixels.clone(),
+        });
+        // How much the slope of the brightness changes over four pixels.
+        for y in SIZE / 4..SIZE - 4 {
+            for x in 4..SIZE - 4 {
+                let here = rgb(&pixels, x, y);
+                let bend = |a: Vec3, b: Vec3| (a + b - here * 2.0).abs().max_element();
+                let across = bend(rgb(&pixels, x - 2, y), rgb(&pixels, x + 2, y));
+                let down = bend(rgb(&pixels, x, y - 2), rgb(&pixels, x, y + 2));
+                sharpest = sharpest.max(across).max(down);
+                brightest = brightest.max(here.max_element());
+            }
+        }
+    }
+    eprintln!("sharpest bend {sharpest}, brightest {brightest}");
+    assert!(brightest > 60.0, "the floor must be lit: {brightest}");
+    assert!(
+        sharpest <= 4.0,
+        "a line of the sky's cube shows on the floor: {sharpest}"
+    );
+}
+
 /// With the sun overhead the sky is invariant under azimuth. Compare the
 /// seam at -X to +X at exactly the same elevation and pixel coordinates.
 #[test]

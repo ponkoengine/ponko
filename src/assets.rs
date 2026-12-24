@@ -76,6 +76,7 @@ use crate::hot_reload::Asset;
 use crate::reflect::WorldReflect;
 
 pub(crate) mod group;
+pub(crate) mod named;
 pub(crate) mod pack;
 pub(crate) mod parts;
 mod shapes;
@@ -684,6 +685,13 @@ fn search<'a>(
     packs: &[PackSource],
     ids: &dyn Fn() -> Vec<String>,
 ) -> Result<Found, crate::error::Error> {
+    if named::refused(name) {
+        let message = format!(
+            "\"{name}\" lies outside of the game: a world, a level or a prefab names files in assets/, and only the \
+             game's code opens others"
+        );
+        return Err(crate::error::Error::not_found(name, message));
+    }
     if let Some((file, _)) = parts::split(name) {
         // What is read of it is picked from the whole file.
         let found = search(file, sources, packs, ids)?;
@@ -1031,12 +1039,18 @@ pub(crate) fn composed(name: &str) -> std::borrow::Cow<'_, str> {
 /// slip, as nobody sees it: any way finds the file, here and there.
 #[cfg(not(target_arch = "wasm32"))]
 fn find_file(name: &str) -> Result<PathBuf, Option<String>> {
+    if named::refused(name) {
+        return Err(None);
+    }
     let mut wrong = None;
     for root in labelled_asset_roots() {
         let candidate = root.path.join(name);
         if candidate.is_file() {
             match real_name(&root.path, name) {
-                None => return Ok(candidate),
+                None => {
+                    named::opened(name);
+                    return Ok(candidate);
+                }
                 Some(real) => wrong = wrong.or(Some(real)),
             }
         } else if !name.is_ascii()
@@ -1112,7 +1126,7 @@ fn other_accents(root: &Path, name: &str) -> Option<PathBuf> {
 /// can't be packed at all and are left alone.
 #[cfg(not(target_arch = "wasm32"))]
 fn real_name(root: &Path, name: &str) -> Option<String> {
-    if Path::new(name).is_absolute() {
+    if Path::new(name).is_absolute() || climbs_out(name) {
         return None;
     }
     let clean = if cfg!(windows) || !name.contains('\\') {
@@ -1120,9 +1134,6 @@ fn real_name(root: &Path, name: &str) -> Option<String> {
     } else {
         name.to_string() // a plain character of the name here
     };
-    if clean.starts_with("..") {
-        return None;
-    }
     let mut folder = root.to_path_buf();
     let mut real = String::with_capacity(clean.len());
     for part in clean.split('/') {
@@ -1134,6 +1145,20 @@ fn real_name(root: &Path, name: &str) -> Option<String> {
         real.push_str(&part);
     }
     (composed(&real) != composed(name)).then_some(real)
+}
+
+/// Whether `name` climbs out of the folder it is in.
+#[cfg(not(target_arch = "wasm32"))]
+fn climbs_out(name: &str) -> bool {
+    let mut deep = 0_i32;
+    name.split(['/', '\\']).any(|part| {
+        deep += match part {
+            "" | "." => 0,
+            ".." => -1,
+            _ => 1,
+        };
+        deep < 0
+    })
 }
 
 /// How `name` in `folder` is spelled there. Folders are listed once and
@@ -1368,6 +1393,9 @@ pub(crate) fn read(path: &Path) -> std::io::Result<Vec<u8>> {
 /// Where asset `name` is on the disk, or would be if it were there; `None`
 /// for one in a pack.
 pub(crate) fn place_of(sources: &SharedSources, name: &str) -> Option<PathBuf> {
+    if named::refused(name) {
+        return None;
+    }
     match sources.locate(name) {
         Some(Origin::File(file)) => Some(file),
         Some(_) => None,
@@ -1997,7 +2025,22 @@ pub fn fuzz_texture(bytes: &[u8]) {
 }
 
 /// How to apply a loaded data file's text to the world (kept for reloads).
-pub(crate) type DataLoader = Box<dyn Fn(&mut World, &str) -> Result<(), crate::error::Error>>;
+pub(crate) type DataLoader = Box<dyn Fn(&mut World, &[u8]) -> Result<(), crate::error::Error>>;
+
+/// A [`DataLoader`] of a file that is UTF-8 text.
+pub(crate) fn text_loader(apply: impl Fn(&mut World, &str) -> Result<(), crate::error::Error> + 'static) -> DataLoader {
+    Box::new(move |world, bytes| {
+        let text = std::str::from_utf8(bytes)
+            .map_err(|e| crate::error::Error::new(crate::error::ErrorKind::Decode, format!("not UTF-8 text: {e}")))?;
+        apply(world, text)
+    })
+}
+
+/// Whether `path` is a table with cells rather than JSON.
+fn is_table(path: &str) -> bool {
+    let ending = path.rsplit('.').next().unwrap_or("");
+    ending.eq_ignore_ascii_case("csv") || ending.eq_ignore_ascii_case("tsv")
+}
 
 /// Asset files: `ctx.assets`.
 ///
@@ -2450,7 +2493,7 @@ impl Assets {
         self.load_data(
             world,
             path,
-            Box::new(|world: &mut World, text: &str| {
+            text_loader(|world: &mut World, text: &str| {
                 let value: R = serde_json::from_str(text)?;
                 world.insert_resource(value);
                 Ok(())
@@ -2458,9 +2501,78 @@ impl Assets {
         )
     }
 
-    /// Loads a string table file (see [`crate::locale`] for the format) into
+    /// Loads a CSV file as the [`Table<T>`](crate::table::Table) resource: a
+    /// typed row for each of the file's, found by its first column. With [hot
+    /// reload](crate::game::Game::hot_reload) on, saving the file in the
+    /// spreadsheet changes the running game; one with a mistake keeps the old
+    /// rows and says which row and column is wrong.
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx) {
+    /// #[derive(serde::Deserialize)]
+    /// struct Item {
+    ///     name: String,
+    ///     price: u32,
+    /// }
+    ///
+    /// ctx.assets.load_table::<Item>(&mut ctx.world, "items.csv");
+    /// let price = ctx.world.resource::<Table<Item>>()["bow"].price;
+    /// # }
+    /// ```
+    ///
+    /// Two files with the same kind of row need two types:
+    /// `struct Seed(Item);`.
+    ///
+    /// # Panics
+    /// If the file is missing or a cell doesn't fit its field, with the row
+    /// and the column. [`try_load_table`](Self::try_load_table) returns the
+    /// error instead.
+    #[track_caller]
+    pub fn load_table<T: Send + Sync + 'static + serde::de::DeserializeOwned>(
+        &mut self,
+        world: &mut World,
+        path: &str,
+    ) {
+        self.try_load_table::<T>(world, path).or_panic();
+    }
+
+    /// [`load_table`](Self::load_table), returning the error instead of
+    /// panicking: a failed load leaves the table as it was.
+    ///
+    /// # Errors
+    /// [`ErrorKind::NotFound`](crate::error::ErrorKind::NotFound) if no source
+    /// has the file, or [`Decode`](crate::error::ErrorKind::Decode) with a line
+    /// for each mistake: `items.csv: row 14, price: "4O" is not a number`.
+    pub fn try_load_table<T: Send + Sync + 'static + serde::de::DeserializeOwned>(
+        &mut self,
+        world: &mut World,
+        path: &str,
+    ) -> Result<(), crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_table", path);
+        let name = path.to_string();
+        self.load_data(
+            world,
+            path,
+            Box::new(move |world: &mut World, bytes: &[u8]| {
+                let (table, unused) = crate::table::from_file::<T>(bytes)
+                    .map_err(|wrong| crate::error::Error::new(crate::error::ErrorKind::Decode, wrong.join("\n")))?;
+                for column in unused {
+                    ponko_base::say!(
+                        Warn in &name,
+                        "{name}: the game doesn't use the column \"{column}\" (name it \"#{column}\" if it is for people)"
+                    );
+                }
+                world.insert_resource(table);
+                Ok(())
+            }),
+        )
+    }
+
+    /// Loads a string table file (see [`crate::locale`] for the formats) into
     /// the [`Strings`](crate::locale::Strings) resource, which it adds if the
-    /// world has none. The first table loaded is the reference language and
+    /// world has none: a JSON file with one language, or a CSV file with a
+    /// column for each. The first language loaded is the reference language and
     /// the current one. With [hot reload](crate::game::Game::hot_reload) on,
     /// editing the file replaces the table while the game runs, and UI nodes
     /// that hold a key show the new text; a file that doesn't parse keeps
@@ -2499,21 +2611,56 @@ impl Assets {
     /// [`ErrorKind::NotFound`](crate::error::ErrorKind::NotFound) if no source
     /// has the file, [`Decode`](crate::error::ErrorKind::Decode) if it isn't a
     /// valid string table, or [`Json`](crate::error::ErrorKind::Json) for malformed
-    /// JSON (see [`StringTable::from_json`](crate::locale::StringTable::from_json)).
+    /// JSON (see [`StringTable::from_json`](crate::locale::StringTable::from_json)
+    /// and [`all_from_csv`](crate::locale::StringTable::all_from_csv)).
     pub fn try_load_strings(&mut self, world: &mut World, path: &str) -> Result<(), crate::error::Error> {
+        self.load_languages(world, path, &[])
+    }
+
+    /// [`try_load_strings`](Self::try_load_strings); of a table with several
+    /// languages only those `listed`, in that order, unless it is empty.
+    pub(crate) fn load_languages(
+        &mut self,
+        world: &mut World,
+        path: &str,
+        listed: &[String],
+    ) -> Result<(), crate::error::Error> {
+        use crate::locale::{StringTable, Strings};
         let _loading = crate::slow_frames::loading("load_strings", path);
-        self.load_data(
-            world,
-            path,
-            Box::new(|world: &mut World, text: &str| {
-                let table = crate::locale::StringTable::from_json(text)?;
-                if world.get_resource::<crate::locale::Strings>().is_none() {
-                    world.insert_resource(crate::locale::Strings::default());
+        let insert = |world: &mut World, tables: Vec<StringTable>| {
+            if world.get_resource::<Strings>().is_none() {
+                world.insert_resource(Strings::default());
+            }
+            let strings = world.resource_mut::<Strings>();
+            for table in tables {
+                strings.insert(table);
+            }
+        };
+        let apply = if is_table(path) {
+            let listed = listed.to_vec();
+            Box::new(move |world: &mut World, bytes: &[u8]| {
+                let wrong = |why: String| crate::error::Error::new(crate::error::ErrorKind::Decode, why);
+                let text = ponko_base::csv::decode(bytes).map_err(wrong)?;
+                let mut tables = StringTable::all_from_csv(&text)?;
+                if !listed.is_empty() {
+                    let mut all = tables;
+                    tables = Vec::with_capacity(listed.len());
+                    for language in &listed {
+                        let at = all.iter().position(|t| t.language() == language);
+                        let at = at.ok_or_else(|| wrong(format!("row 1: there is no column \"{language}\"")))?;
+                        tables.push(all.swap_remove(at));
+                    }
                 }
-                world.resource_mut::<crate::locale::Strings>().insert(table);
+                insert(world, tables);
                 Ok(())
-            }),
-        )
+            }) as DataLoader
+        } else {
+            text_loader(move |world: &mut World, text: &str| {
+                insert(world, vec![StringTable::from_json(text)?]);
+                Ok(())
+            })
+        };
+        self.load_data(world, path, apply)
     }
 
     /// Loads a JSON file into the reflected component `T` of `entity` (object
@@ -2566,7 +2713,7 @@ impl Assets {
         self.load_data(
             world,
             path,
-            Box::new(move |world: &mut World, text: &str| {
+            text_loader(move |world: &mut World, text: &str| {
                 let value: serde_json::Value = serde_json::from_str(text)?;
                 Ok(world.set_json(entity, &component, value)?)
             }),
@@ -2616,7 +2763,7 @@ impl Assets {
         self.load_data(
             world,
             path,
-            Box::new(move |world: &mut World, text: &str| {
+            text_loader(move |world: &mut World, text: &str| {
                 let value: serde_json::Value = serde_json::from_str(text)?;
                 Ok(world.set_resource_json(&name, value)?)
             }),
@@ -2630,14 +2777,17 @@ impl Assets {
         serde_json::from_str(&text).map_err(|e| crate::error::json_syntax(&text, &e).context(path).with_path(path))
     }
 
+    /// Reads `path`, hands it to `apply`, and does so again when it changes.
     pub(crate) fn load_data(
         &mut self,
         world: &mut World,
         path: &str,
         apply: DataLoader,
     ) -> Result<(), crate::error::Error> {
-        let (origin, text) = self.read_text(path)?;
-        apply(world, &text).map_err(|e| e.context(path).with_path(path))?;
+        let found = self.asset_sources.find(path)?;
+        let origin = found.origin.clone();
+        let bytes = found.into_bytes().map_err(|e| e.with_path(path))?;
+        apply(world, &bytes).map_err(|e| e.context(path).with_path(path))?;
         self.data_loaders.push(apply);
         if let Origin::File(file) = origin {
             self.watcher.watch(path, file, Asset::Data(self.data_loaders.len() - 1));

@@ -258,7 +258,7 @@ impl NavBakeSettings {
         let cells = ((step / cell_height + 1e-3).floor() - 1.0).max(0.0);
         let climb = cells * cell_height;
         // A slope may rise that much over two cells.
-        let slope = character.max_slope.tan().max(0.0);
+        let slope = ponko_base::same_maths::tan(character.max_slope).max(0.0);
         let cell_size = (0.99 * climb / (2.0 * slope)).clamp(0.1, usual.cell_size);
         let tile = usual.tile_size as f32 * usual.cell_size;
         Self {

@@ -1713,6 +1713,7 @@ const FEATURE_COMPONENTS: [(&str, &[&str]); 4] = [
             "Collider3D",
             "ColliderFocus",
             "ContactModifier3D",
+            "HitZones",
             "Joint3D",
             "RigidBody3D",
             "SquareColliderFocus",

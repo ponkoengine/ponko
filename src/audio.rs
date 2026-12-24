@@ -236,9 +236,11 @@ mod mixer;
 mod mixer_file;
 pub(crate) mod music;
 mod pause;
+mod rooms;
 mod session;
 mod snapshots;
 mod voices;
+pub(crate) mod walls;
 #[cfg(feature = "audio")]
 use backend::MAX_VOICE_LIMIT;
 pub use bus_effects::{
@@ -248,6 +250,7 @@ pub use device::{AudioDevice, AudioDeviceEvent};
 use mixer::BusRegistry;
 pub use mixer::{AudioBus, AudioEffects};
 pub use music::{Quantize, Song};
+pub use rooms::{Echo, RoomEcho, SoundHeard, SoundRoom};
 pub use session::AudioSessionCategory;
 pub use snapshots::{
     BusSnapshot, EffectOverride, MixerSnapshot, MixerState, SavedBus, SavedSnapshot, SnapshotId, SnapshotRef,
@@ -308,7 +311,7 @@ mod backend {
     use super::{AudioBus, AudioEffects, BusRegistry, Playing, Sound, SoundEnded, SoundParams, SoundState};
     use kira::effect::{
         filter::{FilterBuilder, FilterHandle},
-        reverb::ReverbBuilder,
+        reverb::{ReverbBuilder, ReverbHandle},
     };
     use kira::sound::{
         PlaybackState,
@@ -499,6 +502,13 @@ mod backend {
         held: bool,
         /// Held as well, by the game's pause.
         waits: bool,
+        /// Not begun yet: what is between it and the ear is looked at first,
+        /// at the end of the frame. How many frames it has waited.
+        fresh: u8,
+        /// What the walls between leave: the highest pitch, in Hz.
+        walls_hz: f32,
+        /// The room's echo, on top of its own reverb.
+        echo: f32,
         /// Music: what the mixer was asked to do on the beat or over a
         /// time (come in, go out, move to its layer's new volume from the
         /// one given), kept until done so that a voice whose bus is
@@ -527,6 +537,9 @@ mod backend {
                 stopping: false,
                 held: false,
                 waits: false,
+                fresh: 0,
+                walls_hz: super::walls::OPEN_HZ,
+                echo: 0.0,
                 start: None,
                 end: None,
                 level: None,
@@ -552,6 +565,14 @@ mod backend {
                 real.handle
                     .set_volume(self.params.volume * self.tuned.0 * self.gain.value, plan.rest());
             }
+        }
+        /// The cutoff of its filter: its own, or what comes through walls.
+        fn cutoff(&self) -> f64 {
+            f64::from(self.effects.low_pass_hz.min(self.walls_hz))
+        }
+        /// How much of it goes into the shared reverb, at its bus's `gain`.
+        fn send(&self, gain: f32) -> kira::Decibels {
+            volume_db((self.effects.reverb + self.echo) * gain)
         }
         /// Whether its playback came to its end.
         fn over(&self) -> bool {
@@ -706,7 +727,11 @@ mod backend {
         pub(super) buses: BusRegistry,
         /// One Kira track per bus that has played something.
         tracks: BusTracks,
-        reverb: Option<SendTrackHandle>,
+        reverb: Option<(SendTrackHandle, ReverbHandle)>,
+        /// The reverb's feedback and damping, as the room has them.
+        room: Option<(f32, f32)>,
+        /// Sounds that are asked for now begin with [`begin`](Self::begin).
+        pub(crate) begins_later: bool,
         /// On the web: closed until the player's first gesture. Looping
         /// voices and music asked for before it wait, virtual, where they
         /// are in the sound.
@@ -1078,11 +1103,13 @@ mod backend {
             self.buses.ensure_default();
             self.buses.entries.get(bus.0)?;
             if self.reverb.is_none() {
-                self.reverb = Some(
-                    self.manager()?
-                        .add_send_track(SendTrackBuilder::new().with_effect(ReverbBuilder::new().mix(1.0)))
-                        .ok()?,
-                );
+                let mut reverb = ReverbBuilder::new().mix(1.0);
+                if let Some((feedback, damping)) = self.room {
+                    reverb = reverb.feedback(f64::from(feedback)).damping(f64::from(damping));
+                }
+                let mut track = SendTrackBuilder::new();
+                let handle = track.add_effect(reverb);
+                self.reverb = Some((self.manager()?.add_send_track(track).ok()?, handle));
             }
             let manager = self.manager.as_mut()?.as_mut()?;
             self.tracks.ensure(manager, &self.buses, bus)
@@ -1116,8 +1143,11 @@ mod backend {
                 if from.is_finite() && from > 0.0 {
                     voice.position = from;
                 }
+                voice.fresh = u8::from(self.begins_later);
                 self.playing.insert(id, voice);
-                self.admit(id);
+                if !self.begins_later {
+                    self.admit(id);
+                }
             } else {
                 self.note_end(id, sound, true);
             }
@@ -1144,7 +1174,7 @@ mod backend {
             v.take_over_fades();
             let when = v.start.map_or(StartTime::Immediate, |p| p.at);
             let fade_in = v.start.filter(|p| p.seconds > 0.0).map(|p| p.rest());
-            let (sound, bus, effects, looping) = (v.sound, v.bus, v.effects, v.params.looping);
+            let (sound, bus, looping) = (v.sound, v.bus, v.params.looping);
             let (volume, pan, speed) = v.heard();
             let (position, ending) = (v.position, v.end.is_some());
             let meta = self.meta(sound);
@@ -1164,13 +1194,17 @@ mod backend {
             if self.prepare(bus).is_none() {
                 return false;
             }
-            let send = self.reverb.as_ref().map(|r| r.id());
+            let send = self.reverb.as_ref().map(|(r, _)| r.id());
             let gain = self.buses.chain_gain(bus);
+            let Some(v) = self.playing.get(&id) else {
+                return false;
+            };
+            let (cutoff, sent) = (v.cutoff(), v.send(gain));
             let mut builder = TrackBuilder::new().sound_capacity(2).sub_track_capacity(1);
             if let Some(send) = send {
-                builder = builder.with_send(send, volume_db(effects.reverb * gain));
+                builder = builder.with_send(send, sent);
             }
-            let filter = builder.add_effect(FilterBuilder::new().cutoff(f64::from(effects.low_pass_hz)));
+            let filter = builder.add_effect(FilterBuilder::new().cutoff(cutoff));
             let Some(Ok(mut track)) = self.tracks.track(bus).map(|t| t.add_sub_track(builder)) else {
                 return false;
             };
@@ -1340,16 +1374,15 @@ mod backend {
                 }
             }
             self.tracks.push(&self.buses);
-            if let Some(send) = &self.reverb {
+            if let Some((send, _)) = &self.reverb {
                 for voice in self.playing.values_mut() {
                     let gain = self.buses.chain_gain(voice.bus);
+                    let sent = voice.send(gain);
                     if gain != voice.send_gain
                         && let Some(real) = &mut voice.real
                     {
                         voice.send_gain = gain;
-                        let _ =
-                            real.track
-                                .set_send(send.id(), volume_db(voice.effects.reverb * gain), Tween::default());
+                        let _ = real.track.set_send(send.id(), sent, Tween::default());
                     }
                 }
             }
@@ -1391,16 +1424,54 @@ mod backend {
             if let Some(voice) = self.playing.get_mut(&id) {
                 let effects = effects.validated();
                 voice.effects = effects;
-                let Some(real) = &mut voice.real else {
-                    return;
-                };
-                real.filter.set_cutoff(f64::from(effects.low_pass_hz), Tween::default());
-                if let Some(send) = &self.reverb {
-                    let gain = self.buses.chain_gain(voice.bus);
-                    let _ = real
-                        .track
-                        .set_send(send.id(), volume_db(effects.reverb * gain), Tween::default());
-                }
+                self.send_effects(id);
+            }
+        }
+        /// Sends voice `id`'s cutoff and reverb to the mixer.
+        fn send_effects(&mut self, id: u64) {
+            let Some(voice) = self.playing.get_mut(&id) else {
+                return;
+            };
+            let gain = self.buses.chain_gain(voice.bus);
+            let (cutoff, sent) = (voice.cutoff(), voice.send(gain));
+            let Some(real) = &mut voice.real else {
+                return;
+            };
+            real.filter.set_cutoff(cutoff, Tween::default());
+            if let Some((send, _)) = &self.reverb {
+                let _ = real.track.set_send(send.id(), sent, Tween::default());
+            }
+        }
+        /// What walls leave of voice `id`, up to `hz`, and how much of the
+        /// room's echo it has.
+        pub fn surround(&mut self, id: u64, hz: f32, echo: f32) {
+            let Some(voice) = self.playing.get_mut(&id) else {
+                return;
+            };
+            // Nothing is sent for what nobody can hear.
+            let same = (voice.walls_hz / hz - 1.0).abs() < 0.005 && (voice.echo - echo).abs() < 0.002;
+            if !same {
+                (voice.walls_hz, voice.echo) = (hz, echo);
+                self.send_effects(id);
+            }
+        }
+        /// Begins voice `id`, asked for with [`begins_later`](Self::begins_later).
+        pub fn begin(&mut self, id: u64) {
+            if let Some(voice) = self.playing.get_mut(&id).filter(|v| v.fresh > 0) {
+                voice.fresh = 0;
+                self.admit(id);
+            }
+        }
+        /// Makes the shared reverb sound like a room.
+        pub fn set_room(&mut self, feedback: f32, damping: f32) {
+            let near = |a: f32, b: f32| (a - b).abs() < 5e-4;
+            if self.room.is_some_and(|(f, d)| near(f, feedback) && near(d, damping)) {
+                return;
+            }
+            self.room = Some((feedback, damping));
+            if let Some((_, reverb)) = &mut self.reverb {
+                reverb.set_feedback(f64::from(feedback), Tween::default());
+                reverb.set_damping(f64::from(damping), Tween::default());
             }
         }
         pub fn spatialize(&mut self, id: u64, volume: f32, pan: f32, speed: f32, blend: f32) {
@@ -1715,6 +1786,8 @@ mod backend {
         headless: bool,
         /// The playing song's layers.
         layers: Vec<u64>,
+        /// Asked for by the mixer with sound; here a sound just is.
+        pub(crate) begins_later: bool,
         #[cfg(feature = "3d")]
         pub(crate) spatial: super::spatial::SpatialState,
     }
@@ -1870,6 +1943,9 @@ mod backend {
         pub fn sync_buses(&mut self) {}
         pub fn effects(&mut self, _id: u64, _effects: AudioEffects) {}
         pub fn spatialize(&mut self, _id: u64, _volume: f32, _pan: f32, _speed: f32, _blend: f32) {}
+        pub fn surround(&mut self, _id: u64, _hz: f32, _echo: f32) {}
+        pub fn begin(&mut self, _id: u64) {}
+        pub fn set_room(&mut self, _feedback: f32, _damping: f32) {}
         pub fn hold(&mut self, id: u64, held: bool) {
             if let Some(v) = self.playing.get_mut(&id) {
                 v.held = held;
@@ -2085,6 +2161,8 @@ pub struct Audio {
     pub(crate) loops: std::collections::HashMap<u32, (f32, Option<f32>)>,
     /// The sounds of `AudioSource2D`s.
     pub(crate) placed2d: spatial2d::State2D,
+    /// The walls and rooms around the ear.
+    pub(crate) around: rooms::Surroundings,
     /// Ambient emitters and their grid ([`Audio::add_ambient`]).
     #[cfg(feature = "3d")]
     pub(crate) ambient: ambient::AmbientState,

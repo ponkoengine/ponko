@@ -56,6 +56,9 @@ the type: `ctx.assets.load_reflected_resource_json::<T>(&mut ctx.world, path)` a
   executable, say); see [Asset sources](asset-sources.md). Those are not
   hot reloaded.
 
+Many things that differ only in their numbers, such as items and prices, are
+easier to balance in a spreadsheet: see [Tables from a spreadsheet](tables.md).
+
 ## A file for each thing
 
 Vehicles, buildings, items, waves: with one file for each, adding one is
@@ -190,6 +193,7 @@ breaks the rules or is missing from this table.
 | `Audio::load_sound` | `Sound` | Panics; `try_load_sound` returns `Result<Sound, Error>` |
 | `Audio::load_stream` | `Sound` | Panics; `try_load_stream` returns `Result<Sound, Error>` |
 | `Assets::load_resource` | `()` | Panics; `try_load_resource` returns `Result<(), Error>`; replaces the whole resource |
+| `Assets::load_table` | `()` | Panics; `try_load_table` returns `Result<(), Error>`; replaces the whole table |
 | `Assets::load_strings` | `()` | Panics; `try_load_strings` returns `Result<(), Error>` |
 | `Assets::load_behavior_tree` | `()` | Panics; `try_load_behavior_tree` returns `Result<(), Error>` |
 | `Assets::load_reflected_resource_json`, `load_reflected_component_json` | `Result<(), Error>` | Reflection edits; no panic on load failure; object fields merge |

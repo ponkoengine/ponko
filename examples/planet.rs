@@ -71,12 +71,27 @@ struct Ground {
     water: f32,
 }
 
-fn ground(dir: DVec3) -> Ground {
+/// 0 below `edge`, 1 above it, going over from one to the other within
+/// `soft` either side.
+fn above(edge: f64, soft: f64, x: f64) -> f32 {
+    let t = ((x - edge) / (2.0 * soft) + 0.5).clamp(0.0, 1.0);
+    (t * t * (3.0 - 2.0 * t)) as f32
+}
+
+/// `spacing` is how far apart the points are that ask, as an angle in
+/// radians. What is finer than that is left out, and a coast, a snow line or
+/// the edge of a desert goes over about one of them: a point that is all sea
+/// beside one that is all land would draw the coast in steps.
+fn ground(dir: DVec3, spacing: f64) -> Ground {
     // Continents: a few broad octaves; mountains: ridged detail on land.
     let mut land = 0.0;
     let (mut scale, mut amp) = (1.6, 1.0);
-    for _ in 0..5 {
-        land += (noise(dir * scale + 37.0) - 0.5) * amp;
+    for _ in 0..15 {
+        // An octave fades out where its waves come down to two points.
+        if scale * spacing >= 0.5 {
+            break;
+        }
+        land += (noise(dir * scale + 37.0) - 0.5) * amp * (2.0 - 4.0 * scale * spacing).clamp(0.0, 1.0);
         scale *= 2.0;
         amp *= 0.5;
     }
@@ -84,66 +99,70 @@ fn ground(dir: DVec3) -> Ground {
     let mut detail = 0.0;
     let (mut scale, mut amp) = (40.0, 1.0);
     for _ in 0..10 {
-        let n = 1.0 - (noise(dir * scale - 5.0) - 0.5).abs() * 2.0;
-        detail += n * n * amp;
+        // What an octave comes to on average stands in for a faded one.
+        let seen = (2.0 - 4.0 * scale * spacing).clamp(0.0, 1.0);
+        let n = if seen > 0.0 {
+            1.0 - (noise(dir * scale - 5.0) - 0.5).abs() * 2.0
+        } else {
+            0.0
+        };
+        detail += (0.62 + (n * n - 0.62) * seen) * amp;
         scale *= 2.03;
         amp *= 0.5;
     }
     let lat = dir.y.asin().to_degrees().abs();
-    if coast < 0.0 {
-        let deep = (-coast * 6.0).min(1.0) as f32;
-        let ice = lat > 78.0;
-        return Ground {
-            height: 0.0,
-            color: if ice {
-                Color::rgb(0.9, 0.93, 0.97)
-            } else {
-                Color::rgb(
-                    0.02 + 0.04 * (1.0 - deep),
-                    0.08 + 0.12 * (1.0 - deep),
-                    0.22 + 0.15 * (1.0 - deep),
-                )
-            },
-            night: 0.0,
-            water: if ice { 0.0 } else { 1.0 },
-        };
-    }
-    let inland = (coast * 8.0).min(1.0);
-    let height = (inland * 600.0 + detail * inland * 1800.0) as f32;
-    let snow = lat > 70.0 || height > 2600.0 - (lat as f32 - 40.0).max(0.0) * 40.0;
-    let desert = (lat - 24.0).abs() < 9.0 && noise(dir * 6.0 + 3.0) > 0.45;
-    let color = if snow {
-        Color::rgb(0.92, 0.94, 0.97)
-    } else if coast < 0.003 {
-        Color::rgb(0.76, 0.7, 0.52)
-    } else if desert {
-        Color::rgb(0.78, 0.62, 0.4)
-    } else if height > 1800.0 {
-        Color::rgb(0.42, 0.38, 0.34)
-    } else if lat > 55.0 {
-        Color::rgb(0.22, 0.32, 0.2)
-    } else {
-        Color::rgb(0.25, 0.42, 0.18)
-    };
+    // How far each border spreads: a little by itself, and a point at least.
+    let wide = 1.5 * spacing;
+    let dry = above(0.0, wide.max(0.00003), coast);
+    let inland = (coast * 8.0).clamp(0.0, 1.0);
+    // Lowlands, with ranges of mountains standing in them.
+    let range = f64::from(above(
+        0.56,
+        0.12,
+        noise(dir * 5.0 + 21.0) * 0.7 + noise(dir * 13.0 - 9.0) * 0.3,
+    ));
+    let height = (inland * 150.0 + detail * inland * (180.0 + 2300.0 * range)) as f32;
+    let degrees = wide.to_degrees();
+
+    // The sea: lighter where it is shallow, ice at the poles.
+    let shallow = 1.0 - (-coast * 6.0).clamp(0.0, 1.0) as f32;
+    let ice = above(78.0, degrees.max(0.5), lat);
+    let sea = Color::rgb(0.02 + 0.04 * shallow, 0.08 + 0.12 * shallow, 0.22 + 0.15 * shallow)
+        .lerp(Color::rgb(0.9, 0.93, 0.97), ice);
+
+    // The land, one ground over the other.
+    let up = f64::from(height);
+    let soft = 60.0 + spacing * 60_000.0;
+    let cold = above(55.0, degrees.max(3.0), lat);
+    let desert = (1.0 - above(9.0, degrees.max(2.0), (lat - 24.0).abs())) * above(0.45, 0.04, noise(dir * 6.0 + 3.0));
+    let rock = above(1800.0, soft * 3.0, up);
+    let beach = 1.0 - above(0.0009, wide.max(0.0003), coast);
+    let snow_line = 2600.0 - (lat - 40.0).max(0.0) * 40.0;
+    let snow = above(snow_line, soft * 2.0, up).max(above(70.0, degrees.max(1.0), lat));
+    let color = Color::rgb(0.25, 0.42, 0.18)
+        .lerp(Color::rgb(0.22, 0.32, 0.2), cold)
+        .lerp(Color::rgb(0.42, 0.38, 0.34), rock)
+        .lerp(Color::rgb(0.78, 0.62, 0.4), desert)
+        .lerp(Color::rgb(0.76, 0.7, 0.52), beach)
+        .lerp(Color::rgb(0.92, 0.94, 0.97), snow);
     // Towns: clusters on low land, fewer in deserts and the cold.
     let town = noise(dir * 900.0 + 7.0) * noise(dir * 90.0 - 2.0);
-    let crowded = town > 0.42 && height < 1200.0 && !snow && !desert;
+    let settled = dry * (1.0 - snow) * (1.0 - desert) * (1.0 - above(1200.0, soft, up));
     Ground {
         height,
-        color,
-        night: if crowded {
-            ((town - 0.42) * 8.0).min(1.0) as f32
-        } else {
-            0.0
-        },
-        water: 0.0,
+        color: sea.lerp(color, dry),
+        night: ((town - 0.42) * 8.0).clamp(0.0, 1.0) as f32 * settled,
+        water: (1.0 - dry) * (1.0 - ice),
     }
 }
 
 fn fill_patch(patch: &PlanetPatch, out: &mut PatchSamples) {
     let n = patch.count();
+    let spacing = patch
+        .direction(n / 2, n / 2)
+        .distance(patch.direction(n / 2 + 1, n / 2));
     for k in 0..n * n {
-        let g = ground(patch.direction(k % n, k / n));
+        let g = ground(patch.direction(k % n, k / n), spacing);
         out.heights[k] = g.height;
         out.colors[k] = g.color;
         out.night[k] = g.night;
@@ -176,6 +195,9 @@ fn setup(ctx: &mut Ctx) -> World {
         .with_rotation(PlanetDesc::upright_at(HOME))
         .with_center(DVec3::new(0.0, -RADIUS, 0.0))
         .with_levels(15)
+        // The coasts are drawn by the points' colours: from orbit they want
+        // more of them than the ground's shape does.
+        .with_max_point_spacing(5.0)
         .with_max_loading(16);
     let look = planet_material(ctx, PlanetLook::default());
     let mut planet = Planet::new(desc, look, fill_patch);
@@ -197,16 +219,18 @@ fn setup(ctx: &mut Ctx) -> World {
     };
     let mut terrain = LargeTerrain::new(flat, ground_material, move |region: &TerrainRegion, out: &mut [f32]| {
         let n = region.count();
+        let spacing = f64::from(region.spacing()) / RADIUS;
         for (k, h) in out.iter_mut().enumerate() {
             let p = region.point(k % n, k / n);
-            *h = ground(place(&heights, p.x, p.y)).height;
+            *h = ground(place(&heights, p.x, p.y), spacing).height;
         }
     })
-    .with_colors(64, move |region: &TerrainRegion, out: &mut [u8]| {
+    .with_colors(256, move |region: &TerrainRegion, out: &mut [u8]| {
         let n = region.count();
+        let spacing = f64::from(region.spacing()) / RADIUS;
         for (k, pixel) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let p = region.point(k % n, k / n);
-            let c = ground(place(&colors, p.x, p.y)).color;
+            let c = ground(place(&colors, p.x, p.y), spacing).color;
             let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0) as u8;
             *pixel = [byte(c.r), byte(c.g), byte(c.b), 255];
         }

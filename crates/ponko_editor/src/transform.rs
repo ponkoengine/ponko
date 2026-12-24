@@ -127,6 +127,20 @@ pub fn hang_3d(parent: &d3::Transform, link: &Value) -> d3::Transform {
     parent.to_world(&local)
 }
 
+/// Where the eyes of somebody who stands at `at` are. They look the way
+/// models do.
+fn eyes(at: &d3::Transform) -> d3::Transform {
+    let eyes = d3::Transform::at(Vec3::new(0.0, 1.6, 0.0));
+    at.to_world(&eyes.rotated(Quat::from_rotation_y(std::f32::consts::PI)))
+}
+
+/// Where `held` (a `HeldItem`) is when who holds it stands at `on`. The game
+/// has it before the camera, which looks around freely here.
+pub fn in_hand(on: &d3::Transform, held: &Value) -> d3::Transform {
+    let offset = held.get("offset").map_or_else(d3::Transform::default, read_3d);
+    eyes(on).to_world(&offset)
+}
+
 /// How deep parents are followed; deeper is a loop.
 const DEPTH: usize = 256;
 
@@ -154,6 +168,9 @@ pub fn world_3d(doc: &Document, id: Id) -> Option<d3::Transform> {
     fn at(doc: &Document, id: Id, own: Option<d3::Transform>, depth: usize) -> Option<d3::Transform> {
         let entity = doc.entity(id)?;
         let own = own.or_else(|| Some(read_3d(&*whole(doc, id, "Transform3D")?)));
+        if let Some(held) = entity.get("HeldItem") {
+            return own.map(|own| in_hand(&own, held));
+        }
         let Some(link) = entity.get("Attached3D") else {
             return own;
         };
@@ -196,6 +213,13 @@ pub fn place_3d(tx: &mut Tx, id: Id, to: &d3::Transform) {
     let mut to = *to;
     to.position = to.position.to_array().map(neat).into();
     let to = &to;
+    if let Some(mut held) = tx.doc().component(id, "HeldItem").cloned()
+        && let Some(own) = whole(tx.doc(), id, "Transform3D").map(|own| read_3d(&own))
+    {
+        held["offset"] = write_3d(&eyes(&own).to_local(to));
+        tx.set(id, "HeldItem", held);
+        return;
+    }
     let parent = tx
         .doc()
         .entity(id)
@@ -221,7 +245,9 @@ pub fn local_2d(doc: &Document, id: Id) -> Option<d2::Transform> {
 /// As [`local_2d`], in 3D.
 pub fn local_3d(doc: &Document, id: Id) -> Option<d3::Transform> {
     whole(doc, id, "Transform3D")?;
-    let link = doc.component(id, "Attached3D")?;
+    let link = doc
+        .component(id, "HeldItem")
+        .or_else(|| doc.component(id, "Attached3D"))?;
     Some(link.get("offset").map_or_else(d3::Transform::default, read_3d))
 }
 
@@ -240,6 +266,10 @@ pub fn place_local_2d(tx: &mut Tx, id: Id, to: &d2::Transform) {
 }
 
 pub fn place_local_3d(tx: &mut Tx, id: Id, to: &d3::Transform) {
+    if let Some(mut held) = tx.doc().component(id, "HeldItem").cloned() {
+        held["offset"] = write_3d(to);
+        return tx.set(id, "HeldItem", held);
+    }
     let Some(mut link) = tx.doc().component(id, "Attached3D").cloned() else {
         return place_3d(tx, id, to);
     };
@@ -285,6 +315,23 @@ pub fn can_hang(doc: &Document, child: Id, parent: Id) -> bool {
 mod tests {
     use super::*;
     use crate::document::{Entity, Given};
+
+    #[test]
+    fn a_held_item_is_before_the_eyes_and_moving_it_changes_how_it_is_held() {
+        let mut doc = Document::new();
+        let held = json!({ "Transform3D": { "position": [5.0, 0.0, 2.0] }, "HeldItem": { "offset": { "position": [0.5, -0.5, -1.0] } } });
+        let id = doc.edit("Add", |tx| tx.spawn(Entity::new(held)));
+        let at = world_3d(&doc, id).unwrap().position;
+        // Models look along +Z, so what is before them is there too.
+        assert!((at - Vec3::new(4.5, 1.1, 3.0)).length() < 1e-4, "{at}");
+        doc.edit("Move", |tx| {
+            place_3d(tx, id, &d3::Transform::at(Vec3::new(5.0, 1.6, 4.0)))
+        });
+        let offset = local_3d(&doc, id).unwrap().position;
+        assert!((offset - Vec3::new(0.0, 0.0, -2.0)).length() < 1e-3, "{offset}");
+        let own = doc.component(id, "Transform3D").unwrap();
+        assert_eq!(own["position"], json!([5.0, 0.0, 2.0]), "who holds it stays");
+    }
 
     #[test]
     fn moving_a_child_moves_its_attachment_and_unparenting_leaves_it_in_place() {

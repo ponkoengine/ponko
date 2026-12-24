@@ -162,6 +162,7 @@ mod imp {
             exclude: f.exclude.to_engine(),
             layers: crate::collision_layers::seen_from_c(f.groups),
             sensors: f.sensors,
+            shots: f.shots,
         }
     }
 
@@ -172,6 +173,7 @@ mod imp {
             normal: to_c(h.normal),
             distance: h.distance,
             triangle: h.triangle.unwrap_or(crate::PONKO_NO_TRIANGLE),
+            zone: h.zone.unwrap_or(crate::PONKO_NO_ZONE),
         }
     }
 
