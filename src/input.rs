@@ -46,6 +46,7 @@ pub(crate) mod look;
 mod mute;
 mod player;
 pub(crate) mod since;
+mod tester;
 pub use backend::{DeviceKey, FakeGamepads, GamepadBackend, GamepadEvents};
 pub use controller::{
     ControllerFamily, GamepadCapabilities, GamepadInfo, GamepadMotion, InputDevice, MAX_PLAYERS, MotorLevels, Rumble,
@@ -61,6 +62,7 @@ pub use key_labels::KeyLabels;
 pub use look::LookSettings;
 pub(crate) use player::warn_player;
 pub use player::{KeyboardHalf, PlayerInput};
+pub use tester::InputTester;
 pub(crate) mod touch;
 mod touch_desktop;
 mod ui_seen;
@@ -507,6 +509,10 @@ pub(super) struct ButtonStates<const N: usize> {
     /// Which were down, for ticks, when the last tick ended.
     down_at_tick: [bool; N],
     edges: Since<Edges<N>>,
+    /// The time, in seconds, of what is set now.
+    now: f64,
+    /// When each was last pressed, and when the time before.
+    pressed_at: [(f64, f64); N],
 }
 
 impl<const N: usize> ButtonStates<N> {
@@ -516,12 +522,17 @@ impl<const N: usize> ButtonStates<N> {
             taken: [false; N],
             down_at_tick: [false; N],
             edges: Since::new(Edges::NONE),
+            now: 0.0,
+            pressed_at: [(f64::NEG_INFINITY, f64::NEG_INFINITY); N],
         }
     }
 
     fn set(&mut self, i: usize, is_down: bool) {
         match (self.down[i], is_down) {
-            (false, true) => self.edges.both(|e| e.pressed[i] = true),
+            (false, true) => {
+                self.edges.both(|e| e.pressed[i] = true);
+                self.pressed_at[i] = (self.now, self.pressed_at[i].0);
+            }
             (true, false) if self.taken[i] => self.edges.frame.released[i] = true,
             (true, false) => self.edges.both(|e| e.released[i] = true),
             _ => {}
@@ -534,6 +545,11 @@ impl<const N: usize> ButtonStates<N> {
     fn hold(&mut self, i: usize) {
         self.down[i] = true;
         self.down_at_tick[i] = true;
+    }
+
+    /// When button `i` was last pressed, and when the time before, in seconds.
+    pub(super) fn pressed_at(&self, i: usize) -> (f64, f64) {
+        self.pressed_at[i]
     }
 
     /// Whether button `i` is down for `reader`.
@@ -628,6 +644,8 @@ pub struct Input {
     /// the focus.
     dropped_all: bool,
     moved: Since<Moved>,
+    /// How much of a step the wheel turned, across and up.
+    notch: Vec2,
     typed_text: Since<String>,
     /// Which kind of system reads now: what the queries answer with.
     reader: Reader,
@@ -639,6 +657,12 @@ pub struct Input {
     /// Connected pads, sorted by slot.
     connected: Vec<Gamepad>,
     pub(crate) actions: crate::actions::ActionMap,
+    /// The game's own bindings, without what the player changed.
+    defaults: crate::actions::ActionMap,
+    /// What the file of actions said when it was last read.
+    actions_file: Option<crate::actions::ActionMap>,
+    /// A frame is over: what is bound from now on is the player's choice.
+    started: bool,
     /// How the player likes to look around, for the camera rigs'
     /// `look_input`: speeds and inversion, for an options page.
     pub look: LookSettings,
@@ -666,14 +690,16 @@ pub struct Input {
 
 /// How far the mouse moved and its wheel turned since the last frame or tick.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
-struct Moved {
+pub(crate) struct Moved {
     /// Where the pointer was when it started.
     from: Vec2,
     wheel: Vec2,
     /// The wheel in steps to zoom by: less of a trackpad, which scrolls far.
-    steps: f32,
+    pub(crate) steps: f32,
     /// Raw mouse movement (also while the cursor is locked).
-    motion: Vec2,
+    pub(crate) motion: Vec2,
+    /// Whether the wheel turned by a step each way, by `WheelDirection`.
+    pub(crate) turned: [bool; 4],
 }
 
 /// How much of a step of the wheel a line scrolled by a trackpad is.
@@ -693,6 +719,7 @@ impl Input {
             pointer_inside: false,
             dropped_all: false,
             moved: Default::default(),
+            notch: Vec2::ZERO,
             typed_text: Default::default(),
             reader: Reader::Frame,
             stalled: 0.0,
@@ -700,6 +727,9 @@ impl Input {
             pads: [const { PadState::new() }; MAX_GAMEPADS],
             connected: Vec::with_capacity(MAX_GAMEPADS),
             actions: crate::actions::ActionMap::default(),
+            defaults: crate::actions::ActionMap::default(),
+            actions_file: None,
+            started: false,
             look: LookSettings::default(),
             capture: Default::default(),
             steps: (0.0, 0.0),
@@ -788,6 +818,11 @@ impl Input {
     }
 
     pub(crate) fn add_mouse_wheel(&mut self, delta: Vec2) {
+        self.turn_wheel(delta, 1.0);
+    }
+
+    /// The wheel turned by `delta` lines, each `share` of a step.
+    fn turn_wheel(&mut self, delta: Vec2, share: f32) {
         let event = crate::actions::InputEvent::MouseWheel(delta);
         self.record(event);
         if self.mutes(&event) {
@@ -796,19 +831,40 @@ impl Input {
         if delta != Vec2::ZERO {
             self.controllers.used(InputDevice::KeyboardMouse);
         }
+        let turned = self.count_steps(delta * share);
         self.moved.both(|m| {
             m.wheel += delta;
-            m.steps += delta.y;
+            m.steps += delta.y * share;
+            for (all, new) in m.turned.iter_mut().zip(turned) {
+                *all |= new;
+            }
         });
+        if self.actions.reads().moves {
+            self.refresh_actions();
+        }
+    }
+
+    /// The whole steps that `delta` makes with what the wheel turned before:
+    /// a fine wheel and a trackpad turn by parts of one.
+    fn count_steps(&mut self, delta: Vec2) -> [bool; 4] {
+        let mut whole = [0.0; 2];
+        for (i, whole) in whole.iter_mut().enumerate() {
+            let there = if self.notch[i] * delta[i] < 0.0 {
+                0.0
+            } else {
+                self.notch[i]
+            };
+            let sum = there + delta[i];
+            // Ten tenths are a whole one too.
+            *whole = if sum.abs() >= 0.999 { sum.signum() } else { 0.0 };
+            self.notch[i] = if *whole == 0.0 && sum.is_finite() { sum } else { 0.0 };
+        }
+        [whole[1] > 0.0, whole[1] < 0.0, whole[0] > 0.0, whole[0] < 0.0]
     }
 
     /// A trackpad scrolled, or a wheel that counts in pixels.
     pub(crate) fn add_fine_wheel(&mut self, delta: Vec2) {
-        self.add_mouse_wheel(delta);
-        if self.muted.is_some() {
-            return;
-        }
-        self.moved.both(|m| m.steps -= delta.y * (1.0 - FINE_WHEEL));
+        self.turn_wheel(delta, FINE_WHEEL);
     }
 
     /// How far the wheel or a trackpad turned, in steps to zoom by.
@@ -842,6 +898,9 @@ impl Input {
             self.controllers.used(InputDevice::KeyboardMouse);
         }
         self.moved.both(|m| m.motion += delta);
+        if self.actions.reads().moves {
+            self.refresh_actions();
+        }
     }
 
     /// A pad was plugged in: it takes the lowest free slot. `None` when all
@@ -918,7 +977,12 @@ impl Input {
     /// The frame starts at game time `now` (seconds): touches held still
     /// long enough become long presses.
     pub(crate) fn begin_frame(&mut self, now: f64) {
-        if self.touch.begin_frame(now) {
+        self.keys.now = now;
+        self.mouse.now = now;
+        for pad in &mut self.pads {
+            pad.buttons.now = now;
+        }
+        if self.touch.begin_frame(now) || self.actions.reads().time {
             self.refresh_actions();
         }
     }
@@ -966,9 +1030,12 @@ impl Input {
         if self.reader == reader {
             return;
         }
+        let amounts = |moved: &Moved| (moved.steps, moved.motion);
+        let differ = amounts(self.moved.of(self.reader)) != amounts(self.moved.of(reader));
         self.reader = reader;
-        // Gesture amounts bound to axes are per frame or per tick too.
-        if self.touch.set_reader(reader) {
+        // Amounts bound to axes, of gestures and the mouse, are per frame or
+        // per tick too.
+        if self.touch.set_reader(reader) || (differ && self.actions.reads().moves) {
             self.refresh_actions();
         }
     }
@@ -976,6 +1043,7 @@ impl Input {
     /// Frame systems have seen this frame's input. Called after the game's
     /// update for the frame.
     pub(crate) fn end_frame(&mut self) {
+        self.started = true;
         self.actions.end_frame();
         self.dropped_all = false;
         self.keys.end_frame();
@@ -1050,10 +1118,12 @@ impl Input {
 
     /// Movement, wheel, text and gesture amounts for the next tick start now.
     fn drop_tick_movement(&mut self) {
-        self.moved.tick = self.unmoved();
+        let unmoved = self.unmoved();
+        let before = std::mem::replace(&mut self.moved.tick, unmoved);
+        let moved = before.steps != 0.0 || before.motion != Vec2::ZERO || before.turned != [false; 4];
         self.typed_text.tick.clear();
         self.controllers.touchpad_events.tick.clear();
-        if self.touch.end_tick_amounts() {
+        if self.touch.end_tick_amounts() || (moved && self.actions.reads().moves) {
             self.refresh_actions();
         }
     }
@@ -1079,6 +1149,9 @@ impl Input {
             touch: &self.touch,
             joysticks: &self.joysticks,
             players: &self.controllers.players,
+            moved: &self.moved,
+            reader: self.reader,
+            now: self.keys.now,
         };
         self.actions.refresh(&devices, new_players);
     }
@@ -1363,7 +1436,8 @@ impl Input {
     ///   [`key_pressed`](Self::key_pressed). A stick or trigger counts when it
     ///   was below the threshold when the frame started and reached it during
     ///   the frame.
-    /// - **Order.** Keys, then mouse buttons, then each gamepad slot's
+    /// - **Order.** Keys, then mouse buttons, then steps of the wheel
+    ///   ([`ButtonBinding::Wheel`](crate::actions::ButtonBinding::Wheel)), then each gamepad slot's
     ///   buttons, then axes, then touch gestures that happened this frame
     ///   ([`ButtonBinding::Gesture`](crate::actions::ButtonBinding::Gesture)): the same order every run, so the first item is
     ///   a stable answer. Within a kind it is the order of the enum.
@@ -1424,6 +1498,11 @@ impl Input {
             .into_iter()
             .filter(|&b| self.mouse.edges.of(self.reader).pressed[b as usize])
             .map(|b| PressedInput::Button(ButtonBinding::Mouse(b)));
+        let turned = &self.moved.of(self.reader).turned;
+        let wheel = crate::actions::WheelDirection::ALL
+            .into_iter()
+            .filter(|&d| turned[d as usize])
+            .map(|d| PressedInput::Button(ButtonBinding::Wheel(d)));
         let pad_buttons = self.pads.iter().enumerate().flat_map(|(slot, state)| {
             GamepadButton::ALL
                 .into_iter()
@@ -1454,7 +1533,11 @@ impl Input {
             .into_iter()
             .filter(|&g| self.touch.fired(g, self.reader))
             .map(|g| PressedInput::Button(ButtonBinding::Gesture(g)));
-        keys.chain(mouse).chain(pad_buttons).chain(pad_axes).chain(gestures)
+        keys.chain(mouse)
+            .chain(wheel)
+            .chain(pad_buttons)
+            .chain(pad_axes)
+            .chain(gestures)
     }
 }
 
@@ -1600,7 +1683,84 @@ impl Input {
     ///     assert!(!ctx.input.action_pressed("jump"));
     /// });
     /// ```
-    pub fn set_actions(&mut self, mut actions: crate::actions::ActionMap) {
+    pub fn set_actions(&mut self, actions: crate::actions::ActionMap) {
+        self.defaults = actions.clone();
+        self.install_actions(actions);
+    }
+
+    /// Lays bindings the player chose, from [`changed_actions`](Self::changed_actions)
+    /// or a whole saved map, over the game's own. Actions they didn't change
+    /// keep the game's, also those that an update added; one they left
+    /// without a key stays without. Returns the names it had no use for:
+    /// actions the game doesn't have any more. An empty map puts everything
+    /// back as the game has it.
+    ///
+    /// The game's own bindings are those of the project's file, of
+    /// [`set_actions`](Self::set_actions), and of
+    /// [`set_action`](Self::set_action) before the first frame. Call this
+    /// after them.
+    /// ```
+    /// use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     let mut map = ActionMap::default();
+    ///     map.button("jump", Key::Space);
+    ///     map.button("dash", Key::X); // an update added it
+    ///     ctx.input.set_actions(map);
+    ///     let saved = r#"{"bindings":{"jump":{"Button":[{"Key":"K"}]}}}"#; // from before
+    ///     ctx.input.change_actions(&ActionMap::from_json(saved).unwrap());
+    ///     assert_eq!(ctx.input.actions().get("jump"), Some(&Action::button(Key::K)));
+    ///     assert_eq!(ctx.input.actions().get("dash"), Some(&Action::button(Key::X)));
+    /// });
+    /// ```
+    pub fn change_actions(&mut self, changes: &crate::actions::ActionMap) -> Vec<String> {
+        let mut actions = self.defaults.clone();
+        let unused = actions.apply(changes);
+        self.install_actions(actions);
+        unused
+    }
+
+    /// What the player bound otherwise than the game does: what to save, as
+    /// [JSON](crate::actions::ActionMap::to_json), and to lay over the game's
+    /// bindings again with [`change_actions`](Self::change_actions).
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn example(ctx: &mut Ctx) -> Result<(), ponko::error::Error> {
+    /// ctx.storage.write_json("controls.json", &ctx.input.changed_actions())?;
+    /// # Ok(()) }
+    /// ```
+    #[must_use]
+    pub fn changed_actions(&self) -> crate::actions::ActionMap {
+        self.actions.changes_since(&self.defaults)
+    }
+
+    /// The game's own bindings, without what the player changed: for a
+    /// button "as it was" beside an action.
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn example(ctx: &mut Ctx) {
+    /// if let Some(jump) = ctx.input.default_actions().get("jump").cloned() {
+    ///     ctx.input.set_action("jump", jump);
+    /// }
+    /// # }
+    /// ```
+    pub fn default_actions(&self) -> &crate::actions::ActionMap {
+        &self.defaults
+    }
+
+    /// The file of actions says `file`, for the first time or again: what the
+    /// code bound since, and what the player changed, stays.
+    pub(crate) fn set_actions_of_file(&mut self, file: crate::actions::ActionMap) {
+        let Some(before) = self.actions_file.replace(file.clone()) else {
+            return self.set_actions(file);
+        };
+        let changes = self.changed_actions();
+        let code = self.defaults.new_since(&before);
+        self.defaults = file;
+        self.defaults.overlay(&code);
+        self.change_actions(&changes);
+    }
+
+    fn install_actions(&mut self, mut actions: crate::actions::ActionMap) {
         actions.prepare_after(&self.actions);
         self.actions = actions;
         self.refresh_actions();
@@ -1626,6 +1786,9 @@ impl Input {
     /// ```
     pub fn set_action(&mut self, name: impl Into<String>, action: crate::actions::Action) {
         let name = name.into();
+        if !self.started {
+            self.defaults.set(name.clone(), action.clone());
+        }
         self.actions.set(name.clone(), action);
         self.refresh_actions();
         self.actions.clear_edges(&name);
@@ -1642,6 +1805,9 @@ impl Input {
     /// ```
     pub fn set_player_action(&mut self, player: usize, name: impl Into<String>, action: crate::actions::Action) {
         let name = name.into();
+        if !self.started {
+            self.defaults.for_player(player).set(name.clone(), action.clone());
+        }
         self.actions.for_player(player).set(name.clone(), action);
         self.refresh_actions();
         self.actions.clear_edges(&name);

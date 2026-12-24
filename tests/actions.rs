@@ -388,3 +388,154 @@ fn short_bindings_read_any_controller_and_save_like_the_long_ones() {
         assert_eq!(feed(InputEvent::Key(Key::Left, true)), Vec2::NEG_X);
     });
 }
+
+/// A tester with these bindings, before its first frame.
+fn tester(map: ActionMap) -> ponko::input::InputTester {
+    let mut tester = ponko::input::InputTester::new();
+    tester.input().set_actions(map);
+    tester.begin_frame(0.0);
+    tester
+}
+
+#[test]
+fn a_step_of_the_wheel_is_a_press_of_one_frame() {
+    use ponko::actions::WheelDirection;
+    let mut map = ActionMap::default();
+    map.button("next", WheelDirection::Down);
+    map.axis("zoom", AxisBinding::Wheel { scale: 2.0 });
+    let mut tester = tester(map);
+    tester.input().feed(InputEvent::MouseWheel(vec2(0.0, -1.0)));
+    let input = tester.input();
+    assert!(input.action_pressed("next"));
+    assert_eq!(input.action_axis("zoom"), -2.0);
+    let pressed: Vec<_> = input.pressed_this_frame().collect();
+    assert_eq!(pressed, [PressedInput::Button(WheelDirection::Down.into())]);
+    tester.begin_frame(0.1);
+    assert!(!tester.input().action_down("next") && tester.input().action_axis("zoom") == 0.0);
+    // A fine wheel turns by parts of a step, and back takes none of them.
+    for (part, stepped) in [
+        (-0.5, false),
+        (-0.5, true),
+        (-0.6, false),
+        (0.5, false),
+        (-0.6, false),
+        (-0.4, true),
+    ] {
+        tester.begin_frame(0.2);
+        tester.input().feed(InputEvent::MouseWheel(vec2(0.0, part)));
+        assert_eq!(tester.input().action_pressed("next"), stepped, "{part}");
+    }
+}
+
+#[test]
+fn a_tick_sees_the_wheel_and_the_mouse_of_all_frames_since_the_last() {
+    use ponko::actions::WheelDirection;
+    let mut map = ActionMap::default();
+    map.button("next", WheelDirection::Up);
+    map.axis2("look", Axis2Binding::Mouse { scale: vec2(0.5, -1.0) });
+    let seen = std::sync::Arc::new(std::sync::Mutex::new((0, Vec2::ZERO)));
+    let in_ticks = seen.clone();
+    let mut frame = 0;
+    Game::new("wheel", 1, 1)
+        .tick_rate(60)
+        .sim_system(move |ctx: &mut Ctx| {
+            let mut seen = in_ticks.lock().unwrap();
+            seen.0 += i32::from(ctx.input.action_pressed("next"));
+            seen.1 += ctx.input.action_axis2("look");
+        })
+        .system(move |ctx: &mut Ctx| {
+            if frame == 1 {
+                ctx.input.feed(InputEvent::MouseWheel(vec2(0.0, 1.0)));
+                ctx.input.feed(InputEvent::MouseMotion(vec2(4.0, 3.0)));
+                assert_eq!(ctx.input.action_axis2("look"), vec2(2.0, -3.0));
+            }
+            frame += 1;
+        })
+        .run_headless_with(6, move |ctx: &mut Ctx| ctx.input.set_actions(map.clone()));
+    assert_eq!(*seen.lock().unwrap(), (1, vec2(2.0, -3.0)));
+}
+
+#[test]
+fn a_key_can_be_held_tapped_twice_or_pressed_with_another() {
+    let mut map = ActionMap::default();
+    let hold = ButtonBinding::Hold {
+        button: Box::new(Key::E.into()),
+        seconds: 0.5,
+    };
+    let save = ButtonBinding::Together {
+        hold: Box::new(Key::LeftCtrl.into()),
+        press: Box::new(Key::S.into()),
+    };
+    map.button("open", hold);
+    map.button("dash", ButtonBinding::DoubleTap(Box::new(Key::D.into())));
+    map.button("save", save);
+    let mut tester = tester(ActionMap::from_json(&map.to_json().unwrap()).unwrap());
+    let mut at = |now: f64, events: &[(Key, bool)]| {
+        tester.begin_frame(now);
+        for &(key, down) in events {
+            tester.input().feed(InputEvent::Key(key, down));
+        }
+        let input = tester.input();
+        ["open", "dash", "save"].map(|name| (input.action_down(name), input.action_pressed(name)))
+    };
+    let (no, held, new) = ((false, false), (true, false), (true, true));
+    assert_eq!(at(1.0, &[(Key::E, true), (Key::D, true), (Key::S, true)]), [no; 3]);
+    assert_eq!(at(1.1, &[(Key::D, false), (Key::S, false)]), [no; 3]);
+    assert_eq!(at(1.2, &[(Key::D, true), (Key::LeftCtrl, true)]), [no, new, no]);
+    assert_eq!(at(1.4, &[(Key::S, true)]), [no, held, new]);
+    assert_eq!(at(1.6, &[(Key::D, false), (Key::LeftCtrl, false)]), [new, no, no]);
+    assert_eq!(at(1.7, &[(Key::E, false)]), [no; 3]);
+    assert_eq!(at(3.0, &[(Key::D, true)]), [no; 3], "much later");
+}
+
+#[test]
+fn what_a_player_changed_survives_an_update_and_what_they_unbound_stays_so() {
+    let mut old = ActionMap::default();
+    old.button("jump", Key::Space);
+    old.button("wave", Key::V);
+    old.axis("walk", [Key::A, Key::D]);
+    let mut tester = tester(old);
+    tester.input().set_action("jump", Action::button(Key::K));
+    tester.input().set_action("wave", Action::Button(vec![]));
+    let saved = tester.input().changed_actions();
+    assert_eq!(saved.len(), 2, "only the difference");
+    // The update: a new action, one more key for jumping, and walking is a stick's now.
+    let mut new = ActionMap::default();
+    new.button("jump", (Key::Space, GamepadButton::South));
+    new.button("wave", Key::B);
+    new.button("dash", Key::X);
+    new.axis2("walk", GamepadStick::Left);
+    let input = tester.input();
+    input.set_actions(new.clone());
+    let mut whole = saved;
+    whole.button("fly", Key::F);
+    whole.axis("walk", [Key::A, Key::D]);
+    assert_eq!(input.change_actions(&whole), ["fly", "walk"]);
+    assert_eq!(input.actions().get("jump"), Some(&Action::button(Key::K)));
+    assert_eq!(input.actions().get("wave"), Some(&Action::Button(vec![])));
+    assert_eq!(input.actions().get("dash"), new.get("dash"));
+    assert_eq!(input.actions().get("walk"), new.get("walk"));
+    assert_eq!(input.changed_actions().len(), 2);
+    input.change_actions(&ActionMap::default());
+    assert_eq!(*input.actions(), new, "all as it was");
+}
+
+#[test]
+fn a_clash_is_the_same_key_in_the_same_group() {
+    let mut map = ActionMap::default();
+    map.axis2("move", (GamepadStick::Left, [Key::A, Key::D, Key::W, Key::S]));
+    map.button("attack", (Key::E, GamepadButton::South));
+    let first = ButtonBinding::Gamepad {
+        pad: Gamepad::from_slot(0).unwrap().into(),
+        button: GamepadButton::South,
+    };
+    map.button("use", (Key::E, first));
+    map.button("aim", Key::W);
+    map.button("confirm", (Key::E, GamepadButton::South));
+    map.group("Menu", ["confirm"]);
+    let clashes = map.clashes();
+    let named: Vec<_> = clashes.iter().map(|clash| clash.actions.join(" ")).collect();
+    assert_eq!(named, ["aim move", "attack use", "attack use"]);
+    map.remove("confirm");
+    assert!(map.groups().is_empty(), "no group without actions");
+}

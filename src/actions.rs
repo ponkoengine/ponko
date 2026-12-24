@@ -11,14 +11,18 @@
 
 #![deny(missing_docs)]
 
+mod changes;
+
+pub use changes::{ActionGroup, Clash};
+
 use crate::input::Gamepad;
 use crate::input::GamepadAxis;
 use crate::input::GamepadButton;
 use crate::input::GamepadStick;
 use crate::input::joystick::Joysticks;
-use crate::input::since::{Button, Reader};
+use crate::input::since::{Button, Reader, Since};
 use crate::input::touch::{Gesture, GestureAxis, TouchState, ZoneKind};
-use crate::input::{ButtonStates, PadState};
+use crate::input::{ButtonStates, Moved, PadState};
 use crate::input::{InputDevice, MAX_PLAYERS};
 use crate::input::{Joystick, JoystickInfo, JoystickKind};
 use crate::input::{Key, MAX_GAMEPADS, MouseButton};
@@ -150,6 +154,28 @@ impl HatDirection {
     }
 }
 
+/// A way the mouse wheel turns, or two fingers scroll.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[non_exhaustive]
+pub enum WheelDirection {
+    /// Away from the player.
+    Up,
+    /// Towards the player.
+    Down,
+    /// To the left, on a wheel that tilts and on trackpads.
+    Left,
+    /// To the right.
+    Right,
+}
+
+impl WheelDirection {
+    pub(crate) const ALL: [Self; 4] = [Self::Up, Self::Down, Self::Left, Self::Right];
+}
+
+/// Two presses at most this far apart, in seconds, are a
+/// [`DoubleTap`](ButtonBinding::DoubleTap).
+pub const DOUBLE_TAP: f32 = 0.3;
+
 /// A digital source.
 /// ```
 /// use ponko::prelude::{ButtonBinding, GamepadButton, Key};
@@ -201,6 +227,83 @@ pub enum ButtonBinding {
         /// Direction to read.
         direction: HatDirection,
     },
+    /// A step of the mouse wheel: pressed in the frame it turns in, once
+    /// however far that is, and never held. A trackpad makes a step out of
+    /// four lines.
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::actions::WheelDirection;
+    /// let next = Action::button((WheelDirection::Down, Key::Q));
+    /// ```
+    Wheel(WheelDirection),
+    /// Both at once, such as Ctrl and S. What is bound to `press` alone is
+    /// down too.
+    /// ```
+    /// use ponko::prelude::*;
+    /// let quick_save = ButtonBinding::Together { hold: Box::new(Key::LeftCtrl.into()), press: Box::new(Key::S.into()) };
+    /// ```
+    Together {
+        /// What is held meanwhile.
+        hold: Box<ButtonBinding>,
+        /// What is pressed then.
+        press: Box<ButtonBinding>,
+    },
+    /// A key, mouse button or gamepad button that has been down for a while:
+    /// pressed once it has, and down until it is let go. Never, for sources
+    /// that can't be held.
+    /// ```
+    /// use ponko::prelude::*;
+    /// let skip = ButtonBinding::Hold { button: Box::new(Key::Space.into()), seconds: 1.0 };
+    /// ```
+    Hold {
+        /// What is held.
+        button: Box<ButtonBinding>,
+        /// For how long.
+        seconds: f32,
+    },
+    /// The second of two presses of a key, mouse button or gamepad button
+    /// within [`DOUBLE_TAP`] seconds, down until it is let go.
+    /// ```
+    /// use ponko::prelude::*;
+    /// let dash = ButtonBinding::DoubleTap(Box::new(Key::D.into()));
+    /// ```
+    DoubleTap(Box<ButtonBinding>),
+}
+
+impl ButtonBinding {
+    /// The button itself, without how it is pressed: `S` of Ctrl and S, or
+    /// of holding S.
+    /// ```
+    /// use ponko::prelude::*;
+    /// let hold = ButtonBinding::Hold { button: Box::new(Key::Space.into()), seconds: 1.0 };
+    /// assert_eq!(*hold.pressed(), ButtonBinding::Key(Key::Space));
+    /// ```
+    pub fn pressed(&self) -> &ButtonBinding {
+        let mut at = self;
+        loop {
+            at = match at {
+                Self::Together { press: next, .. } | Self::Hold { button: next, .. } | Self::DoubleTap(next) => next,
+                _ => return at,
+            };
+        }
+    }
+
+    /// Whether it reads the wheel, and whether it changes with time alone.
+    fn reads(&self) -> Reads {
+        match self {
+            Self::Wheel(_) => Reads {
+                moves: true,
+                time: false,
+            },
+            Self::Together { hold, press } => hold.reads().and(press.reads()),
+            Self::Hold { button, .. } => button.reads().and(Reads {
+                moves: false,
+                time: true,
+            }),
+            Self::DoubleTap(button) => button.reads(),
+            _ => Reads::default(),
+        }
+    }
 }
 
 /// A scalar source. Gamepad values inside the deadzone read zero; outside
@@ -276,6 +379,17 @@ pub enum AxisBinding {
         /// most 1; otherwise the binding reads zero.
         saturation: f32,
     },
+    /// The mouse wheel's steps this frame, up positive, times `scale`. Not
+    /// clamped: an amount per frame, like [`Gesture`](Self::Gesture), for
+    /// zooming.
+    /// ```
+    /// use ponko::prelude::*;
+    /// let zoom = Action::axis(AxisBinding::Wheel { scale: 1.0 });
+    /// ```
+    Wheel {
+        /// What the steps are multiplied by; negative for the other way round.
+        scale: f32,
+    },
 }
 
 /// A vector source. Keyboard diagonals are normalized; sticks use a radial
@@ -339,6 +453,22 @@ pub enum Axis2Binding {
     Drag {
         /// What the movement is multiplied by.
         scale: f32,
+    },
+    /// The mouse's own movement this frame, in the units of
+    /// [`Input::mouse_motion`](crate::input::Input::mouse_motion) (about a
+    /// pixel each, y down), times `scale`. It is how far to turn in this
+    /// frame, not clamped; a stick beside it says how fast, from -1 to 1. To
+    /// look around with either, `look_input` of the camera rigs knows the
+    /// difference.
+    /// ```
+    /// use ponko::prelude::*;
+    /// // Upside down: the mouse away from the player looks down.
+    /// let look = Action::axis2(Axis2Binding::Mouse { scale: vec2(0.002, -0.002) });
+    /// ```
+    Mouse {
+        /// What the movement is multiplied by, across and down; negative for
+        /// the other way round.
+        scale: Vec2,
     },
 }
 
@@ -575,6 +705,11 @@ impl From<GamepadButton> for ButtonBinding {
         }
     }
 }
+impl From<WheelDirection> for ButtonBinding {
+    fn from(direction: WheelDirection) -> Self {
+        Self::Wheel(direction)
+    }
+}
 impl From<Gesture> for ButtonBinding {
     fn from(gesture: Gesture) -> Self {
         Self::Gesture(gesture)
@@ -641,7 +776,7 @@ impl From<GamepadStick> for Axis2Binding {
 ///
 /// | For | A source is |
 /// |---|---|
-/// | `button` | [`Key`], [`MouseButton`], [`GamepadButton`], [`Gesture`], [`ButtonBinding`] |
+/// | `button` | [`Key`], [`MouseButton`], [`GamepadButton`], [`Gesture`], [`WheelDirection`], [`ButtonBinding`] |
 /// | `axis` | `[Key; 2]` or `[GamepadButton; 2]` (negative, positive), [`GamepadAxis`], [`AxisBinding`] |
 /// | `axis2` | `[Key; 4]` or `[GamepadButton; 4]` (left, right, up, down), [`GamepadStick`], [`Axis2Binding`] |
 ///
@@ -672,7 +807,7 @@ macro_rules! single_bindings {
     )+)+};
 }
 single_bindings! {
-    ButtonBinding: ButtonBinding, Key, MouseButton, GamepadButton, Gesture;
+    ButtonBinding: ButtonBinding, Key, MouseButton, GamepadButton, Gesture, WheelDirection;
     AxisBinding: AxisBinding, [Key; 2], [GamepadButton; 2], GamepadAxis;
     Axis2Binding: Axis2Binding, [Key; 4], [GamepadButton; 4], GamepadStick;
 }
@@ -917,6 +1052,9 @@ pub struct ActionMap {
         deserialize_with = "known_players"
     )]
     players: BTreeMap<usize, BTreeMap<String, Action>>,
+    /// Which belong together ([`group`](Self::group)).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    groups: Vec<ActionGroup>,
     // Runtime state lives in `states`, one slot per name ever installed (an
     // `ActionId` is the slot). `order` is the slot of each binding, in
     // `bindings` order, so refreshing needs no name lookups.
@@ -930,6 +1068,35 @@ pub struct ActionMap {
     /// hold a device.
     #[serde(skip)]
     own: [Vec<State>; MAX_PLAYERS],
+    #[serde(skip)]
+    reads: Reads,
+}
+
+/// What some binding of a map reads that isn't an event of a button.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Reads {
+    /// The mouse's movement or its wheel.
+    pub(crate) moves: bool,
+    /// How long something is held.
+    pub(crate) time: bool,
+}
+
+impl Reads {
+    fn and(self, other: Self) -> Self {
+        Self {
+            moves: self.moves || other.moves,
+            time: self.time || other.time,
+        }
+    }
+
+    fn of(action: &Action) -> Self {
+        let moves = match action {
+            Action::Button(list) => return list.iter().map(ButtonBinding::reads).fold(Self::default(), Self::and),
+            Action::Axis(list) => list.iter().any(|b| matches!(b, AxisBinding::Wheel { .. })),
+            Action::Axis2(list) => list.iter().any(|b| matches!(b, Axis2Binding::Mouse { .. })),
+        };
+        Self { moves, time: false }
+    }
 }
 
 /// A saved map's players, without numbers no player can have.
@@ -943,7 +1110,7 @@ fn known_players<'de, D: serde::Deserializer<'de>>(
 // Compare persistent configuration, not cached edges or context-local ids.
 impl PartialEq for ActionMap {
     fn eq(&self, other: &Self) -> bool {
-        self.bindings == other.bindings && self.players == other.players
+        self.bindings == other.bindings && self.players == other.players && self.groups == other.groups
     }
 }
 impl ActionMap {
@@ -1050,6 +1217,10 @@ impl ActionMap {
             own.remove(name);
             !own.is_empty()
         });
+        for group in &mut self.groups {
+            group.actions.retain(|action| action != name);
+        }
+        self.groups.retain(|group| !group.actions.is_empty());
         if let Some(&slot) = self.slots.get(name) {
             self.forget(slot as usize);
         }
@@ -1134,6 +1305,11 @@ impl ActionMap {
             }
         }
         self.order = self.bindings.keys().map(|n| self.slots[n]).collect();
+        let all = self
+            .bindings
+            .values()
+            .chain(self.players.values().flat_map(BTreeMap::values));
+        self.reads = all.map(Reads::of).fold(Reads::default(), Reads::and);
     }
     /// Save bindings to JSON. Use `std::fs::write` to persist them.
     ///
@@ -1169,6 +1345,10 @@ impl ActionMap {
         self.states = vec![State::default(); old.states.len()];
         self.own = Default::default();
         self.sync();
+    }
+    /// What it reads beside buttons.
+    pub(crate) fn reads(&self) -> Reads {
+        self.reads
     }
     /// The bindings of the action in state slot `slot` (an `ActionId`), for
     /// everybody or for one player.
@@ -1215,7 +1395,7 @@ impl ActionMap {
     pub(crate) fn taken(&mut self, players: &Players, used: impl Fn(&ButtonBinding, Option<InputDevice>) -> bool) {
         for ((name, action), &slot) in self.bindings.iter().zip(&self.order) {
             let own = |player: usize| self.players.get(&player).and_then(|own| own.get(name));
-            let uses = |action: &Action, device| action.buttons().iter().any(|b| used(b, device));
+            let uses = |action: &Action, device| action.buttons().iter().any(|b| used(b.pressed(), device));
             if uses(action, None) || (0..MAX_PLAYERS).any(|p| own(p).is_some_and(|a| uses(a, players[p]))) {
                 self.states[slot as usize].button.taken();
             }
@@ -1305,6 +1485,11 @@ pub(crate) struct Devices<'a> {
     pub(crate) touch: &'a TouchState,
     pub(crate) joysticks: &'a Joysticks,
     pub(crate) players: &'a Players,
+    /// How far the mouse moved and its wheel turned.
+    pub(crate) moved: &'a Since<Moved>,
+    pub(crate) reader: Reader,
+    /// The time, in seconds, that [`ButtonStates`] count in.
+    pub(crate) now: f64,
 }
 
 /// Whose devices count for a reading.
@@ -1383,37 +1568,80 @@ impl State {
 }
 
 impl Devices<'_> {
+    /// The controllers `from` names, of those `who` has.
+    fn pads(&self, from: GamepadSelector, who: Who) -> impl Iterator<Item = &PadState> {
+        let numbered = self.pads.iter().zip(0..);
+        numbered.filter_map(move |(s, slot)| {
+            (who.pad(Gamepad(slot)) && from.matches(Gamepad(slot), self.players)).then_some(s)
+        })
+    }
+
+    /// The joysticks `device` names, for everybody.
+    fn matching(
+        &self,
+        device: JoystickSelector,
+        who: Who,
+    ) -> impl Iterator<Item = (&crate::input::joystick::JoystickState, &JoystickInfo)> {
+        let connected = self.joysticks.connected();
+        connected.filter(move |(_, info)| who.rest() && device.matches(info))
+    }
+
+    /// Whether one source of a button action is down.
+    fn held(&self, binding: &ButtonBinding, who: Who, reader: Reader) -> bool {
+        match binding {
+            ButtonBinding::Key(k) => who.key(*k) && self.keys.down_for(*k as usize, reader),
+            ButtonBinding::Mouse(b) => who.mouse() && self.mouse.down_for(*b as usize, reader),
+            ButtonBinding::Gamepad { pad, button } => self
+                .pads(*pad, who)
+                .any(|s| s.buttons.down_for(*button as usize, reader)),
+            ButtonBinding::Gesture(g) => who.rest() && self.touch.down(*g, reader),
+            ButtonBinding::Joystick { device, button } => self
+                .matching(*device, who)
+                .any(|(state, _)| state.buttons.get(*button).is_some_and(|button| button.down())),
+            ButtonBinding::JoystickHat { device, hat, direction } => self
+                .matching(*device, who)
+                .any(|(state, _)| state.hats.get(*hat).is_some_and(|&value| direction.matches(value))),
+            ButtonBinding::Wheel(direction) => who.mouse() && self.moved.of(reader).turned[*direction as usize],
+            ButtonBinding::Together { hold, press } => self.held(hold, who, reader) && self.held(press, who, reader),
+            ButtonBinding::Hold { button, seconds } => {
+                let long = |(since, _): (f64, f64)| self.now - since >= f64::from(*seconds);
+                self.held(button, who, reader) && self.pressed_at(button, who).is_some_and(long)
+            }
+            ButtonBinding::DoubleTap(button) => {
+                let quick = |(since, before): (f64, f64)| since - before <= f64::from(DOUBLE_TAP);
+                self.held(button, who, reader) && self.pressed_at(button, who).is_some_and(quick)
+            }
+        }
+    }
+
+    /// When a source that is down was pressed, and when the time before.
+    fn pressed_at(&self, binding: &ButtonBinding, who: Who) -> Option<(f64, f64)> {
+        match binding {
+            ButtonBinding::Key(k) => Some(self.keys.pressed_at(*k as usize)),
+            ButtonBinding::Mouse(b) => Some(self.mouse.pressed_at(*b as usize)),
+            ButtonBinding::Gamepad { pad, button } => {
+                let on = self.pads(*pad, who).find(|s| s.buttons.down[*button as usize])?;
+                Some(on.buttons.pressed_at(*button as usize))
+            }
+            ButtonBinding::Together { hold, press } => {
+                let (hold, press) = (self.pressed_at(hold, who)?, self.pressed_at(press, who)?);
+                Some((hold.0.max(press.0), f64::NEG_INFINITY))
+            }
+            _ => None,
+        }
+    }
+
     /// `action`, whose state slot is `slot`, on the devices `who` has.
     fn read(&self, action: &Action, slot: u32, who: Who) -> Reading {
         let key = |k: Key| f32::from(who.key(k) && self.keys.down[k as usize]);
-        let pads = |from: GamepadSelector| {
-            let numbered = self.pads.iter().zip(0..);
-            numbered.filter_map(move |(s, slot)| {
-                (who.pad(Gamepad(slot)) && from.matches(Gamepad(slot), self.players)).then_some(s)
-            })
-        };
+        let pads = |from: GamepadSelector| self.pads(from, who);
         let pad_button = |from, b: GamepadButton| f32::from(pads(from).any(|s| s.buttons.down[b as usize]));
-        let matching = |device: JoystickSelector| {
-            let connected = self.joysticks.connected();
-            connected.filter(move |(_, info)| who.rest() && device.matches(info))
-        };
+        let matching = |device: JoystickSelector| self.matching(device, who);
+        let moved = self.moved.of(self.reader);
         let zones = || self.touch.zones_for(slot).filter(|_| who.rest());
         match action {
             Action::Button(bindings) => {
-                let held = |reader| {
-                    bindings.iter().any(|b| match *b {
-                        ButtonBinding::Key(k) => who.key(k) && self.keys.down_for(k as usize, reader),
-                        ButtonBinding::Mouse(b) => who.mouse() && self.mouse.down_for(b as usize, reader),
-                        ButtonBinding::Gamepad { pad, button } => {
-                            pads(pad).any(|s| s.buttons.down_for(button as usize, reader))
-                        }
-                        ButtonBinding::Gesture(g) => who.rest() && self.touch.down(g, reader),
-                        ButtonBinding::Joystick { device, button } => matching(device)
-                            .any(|(state, _)| state.buttons.get(button).is_some_and(|button| button.down())),
-                        ButtonBinding::JoystickHat { device, hat, direction } => matching(device)
-                            .any(|(state, _)| state.hats.get(hat).is_some_and(|&value| direction.matches(value))),
-                    }) || zones().any(|z| z.held())
-                };
+                let held = |reader| bindings.iter().any(|b| self.held(b, who, reader)) || zones().any(|z| z.held());
                 let down = held(Reader::Frame);
                 Reading::Button(down, down && held(Reader::Tick))
             }
@@ -1432,6 +1660,8 @@ impl Devices<'_> {
                         } => pad_button(pad, positive) - pad_button(pad, negative),
                         AxisBinding::Gesture { .. } if !who.rest() => 0.0,
                         AxisBinding::Gesture { axis, scale } => finite(self.touch.axis(axis) * scale),
+                        AxisBinding::Wheel { scale } if who.mouse() => finite(moved.steps * scale),
+                        AxisBinding::Wheel { .. } => 0.0,
                         AxisBinding::Joystick {
                             device,
                             axis,
@@ -1505,6 +1735,11 @@ impl Devices<'_> {
                         Axis2Binding::Drag { .. } if !who.rest() => Vec2::ZERO,
                         Axis2Binding::Drag { scale } => {
                             let v = self.touch.drag_delta() * scale;
+                            if v.is_finite() { v } else { Vec2::ZERO }
+                        }
+                        Axis2Binding::Mouse { .. } if !who.mouse() => Vec2::ZERO,
+                        Axis2Binding::Mouse { scale } => {
+                            let v = moved.motion * scale;
                             if v.is_finite() { v } else { Vec2::ZERO }
                         }
                     };
@@ -1590,6 +1825,7 @@ impl PlayerActions<'_> {
             self.map.set(name.clone(), nothing);
         }
         self.map.players.entry(self.player).or_default().insert(name, action);
+        self.map.sync();
     }
 
     /// This player's `name` is everybody's again.

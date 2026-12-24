@@ -184,6 +184,9 @@ impl Input {
                 self.mouse.take(i);
             }
         }
+        if let Some(ButtonBinding::Wheel(way)) = used.captured {
+            self.moved.tick.turned[way as usize] = false;
+        }
         for state in &mut self.pads {
             for &b in &GamepadButton::ALL {
                 let captured = matches!(used.captured, Some(ButtonBinding::Gamepad { button, .. }) if button == b);
@@ -214,6 +217,7 @@ impl Input {
                     edges.frame.pressed[i] && !edges.tick.pressed[i]
                 }),
                 ButtonBinding::Gesture(_) => fingers,
+                ButtonBinding::Wheel(way) => used.captured == Some(ButtonBinding::Wheel(way)),
                 _ => false,
             });
     }

@@ -489,7 +489,13 @@ impl Input {
 
 fn keyboard_glyphs(action: &Action, has: impl Fn(Key) -> bool) -> Glyphs {
     for b in action.buttons() {
-        match *b {
+        if let ButtonBinding::Together { hold, press } = b
+            && let (ButtonBinding::Key(hold), ButtonBinding::Key(press)) = (&**hold, &**press)
+            && has(*press)
+        {
+            return Glyphs::from_slice(&[Glyph::Key(*hold), Glyph::Key(*press)]);
+        }
+        match *b.pressed() {
             ButtonBinding::Key(k) if has(k) => return Glyphs::from_slice(&[Glyph::Key(k)]),
             ButtonBinding::Mouse(m) => return Glyphs::from_slice(&[Glyph::Mouse(m)]),
             _ => {}
@@ -517,7 +523,7 @@ fn pad_glyphs(action: &Action, mine: impl Fn(GamepadSelector) -> bool, family: C
     // A binding that reads this pad first, then one for another.
     for only_mine in [true, false] {
         for b in action.buttons() {
-            if let ButtonBinding::Gamepad { pad: p, button } = *b
+            if let ButtonBinding::Gamepad { pad: p, button } = *b.pressed()
                 && (!only_mine || mine(p))
             {
                 return Glyphs::from_slice(&[Glyph::Button(family, button)]);

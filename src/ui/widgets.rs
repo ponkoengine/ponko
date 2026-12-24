@@ -260,6 +260,10 @@ pub fn binding_label(binding: &ButtonBinding) -> String {
         ButtonBinding::JoystickHat { hat, direction, .. } => {
             format!("Joystick hat {} {direction:?}", hat.saturating_add(1))
         }
+        ButtonBinding::Wheel(direction) => format!("Wheel {direction:?}"),
+        ButtonBinding::Together { hold, press } => format!("{} + {}", binding_label(hold), binding_label(press)),
+        ButtonBinding::Hold { button, .. } => format!("Hold {}", binding_label(button)),
+        ButtonBinding::DoubleTap(button) => format!("{} twice", binding_label(button)),
     }
 }
 
