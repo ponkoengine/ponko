@@ -78,6 +78,10 @@ pub use crowd::{
 };
 #[doc(hidden)]
 pub mod lod;
+#[cfg(all(feature = "mesh-simplify", not(target_arch = "wasm32")))]
+mod simplify;
+#[cfg(all(feature = "mesh-simplify", not(target_arch = "wasm32")))]
+pub use simplify::{SimplifiedMesh, SimplifyOptions};
 #[doc(hidden)]
 pub mod occlusion;
 pub use gi::GlobalIllumination;
