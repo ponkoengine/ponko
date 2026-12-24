@@ -97,9 +97,10 @@ impl Placer {
         self.held.contains_key(level)
     }
 
-    /// Whether something waits for its model, to stand on the ground.
-    pub fn is_landing(&self) -> bool {
-        !self.landed.is_empty()
+    /// Whether something in `level` waits for its model, to stand on the
+    /// ground. It goes on when the level is looked at.
+    pub fn is_landing(&self, level: &str) -> bool {
+        self.landed.iter().any(|landed| landed.level == level)
     }
 }
 
