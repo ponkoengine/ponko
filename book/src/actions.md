@@ -537,6 +537,15 @@ This map has no action contexts, smoothing, interactive binding UI,
 or device-specific profiles. Each gamepad binding names a stable controller
 slot, the same slot used by the raw gamepad API.
 
+## Hold, or press once
+
+Holding a button is hard or painful for some players. With
+`ctx.settings.set_press_once("run", true)` one press starts the action and the
+next one stops it. The game still asks `action_down("run")` and notices
+nothing. The [options page](options-page.md) offers it for the actions the game
+names with `OptionsPage::hold_or_press`; it is kept with the
+[player's settings](player-settings.md).
+
 ## Rebinding screens: what was just pressed
 
 A rebinding screen asks "which input did the player just press?". The input

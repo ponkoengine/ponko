@@ -3783,6 +3783,7 @@ impl Game {
         // Input the last system fed reaches the UI in this frame too.
         ctx.feed_ui_same_frame();
         ctx.drive_options();
+        ctx.drive_captions();
         ctx.settings_frame();
         if ctx.time.sim_tick() == first_tick {
             ctx.input
@@ -3987,6 +3988,7 @@ impl Game {
         // Input the last system fed reaches the UI in this frame too.
         ctx.feed_ui_same_frame();
         ctx.drive_options();
+        ctx.drive_captions();
         ctx.settings_frame();
         end_timings(ctx);
         let frame = self.systems.iter().chain(&self.late_systems).chain(&self.draw_systems);

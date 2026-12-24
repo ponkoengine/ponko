@@ -953,9 +953,9 @@ impl ModCode {
 /// ```
 /// use ponko::mods::{ModPack, ModSet, ModValue, with_code};
 /// use ponko::prelude::*;
-/// // A module that doubles a number (a real mod is built from Rust, C, ...).
-/// let wasm = wat::parse_str(r#"(module (func (export "double") (param f32) (result f32)
-///     local.get 0 local.get 0 f32.add))"#).unwrap();
+/// // A module that doubles a number (a real mod is built from Rust, C, ...):
+/// // (module (func (export "double") (param f32) (result f32) local.get 0 local.get 0 f32.add))
+/// let wasm = b"\0asm\x01\0\0\0\x01\x06\x01\x60\x01\x7d\x01\x7d\x03\x02\x01\0\x07\x0a\x01\x06double\0\0\x0a\x09\x01\x07\0\x20\0\x20\0\x92\x0b".to_vec();
 /// let manifest = r#"{"format":"ponko-mod","version":1,"id":"doubler","code":"doubler.wasm"}"#;
 /// let pack = ModPack::from_files("doubler", [("mod.json", manifest.as_bytes().to_vec()), ("doubler.wasm", wasm)]).unwrap();
 /// Game::new("modded", 1, 1).run_headless_with(0, |ctx| {
@@ -990,17 +990,9 @@ mod tests {
     /// world, its pointer cleared, after the call. (Miri runs this.)
     #[test]
     fn host_functions_reach_the_game_only_during_with_code() {
-        let wasm = wat::parse_str(
-            r#"(module
-                (import "ponko" "set_field" (func $set (param i64 i32 i32 f64) (result i32)))
-                (memory (export "memory") 1)
-                (data (i32.const 0) "Transform2D.rotation")
-                (func (export "turn") (param i64) (result i32)
-                    local.get 0 i32.const 0 i32.const 20 f64.const 0.5 call $set))"#,
-        )
-        .expect("valid WebAssembly text");
+        let wasm = include_bytes!("../../tests/code_mods/turn.wasm");
         let engine = engine();
-        let module = compile(&engine, &wasm).expect("compiles");
+        let module = compile(&engine, wasm).expect("compiles");
         let mut ctx = Ctx::new(1.0 / 60.0, glam::Vec2::new(8.0, 8.0));
         let code = ModCode::start(
             &engine,
@@ -1032,18 +1024,10 @@ mod tests {
     /// functions must not follow the pointer once that call is over.
     #[test]
     fn code_swapped_out_of_with_code_cannot_reach_the_game_afterwards() {
-        let wasm = wat::parse_str(
-            r#"(module
-                (import "ponko" "set_field" (func $set (param i64 i32 i32 f64) (result i32)))
-                (memory (export "memory") 1)
-                (data (i32.const 0) "Transform2D.rotation")
-                (func (export "turn") (param i64) (result i32)
-                    local.get 0 i32.const 0 i32.const 20 f64.const 0.5 call $set))"#,
-        )
-        .expect("valid WebAssembly text");
+        let wasm = include_bytes!("../../tests/code_mods/turn.wasm");
         let engine = engine();
         let start = |world: &World| {
-            let module = compile(&engine, &wasm).expect("compiles");
+            let module = compile(&engine, wasm).expect("compiles");
             ModCode::start(&engine, vec![("turner".into(), module)], CodeLimits::default(), world).expect("starts")
         };
         let mut ctx = Ctx::new(1.0 / 60.0, glam::Vec2::new(8.0, 8.0));
@@ -1070,20 +1054,10 @@ mod tests {
     /// host, the next call sets again before any module code runs).
     #[test]
     fn code_swapped_into_with_code_cannot_reach_the_game() {
-        let wasm = wat::parse_str(
-            r#"(module
-                (import "ponko" "set_field" (func $set (param i64 i32 i32 f64) (result i32)))
-                (memory (export "memory") 1)
-                (data (i32.const 0) "Transform2D.rotation")
-                (func (export "turn") (param i64 f64) (result i32)
-                    local.get 0 i32.const 0 i32.const 20 local.get 1 call $set
-                    local.get 0 i32.const 0 i32.const 20 local.get 1 call $set
-                    i32.add))"#,
-        )
-        .expect("valid WebAssembly text");
+        let wasm = include_bytes!("../../tests/code_mods/turn_twice.wasm");
         let engine = engine();
         let start = |world: &World| {
-            let module = compile(&engine, &wasm).expect("compiles");
+            let module = compile(&engine, wasm).expect("compiles");
             ModCode::start(&engine, vec![("turner".into(), module)], CodeLimits::default(), world).expect("starts")
         };
         let mut ctx = Ctx::new(1.0 / 60.0, glam::Vec2::new(8.0, 8.0));

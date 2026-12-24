@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use crate::editor::Editor;
 use crate::log::Level as Weight;
-use crate::project::PROJECT;
+use crate::project::{AssetKind, PROJECT};
 use crate::{json, live, settings};
 
 /// `value` as it is written: the project file with a setting per line and in
@@ -355,7 +355,11 @@ impl Editor {
         for name in shown.iter().filter(|name| !written.contains(name)) {
             if name == PROJECT {
                 self.know_project();
-            } else {
+            } else if self
+                .project
+                .as_ref()
+                .is_some_and(|p| p.kind(name) == AssetKind::Material)
+            {
                 self.material_shown(name);
             }
         }

@@ -37,7 +37,7 @@ fn bake_requires_a_live_probe_and_allocates_content_once() {
 }
 
 fn write_image(name: &str, width: u32, height: u32, value: f32) -> String {
-    let path = std::env::temp_dir().join(format!("ponko-probe-{}-{name}.exr", std::process::id()));
+    let path = std::env::temp_dir().join(format!("ponko-probe-{}-{name}", std::process::id()));
     image::Rgb32FImage::from_pixel(width, height, image::Rgb([value; 3]))
         .save(&path)
         .unwrap();
@@ -46,9 +46,11 @@ fn write_image(name: &str, width: u32, height: u32, value: f32) -> String {
 
 #[test]
 fn loading_needs_a_two_to_one_finite_image() {
-    let good = write_image("good", 64, 32, 1.0);
-    let square = write_image("square", 32, 32, 1.0);
-    let broken = write_image("nan", 64, 32, f32::NAN);
+    let good = write_image("good.hdr", 64, 32, 1.0);
+    let square = write_image("square.hdr", 32, 32, 1.0);
+    // An .hdr file can't hold such a number.
+    #[cfg(feature = "image-exr")]
+    let broken = write_image("nan.exr", 64, 32, f32::NAN);
     Game::new("probe", 1, 1).run_headless_with(0, |ctx| {
         let entity = ctx.world.spawn((Transform3D::default(), ReflectionProbe3D::default()));
         let bad = ctx
@@ -57,25 +59,30 @@ fn loading_needs_a_two_to_one_finite_image() {
             .unwrap_err();
         assert_eq!(bad.kind(), ErrorKind::Invalid);
         assert!(bad.message().contains("2:1"), "{bad}");
-        let broken = ctx
-            .gfx
-            .try_load_reflection_probe(&mut ctx.world, entity, &broken)
-            .unwrap_err();
-        assert_eq!(broken.kind(), ErrorKind::Decode);
-        assert!(broken.message().contains("finite"), "{broken}");
+        #[cfg(feature = "image-exr")]
+        {
+            let broken = ctx
+                .gfx
+                .try_load_reflection_probe(&mut ctx.world, entity, &broken)
+                .unwrap_err();
+            assert_eq!(broken.kind(), ErrorKind::Decode);
+            assert!(broken.message().contains("finite"), "{broken}");
+        }
         let missing = ctx
             .gfx
-            .try_load_reflection_probe(&mut ctx.world, entity, "missing-probe.exr")
+            .try_load_reflection_probe(&mut ctx.world, entity, "missing-probe.hdr")
             .unwrap_err();
         assert_eq!(missing.kind(), ErrorKind::NotFound);
-        assert_eq!(missing.path(), Some("missing-probe.exr"));
+        assert_eq!(missing.path(), Some("missing-probe.hdr"));
         assert_eq!(ctx.world.get::<ReflectionProbe3D>(entity).unwrap().content, 0);
         ctx.gfx.load_reflection_probe(&mut ctx.world, entity, &good);
         assert_ne!(ctx.world.get::<ReflectionProbe3D>(entity).unwrap().content, 0);
     });
-    for path in [good, square, broken] {
+    for path in [good, square] {
         std::fs::remove_file(path).ok();
     }
+    #[cfg(feature = "image-exr")]
+    std::fs::remove_file(broken).ok();
 }
 
 #[test]

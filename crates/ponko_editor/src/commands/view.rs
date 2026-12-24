@@ -83,7 +83,7 @@ inventory::submit! {
 
 inventory::submit! {
     Command::new("view.start_here", "Start the Game from This View", icons::CAMERA, |editor| {
-        let window = editor.project.as_ref().and_then(|p| p.window);
+        let window = editor.project.as_ref().and_then(|p| p.sizes.world());
         if let Some(level) = editor.level_mut() {
             level.start_here(window.unwrap_or([800.0, 600.0]).into());
             editor.toast(crate::log::Level::Info, "The game now starts from this view");

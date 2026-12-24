@@ -154,6 +154,13 @@ impl Button {
         self.paused();
     }
 
+    /// As it was when the last tick ended, for everybody.
+    pub(crate) fn undo_since_tick(&mut self) {
+        self.down = self.down_at_tick;
+        self.down_in_ticks = self.down_at_tick;
+        self.edges = Since::default();
+    }
+
     /// It is down, and not because someone pressed it.
     pub(crate) fn hold(&mut self) {
         self.down = true;
