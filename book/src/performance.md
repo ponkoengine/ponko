@@ -475,7 +475,7 @@ fn gpu_time(ctx: &mut Ctx) {
 
 ### Benchmark runs
 
-`PONKO_BENCH=<frames>` turns any windowed game into a benchmark: after
+`PONKO_BENCH=<frames>` turns any game into a benchmark: after
 `PONKO_BENCH_WARMUP` frames (240), it measures that many with vsync off,
 prints a report and quits. The report has the frame-time percentiles, the
 CPU split, the GPU passes, the slowest systems and the meshes drawing the
@@ -492,6 +492,18 @@ PONKO_BENCH=600 PONKO_BENCH_OUT=before.json cargo run --release
 ```
 
 Run it at a fixed camera before and after a change, and compare.
+
+On a build server, or wherever no window may open, add `PONKO_OFFSCREEN=1`. The
+report is the same, with the GPU's passes, and says that it was measured
+offscreen:
+
+```sh
+PONKO_OFFSCREEN=1 PONKO_BENCH=600 my_game
+```
+
+Every frame is one tick there, however long it takes, so each run draws the same
+frames. It needs a GPU all the same: a run that draws nothing says at the
+start that there is nothing to measure.
 
 A run that moves (a camera on a path, a vehicle driving, anything driven by
 the game's clock) goes further in its frames the slower they are, so a
