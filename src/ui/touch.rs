@@ -817,6 +817,12 @@ mod tests {
                 .button("jump", label)
                 .show(crate::ui::touch::TouchShow::Always),
         );
+        // The letters alone, without the soft edge that reaches past them.
+        let theme = crate::ui::UiTheme {
+            text_halo: false,
+            ..ctx.ui.theme().clone()
+        };
+        ctx.ui.set_theme(theme);
         ctx.update_touch_controls();
         ctx.ui.layout(vec2(402.0, 874.0));
         ctx.draw_retained_ui();

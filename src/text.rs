@@ -27,6 +27,7 @@ use glam::Vec2;
 use crate::color::Color;
 
 mod atlas;
+mod edge;
 #[cfg(feature = "text-shaping")]
 mod shape;
 #[cfg(all(feature = "system-fonts", not(target_arch = "wasm32")))]
@@ -66,6 +67,96 @@ pub struct TextImage {
     pub rgba: Vec<u8>,
 }
 
+/// A line around every letter of a text, in one color: set it with
+/// [`TextParams::with_outline`] for text you draw yourself, and with
+/// [`UiBuilder::text_outline`](crate::ui::UiBuilder::text_outline) or
+/// [`UiTheme::text_outline`](crate::ui::UiTheme::text_outline) in the UI.
+///
+/// It is drawn from the letters' shapes at the size they have on the screen,
+/// so it is sharp at any width and window scale. A pixel font drawn at its
+/// own size (or twice, three times that) gets a hard outline in whole
+/// pixels.
+///
+/// ```
+/// use ponko::{color::Color, text::TextOutline};
+/// assert_eq!(TextOutline::default(), TextOutline::NONE);
+/// assert_eq!(TextOutline::new(Color::BLACK, 2.0).width, 2.0);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TextOutline {
+    /// Its color.
+    pub color: Color,
+    /// How far it reaches out from the letters, in the units of the text's
+    /// size; 0: no outline.
+    pub width: f32,
+}
+
+impl TextOutline {
+    /// No outline.
+    pub const NONE: Self = Self {
+        color: Color::BLACK,
+        width: 0.0,
+    };
+
+    /// An outline in `color`, reaching `width` out from the letters.
+    #[must_use]
+    pub const fn new(color: Color, width: f32) -> Self {
+        Self { color, width }
+    }
+}
+
+impl Default for TextOutline {
+    fn default() -> Self {
+        Self::NONE
+    }
+}
+
+/// The shadow of a text: its letters (with their outline) again behind it,
+/// moved and in one color. Set it with [`TextParams::with_shadow`], or in
+/// the UI with [`UiBuilder::text_shadow`](crate::ui::UiBuilder::text_shadow)
+/// or [`UiTheme::text_shadow`](crate::ui::UiTheme::text_shadow).
+///
+/// ```
+/// use ponko::{color::Color, math::vec2, text::TextShadow};
+/// let soft = TextShadow { blur: 4.0, ..TextShadow::new(vec2(0.0, 2.0), Color::BLACK) };
+/// assert_ne!(soft, TextShadow::NONE);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TextShadow {
+    /// How far right and down it falls, in the units of the text's size.
+    pub offset: Vec2,
+    /// Its color; see-through (alpha 0): no shadow.
+    pub color: Color,
+    /// How far its edge fades out, in the units of the text's size; 0: a
+    /// hard edge.
+    pub blur: f32,
+}
+
+impl TextShadow {
+    /// No shadow.
+    pub const NONE: Self = Self {
+        offset: Vec2::ZERO,
+        color: Color::rgba(0.0, 0.0, 0.0, 0.0),
+        blur: 0.0,
+    };
+
+    /// A hard shadow in `color`, `offset` right and down of the letters.
+    #[must_use]
+    pub const fn new(offset: Vec2, color: Color) -> Self {
+        Self {
+            offset,
+            color,
+            blur: 0.0,
+        }
+    }
+}
+
+impl Default for TextShadow {
+    fn default() -> Self {
+        Self::NONE
+    }
+}
+
 /// Optional settings for [`Graphics::draw_text_ex`](crate::gfx::Graphics::draw_text_ex).
 ///
 /// ```
@@ -94,6 +185,15 @@ pub struct TextParams {
     /// The text measures as upright; its last letter leans a little past
     /// its end. Default false.
     pub italic: bool,
+    /// A line around the letters. Default none.
+    pub outline: TextOutline,
+    /// A shadow behind the letters. Default none.
+    pub shadow: TextShadow,
+    /// A thin soft edge around letters that have no outline and no shadow,
+    /// dark around light text and light around dark text, so that they can
+    /// be read over any picture. It doesn't show on a plain dark or light
+    /// background. Default true.
+    pub halo: bool,
 }
 
 impl Default for TextParams {
@@ -104,6 +204,9 @@ impl Default for TextParams {
             color: Color::WHITE,
             z: 0.0,
             italic: false,
+            outline: TextOutline::NONE,
+            shadow: TextShadow::NONE,
+            halo: true,
         }
     }
 }
@@ -164,6 +267,71 @@ impl TextParams {
     #[must_use]
     pub fn with_italic(self, italic: bool) -> Self {
         Self { italic, ..self }
+    }
+
+    /// Same settings with a line in `color` around the letters, reaching
+    /// `width` window pixels out from them. The text measures as without it.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// let damage = TextParams::default().with_size(28.0).with_outline(Color::BLACK, 2.0);
+    /// assert_eq!(damage.outline.width, 2.0);
+    /// ```
+    #[must_use]
+    pub fn with_outline(self, color: Color, width: f32) -> Self {
+        Self {
+            outline: TextOutline::new(color, width),
+            ..self
+        }
+    }
+
+    /// Same settings with a shadow in `color`, `offset` window pixels right
+    /// and down of the letters. [`with_shadow_blur`](Self::with_shadow_blur)
+    /// makes it soft.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// let title = TextParams::default().with_shadow(vec2(2.0, 2.0), Color::BLACK.with_alpha(0.5));
+    /// assert_eq!(title.shadow.offset, vec2(2.0, 2.0));
+    /// ```
+    #[must_use]
+    pub fn with_shadow(self, offset: Vec2, color: Color) -> Self {
+        Self {
+            shadow: TextShadow {
+                offset,
+                color,
+                ..self.shadow
+            },
+            ..self
+        }
+    }
+
+    /// Same settings with the shadow's edge fading out over `blur` window
+    /// pixels.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// let glow = TextParams::default().with_shadow(Vec2::ZERO, Color::ORANGE).with_shadow_blur(8.0);
+    /// assert_eq!(glow.shadow.blur, 8.0);
+    /// ```
+    #[must_use]
+    pub fn with_shadow_blur(self, blur: f32) -> Self {
+        Self {
+            shadow: TextShadow { blur, ..self.shadow },
+            ..self
+        }
+    }
+
+    /// Same settings with ([`halo`](Self::halo), the default) or without the
+    /// thin soft edge that keeps plain text readable over a picture.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// assert!(!TextParams::default().with_halo(false).halo);
+    /// ```
+    #[must_use]
+    pub fn with_halo(self, halo: bool) -> Self {
+        Self { halo, ..self }
     }
 }
 
@@ -254,6 +422,18 @@ pub(crate) struct Placed {
     /// Which line it's on, from 0.
     #[cfg_attr(not(feature = "3d"), allow(dead_code))]
     pub line: u32,
+    /// The font it is from and what it is there, for its edge
+    /// ([`Text::edge_glyph`]).
+    pub source: (Font, GlyphId),
+}
+
+/// A glyph of a font: the one its character map gives a character, or (in
+/// shaped text) one by its index.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum GlyphId {
+    Char(char),
+    #[cfg(feature = "text-shaping")]
+    Index(u16),
 }
 
 /// Line height in pixels SDF glyphs are made at.
@@ -299,6 +479,11 @@ pub(crate) struct Text {
     /// Which fonts are live (the built-in one always is).
     live: crate::handle::SlotLiveSet,
     glyphs: HashMap<(u32, char, u32), Glyph>,
+    /// The shapes under outlined and shadowed glyphs, by the glyph (as in
+    /// `glyphs`) and the edge.
+    edges: HashMap<(u32, GlyphId, u32, edge::Edge), Glyph>,
+    /// Which fonts are pixel fonts at a size ([`Text::pixel_font`]).
+    pixel_fonts: HashMap<(u32, u32), bool>,
     /// Where they go.
     pages: atlas::Pages,
     /// Glyphs rasterized but not yet on the GPU.
@@ -411,6 +596,8 @@ impl Text {
                 live
             },
             glyphs: HashMap::new(),
+            edges: HashMap::new(),
+            pixel_fonts: HashMap::new(),
             pages: atlas::Pages::default(),
             uploads: Vec::new(),
             placed: Vec::new(),
@@ -448,6 +635,7 @@ impl Text {
         }
         self.italic_slant = slant;
         self.glyphs.retain(|key, _| key.2 & SLANTED == 0);
+        self.edges.retain(|key, _| key.2 & SLANTED == 0);
         #[cfg(feature = "text-shaping")]
         self.shaper.glyphs.retain(|key, _| key.2 & SLANTED == 0);
         self.revision += 1;
@@ -617,6 +805,8 @@ impl Text {
         self.ids.release(font.0);
         self.revision += 1;
         self.glyphs.retain(|k, _| k.0 != font.0);
+        self.edges.retain(|k, _| k.0 != font.0);
+        self.pixel_fonts.retain(|k, _| k.0 != font.0);
         self.sdf.glyphs.retain(|k, _| k.0 != font.0);
         #[cfg(feature = "text-shaping")]
         self.shaper.forget_font(font.0);
@@ -642,6 +832,8 @@ impl Text {
         self.fonts[(font.0 & crate::handle::INDEX_MASK) as usize] = Some(new);
         self.revision += 1;
         self.glyphs.retain(|k, _| k.0 != font.0);
+        self.edges.retain(|k, _| k.0 != font.0);
+        self.pixel_fonts.retain(|k, _| k.0 != font.0);
         self.sdf.glyphs.retain(|k, _| k.0 != font.0);
         #[cfg(feature = "text-shaping")]
         {
@@ -674,6 +866,7 @@ impl Text {
             return false;
         }
         self.glyphs.clear();
+        self.edges.clear();
         #[cfg(feature = "text-shaping")]
         self.shaper.glyphs.clear();
         self.atlas_resets += 1;
@@ -844,7 +1037,12 @@ impl Text {
                     (x + glyph.offset[0]).round(),
                     (y + ascent - glyph.offset[1] - glyph.size[1] as f32).round(),
                 );
-                placed.push(Placed { pos, glyph, line });
+                placed.push(Placed {
+                    pos,
+                    glyph,
+                    line,
+                    source: (used, GlyphId::Char(c)),
+                });
             }
             x += advance;
             prev = Some((c, used));

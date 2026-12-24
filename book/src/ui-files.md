@@ -96,6 +96,9 @@ button, and say so at the top of the file:
 { "kind": "button", "name": "continue", "text": "Continue", "style": "primary", "closes_screen": true }
 ```
 
+If that button is hidden, as "Continue" on a title screen without a save is,
+the menu opens on the first one that isn't.
+
 This is the pause menu of the example:
 
 ```json
