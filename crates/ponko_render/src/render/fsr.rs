@@ -63,7 +63,8 @@ pub(crate) const RENDER_SCALE_RANGE: (f32, f32) = (1.0 / 3.0, 1.0);
 /// [`RENDER_SCALE_RANGE`], counting a render size rounded down from the
 /// window over the largest factor (2560 / 3 = 853 pixels, a factor of
 /// 3.0012) as in range.
-pub(crate) fn takes(window: u32, render: u32) -> bool {
+#[doc(hidden)]
+pub fn takes(window: u32, render: u32) -> bool {
     let (low, high) = RENDER_SCALE_RANGE;
     let render = render.max(1) as f32;
     let window = window as f32;
@@ -75,7 +76,8 @@ pub(crate) fn takes(window: u32, render: u32) -> bool {
 const SHARPNESS: f32 = 0.8;
 
 /// Why FSR can't run on `device` (`Err`), or `Ok`.
-pub(crate) fn support(device: &wgpu::Device) -> Result<(), &'static str> {
+#[doc(hidden)]
+pub fn support(device: &wgpu::Device) -> Result<(), &'static str> {
     let limits = device.limits();
     if limits.max_compute_workgroup_size_x < 8
         || limits.max_compute_invocations_per_workgroup < 64
@@ -88,7 +90,8 @@ pub(crate) fn support(device: &wgpu::Device) -> Result<(), &'static str> {
 }
 
 /// What FSR reads this frame.
-pub(crate) struct FsrInput<'a> {
+#[doc(hidden)]
+pub struct FsrInput<'a> {
     /// The tone mapped frame at the render size.
     pub color: &'a wgpu::Texture,
     /// The scene depth (multisampled or not, reversed: 1 near, 0 far).
@@ -566,7 +569,8 @@ type Previous = ([f32; 2], (u32, u32), (u32, u32));
 
 /// The upscaler's state, kept by the 3D renderer.
 #[derive(Default)]
-pub(crate) struct Fsr {
+#[doc(hidden)]
+pub struct Fsr {
     pipelines: Option<Pipelines>,
     images: Option<Images>,
     groups: Option<Groups>,
@@ -585,7 +589,8 @@ pub(crate) struct Fsr {
 impl Fsr {
     /// Makes (or keeps) everything for this frame's `input`, or turns it
     /// off with `None`. Returns whether it upscales this frame.
-    pub(crate) fn prepare(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, input: Option<&FsrInput<'_>>) -> bool {
+    #[doc(hidden)]
+    pub fn prepare(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, input: Option<&FsrInput<'_>>) -> bool {
         let Some(input) = input else {
             self.on = false;
             self.previous = None;
@@ -797,7 +802,8 @@ impl Fsr {
 
     /// Records this frame's upscaling into `encoder`, ending in `view` (the
     /// frame's output). Nothing while it is off.
-    pub(crate) fn record(&self, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView) {
+    #[doc(hidden)]
+    pub fn record(&self, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView) {
         let (true, Some(p), Some(i), Some(g)) = (self.on, &self.pipelines, &self.images, &self.groups) else {
             return;
         };
@@ -843,7 +849,8 @@ impl Fsr {
     }
 
     /// Counts its images as frame targets.
-    pub(crate) fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
+    #[doc(hidden)]
+    pub fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
         if let Some(i) = &self.images {
             for texture in &i.textures {
                 t.texture(crate::render::memory::MemoryClass::FrameTargets, "fsr", texture);

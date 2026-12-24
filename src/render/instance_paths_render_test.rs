@@ -420,10 +420,10 @@ fn an_instance_that_drives_into_view_is_drawn() {
         rig.ctx.scene3d.camera.look_at(Vec3::ZERO);
         // A long road from far out of view through the origin.
         let road = InstancePath::polyline(vec![vec3(400.0, 0.0, 0.0), vec3(-400.0, 0.0, 0.0)]);
-        let options = InstanceBatchOptions {
+        let options = literal!(InstanceBatchOptions {
             cell_size: 16.0,
             ..Default::default()
-        };
+        });
         let motion = [PathMotion::new(0, 0.0, 50.0), PathMotion::new(0, 401.5, 0.0)];
         let batch = rig.ctx.gfx.create_path_batch(mesh, &[road], &motion, &[], options);
         let batch = rig.upload(batch);

@@ -7,7 +7,8 @@ use crate::error::{Error, ErrorKind};
 
 /// The step of opening the GPU that failed.
 #[derive(Clone, Copy, Debug)]
-pub(super) enum Step {
+#[doc(hidden)]
+pub enum Step {
     /// The window refused a drawing surface. (In a browser the WebGL2
     /// path says why in the browser's own words instead: `Webgl2Refusal`
     /// in `browser_gpu.rs`.)
@@ -46,11 +47,13 @@ impl Step {
     }
 }
 
-pub(super) fn result<T>(result: Result<T, impl std::fmt::Display>, step: Step) -> Result<T, Error> {
+#[doc(hidden)]
+pub fn result<T>(result: Result<T, impl std::fmt::Display>, step: Step) -> Result<T, Error> {
     result.map_err(|error| Error::new(ErrorKind::Unsupported, step.message(&error.to_string())))
 }
 
-pub(super) fn config<T>(config: Option<T>) -> Result<T, Error> {
+#[doc(hidden)]
+pub fn config<T>(config: Option<T>) -> Result<T, Error> {
     config.ok_or_else(|| {
         Error::new(
             ErrorKind::Unsupported,

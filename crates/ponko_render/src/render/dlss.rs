@@ -46,7 +46,8 @@
 /// Why DLSS can't run on `device` (`Err`), or `Ok`: asked of NGX on the
 /// device (started and shut down again for the question).
 #[cfg(windows)]
-pub(crate) fn support(device: &wgpu::Device) -> Result<(), &'static str> {
+#[doc(hidden)]
+pub fn support(device: &wgpu::Device) -> Result<(), &'static str> {
     // SAFETY: only reads the device behind wgpu's, for the duration of the
     // query; NGX is started and shut down on it inside.
     unsafe {
@@ -63,7 +64,8 @@ pub(crate) fn support(device: &wgpu::Device) -> Result<(), &'static str> {
 
 /// Elsewhere DLSS doesn't exist.
 #[cfg(not(windows))]
-pub(crate) fn support(_: &wgpu::Device) -> Result<(), &'static str> {
+#[doc(hidden)]
+pub fn support(_: &wgpu::Device) -> Result<(), &'static str> {
     Err(NOT_WINDOWS)
 }
 
@@ -216,14 +218,18 @@ pub(crate) struct Dlss;
 
 #[cfg(not(windows))]
 impl Dlss {
-    pub(crate) fn usable(&mut self, _: &wgpu::Device) -> bool {
+    #[doc(hidden)]
+    pub fn usable(&mut self, _: &wgpu::Device) -> bool {
         false
     }
-    pub(crate) fn prepare(&mut self, _: &wgpu::Device, _: &wgpu::Queue, _: Option<&DlssInput<'_>>) -> bool {
+    #[doc(hidden)]
+    pub fn prepare(&mut self, _: &wgpu::Device, _: &wgpu::Queue, _: Option<&DlssInput<'_>>) -> bool {
         false
     }
-    pub(crate) fn record(&self, _: &wgpu::Device, _: &wgpu::TextureView, _: &mut impl Extend<wgpu::CommandBuffer>) {}
-    pub(crate) fn tally_memory(&self, _: &mut crate::render::memory::MemoryTally) {}
+    #[doc(hidden)]
+    pub fn record(&self, _: &wgpu::Device, _: &wgpu::TextureView, _: &mut impl Extend<wgpu::CommandBuffer>) {}
+    #[doc(hidden)]
+    pub fn tally_memory(&self, _: &mut crate::render::memory::MemoryTally) {}
 }
 
 /// DLSS's input pass: depth, motion and colour at the render size, in the
@@ -519,7 +525,8 @@ mod vk {
     ///
     /// # Safety
     /// `hal` must be wgpu's live Vulkan device.
-    pub(super) unsafe fn query(hal: &wgpu::hal::vulkan::Device) -> Result<(), &'static str> {
+    #[doc(hidden)]
+    pub unsafe fn query(hal: &wgpu::hal::vulkan::Device) -> Result<(), &'static str> {
         let handles = handles(hal);
         // SAFETY: wgpu's live device; NGX shut down again before returning.
         unsafe {
@@ -645,7 +652,8 @@ mod vk {
     impl Dlss {
         /// Whether DLSS can run on `device` (NGX is started on it the first
         /// time and kept). The reason it can't is printed once.
-        pub(crate) fn usable(&mut self, device: &wgpu::Device) -> bool {
+        #[doc(hidden)]
+        pub fn usable(&mut self, device: &wgpu::Device) -> bool {
             if self.eval_failed.load(std::sync::atomic::Ordering::Acquire) && self.failed.is_none() {
                 self.failed = Some("DLSS failed to evaluate");
             }
@@ -756,12 +764,8 @@ mod vk {
 
         /// Makes (or keeps) everything for this frame's `input`, or turns it
         /// off with `None`. Returns whether it upscales this frame.
-        pub(crate) fn prepare(
-            &mut self,
-            device: &wgpu::Device,
-            queue: &wgpu::Queue,
-            input: Option<&DlssInput<'_>>,
-        ) -> bool {
+        #[doc(hidden)]
+        pub fn prepare(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, input: Option<&DlssInput<'_>>) -> bool {
             self.frame = None;
             let Some(input) = input else {
                 return false;
@@ -886,7 +890,8 @@ mod vk {
         /// Records this frame's upscaling, ending in `view` (the frame's
         /// output), as command buffers to submit in order. Nothing while it
         /// is off.
-        pub(crate) fn record(
+        #[doc(hidden)]
+        pub fn record(
             &self,
             device: &wgpu::Device,
             view: &wgpu::TextureView,
@@ -1125,7 +1130,8 @@ mod vk {
 
         /// Counts its images as frame targets (NGX's own working memory
         /// isn't reported to the engine).
-        pub(crate) fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
+        #[doc(hidden)]
+        pub fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
             if let Some(i) = &self.images {
                 for (texture, label) in [
                     (&i.depth, "dlss depth"),

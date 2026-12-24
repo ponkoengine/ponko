@@ -24,9 +24,12 @@ pub(super) type PassTimer<'a, 't> = dyn Fn(&'static str) -> Option<wgpu::RenderP
 /// `passes.rs` (for GPU buffers, for textures) and its GPU timer.
 #[derive(Clone, Copy)]
 pub(super) struct ComputeSteps {
-    pub(super) buffer: &'static str,
-    pub(super) texture: &'static str,
-    pub(super) timer: &'static str,
+    #[doc(hidden)]
+    pub buffer: &'static str,
+    #[doc(hidden)]
+    pub texture: &'static str,
+    #[doc(hidden)]
+    pub timer: &'static str,
 }
 
 /// `RenderPasses::compute`, in the prelude.
@@ -46,7 +49,8 @@ pub(super) const SCENE_COMPUTE_STEPS: ComputeSteps = ComputeSteps {
 /// A part of a frame, recorded into a command buffer of its own (see
 /// `Renderer3D::draw`).
 #[derive(Clone, Copy, Debug)]
-pub(super) enum Part {
+#[doc(hidden)]
+pub enum Part {
     /// Compute passes and the sky texture.
     Prelude,
     /// A shadow cascade's runs `first..end`: big cascades are drawn in
@@ -88,7 +92,8 @@ pub(super) enum Part {
 
 impl Part {
     /// Its pass in [`passes::FRAME_PASSES`]: what it reads and writes.
-    pub(super) fn pass(self) -> usize {
+    #[doc(hidden)]
+    pub fn pass(self) -> usize {
         match self {
             Part::Prelude => passes::PRELUDE,
             Part::Shadow { .. } | Part::LightViews { .. } => passes::SHADOW,
@@ -101,21 +106,30 @@ impl Part {
         }
     }
 
-    pub(super) fn label(self) -> &'static str {
+    #[doc(hidden)]
+    pub fn label(self) -> &'static str {
         passes::FRAME_PASSES[self.pass()].name
     }
 }
 
 /// What every part of a frame is recorded with.
-pub(super) struct FrameParts<'a, 't> {
-    pub(super) view: &'a wgpu::TextureView,
-    pub(super) clear: wgpu::Color,
-    pub(super) textures: &'a dyn TextureTable,
-    pub(super) targets: &'a Targets,
-    pub(super) split: bool,
-    pub(super) time: &'a PassTimer<'a, 't>,
+#[doc(hidden)]
+pub struct FrameParts<'a, 't> {
+    #[doc(hidden)]
+    pub view: &'a wgpu::TextureView,
+    #[doc(hidden)]
+    pub clear: wgpu::Color,
+    #[doc(hidden)]
+    pub textures: &'a dyn TextureTable,
+    #[doc(hidden)]
+    pub targets: &'a Targets,
+    #[doc(hidden)]
+    pub split: bool,
+    #[doc(hidden)]
+    pub time: &'a PassTimer<'a, 't>,
     /// What the parts are checked against in debug builds (see `passes`).
-    pub(super) checks: frame_checks::FrameChecks,
+    #[doc(hidden)]
+    pub checks: frame_checks::FrameChecks,
 }
 
 /// Draws per shadow pass before a cascade is split into more passes, each
@@ -186,7 +200,8 @@ pub(super) const SHADOW_PASSES: [&str; 8] = [
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Kind {
+#[doc(hidden)]
+pub enum Kind {
     Shadow(usize),
     Prepass,
     /// Cut-out materials' prepass with alpha to coverage (multisampling).
@@ -227,7 +242,8 @@ pub(super) enum Kind {
 }
 
 impl Kind {
-    pub(super) fn pass(self) -> Pass {
+    #[doc(hidden)]
+    pub fn pass(self) -> Pass {
         match self {
             Kind::Shadow(_) => Pass::Shadow,
             Kind::Prepass | Kind::PrepassNormals => Pass::Prepass,
@@ -242,7 +258,8 @@ impl Kind {
     }
 
     /// Whether it draws see-through surfaces of the scene, far to near.
-    pub(super) fn see_through(self) -> bool {
+    #[doc(hidden)]
+    pub fn see_through(self) -> bool {
         matches!(self, Kind::Transparent | Kind::Covered | Kind::InFront)
     }
 
@@ -256,7 +273,8 @@ impl Renderer3D {
     /// The stencil operations of a pass on the scene depth: `None` while it
     /// has no stencil bits or for a read-only pass, else cleared to 0
     /// (`Some(true)`) or kept (`Some(false)`), and stored.
-    pub(super) fn stencil_ops(&self, clear: Option<bool>) -> Option<wgpu::Operations<u32>> {
+    #[doc(hidden)]
+    pub fn stencil_ops(&self, clear: Option<bool>) -> Option<wgpu::Operations<u32>> {
         let depth = clear.map(|clear| wgpu::Operations {
             load: if clear {
                 wgpu::LoadOp::Clear(super::SCENE_DEPTH_CLEAR)
@@ -661,7 +679,7 @@ impl Renderer3D {
     }
 
     /// [`frame_parts_into`](Self::frame_parts_into) a new list (tests).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn frame_parts(&self, split: bool) -> Vec<Part> {
         let mut parts = Vec::new();
         self.frame_parts_into(split, &mut parts);
@@ -748,8 +766,9 @@ impl Renderer3D {
     }
 
     /// How many passes draw into the light shadow atlas this frame (test hook).
-    #[cfg(test)]
-    pub(crate) fn light_shadow_passes(&self) -> usize {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn light_shadow_passes(&self) -> usize {
         self.frame_parts(self.splits_transparent())
             .iter()
             .filter(|p| match p {
@@ -761,7 +780,8 @@ impl Renderer3D {
     }
 
     /// Records one part of the frame (see [`draw`](Self::draw)).
-    pub(super) fn record(&self, part: Part, encoder: &mut wgpu::CommandEncoder, frame: &FrameParts<'_, '_>) {
+    #[doc(hidden)]
+    pub fn record(&self, part: Part, encoder: &mut wgpu::CommandEncoder, frame: &FrameParts<'_, '_>) {
         let FrameParts {
             clear,
             textures,
@@ -1640,7 +1660,8 @@ impl Renderer3D {
     /// after the opaque one, which binds the scene's color and depth: when
     /// a transparent surface reads the scene behind it, or a soft particle
     /// its depth.
-    pub(super) fn splits_transparent(&self) -> bool {
+    #[doc(hidden)]
+    pub fn splits_transparent(&self) -> bool {
         self.targets.as_ref().is_some_and(|t| t.refraction_active)
             || self.needs_scene()
             || self.particles.soft()

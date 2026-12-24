@@ -1,12 +1,10 @@
 //! What the renderer's pipeline cache did since the game started:
-//! [`Graphics::pipeline_stats`](crate::gfx::Graphics::pipeline_stats).
+//! `Graphics::pipeline_stats`.
 
 use std::sync::{Mutex, PoisonError};
 
-use crate::gfx::Graphics;
-
 /// The render pipeline cache's counters and timings, for debugging hitches
-/// and shader reloads ([`Graphics::pipeline_stats`](crate::gfx::Graphics::pipeline_stats)).
+/// and shader reloads (`Graphics::pipeline_stats`).
 ///
 /// Material shaders are built into a set of pipelines per variant (one-
 /// or double-sided, plain, crossfading or buffer-driven instances), and in
@@ -103,7 +101,8 @@ pub struct PipelineWarmup {
 
 impl PipelineWarmup {
     /// `built` of `total`.
-    pub(crate) fn of(built: usize, total: usize) -> Self {
+    #[doc(hidden)]
+    pub fn of(built: usize, total: usize) -> Self {
         Self { built, total }
     }
 }
@@ -152,14 +151,16 @@ pub struct PipelineManifest {
 impl PipelineManifest {
     const HEADER: &'static str = "ponko-pipelines 1";
 
-    pub(crate) fn new(mut entries: Vec<(u64, u8)>) -> Self {
+    #[doc(hidden)]
+    pub fn new(mut entries: Vec<(u64, u8)>) -> Self {
         entries.sort_unstable();
         entries.dedup();
         Self { entries }
     }
 
     #[cfg(feature = "3d")]
-    pub(crate) fn entries(&self) -> &[(u64, u8)] {
+    #[doc(hidden)]
+    pub fn entries(&self) -> &[(u64, u8)] {
         &self.entries
     }
 
@@ -243,30 +244,6 @@ impl PipelineStats {
     }
 }
 
-/// # Budgets and diagnostics: render pipelines
-impl Graphics {
-    /// What the render pipeline cache did since the game started: shaders
-    /// and pipelines alive, hits and misses, how long building them took,
-    /// and how many a hot reload threw away. All zero in headless runs.
-    ///
-    /// ```no_run
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx) {
-    /// let p = ctx.gfx.pipeline_stats();
-    /// if p.misses > 0 {
-    ///     eprintln!("{} pipeline builds inside frames; warm them while loading", p.misses);
-    /// }
-    /// # }
-    /// ```
-    #[must_use]
-    pub fn pipeline_stats(&self) -> PipelineStats {
-        match &self.renderer {
-            Some(renderer) if !self.headless => renderer.pipeline_stats(),
-            _ => PipelineStats::default(),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -287,7 +264,8 @@ mod tests {
 static SHADER: Mutex<String> = Mutex::new(String::new());
 
 /// The pipelines of the shader called `name` were just built.
-pub(crate) fn shader_built(name: &str) {
+#[doc(hidden)]
+pub fn shader_built(name: &str) {
     // The engine's own, which no game chose to use.
     if name == "built-in" {
         return;
@@ -299,7 +277,8 @@ pub(crate) fn shader_built(name: &str) {
 
 /// Puts the name [`shader_built`] was last given into `into`, and `into`,
 /// which is empty, where the next one goes.
-pub(crate) fn take_shader_built(into: &mut String) {
+#[doc(hidden)]
+pub fn take_shader_built(into: &mut String) {
     let mut last = SHADER.lock().unwrap_or_else(PoisonError::into_inner);
     std::mem::swap(into, &mut last);
 }

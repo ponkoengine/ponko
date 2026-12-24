@@ -31,14 +31,16 @@ pub(crate) const METAL_SETS: u32 = 32;
 pub(crate) const ENGINE_SETS: u32 = 28;
 
 /// Query sets held against a budget.
-pub(crate) struct Ledger {
+#[doc(hidden)]
+pub struct Ledger {
     budget: u32,
     held: Mutex<u32>,
     freed: Condvar,
 }
 
 impl Ledger {
-    pub(crate) const fn new(budget: u32) -> Self {
+    #[doc(hidden)]
+    pub const fn new(budget: u32) -> Self {
         Self {
             budget,
             held: Mutex::new(0),
@@ -63,7 +65,7 @@ impl Ledger {
                     return Ok(Lease {
                         ledger: Some(self),
                         gpu: None,
-                        #[cfg(test)]
+                        #[cfg(any(test, feature = "test-support"))]
                         counted: None,
                     });
                 }
@@ -92,7 +94,7 @@ impl Ledger {
     }
 
     /// Sets held now.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     fn held(&self) -> u32 {
         *self.held.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -103,14 +105,15 @@ static METAL: Ledger = Ledger::new(ENGINE_SETS);
 
 /// The right to hold one timestamp query set. Declare it after the set in
 /// a struct, so the set is dropped first.
-pub(crate) struct Lease {
+#[doc(hidden)]
+pub struct Lease {
     /// `None` on a backend without a known limit.
     ledger: Option<&'static Ledger>,
     /// The device that holds the set: the lease is given back once it has
     /// let go of the set (see the top).
     gpu: Option<(wgpu::Device, wgpu::Queue)>,
     /// Tests only: this thread's count of leases not yet given back.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     counted: Option<&'static std::sync::atomic::AtomicI32>,
 }
 
@@ -119,7 +122,7 @@ pub(crate) struct Lease {
 /// queue if it goes first.
 struct GiveBack {
     ledger: Option<&'static Ledger>,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     counted: Option<&'static std::sync::atomic::AtomicI32>,
 }
 
@@ -128,7 +131,7 @@ impl Drop for GiveBack {
         if let Some(ledger) = self.ledger {
             ledger.give_back();
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if let Some(counted) = self.counted {
             counted.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
         }
@@ -139,7 +142,7 @@ impl Drop for Lease {
     fn drop(&mut self) {
         let back = GiveBack {
             ledger: self.ledger,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             counted: self.counted,
         };
         let Some((device, queue)) = self.gpu.take() else {
@@ -154,7 +157,7 @@ impl Drop for Lease {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 thread_local! {
     /// Tests only: refuse at once instead of waiting, on this thread.
     static REFUSE_WHEN_FULL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -162,7 +165,7 @@ thread_local! {
 
 /// Tests only: on this thread, a set is refused as soon as the budget is
 /// used up, as in a game, instead of waiting for another test's.
-#[cfg(all(test, feature = "3d"))]
+#[cfg(all(any(test, feature = "test-support"), feature = "3d"))]
 pub(crate) fn refuse_when_full(on: bool) {
     REFUSE_WHEN_FULL.with(|r| r.set(on));
 }
@@ -170,14 +173,14 @@ pub(crate) fn refuse_when_full(on: bool) {
 /// How long a set waits for room: never in a game; in the engine's tests,
 /// long enough for the other tests to finish with theirs.
 fn wait() -> std::time::Duration {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     if !REFUSE_WHEN_FULL.with(std::cell::Cell::get) {
         return std::time::Duration::from_secs(30);
     }
     std::time::Duration::ZERO
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 thread_local! {
     /// Tests only: where this thread counts its leases not yet given back.
     static COUNTED: std::cell::Cell<Option<&'static std::sync::atomic::AtomicI32>> = const { std::cell::Cell::new(None) };
@@ -187,7 +190,8 @@ thread_local! {
 /// `queue`), for `what` (a timer's name, for the warning). `None`, after
 /// one warning, when the process already holds as many as the backend
 /// allows: the caller makes no set and goes without timing.
-pub(crate) fn lease(device: &wgpu::Device, queue: &wgpu::Queue, what: &str) -> Option<Lease> {
+#[doc(hidden)]
+pub fn lease(device: &wgpu::Device, queue: &wgpu::Queue, what: &str) -> Option<Lease> {
     lease_with(device, queue, Some(what))
 }
 
@@ -219,12 +223,12 @@ fn lease_with(device: &wgpu::Device, queue: &wgpu::Queue, what: Option<&str>) ->
         Lease {
             ledger: None,
             gpu: None,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             counted: None,
         }
     };
     lease.gpu = Some((device.clone(), queue.clone()));
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     {
         lease.counted = COUNTED.with(std::cell::Cell::get);
         if let Some(counted) = lease.counted {

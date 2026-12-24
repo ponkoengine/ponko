@@ -21,7 +21,8 @@ use super::{Renderer3D, ShaderPipelines, ShadowCache, build_effect, compose_effe
 use crate::three::{EFFECT_STAND_IN, ShaderDiagnostic, ShaderKind};
 
 /// The GPU's verdict on one scope.
-pub(super) enum Verdict {
+#[doc(hidden)]
+pub enum Verdict {
     /// Known: the error, if it rejected something.
     Ready(Option<String>),
     /// A browser's WebGPU hasn't answered yet.
@@ -50,7 +51,8 @@ fn poll_once<F: Future + ?Sized>(future: Pin<&mut F>) -> Poll<F::Output> {
 /// Ends `scope`: `Ok(error)` if the GPU answered now, else the verdict to
 /// check on later frames. `defer` (tests) hands even a known answer to
 /// later, as a browser's WebGPU does.
-pub(super) fn end_scope(scope: wgpu::ErrorScopeGuard, defer: bool) -> Result<Option<String>, Verdict> {
+#[doc(hidden)]
+pub fn end_scope(scope: wgpu::ErrorScopeGuard, defer: bool) -> Result<Option<String>, Verdict> {
     let mut future = Box::pin(scope.pop());
     let now = match poll_once(future.as_mut()) {
         Poll::Ready(error) => error.map(|e| e.to_string()),
@@ -71,7 +73,8 @@ type Previous = (Arc<ShaderPipelines>, super::shadow_cache::ShaderShadow);
 
 /// Which pipelines a check is about, and what to put back if the GPU
 /// rejects them (`None`: the shader was new; it gets a stand-in).
-pub(super) enum Swap {
+#[doc(hidden)]
+pub enum Swap {
     Material {
         new: Arc<ShaderPipelines>,
         old: Option<Previous>,
@@ -87,7 +90,8 @@ pub(super) enum Swap {
 }
 
 /// Pipelines in use whose GPU check hasn't come back.
-pub(super) struct PendingCheck {
+#[doc(hidden)]
+pub struct PendingCheck {
     /// The owning pipeline slot, or none after it was freed while another
     /// slot still shares the pipelines awaiting this verdict.
     pub id: Option<u32>,
@@ -130,7 +134,8 @@ pub struct LateShaderError {
 }
 
 /// The diagnostic for pipelines the GPU rejected: no place in the source.
-pub(super) fn rejected(name: &str, kind: ShaderKind, variant: &str, error: &str) -> Box<ShaderDiagnostic> {
+#[doc(hidden)]
+pub fn rejected(name: &str, kind: ShaderKind, variant: &str, error: &str) -> Box<ShaderDiagnostic> {
     let what = if kind == ShaderKind::Material {
         "pipelines"
     } else {
@@ -141,12 +146,13 @@ pub(super) fn rejected(name: &str, kind: ShaderKind, variant: &str, error: &str)
 
 impl Renderer3D {
     /// Whether to hand GPU verdicts to later frames even when known now.
-    pub(super) fn defer_checks(&self) -> bool {
-        #[cfg(test)]
+    #[doc(hidden)]
+    pub fn defer_checks(&self) -> bool {
+        #[cfg(any(test, feature = "test-support"))]
         {
             self.defer_checks
         }
-        #[cfg(not(test))]
+        #[cfg(not(any(test, feature = "test-support")))]
         {
             false
         }
@@ -266,7 +272,8 @@ impl Renderer3D {
     }
 
     /// Notes that shader `id`'s new pipelines are in use now.
-    pub(super) fn installed(&mut self, kind: ShaderKind, id: u32) {
+    #[doc(hidden)]
+    pub fn installed(&mut self, kind: ShaderKind, id: u32) {
         *self.shader_versions.entry((kind, id)).or_default() += 1;
     }
 
@@ -304,8 +311,9 @@ impl Renderer3D {
     }
 
     /// How many shaders wait on the GPU's verdict (for tests).
-    #[cfg(test)]
-    pub(crate) fn pending_shader_checks(&self) -> usize {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn pending_shader_checks(&self) -> usize {
         self.shader_checks.len()
     }
 }

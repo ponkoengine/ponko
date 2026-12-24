@@ -23,7 +23,8 @@ use std::borrow::Cow;
 /// What a material shader's `vertex` function reads that has a last-frame
 /// value: models drawn with it can move while their matrix holds still.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct VertexPast {
+#[doc(hidden)]
+pub struct VertexPast {
     /// The time (`frame.time`), or `drawing_last_frame()`.
     pub time: bool,
     /// A GPU buffer's elements (`items`).
@@ -37,11 +38,12 @@ impl VertexPast {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 thread_local! {
     /// Tests: shaders composed on this thread are not rewritten and have no
     /// still motion draws (the behaviour before), for negative controls.
-    pub(crate) static NO_VERTEX_PAST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    #[doc(hidden)]
+    pub static NO_VERTEX_PAST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Off for the whole process: the rendering baseline's control
@@ -51,15 +53,20 @@ static OFF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(f
 
 /// Turns the rewrite and the still motion draws off (`true`) for shaders
 /// made from now on and every frame: what the renderer did before them.
-#[cfg(all(not(target_arch = "wasm32"), any(test, feature = "bench-internals")))]
-pub(super) fn set_off(off: bool) {
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    any(test, feature = "test-support", feature = "bench-internals")
+))]
+#[doc(hidden)]
+pub fn set_off(off: bool) {
     OFF.store(off, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// Whether the rewrite and the still motion draws are off: for the
 /// rendering baseline's control, or on this thread (test controls).
-pub(super) fn disabled() -> bool {
-    #[cfg(test)]
+#[doc(hidden)]
+pub fn disabled() -> bool {
+    #[cfg(any(test, feature = "test-support"))]
     if NO_VERTEX_PAST.get() {
         return true;
     }

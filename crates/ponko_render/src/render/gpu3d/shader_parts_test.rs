@@ -2,6 +2,7 @@
 //! `Shaders::set_parts`): the sun shadows' tent filters and the read of the
 //! light shafts' own pass. Without them the shader still compiles, its lines
 //! stay where they were, and nothing else changes.
+
 use super::pipeline_cache::Features;
 use super::shaders::{compose_shader_storage, with_device_parts};
 

@@ -137,7 +137,7 @@ pub struct Precipitation {
     /// The height (world y, in the game's coordinates) nothing falls from
     /// above: a cloud base, or the top of a valley's fog. Infinite (the
     /// default) falls from everywhere above. It moves with the origin
-    /// ([`origin::shift`](crate::origin::shift)).
+    /// (`origin::shift`).
     pub top: f32,
     /// Seconds of falling at intensity 1 that take [`Weather::wetness`]
     /// (rain) or [`Weather::snow_cover`] (snow) from 0 to 1.
@@ -162,7 +162,7 @@ pub struct Precipitation {
     /// coordinates), which [`height_fade`](Self::height_fade) is measured
     /// from. 0 by default; a game over hills sets it from its terrain each
     /// frame. It moves with the origin
-    /// ([`origin::shift`](crate::origin::shift)).
+    /// (`origin::shift`).
     pub ground: f32,
     /// The camera's heights above [`ground`](Self::ground), in metres, over
     /// which the drops round the camera thin out to none (from `x` to `y`)
@@ -290,7 +290,8 @@ impl Precipitation {
 
     /// Moves [`top`](Self::top) and the [`cover`](Self::cover) with an
     /// origin shift of `delta`.
-    pub(crate) fn shift_origin(&mut self, delta: Vec3) {
+    #[doc(hidden)]
+    pub fn shift_origin(&mut self, delta: Vec3) {
         self.top -= delta.y;
         self.ground -= delta.y;
         if let Some(c) = &mut self.cover {
@@ -365,7 +366,7 @@ const MIN_RADIUS: f32 = 0.5;
 /// moves it with the camera by changing [`corner`](Self::corner) copies no
 /// heights, and the renderer uploads them again only when they are another
 /// grid. Like everything else in the game's coordinates the grid moves
-/// with the origin ([`origin::shift`](crate::origin::shift) moves `corner`
+/// with the origin (`origin::shift` moves `corner`
 /// and `base`).
 ///
 /// ```
@@ -489,7 +490,7 @@ impl PrecipitationCover {
 /// nearest of them carries on, as past the grid's edge. A spacing of a few
 /// hundred metres covers what a camera sees of weather; a game with a
 /// larger map moves nothing: the window follows each camera. The amounts
-/// are shared (an `Arc`), and [`origin::shift`](crate::origin::shift)
+/// are shared (an `Arc`), and `origin::shift`
 /// moves [`corner`](Self::corner).
 ///
 /// ```
@@ -610,7 +611,8 @@ pub(crate) const MAP_WINDOW: usize = 16;
 /// uniform holds it (`weather_map` and `weather_amounts` in `mesh.wgsl`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[cfg_attr(not(feature = "window"), allow(dead_code))]
-pub(crate) struct MapWindow {
+#[doc(hidden)]
+pub struct MapWindow {
     /// [0]: the window's first point (x, z), 1 / spacing, 1 with a map (0:
     /// the same everywhere); [1]: its points along x and z, 0, 0.
     pub area: [[f32; 4]; 2],
@@ -631,7 +633,8 @@ impl Default for MapWindow {
 impl MapWindow {
     /// The points of `p`'s map nearest `camera` (game coordinates), or none
     /// without a map (or without precipitation).
-    pub(crate) fn around(p: Option<&Precipitation>, camera: Vec3) -> Self {
+    #[doc(hidden)]
+    pub fn around(p: Option<&Precipitation>, camera: Vec3) -> Self {
         let mut w = Self::default();
         let Some(map) = p.and_then(|p| p.map.as_ref()).filter(|m| m.usable()) else {
             return w;
@@ -666,7 +669,7 @@ impl MapWindow {
 /// What the rain and snow have done so far: how hard it falls now, and how
 /// wet and how snowy the ground is. The engine advances it once a frame
 /// (with the particles, at the end of
-/// [`Phase::Animate`](crate::game::Phase::Animate)) from
+/// `Phase::Animate`) from
 /// [`SceneSettings::precipitation`](crate::render::SceneSettings::precipitation),
 /// and material shaders read it as `ponko_weather()` (intensity, wetness,
 /// snow cover, 0). It is [`SceneSettings::weather`](crate::render::SceneSettings::weather)
@@ -762,7 +765,8 @@ impl Weather {
 
     /// What material shaders read as `ponko_weather()`: intensity, wetness,
     /// snow cover, and 0.
-    pub(crate) fn shader_values(&self) -> [f32; 4] {
+    #[doc(hidden)]
+    pub fn shader_values(&self) -> [f32; 4] {
         let unit = |v: f32| if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 };
         [unit(self.intensity), unit(self.wetness), unit(self.snow_cover), 0.0]
     }
@@ -781,7 +785,8 @@ pub(crate) const SPEEDS: [f32; 4] = [0.82, 0.94, 1.06, 1.18];
 /// number is smaller than a box.
 #[derive(Debug, Clone)]
 #[cfg_attr(not(feature = "window"), allow(dead_code))]
-pub(crate) struct PrecipitationDraw {
+#[doc(hidden)]
+pub struct PrecipitationDraw {
     /// Rain (0) or snow (1).
     pub snow: bool,
     /// The drops round the camera ([0]) and the distant layer ([1]).
@@ -808,7 +813,8 @@ pub(crate) struct PrecipitationDraw {
 /// every `side` metres, drawn in the box of that side round `center`.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 #[cfg_attr(not(feature = "window"), allow(dead_code))]
-pub(crate) struct PrecipitationLayer {
+#[doc(hidden)]
+pub struct PrecipitationLayer {
     /// Particles to draw (the last fades by the fraction; 0: none).
     pub drawn: f32,
     /// The box's side, in metres.
@@ -841,7 +847,8 @@ impl PrecipitationDraw {
     /// What to draw of `p` with `weather` for `camera` (the game's
     /// coordinates) with the world's origin at `origin`; `None` when
     /// nothing shows.
-    pub(crate) fn new(p: &Precipitation, weather: &Weather, camera: &super::Camera3D, origin: DVec3) -> Option<Self> {
+    #[doc(hidden)]
+    pub fn new(p: &Precipitation, weather: &Weather, camera: &super::Camera3D, origin: DVec3) -> Option<Self> {
         let (fov_y, rotation, camera) = (camera.fov_y, camera.rotation, camera.position);
         let s = p.sanitized();
         let drawn = weather.intensity * s.count as f32;
@@ -914,7 +921,8 @@ impl PrecipitationDraw {
     }
 
     /// Instances the draw has: every particle with any part shown.
-    pub(crate) fn instances(&self) -> u32 {
+    #[doc(hidden)]
+    pub fn instances(&self) -> u32 {
         self.near_instances() + self.layers[1].drawn.ceil() as u32
     }
 }
@@ -934,14 +942,14 @@ impl NextDown for f64 {
 /// Where a particle is, relative to the camera: what the vertex shader
 /// works out for particle `i` (the hash and wrapping of
 /// `precipitation.wgsl`), for tests on the CPU.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) fn particle_at(draw: &PrecipitationDraw, i: u32) -> Vec3 {
     layer_particle_at(&draw.layers[0], i, 0)
 }
 
 /// [`particle_at`] for particle `i` of layer `layer` (0 near, 1 distant):
 /// relative to the camera.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) fn layer_particle_at(l: &PrecipitationLayer, i: u32, layer: u32) -> Vec3 {
     let h = hash3(if layer == 0 { i } else { i ^ DISTANT_SALT });
     let class = (i % 4) as usize;
@@ -953,11 +961,11 @@ pub(crate) fn layer_particle_at(l: &PrecipitationLayer, i: u32, layer: u32) -> V
 
 /// The distant layer's particles hash `i ^ DISTANT_SALT`, so they aren't
 /// the near ones scaled up (as `precipitation.wgsl` has it).
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 const DISTANT_SALT: u32 = 0x2545_f491;
 
 /// The shader's per-particle hash: three numbers in 0..1 from `i`.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) fn hash3(i: u32) -> Vec3 {
     let mut h = Vec3::ZERO;
     for (k, salt) in [0x9e37_79b9u32, 0x85eb_ca6b, 0xc2b2_ae35].into_iter().enumerate() {
@@ -967,7 +975,7 @@ pub(crate) fn hash3(i: u32) -> Vec3 {
 }
 
 /// The PCG hash (as `precipitation.wgsl`'s `precip_pcg`).
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 fn pcg(v: u32) -> u32 {
     let state = v.wrapping_mul(747_796_405).wrapping_add(2_891_336_453);
     let word = ((state >> ((state >> 28) + 4)) ^ state).wrapping_mul(277_803_737);

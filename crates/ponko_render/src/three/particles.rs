@@ -1,8 +1,9 @@
 //! CPU particle pools and lifetime curves. Pools retain their storage between frames.
+
 use super::{Camera3D, Transform3D, linear};
 use crate::color::Color;
 use crate::error::OrPanic as _;
-use crate::render::{InstanceBatch, InstanceBatchOptions, Mesh};
+use crate::render::Mesh;
 use crate::{random::Rng, texture::Texture};
 use glam::{Mat4, Quat, Vec3};
 use ponko_base::particle_noise::{Field, unit_vector, warm_up};
@@ -464,7 +465,8 @@ impl ParticleSettings3D {
         self
     }
 
-    pub(crate) fn timing(&self) -> Timing {
+    #[doc(hidden)]
+    pub fn timing(&self) -> Timing {
         Timing {
             rate: self.rate,
             burst: self.burst,
@@ -490,8 +492,10 @@ type Particle = ponko_base::particles::Particle<Vec3>;
 /// ```
 #[derive(Debug, Component)]
 pub struct ParticleEmitter3D {
-    settings: ParticleSettings3D,
-    pub(crate) particles: Vec<Particle>,
+    #[doc(hidden)]
+    pub settings: ParticleSettings3D,
+    #[doc(hidden)]
+    pub particles: Vec<Particle>,
     rng: Rng,
     emission: Emission,
     /// Seconds simulated: where the turbulence field has scrolled to.
@@ -547,7 +551,8 @@ impl ParticleEmitter3D {
     }
 
     /// What [`new`](Self::new) would panic about, if anything.
-    pub(crate) fn check(s: &ParticleSettings3D) -> Result<(), String> {
+    #[doc(hidden)]
+    pub fn check(s: &ParticleSettings3D) -> Result<(), String> {
         validate(
             [s.lifetime, s.speed, s.size, s.rotation, s.spin],
             &s.timing(),
@@ -619,7 +624,7 @@ impl ParticleEmitter3D {
     /// it has emitted something, emits no more by itself, and the last
     /// particle had its time. An emitter that loops goes some time after
     /// [`stop`](Self::stop). For an effect that plays once
-    /// [`Ctx::play_effect`](crate::ctx::Ctx::play_effect) is shorter.
+    /// `Ctx::play_effect` is shorter.
     ///
     /// The simulation counts that time, so the entity goes in the same tick
     /// on every machine, and in a run without a window too.
@@ -640,9 +645,10 @@ impl ParticleEmitter3D {
         self
     }
 
-    /// An emitter for [`Ctx::play_effect`](crate::ctx::Ctx::play_effect),
+    /// An emitter for `Ctx::play_effect`,
     /// with its particles in `pool`.
-    pub(crate) fn effect(settings: &ParticleSettings3D, seed: u64, pool: Vec<Particle>) -> Self {
+    #[doc(hidden)]
+    pub fn effect(settings: &ParticleSettings3D, seed: u64, pool: Vec<Particle>) -> Self {
         let mut settings = settings.clone();
         settings.looping = false;
         Self {
@@ -655,19 +661,22 @@ impl ParticleEmitter3D {
     }
 
     /// Whether [`then_despawn`](Self::then_despawn) was asked for.
-    pub(crate) fn then_despawns(&self) -> bool {
+    #[doc(hidden)]
+    pub fn then_despawns(&self) -> bool {
         self.emission.then_despawn
     }
 
     /// Whether the entity is to go, one simulation tick of `dt` seconds on.
-    pub(crate) fn ends(&mut self, dt: f64) -> bool {
+    #[doc(hidden)]
+    pub fn ends(&mut self, dt: f64) -> bool {
         let s = &self.settings;
         self.emission.then_despawn && self.emission.tick(dt, &s.timing(), s.lifetime.1)
     }
 
     /// Moves world-space particles by `-delta` (see `origin::shift`);
     /// local ones follow their entity already.
-    pub(crate) fn shift_origin(&mut self, delta: Vec3) {
+    #[doc(hidden)]
+    pub fn shift_origin(&mut self, delta: Vec3) {
         if self.settings.space == ParticleSpace3D::World {
             for p in &mut self.particles {
                 p.position -= delta;
@@ -885,7 +894,8 @@ fn spawn_shape(shape: ParticleShape3D, rng: &mut Rng) -> (Vec3, Vec3) {
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
-pub(crate) struct ParticleInstance {
+#[doc(hidden)]
+pub struct ParticleInstance {
     pub position_size: [f32; 4],
     pub color: [f32; 4],
     pub rotation_sheet: [f32; 4],
@@ -894,7 +904,8 @@ pub(crate) struct ParticleInstance {
     pub params: [f32; 4],
 }
 #[derive(Clone, Copy)]
-pub(crate) struct ParticleRun {
+#[doc(hidden)]
+pub struct ParticleRun {
     pub first: u32,
     pub count: u32,
     pub texture: Option<u32>,
@@ -902,14 +913,18 @@ pub(crate) struct ParticleRun {
 }
 /// One emitter's particles in [`ParticleFrame::staged`] this frame.
 #[derive(Clone, Copy)]
-struct Staged {
+#[doc(hidden)]
+pub struct Staged {
     first: u32,
-    count: u32,
-    texture: Option<u32>,
+    #[doc(hidden)]
+    pub count: u32,
+    #[doc(hidden)]
+    pub texture: Option<u32>,
     blend: ParticleBlend3D,
 }
 #[derive(Default)]
-pub(crate) struct ParticleFrame {
+#[doc(hidden)]
+pub struct ParticleFrame {
     /// Every particle, far to near: what is drawn.
     pub instances: Vec<ParticleInstance>,
     /// Each of `instances`' view depth along the camera's forward, as it
@@ -935,7 +950,8 @@ pub(crate) struct ParticleFrame {
     pub texts: super::text_frame::TextFrame,
     /// Each emitter's particles, emitter by emitter, and where they are.
     staged: Vec<ParticleInstance>,
-    emitters: Vec<Staged>,
+    #[doc(hidden)]
+    pub emitters: Vec<Staged>,
     /// What is sorted: an alpha particle (its emitter and index in
     /// `staged`) or a whole additive emitter (index `u32::MAX`), and its
     /// view depth.
@@ -945,81 +961,11 @@ pub(crate) struct ParticleFrame {
     /// The sort's second buffer (see `depth_sort`).
     scratch: Vec<u64>,
 }
-/// All particles that show one model, in one batch that is filled again
-/// every frame.
-struct ModelBatch {
-    mesh: Mesh,
-    /// Made with the first particle.
-    batch: Option<InstanceBatch>,
-    transforms: Vec<Mat4>,
-    colors: Vec<Color>,
-}
-
-/// The models of the particles that are models.
-#[derive(Default)]
-pub(crate) struct ModelParticles(Vec<ModelBatch>);
-
-impl ModelParticles {
-    /// Puts the models of every emitter where its particles are.
-    pub fn follow(&mut self, world: &World, gfx: &mut crate::gfx::Graphics) {
-        for of in &mut self.0 {
-            of.transforms.clear();
-            of.colors.clear();
-        }
-        let emitters = world.query_ref::<(&ParticleEmitter3D, &Transform3D)>();
-        for (emitter, t) in emitters.filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>().iter() {
-            let Some(mesh) = emitter.settings.mesh.filter(|_| !emitter.particles.is_empty()) else {
-                continue;
-            };
-            let at = self.0.iter().position(|of| of.mesh == mesh).unwrap_or_else(|| {
-                self.0.push(ModelBatch {
-                    mesh,
-                    batch: None,
-                    transforms: Vec::new(),
-                    colors: Vec::new(),
-                });
-                self.0.len() - 1
-            });
-            let of = &mut self.0[at];
-            for p in &emitter.particles {
-                let (at, color) = emitter.model_at(p, t);
-                of.transforms.push(at);
-                of.colors.push(color);
-            }
-        }
-        self.0.retain_mut(|of| {
-            let batch = match of.batch {
-                Some(batch) => batch,
-                None if !gfx.can_be_a_particle(of.mesh) => return false,
-                None => {
-                    let options = InstanceBatchOptions::default().with_cell_size(1000.0);
-                    *of.batch.insert(gfx.create_instance_batch(of.mesh, &[], options))
-                }
-            };
-            if of.transforms.is_empty() && gfx.instance_batch_len(batch) == Some(0) {
-                return true;
-            }
-            let there = gfx.update_instance_batch_colors(batch, &of.transforms, &of.colors);
-            if !there {
-                // The game freed the model.
-                gfx.free(batch);
-            }
-            there
-        });
-    }
-}
-
-impl crate::gfx::Graphics {
-    /// Whether `mesh` is there and has no skeleton.
-    fn can_be_a_particle(&self, mesh: Mesh) -> bool {
-        let skin = self.assets3d.skins.get(mesh.slot() as usize);
-        skin.is_none_or(Option::is_none) && self.assets3d.live_bounds(mesh.id).is_some()
-    }
-}
 
 impl ParticleEmitter3D {
     /// Where the model of particle `p` is, and its color.
-    fn model_at(&self, p: &Particle, t: &Transform3D) -> (Mat4, Color) {
+    #[doc(hidden)]
+    pub fn model_at(&self, p: &Particle, t: &Transform3D) -> (Mat4, Color) {
         let s = &self.settings;
         let local = s.space == ParticleSpace3D::Local;
         let age = p.age / p.lifetime;
@@ -1197,10 +1143,11 @@ impl ParticleFrame {
         }
     }
 }
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl ParticleEmitter3D {
     /// An emitter of `settings` whose particles stand still at `points`.
-    pub(crate) fn at_points_for_test(settings: ParticleSettings3D, points: &[Vec3]) -> Self {
+    #[doc(hidden)]
+    pub fn at_points_for_test(settings: ParticleSettings3D, points: &[Vec3]) -> Self {
         let mut e = Self::new(ParticleSettings3D {
             rate: 0.0,
             burst: points.len(),
@@ -1361,25 +1308,6 @@ mod tests {
             assert!(p.abs().cmple(Vec3::new(1.0, 2.0, 3.0)).all());
             assert_eq!(d, Vec3::Y);
         }
-    }
-
-    #[test]
-    fn particles_headless_skips_visual_frame_simulation() {
-        let mut world = crate::game::Game::new("particles test", 1, 1).run_headless_with(2, |ctx| {
-            ctx.world.spawn((
-                Transform3D::default(),
-                ParticleEmitter3D::new(ParticleSettings3D {
-                    rate: 0.0,
-                    burst: 3,
-                    ..Default::default()
-                }),
-            ));
-        });
-        let mut count = 0;
-        world
-            .query::<&ParticleEmitter3D>()
-            .for_each(|e| count += e.live_count());
-        assert_eq!(count, 0);
     }
 
     #[test]

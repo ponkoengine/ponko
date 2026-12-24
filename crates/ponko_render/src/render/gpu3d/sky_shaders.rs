@@ -13,12 +13,14 @@ use crate::render::{ShaderDiagnostic, ShaderKind};
 const SKY_SHADER_MAIN: &str = include_str!("../sky_shader.wgsl");
 
 /// The variant name sky shader errors report.
-pub(crate) const SKY_VARIANT: &str = "sky shader";
+#[doc(hidden)]
+pub const SKY_VARIANT: &str = "sky shader";
 
 /// A whole sky shader from the game's `sky` function: the mesh prelude,
 /// the built-in sky's helpers (stars, the sun's disk, fog), the game's
 /// code, the entry points.
-pub(crate) fn compose_sky(user: &str) -> String {
+#[doc(hidden)]
+pub fn compose_sky(user: &str) -> String {
     let mut source = String::with_capacity(MESH_PRELUDE.len() + SKY.len() + user.len() + SKY_SHADER_MAIN.len() + 100);
     source.push_str(MESH_PRELUDE);
     source.push('\n');
@@ -40,7 +42,8 @@ struct SkyPipelines {
 }
 
 /// Every sky shader the game made, by id (`None` once freed).
-pub(super) struct SkyShaders {
+#[doc(hidden)]
+pub struct SkyShaders {
     /// The sky texture pass's layout (the shadow frames' bind group).
     lut_layout: wgpu::PipelineLayout,
     shaders: Vec<Option<SkyPipelines>>,
@@ -349,45 +352,51 @@ impl Renderer3D {
     /// Tests: makes the cloud passes march every pixel each frame whatever
     /// the preset (the presets' cost before the interleaved march), once
     /// they are made. Returns whether they are.
-    #[cfg(test)]
-    pub(crate) fn set_full_cloud_march(&mut self, on: bool) -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn set_full_cloud_march(&mut self, on: bool) -> bool {
         self.clouds.as_deref_mut().map(|c| c.full_march = on).is_some()
     }
 
     /// Moves the volumetric clouds' billows by `by` alone (for tests: what
     /// an origin shift did to them before they followed it, 0.3 times the
     /// shift).
-    #[cfg(test)]
-    pub(crate) fn nudge_billows(&mut self, by: glam::Vec2) {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn nudge_billows(&mut self, by: glam::Vec2) {
         self.billow_drift += by;
     }
 
     /// Whether this renderer's device marches the kit's volumetric clouds
     /// (for tests): not a WebGL2-class device, which draws the flat layer
     /// (also when `PONKO_GPU_TIER=webgl2` forces WebGL2's limits).
-    #[cfg(test)]
-    pub(crate) fn marches_clouds(device: &wgpu::Device) -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn marches_clouds(device: &wgpu::Device) -> bool {
         volumetric_clouds(device)
     }
 
     /// The size of the cloud trace drawn last frame (for tests).
-    #[cfg(test)]
-    pub(crate) fn cloud_trace_size(&self) -> Option<(u32, u32)> {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn cloud_trace_size(&self) -> Option<(u32, u32)> {
         let (trace, _) = self.clouds.as_deref()?.images()?;
         Some((trace.width(), trace.height()))
     }
 
     /// Whether anything of the sky kit was made: its sky pipelines or its
     /// cloud passes (for tests: none until a game turns the kit on).
-    #[cfg(test)]
-    pub(crate) fn kit_made(&self) -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn kit_made(&self) -> bool {
         self.clouds.is_some() || self.sky_shaders.kit.is_some()
     }
 
     /// The cloud shadow map as last drawn, row by row (for tests): how
     /// much sunlight gets through, 0..1, per texel.
-    #[cfg(test)]
-    pub(crate) fn cloud_shadow_map(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Vec<f32> {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn cloud_shadow_map(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Vec<f32> {
         let side = crate::three::CLOUD_SHADOW_TEXELS;
         let row = side * 8;
         let readback = device.create_buffer(&wgpu::BufferDescriptor {
@@ -432,7 +441,8 @@ impl Renderer3D {
 
     /// Whether this frame draws the cloud shadow map and the volumetric
     /// clouds (main view only).
-    pub(super) fn kit_passes(&self) -> (bool, bool) {
+    #[doc(hidden)]
+    pub fn kit_passes(&self) -> (bool, bool) {
         match self.clouds.as_deref().filter(|_| self.kit.is_some() && !self.extra) {
             Some(c) => (c.shadows, c.volumetric && c.has_volume()),
             None => (false, false),
@@ -447,7 +457,7 @@ fn volumetric_clouds(device: &wgpu::Device) -> bool {
 }
 
 /// A half float's value (tests read the HDR atlas back with it).
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 fn f16_to_f32(h: u16) -> f32 {
     let sign = if h & 0x8000 != 0 { -1.0 } else { 1.0 };
     let exponent = i32::from((h >> 10) & 0x1f);

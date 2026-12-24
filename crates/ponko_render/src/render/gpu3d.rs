@@ -72,103 +72,103 @@ mod compute_fragment;
 mod crowds;
 mod custom_passes;
 mod depth_copy;
-mod draw_order;
-mod effects;
-mod frame;
-mod frame_checks;
-mod history;
-mod instances;
-mod lists;
-pub(super) mod material_input_rules;
+#[doc(hidden)]
+pub mod draw_order;
+#[doc(hidden)]
+pub mod effects;
+#[doc(hidden)]
+pub mod frame;
+#[doc(hidden)]
+pub mod frame_checks;
+#[doc(hidden)]
+pub mod history;
+#[doc(hidden)]
+pub mod instances;
+#[doc(hidden)]
+pub mod lists;
+#[doc(hidden)]
+pub mod material_input_rules;
 mod material_inputs;
 mod mesh_arena;
-mod passes;
-#[cfg(test)]
-pub(crate) use frame_checks::{depth_after_opaque, last_features};
-#[cfg(test)]
-pub(crate) use passes::Features as FrameFeatures;
-pub(in crate::render) use passes::mark as mark_step;
-mod origin_shift;
-mod pipeline_cache;
-mod post;
-mod prepare;
-mod reactive;
-mod record;
-#[cfg(all(
-    not(target_arch = "wasm32"),
-    any(all(test, feature = "gpu-tests"), feature = "bench-internals")
-))]
-mod record_bench;
-#[cfg(all(
-    not(target_arch = "wasm32"),
-    any(all(test, feature = "gpu-tests"), feature = "bench-internals")
-))]
-pub use record_bench::{RecordBench, RecordScene};
-#[cfg(all(
-    not(target_arch = "wasm32"),
-    any(all(test, feature = "gpu-tests"), feature = "bench-internals")
-))]
-mod lod_bench;
-#[cfg(all(
-    not(target_arch = "wasm32"),
-    any(all(test, feature = "gpu-tests"), feature = "bench-internals")
-))]
-pub use lod_bench::{LodBench, LodFrame, LodMemory, LodPath, LodScene};
-#[cfg(all(
-    not(target_arch = "wasm32"),
-    any(all(test, feature = "gpu-tests"), feature = "bench-internals")
-))]
-mod scene_bench;
-#[cfg(all(
-    not(target_arch = "wasm32"),
-    any(all(test, feature = "gpu-tests"), feature = "bench-internals")
-))]
-pub use scene_bench::{SceneBench, SceneFrame, SceneKind, SceneSetup};
+#[doc(hidden)]
+pub mod passes;
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub use frame_checks::{depth_after_opaque, last_features};
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub use passes::Features as FrameFeatures;
+#[doc(hidden)]
+pub use passes::mark as mark_step;
 #[cfg(test)]
 mod cook_shader_parts_test;
-mod resources;
-#[cfg(test)]
-pub(in crate::render) mod shader_namespace_test;
+mod origin_shift;
+#[doc(hidden)]
+pub mod pipeline_cache;
+#[doc(hidden)]
+pub mod post;
+mod prepare;
+mod reactive;
+#[doc(hidden)]
+pub mod record;
+#[doc(hidden)]
+pub mod resources;
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub mod shader_namespace_test;
 #[cfg(test)]
 mod shader_parts_test;
 /// The bytes of one mesh corner on the GPU, for cost reports.
-#[cfg(test)]
-pub(crate) const VERTEX_SIZE: usize = size_of::<resources::Vertex>();
-mod screen_space;
-mod shader_checks;
-mod shaders;
-mod shadow_cache;
-mod shadows;
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub const VERTEX_SIZE: usize = size_of::<resources::Vertex>();
+#[doc(hidden)]
+pub mod screen_space;
+#[doc(hidden)]
+pub mod shader_checks;
+#[doc(hidden)]
+pub mod shaders;
+#[doc(hidden)]
+pub mod shadow_cache;
+#[doc(hidden)]
+pub mod shadows;
 mod shafts;
-mod sky_shaders;
+#[doc(hidden)]
+pub mod sky_shaders;
 mod terrain_height;
-pub(crate) use sky_shaders::{SKY_VARIANT, compose_sky};
-#[cfg(all(test, feature = "gpu-tests"))]
-pub(in crate::render) mod sky_render_test;
-mod stencil;
-#[cfg(all(test, feature = "gpu-tests"))]
-mod stencil_render_test;
+#[doc(hidden)]
+pub use sky_shaders::{SKY_VARIANT, compose_sky};
+#[doc(hidden)]
+pub mod stencil;
 mod target_mips;
-mod targets;
-mod variants;
-mod vertex_motion;
+#[doc(hidden)]
+pub mod targets;
+#[doc(hidden)]
+pub mod variants;
+#[doc(hidden)]
+pub mod vertex_motion;
 mod view_model;
 mod views;
 use super::capabilities::GpuLimits;
 use crate::render::gpu3d::material_input_rules::MaterialInputMode;
 use crate::render::traffic::{self, Counted, MAX_WRITES, MIRRORED, Mirror, NewBuffer, Synced, Upload};
-#[cfg(test)]
-pub(crate) use draw_order::SeeThrough;
-pub(crate) use draw_order::StateChanges;
-#[cfg(test)]
-pub(super) use draw_order::place_particles;
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub use draw_order::SeeThrough;
+#[doc(hidden)]
+pub use draw_order::StateChanges;
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub use draw_order::place_particles;
 use effects::{EffectPass, Effects};
 use frame::*;
 use history::History;
-#[cfg(test)]
-pub(crate) use history::HistoryReset;
-#[cfg(test)]
-pub(crate) use instances::{BatchPath, Route};
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub use history::HistoryReset;
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub use instances::{BatchPath, Route};
 use instances::{Batching, Culling, StaticBatch};
 use lists::FrameLists;
 use pipeline_cache::Features;
@@ -177,20 +177,22 @@ use post::{PostChain, PostTargets};
 use record::*;
 use resources::*;
 use screen_space::ScreenSpace;
-pub(crate) use shader_checks::LateShaderError;
+#[doc(hidden)]
+pub use shader_checks::LateShaderError;
 use shader_checks::{Swap, end_scope, rejected};
-pub(crate) use shaders::*;
+#[doc(hidden)]
+pub use shaders::*;
 use shadow_cache::ShadowCache;
 use shadows::ShadowMaps;
 use std::ops::Range;
 use std::sync::atomic::Ordering;
-pub(in crate::render) use targets::*;
-pub(crate) use variants::{Instancing, Pass, PipelineRole, ShaderVariant, Sides};
+#[doc(hidden)]
+pub use targets::*;
+#[doc(hidden)]
+pub use variants::{Instancing, Pass, PipelineRole, ShaderVariant, Sides};
 
 use glam::{Mat4, Vec3};
 
-#[cfg(test)]
-use super::gpu::GpuTexture;
 use super::gpu_textures::TextureTable;
 use super::lights::LightTextures;
 use super::taa::{self, Taa};
@@ -206,7 +208,8 @@ use crate::three::{
 use crate::three::{Frame3D, MaterialOverride, Scene3D};
 use crate::three::{ShaderDiagnostic, ShaderKind};
 
-const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+#[doc(hidden)]
+pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// The scene depth is reverse-Z (`three::reverse_z_perspective`): the near
 /// plane at 1, the far plane (and the sky) at 0, so it starts cleared to 0
 /// and nearer means greater. Shadow maps keep standard depth (cleared to 1,
@@ -216,22 +219,25 @@ const SCENE_DEPTH_CLEAR: f32 = 0.0;
 const SCENE_DEPTH_NEARER: wgpu::CompareFunction = wgpu::CompareFunction::Greater;
 /// The scene depth's test for what only reads it (the sky at the far
 /// plane, particles): as near or nearer.
-const SCENE_DEPTH_NEARER_OR_EQUAL: wgpu::CompareFunction = wgpu::CompareFunction::GreaterEqual;
+#[doc(hidden)]
+pub const SCENE_DEPTH_NEARER_OR_EQUAL: wgpu::CompareFunction = wgpu::CompareFunction::GreaterEqual;
 /// What [`SCENE_DEPTH_NEARER`] leaves out.
 const SCENE_DEPTH_HIDDEN: wgpu::CompareFunction = wgpu::CompareFunction::LessEqual;
 /// The usage the sun's shadow map adds in tests, so they can read it back
 /// (`Renderer3D::shadow_map_bytes`); otherwise none.
-const SHADOW_READBACK: wgpu::TextureUsages = if cfg!(test) {
+const SHADOW_READBACK: wgpu::TextureUsages = if cfg!(any(test, feature = "test-support")) {
     wgpu::TextureUsages::COPY_SRC
 } else {
     wgpu::TextureUsages::empty()
 };
 /// The lit frame before tone mapping: light brighter than white survives.
-pub(super) const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+#[doc(hidden)]
+pub const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// Samples per pixel: smooth edges.
 /// Whether this GPU can multisample scene color, depth and velocity `samples`
 /// times (nonstandard counts also require adapter-specific format features). 4 always works (WebGPU guarantees it).
-pub(crate) fn multisamples(adapter: &wgpu::Adapter, samples: u32) -> bool {
+#[doc(hidden)]
+pub fn multisamples(adapter: &wgpu::Adapter, samples: u32) -> bool {
     [DEPTH_FORMAT, HDR_FORMAT, taa::VELOCITY_FORMAT].iter().all(|&f| {
         adapter
             .get_texture_format_features(f)
@@ -287,9 +293,11 @@ mod array_layer_tests {
 }
 
 #[path = "skinning.rs"]
-mod skinning;
+#[doc(hidden)]
+pub mod skinning;
 
-const SKY: &str = include_str!("sky.wgsl");
+#[doc(hidden)]
+pub const SKY: &str = include_str!("sky.wgsl");
 /// The sky texture: every direction around the camera.
 const SKY_SIZE: (u32, u32) = (256, 128);
 
@@ -307,42 +315,51 @@ const BLOOM_MIPS: u32 = 7;
 const BLOOM_SCATTER: f64 = 0.7;
 
 /// (mesh, first instance, count): one instanced draw of a mesh.
-type Run = (u32, u32, u32);
+#[doc(hidden)]
+pub type Run = (u32, u32, u32);
 
 /// What `Renderer3D::prepare` needs for a frame.
-pub(crate) struct Prepare3D<'a> {
+#[doc(hidden)]
+pub struct Prepare3D<'a> {
     pub scene: &'a Scene3D<'a>,
     /// The lookup table's texture and its size, when there is one.
     pub lut: Option<(u32, u32)>,
     pub size: (u32, u32),
 }
 
-pub(crate) struct Renderer3D {
+#[doc(hidden)]
+pub struct Renderer3D {
     // ---- Made once, for the renderer's life ----
     /// Samples per pixel of the frame and target cameras (2 or 4).
-    samples: u32,
+    #[doc(hidden)]
+    pub samples: u32,
     texture_layout: wgpu::BindGroupLayout,
     sky_module: crate::render::shader_code::ShaderCode,
-    sky_layout: wgpu::PipelineLayout,
+    #[doc(hidden)]
+    pub sky_layout: wgpu::PipelineLayout,
     /// Whether solid surfaces go through the depth prepass too. GPUs that
     /// draw in tiles (Apple's) drop hidden solid fragments themselves, so
     /// there they skip it and write their depth while lit; only cut-out
     /// ones, which those GPUs can't drop early, are laid down first.
-    solid_prepass: bool,
+    #[doc(hidden)]
+    pub solid_prepass: bool,
     /// Whether shaders read the scene depth as a float texture (the GL
     /// backend: see [`shaders::reads_depth_as_float`]).
-    float_depth: bool,
+    #[doc(hidden)]
+    pub float_depth: bool,
     /// With `float_depth`, or once a see-through material writes the
     /// stencil in a split transparent pass: the copy of the scene depth
     /// that transparent surfaces read (see `depth_copy.rs`).
     depth_copy: Option<depth_copy::DepthCopy>,
     /// The pipelines of materials with a stencil state (see `stencil.rs`).
-    stencil: stencil::StencilPipelines,
+    #[doc(hidden)]
+    pub stencil: stencil::StencilPipelines,
     /// Whether this frame's transparent pass is split off (a transparent
     /// surface reads the scene) with stencil materials and no depth copy
     /// to sample: it then reads the stencil without writing it (see
     /// `settle_stencil_pass`).
-    stencil_read_only: bool,
+    #[doc(hidden)]
+    pub stencil_read_only: bool,
     /// With `float_depth` and one sample: the sampler the scene depth is
     /// read through (see [`shaders::samples_scene_depth`]).
     scene_depth_sampler: Option<wgpu::Sampler>,
@@ -372,9 +389,11 @@ pub(crate) struct Renderer3D {
     sky_view: wgpu::TextureView,
     sky_texture: wgpu::Texture,
     sky_lut: wgpu::RenderPipeline,
-    sky: wgpu::RenderPipeline,
+    #[doc(hidden)]
+    pub sky: wgpu::RenderPipeline,
     /// The game's sky shaders (see `sky_shaders.rs`).
-    sky_shaders: sky_shaders::SkyShaders,
+    #[doc(hidden)]
+    pub sky_shaders: sky_shaders::SkyShaders,
     /// The compute passes' bind group and pipeline layouts; `None` where
     /// the GPU can't run compute shaders (WebGL2).
     compute_layouts: Option<(wgpu::BindGroupLayout, wgpu::PipelineLayout)>,
@@ -385,74 +404,94 @@ pub(crate) struct Renderer3D {
     // ---- Resources: live until the game frees them ----
     /// Meshes, materials, texture arrays and GPU buffers (see `resources.rs`).
     input_limits: material_inputs::InputLimits,
-    resources: Resources,
+    #[doc(hidden)]
+    pub resources: Resources,
     /// Every material shader's pipelines (see `shaders.rs`).
-    shaders: Shaders,
+    #[doc(hidden)]
+    pub shaders: Shaders,
     /// The game's render targets, and what target cameras and compute
     /// passes made for them (see `targets.rs`).
     render_targets: RenderTargets,
     /// Compute pass pipelines, by compute id.
-    compute_pipelines: Vec<Option<compute_fragment::PassPipeline>>,
+    #[doc(hidden)]
+    pub compute_pipelines: Vec<Option<compute_fragment::PassPipeline>>,
     /// Which of them write a GPU buffer.
     buffer_computes: Vec<bool>,
-    pub(super) static_batches: Vec<Option<StaticBatch>>,
+    #[doc(hidden)]
+    pub static_batches: Vec<Option<StaticBatch>>,
     static_shadowless: Vec<u32>,
     static_culling: Option<Culling>,
     /// The batches' path choice, draw order and per-frame scratch.
-    pub(crate) batching: Batching,
+    #[doc(hidden)]
+    pub batching: Batching,
     /// Crowds of skinned characters (see `crowds.rs`); nothing is made
     /// for them until a game makes one.
     crowds: crowds::Crowds,
     /// The game's shader pipelines in use before the GPU checked them (a
     /// browser's WebGPU answers later; see `shader_checks.rs`).
-    shader_checks: Vec<shader_checks::PendingCheck>,
+    #[doc(hidden)]
+    pub shader_checks: Vec<shader_checks::PendingCheck>,
     /// How many times each game shader's pipelines were put in use, by
     /// kind and id: tells a late GPU rejection whether newer code runs.
     shader_versions: std::collections::HashMap<(ShaderKind, u32), u64>,
     /// Tests: treat every GPU check as one that answers later.
-    #[cfg(test)]
-    pub(crate) defer_checks: bool,
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub defer_checks: bool,
 
     // ---- Subsystems: each owns its pipelines, images and frame state ----
     /// The sun's shadow map, the lights' shadow atlas and the frame
     /// uniforms their passes draw with (see `shadows.rs`).
-    shadows: ShadowMaps,
+    #[doc(hidden)]
+    pub shadows: ShadowMaps,
     /// Which shadow views keep what they hold (see [`ShadowCache`]).
-    shadow_cache: ShadowCache,
+    #[doc(hidden)]
+    pub shadow_cache: ShadowCache,
     /// Bloom, tone mapping, antialiasing and scaling (see `post.rs`).
-    post: PostChain,
+    #[doc(hidden)]
+    pub post: PostChain,
     /// The game's screen and target effects (see `effects.rs`).
-    effects: Effects,
+    #[doc(hidden)]
+    pub effects: Effects,
     /// The hazard check over the game's passes (see `custom_passes.rs`).
     custom_passes: custom_passes::CustomPasses,
     /// Temporal antialiasing, ambient occlusion and reflections: their
     /// passes and whether each runs this frame (see `screen_space.rs`).
-    screen: ScreenSpace,
+    #[doc(hidden)]
+    pub screen: ScreenSpace,
     /// Global illumination: the probes (made when first used).
-    gi: Option<super::gi::Gi>,
+    #[doc(hidden)]
+    pub gi: Option<super::gi::Gi>,
     environment: super::environment::Environment,
-    lights: LightTextures,
+    #[doc(hidden)]
+    pub lights: LightTextures,
     /// This frame's skinned models, drawn as mesh ids past `meshes`.
-    skinning: skinning::Skinning,
+    #[doc(hidden)]
+    pub skinning: skinning::Skinning,
     /// The depth grid occlusion culling tests against.
-    occlusion: super::occlusion::Occlusion,
+    #[doc(hidden)]
+    pub occlusion: super::occlusion::Occlusion,
     particles: super::particles::Particles,
     /// `ctx.debug`'s 3D lines (made the first time a frame has one).
     debug_lines: Option<Box<super::debug_lines::DebugLines>>,
     /// Tests: draw see-through debug lines this way instead of the cheaper
     /// one for the sample count (to time both in one run).
-    #[cfg(test)]
-    pub(super) debug_see_through: Option<super::debug_lines::SeeThrough>,
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub debug_see_through: Option<super::debug_lines::SeeThrough>,
     /// Tests: light with the probes' latest light instead of the settled
     /// estimate (see `gi_update.wgsl`).
-    #[cfg(test)]
-    pub(super) gi_unsettled: bool,
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub gi_unsettled: bool,
 
     // ---- Scene targets: replaced when the size or the passes change ----
-    targets: Option<Targets>,
+    #[doc(hidden)]
+    pub targets: Option<Targets>,
     frame_bind_group: wgpu::BindGroup,
     /// What frame bind groups are made of, for each target camera's own.
-    frame_sources: FrameSources,
+    #[doc(hidden)]
+    pub frame_sources: FrameSources,
     /// The decal texture array the frame bind groups hold (`None`: the stand-in).
     decal_array: Option<u32>,
     /// The terrain height map the game made, if it did (see `terrain_height.rs`).
@@ -463,7 +502,8 @@ pub(crate) struct Renderer3D {
 
     // ---- This frame: written by `prepare`, read by `draw` ----
     /// This frame's draw lists (see `lists.rs`).
-    lists: FrameLists,
+    #[doc(hidden)]
+    pub lists: FrameLists,
     /// Whether the sky is drawn (the atmosphere or a sky shader), not flat.
     atmosphere: bool,
     /// This frame's sky shader, if it has one the renderer made.
@@ -489,26 +529,31 @@ pub(crate) struct Renderer3D {
     too_many: bool,
     /// Whether order-independent passes draw their runs sorted by state
     /// (on; off draws them in mesh order, for comparing).
-    pub(crate) group_draws: bool,
+    #[doc(hidden)]
+    pub group_draws: bool,
     /// Whether the main view's particles are drawn among the see-through
     /// models, far to near (on; off draws them after all of them, for
     /// comparing).
-    pub(crate) particles_in_blend_order: bool,
+    #[doc(hidden)]
+    pub particles_in_blend_order: bool,
     /// Whether the main view's ribbons, lines and see-through batches
     /// drawn far to near join that order too (on; off draws the batches
     /// after the models and the ribbons and lines after both, for
     /// comparing).
-    pub(crate) sort_strips_and_batches: bool,
+    #[doc(hidden)]
+    pub sort_strips_and_batches: bool,
     /// Whether see-through models of one mesh are drawn together where
     /// no other model they jump over covers the same pixels (on; off
     /// draws them strictly far to near, for comparing).
-    pub(crate) group_see_through: bool,
+    #[doc(hidden)]
+    pub group_see_through: bool,
     /// Whether that grouping uses each model's oriented box on screen
     /// and lets models move past particles, ribbons and lines they don't
     /// overlap (and additive ones past each other). Off: the bounding
     /// sphere's rectangle, and every effect stops a model, as before (for
     /// comparing).
-    pub(crate) tight_grouping: bool,
+    #[doc(hidden)]
+    pub tight_grouping: bool,
     /// The model passes' state changes since the last `take_state_changes`.
     state_counters: draw_order::StateCounters,
     /// The same for the particles, ribbons, lines and text of the main
@@ -520,7 +565,8 @@ pub(crate) struct Renderer3D {
 
     // ---- Kept from frame to frame ----
     /// What the temporal effects keep (see `history.rs`).
-    history: History,
+    #[doc(hidden)]
+    pub history: History,
     /// The window views' own frame state (`views.rs`), in
     /// `SceneSettings::views` order.
     extra_views: Vec<views::ViewState>,
@@ -532,7 +578,8 @@ pub(crate) struct Renderer3D {
     /// maps, target cameras, probes) are skipped.
     extra: bool,
     /// Window-wide display factor, shared by split-screen views.
-    pub(super) window_render_scale_cap: f32,
+    #[doc(hidden)]
+    pub window_render_scale_cap: f32,
     /// The platform upscaler (`Upscaler::MetalFxSpatial`, see
     /// `metalfx.rs`): the main frame's only, made when first on.
     platform_upscale: crate::render::metalfx::PlatformUpscale,
@@ -577,7 +624,8 @@ pub(crate) struct Renderer3D {
     frame_buffer: wgpu::Buffer,
     /// What `frame_buffer` holds (see `sync_frame`).
     frame_mirror: Mirror,
-    instances: wgpu::Buffer,
+    #[doc(hidden)]
+    pub instances: wgpu::Buffer,
     /// What `instances` holds, so each frame uploads only what changed.
     instance_mirror: Mirror,
     /// Capacity of `instances`, in instances.
@@ -1286,7 +1334,7 @@ impl Renderer3D {
                 // no view formats (`Renderer::make_three`); in tests, the
                 // suites' own renderers follow the device the same way, so a
                 // fixture can't ask OpenGL for views it doesn't have.
-                linear_views: cfg!(not(test)) || linear_views_in_test(device),
+                linear_views: cfg!(not(any(test, feature = "test-support"))) || linear_views_in_test(device),
                 white,
                 arrays: Vec::new(),
                 white_array: array_view(white_array),
@@ -1376,9 +1424,9 @@ impl Renderer3D {
             skinning: skinning::Skinning::new(device, GpuLimits::of(device).gpu_skinning()),
             particles,
             debug_lines: None,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             debug_see_through: None,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             gi_unsettled: false,
             occlusion: super::occlusion::Occlusion::new(device, compute),
             occluded: 0,
@@ -1390,7 +1438,7 @@ impl Renderer3D {
                 stand_ins: shadow_stand_ins,
                 layers: shadow_layers,
                 dims: (1, 1),
-                #[cfg(test)]
+                #[cfg(any(test, feature = "test-support"))]
                 map: shadow_map.clone(),
                 light_dims: None,
                 light_atlas: None,
@@ -1405,7 +1453,7 @@ impl Renderer3D {
             targets: None,
             shader_checks: Vec::new(),
             shader_versions: std::collections::HashMap::new(),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             defer_checks: false,
             group_draws: true,
             particles_in_blend_order: true,
@@ -1440,23 +1488,26 @@ impl Renderer3D {
 
     /// Whether the scene depth is read as a float texture, and the frame's
     /// transparent surfaces read a copy of it (the GL backend; for tests).
-    #[cfg(test)]
-    pub(crate) fn copies_scene_depth(&self) -> (bool, bool) {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn copies_scene_depth(&self) -> (bool, bool) {
         let copy = self.targets.as_ref().is_some_and(|t| t.depth_copy.is_some());
         (self.float_depth, copy)
     }
 
     /// How many target effects run this frame (for tests).
-    #[cfg(test)]
-    pub(crate) fn target_effect_count(&self) -> usize {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn target_effect_count(&self) -> usize {
         self.effects.target_frame.len()
     }
 
     /// How many scene compute passes run this frame, how many frames ran
     /// the hazard check over the game's passes, and this frame's hazards
     /// (for tests).
-    #[cfg(test)]
-    pub(crate) fn custom_pass_state(&self) -> (usize, usize, Vec<String>) {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn custom_pass_state(&self) -> (usize, usize, Vec<String>) {
         let passes = &self.custom_passes;
         (
             self.lists.scene_computes.len(),
@@ -1466,7 +1517,7 @@ impl Renderer3D {
     }
 
     /// Compiles a compute pass from the game's WGSL; returns its id.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn create_compute(
         &mut self,
         device: &wgpu::Device,
@@ -1693,7 +1744,7 @@ impl Renderer3D {
         self.resources.add_texture_array_at(slot, texture);
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn add_texture_array(&mut self, texture: &wgpu::Texture) -> u32 {
         let slot = self.resources.arrays.len() as u32;
         self.add_texture_array_at(slot, texture);
@@ -1828,7 +1879,10 @@ impl Renderer3D {
     }
 
     // For tests and the native benches (unused in a web build).
-    #[cfg(all(not(target_arch = "wasm32"), any(test, feature = "bench-internals")))]
+    #[cfg(all(
+        not(target_arch = "wasm32"),
+        any(test, feature = "test-support", feature = "bench-internals")
+    ))]
     pub fn create_material(
         &mut self,
         device: &wgpu::Device,
@@ -1962,7 +2016,8 @@ impl Renderer3D {
     /// Hands everything the 3D renderer holds on the GPU to `t`, by class
     /// (see `memory.rs`): the owners of shared textures first, so a
     /// shadow map read by the frame's bind groups is counted as a shadow.
-    pub(crate) fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
+    #[doc(hidden)]
+    pub fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
         use crate::render::memory::MemoryClass as C;
         self.shadows.tally_memory(t);
         self.platform_upscale.tally_memory(t);
@@ -2037,8 +2092,9 @@ impl Renderer3D {
 
     /// Whether the light shafts' own pass runs this frame, with its image
     /// made (tests).
-    #[cfg(test)]
-    pub(crate) fn light_shaft_pass_on(&self) -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn light_shaft_pass_on(&self) -> bool {
         self.screen.shafts_run && self.shaft_pass.is_some() && self.targets.as_ref().is_some_and(|t| t.shafts.is_some())
     }
 
@@ -2050,7 +2106,10 @@ impl Renderer3D {
 
     /// Compiles a material shader from the game's WGSL; returns its index.
     // For tests and the native benches (unused in a web build).
-    #[cfg(all(not(target_arch = "wasm32"), any(test, feature = "bench-internals")))]
+    #[cfg(all(
+        not(target_arch = "wasm32"),
+        any(test, feature = "test-support", feature = "bench-internals")
+    ))]
     pub fn create_shader(
         &mut self,
         device: &wgpu::Device,
@@ -2300,7 +2359,7 @@ impl Renderer3D {
 
     /// Builds a change of the material shaders' parts off the frame
     /// (`true`, as in a game) or inside it (the tests' default).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn build_parts_off_frame(&mut self, off_frame: bool) {
         self.shaders.build_parts_off_frame(off_frame);
     }
@@ -2308,7 +2367,7 @@ impl Renderer3D {
     /// Waits for the material shaders' composition the frames last asked
     /// for (see `Shaders::set_parts`) and puts it in place: what the next
     /// frame draws is then composed with the parts it wants.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn settle_shader_parts(&mut self) -> bool {
         let (crowds, stencil) = (&self.crowds, &self.stencil);
         let changed = self
@@ -2335,13 +2394,13 @@ impl Renderer3D {
     }
 
     /// Whether the material shaders are composed as the frames last asked.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn shader_parts_settled(&self) -> bool {
         self.shaders.parts_settled()
     }
 
     /// Whether every variant warming builds is built for shader `id`.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn shader_warm(&self, id: u32) -> bool {
         let shader = &self.shaders.sets[id as usize];
         ShaderVariant::warmed().all(|v| shader.built(v) || !shader.has_own_set(v))
@@ -2349,7 +2408,7 @@ impl Renderer3D {
 
     /// The pipeline shader `id` draws `role` of `variant` with, building
     /// the variant if needed (tests check every documented pair builds).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn shader_pipeline(
         &self,
         id: u32,
@@ -2396,8 +2455,9 @@ impl Renderer3D {
     /// reflection, antialiasing, probe-update and environment settings,
     /// the instances, the motion records, particles, skinning, and the
     /// static batches' views and culling. Call after a frame was submitted.
-    #[cfg(test)]
-    pub(crate) fn check_mirrors(&self, device: &wgpu::Device, queue: &wgpu::Queue) {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn check_mirrors(&self, device: &wgpu::Device, queue: &wgpu::Queue) {
         // Writes gathered but not drawn yet land first.
         self.submit_pending_writes(device, queue);
         self.frame_mirror
@@ -2446,8 +2506,9 @@ impl Renderer3D {
     /// instances and uniforms as uploaded, and the shadow views it keeps.
     /// Two frames that should draw the same picture have the same inputs,
     /// so a test can tell a CPU-side difference from the GPU's.
-    #[cfg(test)]
-    pub(crate) fn frame_inputs(&self) -> Vec<(&'static str, Vec<u8>)> {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn frame_inputs(&self) -> Vec<(&'static str, Vec<u8>)> {
         let shadow_frames: Vec<u8> = self.shadows.mirrors.iter().flat_map(|m| m.bytes().to_vec()).collect();
         vec![
             ("runs", format!("{:?}", self.lists.runs).into_bytes()),
@@ -2468,8 +2529,9 @@ impl Renderer3D {
 
     /// The sun's shadow map as the GPU holds it now: every cascade's depth,
     /// layer after layer (tests: what a kept shadow view still shows).
-    #[cfg(test)]
-    pub(crate) fn shadow_map_bytes(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Vec<u8> {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn shadow_map_bytes(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Vec<u8> {
         let map = &self.shadows.map;
         let (width, height, layers) = (map.width(), map.height(), map.depth_or_array_layers());
         let row = width * 4;
@@ -2505,13 +2567,14 @@ impl Renderer3D {
     }
 
     /// Every material pipeline key built so far (tests).
-    #[cfg(test)]
-    pub(crate) fn built_pipeline_keys(&self) -> Vec<pipeline_cache::PipelineKey> {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn built_pipeline_keys(&self) -> Vec<pipeline_cache::PipelineKey> {
         self.shaders.cache.built_keys()
     }
 
     /// Makes the next new mesh (tests make meshes this way).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn create_mesh(
         &mut self,
         device: &wgpu::Device,
@@ -2526,7 +2589,7 @@ impl Renderer3D {
 
     /// The newest depth grid read back for occlusion culling, if one came
     /// back since the last call (test hook: frames use `replace_occlusion`).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn take_occlusion(&mut self) -> Option<crate::three::occlusion::OcclusionGrid> {
         self.occlusion.latest.take()
     }
@@ -2557,7 +2620,8 @@ impl Renderer3D {
     /// uses them (`Gpu::ensure_mips`). What is still read decoded there is the
     /// default white image (the same either way) and a texture that was first
     /// used as a color and then as data.
-    pub(super) fn without_linear_views(&mut self) {
+    #[doc(hidden)]
+    pub fn without_linear_views(&mut self) {
         self.resources.linear_views = false;
     }
 
@@ -2565,49 +2629,57 @@ impl Renderer3D {
     /// `level` samples (1: off) from the next frame: the material sampler
     /// is made again and every material bound to it (see
     /// `Resources::set_anisotropy`).
-    pub(crate) fn set_anisotropy(&mut self, device: &wgpu::Device, level: u16) {
+    #[doc(hidden)]
+    pub fn set_anisotropy(&mut self, device: &wgpu::Device, level: u16) {
         self.resources.set_anisotropy(device, level);
     }
 
     /// Samples per pixel of the frame (test hook).
-    #[cfg(test)]
-    pub(crate) fn samples(&self) -> u32 {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn samples(&self) -> u32 {
         self.samples
     }
 
     /// The material sampler's anisotropic filtering (test hook).
-    #[cfg(test)]
-    pub(crate) fn anisotropy(&self) -> u16 {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn anisotropy(&self) -> u16 {
         self.resources.anisotropy
     }
 
     /// The effective size of the main 3D view.
-    pub(super) fn scene_size(&self) -> Option<(u32, u32)> {
+    #[doc(hidden)]
+    pub fn scene_size(&self) -> Option<(u32, u32)> {
         self.targets.as_ref().map(|t| t.size)
     }
 
     /// The sun's shadow map: width and layers (test hook).
-    #[cfg(test)]
-    pub(super) fn shadow_map(&self) -> (u32, u32) {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn shadow_map(&self) -> (u32, u32) {
         self.shadows.dims
     }
 
     /// The point and spot lights' shadow atlas: its width, once made (test
     /// hook).
-    #[cfg(test)]
-    pub(super) fn light_shadow_map(&self) -> Option<u32> {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn light_shadow_map(&self) -> Option<u32> {
         self.shadows.light_dims
     }
 
     /// Whether the scaling pass has its target (test hook).
-    #[cfg(test)]
-    pub(super) fn scales_output(&self) -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn scales_output(&self) -> bool {
         self.targets.as_ref().is_some_and(|t| t.post.scales_output())
     }
 
     /// Whether FSR (`Upscaler::Fsr`) scales this frame (test hook).
-    #[cfg(test)]
-    pub(crate) fn upscales_with_fsr(&self) -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn upscales_with_fsr(&self) -> bool {
         self.fsr_on
     }
 
@@ -2625,14 +2697,16 @@ impl Renderer3D {
 
     /// Whether the engine's own temporal upscaler (not the platform's)
     /// scales this frame (test hook).
-    #[cfg(test)]
-    pub(crate) fn upscales_temporally_with_the_engine(&self) -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn upscales_temporally_with_the_engine(&self) -> bool {
         self.screen.upscale_on && !self.screen.platform_temporal
     }
 
     /// Asks for (or stops) the motion and depth frame generation reads,
     /// from the next `prepare` on.
-    pub(crate) fn set_frame_generation(&mut self, on: bool) {
+    #[doc(hidden)]
+    pub fn set_frame_generation(&mut self, on: bool) {
         self.frame_generation = on;
     }
 
@@ -2642,7 +2716,8 @@ impl Renderer3D {
     /// `None` when it can't be made (frame generation off, no motion this
     /// frame, or the generator failing: the reason is printed once).
     /// With `fsr`, AMD's generator (`fsr_fg.rs`) makes it, else MetalFX's.
-    pub(crate) fn generate_frame(
+    #[doc(hidden)]
+    pub fn generate_frame(
         &mut self,
         (device, queue): (&wgpu::Device, &wgpu::Queue),
         (previous, current, ui, output): (&wgpu::Texture, &wgpu::Texture, &wgpu::Texture, &wgpu::Texture),
@@ -2698,21 +2773,24 @@ impl Renderer3D {
 
     /// After the frame generator's commands were submitted (its GPU time is
     /// read back).
-    pub(crate) fn generation_submitted(&self) {
+    #[doc(hidden)]
+    pub fn generation_submitted(&self) {
         self.fsr_frame_gen.submitted();
     }
 
     /// Whether the platform upscaler (`Upscaler::MetalFxSpatial`) scales
     /// this frame (test hook).
-    #[cfg(test)]
-    pub(crate) fn upscales_on_the_platform(&self) -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn upscales_on_the_platform(&self) -> bool {
         self.platform_upscale_on
     }
 
     /// Whether the temporal upscaler scales this frame, with its histories
     /// (test hook).
-    #[cfg(test)]
-    pub(super) fn upscales_temporally(&self) -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn upscales_temporally(&self) -> bool {
         self.screen.upscale_on
             && self
                 .targets
@@ -2727,7 +2805,8 @@ impl Renderer3D {
     /// the same draws.)
     /// HDR output's headroom over SDR white for the tone mapping of the
     /// frames prepared from now on; `None` tone maps for SDR.
-    pub(crate) fn set_hdr_headroom(&mut self, headroom: Option<f32>) {
+    #[doc(hidden)]
+    pub fn set_hdr_headroom(&mut self, headroom: Option<f32>) {
         self.post.hdr_headroom = headroom;
     }
 
@@ -2742,7 +2821,8 @@ impl Renderer3D {
     /// from now on to: the tone mapping pass keeps it as it is and grades
     /// only the share of each pixel that models cover, so antialiased
     /// edges are graded like the rest of the picture. Black until set.
-    pub(crate) fn set_background(&mut self, clear: wgpu::Color) {
+    #[doc(hidden)]
+    pub fn set_background(&mut self, clear: wgpu::Color) {
         self.post.background = clear;
     }
 
@@ -2895,8 +2975,9 @@ impl Renderer3D {
             || !self.effects.target_frame.is_empty()
     }
 
-    #[cfg(test)]
-    pub(crate) fn assert_target_configuration(&self, size: (u32, u32), samples: u32) {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn assert_target_configuration(&self, size: (u32, u32), samples: u32) {
         let targets = self.targets.as_ref().expect("drawn scene targets");
         assert_eq!(targets.size, size);
         assert_eq!(targets.samples, samples);
@@ -2909,47 +2990,54 @@ impl Renderer3D {
     }
 
     /// The motion vector image of the last frame (for tests).
-    #[cfg(test)]
-    pub(crate) fn velocity_texture(&self) -> Option<&wgpu::Texture> {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn velocity_texture(&self) -> Option<&wgpu::Texture> {
         self.targets.as_ref()?.velocity.as_ref().map(|t| &t.velocity_texture)
     }
 
     /// Why the last prepared frame dropped the temporal history (for tests).
-    #[cfg(test)]
-    pub(crate) fn history_reset(&self) -> HistoryReset {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn history_reset(&self) -> HistoryReset {
         self.history.reset
     }
 
     /// Turns the temporal upscaler's mip bias off (`true`): the negative
     /// control of the mip bias tests.
-    #[cfg(test)]
-    pub(crate) fn set_mip_bias_off(&mut self, off: bool) {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn set_mip_bias_off(&mut self, off: bool) {
         self.screen.mip_bias_off = off;
     }
 
     /// Runs the motion pass every frame (`true`), as before frames where
     /// nothing moves skipped it: the control of its tests.
-    #[cfg(test)]
-    pub(crate) fn set_motion_pass_always(&mut self, on: bool) {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn set_motion_pass_always(&mut self, on: bool) {
         self.screen.motion_always = on;
     }
 
     /// Whether the last prepared frame skips the motion pass (for tests).
-    #[cfg(test)]
-    pub(crate) fn motion_pass_skipped(&self) -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn motion_pass_skipped(&self) -> bool {
         self.screen.motion_kept
     }
 
     /// Whether this frame is resolved by temporal antialiasing (for tests).
-    #[cfg(test)]
-    pub(crate) fn taa_active(&self) -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn taa_active(&self) -> bool {
         self.screen.taa_on
     }
 
     /// The probe slots' codes, negative where a probe is buried in a wall
     /// (see `Gi::probe_codes`); `None` without global illumination.
-    #[cfg(test)]
-    pub(crate) fn gi_probe_codes(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Option<Vec<f32>> {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn gi_probe_codes(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Option<Vec<f32>> {
         self.gi.as_ref().map(|gi| gi.probe_codes(device, queue))
     }
 }
@@ -3175,49 +3263,19 @@ mod tests {
     }
 }
 
-#[cfg(all(test, feature = "gpu-tests"))]
-#[path = "material_render_test.rs"]
-mod material_render_test;
-
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[path = "gpu3d/webgl2_shaders_test.rs"]
-mod webgl2_shaders_test;
-
-#[cfg(test)]
-#[path = "gpu3d/water_shaders_test.rs"]
-mod water_shaders_test;
-
-#[cfg(all(test, feature = "gpu-tests"))]
-#[path = "capabilities_render_test.rs"]
-mod capabilities_render_test;
-#[cfg(all(test, feature = "gpu-tests"))]
-#[path = "post_effects_render_test.rs"]
-mod post_effects_render_test;
-#[cfg(all(test, feature = "gpu-tests"))]
-#[path = "post_links_render_test.rs"]
-mod post_links_render_test;
-#[cfg(all(test, feature = "gpu-tests"))]
-#[path = "shader_reload_render_test.rs"]
-mod shader_reload_render_test;
-#[cfg(all(test, feature = "gpu-tests"))]
-#[path = "skin_motion_render_test.rs"]
-mod skin_motion_render_test;
-#[cfg(all(test, feature = "gpu-tests"))]
-#[path = "vertex_motion_render_test.rs"]
-mod vertex_motion_render_test;
-
-#[cfg(all(test, feature = "gpu-tests"))]
-#[path = "transmission_render_test.rs"]
-mod transmission_render_test;
+#[doc(hidden)]
+pub mod webgl2_shaders_test;
 
 /// Tests: whether a renderer made on `device` reads sprite images through
 /// linear views (see `render_test_support::has_view_formats`).
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 fn linear_views_in_test(device: &wgpu::Device) -> bool {
     super::render_test_support::has_view_formats(device)
 }
 
-#[cfg(not(test))]
+#[cfg(not(any(test, feature = "test-support")))]
 fn linear_views_in_test(_: &wgpu::Device) -> bool {
     true
 }

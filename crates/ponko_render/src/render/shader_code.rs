@@ -17,7 +17,8 @@ use std::sync::Arc;
 /// descriptors; keep it (not a clone of the module) for as long as
 /// pipelines are made of it, or they are compiled by wgpu.
 #[derive(Clone)]
-pub(crate) struct ShaderCode(Arc<Inner>);
+#[doc(hidden)]
+pub struct ShaderCode(Arc<Inner>);
 
 struct Inner {
     module: wgpu::ShaderModule,
@@ -86,10 +87,8 @@ pub(crate) fn bind_group_layout(
 
 /// `device.create_pipeline_layout`, remembered for the Direct3D 12 cache
 /// when its bind group layouts were made with [`bind_group_layout`].
-pub(crate) fn pipeline_layout(
-    device: &wgpu::Device,
-    desc: &wgpu::PipelineLayoutDescriptor<'_>,
-) -> wgpu::PipelineLayout {
+#[doc(hidden)]
+pub fn pipeline_layout(device: &wgpu::Device, desc: &wgpu::PipelineLayoutDescriptor<'_>) -> wgpu::PipelineLayout {
     let layout = device.create_pipeline_layout(desc);
     #[cfg(windows)]
     if let Some(shaders) = super::dx12_shaders::Dx12Shaders::of(device) {
@@ -124,7 +123,8 @@ impl Drop for InFrame {
 }
 
 /// Runs `build`, whose pipelines the caller counts itself.
-pub(crate) fn apart<R>(build: impl FnOnce() -> R) -> R {
+#[doc(hidden)]
+pub fn apart<R>(build: impl FnOnce() -> R) -> R {
     let (_, before) = IN_FRAME.get();
     let built = build();
     let (depth, _) = IN_FRAME.get();
@@ -181,7 +181,8 @@ pub(crate) fn compute_pipeline(
 
 /// The wrappers above as methods of the device, named like wgpu's own:
 /// `device.cached_render_pipeline(&desc)` is [`render_pipeline`].
-pub(crate) trait ShaderDevice {
+#[doc(hidden)]
+pub trait ShaderDevice {
     fn cached_bind_group_layout(&self, desc: &wgpu::BindGroupLayoutDescriptor<'_>) -> wgpu::BindGroupLayout;
     fn cached_pipeline_layout(&self, desc: &wgpu::PipelineLayoutDescriptor<'_>) -> wgpu::PipelineLayout;
     fn cached_render_pipeline(&self, desc: &wgpu::RenderPipelineDescriptor<'_>) -> wgpu::RenderPipeline;

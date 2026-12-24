@@ -23,7 +23,7 @@ use super::linear;
 ///   and the sky's own light lights the scene. One world unit is taken to be
 ///   a meter.
 /// - **Flat** (`atmosphere` off): the background is the clear color
-///   ([`Graphics::clear`](crate::gfx::Graphics::clear)), the ambient light
+///   (`Graphics::clear`), the ambient light
 ///   comes from [`sky_color`](Self::sky_color),
 ///   [`ground_color`](Self::ground_color) and
 ///   [`equator_color`](Self::equator_color), and the fog is
@@ -316,8 +316,8 @@ impl LightShaftMode {
 }
 
 /// A sky shader: the game's own sky, made with
-/// [`Graphics::create_sky_shader`](crate::gfx::Graphics::create_sky_shader) or
-/// [`Graphics::load_sky_shader`](crate::gfx::Graphics::load_sky_shader); a
+/// `Graphics::create_sky_shader` or
+/// `Graphics::load_sky_shader`; a
 /// cheap handle. Show it by setting [`Sky::shader`].
 ///
 /// The WGSL defines one function:
@@ -359,7 +359,8 @@ impl LightShaftMode {
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SkyShader {
-    pub(crate) id: u32,
+    #[doc(hidden)]
+    pub id: u32,
 }
 
 impl SkyShader {
@@ -544,7 +545,8 @@ fn seen(dir: Vec3, sun: Vec3, sunlight: Vec3, night: Vec3, haze: f32, land: Vec3
 /// sun's color dimmed and reddened by the air it comes through, and its sky
 /// and ground light worked out from the sky. Colors are linear.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub(crate) struct SkyLight {
+#[doc(hidden)]
+pub struct SkyLight {
     /// The sun's light at the ground (color times intensity, linear).
     pub sun: Vec3,
     /// Light from above and from below, before `ambient_intensity`.
@@ -615,7 +617,8 @@ impl SkyLight {
 /// sky texture has it (softened, before `ambient_intensity`), for light
 /// worked out on the CPU: baked lighting.
 #[derive(Debug)]
-pub(crate) struct SkyTable {
+#[doc(hidden)]
+pub struct SkyTable {
     /// Rows from straight up to straight down, evenly by height (`y`).
     light: Vec<Vec3>,
 }

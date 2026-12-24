@@ -82,7 +82,7 @@ impl LodRenderer {
 #[derive(ponko_macros::Describe, Debug, Clone, PartialEq, Default)]
 pub enum LodShadow {
     /// Its own meshes cast the shadow (those with shadows turned on, see
-    /// [`Graphics::set_mesh_shadows`](crate::gfx::Graphics::set_mesh_shadows)).
+    /// `Graphics::set_mesh_shadows`).
     #[default]
     Same,
     /// These meshes cast the shadow instead and are not drawn for the
@@ -505,7 +505,7 @@ impl LodGroup {
     /// The group as the distance levels of a static instance batch, for
     /// many copies of it that never move: pass them with the copies'
     /// transforms to
-    /// [`Graphics::create_instance_batch_levels`](crate::gfx::Graphics::create_instance_batch_levels).
+    /// `Graphics::create_instance_batch_levels`.
     /// The batch then picks each copy's level where it is culled (in the
     /// GPU's culling pass on the GPU-driven path, see
     /// [`BatchCulling`](crate::render::BatchCulling)) instead of the CPU
@@ -735,7 +735,8 @@ impl LodGroup {
     /// The levels drawn for `pick`, with each one's dither: 0 for none,
     /// else the share of pixels kept, negative for the pattern that is
     /// the complement of the positive one (see `Instance3D::with_fade`).
-    pub(crate) fn drawn(&self, pick: LodPick) -> [Option<(usize, &LodLevel, f32)>; 2] {
+    #[doc(hidden)]
+    pub fn drawn(&self, pick: LodPick) -> [Option<(usize, &LodLevel, f32)>; 2] {
         let level = |i: usize, fade: f32| self.levels.get(i).map(|l| (i, l, fade));
         match pick {
             LodPick::Culled => [None, None],
@@ -788,7 +789,7 @@ impl MeshLevel {
 }
 
 /// A mesh and cheaper copies of it, with how far each copy's surface
-/// moved: what [`Graphics::load_mesh_levels`](crate::gfx::Graphics::load_mesh_levels)
+/// moved: what `Graphics::load_mesh_levels`
 /// loads from a model `ponko cook` gave levels (its `"lods"` setting), or
 /// what a game makes with `MeshData::simplified` (feature `mesh-simplify`).
 /// [`lod_group`](Self::lod_group) turns it into a [`LodGroup`], whose

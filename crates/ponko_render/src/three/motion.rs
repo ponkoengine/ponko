@@ -31,7 +31,8 @@ impl Hasher for IdHasher {
 /// (instance attributes, then these four columns).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
-pub(crate) struct MovedInstance {
+#[doc(hidden)]
+pub struct MovedInstance {
     pub instance: Instance3D,
     pub previous: [[f32; 4]; 4],
 }
@@ -41,7 +42,8 @@ pub(crate) struct MovedInstance {
 /// instance between frames (see `retained`), so it tells this what changed;
 /// nothing is listed until `enabled`.
 #[derive(Default)]
-pub(crate) struct Motion {
+#[doc(hidden)]
+pub struct Motion {
     /// Whether TAA or temporal AO is on: set before `Frame3D::collect`.
     pub enabled: bool,
     /// Whether the game asked to forget the history (a camera cut).
@@ -82,7 +84,8 @@ pub(crate) struct Motion {
 
 /// The most entities `Motion::forget` holds; a frame asked to forget more
 /// forgets every model's motion instead.
-pub(crate) const MAX_FORGET: usize = 4096;
+#[doc(hidden)]
+pub const MAX_FORGET: usize = 4096;
 
 /// An entity key that is none (shadow-only casters have no motion).
 pub(crate) const NO_KEY: u64 = u64::MAX;
@@ -137,7 +140,7 @@ impl Motion {
     /// Notes that the camera, which drew a model with matrix `previous` in
     /// the last frame, draws it as `instance` (with `mesh`) in this one. A
     /// posed model whose pose changed is listed even if its matrix did not.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn moved(&mut self, mesh: u32, instance: &Instance3D, previous: [[f32; 4]; 4]) {
         self.moved_by(NO_KEY, mesh, instance, previous);
     }

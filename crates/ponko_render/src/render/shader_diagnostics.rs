@@ -25,12 +25,8 @@ fn game_range(composed: &str) -> Option<std::ops::Range<usize>> {
 
 /// Checks composed shader `composed` made from the game's `name`. On an
 /// error: where it is in the game's code, and why.
-pub(crate) fn diagnose(
-    name: &str,
-    kind: ShaderKind,
-    variant: &str,
-    composed: &str,
-) -> Result<(), Box<ShaderDiagnostic>> {
+#[doc(hidden)]
+pub fn diagnose(name: &str, kind: ShaderKind, variant: &str, composed: &str) -> Result<(), Box<ShaderDiagnostic>> {
     let rules = match kind {
         ShaderKind::Material => "material",
         ShaderKind::Sprite => "sprite",
@@ -300,7 +296,8 @@ pub(crate) fn texel_portability(user: &str) -> Option<(std::ops::Range<usize>, S
 /// [`texel_portability`] as a diagnostic located in the game's code of
 /// compute pass `name`.
 #[cfg(feature = "3d")]
-pub(crate) fn require_texel_portable(name: &str, user: &str) -> Result<(), Box<ShaderDiagnostic>> {
+#[doc(hidden)]
+pub fn require_texel_portable(name: &str, user: &str) -> Result<(), Box<ShaderDiagnostic>> {
     let Some((span, message)) = texel_portability(user) else {
         return Ok(());
     };
@@ -322,7 +319,8 @@ pub(crate) fn require_texel_portable(name: &str, user: &str) -> Result<(), Box<S
 
 /// A diagnostic for an error that isn't the compiler's (pipeline creation),
 /// with no place in the source.
-pub(crate) fn without_location(name: &str, kind: ShaderKind, variant: &str, message: String) -> Box<ShaderDiagnostic> {
+#[doc(hidden)]
+pub fn without_location(name: &str, kind: ShaderKind, variant: &str, message: String) -> Box<ShaderDiagnostic> {
     Box::new(ShaderDiagnostic {
         shader: name.to_string(),
         kind,
@@ -382,7 +380,8 @@ mod cook_rules {
     #[test]
     fn the_cooks_shader_rules_are_the_engines() {
         let engine = include_str!("shader_rules.rs");
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("crates/ponko_cli/src/cook/shaders/rules.rs");
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/ponko_cli/src/cook/shaders/rules.rs");
         if std::env::var_os("PONKO_UPDATE_COOK_SHADERS").is_some() {
             std::fs::write(&path, engine).unwrap();
         }
@@ -398,7 +397,8 @@ mod cook_rules {
     #[test]
     fn the_cooks_error_names_are_the_engines() {
         let engine = include_str!("shader_diagnostics/names.rs");
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("crates/ponko_cli/src/cook/shaders/names.rs");
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/ponko_cli/src/cook/shaders/names.rs");
         if std::env::var_os("PONKO_UPDATE_COOK_SHADERS").is_some() {
             std::fs::write(&path, engine).unwrap();
         }
@@ -863,7 +863,7 @@ mod material_inputs_agreement {
     use super::*;
 
     fn corpus() -> Vec<(String, String)> {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/shaders/material-inputs");
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/shaders/material-inputs");
         let mut files: Vec<_> = std::fs::read_dir(&dir)
             .unwrap()
             .map(|entry| entry.unwrap().path())

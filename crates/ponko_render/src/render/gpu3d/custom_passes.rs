@@ -44,7 +44,8 @@ use std::fmt;
 
 /// A stage of the frame that runs the game's passes, in frame order.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub(crate) enum Stage {
+#[doc(hidden)]
+pub enum Stage {
     /// `RenderPasses::compute`, before anything is drawn.
     Compute,
     /// `RenderPasses::target_cameras`, before the main view.
@@ -131,7 +132,8 @@ pub(crate) enum Hazard {
 impl Hazard {
     /// The pass the frame leaves out: the custom pass of the two, the
     /// later one if both are.
-    pub(crate) fn skipped(self) -> Writer {
+    #[doc(hidden)]
+    pub fn skipped(self) -> Writer {
         match self {
             Hazard::Feedback { pass } => pass,
             Hazard::Discarded { later, .. } if later.stage.custom() => later,
@@ -167,7 +169,8 @@ impl std::error::Error for Hazard {}
 /// then list order), for the rules above. `samples_own_target` tells
 /// whether a writer's material samples the texture it writes. Fills
 /// `hazards` (cleared first); doesn't allocate once it has the capacity.
-pub(crate) fn check(writers: &[Writer], samples_own_target: impl Fn(&Writer) -> bool, hazards: &mut Vec<Hazard>) {
+#[doc(hidden)]
+pub fn check(writers: &[Writer], samples_own_target: impl Fn(&Writer) -> bool, hazards: &mut Vec<Hazard>) {
     hazards.clear();
     debug_assert!(
         writers
@@ -206,20 +209,21 @@ pub(crate) struct CustomPasses {
     /// stay listed; never more than this frame's hazards.
     warned: Vec<Hazard>,
     /// Frames the check ran in (it doesn't with no custom passes).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub checked: usize,
 }
 
 impl CustomPasses {
     /// Runs the check over `writers` (see [`check`]) and reports new
     /// hazards. A frame without custom passes returns at once.
-    pub(crate) fn run(&mut self, samples_own_target: impl Fn(&Writer) -> bool) {
+    #[doc(hidden)]
+    pub fn run(&mut self, samples_own_target: impl Fn(&Writer) -> bool) {
         if !self.writers.iter().any(|w| w.stage.custom()) {
             self.hazards.clear();
             self.warned.clear();
             return;
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         {
             self.checked += 1;
         }

@@ -51,7 +51,7 @@ fn parts() -> Vec<(&'static str, String)> {
 
 #[test]
 fn cook_shader_parts_match_the_engine() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("crates/ponko_cli/src/cook/shaders");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/ponko_cli/src/cook/shaders");
     let update = std::env::var_os("PONKO_UPDATE_COOK_SHADERS").is_some();
     let mut stale = Vec::new();
     for (file, text) in parts() {

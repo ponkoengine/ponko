@@ -4,7 +4,8 @@
 //! (normals, ORM) as stored.
 
 use crate::render::shader_code::ShaderDevice as _;
-pub(super) const SHADER: &str = r"
+#[doc(hidden)]
+pub const SHADER: &str = r"
 struct Out {
     @builtin(position) clip: vec4<f32>,
     @location(0) uv: vec2<f32>,
@@ -70,11 +71,13 @@ fn fs(in: Out) -> @location(0) vec4<f32> {
 ";
 
 /// How many mip levels a `width` x `height` texture has, down to 1x1.
-pub(super) fn levels(width: u32, height: u32) -> u32 {
+#[doc(hidden)]
+pub fn levels(width: u32, height: u32) -> u32 {
     32 - width.max(height).max(1).leading_zeros()
 }
 
-pub(super) struct MipMaker {
+#[doc(hidden)]
+pub struct MipMaker {
     layout: wgpu::BindGroupLayout,
     /// For sRGB (color) and linear (data) views.
     srgb: wgpu::RenderPipeline,
@@ -167,14 +170,14 @@ impl ArrayMips {
 /// view: wgpu's GL backend (WebGL2) has no texture views, and binds the
 /// whole array, which a shader reading a 2D texture can't read.
 fn needs_array_views(device: &wgpu::Device) -> bool {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     if FORCE_ARRAY_MIPS.get() {
         return true;
     }
     device.adapter_info().backend == wgpu::Backend::Gl
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 thread_local! {
     /// Tests: mip makers made on this thread take the GL backend's path for
     /// texture arrays on any backend.

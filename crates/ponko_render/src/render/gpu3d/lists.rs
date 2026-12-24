@@ -17,17 +17,23 @@ use crate::three::shadow_atlas::Tile;
 use crate::three::{Instance3D, MAX_SHADOW_VIEWS, MaterialOverride, RUN_FLAGS};
 
 /// This frame's draw lists, written by `prepare` and read by `draw`.
-pub(super) struct FrameLists {
+#[doc(hidden)]
+pub struct FrameLists {
     /// The camera's runs.
-    pub(super) runs: Vec<Run>,
+    #[doc(hidden)]
+    pub runs: Vec<Run>,
     /// Each shadow view's runs: the sun's cascades, then the lights' views.
-    pub(super) shadow_runs: [Vec<Run>; MAX_SHADOW_VIEWS],
+    #[doc(hidden)]
+    pub shadow_runs: [Vec<Run>; MAX_SHADOW_VIEWS],
     /// How many cascades the sun's shadow map has this frame, and which
     /// are drawn (one bit each); the others keep an earlier frame's.
-    pub(super) cascades: usize,
-    pub(super) redrawn: u32,
+    #[doc(hidden)]
+    pub cascades: usize,
+    #[doc(hidden)]
+    pub redrawn: u32,
     /// How many point and spot light shadow views, and their tiles in the atlas.
-    pub(super) light_views: usize,
+    #[doc(hidden)]
+    pub light_views: usize,
     pub(super) light_tiles: Vec<Tile>,
     /// `runs` sorted by the state they bind, for the passes whose result
     /// doesn't depend on the order (see `draw_order.rs`).
@@ -38,12 +44,14 @@ pub(super) struct FrameLists {
     /// sorted far to near (see `sort_blended`): the copies, which follow
     /// every other instance in the instance buffer, and scratch space.
     pub(super) blended_runs: Vec<Run>,
-    pub(super) blended: Vec<Instance3D>,
+    #[doc(hidden)]
+    pub blended: Vec<Instance3D>,
     pub(super) blend_keys: Vec<(f32, u32, u32)>,
     /// The main view's see-through list: models (as `blended_runs`),
     /// sorted batches, ribbons, lines and particles, far to near together
     /// (see `Renderer3D::sort_blended`), and its scratch space.
-    pub(super) see_through: Vec<super::draw_order::SeeThrough>,
+    #[doc(hidden)]
+    pub see_through: Vec<super::draw_order::SeeThrough>,
     pub(super) blend_items: Vec<super::draw_order::ModelItem>,
     /// Where each entry of `blend_merged` covers the screen and how it
     /// may move (see `draw_order::group`).
@@ -60,7 +68,8 @@ pub(super) struct FrameLists {
     pub(super) moved_runs: Vec<Run>,
     /// The target cameras: (index into the render targets' `views`, runs
     /// with the first instance offset already added, batch visibility slot).
-    pub(super) views: Vec<(usize, Vec<Run>, usize)>,
+    #[doc(hidden)]
+    pub views: Vec<(usize, Vec<Run>, usize)>,
     /// Global illumination: what the probes' views draw, and each view's
     /// slice of `gi_face_runs`.
     pub(super) gi_runs: Vec<Run>,
@@ -73,15 +82,18 @@ pub(super) struct FrameLists {
     pub(super) gi_batch_slot: Option<usize>,
     /// The compute passes, in order: (compute, index into the render
     /// targets' `computes` or a GPU buffer id with the top bit set, material).
-    pub(super) computes: Vec<(u32, usize, u32)>,
+    #[doc(hidden)]
+    pub computes: Vec<(u32, usize, u32)>,
     /// The scene compute passes, in order, as `computes`: recorded in the
     /// post part, once the lit frame is settled.
-    pub(super) scene_computes: Vec<(u32, usize, u32)>,
+    #[doc(hidden)]
+    pub scene_computes: Vec<(u32, usize, u32)>,
     /// Per skinned model, whether any pass draws it.
     pub(super) skin_drawn: Vec<bool>,
     /// The material overrides (see `Frame3D::material_overrides`): mesh id
     /// `override_base + k` draws entry `k`'s mesh with its materials.
-    pub(super) material_overrides: Vec<MaterialOverride>,
+    #[doc(hidden)]
+    pub material_overrides: Vec<MaterialOverride>,
     pub(super) override_base: u32,
     /// Per skinned model, the materials it is drawn with instead of its
     /// mesh's (the entry's mesh isn't used). Empty when none has any.
@@ -135,7 +147,8 @@ impl Default for FrameLists {
 impl Renderer3D {
     /// The mesh a run's mesh id draws: itself, or for a skinned model (ids
     /// past the meshes), the skinned mesh.
-    pub(super) fn base(&self, mesh: u32) -> u32 {
+    #[doc(hidden)]
+    pub fn base(&self, mesh: u32) -> u32 {
         let mesh = mesh & !RUN_FLAGS;
         if let Some(o) = self.material_override(mesh) {
             return o.mesh;

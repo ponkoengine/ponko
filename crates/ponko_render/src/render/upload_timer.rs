@@ -32,7 +32,8 @@ use super::traffic::NewBuffer;
 
 /// Which step the uploads were for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum UploadStep {
+#[doc(hidden)]
+pub enum UploadStep {
     /// The asset group step.
     Groups,
     /// The streaming upload step.
@@ -62,7 +63,8 @@ struct Slot {
 }
 
 /// Times the copies of texture uploads on the GPU.
-pub(crate) struct UploadTimer {
+#[doc(hidden)]
+pub struct UploadTimer {
     device: wgpu::Device,
     queue: wgpu::Queue,
     /// An empty compute shader: each timestamp's pass runs it once, since
@@ -284,7 +286,7 @@ impl UploadTimer {
                 size,
             );
         });
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         TIMED.with(|t| t.set([t.get()[0] + 1, t.get()[1]]));
         true
     }
@@ -317,7 +319,7 @@ impl UploadTimer {
         self.timed_copy(i, "timed buffer upload", |encoder| {
             encoder.copy_buffer_to_buffer(&staging, 0, buffer, offset, size);
         });
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         TIMED.with(|t| t.set([t.get()[0], t.get()[1] + 1]));
         true
     }
@@ -465,13 +467,15 @@ impl Rows {
 
 /// Times `timer`'s texture writes on this thread as `step`'s, until
 /// [`deactivate`] gives it back.
-pub(crate) fn activate(mut timer: UploadTimer, step: UploadStep) {
+#[doc(hidden)]
+pub fn activate(mut timer: UploadTimer, step: UploadStep) {
     timer.begin(step);
     ACTIVE.with(|active| *active.borrow_mut() = Some(timer));
 }
 
 /// Whether a timer is active on this thread.
-pub(crate) fn active() -> bool {
+#[doc(hidden)]
+pub fn active() -> bool {
     ACTIVE.with(|active| active.try_borrow().map_or(true, |a| a.is_some()))
 }
 
@@ -495,7 +499,8 @@ pub(crate) fn can_time() -> bool {
 
 /// Writes into a buffer as the active timer times it; `false` when no timer
 /// is active on this thread or it can't time this write.
-pub(crate) fn write_buffer(buffer: &wgpu::Buffer, offset: u64, data: &[u8]) -> bool {
+#[doc(hidden)]
+pub fn write_buffer(buffer: &wgpu::Buffer, offset: u64, data: &[u8]) -> bool {
     ACTIVE.with(|active| {
         let Ok(mut active) = active.try_borrow_mut() else {
             return false;
@@ -506,13 +511,13 @@ pub(crate) fn write_buffer(buffer: &wgpu::Buffer, offset: u64, data: &[u8]) -> b
     })
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 thread_local! {
     /// Copies timed on this thread: textures, buffers.
     static TIMED: std::cell::Cell<[u32; 2]> = const { std::cell::Cell::new([0; 2]) };
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 thread_local! {
     /// Timers made on this thread write their staging buffers through the
     /// queue, as in a browser on WebGPU.
@@ -521,14 +526,15 @@ thread_local! {
 
 /// Timers made on this thread from now on stage their copies through the
 /// queue (`on`), as in a browser on WebGPU, or map their staging buffers.
-#[cfg(all(test, feature = "3d"))]
-pub(crate) fn stage_through_queue_in_tests(on: bool) {
+#[cfg(all(any(test, feature = "test-support"), feature = "3d"))]
+#[doc(hidden)]
+pub fn stage_through_queue_in_tests(on: bool) {
     STAGE_THROUGH_QUEUE.with(|s| s.set(on));
 }
 
 /// Whether a timer for `device` maps its staging buffers at creation.
 fn maps_staging(device: &wgpu::Device) -> bool {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     if STAGE_THROUGH_QUEUE.with(std::cell::Cell::get) {
         return false;
     }
@@ -536,14 +542,16 @@ fn maps_staging(device: &wgpu::Device) -> bool {
 }
 
 /// The texture and buffer copies timed on this thread since the last call.
-#[cfg(all(test, feature = "3d"))]
-pub(crate) fn take_timed() -> [u32; 2] {
+#[cfg(all(any(test, feature = "test-support"), feature = "3d"))]
+#[doc(hidden)]
+pub fn take_timed() -> [u32; 2] {
     TIMED.with(|t| t.replace([0; 2]))
 }
 
 /// Writes a texture as the active timer times it; `false` when no timer
 /// is active on this thread or it can't time this write.
-pub(crate) fn write_texture(
+#[doc(hidden)]
+pub fn write_texture(
     texture: &wgpu::TexelCopyTextureInfo<'_>,
     data: &[u8],
     layout: wgpu::TexelCopyBufferLayout,

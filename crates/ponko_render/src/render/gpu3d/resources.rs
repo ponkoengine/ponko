@@ -25,53 +25,66 @@ use ponko_base::slots::{INDEX_MASK, write_slot};
 pub(super) const FALLBACK_MATERIAL_SLOT: u32 = INDEX_MASK;
 
 /// Every mesh, material, texture array and GPU buffer the scene draws with.
-pub(super) struct Resources {
-    pub(super) meshes: Vec<GpuMesh>,
+#[doc(hidden)]
+pub struct Resources {
+    #[doc(hidden)]
+    pub meshes: Vec<GpuMesh>,
     pub(super) mesh_arena: super::mesh_arena::MeshArena,
-    pub(super) materials: Vec<GpuMaterial>,
+    #[doc(hidden)]
+    pub materials: Vec<GpuMaterial>,
     /// Live materials which need opaque HDR color.
     pub(super) refractors: usize,
     /// Live materials that show through what is before them.
-    pub(super) in_front: usize,
+    #[doc(hidden)]
+    pub in_front: usize,
     /// Whether some material can show a screen-space reflection, worked out
     /// again after a material or shader changed (`None`; see
     /// `Renderer3D::anything_glossy`).
-    pub(super) glossy: Option<bool>,
+    #[doc(hidden)]
+    pub glossy: Option<bool>,
     /// The slots of the materials made or changed since a frame last took
     /// them (see `shaders/ahead.rs`).
     pub(super) noted: Vec<u32>,
     /// Whether a mesh ever drew from a GPU buffer.
     pub(super) buffered_meshes: bool,
-    pub(super) material_ids: ponko_base::slots::SlotLiveSet,
-    pub(super) material_layout: wgpu::BindGroupLayout,
+    #[doc(hidden)]
+    pub material_ids: ponko_base::slots::SlotLiveSet,
+    #[doc(hidden)]
+    pub material_layout: wgpu::BindGroupLayout,
     pub(super) input_material_layouts: [Option<wgpu::BindGroupLayout>; 2],
     /// Materials that read the terrain height map in `custom_array0`'s
     /// slot: only on a device without the map's frame slot.
-    pub(super) height: Option<HeightMaterials>,
+    #[doc(hidden)]
+    pub height: Option<HeightMaterials>,
     pub(super) globals_buffer: Option<wgpu::Buffer>,
     pub(super) global_values: [[f32; 4]; 16],
     pub(super) globals_dirty: bool,
     pub(super) material_sampler: wgpu::Sampler,
     /// The material sampler's anisotropic filtering: up to this many
     /// samples (1: off). See [`material_sampler`].
-    pub(super) anisotropy: u16,
+    #[doc(hidden)]
+    pub anisotropy: u16,
     /// Whether a texture made for sprites can also be read through its
     /// linear (non-sRGB) format: not on WebGL2, which has no view formats.
     pub(super) linear_views: bool,
     /// A 1x1 white texture, for materials without one.
-    pub(super) white: u32,
+    #[doc(hidden)]
+    pub white: u32,
     /// Texture arrays for materials (whole, every layer and mip level).
-    pub(super) arrays: Vec<wgpu::TextureView>,
+    #[doc(hidden)]
+    pub arrays: Vec<wgpu::TextureView>,
     /// A 1x1 white one-layer array, for materials without one.
     pub(super) white_array: wgpu::TextureView,
     /// The baked lighting (see `three::bake`): its header, bound in the
     /// third array slot (`custom_array2`) of every material that sets no
     /// array there, and its pages, in the second (`custom_array1`).
-    pub(super) lightmap: Option<(wgpu::TextureView, Option<wgpu::TextureView>)>,
+    #[doc(hidden)]
+    pub lightmap: Option<(wgpu::TextureView, Option<wgpu::TextureView>)>,
     /// The game's GPU buffers, by id, and what binds them: read by material
     /// shaders, written by compute passes. `None` where the GPU has no
     /// storage buffers (WebGL2); `storage_dummy` is bound by draws without one.
-    pub(super) storage_read: Option<wgpu::BindGroupLayout>,
+    #[doc(hidden)]
+    pub storage_read: Option<wgpu::BindGroupLayout>,
     pub(super) storage_write: Option<(wgpu::BindGroupLayout, wgpu::PipelineLayout)>,
     pub(super) storage_buffers: Vec<Option<StorageBuffer>>,
     pub(super) storage_dummy: Option<wgpu::BindGroup>,
@@ -84,7 +97,8 @@ pub(super) struct Resources {
 
 impl Resources {
     /// Makes GPU buffer `id`: a freed one's slot, or the next new one.
-    pub(super) fn create_gpu_buffer(&mut self, device: &wgpu::Device, id: u32, len: u32, data: &[glam::Vec4]) {
+    #[doc(hidden)]
+    pub fn create_gpu_buffer(&mut self, device: &wgpu::Device, id: u32, len: u32, data: &[glam::Vec4]) {
         let mut slot = None;
         if self.storage_read.is_some() {
             assert!(
@@ -192,7 +206,8 @@ impl Resources {
     /// Makes GPU buffer `id` keep a copy of the elements the last frame drew
     /// (`keep`), or stop. Its elements stay as they are; the copy starts as
     /// them, so the next frame has no motion from it.
-    pub(super) fn set_gpu_buffer_motion(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, id: u32, keep: bool) {
+    #[doc(hidden)]
+    pub fn set_gpu_buffer_motion(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, id: u32, keep: bool) {
         let Some(Some(old)) = self.storage_buffers.get(id as usize) else {
             return;
         };
@@ -249,7 +264,8 @@ impl Resources {
     }
 
     /// Frees GPU buffer `id`; passes and meshes using it do nothing from now on.
-    pub(super) fn free_gpu_buffer(&mut self, id: u32) {
+    #[doc(hidden)]
+    pub fn free_gpu_buffer(&mut self, id: u32) {
         if let Some(slot) = self.storage_buffers.get_mut(id as usize) {
             *slot = None;
         }
@@ -263,7 +279,8 @@ impl Resources {
         }
     }
 
-    pub(super) fn write_gpu_buffer(&self, queue: &wgpu::Queue, id: u32, offset: u32, data: &[glam::Vec4]) {
+    #[doc(hidden)]
+    pub fn write_gpu_buffer(&self, queue: &wgpu::Queue, id: u32, offset: u32, data: &[glam::Vec4]) {
         if let Some(Some(b)) = self.storage_buffers.get(id as usize) {
             queue.uploading(Upload::Meshes).write_buffer(
                 &b.buffer,
@@ -273,7 +290,8 @@ impl Resources {
         }
     }
 
-    pub(super) fn set_mesh_gpu_buffer(&mut self, mesh: u32, b: u32, count: u32) {
+    #[doc(hidden)]
+    pub fn set_mesh_gpu_buffer(&mut self, mesh: u32, b: u32, count: u32) {
         assert!(
             self.storage_read.is_some(),
             "GPU-buffer instances require vertex storage buffers on this device; use create_instance_batch for the CPU fallback or draw Model entities"
@@ -285,7 +303,8 @@ impl Resources {
     }
 
     /// Keeps a texture array in the slot assigned by the game's handle table.
-    pub(super) fn add_texture_array_at(&mut self, slot: u32, texture: &wgpu::Texture) {
+    #[doc(hidden)]
+    pub fn add_texture_array_at(&mut self, slot: u32, texture: &wgpu::Texture) {
         write_slot(&mut self.arrays, slot, array_view(texture));
     }
 
@@ -346,7 +365,8 @@ impl Resources {
     /// `level` samples (1: off) from now on: a new material sampler, and
     /// every material (freed ones' stand-in too) bound to it again. Their
     /// textures and buffers stay. Nothing happens for the level in use.
-    pub(super) fn set_anisotropy(&mut self, device: &wgpu::Device, level: u16) {
+    #[doc(hidden)]
+    pub fn set_anisotropy(&mut self, device: &wgpu::Device, level: u16) {
         if level == self.anisotropy {
             return;
         }
@@ -379,7 +399,8 @@ impl Resources {
     /// `textures` now holds the white stand-in) or texture array `array`
     /// (now the white one). A freed normal, ORM or emissive map is switched
     /// off, so the material looks as it would without one.
-    pub(super) fn rebind_materials(
+    #[doc(hidden)]
+    pub fn rebind_materials(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -459,7 +480,8 @@ impl Resources {
     /// Binds the materials that read texture `texture` again, keeping their
     /// maps on: its pixels moved to a new GPU texture (a streamed texture
     /// at another resolution). `rebind_materials` is for freed ones.
-    pub(super) fn texture_replaced(&mut self, device: &wgpu::Device, textures: &dyn TextureTable, texture: u32) {
+    #[doc(hidden)]
+    pub fn texture_replaced(&mut self, device: &wgpu::Device, textures: &dyn TextureTable, texture: u32) {
         for i in 0..self.materials.len() {
             let material = &self.materials[i];
             if !material.reads_texture_id(texture) {
@@ -621,7 +643,8 @@ impl Resources {
                 .all(|(slot, (view, id))| view == self.material_slot_array(slot, id))
     }
 
-    pub(super) fn material_bind_group(
+    #[doc(hidden)]
+    pub fn material_bind_group(
         &self,
         device: &wgpu::Device,
         buffer: &wgpu::Buffer,
@@ -745,7 +768,8 @@ impl Resources {
     }
 
     /// Makes a material in its assigned slot with the chosen shader and input layout.
-    pub(super) fn create_material_at(
+    #[doc(hidden)]
+    pub fn create_material_at(
         &mut self,
         device: &wgpu::Device,
         id: u32,
@@ -806,7 +830,8 @@ impl Resources {
     }
 
     /// Material at a resolved draw slot, or the shared fallback for a freed id.
-    pub(super) fn material(&self, slot: u32) -> &GpuMaterial {
+    #[doc(hidden)]
+    pub fn material(&self, slot: u32) -> &GpuMaterial {
         match self.materials.get(slot as usize) {
             Some(material) => material,
             None => self.freed_material.as_ref().expect("a freed material has a fallback"),
@@ -814,7 +839,8 @@ impl Resources {
     }
 
     /// Changes material `id` in place: every model using it changes.
-    pub(super) fn update_material(
+    #[doc(hidden)]
+    pub fn update_material(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -902,7 +928,8 @@ impl Resources {
 
     /// Drops the material's own GPU resources and installs the shared
     /// fallback for any old draws that still name it.
-    pub(super) fn free_material(&mut self, device: &wgpu::Device, id: u32, textures: &dyn TextureTable) {
+    #[doc(hidden)]
+    pub fn free_material(&mut self, device: &wgpu::Device, id: u32, textures: &dyn TextureTable) {
         if !self.material_ids.remove(id) {
             return;
         }
@@ -920,7 +947,8 @@ impl Resources {
     }
 
     /// Makes mesh `id`: a freed one's slot, or the next new one.
-    pub(super) fn create_mesh_at(
+    #[doc(hidden)]
+    pub fn create_mesh_at(
         &mut self,
         device: &wgpu::Device,
         id: u32,
@@ -984,7 +1012,8 @@ impl Resources {
     /// it fits, else moved (see `MeshArena::replace`), or in buffers of its
     /// own past the arena's limit. A mesh that isn't there, or is skinned
     /// (the engine updates neither), is made anew.
-    pub(super) fn update_mesh(
+    #[doc(hidden)]
+    pub fn update_mesh(
         &mut self,
         device: &wgpu::Device,
         id: u32,
@@ -1018,7 +1047,8 @@ impl Resources {
 
     /// Meshes with GPU buffers and their bytes, then GPU buffers and
     /// theirs (`Ctx::asset_inventory`).
-    pub(super) fn residency(&self) -> (usize, u64, usize, u64) {
+    #[doc(hidden)]
+    pub fn residency(&self) -> (usize, u64, usize, u64) {
         let (mut meshes, mut mesh_bytes) = (0, self.mesh_arena.bytes());
         meshes += self.meshes.iter().filter(|m| m.allocation.is_some()).count();
         for (vertices, indices) in self.meshes.iter().filter_map(|m| m.buffers.as_ref()) {
@@ -1038,7 +1068,8 @@ impl Resources {
     /// own), their skinning data, the game's GPU buffers, texture arrays and
     /// material textures, and material uniforms as other memory (see
     /// `memory.rs`).
-    pub(super) fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
+    #[doc(hidden)]
+    pub fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
         use crate::render::memory::MemoryClass as C;
         t.bytes(C::Meshes, "mesh arena", self.mesh_arena.bytes());
         for mesh in &self.meshes {
@@ -1080,7 +1111,8 @@ impl Resources {
     }
 
     /// Frees mesh `id`'s GPU memory; it draws nothing from now on.
-    pub(super) fn free_mesh(&mut self, id: u32) {
+    #[doc(hidden)]
+    pub fn free_mesh(&mut self, id: u32) {
         if let Some(mesh) = self.meshes.get_mut(id as usize) {
             if let Some(allocation) = mesh.allocation.take() {
                 self.mesh_arena.release(allocation);
@@ -1166,28 +1198,36 @@ fn extent(data: &MeshData) -> (f32, (glam::Vec3, glam::Vec3)) {
 /// floats.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-pub(super) struct Vertex {
-    pub(super) position: [f32; 3],
+#[doc(hidden)]
+pub struct Vertex {
+    #[doc(hidden)]
+    pub position: [f32; 3],
     /// The unit normal as signed bytes (-127 to 127 for -1 to 1), then 0.
-    pub(super) normal: [i8; 4],
-    pub(super) uv: [f32; 2],
+    #[doc(hidden)]
+    pub normal: [i8; 4],
+    #[doc(hidden)]
+    pub uv: [f32; 2],
     /// Linear RGBA as half floats (`half::f16` bits): red, green and blue
     /// above 1 for brighter than white.
-    pub(super) color: [u16; 4],
+    #[doc(hidden)]
+    pub color: [u16; 4],
     /// The second texture coordinate set, as half floats (`half::f16` bits).
-    pub(super) uv1: [u16; 2],
+    #[doc(hidden)]
+    pub uv1: [u16; 2],
 }
 
 impl Vertex {
     /// The normal as the shaders read it.
-    pub(super) fn normal(&self) -> glam::Vec3 {
+    #[doc(hidden)]
+    pub fn normal(&self) -> glam::Vec3 {
         let [x, y, z, _] = self.normal;
         glam::Vec3::new(snorm8(x), snorm8(y), snorm8(z))
     }
 
     /// The second texture coordinates as the shaders read them (tests).
-    #[cfg(test)]
-    pub(super) fn uv1(&self) -> [f32; 2] {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn uv1(&self) -> [f32; 2] {
         self.uv1.map(|h| half::f16::from_bits(h).to_f32())
     }
 }
@@ -1257,35 +1297,46 @@ pub(super) const MOVED_ATTRIBUTES: [wgpu::VertexAttribute; 9] = wgpu::vertex_att
 /// other mesh's own positions, read from its vertex buffer again).
 pub(super) const PREVIOUS_POSITION_ATTRIBUTES: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![14 => Float32x3];
 
-pub(super) struct GpuMesh {
+#[doc(hidden)]
+pub struct GpuMesh {
     /// Dedicated buffers for deformable meshes and arena-limit fallback.
-    pub(super) buffers: Option<(wgpu::Buffer, wgpu::Buffer)>,
+    #[doc(hidden)]
+    pub buffers: Option<(wgpu::Buffer, wgpu::Buffer)>,
     pub(super) allocation: Option<super::mesh_arena::Allocation>,
     /// Index range and material of each part (arena-global for shared meshes).
-    pub(super) parts: Vec<(Range<u32>, u32)>,
+    #[doc(hidden)]
+    pub parts: Vec<(Range<u32>, u32)>,
     /// What skinning it needs, if it's skinned.
-    pub(super) skin: Option<skinning::GpuSkin>,
+    #[doc(hidden)]
+    pub skin: Option<skinning::GpuSkin>,
     pub(super) gpu_buffer: Option<(u32, u32)>,
     /// How far its farthest vertex is from its origin, in its own space
     /// (infinite when skinned: a pose moves its vertices). Where a
     /// see-through model can cover the screen (see `draw_order.rs`).
-    pub(super) radius: f32,
+    #[doc(hidden)]
+    pub radius: f32,
     /// The box around its vertices in its own space (lowest, highest
     /// corner; inverted with none): with the model's matrix, an oriented
     /// box on screen that is often tighter than `radius`'s sphere.
-    pub(super) bounds: (glam::Vec3, glam::Vec3),
+    #[doc(hidden)]
+    pub bounds: (glam::Vec3, glam::Vec3),
 }
 
 pub(super) struct StorageBuffer {
     /// The `len` live elements, then (when it keeps them) the last frame's.
-    pub(super) buffer: wgpu::Buffer,
-    pub(super) read: wgpu::BindGroup,
+    #[doc(hidden)]
+    pub buffer: wgpu::Buffer,
+    #[doc(hidden)]
+    pub read: wgpu::BindGroup,
     /// The live elements, for compute passes.
-    pub(super) write: wgpu::BindGroup,
+    #[doc(hidden)]
+    pub write: wgpu::BindGroup,
     /// The whole buffer, for the copy of the last frame's elements; `None`
     /// when it keeps none (see `Graphics::set_gpu_buffer_motion`).
-    pub(super) past: Option<wgpu::BindGroup>,
-    pub(super) len: u32,
+    #[doc(hidden)]
+    pub past: Option<wgpu::BindGroup>,
+    #[doc(hidden)]
+    pub len: u32,
 }
 
 impl StorageBuffer {
@@ -1322,24 +1373,34 @@ fn past_copy_pipeline(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> 
 }
 
 #[derive(Clone)]
-pub(super) struct GpuMaterial {
-    pub(super) buffer: wgpu::Buffer,
-    pub(super) bind_group: wgpu::BindGroup,
+#[doc(hidden)]
+pub struct GpuMaterial {
+    #[doc(hidden)]
+    pub buffer: wgpu::Buffer,
+    #[doc(hidden)]
+    pub bind_group: wgpu::BindGroup,
     /// Its bind group for shaders that read the terrain height map in a
     /// material slot ([`HeightMaterials`]): made once some shader does.
     height_group: Option<wgpu::BindGroup>,
-    pub(super) bindings: MaterialBindings,
+    #[doc(hidden)]
+    pub bindings: MaterialBindings,
     extra: Option<Box<ExtraMaterial>>,
-    pub(super) shader: u32,
-    pub(super) transparent: bool,
+    #[doc(hidden)]
+    pub shader: u32,
+    #[doc(hidden)]
+    pub transparent: bool,
     pub(super) refracts: bool,
-    pub(super) in_front: InFront,
+    #[doc(hidden)]
+    pub in_front: InFront,
     /// Whether its own values can make it smooth enough to show what is on
     /// screen in it (its shader may too: `ShaderPipelines::sets_roughness`).
-    pub(super) glossy: bool,
+    #[doc(hidden)]
+    pub glossy: bool,
     /// Whether its depth passes cut out pixels by alpha ([`Blend::Cutout`]).
-    pub(super) cutout: bool,
-    pub(super) double_sided: bool,
+    #[doc(hidden)]
+    pub cutout: bool,
+    #[doc(hidden)]
+    pub double_sided: bool,
 }
 
 /// A material's bind groups (see `Resources::material_bind_groups`).
@@ -1348,15 +1409,19 @@ type MaterialGroups = (wgpu::BindGroup, Option<wgpu::BindGroup>, Option<wgpu::Bi
 /// The materials' side of reading the terrain height map in a material slot
 /// (`custom_array0`'s, see `shaders::height_in_material`), on a device
 /// without the map's frame slot.
-pub(super) struct HeightMaterials {
+#[doc(hidden)]
+pub struct HeightMaterials {
     /// The material layouts with the map in that slot, by
     /// `MaterialInputMode::layout_index` (none for a mode that doesn't fit).
-    pub(super) layouts: [Option<wgpu::BindGroupLayout>; 3],
+    #[doc(hidden)]
+    pub layouts: [Option<wgpu::BindGroupLayout>; 3],
     /// The map's image, or a stand-in without one.
-    pub(super) view: wgpu::TextureView,
+    #[doc(hidden)]
+    pub view: wgpu::TextureView,
     /// Whether every material has a bind group in those layouts: from the
     /// first shader that reads the map there.
-    pub(super) on: bool,
+    #[doc(hidden)]
+    pub on: bool,
 }
 
 #[derive(Clone)]
@@ -1443,12 +1508,18 @@ impl GpuMaterial {
 // and reloads can replace a texture in place. Comparing these fixed arrays does
 // not allocate or create views on uniform-only updates.
 #[derive(Clone)]
-pub(super) struct MaterialBindings {
-    pub(super) maps: MaterialTextures,
-    pub(super) array_ids: [Option<u32>; 3],
-    pub(super) layer: LayerBinding,
-    pub(super) textures: [wgpu::Texture; 6],
-    pub(super) arrays: [wgpu::TextureView; 3],
+#[doc(hidden)]
+pub struct MaterialBindings {
+    #[doc(hidden)]
+    pub maps: MaterialTextures,
+    #[doc(hidden)]
+    pub array_ids: [Option<u32>; 3],
+    #[doc(hidden)]
+    pub layer: LayerBinding,
+    #[doc(hidden)]
+    pub textures: [wgpu::Texture; 6],
+    #[doc(hidden)]
+    pub arrays: [wgpu::TextureView; 3],
 }
 
 /// The sampler every material reads its images through: repeating,
@@ -1481,16 +1552,21 @@ fn material_buffer(device: &wgpu::Device, contents: &[u8]) -> wgpu::Buffer {
 /// slots 4 and 5, see `MaterialLayers`): each as data or as color, and
 /// which maps read which (as its uniform's `layer_info` has them).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub(super) struct LayerBinding {
-    pub(super) linear: [bool; 2],
+#[doc(hidden)]
+pub struct LayerBinding {
+    #[doc(hidden)]
+    pub linear: [bool; 2],
     /// Each map's slot (0 none, 1 or 2), two bits per map.
-    pub(super) packed: u32,
+    #[doc(hidden)]
+    pub packed: u32,
     /// Which of the two slots are read (bits 0 and 1).
-    pub(super) bound: u32,
+    #[doc(hidden)]
+    pub bound: u32,
 }
 
 impl LayerBinding {
-    pub(super) fn of(desc: &GpuMaterialDesc) -> Self {
+    #[doc(hidden)]
+    pub fn of(desc: &GpuMaterialDesc) -> Self {
         Self {
             linear: desc.linear_custom,
             packed: desc.uniform.layer_info[1],
@@ -1499,7 +1575,8 @@ impl LayerBinding {
     }
 
     /// The maps read from layer slot `slot` (1 or 2) are switched off.
-    pub(super) fn switch_off(&mut self, slot: u32) {
+    #[doc(hidden)]
+    pub fn switch_off(&mut self, slot: u32) {
         for kind in 0..16 {
             if (self.packed >> (2 * kind)) & 3 == slot {
                 self.packed &= !(3 << (2 * kind));
@@ -1519,7 +1596,8 @@ pub(super) fn array_view(texture: &wgpu::Texture) -> wgpu::TextureView {
 }
 
 impl GpuMesh {
-    pub(super) fn buffers<'a>(
+    #[doc(hidden)]
+    pub fn buffers<'a>(
         &'a self,
         arena: &'a super::mesh_arena::MeshArena,
     ) -> Option<(&'a wgpu::Buffer, &'a wgpu::Buffer)> {

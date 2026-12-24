@@ -22,7 +22,8 @@ use super::report::RefreshRange;
 
 /// The variable refresh range of the display behind a winit monitor, if it
 /// reports one.
-pub(crate) fn of_monitor(monitor: &winit::monitor::MonitorHandle) -> Option<RefreshRange> {
+#[doc(hidden)]
+pub fn of_monitor(monitor: &winit::monitor::MonitorHandle) -> Option<RefreshRange> {
     #[cfg(target_os = "windows")]
     {
         use winit::platform::windows::MonitorHandleExtWindows;

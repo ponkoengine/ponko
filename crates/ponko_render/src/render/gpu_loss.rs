@@ -18,7 +18,8 @@ use std::sync::{Mutex, PoisonError};
 /// Whether a renderer's GPU is lost, and why: shared with the device's
 /// callbacks, and by the renderers on one device.
 #[derive(Default)]
-pub(crate) struct Loss {
+#[doc(hidden)]
+pub struct Loss {
     lost: AtomicBool,
     why: Mutex<Why>,
 }
@@ -43,7 +44,7 @@ impl Loss {
     }
 
     /// Marks the GPU as lost without a word (the page was told).
-    #[cfg(any(target_arch = "wasm32", test))]
+    #[cfg(any(target_arch = "wasm32", any(test, feature = "test-support")))]
     pub fn mark(&self) {
         self.lost.store(true, Ordering::Release);
     }
@@ -132,7 +133,8 @@ fn refused(error: &wgpu::Error) -> String {
 /// of returning an error, although the device's callback was told: that one
 /// panic stops here, so the loss reaches the game as any other does.
 /// `false` when the device was lost or the wait ran out.
-pub(crate) fn poll(device: &wgpu::Device, poll: wgpu::PollType) -> bool {
+#[doc(hidden)]
+pub fn poll(device: &wgpu::Device, poll: wgpu::PollType) -> bool {
     unless_lost(|| device.poll(poll).is_ok())
 }
 

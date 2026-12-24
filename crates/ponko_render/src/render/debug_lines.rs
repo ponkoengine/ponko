@@ -35,7 +35,8 @@ struct Camera {
 
 /// How see-through lines are drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum SeeThrough {
+#[doc(hidden)]
+pub enum SeeThrough {
     /// Blended over the frame: what one sample a pixel uses.
     Blend,
     /// Alpha to coverage, without blending: alpha is the share of a pixel's
@@ -45,7 +46,8 @@ pub(super) enum SeeThrough {
 
 impl SeeThrough {
     /// The cheaper way for a pass of `samples` per pixel.
-    pub(super) fn for_samples(samples: u32) -> Self {
+    #[doc(hidden)]
+    pub fn for_samples(samples: u32) -> Self {
         if samples > 1 { Self::Coverage } else { Self::Blend }
     }
 }
@@ -95,7 +97,8 @@ impl CameraGroup {
 /// The four pipelines (as `GpuLines::lists`: depth-tested opaque and
 /// see-through, on top opaque and see-through), the cameras (the frame's,
 /// then each target camera's) and this frame's lines.
-pub(super) struct DebugLines {
+#[doc(hidden)]
+pub struct DebugLines {
     pipelines: [wgpu::RenderPipeline; 4],
     layout: wgpu::BindGroupLayout,
     main: CameraGroup,
@@ -111,18 +114,15 @@ pub(super) struct DebugLines {
     counts: [u32; 4],
     /// The sample count, depth format and way of drawing see-through lines
     /// the pipelines are for.
-    pub(super) made_for: (u32, wgpu::TextureFormat, SeeThrough),
+    #[doc(hidden)]
+    pub made_for: (u32, wgpu::TextureFormat, SeeThrough),
 }
 
 impl DebugLines {
     /// For a pass of `samples` per pixel into the HDR frame over a depth of
     /// `depth`, drawing see-through lines as `see_through` says.
-    pub(super) fn new(
-        device: &wgpu::Device,
-        samples: u32,
-        depth: wgpu::TextureFormat,
-        see_through: SeeThrough,
-    ) -> Self {
+    #[doc(hidden)]
+    pub fn new(device: &wgpu::Device, samples: u32, depth: wgpu::TextureFormat, see_through: SeeThrough) -> Self {
         let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("debug lines"),
             entries: &[wgpu::BindGroupLayoutEntry {
@@ -232,7 +232,8 @@ impl DebugLines {
     /// them too (the lines are then uploaded even while the frame's own
     /// camera hides them). Target cameras are added after this with
     /// [`prepare_target`](Self::prepare_target).
-    pub(super) fn prepare(
+    #[doc(hidden)]
+    pub fn prepare(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -300,7 +301,8 @@ impl DebugLines {
     }
 
     /// Lines uploaded this frame.
-    pub(super) fn count(&self) -> u32 {
+    #[doc(hidden)]
+    pub fn count(&self) -> u32 {
         self.counts.iter().sum()
     }
 
@@ -312,7 +314,8 @@ impl DebugLines {
     }
 
     /// Draws the lines into `pass` (the HDR frame over the scene's depth).
-    pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+    #[doc(hidden)]
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         if self.main_draws {
             self.draw_with(pass, &self.main.group);
         }
@@ -343,7 +346,8 @@ impl DebugLines {
     }
 
     /// Its buffers, for the memory report.
-    pub(super) fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
+    #[doc(hidden)]
+    pub fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
         use crate::render::memory::MemoryClass as C;
         t.buffer(C::Other, "debug lines", self.lines.buffer());
         t.buffer(C::Other, "debug lines camera", self.main.camera.buffer());
@@ -353,8 +357,9 @@ impl DebugLines {
     }
 
     /// Checks that the buffers hold what was written (tests).
-    #[cfg(test)]
-    pub(super) fn check_mirrors(&self, device: &wgpu::Device, queue: &wgpu::Queue) {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn check_mirrors(&self, device: &wgpu::Device, queue: &wgpu::Queue) {
         self.main.camera.check(device, queue);
         for (_, target) in &self.targets {
             target.camera.check(device, queue);

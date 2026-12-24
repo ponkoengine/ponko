@@ -55,7 +55,8 @@ fn vs_copy(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
 /// read only sample 0 of the scene depth (the book's shader section says
 /// so), and the transparent pass tests against the depth itself, not the
 /// copy, so per-sample shading (which not every GL device has) isn't needed.
-pub(super) fn shader(samples: u32) -> String {
+#[doc(hidden)]
+pub fn shader(samples: u32) -> String {
     if samples > 1 {
         format!("{MULTISAMPLED}{VERTEX}{MULTISAMPLED_COPY}")
     } else {
@@ -73,7 +74,8 @@ pub(super) struct DepthCopy {
 }
 
 impl DepthCopy {
-    pub(super) fn new(device: &wgpu::Device, samples: u32) -> Self {
+    #[doc(hidden)]
+    pub fn new(device: &wgpu::Device, samples: u32) -> Self {
         let mut entries = vec![wgpu::BindGroupLayoutEntry {
             binding: 0,
             visibility: wgpu::ShaderStages::FRAGMENT,
@@ -145,7 +147,8 @@ impl DepthCopy {
     }
 
     /// The copy of `depth` (the scene depth, of `size`), and what makes it.
-    pub(super) fn target(&self, device: &wgpu::Device, depth: &wgpu::TextureView, size: (u32, u32)) -> DepthCopyTarget {
+    #[doc(hidden)]
+    pub fn target(&self, device: &wgpu::Device, depth: &wgpu::TextureView, size: (u32, u32)) -> DepthCopyTarget {
         let view = device
             .create_texture(&wgpu::TextureDescriptor {
                 label: Some("3d depth copy"),
@@ -187,16 +190,19 @@ impl DepthCopy {
 
 /// A scene-sized depth copy: its texture, and the bind group reading the
 /// scene depth it copies.
-pub(super) struct DepthCopyTarget {
+#[doc(hidden)]
+pub struct DepthCopyTarget {
     /// The copy, which the transparent pass's scene bind group reads.
-    pub(super) view: wgpu::TextureView,
+    #[doc(hidden)]
+    pub view: wgpu::TextureView,
     source: wgpu::BindGroup,
     pipeline: wgpu::RenderPipeline,
 }
 
 impl DepthCopyTarget {
     /// Records the copy.
-    pub(super) fn record(&self, encoder: &mut wgpu::CommandEncoder) {
+    #[doc(hidden)]
+    pub fn record(&self, encoder: &mut wgpu::CommandEncoder) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("3d depth copy"),
             color_attachments: &[],

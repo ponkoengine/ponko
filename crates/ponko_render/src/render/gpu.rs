@@ -25,15 +25,20 @@ mod ui_layers;
 mod browser_gpu;
 
 #[derive(Clone)]
-pub(super) struct GpuTexture {
-    pub(super) bind_group: wgpu::BindGroup,
-    pub(super) texture: wgpu::Texture,
+#[doc(hidden)]
+pub struct GpuTexture {
+    #[doc(hidden)]
+    pub bind_group: wgpu::BindGroup,
+    #[doc(hidden)]
+    pub texture: wgpu::Texture,
     /// Sampled with hard edges (pixel art).
-    pub(super) nearest: bool,
+    #[doc(hidden)]
+    pub nearest: bool,
     /// Whether it has mipmaps (made once a 3D material uses it), and
     /// whether they average data (normals, ORM) rather than colors.
     #[cfg(feature = "3d")]
-    pub(super) mips: Option<bool>,
+    #[doc(hidden)]
+    pub mips: Option<bool>,
 }
 
 struct WindowSurface {
@@ -98,7 +103,8 @@ struct Render3DSettings {
 #[cfg(all(feature = "3d", target_os = "macos"))]
 type AdaptiveRange = (Option<winit::monitor::MonitorHandle>, Option<(f64, f64)>);
 #[cfg(feature = "3d")]
-pub(crate) struct WindowRenderSizes {
+#[doc(hidden)]
+pub struct WindowRenderSizes {
     backing: UVec2,
     panel: Option<UVec2>,
     scene: (u32, u32),
@@ -117,7 +123,8 @@ impl std::fmt::Display for WindowRenderSizes {
     }
 }
 
-pub(crate) struct Renderer {
+#[doc(hidden)]
+pub struct Renderer {
     window_surface: Option<WindowSurface>,
     /// Pixels to a point where there is no window to ask: the host's scale
     /// for an embedded game, else 1.
@@ -226,7 +233,8 @@ pub(crate) struct Renderer {
     /// ([`set_gpu_timing_every`](Self::set_gpu_timing_every)): the offscreen
     /// renderer of the GPU tests, so a test that asks for timestamps gets
     /// every frame's.
-    pub(super) gpu_timing_pinned: bool,
+    #[doc(hidden)]
+    pub gpu_timing_pinned: bool,
     /// Times the GPU's copies of the asset group and streaming steps'
     /// texture uploads; `None` without timestamp queries.
     upload_timer: Option<super::upload_timer::UploadTimer>,
@@ -390,7 +398,8 @@ pub(crate) struct Renderer {
 }
 
 /// The sprite pipeline, drawing into `format`.
-pub(super) fn sprite_pipeline(
+#[doc(hidden)]
+pub fn sprite_pipeline(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
     shader: &wgpu::ShaderModule,
@@ -461,21 +470,32 @@ pub(super) fn sprite_pipeline_with(
 
 /// What one sprite pass draws with.
 #[derive(Clone, Copy)]
-pub(super) struct SpritePass<'a> {
-    pub(super) viewport: [u32; 2],
-    pub(super) scale: f32,
-    pub(super) pipeline: &'a wgpu::RenderPipeline,
-    pub(super) instances: &'a wgpu::Buffer,
-    pub(super) textures: &'a dyn super::gpu_textures::TextureTable,
+#[doc(hidden)]
+pub struct SpritePass<'a> {
+    #[doc(hidden)]
+    pub viewport: [u32; 2],
+    #[doc(hidden)]
+    pub scale: f32,
+    #[doc(hidden)]
+    pub pipeline: &'a wgpu::RenderPipeline,
+    #[doc(hidden)]
+    pub instances: &'a wgpu::Buffer,
+    #[doc(hidden)]
+    pub textures: &'a dyn super::gpu_textures::TextureTable,
     /// Camera, batches, and where the layer's instances start in `instances`.
-    pub(super) layers: &'a [(&'a wgpu::BindGroup, &'a [batch::Batch], u32)],
+    #[doc(hidden)]
+    pub layers: &'a [(&'a wgpu::BindGroup, &'a [batch::Batch], u32)],
 }
 
 /// What 2D lighting draws over the world's sprites this frame.
-pub(super) struct Lighting<'a> {
-    pub(super) lights: &'a super::lights2d::Lights2D,
-    pub(super) frame: &'a crate::light2d::LightFrame2D,
-    pub(super) normal_maps: &'a crate::light2d::NormalMaps,
+#[doc(hidden)]
+pub struct Lighting<'a> {
+    #[doc(hidden)]
+    pub lights: &'a super::lights2d::Lights2D,
+    #[doc(hidden)]
+    pub frame: &'a crate::light2d::LightFrame2D,
+    #[doc(hidden)]
+    pub normal_maps: &'a crate::light2d::NormalMaps,
 }
 
 /// The world without the UI, for a save's place in a menu: read back while
@@ -656,7 +676,7 @@ impl Renderer {
         // With HDR output it can be read back (the GPU tests check what the
         // output pass wrote; the plain frame too, in tests, to compare
         // with); its format follows HDR switched on and off.
-        let usage = if self.hdr.pass.is_some() || cfg!(test) {
+        let usage = if self.hdr.pass.is_some() || cfg!(any(test, feature = "test-support")) {
             wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC
         } else {
             wgpu::TextureUsages::RENDER_ATTACHMENT
@@ -700,7 +720,8 @@ impl Renderer {
     /// Times the passes of every `n`th frame from the next frame on (1:
     /// every frame). The game picks `n` before each frame
     /// (`Ctx::gpu_timing_every`).
-    pub(crate) fn set_gpu_timing_every(&mut self, n: u32) {
+    #[doc(hidden)]
+    pub fn set_gpu_timing_every(&mut self, n: u32) {
         if let Some(timer) = &mut self.timer {
             timer.set_every(if self.gpu_timing_pinned { 1 } else { n });
         }
@@ -735,14 +756,20 @@ impl Renderer {
     }
 
     /// The device (the tests of a lost GPU and of Direct3D's shaders).
-    #[cfg(all(test, feature = "gpu-tests", any(windows, feature = "bench-internals")))]
-    pub(crate) fn device(&self) -> &wgpu::Device {
+    #[cfg(all(
+        any(test, feature = "test-support"),
+        feature = "gpu-tests",
+        any(windows, feature = "bench-internals")
+    ))]
+    #[doc(hidden)]
+    pub fn device(&self) -> &wgpu::Device {
         &self.device
     }
 
     /// Why the GPU is lost, once it is. `None` in a browser, where the page
     /// is told instead (`web::device_lost`).
-    pub(crate) fn gpu_lost(&self) -> Option<String> {
+    #[doc(hidden)]
+    pub fn gpu_lost(&self) -> Option<String> {
         if cfg!(target_arch = "wasm32") {
             return None;
         }
@@ -750,8 +777,9 @@ impl Renderer {
     }
 
     /// Tests lose the GPU on purpose.
-    #[cfg(all(test, feature = "3d"))]
-    pub(crate) fn loss(&self) -> &Arc<super::gpu_loss::Loss> {
+    #[cfg(all(any(test, feature = "test-support"), feature = "3d"))]
+    #[doc(hidden)]
+    pub fn loss(&self) -> &Arc<super::gpu_loss::Loss> {
         &self.loss
     }
 
@@ -796,7 +824,8 @@ impl Renderer {
 
     /// Read the last collected GPU quality sample before scene preparation.
     #[cfg(feature = "3d")]
-    pub(crate) fn quality_sample(&self) -> Option<crate::three::autotune::Sample> {
+    #[doc(hidden)]
+    pub fn quality_sample(&self) -> Option<crate::three::autotune::Sample> {
         self.timer.as_ref()?.quality_sample()
     }
 
@@ -806,17 +835,20 @@ impl Renderer {
     }
 
     /// Draws the next frame's world once more, for [`take_picture`](Self::take_picture).
-    pub(crate) fn want_picture(&mut self, wanted: bool) {
+    #[doc(hidden)]
+    pub fn want_picture(&mut self, wanted: bool) {
         self.picture.wanted = wanted && self.picture.coming.is_none();
     }
 
     /// Whether the last frame had it.
-    pub(crate) fn picture_recorded(&mut self) -> bool {
+    #[doc(hidden)]
+    pub fn picture_recorded(&mut self) -> bool {
         std::mem::take(&mut self.picture.recorded)
     }
 
     /// The picture, once the GPU is done with it; with `wait`, at once.
-    pub(crate) fn take_picture(&mut self, wait: bool) -> Option<Screenshot> {
+    #[doc(hidden)]
+    pub fn take_picture(&mut self, wait: bool) -> Option<Screenshot> {
         let (_, done) = self.picture.coming.as_ref()?;
         let how = if wait {
             wgpu::PollType::wait_indefinitely()
@@ -838,8 +870,9 @@ impl Renderer {
 
     /// Tests: texture `id`'s pixels as the GPU holds them (a render
     /// target's: linear RGBA16F), read back.
-    #[cfg(all(test, feature = "3d"))]
-    pub(super) fn read_texture(&self, id: u32) -> Option<Vec<u8>> {
+    #[cfg(all(any(test, feature = "test-support"), feature = "3d"))]
+    #[doc(hidden)]
+    pub fn read_texture(&self, id: u32) -> Option<Vec<u8>> {
         let texture = &self.textures.get(id)?.texture;
         Some(super::render_test_support::read_texture(
             &self.device,
@@ -850,23 +883,26 @@ impl Renderer {
 
     /// Whether the 3D renderer runs the light shafts' own pass this frame
     /// (tests).
-    #[cfg(all(test, feature = "3d"))]
-    pub(super) fn light_shaft_pass_on(&self) -> bool {
+    #[cfg(all(any(test, feature = "test-support"), feature = "3d"))]
+    #[doc(hidden)]
+    pub fn light_shaft_pass_on(&self) -> bool {
         self.three.as_ref().is_some_and(|t| t.light_shaft_pass_on())
     }
 
     /// Whether the last 3D frame drew its see-through surfaces in a pass
     /// of their own (tests).
-    #[cfg(all(test, feature = "3d"))]
-    pub(super) fn transparent_split(&self) -> bool {
+    #[cfg(all(any(test, feature = "test-support"), feature = "3d"))]
+    #[doc(hidden)]
+    pub fn transparent_split(&self) -> bool {
         self.three.as_ref().is_some_and(|t| t.transparent_split())
     }
 
     /// Tests: mip level `level` of texture `id` (a render target's: linear
     /// RGBA16F), read back, with its width and height; `None` past its
     /// last level.
-    #[cfg(all(test, feature = "3d"))]
-    pub(super) fn read_texture_level(&self, id: u32, level: u32) -> Option<(Vec<u8>, u32, u32)> {
+    #[cfg(all(any(test, feature = "test-support"), feature = "3d"))]
+    #[doc(hidden)]
+    pub fn read_texture_level(&self, id: u32, level: u32) -> Option<(Vec<u8>, u32, u32)> {
         let texture = &self.textures.get(id)?.texture;
         (level < texture.mip_level_count())
             .then(|| super::render_test_support::read_texture_level(&self.device, &self.queue, texture, level))
@@ -913,7 +949,7 @@ impl Renderer {
         #[cfg(not(target_arch = "wasm32"))]
         let (instance, surface, adapter, device, queue) = {
             // A test takes one of the places GPU tests share (render_test_support).
-            #[cfg(all(test, feature = "window", feature = "3d"))]
+            #[cfg(all(any(test, feature = "test-support"), feature = "window", feature = "3d"))]
             crate::render::render_test_support::take_gpu_place();
             // Feature `dlss`: Vulkan, with the instance and device
             // extensions NVIDIA's NGX asks for, where Vulkan is among the
@@ -1155,13 +1191,15 @@ impl Renderer {
 
     /// Tests: the device, the queue and texture `id` (a render target's),
     /// to read what the GPU left in it.
-    #[cfg(all(test, feature = "3d"))]
-    pub(super) fn texture_for_test(&self, id: u32) -> (&wgpu::Device, &wgpu::Queue, Option<&wgpu::Texture>) {
+    #[cfg(all(any(test, feature = "test-support"), feature = "3d"))]
+    #[doc(hidden)]
+    pub fn texture_for_test(&self, id: u32) -> (&wgpu::Device, &wgpu::Queue, Option<&wgpu::Texture>) {
         (&self.device, &self.queue, self.textures.live(id).map(|t| &t.texture))
     }
 
-    #[cfg(all(test, feature = "3d"))]
-    pub(super) fn offscreen(gpu: super::render_test_support::TestGpu, size: (u32, u32)) -> Self {
+    #[cfg(all(any(test, feature = "test-support"), feature = "3d"))]
+    #[doc(hidden)]
+    pub fn offscreen(gpu: super::render_test_support::TestGpu, size: (u32, u32)) -> Self {
         let (msaa, msaa_counts) = offscreen_msaa(gpu.info.backend);
         let capabilities = super::capabilities::of_device(&gpu.info, &gpu.device, (4, msaa));
         let config = wgpu::SurfaceConfiguration {
@@ -1196,12 +1234,13 @@ impl Renderer {
     /// The window's renderer drawing every frame into a picture of `size` that
     /// is never shown, on the high-performance adapter, with the device
     /// features and limits a window asks for and 4x multisampling. What
-    /// [`Game::draw_offscreen`](crate::game::Game::draw_offscreen) draws with. `Err`
+    /// `Game::draw_offscreen` draws with. `Err`
     /// says why there is no GPU.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn without_window(size: (u32, u32)) -> Result<Self, String> {
+    #[doc(hidden)]
+    pub fn without_window(size: (u32, u32)) -> Result<Self, String> {
         // A test takes one of the places GPU tests share (render_test_support).
-        #[cfg(all(test, feature = "window", feature = "3d"))]
+        #[cfg(all(any(test, feature = "test-support"), feature = "window", feature = "3d"))]
         crate::render::render_test_support::take_gpu_place();
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backend_options: super::dx12_compiler::backend_options(),
@@ -1275,13 +1314,15 @@ impl Renderer {
 
     /// Blocks until the GPU has finished everything submitted.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn wait_for_gpu(&self) {
+    #[doc(hidden)]
+    pub fn wait_for_gpu(&self) {
         super::gpu_loss::poll(&self.device, wgpu::PollType::wait_indefinitely());
     }
 
     /// Benchmarks: the adapter's name and backend.
     #[cfg(all(feature = "3d", feature = "bench-internals", not(target_arch = "wasm32")))]
-    pub(crate) fn bench_adapter(&self) -> String {
+    #[doc(hidden)]
+    pub fn bench_adapter(&self) -> String {
         let info = self.device.adapter_info();
         format!("{} ({:?})", info.name, info.backend)
     }
@@ -1290,8 +1331,9 @@ impl Renderer {
     /// window offering `choice` would be, with `settings`. The output pass
     /// draws into the offscreen frame, which [`read_output`](Self::read_output)
     /// reads back.
-    #[cfg(all(test, feature = "3d"))]
-    pub(super) fn offscreen_hdr(
+    #[cfg(all(any(test, feature = "test-support"), feature = "3d"))]
+    #[doc(hidden)]
+    pub fn offscreen_hdr(
         gpu: super::render_test_support::TestGpu,
         size: (u32, u32),
         choice: super::hdr_output::OutputChoice,
@@ -1309,8 +1351,9 @@ impl Renderer {
     /// frame is drawn into the sRGB frame image and encoded into the
     /// offscreen `Rgba8Unorm` frame, which [`read_output`](Self::read_output)
     /// reads back.
-    #[cfg(all(test, feature = "3d"))]
-    pub(super) fn offscreen_without_srgb(gpu: super::render_test_support::TestGpu, size: (u32, u32)) -> Self {
+    #[cfg(all(any(test, feature = "test-support"), feature = "3d"))]
+    #[doc(hidden)]
+    pub fn offscreen_without_srgb(gpu: super::render_test_support::TestGpu, size: (u32, u32)) -> Self {
         let mut renderer = Self::offscreen(gpu, size);
         renderer.config.format = wgpu::TextureFormat::Rgba8Unorm;
         renderer.hdr = super::hdr_output::Hdr::plain(super::HdrOutput::default(), None, renderer.config.format, false);
@@ -1320,8 +1363,9 @@ impl Renderer {
     /// Tests: [`offscreen`](Self::offscreen) as a window offering `choice`
     /// for HDR output but opened without it (drawn the plain way), so
     /// `set_hdr_output` switches it on while the game runs.
-    #[cfg(all(test, feature = "3d"))]
-    pub(super) fn offscreen_offering_hdr(
+    #[cfg(all(any(test, feature = "test-support"), feature = "3d"))]
+    #[doc(hidden)]
+    pub fn offscreen_offering_hdr(
         gpu: super::render_test_support::TestGpu,
         size: (u32, u32),
         choice: super::hdr_output::OutputChoice,
@@ -1334,8 +1378,9 @@ impl Renderer {
 
     /// Tests: the last offscreen frame's format and bytes as drawn (with
     /// HDR output, what the output pass wrote), or `None` before one.
-    #[cfg(all(test, feature = "3d"))]
-    pub(super) fn read_output(&self) -> Option<(wgpu::TextureFormat, Vec<u8>)> {
+    #[cfg(all(any(test, feature = "test-support"), feature = "3d"))]
+    #[doc(hidden)]
+    pub fn read_output(&self) -> Option<(wgpu::TextureFormat, Vec<u8>)> {
         let target = self.hidden_target.as_ref()?;
         let bytes = super::render_test_support::read_texture(&self.device, &self.queue, target);
         Some((target.format(), bytes))
@@ -1344,7 +1389,8 @@ impl Renderer {
     /// A renderer drawing every frame offscreen at `size` on a device the
     /// host opened, into a texture the host may sample: an embedded game's.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn embedded(gpu: &super::Gpu, size: (u32, u32)) -> Self {
+    #[doc(hidden)]
+    pub fn embedded(gpu: &super::Gpu, size: (u32, u32)) -> Self {
         let info = gpu.adapter.get_info();
         #[cfg(feature = "3d")]
         let msaa_counts = msaa_counts(&gpu.adapter, &gpu.device);
@@ -1401,7 +1447,8 @@ impl Renderer {
 
     /// Draws the next frames into `texture`, or none at all.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn draw_into(&mut self, texture: Option<wgpu::Texture>) {
+    #[doc(hidden)]
+    pub fn draw_into(&mut self, texture: Option<wgpu::Texture>) {
         self.draw_hidden = texture.is_some();
         self.only_hidden = texture.is_some();
         self.hidden_target = texture;
@@ -1410,19 +1457,22 @@ impl Renderer {
     /// The last frame drawn without a window, to wait for. `None` if there
     /// was no other since this was asked last.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn take_hidden(&mut self) -> Option<wgpu::SubmissionIndex> {
+    #[doc(hidden)]
+    pub fn take_hidden(&mut self) -> Option<wgpu::SubmissionIndex> {
         self.last_hidden.take()
     }
 
     /// The format the host samples the frame in ([`crate::embed::Embedded::view`]).
     #[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
-    pub(crate) fn sampled_view_format(&self) -> Option<wgpu::TextureFormat> {
+    #[doc(hidden)]
+    pub fn sampled_view_format(&self) -> Option<wgpu::TextureFormat> {
         self.sampled_frame.and_then(|formats| formats.first().copied())
     }
 
     /// The offscreen frame, once one was drawn.
     #[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
-    pub(crate) fn frame_texture(&self) -> Option<&wgpu::Texture> {
+    #[doc(hidden)]
+    pub fn frame_texture(&self) -> Option<&wgpu::Texture> {
         self.hidden_target.as_ref()
     }
 
@@ -1762,7 +1812,8 @@ impl Renderer {
     /// While an asynchronous shader check is pending it waits, and the next
     /// call tries again.
     #[cfg(feature = "3d")]
-    pub(crate) fn follow_msaa(&mut self, requested: u32) {
+    #[doc(hidden)]
+    pub fn follow_msaa(&mut self, requested: u32) {
         if requested == self.msaa_requested {
             return;
         }
@@ -1812,7 +1863,8 @@ impl Renderer {
     /// sampler filters with up to `level` samples (1: off), from the next
     /// frame. Before the 3D pass is made this only records the level.
     #[cfg(feature = "3d")]
-    pub(crate) fn follow_anisotropy(&mut self, level: u16) {
+    #[doc(hidden)]
+    pub fn follow_anisotropy(&mut self, level: u16) {
         if level == self.anisotropy {
             return;
         }
@@ -1823,21 +1875,24 @@ impl Renderer {
     }
 
     /// The material sampler's anisotropic filtering (tests).
-    #[cfg(all(test, feature = "3d"))]
-    pub(crate) fn anisotropy_in_use(&self) -> Option<u16> {
+    #[cfg(all(any(test, feature = "test-support"), feature = "3d"))]
+    #[doc(hidden)]
+    pub fn anisotropy_in_use(&self) -> Option<u16> {
         self.three.as_ref().map(|three| three.anisotropy())
     }
 
     /// The 3D frame's samples per pixel (tests).
-    #[cfg(all(test, feature = "3d"))]
-    pub(crate) fn msaa_in_use(&self) -> u32 {
+    #[cfg(all(any(test, feature = "test-support"), feature = "3d"))]
+    #[doc(hidden)]
+    pub fn msaa_in_use(&self) -> u32 {
         self.msaa
     }
 
     /// Follows `Graphics::set_vsync`: presents with vsync on or off from
     /// the next frame, reconfiguring the window's surface (nothing else is
     /// made again). Without a window (offscreen), only the mode is kept.
-    pub(crate) fn set_vsync(&mut self, vsync: bool, adaptive: bool) {
+    #[doc(hidden)]
+    pub fn set_vsync(&mut self, vsync: bool, adaptive: bool) {
         self.vsync_asked = (vsync, adaptive);
         // Frame generation presents with plain vsync while it runs.
         #[cfg(feature = "3d")]
@@ -1861,7 +1916,8 @@ impl Renderer {
     /// generated frame is shown between each two drawn ones where this
     /// device can make them (see `frame_gen.rs`), presented with vsync.
     #[cfg(feature = "3d")]
-    pub(crate) fn set_frame_generation(&mut self, on: bool) {
+    #[doc(hidden)]
+    pub fn set_frame_generation(&mut self, on: bool) {
         self.frame_gen.asked = on;
         self.frame_gen.drawn = 0;
         self.frame_gen.shown = 0;
@@ -1874,7 +1930,8 @@ impl Renderer {
     /// frames shown (generated ones included), and whether the last frame
     /// showed a generated one.
     #[cfg(feature = "3d")]
-    pub(crate) fn frame_generation_counts(&self) -> (u64, u64, bool) {
+    #[doc(hidden)]
+    pub fn frame_generation_counts(&self) -> (u64, u64, bool) {
         (
             self.frame_gen.drawn,
             self.frame_gen.shown,
@@ -1919,7 +1976,8 @@ impl Renderer {
     /// presentation put on screen lately (macOS), oldest first: the
     /// display's real pacing.
     #[cfg(feature = "3d")]
-    pub(crate) fn frame_generation_shown_intervals(&mut self) -> Vec<f32> {
+    #[doc(hidden)]
+    pub fn frame_generation_shown_intervals(&mut self) -> Vec<f32> {
         #[cfg(target_os = "macos")]
         {
             let mut fresh = Vec::new();
@@ -1949,7 +2007,8 @@ impl Renderer {
     /// The generator's GPU time per generated frame (ms), averaged over the
     /// frames since the last call; the last average when none were made.
     #[cfg(feature = "3d")]
-    pub(crate) fn frame_generation_gpu_ms(&mut self) -> f32 {
+    #[doc(hidden)]
+    pub fn frame_generation_gpu_ms(&mut self) -> f32 {
         if let Some(three) = &self.three {
             let (ms, frames) = three.take_generation_gpu();
             if frames > 0 {
@@ -1960,7 +2019,8 @@ impl Renderer {
     }
 
     /// Follows `Graphics::set_frame_limit`.
-    pub(crate) fn set_present_rate(&mut self, rate: Option<f32>) {
+    #[doc(hidden)]
+    pub fn set_present_rate(&mut self, rate: Option<f32>) {
         self.present_rate = rate;
     }
 
@@ -2003,7 +2063,8 @@ impl Renderer {
 
     /// Makes the next generated frame the next screenshot (debugging).
     #[cfg(feature = "3d")]
-    pub(crate) fn shoot_generated_frame(&mut self) {
+    #[doc(hidden)]
+    pub fn shoot_generated_frame(&mut self) {
         self.generated_shot = true;
     }
 
@@ -2173,7 +2234,8 @@ impl Renderer {
     }
 
     /// Which presentation modes the window's surface offers.
-    pub(crate) fn present_support(&self) -> super::report::PresentSupport {
+    #[doc(hidden)]
+    pub fn present_support(&self) -> super::report::PresentSupport {
         let offered = self.window_surface.as_ref().map_or(&[][..], |s| &s.present_modes[..]);
         super::report::PresentSupport {
             adaptive: offered.contains(&wgpu::PresentMode::FifoRelaxed),
@@ -2183,8 +2245,9 @@ impl Renderer {
     }
 
     /// Whether frames are presented with vsync (tests).
-    #[cfg(all(test, feature = "3d"))]
-    pub(crate) fn vsync(&self) -> bool {
+    #[cfg(all(any(test, feature = "test-support"), feature = "3d"))]
+    #[doc(hidden)]
+    pub fn vsync(&self) -> bool {
         self.config.present_mode != wgpu::PresentMode::AutoNoVsync
     }
 
@@ -2504,8 +2567,9 @@ impl Renderer {
         self.readbacks.submit(&self.device, &self.queue);
     }
     /// How many readback staging buffers there are (spare and in flight).
-    #[cfg(all(test, feature = "3d"))]
-    pub(crate) fn readback_staging_buffers(&self) -> usize {
+    #[cfg(all(any(test, feature = "test-support"), feature = "3d"))]
+    #[doc(hidden)]
+    pub fn readback_staging_buffers(&self) -> usize {
         self.readbacks.staging_buffers()
     }
     /// Hands over the reads that finished, without waiting.
@@ -2692,8 +2756,9 @@ impl Renderer {
     }
 
     /// The 3D renderer, once made (tests read its statistics).
-    #[cfg(all(test, feature = "3d"))]
-    pub(super) fn renderer3d(&self) -> Option<&super::gpu3d::Renderer3D> {
+    #[cfg(all(any(test, feature = "test-support"), feature = "3d"))]
+    #[doc(hidden)]
+    pub fn renderer3d(&self) -> Option<&super::gpu3d::Renderer3D> {
         self.three.as_deref()
     }
 
@@ -2725,12 +2790,14 @@ impl Renderer {
     }
 
     #[cfg(feature = "3d")]
-    pub(crate) fn follow_window_render_scale(&mut self, cap: impl FnOnce(UVec2) -> f32) {
+    #[doc(hidden)]
+    pub fn follow_window_render_scale(&mut self, cap: impl FnOnce(UVec2) -> f32) {
         self.window_render_scale_cap = cap(UVec2::new(self.config.width, self.config.height));
     }
 
     #[cfg(feature = "3d")]
-    pub(crate) fn window_render_sizes(&self, panel: Option<UVec2>) -> Option<WindowRenderSizes> {
+    #[doc(hidden)]
+    pub fn window_render_sizes(&self, panel: Option<UVec2>) -> Option<WindowRenderSizes> {
         Some(WindowRenderSizes {
             backing: UVec2::new(self.config.width, self.config.height),
             panel,
@@ -2739,7 +2806,8 @@ impl Renderer {
     }
 
     #[cfg(feature = "3d")]
-    pub(crate) fn log_window_render_sizes(&mut self, panel: Option<UVec2>, native_cap: bool) {
+    #[doc(hidden)]
+    pub fn log_window_render_sizes(&mut self, panel: Option<UVec2>, native_cap: bool) {
         // Another program shows the picture at whatever size it likes, and
         // changes that as often: there is no display to say something of.
         if self.window_surface.is_none() {
@@ -2908,10 +2976,8 @@ impl Renderer {
 
     /// [`gpu_memory`](Self::gpu_memory), and with `list`, every texture and
     /// buffer it counted, largest first (`perf.get`'s `gpu_allocations`).
-    pub(crate) fn gpu_memory_listed(
-        &self,
-        list: bool,
-    ) -> (super::report::GpuMemory, Vec<super::memory::GpuAllocation>) {
+    #[doc(hidden)]
+    pub fn gpu_memory_listed(&self, list: bool) -> (super::report::GpuMemory, Vec<super::memory::GpuAllocation>) {
         use super::memory::{MemoryClass as C, MemoryTally};
         let mut t = if list {
             MemoryTally::listing()
@@ -3691,7 +3757,8 @@ impl Renderer {
         self.refresh_mips(id);
     }
 
-    pub(crate) fn surface_event(&mut self, event: super::surface_lifecycle::SurfaceEvent) {
+    #[doc(hidden)]
+    pub fn surface_event(&mut self, event: super::surface_lifecycle::SurfaceEvent) {
         if self.lifecycle.update(event) {
             // `render` hears of it after the frame was prepared: dropping
             // the targets now would leave that frame without a 3D picture.
@@ -3706,7 +3773,8 @@ impl Renderer {
     /// the background: the GPU surface made on it goes first (the device,
     /// textures and pipelines stay).
     #[cfg(target_os = "android")]
-    pub(crate) fn release_window_surface(&mut self) {
+    #[doc(hidden)]
+    pub fn release_window_surface(&mut self) {
         if let Some(WindowSurface {
             window,
             instance,
@@ -3724,7 +3792,8 @@ impl Renderer {
     /// configured as the last one was. A surface that can't be made is
     /// reported, and frames are drawn to nothing until the next resume.
     #[cfg(target_os = "android")]
-    pub(crate) fn restore_window_surface(&mut self) {
+    #[doc(hidden)]
+    pub fn restore_window_surface(&mut self) {
         let Some((window, instance, adapter, present_modes)) = self.released_surface.take() else {
             return;
         };
@@ -3761,7 +3830,8 @@ impl Renderer {
     /// As [`resize`](Self::resize) for an embedded game, whose host says how
     /// many pixels a point has: the UI's clip rectangles are in points.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn resize_embedded(&mut self, width: u32, height: u32, scale: f32) {
+    #[doc(hidden)]
+    pub fn resize_embedded(&mut self, width: u32, height: u32, scale: f32) {
         self.host_scale = scale;
         self.resize(width, height);
     }
@@ -3902,16 +3972,18 @@ impl Renderer {
     }
 
     /// Tests: HDR metadata as a window that takes it would hold it.
-    #[cfg(all(test, feature = "3d"))]
-    pub(super) fn hdr_metadata_wanted(&self) -> Option<super::HdrMetadata> {
+    #[cfg(all(any(test, feature = "test-support"), feature = "3d"))]
+    #[doc(hidden)]
+    pub fn hdr_metadata_wanted(&self) -> Option<super::HdrMetadata> {
         self.hdr.metadata()
     }
 
     /// Tests: the formats drawn into now: the window's view format (the
     /// frame image's with HDR), the 3D frame's output, and the image the
     /// window gets (the surface's).
-    #[cfg(all(test, feature = "3d"))]
-    pub(super) fn formats_for_test(&self) -> (wgpu::TextureFormat, Option<wgpu::TextureFormat>, wgpu::TextureFormat) {
+    #[cfg(all(any(test, feature = "test-support"), feature = "3d"))]
+    #[doc(hidden)]
+    pub fn formats_for_test(&self) -> (wgpu::TextureFormat, Option<wgpu::TextureFormat>, wgpu::TextureFormat) {
         (
             self.view_format,
             self.three.as_deref().map(super::gpu3d::Renderer3D::output_format),
@@ -4849,14 +4921,16 @@ impl Renderer {
 
     /// Builds 3D pipelines ahead of the frames that draw with them, as in a
     /// game (offscreen tests build them in the frame, else).
-    #[cfg(all(test, feature = "3d", feature = "gpu-tests"))]
-    pub(super) fn build_pipelines_ahead(&mut self) {
+    #[cfg(all(any(test, feature = "test-support"), feature = "3d", feature = "gpu-tests"))]
+    #[doc(hidden)]
+    pub fn build_pipelines_ahead(&mut self) {
         self.three().build_parts_off_frame(true);
     }
 
     /// Waits until everything the last frame's content can need is built.
-    #[cfg(all(test, feature = "3d", feature = "gpu-tests"))]
-    pub(super) fn finish_pipelines_ahead(&mut self) {
+    #[cfg(all(any(test, feature = "test-support"), feature = "3d", feature = "gpu-tests"))]
+    #[doc(hidden)]
+    pub fn finish_pipelines_ahead(&mut self) {
         self.three().finish_ahead();
     }
 
@@ -5111,7 +5185,8 @@ impl Renderer {
     }
 
     #[cfg_attr(not(all(test, feature = "3d")), allow(dead_code))]
-    pub(super) fn sprite_pass(
+    #[doc(hidden)]
+    pub fn sprite_pass(
         encoder: &mut wgpu::CommandEncoder,
         view: &wgpu::TextureView,
         clear: Option<Color>,
@@ -5125,7 +5200,8 @@ impl Renderer {
     /// [`sprite_pass_with`](Self::sprite_pass_with); with it, the first
     /// layer (the world), the 2D lighting passes over it, then the other
     /// layers (the UI) unlit on top.
-    pub(super) fn sprites_lit(
+    #[doc(hidden)]
+    pub fn sprites_lit(
         encoder: &mut wgpu::CommandEncoder,
         view: &wgpu::TextureView,
         clear: Option<Color>,
@@ -5170,7 +5246,8 @@ impl Renderer {
     /// [`sprite_pass`](Self::sprite_pass) with the blend modes' and sprite
     /// materials' pipelines for `view`'s format; without them, batches with
     /// a look draw plain.
-    pub(super) fn sprite_pass_with(
+    #[doc(hidden)]
+    pub fn sprite_pass_with(
         encoder: &mut wgpu::CommandEncoder,
         view: &wgpu::TextureView,
         clear: Option<Color>,
@@ -5313,7 +5390,8 @@ impl Renderer {
     /// next view draws over its own part, so a view drawn on top of
     /// another (a minimap) is lit once, by its own camera's light.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn sprites_in_views(
+    #[doc(hidden)]
+    pub fn sprites_in_views(
         encoder: &mut wgpu::CommandEncoder,
         view: &wgpu::TextureView,
         clear: Option<Color>,
@@ -5410,7 +5488,8 @@ impl Renderer {
 
 /// Bytes `texture` takes on the GPU, every mipmap level and layer
 /// (block-compressed formats by whole blocks).
-pub(super) fn texture_bytes(texture: &wgpu::Texture) -> u64 {
+#[doc(hidden)]
+pub fn texture_bytes(texture: &wgpu::Texture) -> u64 {
     let block = u64::from(texture.format().block_copy_size(None).unwrap_or(4));
     let (bw, bh) = texture.format().block_dimensions();
     let layers = u64::from(texture.depth_or_array_layers());
@@ -5451,7 +5530,8 @@ impl MsaaCounts {
     /// What every other GPU takes: 1 and 4 (WebGPU guarantees 4).
     pub(crate) const BASIC: Self = Self(1 | 4);
 
-    pub(crate) fn with(self, count: u32, on: bool) -> Self {
+    #[doc(hidden)]
+    pub fn with(self, count: u32, on: bool) -> Self {
         if on { Self(self.0 | count) } else { self }
     }
 
@@ -5464,7 +5544,8 @@ impl MsaaCounts {
     /// (multisampled: 4 where 8 and 2 are missing, never off for a
     /// multisampled request where 4 works), and 1 on WebGL2. `None` for a
     /// count that isn't 1, 2, 4 or 8.
-    pub(crate) fn pick(self, wanted: u32) -> Option<u32> {
+    #[doc(hidden)]
+    pub fn pick(self, wanted: u32) -> Option<u32> {
         if !matches!(wanted, 1 | 2 | 4 | 8) {
             return None;
         }
@@ -5481,7 +5562,8 @@ impl MsaaCounts {
 
 /// What the engine asks of a device: the features and limits it draws with,
 /// where `adapter` has them. `forced_tier` opens it as a weaker GPU would be.
-pub(crate) fn device_descriptor(
+#[doc(hidden)]
+pub fn device_descriptor(
     adapter: &wgpu::Adapter,
     forced_tier: Option<super::GpuTier>,
 ) -> wgpu::DeviceDescriptor<'static> {
@@ -5544,7 +5626,7 @@ pub(crate) fn device_descriptor(
 /// The 3D frame's samples and the counts on offer for a renderer drawing
 /// offscreen at 4x (tests, benchmarks, thumbnails): 4, or one where the
 /// window's renderer draws with one (wgpu's GL backend, see [`msaa_counts`]).
-#[cfg(all(feature = "3d", any(test, not(target_arch = "wasm32"))))]
+#[cfg(all(feature = "3d", any(test, feature = "test-support", not(target_arch = "wasm32"))))]
 fn offscreen_msaa(backend: wgpu::Backend) -> (u32, MsaaCounts) {
     if super::gpu3d::gl_has_no_multisampled_textures(backend) {
         (1, MsaaCounts::SINGLE)

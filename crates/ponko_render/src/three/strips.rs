@@ -102,19 +102,22 @@ impl Trail3D {
     }
 
     /// Moves the kept points by `-delta` (see `origin::shift`).
-    #[cfg(test)]
-    pub(crate) fn positions(&self) -> impl Iterator<Item = Vec3> + '_ {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn positions(&self) -> impl Iterator<Item = Vec3> + '_ {
         self.points.iter().map(|p| p.0)
     }
 
-    pub(crate) fn shift_origin(&mut self, delta: Vec3) {
+    #[doc(hidden)]
+    pub fn shift_origin(&mut self, delta: Vec3) {
         for p in &mut self.points {
             p.0 -= delta;
         }
     }
 
     /// Ages the points by `dt` and records the entity at `at`.
-    pub(crate) fn update(&mut self, dt: f32, at: Vec3) {
+    #[doc(hidden)]
+    pub fn update(&mut self, dt: f32, at: Vec3) {
         for p in &mut self.points {
             p.1 += dt;
         }
@@ -190,7 +193,8 @@ impl Line3D {
 /// One corner of a strip, in the world.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
-pub(crate) struct StripVertex {
+#[doc(hidden)]
+pub struct StripVertex {
     pub position: [f32; 3],
     pub uv: [f32; 2],
     pub color: [f32; 4],
@@ -198,7 +202,8 @@ pub(crate) struct StripVertex {
 
 /// A strip's vertices (a triangle list) in the frame's buffer.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct StripRun {
+#[doc(hidden)]
+pub struct StripRun {
     pub first: u32,
     pub count: u32,
     pub texture: Option<u32>,
@@ -208,7 +213,8 @@ pub(crate) struct StripRun {
 
 /// This frame's strips, farthest first.
 #[derive(Default)]
-pub(crate) struct StripFrame {
+#[doc(hidden)]
+pub struct StripFrame {
     pub vertices: Vec<StripVertex>,
     pub runs: Vec<StripRun>,
     /// Scratch: one strip's points, widths, colors and u.

@@ -37,11 +37,11 @@ fn stage_with(setup: Setup) -> Option<Stage> {
     let mut stage = Stage::with(setup)?;
     let ground = stage.mesh(
         &MeshData::plane(80000.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::rgb(0.32, 0.45, 0.22),
             roughness: 0.95,
             ..Default::default()
-        },
+        }),
     );
     stage.ctx.world.spawn((Transform3D::default(), Model::new(ground)));
     let stone = stage.cube(Color::rgb(0.75, 0.72, 0.66));

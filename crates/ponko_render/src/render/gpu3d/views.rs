@@ -16,7 +16,8 @@
 use super::*;
 
 /// One window view's frame state (see the module docs).
-pub(super) struct ViewState {
+#[doc(hidden)]
+pub struct ViewState {
     targets: Option<Targets>,
     history: History,
     screen: ScreenSpace,
@@ -51,7 +52,8 @@ impl ViewState {
     }
 
     /// Counts the view's own targets and buffer (see `memory.rs`).
-    pub(super) fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
+    #[doc(hidden)]
+    pub fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
         use crate::render::memory::MemoryClass as C;
         if let Some(targets) = &self.targets {
             targets.tally_memory(t);
@@ -66,8 +68,9 @@ impl ViewState {
     }
 
     /// The size its scene is drawn at, once drawn (test hook).
-    #[cfg(test)]
-    pub(super) fn scene_size(&self) -> Option<(u32, u32)> {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn scene_size(&self) -> Option<(u32, u32)> {
         self.targets.as_ref().map(|t| t.size)
     }
 }
@@ -85,14 +88,15 @@ impl Renderer3D {
     }
 
     /// The format the 3D frame ends in (tests).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn output_format(&self) -> wgpu::TextureFormat {
         self.post.output_format()
     }
 
     /// The first of the pipelines SMAA draws with while it is on (tests).
-    #[cfg(test)]
-    pub(crate) fn smaa_pipeline(&self) -> Option<wgpu::RenderPipeline> {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn smaa_pipeline(&self) -> Option<wgpu::RenderPipeline> {
         self.post.smaa_pipeline()
     }
 
@@ -165,14 +169,15 @@ impl Renderer3D {
     }
 
     /// Window view `index`'s auto exposure, while it is on (test hook).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn view_metering(&self, index: usize) -> Option<&super::post::Metering> {
         self.extra_views.get(index).and_then(|v| v.metering.as_ref())
     }
 
     /// The size window view `index`'s scene is drawn at (test hook).
-    #[cfg(test)]
-    pub(crate) fn view_scene_size(&self, index: usize) -> Option<(u32, u32)> {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn view_scene_size(&self, index: usize) -> Option<(u32, u32)> {
         self.extra_views.get(index).and_then(ViewState::scene_size)
     }
 

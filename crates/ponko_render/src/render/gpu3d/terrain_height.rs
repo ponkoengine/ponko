@@ -37,7 +37,8 @@ use crate::three::TerrainHeightMapDesc;
 
 /// The made map: its image, and what it covers.
 pub(super) struct TerrainHeightGpu {
-    pub(super) desc: TerrainHeightMapDesc,
+    #[doc(hidden)]
+    pub desc: TerrainHeightMapDesc,
     texture: wgpu::Texture,
 }
 
@@ -63,7 +64,8 @@ pub(super) fn material_slot_entry() -> wgpu::BindGroupLayoutEntry {
 
 impl TerrainHeightGpu {
     /// The image, for the GPU memory report and tests.
-    pub(super) fn texture(&self) -> &wgpu::Texture {
+    #[doc(hidden)]
+    pub fn texture(&self) -> &wgpu::Texture {
         &self.texture
     }
 }
@@ -76,7 +78,8 @@ impl Renderer3D {
     ///
     /// A message naming the limit that makes it impossible on this device:
     /// the image wider than the device's textures go.
-    pub(crate) fn create_terrain_height_map(
+    #[doc(hidden)]
+    pub fn create_terrain_height_map(
         &mut self,
         device: &wgpu::Device,
         desc: TerrainHeightMapDesc,
@@ -122,7 +125,8 @@ impl Renderer3D {
     }
 
     /// Frees the terrain height map: the shaders read no map again.
-    pub(crate) fn free_terrain_height_map(&mut self, device: &wgpu::Device) {
+    #[doc(hidden)]
+    pub fn free_terrain_height_map(&mut self, device: &wgpu::Device) {
         if self.terrain_height.take().is_none() {
             return;
         }
@@ -142,7 +146,8 @@ impl Renderer3D {
 
     /// Writes a `size` block of texels at `at` (heights minus `outside`,
     /// row after row): only the block is uploaded.
-    pub(crate) fn write_terrain_heights(&mut self, queue: &wgpu::Queue, at: [u32; 2], size: [u32; 2], texels: &[f32]) {
+    #[doc(hidden)]
+    pub fn write_terrain_heights(&mut self, queue: &wgpu::Queue, at: [u32; 2], size: [u32; 2], texels: &[f32]) {
         let Some(map) = &self.terrain_height else {
             return;
         };

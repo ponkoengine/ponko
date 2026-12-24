@@ -19,8 +19,10 @@ pub(super) const SHAFT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32
 
 /// The pass's pipeline, for one block size and one depth sample count.
 pub(super) struct ShaftPass {
-    pub(super) scale: u32,
-    pub(super) samples: u32,
+    #[doc(hidden)]
+    pub scale: u32,
+    #[doc(hidden)]
+    pub samples: u32,
     depth_layout: wgpu::BindGroupLayout,
     pipeline: wgpu::RenderPipeline,
 }
@@ -28,7 +30,8 @@ pub(super) struct ShaftPass {
 impl ShaftPass {
     /// The pass for blocks of `scale` x `scale` pixels over a depth of
     /// `samples` per pixel, reading the frame bind group of `frame_layout`.
-    pub(super) fn new(device: &wgpu::Device, frame_layout: &wgpu::BindGroupLayout, scale: u32, samples: u32) -> Self {
+    #[doc(hidden)]
+    pub fn new(device: &wgpu::Device, frame_layout: &wgpu::BindGroupLayout, scale: u32, samples: u32) -> Self {
         let depth_layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("3d light shafts depth"),
             entries: &[wgpu::BindGroupLayoutEntry {
@@ -86,7 +89,8 @@ impl ShaftPass {
     }
 
     /// The image for a frame of `size` pixels whose depth `depth` holds.
-    pub(super) fn targets(&self, device: &wgpu::Device, size: (u32, u32), depth: &wgpu::TextureView) -> ShaftTargets {
+    #[doc(hidden)]
+    pub fn targets(&self, device: &wgpu::Device, size: (u32, u32), depth: &wgpu::TextureView) -> ShaftTargets {
         let blocks = image_size(size, self.scale);
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("3d light shafts"),
@@ -119,7 +123,8 @@ impl ShaftPass {
     }
 
     /// Records the pass into `targets`, with the frame bind group `frame`.
-    pub(super) fn record(
+    #[doc(hidden)]
+    pub fn record(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         targets: &ShaftTargets,
@@ -151,10 +156,13 @@ impl ShaftPass {
 }
 
 /// One view's image of the pass, made with its targets.
-pub(super) struct ShaftTargets {
+#[doc(hidden)]
+pub struct ShaftTargets {
     /// The side of the block of pixels each texel stands for.
-    pub(super) scale: u32,
-    pub(super) view: wgpu::TextureView,
+    #[doc(hidden)]
+    pub scale: u32,
+    #[doc(hidden)]
+    pub view: wgpu::TextureView,
     /// The view's depth, as the pass reads it.
     depth: wgpu::BindGroup,
 }
@@ -162,13 +170,15 @@ pub(super) struct ShaftTargets {
 /// The image's size for a frame of `size` pixels: a texel per block of
 /// `scale` x `scale`, the last ones partly outside the frame. Never 1 wide,
 /// which the materials take for the stand-in.
-pub(super) fn image_size(size: (u32, u32), scale: u32) -> (u32, u32) {
+#[doc(hidden)]
+pub fn image_size(size: (u32, u32), scale: u32) -> (u32, u32) {
     (size.0.div_ceil(scale).max(2), size.1.div_ceil(scale).max(1))
 }
 
 /// The stand-in bound where a frame has no image: 1x1, which the materials
 /// take for "march the shafts here".
-pub(super) fn stand_in(device: &wgpu::Device) -> wgpu::TextureView {
+#[doc(hidden)]
+pub fn stand_in(device: &wgpu::Device) -> wgpu::TextureView {
     device
         .create_texture(&wgpu::TextureDescriptor {
             label: Some("3d no light shafts"),

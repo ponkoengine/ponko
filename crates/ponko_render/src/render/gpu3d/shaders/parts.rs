@@ -38,16 +38,21 @@ use crate::render::gpu3d::stencil::{StencilBuilt, StencilParts};
 /// pipelines and the stencil materials' pipelines drawn when the
 /// composition started.
 #[derive(Default)]
-pub(in crate::render::gpu3d) struct Companions {
-    pub(in crate::render::gpu3d) crowds: Option<CrowdParts>,
-    pub(in crate::render::gpu3d) stencil: Option<StencilParts>,
+#[doc(hidden)]
+pub struct Companions {
+    #[doc(hidden)]
+    pub crowds: Option<CrowdParts>,
+    #[doc(hidden)]
+    pub stencil: Option<StencilParts>,
 }
 
 /// [`Companions`] built for one new set.
 #[derive(Default)]
 pub(in crate::render::gpu3d) struct CompanionsBuilt {
-    pub(in crate::render::gpu3d) crowds: Vec<CrowdBuilt>,
-    pub(in crate::render::gpu3d) stencil: Vec<StencilBuilt>,
+    #[doc(hidden)]
+    pub crowds: Vec<CrowdBuilt>,
+    #[doc(hidden)]
+    pub stencil: Vec<StencilBuilt>,
 }
 
 /// A set put in place, the set it replaced, and what was built with it.
@@ -55,7 +60,8 @@ pub(in crate::render::gpu3d) type Adopted = (Arc<ShaderPipelines>, Arc<ShaderPip
 
 /// Where the composition of the material shaders is going.
 #[derive(Default)]
-pub(in crate::render::gpu3d) struct Parts {
+#[doc(hidden)]
+pub struct Parts {
     /// The parts the frames last asked for (`None` before any frame).
     wanted: Option<Features>,
     /// The sets being built for them.
@@ -118,7 +124,8 @@ fn same(a: Composition, b: Composition) -> bool {
 
 /// How long [`Shaders::settle_parts`] may wait for a composition being built.
 #[derive(Clone, Copy)]
-pub(in crate::render::gpu3d) enum Wait {
+#[doc(hidden)]
+pub enum Wait {
     /// Not at all: a frame.
     No,
     /// Until then: a loading screen's slice. The web builds at once and
@@ -131,14 +138,16 @@ pub(in crate::render::gpu3d) enum Wait {
 /// Whether the sets a composition builds are still built off the frame
 /// (see [`SideBuilder`](super::SideBuilder)): until they are put in place
 /// or dropped. After that their lazy variants are built like any set's.
-pub(in crate::render::gpu3d) struct OffFrame(AtomicBool);
+#[doc(hidden)]
+pub struct OffFrame(AtomicBool);
 
 impl OffFrame {
     fn new() -> Self {
         Self(AtomicBool::new(true))
     }
 
-    pub(in crate::render::gpu3d) fn active(&self) -> bool {
+    #[doc(hidden)]
+    pub fn active(&self) -> bool {
         self.0.load(Ordering::Relaxed)
     }
 
@@ -150,7 +159,8 @@ impl OffFrame {
 impl Parts {
     /// Forgets what is being built and what is kept: the targets changed
     /// (a new sample count or depth format), so none of it fits.
-    pub(super) fn reset(&mut self) {
+    #[doc(hidden)]
+    pub fn reset(&mut self) {
         self.cancel();
         self.parked = None;
     }

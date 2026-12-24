@@ -1247,10 +1247,10 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
         crate::scope::disable();
-        let r = RenderStats {
+        let r = literal!(RenderStats {
             pipelines_built: 3,
             ..Default::default()
-        };
+        });
         let frame = FrameSample {
             start_ns,
             ..sample(5.0)
@@ -1291,10 +1291,10 @@ mod tests {
         let out = std::env::temp_dir().join(format!("ponko-bench-slowest-{}.json", std::process::id()));
         let mut b = Bench::new(0, 4, Some(out.clone()));
         let plain = RenderStats::default();
-        let built = RenderStats {
+        let built = literal!(RenderStats {
             pipelines_built: 2,
             ..Default::default()
-        };
+        });
         assert!(!b.record(1, &sample(5.0), &[], None, (&plain, 0.5, 0, (0, 0.0))));
         // Frame 2 builds pipelines; frame 3 starts 40 ms after it did.
         assert!(!b.record(2, &sample(6.0), &[], None, (&built, 0.5, 4, (0, 0.0))));

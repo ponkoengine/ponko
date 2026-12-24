@@ -39,7 +39,7 @@ pub struct SkeletonJoint {
     pub rest: Transform3D,
     /// Whether it shows at rest (glTF's `KHR_node_visibility`). Default
     /// true. A hidden joint hides everything under it; clips can show it
-    /// ([`AnimatedProperty::JointVisible`](crate::anim::AnimatedProperty::JointVisible)).
+    /// (`AnimatedProperty::JointVisible`).
     pub visible: bool,
 }
 
@@ -76,7 +76,7 @@ impl SkeletonJoint {
 /// models whose [`SkinOf`] points at it): each joint's `pose` is where it
 /// sits relative to its parent this frame, and the mesh's corners follow
 /// the joints they're weighted to. Loaded from a glTF file with
-/// [`Graphics::load_skeleton`](crate::gfx::Graphics::load_skeleton), or made in code with
+/// `Graphics::load_skeleton`, or made in code with
 /// [`Skeleton::new`]. Cloning one is cheap: the joints are shared.
 ///
 /// A skinned model without a skeleton draws in the pose it was modelled in.
@@ -170,7 +170,8 @@ impl Skeleton {
         Ok(Self::from_shared(joints.into()))
     }
 
-    pub(crate) fn from_shared(joints: Arc<[SkeletonJoint]>) -> Self {
+    #[doc(hidden)]
+    pub fn from_shared(joints: Arc<[SkeletonJoint]>) -> Self {
         let pose = SkeletonPose::rest(joints.clone());
         let rest_hidden = joints.iter().any(|j| !j.visible);
         let mut s = Self {
@@ -187,7 +188,8 @@ impl Skeleton {
     /// joints (names and parents) it keeps its pose, but joints at rest go
     /// to their new rest; with others it becomes `new`, at rest. Whether the
     /// joints were the same.
-    pub(super) fn follow(&mut self, new: &Skeleton) -> bool {
+    #[doc(hidden)]
+    pub fn follow(&mut self, new: &Skeleton) -> bool {
         let same = self.joints.len() == new.joints.len()
             && self
                 .joints
@@ -341,7 +343,7 @@ impl Skeleton {
     /// weight would: hide a joint by hand with
     /// `set_property(AnimatedProperty::JointVisible(j), Vec4::ZERO)`.
     /// Cleared by [`reset_pose`](Self::reset_pose) (an
-    /// [`Animator`](crate::anim::Animator) resets every frame).
+    /// `Animator` resets every frame).
     ///
     /// ```
     /// use ponko::prelude::*;
@@ -371,7 +373,8 @@ impl Skeleton {
 
     /// Works out every joint's matrix from the pose, for drawing. A hidden
     /// joint's matrix is zero, and so are those of the joints under it.
-    pub(crate) fn update(&mut self) {
+    #[doc(hidden)]
+    pub fn update(&mut self) {
         self.matrices.clear();
         let hides = self.rest_hidden || self.pose.morphs().keys_visibility();
         for (i, j) in self.joints.iter().enumerate() {
@@ -389,7 +392,8 @@ impl Skeleton {
 
     /// Joint `joint`'s matrix as [`update`](Self::update) would work it out,
     /// without posing the rest of a skeleton that isn't posed yet.
-    pub(super) fn drawn_matrix(&self, joint: usize) -> Option<Mat4> {
+    #[doc(hidden)]
+    pub fn drawn_matrix(&self, joint: usize) -> Option<Mat4> {
         if !self.pose.is_pending() {
             return self.matrices.get(joint).copied();
         }
@@ -400,15 +404,18 @@ impl Skeleton {
     }
 
     /// The joint matrices as of the last [`update`](Self::update).
-    pub(crate) fn matrices(&self) -> &[Mat4] {
+    #[doc(hidden)]
+    pub fn matrices(&self) -> &[Mat4] {
         &self.matrices
     }
 
-    pub(crate) fn shares_joints(&self, joints: &Arc<[SkeletonJoint]>) -> bool {
+    #[doc(hidden)]
+    pub fn shares_joints(&self, joints: &Arc<[SkeletonJoint]>) -> bool {
         Arc::ptr_eq(&self.joints, joints)
     }
 
-    pub(crate) fn shared_joints(&self) -> &Arc<[SkeletonJoint]> {
+    #[doc(hidden)]
+    pub fn shared_joints(&self) -> &Arc<[SkeletonJoint]> {
         &self.joints
     }
 }
@@ -510,7 +517,8 @@ impl AttachToJoint {
 
     /// The place of the joint this hangs from, in the space of the skeleton's
     /// entity and without the scale of the file's units.
-    pub(super) fn holder(&self, skeleton: &Skeleton, joint: Mat4) -> Mat4 {
+    #[doc(hidden)]
+    pub fn holder(&self, skeleton: &Skeleton, joint: Mat4) -> Mat4 {
         let (now, rotation, position) = joint.to_scale_rotation_translation();
         let stretch = if self.joint_stretch {
             let rest = skeleton.rest_scale(self.joint);
@@ -527,7 +535,8 @@ impl AttachToJoint {
 /// it was made with, the inverse of where that joint was when the mesh was
 /// modelled, and a sphere around the corners it moves.
 #[derive(Debug, Clone)]
-pub(crate) struct MeshSkin {
+#[doc(hidden)]
+pub struct MeshSkin {
     pub joints: Arc<[SkeletonJoint]>,
     /// Per slot: index into `joints`.
     pub slots: Vec<u16>,
@@ -650,7 +659,8 @@ impl MorphWeights {
 /// weights it shows by default, and the farthest all of them together
 /// move a corner (for culling).
 #[derive(Debug)]
-pub(crate) struct MeshMorph {
+#[doc(hidden)]
+pub struct MeshMorph {
     pub names: Vec<String>,
     pub defaults: Vec<f32>,
     pub reach: f32,
@@ -686,7 +696,8 @@ fn for_each_influence(data: &MeshData, mut f: impl FnMut(usize, usize)) {
 }
 
 /// Weights that add up to 1 (all on the first joint when they're all 0).
-pub(crate) fn normalized(w: [f32; 4]) -> [f32; 4] {
+#[doc(hidden)]
+pub fn normalized(w: [f32; 4]) -> [f32; 4] {
     let w = w.map(|v| if v.is_finite() { v.max(0.0) } else { 0.0 });
     let sum: f32 = w.iter().sum();
     if sum <= 0.0 {
@@ -698,7 +709,8 @@ pub(crate) fn normalized(w: [f32; 4]) -> [f32; 4] {
 
 /// The matrix that moves a corner weighted `weights` to `joints`, given
 /// each slot's skin matrix.
-pub(crate) fn blend(skin: &[Mat4], joints: [u16; 4], weights: [f32; 4]) -> Mat4 {
+#[doc(hidden)]
+pub fn blend(skin: &[Mat4], joints: [u16; 4], weights: [f32; 4]) -> Mat4 {
     let mut m = Mat4::ZERO;
     for k in 0..4 {
         if weights[k] > 0.0 {
@@ -710,7 +722,8 @@ pub(crate) fn blend(skin: &[Mat4], joints: [u16; 4], weights: [f32; 4]) -> Mat4 
 
 /// One skinned model to draw this frame.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct SkinDraw {
+#[doc(hidden)]
+pub struct SkinDraw {
     /// The skinned mesh.
     pub mesh: u32,
     pub instance: Instance3D,
@@ -750,7 +763,8 @@ pub(crate) const NOT_LOD: u32 = u32::MAX;
 /// This frame's skinned models and their skin matrices: the joints' matrices
 /// times each slot's inverse bind matrix. Target cameras draw the same.
 #[derive(Default)]
-pub(crate) struct SkinFrame {
+#[doc(hidden)]
+pub struct SkinFrame {
     pub draws: Vec<SkinDraw>,
     pub matrices: Vec<Mat4>,
     /// This frame's morph weights, `morph_count` per draw.
@@ -969,7 +983,8 @@ impl SkinFrame {
     }
 
     /// Lists who wears which mesh, for [`pose_seen`](Self::pose_seen).
-    pub(super) fn list_worn(&mut self, world: &mut World, assets: &Assets3D) {
+    #[doc(hidden)]
+    pub fn list_worn(&mut self, world: &mut World, assets: &Assets3D) {
         self.worn.clear();
         let worn = &mut self.worn;
         let mut parts = world
@@ -982,7 +997,8 @@ impl SkinFrame {
     /// Works out the joints of every skeleton that somebody can see (all
     /// cores), and returns how many are left as they are: their draws are
     /// empty this frame.
-    pub(super) fn pose_seen<F: ponko_ecs::QueryFilter>(&self, world: &mut World, assets: &Assets3D) -> usize {
+    #[doc(hidden)]
+    pub fn pose_seen<F: ponko_ecs::QueryFilter>(&self, world: &mut World, assets: &Assets3D) -> usize {
         let (viewers, worn) = (&self.viewers, &self.worn);
         let left = std::sync::atomic::AtomicUsize::new(0);
         world
@@ -1629,7 +1645,8 @@ mod tests {
 /// Morph weights by name, and the clips' other values
 /// ([`AnimatedProperty`]), blended the same way.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct MorphPose(Vec<(Arc<str>, f32, f32)>, Vec<(AnimatedProperty, glam::Vec4, f32)>);
+#[doc(hidden)]
+pub struct MorphPose(Vec<(Arc<str>, f32, f32)>, Vec<(AnimatedProperty, glam::Vec4, f32)>);
 impl MorphPose {
     pub const fn new() -> Self {
         Self(Vec::new(), Vec::new())

@@ -15,6 +15,7 @@
 //!   temporal history.
 //! - The clouds' drift: the weather stays over the same ground.
 //! - The shadow cache: every cached map is drawn again.
+
 use super::Renderer3D;
 use crate::three::instances::Batch;
 use glam::Vec3;
@@ -22,13 +23,8 @@ use glam::Vec3;
 impl Renderer3D {
     /// Moves what the renderer keeps by `-delta`; `batches` are the
     /// engine's static batch rows, moved already.
-    pub(crate) fn shift_origin(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        delta: Vec3,
-        batches: &[Option<Batch>],
-    ) {
+    #[doc(hidden)]
+    pub fn shift_origin(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, delta: Vec3, batches: &[Option<Batch>]) {
         self.shift_instance_batches(device, queue, delta, batches);
         self.shift_crowds(device, queue, delta);
         self.shift_terrain_height(delta);

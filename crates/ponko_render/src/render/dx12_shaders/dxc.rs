@@ -36,7 +36,8 @@ unsafe impl Send for Compiler {}
 /// The process's DXC: loaded once, from what the Direct3D 12 back end
 /// loads (`dx12_compiler::dxc_library`). `None` with FXC, the static DXC,
 /// or a DLL that doesn't load.
-pub(super) fn get() -> Option<&'static Dxc> {
+#[doc(hidden)]
+pub fn get() -> Option<&'static Dxc> {
     static DXC: OnceLock<Option<Dxc>> = OnceLock::new();
     DXC.get_or_init(|| {
         let (path, file_version) = crate::render::dx12_compiler::dxc_library()?;
@@ -99,7 +100,8 @@ impl Dxc {
 
     /// Compiles `source`'s `entry` for `profile` (`vs_6_6`, ...): the
     /// bytecode, or DXC's error text.
-    pub(super) fn compile(&self, source: &str, args: &CompileArgs<'_>) -> Result<Vec<u8>, String> {
+    #[doc(hidden)]
+    pub fn compile(&self, source: &str, args: &CompileArgs<'_>) -> Result<Vec<u8>, String> {
         let compiler = self.take().ok_or("DxcCreateInstance failed")?;
         let result = compile_with(&compiler.0, source, args);
         self.give_back(compiler);
@@ -121,7 +123,8 @@ pub(super) struct CompileArgs<'a> {
 
 impl CompileArgs<'_> {
     /// The arguments in wgpu-hal's order (for the cache key too).
-    pub(super) fn strings(&self) -> Vec<String> {
+    #[doc(hidden)]
+    pub fn strings(&self) -> Vec<String> {
         let mut args = Vec::with_capacity(12);
         if let Some(name) = self.name {
             args.push(name.to_owned());

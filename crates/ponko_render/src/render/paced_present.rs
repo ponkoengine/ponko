@@ -148,7 +148,8 @@ impl PacedPresent {
     /// Presents `drawable` once it is drawn (after everything submitted
     /// before), at least `min_duration` seconds after the image before it
     /// reached the screen.
-    pub(crate) fn present(&self, device: &wgpu::Device, queue: &wgpu::Queue, drawable: Drawable, min_duration: f64) {
+    #[doc(hidden)]
+    pub fn present(&self, device: &wgpu::Device, queue: &wgpu::Queue, drawable: Drawable, min_duration: f64) {
         let presented = self.presented.clone();
         let handler = block2::RcBlock::new(move |shown: std::ptr::NonNull<AnyObject>| {
             // SAFETY: Metal calls this with the drawable that was shown;

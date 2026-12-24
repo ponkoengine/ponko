@@ -1,5 +1,6 @@
 //! SMAA reference implementation, adapted from smaa-rs 0.21 (MIT).
 //! Lookup tables and reference shader: Jorge Jimenez et al. (MIT, headers retained).
+
 use crate::render::shader_code::ShaderDevice as _;
 use crate::render::traffic::{Counted, Upload};
 mod shader;
@@ -555,7 +556,8 @@ impl SmaaPasses {
 }
 
 /// SMAA for one picture of one size.
-pub(super) struct Smaa {
+#[doc(hidden)]
+pub struct Smaa {
     pipelines: Pipelines,
     targets: Targets,
     groups: BindGroups,
@@ -582,7 +584,7 @@ impl Smaa {
         }
         t.buffer(C::Other, "smaa uniforms", &targets.rt_uniforms);
     }
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn first_pipeline(&self) -> wgpu::RenderPipeline {
         self.pipelines.edge_detect.clone()
     }

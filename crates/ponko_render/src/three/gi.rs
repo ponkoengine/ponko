@@ -99,7 +99,8 @@ impl Default for GlobalIllumination {
 impl GlobalIllumination {
     /// Whether these settings draw anything: on, with a positive extent,
     /// spacing and intensity.
-    pub(crate) fn active(&self) -> bool {
+    #[doc(hidden)]
+    pub fn active(&self) -> bool {
         self.enabled
             && self.extent.is_finite()
             && self.extent.min_element() > 0.0
@@ -150,7 +151,8 @@ impl GlobalIllumination {
 
     /// A box around all that the probes see when the camera is at `camera`,
     /// which their grid is centered on to the nearest probe.
-    pub(crate) fn reach(&self, camera: Vec3) -> (Vec3, Vec3) {
+    #[doc(hidden)]
+    pub fn reach(&self, camera: Vec3) -> (Vec3, Vec3) {
         let spacing = if self.spacing.is_finite() && self.spacing > 0.0 {
             self.spacing
         } else {
@@ -162,7 +164,8 @@ impl GlobalIllumination {
 }
 
 /// Width and height of the shadow map the probes' views are lit with.
-pub(crate) const GI_SHADOW_SIZE: u32 = 1024;
+#[doc(hidden)]
+pub const GI_SHADOW_SIZE: u32 = 1024;
 /// How much of the light a probe already had stays when it looks again:
 /// smooths the steps as probes update one after another.
 pub(crate) const GI_KEEP: f32 = 0.3;
@@ -180,7 +183,8 @@ pub(crate) const GI_FACES: [(Vec3, Vec3); 6] = [
 ];
 /// Where each update's own views start in [`GiFrame::batch_views`], after
 /// the sun shadow map's and the six face directions'.
-pub(crate) const GI_BATCH_FACES: usize = 7;
+#[doc(hidden)]
+pub const GI_BATCH_FACES: usize = 7;
 /// Instance batches leave out of a probe's view the instances narrower
 /// than one of its pixels: a bounding radius under this fraction of the
 /// distance to the probe (a view is 16 pixels across 90 degrees).
@@ -193,7 +197,8 @@ const MAX_PIECES: usize = 8;
 /// corner. Probe `cell` sits at `cell * spacing`; the grid wraps around in
 /// its slots, so moving it keeps every probe still inside where it was.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct GiGrid {
+#[doc(hidden)]
+pub struct GiGrid {
     pub counts: UVec3,
     pub spacing: f32,
     pub origin: IVec3,
@@ -205,7 +210,7 @@ impl GiGrid {
     }
 
     /// The slot probe `cell` lives in.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn slot(&self, cell: IVec3) -> usize {
         let n = self.counts.as_ivec3();
         let s = cell.rem_euclid(n);
@@ -236,7 +241,8 @@ impl GiGrid {
 
 /// A probe to look around this frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct GiUpdate {
+#[doc(hidden)]
+pub struct GiUpdate {
     pub slot: u32,
     pub position: Vec3,
     /// Its [`GiGrid::code`].
@@ -254,11 +260,12 @@ pub(crate) struct GiUpdate {
 /// it at 92% after a round of updates (at 8: 54%).
 pub(crate) const GI_CHANGE_BOOST: f32 = 4.0;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 thread_local! {
     /// Tests: pick the probes by age and distance alone, as before
     /// changing probes went first (the negative control).
-    pub(crate) static GI_UNBOOSTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    #[doc(hidden)]
+    pub static GI_UNBOOSTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// How much each slot's light changed the last time it looked around, as a
@@ -311,7 +318,7 @@ impl GiProbes {
         // changes are a hint, so then they're left out.
         let changes = self.changes.lock().ok();
         let changes = changes.as_deref().filter(|c| c.len() == total);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let changes = changes.filter(|_| !GI_UNBOOSTED.with(|u| u.get()));
         for slot in 0..total {
             let cell = self.grid.cell(slot);
@@ -353,9 +360,10 @@ impl GiProbes {
 
 /// Tests: what the probes' views leave out (see `Frame3D::gi_leave_out`).
 /// Both off by default: they see everything they draw.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct GiLeaveOut {
+#[doc(hidden)]
+pub struct GiLeaveOut {
     /// Point and spot light shadows: the probes' views are lit by those
     /// lights as if nothing stood in their way.
     pub light_shadows: bool,
@@ -367,7 +375,8 @@ pub(crate) struct GiLeaveOut {
 /// This frame's global illumination, as the renderer gets it (see
 /// [`Frame3D::collect_gi`]).
 #[derive(Default)]
-pub(crate) struct GiFrame {
+#[doc(hidden)]
+pub struct GiFrame {
     pub grid: GiGrid,
     pub intensity: f32,
     /// The probes to update this frame.
@@ -463,9 +472,9 @@ impl Frame3D {
         gi.capture.size_limit = self.size_limit;
         // Lit by the main view's point and spot light shadows (its atlas is
         // drawn before the probes' views): no shadow views of their own.
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let shadowed = !self.gi_leave_out.light_shadows;
-        #[cfg(not(test))]
+        #[cfg(not(any(test, feature = "test-support")))]
         let shadowed = true;
         if shadowed {
             gi.capture.lights.share_shadows(&self.lights);
@@ -491,7 +500,7 @@ impl Frame3D {
 
         gi.cull_faces(assets);
         gi.plan_batch_views(lo, hi);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if self.gi_leave_out.instance_batches {
             gi.batch_views.clear();
         }
@@ -502,7 +511,8 @@ impl Frame3D {
 impl GiFrame {
     /// Where the renderer leaves how much each slot's light changed (see
     /// [`GiChanges`]).
-    pub(crate) fn changes(&self) -> &GiChanges {
+    #[doc(hidden)]
+    pub fn changes(&self) -> &GiChanges {
         &self.probes.changes
     }
 

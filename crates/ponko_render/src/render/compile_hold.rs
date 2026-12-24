@@ -40,7 +40,8 @@ impl CompileHold {
     /// Whether this frame waits: a hold whose work isn't done yet. A hold
     /// whose work is done ends here; how long it lasted comes back the
     /// first time (`Some`), for the console.
-    pub(super) fn holding(&mut self) -> (bool, Option<std::time::Duration>) {
+    #[doc(hidden)]
+    pub fn holding(&mut self) -> (bool, Option<std::time::Duration>) {
         match &self.pending {
             Some(done) if !done.load(Ordering::Acquire) => (true, None),
             Some(_) => {
@@ -54,7 +55,8 @@ impl CompileHold {
     /// Whether this frame is drawn offscreen and not presented: the first
     /// frame with the 3D renderer (`has_3d`), or one after the 3D renderer
     /// made pipelines (`made`, since the last frame's count).
-    pub(super) fn offscreen(&mut self, made: usize, has_3d: bool) -> bool {
+    #[doc(hidden)]
+    pub fn offscreen(&mut self, made: usize, has_3d: bool) -> bool {
         let first_3d = has_3d && !self.seen_3d;
         self.seen_3d |= has_3d;
         first_3d || made > 0
@@ -68,7 +70,8 @@ impl CompileHold {
     }
 
     /// Holds the frames until `queue` has done the work submitted so far.
-    pub(super) fn hold(&mut self, queue: &wgpu::Queue) {
+    #[doc(hidden)]
+    pub fn hold(&mut self, queue: &wgpu::Queue) {
         let done = Arc::new(AtomicBool::new(false));
         let set = done.clone();
         queue.on_submitted_work_done(move || set.store(true, Ordering::Release));

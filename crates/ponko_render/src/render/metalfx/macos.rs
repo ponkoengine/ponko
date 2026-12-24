@@ -119,7 +119,8 @@ fn device_supported(device: &wgpu::Device, name: &CStr, what: &'static str) -> R
 }
 
 /// Why the spatial scaler can't run on `device` (`Err`), or `Ok`.
-pub(crate) fn spatial_support(device: &wgpu::Device) -> Result<(), &'static str> {
+#[doc(hidden)]
+pub fn spatial_support(device: &wgpu::Device) -> Result<(), &'static str> {
     device_supported(
         device,
         c"MTLFXSpatialScalerDescriptor",
@@ -128,7 +129,8 @@ pub(crate) fn spatial_support(device: &wgpu::Device) -> Result<(), &'static str>
 }
 
 /// Why frame interpolation can't run on `device` (`Err`), or `Ok`.
-pub(crate) fn interpolation_support(device: &wgpu::Device) -> Result<(), &'static str> {
+#[doc(hidden)]
+pub fn interpolation_support(device: &wgpu::Device) -> Result<(), &'static str> {
     device_supported(
         device,
         c"MTLFXFrameInterpolatorDescriptor",
@@ -138,7 +140,8 @@ pub(crate) fn interpolation_support(device: &wgpu::Device) -> Result<(), &'stati
 
 /// Why the temporal scaler can't run on `device` (`Err`), or the smallest
 /// and largest input-to-output scales it supports.
-pub(crate) fn temporal_support(device: &wgpu::Device) -> Result<(f32, f32), &'static str> {
+#[doc(hidden)]
+pub fn temporal_support(device: &wgpu::Device) -> Result<(f32, f32), &'static str> {
     let Some(descriptor) = class(c"MTLFXTemporalScalerDescriptor") else {
         return Err("MetalFX is not available: it needs macOS 13 or later");
     };
@@ -248,7 +251,8 @@ struct MotionPass {
 /// the current sizes, the motion images, and the frame interpolator, each
 /// made when first on and again when a size changes.
 #[derive(Default)]
-pub(crate) struct PlatformUpscale {
+#[doc(hidden)]
+pub struct PlatformUpscale {
     scaler: Option<Scaler>,
     copy: Option<Copy>,
     motion_pass: Option<MotionPass>,
@@ -286,7 +290,8 @@ impl PlatformUpscale {
     /// whether the scaler scales this frame; when it can't (an unsupported
     /// GPU or format), the frame is stretched instead and the reason is
     /// logged once.
-    pub(crate) fn prepare(
+    #[doc(hidden)]
+    pub fn prepare(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -492,19 +497,16 @@ impl PlatformUpscale {
 
     /// Whether the motion pass runs this frame (for the frame's checks: it
     /// reads the scene depth and the motion vectors after the frame).
-    pub(crate) fn motion_on(&self) -> bool {
+    #[doc(hidden)]
+    pub fn motion_on(&self) -> bool {
         self.motion_on
     }
 
     /// Records this frame's MetalFX work into `buffers`: the motion pass,
     /// then (while the scaler is on) MetalFX's command buffer, the input to
     /// the scaler's output, and the copy into `view`.
-    pub(crate) fn record(
-        &self,
-        device: &wgpu::Device,
-        view: &wgpu::TextureView,
-        buffers: &mut Vec<wgpu::CommandBuffer>,
-    ) {
+    #[doc(hidden)]
+    pub fn record(&self, device: &wgpu::Device, view: &wgpu::TextureView, buffers: &mut Vec<wgpu::CommandBuffer>) {
         if let (Some(images), Some(pass), true) = (&self.motion, &self.motion_pass, self.motion_on) {
             let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("metalfx motion"),
@@ -587,11 +589,8 @@ impl PlatformUpscale {
     /// with `input.ui` laid over it, written into `input.output`: MetalFX's
     /// frame interpolator, in a command buffer of its own. `None` when it
     /// can't run (the reason is printed once) or this frame has no motion.
-    pub(crate) fn interpolate(
-        &mut self,
-        device: &wgpu::Device,
-        input: &InterpolateInput<'_>,
-    ) -> Option<wgpu::CommandBuffer> {
+    #[doc(hidden)]
+    pub fn interpolate(&mut self, device: &wgpu::Device, input: &InterpolateInput<'_>) -> Option<wgpu::CommandBuffer> {
         let images = self.motion.as_ref().filter(|_| self.motion_on)?;
         let out = (input.output.width(), input.output.height());
         let key = (images.size, out, input.current.format(), input.ui.format());
@@ -693,7 +692,8 @@ impl PlatformUpscale {
 
     /// Counts the images made here as frame targets (MetalFX's own working
     /// memory isn't reported by the system).
-    pub(crate) fn tally_memory(&self, t: &mut MemoryTally) {
+    #[doc(hidden)]
+    pub fn tally_memory(&self, t: &mut MemoryTally) {
         if let Some(scaler) = &self.scaler {
             t.texture(MemoryClass::FrameTargets, "metalfx output", &scaler.output);
         }
@@ -1124,7 +1124,8 @@ fn make_interpolator(
 /// The usage frame interpolation's output texture is made with: what
 /// MetalFX's interpolator writes with (checked against its
 /// `outputTextureUsage` when it is made), and what the copy reads with.
-pub(crate) const INTERPOLATION_OUTPUT_USAGE: MTLTextureUsage =
+#[doc(hidden)]
+pub const INTERPOLATION_OUTPUT_USAGE: MTLTextureUsage =
     MTLTextureUsage(MTLTextureUsage::ShaderWrite.0 | MTLTextureUsage::ShaderRead.0 | MTLTextureUsage::RenderTarget.0);
 
 /// MetalFX's color processing mode for a frame stored in `format`
@@ -1148,7 +1149,8 @@ fn color_processing_mode(format: wgpu::TextureFormat) -> Option<isize> {
 /// formats), wrapped as a wgpu texture with `wgpu_usage` (only usages
 /// `usage` covers: TEXTURE_BINDING, and RENDER_ATTACHMENT or COPY_SRC
 /// where asked).
-pub(crate) fn make_metal_texture(
+#[doc(hidden)]
+pub fn make_metal_texture(
     device: &wgpu::Device,
     (width, height): (u32, u32),
     format: wgpu::TextureFormat,
@@ -1229,7 +1231,8 @@ fn make_output(
 }
 
 /// The Metal pixel format of `texture`.
-pub(crate) fn pixel_format(texture: &wgpu::Texture) -> Option<MTLPixelFormat> {
+#[doc(hidden)]
+pub fn pixel_format(texture: &wgpu::Texture) -> Option<MTLPixelFormat> {
     metal_texture(texture).map(|raw| raw.pixelFormat())
 }
 

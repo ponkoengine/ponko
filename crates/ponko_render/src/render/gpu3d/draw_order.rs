@@ -32,7 +32,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 /// [`Renderer3D::sort_blended`]): what the transparent pass draws, in
 /// order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum SeeThrough {
+#[doc(hidden)]
+pub enum SeeThrough {
     /// See-through models: `blended_runs[first..end]`.
     Models(u32, u32),
     /// Instances `start..start + count` of see-through batch `batch`'s
@@ -93,7 +94,8 @@ impl ModelItem {
 /// sorted models), an instance of a sorted batch (batch, place in its
 /// far-to-near copy), a ribbon or line, or a particle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Merged {
+#[doc(hidden)]
+pub enum Merged {
     Model(u32),
     Batch(u32, u32),
     Strip(u32),
@@ -103,7 +105,7 @@ pub(super) enum Merged {
 /// A rectangle that overlaps every other: a model that cannot be moved.
 const FULL_SCREEN: [f32; 4] = [f32::NEG_INFINITY, f32::NEG_INFINITY, f32::INFINITY, f32::INFINITY];
 /// A rectangle that overlaps none.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 const NOWHERE: [f32; 4] = [f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY];
 /// How many models after one are looked at for others of its mesh.
 const GROUP_WINDOW: usize = 32;
@@ -112,7 +114,8 @@ const GROUP_WINDOW: usize = 32;
 /// (counted from the commands the renderer issues, before wgpu's own
 /// redundancy checks).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct StateChanges {
+#[doc(hidden)]
+pub struct StateChanges {
     pub pipelines: u32,
     pub bind_groups: u32,
     pub vertex_buffers: u32,
@@ -625,34 +628,43 @@ impl Renderer3D {
         (rect, see_through == 1)
     }
 
-    pub(crate) fn state_changes(&self) -> [u32; 5] {
+    #[doc(hidden)]
+    pub fn state_changes(&self) -> [u32; 5] {
         self.state_counters.read()
     }
 
     /// The state changes and draws the model passes recorded since the last
     /// call (for tests and benchmarks).
-    #[cfg(any(test, all(not(target_arch = "wasm32"), feature = "bench-internals")))]
-    pub(crate) fn take_state_changes(&self) -> StateChanges {
+    #[cfg(any(
+        test,
+        feature = "test-support",
+        all(not(target_arch = "wasm32"), feature = "bench-internals")
+    ))]
+    #[doc(hidden)]
+    pub fn take_state_changes(&self) -> StateChanges {
         self.state_counters.take()
     }
 
     /// The same for the main view's particles, ribbons, lines and text,
     /// drawn with the see-through models.
-    #[cfg(test)]
-    pub(crate) fn take_particle_changes(&self) -> StateChanges {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn take_particle_changes(&self) -> StateChanges {
         self.particle_counters.take()
     }
 
     /// What the main view's see-through list (models, batches, crowds,
     /// particles, ribbons, lines and text) recorded in the last frame
     /// drawn: part of [`Self::state_changes`].
-    pub(crate) fn see_through_changes(&self) -> [u32; 5] {
+    #[doc(hidden)]
+    pub fn see_through_changes(&self) -> [u32; 5] {
         self.see_through_counters.read()
     }
 
     /// The main view's see-through list, for tests.
-    #[cfg(test)]
-    pub(crate) fn see_through_for_test(&self) -> Vec<SeeThrough> {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn see_through_for_test(&self) -> Vec<SeeThrough> {
         self.lists.see_through.clone()
     }
 }
@@ -664,14 +676,9 @@ impl Renderer3D {
 /// did. Particles as far as the model are drawn after it. The particles
 /// left after the last model are drawn after every see-through model.
 /// (The model of [`merge`] that the transparency evaluation draws with.)
-#[cfg(test)]
-pub(in crate::render) fn place_particles(
-    depths: &[f32],
-    placed: &mut usize,
-    depth: f32,
-    runs: u32,
-    steps: &mut Vec<(u32, u32)>,
-) -> bool {
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub fn place_particles(depths: &[f32], placed: &mut usize, depth: f32, runs: u32, steps: &mut Vec<(u32, u32)>) -> bool {
     let farther = depths[*placed..].iter().take_while(|&&d| d > depth).count();
     if farther == 0 {
         return false;
@@ -978,15 +985,18 @@ impl Renderer3D {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl Renderer3D {
-    pub(crate) fn flush_meshes_for_test(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+    #[doc(hidden)]
+    pub fn flush_meshes_for_test(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
         self.resources.mesh_arena.flush(device, queue);
     }
-    pub(crate) fn group_blended_by_mesh_for_test(&mut self) {
+    #[doc(hidden)]
+    pub fn group_blended_by_mesh_for_test(&mut self) {
         self.lists.blended_runs.sort_unstable_by_key(|r| r.0);
     }
-    pub(crate) fn solid_part_order_for_test(&self) -> Vec<(u32, usize)> {
+    #[doc(hidden)]
+    pub fn solid_part_order_for_test(&self) -> Vec<(u32, usize)> {
         self.lists.solid_parts.iter().map(|d| (d.run.0, d.part)).collect()
     }
 }

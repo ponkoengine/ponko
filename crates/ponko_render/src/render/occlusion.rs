@@ -68,12 +68,14 @@ struct Slot {
 }
 
 /// The tile size and grid size for a `size` screen.
-pub(crate) fn grid_for(size: (u32, u32)) -> (u32, (u32, u32)) {
+#[doc(hidden)]
+pub fn grid_for(size: (u32, u32)) -> (u32, (u32, u32)) {
     let tile = size.0.div_ceil(GRID_WIDTH).max(MIN_TILE);
     (tile, (size.0.div_ceil(tile), size.1.div_ceil(tile)))
 }
 
-pub(crate) struct Occlusion {
+#[doc(hidden)]
+pub struct Occlusion {
     supported: bool,
     /// The pipeline for a sample count, and its layout.
     pipeline: Option<(u32, wgpu::ComputePipeline, wgpu::BindGroupLayout)>,
@@ -109,7 +111,7 @@ impl Occlusion {
     }
 
     /// Whether occlusion culling can run on this device.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn supported(&self) -> bool {
         self.supported
     }

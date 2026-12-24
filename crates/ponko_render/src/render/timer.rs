@@ -101,7 +101,8 @@ fn weight(frames: u32) -> f32 {
     1.0 - 0.9f32.powi(frames.clamp(1, 64) as i32)
 }
 
-pub(crate) struct GpuTimer {
+#[doc(hidden)]
+pub struct GpuTimer {
     queue: wgpu::Queue,
     /// Passes a frame's queries have room for (see the top).
     room: u32,
@@ -315,7 +316,11 @@ impl GpuTimer {
 
     /// Whether the frame begun last writes timestamps (the scene
     /// benchmark resolves only those).
-    #[cfg(all(feature = "3d", not(target_arch = "wasm32"), any(test, feature = "bench-internals")))]
+    #[cfg(all(
+        feature = "3d",
+        not(target_arch = "wasm32"),
+        any(test, feature = "test-support", feature = "bench-internals")
+    ))]
     pub fn timing_this_frame(&self) -> bool {
         self.current.is_some()
     }
@@ -384,7 +389,8 @@ impl GpuTimer {
     /// unsmoothed, and how many frames ago it was drawn (counting the one
     /// drawn now as 0; readbacks arrive a few frames late, so it is at
     /// least 1). `None` before the first.
-    pub(crate) fn latest_frame(&self) -> Option<(f32, u64)> {
+    #[doc(hidden)]
+    pub fn latest_frame(&self) -> Option<(f32, u64)> {
         self.last_sample
             .map(|(ms, frame, _)| (ms, self.frame_number.saturating_sub(frame)))
     }
@@ -392,7 +398,8 @@ impl GpuTimer {
     /// Raw GPU time with source-frame age. A late readback is not fresh
     /// merely because it was collected just now. CPU time is never a proxy.
     #[cfg(feature = "3d")]
-    pub(crate) fn quality_sample(&self) -> Option<crate::three::autotune::Sample> {
+    #[doc(hidden)]
+    pub fn quality_sample(&self) -> Option<crate::three::autotune::Sample> {
         self.last_sample.map(|(ms, frame, at)| crate::three::autotune::Sample {
             sequence: self.frames_read,
             ms,

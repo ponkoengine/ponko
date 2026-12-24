@@ -6,7 +6,8 @@ use crate::render::gpu3d::material_input_rules::MaterialInputMode;
 use crate::three::MaterialDesc;
 
 impl MaterialInputMode {
-    pub(super) fn index(self) -> Option<usize> {
+    #[doc(hidden)]
+    pub fn index(self) -> Option<usize> {
         match self {
             Self::Legacy => None,
             Self::Uniforms => Some(0),
@@ -22,18 +23,24 @@ impl MaterialInputMode {
 }
 
 pub(super) struct InputLayouts {
-    pub(super) material: wgpu::BindGroupLayout,
-    pub(super) main: wgpu::PipelineLayout,
-    pub(super) shadow: wgpu::PipelineLayout,
+    #[doc(hidden)]
+    pub material: wgpu::BindGroupLayout,
+    #[doc(hidden)]
+    pub main: wgpu::PipelineLayout,
+    #[doc(hidden)]
+    pub shadow: wgpu::PipelineLayout,
 }
 
 pub(super) struct InputLimits {
-    pub(super) uniforms: Option<Error>,
-    pub(super) textures: Option<Error>,
+    #[doc(hidden)]
+    pub uniforms: Option<Error>,
+    #[doc(hidden)]
+    pub textures: Option<Error>,
 }
 
 impl InputLimits {
-    pub(super) fn new(limits: &wgpu::Limits, used_textures: u32, crowds: bool) -> Self {
+    #[doc(hidden)]
+    pub fn new(limits: &wgpu::Limits, used_textures: u32, crowds: bool) -> Self {
         let check = |name, limit, required| {
             (limit < required).then(|| {
                 Error::new(
@@ -70,7 +77,8 @@ impl InputLimits {
         }
     }
 
-    pub(super) fn error(&self, mode: MaterialInputMode) -> Option<&Error> {
+    #[doc(hidden)]
+    pub fn error(&self, mode: MaterialInputMode) -> Option<&Error> {
         match mode {
             MaterialInputMode::Legacy => None,
             MaterialInputMode::Uniforms => self.uniforms.as_ref(),
@@ -87,7 +95,8 @@ impl Renderer3D {
             .map_or(MaterialInputMode::Legacy, |set| set.inputs)
     }
 
-    pub(in crate::render) fn check_material_inputs(&self, desc: &MaterialDesc) -> Result<(), Error> {
+    #[doc(hidden)]
+    pub fn check_material_inputs(&self, desc: &MaterialDesc) -> Result<(), Error> {
         let mode = desc.shader.map_or(MaterialInputMode::Legacy, |shader| {
             let slot = (shader.id & ponko_base::slots::INDEX_MASK) + 1;
             self.shaders
@@ -149,7 +158,8 @@ impl Renderer3D {
         Ok(())
     }
 
-    pub(in crate::render) fn set_material_globals(&mut self, values: [[f32; 4]; 16]) {
+    #[doc(hidden)]
+    pub fn set_material_globals(&mut self, values: [[f32; 4]; 16]) {
         if bytemuck::bytes_of(&values) != bytemuck::bytes_of(&self.resources.global_values) {
             self.resources.global_values = values;
             self.resources.globals_dirty = true;

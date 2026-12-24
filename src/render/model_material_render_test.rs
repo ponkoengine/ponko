@@ -242,12 +242,12 @@ impl Rig {
 
 /// A material that shows as a flat `color`, whatever the light.
 fn glowing(color: Color) -> MaterialDesc {
-    MaterialDesc {
+    literal!(MaterialDesc {
         color: Color::rgb(0.0, 0.0, 0.0),
         emissive: color,
         roughness: 1.0,
         ..Default::default()
-    }
+    })
 }
 
 /// Red, green and blue pixels in an RGBA image.

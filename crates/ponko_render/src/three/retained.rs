@@ -123,7 +123,8 @@ use ponko_ecs::{Changed, Or, Tick, With, Without, World};
 /// The views a frame draws models into: the camera (view 0), then the
 /// shadow views (view `1 + v`). A thing's pass flags have bit `view` set
 /// for each view that draws it.
-pub(crate) const VIEWS: usize = 1 + MAX_SHADOW_VIEWS;
+#[doc(hidden)]
+pub const VIEWS: usize = 1 + MAX_SHADOW_VIEWS;
 const VIEW_BITS: u32 = (1 << VIEWS) - 1;
 /// Set in [`Applied::flags`] of a crossfading instance (see
 /// [`Instance3D::with_fade`]): it is drawn in runs of its own.
@@ -141,7 +142,8 @@ const NONE: u32 = u32::MAX;
 
 /// The mesh a thing draws in the camera's view, then in each sun cascade
 /// (light views draw the first cascade's).
-pub(crate) type Meshes = [u32; 1 + MAX_CASCADES];
+#[doc(hidden)]
+pub type Meshes = [u32; 1 + MAX_CASCADES];
 
 /// (mesh id, first instance, count).
 type Run = (u32, u32, u32);
@@ -211,7 +213,8 @@ struct ViewList {
 /// Each view's instances, kept between frames: see the module docs.
 /// The instances themselves are the frame's (`Frame3D::instances`), passed
 /// in as `arena`.
-pub(crate) struct Lists {
+#[doc(hidden)]
+pub struct Lists {
     views: [ViewList; VIEWS],
     /// By id.
     applied: Vec<Applied>,
@@ -553,7 +556,7 @@ impl Lists {
     }
 
     /// Bytes kept between frames, without the instance array itself.
-    #[cfg(any(test, feature = "bench-internals"))]
+    #[cfg(any(test, feature = "test-support", feature = "bench-internals"))]
     pub fn bytes(&self) -> usize {
         let views: usize = self
             .views
@@ -1195,7 +1198,8 @@ pub(crate) struct Tracked {
 
 /// What a frame of [`Tracked`] did.
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
-pub(crate) struct Stats {
+#[doc(hidden)]
+pub struct Stats {
     /// Whether it looked only at what changed.
     pub incremental: bool,
     /// Models it looked at in that case (changed, or maybe gone).
@@ -1270,17 +1274,18 @@ fn removed_models(world: &World, since: Tick, out: &mut Vec<ponko_ecs::Entity>) 
     out.extend_from_slice(world.removed_since::<Disabled>(since));
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 thread_local! {
     /// One pass on this thread (`Some(true)`) or the compare on all cores
     /// (`Some(false)`), whatever the thread pool has, for the collections
     /// this thread runs.
-    pub(crate) static SERIAL: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+    #[doc(hidden)]
+    pub static SERIAL: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
 
 fn one_core() -> bool {
     let serial = crate::frame_pool::threads() == 1;
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     let serial = SERIAL.get().unwrap_or(serial);
     serial
 }
@@ -2623,13 +2628,13 @@ impl Tracked {
     }
 
     /// Whether most models change every frame, so few are compared.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn rushing(&self) -> bool {
         self.rush
     }
 
     /// What the last frame did.
-    #[cfg(any(test, feature = "bench-internals"))]
+    #[cfg(any(test, feature = "test-support", feature = "bench-internals"))]
     pub fn stats(&self) -> Stats {
         self.stats
     }
@@ -2655,7 +2660,7 @@ impl Tracked {
     }
 
     /// Bytes kept between frames.
-    #[cfg(any(test, feature = "bench-internals"))]
+    #[cfg(any(test, feature = "test-support", feature = "bench-internals"))]
     pub fn bytes(&self) -> usize {
         self.entities.capacity() * size_of::<u64>()
             + self.hot.capacity() * size_of::<Hot>()
@@ -2682,7 +2687,8 @@ impl Tracked {
 
 /// A thing drawn this frame that isn't a tracked [`Model`]: the entity it
 /// belongs to (its bits), and which of the entity's things it is.
-pub(crate) type Key = (u64, u32);
+#[doc(hidden)]
+pub type Key = (u64, u32);
 
 /// In a [`Key`]: a shadow-only caster, a skinned model, a terrain tile, or
 /// (added to the renderer's number within its group) a level-of-detail
@@ -2823,7 +2829,7 @@ impl Transients {
     }
 
     /// Bytes kept between frames.
-    #[cfg(any(test, feature = "bench-internals"))]
+    #[cfg(any(test, feature = "test-support", feature = "bench-internals"))]
     pub fn bytes(&self) -> usize {
         self.items.capacity() * size_of::<Transient>()
             + (self.free.capacity() + self.order.capacity() + self.next.capacity()) * size_of::<u32>()

@@ -1,4 +1,5 @@
 //! Render-pass IBL baking using the existing sky texture binding.
+
 use super::gpu3d::HDR_FORMAT;
 use crate::render::shader_code::ShaderDevice as _;
 use crate::render::traffic::{Counted, Upload};
@@ -11,13 +12,15 @@ const REFRESH: &str = "probe refresh";
 /// Timestamp writes for a pass of the given name (the frame's GPU timer).
 pub(super) type Timer<'a, 't> = dyn Fn(&'static str) -> Option<wgpu::RenderPassTimestampWrites<'t>> + 'a;
 
-pub(super) const SHADER: &str = concat!(
+#[doc(hidden)]
+pub const SHADER: &str = concat!(
     include_str!("sky_sampling.wgsl"),
     "\n",
     include_str!("environment.wgsl")
 );
 
-pub(super) struct Environment {
+#[doc(hidden)]
+pub struct Environment {
     pub atlas: wgpu::Texture,
     source: wgpu::Texture,
     source_group: wgpu::BindGroup,
@@ -158,7 +161,8 @@ fn settings_of(slot: f32, up: f32) -> Settings {
 /// How the light the sky gives differs from the sky as it is seen
 /// (`Lighting::ambient_intensity` and `ambient_saturation`).
 #[derive(Clone, Copy)]
-pub(super) struct SoftSky {
+#[doc(hidden)]
+pub struct SoftSky {
     pub intensity: f32,
     pub saturation: f32,
     /// What of the sky's light is the night's, which keeps its color.
@@ -916,7 +920,7 @@ impl Environment {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl Environment {
     /// See `Renderer3D::check_mirrors`.
     pub fn check_mirrors(&self, device: &wgpu::Device, queue: &wgpu::Queue) {

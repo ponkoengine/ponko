@@ -33,15 +33,15 @@
 //! samples (`pipeline_cache.rs`), which also lists the renderer's fixed
 //! pipelines.
 
-pub(crate) use crate::three::{
-    MaterialInstancing as Instancing, MaterialSides as Sides, MaterialVariantKey as ShaderVariant,
-};
+#[doc(hidden)]
+pub use crate::three::{MaterialInstancing as Instancing, MaterialSides as Sides, MaterialVariantKey as ShaderVariant};
 
 impl ShaderVariant {
     /// How the rasterizer takes its triangles: which winding is the front,
     /// for `front_facing` in the shader and the stencil's faces too, and
     /// whether the back is culled.
-    pub(crate) fn primitive(self) -> wgpu::PrimitiveState {
+    #[doc(hidden)]
+    pub fn primitive(self) -> wgpu::PrimitiveState {
         wgpu::PrimitiveState {
             front_face: if self.mirrored {
                 wgpu::FrontFace::Cw
@@ -59,7 +59,8 @@ impl ShaderVariant {
 
 /// A pass of the frame, as the draw loop sees it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Pass {
+#[doc(hidden)]
+pub enum Pass {
     Shadow,
     Prepass,
     /// Cut-outs' own prepass with alpha to coverage (multisampling).
@@ -72,7 +73,8 @@ pub(crate) enum Pass {
 }
 
 impl Pass {
-    pub(crate) const ALL: [Pass; 7] = [
+    #[doc(hidden)]
+    pub const ALL: [Pass; 7] = [
         Pass::Shadow,
         Pass::Prepass,
         Pass::PrepassCoverage,
@@ -90,7 +92,8 @@ fn blend_and_prepass() -> impl Iterator<Item = (bool, bool, bool)> {
 
 /// One pipeline of a [`ShaderVariant`]'s set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum PipelineRole {
+#[doc(hidden)]
+pub enum PipelineRole {
     /// Depth only, no fragment shader (dither only when crossfading).
     Prepass,
     /// Depth minus the pixels `surface` gives alpha < 0.5.
@@ -114,7 +117,8 @@ pub(crate) enum PipelineRole {
 }
 
 impl PipelineRole {
-    pub(crate) const ALL: [PipelineRole; 10] = [
+    #[doc(hidden)]
+    pub const ALL: [PipelineRole; 10] = [
         PipelineRole::Prepass,
         PipelineRole::PrepassCutout,
         PipelineRole::PrepassCoverage,

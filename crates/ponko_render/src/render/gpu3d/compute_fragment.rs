@@ -30,7 +30,8 @@ use crate::render::shader_code::ShaderDevice as _;
 /// The pipeline of a compute pass: a compute shader where the GPU has
 /// them, else the same code as a fragment shader.
 #[derive(Clone, Debug, PartialEq)]
-pub(super) enum PassPipeline {
+#[doc(hidden)]
+pub enum PassPipeline {
     /// `cs_compute` (texture and buffer passes).
     Compute(wgpu::ComputePipeline),
     /// `ponko_fs_compute_texels` over a scratch target (texture passes only).
@@ -43,7 +44,8 @@ pub(super) struct FragmentCompute {
     /// Group 0 of a pass: the frame's bindings without the light shadow
     /// atlas (`targets::TEXEL_PASSES_LEAVE_OUT`), so the pass's own target
     /// fits in WebGL2's 16 sampled textures per stage.
-    pub(super) frame_layout: wgpu::BindGroupLayout,
+    #[doc(hidden)]
+    pub frame_layout: wgpu::BindGroupLayout,
     /// The main view's frame bindings in `frame_layout`, made again with
     /// the frame bind group (`Renderer3D::rebind_frames`).
     pub(super) frame_group: wgpu::BindGroup,
@@ -52,15 +54,18 @@ pub(super) struct FragmentCompute {
     pub(super) state_layout: wgpu::BindGroupLayout,
     /// A pass's pipeline layout: the frame, the material, the scene and
     /// the target.
-    pub(super) pipeline_layout: wgpu::PipelineLayout,
+    #[doc(hidden)]
+    pub pipeline_layout: wgpu::PipelineLayout,
     /// Draws the scratch texture back into the target.
-    pub(super) copy: wgpu::RenderPipeline,
+    #[doc(hidden)]
+    pub copy: wgpu::RenderPipeline,
 }
 
 impl FragmentCompute {
     /// `frame` are the frame layout's entries, `frame_group` makes the
     /// main view's frame bindings in the layout made of them.
-    pub(super) fn new(
+    #[doc(hidden)]
+    pub fn new(
         device: &wgpu::Device,
         frame: &[wgpu::BindGroupLayoutEntry],
         material: &wgpu::BindGroupLayout,
@@ -165,7 +170,8 @@ pub(super) fn fragment_target_format(format: wgpu::TextureFormat) -> Result<(), 
 /// texture) into `target_view` (the target's first level).
 pub(super) struct FragmentTargets {
     pub(super) scratch_view: wgpu::TextureView,
-    pub(super) target_view: wgpu::TextureView,
+    #[doc(hidden)]
+    pub target_view: wgpu::TextureView,
     pub(super) copy_group: wgpu::BindGroup,
 }
 

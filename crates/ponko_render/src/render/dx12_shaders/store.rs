@@ -43,7 +43,8 @@ struct Entry {
     used: bool,
 }
 
-pub(crate) struct Store {
+#[doc(hidden)]
+pub struct Store {
     pub salt: u128,
     entries: RwLock<HashMap<u128, Entry>>,
     /// The file it was opened from and is saved to.
@@ -53,7 +54,8 @@ pub(crate) struct Store {
 
 /// What the store did since it was made.
 #[derive(Default)]
-pub(crate) struct Stats {
+#[doc(hidden)]
+pub struct Stats {
     pub hits: AtomicU64,
     pub compiles: AtomicU64,
     pub compile_ns: AtomicU64,
@@ -141,7 +143,7 @@ impl Store {
     }
 
     /// Flips a byte in the middle of every bytecode held (tests).
-    #[cfg(all(test, feature = "3d"))]
+    #[cfg(all(any(test, feature = "test-support"), feature = "3d"))]
     pub fn damage_all(&self) {
         let mut entries = self.entries.write().unwrap_or_else(PoisonError::into_inner);
         for entry in entries.values_mut() {

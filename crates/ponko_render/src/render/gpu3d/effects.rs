@@ -17,11 +17,14 @@ use ponko_base::slots::{INDEX_MASK, write_slot};
 
 /// Every effect's pipelines, and the effects this frame runs.
 #[derive(Default)]
-pub(super) struct Effects {
+#[doc(hidden)]
+pub struct Effects {
     /// Screen effect pipelines, by effect id.
-    pub(super) pipelines: Vec<Option<wgpu::RenderPipeline>>,
+    #[doc(hidden)]
+    pub pipelines: Vec<Option<wgpu::RenderPipeline>>,
     /// Each effect's compiled shader, for building its target pipeline.
-    pub(super) modules: Vec<Option<crate::render::shader_code::ShaderCode>>,
+    #[doc(hidden)]
+    pub modules: Vec<Option<crate::render::shader_code::ShaderCode>>,
     /// Target effect pipelines, by effect id: built when first used.
     pub(super) target_pipelines: Vec<Option<wgpu::RenderPipeline>>,
     /// Pipelines for target cameras' screen effects (which keep the
@@ -29,23 +32,30 @@ pub(super) struct Effects {
     pub(super) view_pipelines: Vec<Option<wgpu::RenderPipeline>>,
     /// Render targets target effects write: (texture id, texture, its view),
     /// made on first use.
-    pub(super) targets: Vec<(u32, wgpu::Texture, wgpu::TextureView)>,
+    #[doc(hidden)]
+    pub targets: Vec<(u32, wgpu::Texture, wgpu::TextureView)>,
     /// This frame's screen effects, in order: (effect, material).
-    pub(super) frame: Vec<(u32, u32)>,
+    #[doc(hidden)]
+    pub frame: Vec<(u32, u32)>,
     /// This frame's target effects, in order: (effect, index in `targets`,
     /// material).
     pub(super) target_frame: Vec<(u32, usize, u32)>,
 }
 
 /// What an effect's pass binds of the rest of the frame.
-pub(super) struct EffectPass<'a, 't> {
+#[doc(hidden)]
+pub struct EffectPass<'a, 't> {
     /// The main view's frame bind group.
-    pub(super) frame: &'a wgpu::BindGroup,
-    pub(super) resources: &'a super::resources::Resources,
+    #[doc(hidden)]
+    pub frame: &'a wgpu::BindGroup,
+    #[doc(hidden)]
+    pub resources: &'a super::resources::Resources,
     /// Bound in the GPU buffer slot, which effects don't use.
     pub(super) storage_dummy: Option<&'a wgpu::BindGroup>,
-    pub(super) targets: &'a Targets,
-    pub(super) time: &'a PassTimer<'a, 't>,
+    #[doc(hidden)]
+    pub targets: &'a Targets,
+    #[doc(hidden)]
+    pub time: &'a PassTimer<'a, 't>,
 }
 
 impl Effects {
@@ -186,7 +196,7 @@ impl Effects {
 
 impl Renderer3D {
     /// Compiles a screen effect from the game's WGSL; returns its id.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn create_effect(
         &mut self,
         device: &wgpu::Device,

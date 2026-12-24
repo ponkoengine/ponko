@@ -1,14 +1,17 @@
 //! Presentation availability is separate from offscreen rendering. Losing a
 //! surface or pausing presentation invalidates scene history, but never gates
 //! a requested capture (or an offscreen benchmark).
+
 #[derive(Default)]
-pub(crate) struct SurfaceLifecycle {
+#[doc(hidden)]
+pub struct SurfaceLifecycle {
     suspended: bool,
     occluded: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum SurfaceEvent {
+#[doc(hidden)]
+pub enum SurfaceEvent {
     Suspended(bool),
     Occluded(bool),
     Recreated,
@@ -17,7 +20,8 @@ pub(crate) enum SurfaceEvent {
 impl SurfaceLifecycle {
     /// Whether scene targets/history must be invalidated. Repeated platform
     /// notifications do not keep resetting hidden offscreen frames.
-    pub(crate) fn update(&mut self, event: SurfaceEvent) -> bool {
+    #[doc(hidden)]
+    pub fn update(&mut self, event: SurfaceEvent) -> bool {
         let (state, value) = match event {
             SurfaceEvent::Suspended(value) => (&mut self.suspended, value),
             SurfaceEvent::Occluded(value) => (&mut self.occluded, value),
@@ -28,17 +32,20 @@ impl SurfaceLifecycle {
         changed
     }
 
-    pub(crate) fn suspended(&self) -> bool {
+    #[doc(hidden)]
+    pub fn suspended(&self) -> bool {
         self.suspended
     }
 
     /// A minimized window has no drawable size. Keep both the capture
     /// targets and camera viewport at their previous nonzero dimensions.
-    pub(crate) fn nonzero_size(width: u32, height: u32) -> Option<(u32, u32)> {
+    #[doc(hidden)]
+    pub fn nonzero_size(width: u32, height: u32) -> Option<(u32, u32)> {
         (width > 0 && height > 0).then_some((width, height))
     }
 
-    pub(crate) fn draw(has_surface: bool, capture: bool, draw_hidden: bool) -> bool {
+    #[doc(hidden)]
+    pub fn draw(has_surface: bool, capture: bool, draw_hidden: bool) -> bool {
         has_surface || capture || draw_hidden
     }
 }

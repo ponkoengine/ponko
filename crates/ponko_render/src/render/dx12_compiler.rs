@@ -26,7 +26,8 @@ use std::path::{Path, PathBuf};
 /// Direct3D 12 shader compiler chosen as described in the module docs.
 /// The browser's device takes no backend options: unused on the web.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-pub(crate) fn backend_options() -> wgpu::BackendOptions {
+#[doc(hidden)]
+pub fn backend_options() -> wgpu::BackendOptions {
     #[allow(unused_mut)]
     let mut options = wgpu::BackendOptions::from_env_or_default();
     #[cfg(windows)]
@@ -119,7 +120,7 @@ fn chosen() -> &'static Chosen {
 const DLL: &str = "dxcompiler.dll";
 
 /// The oldest DXC wgpu supports (`wgpu::Dx12Compiler::DynamicDxc`).
-#[cfg(any(windows, test))]
+#[cfg(any(windows, any(test, feature = "test-support")))]
 const MIN_VERSION: [u16; 3] = [1, 8, 2502];
 
 /// The PE machine type of this program, which a DLL it loads must match.
@@ -193,7 +194,7 @@ fn sdk_candidates() -> Vec<PathBuf> {
 
 /// The candidate with the highest version that wgpu supports; the first of
 /// equal ones.
-#[cfg(any(windows, test))]
+#[cfg(any(windows, any(test, feature = "test-support")))]
 fn newest_supported<P>(candidates: impl IntoIterator<Item = (P, Option<[u16; 4]>)>) -> Option<P> {
     let mut best: Option<(P, [u16; 4])> = None;
     for (path, version) in candidates {
@@ -211,7 +212,7 @@ fn newest_supported<P>(candidates: impl IntoIterator<Item = (P, Option<[u16; 4]>
 /// The file version (major, minor, build, revision) of a Windows DLL built
 /// for `machine`, from the `VS_FIXEDFILEINFO` in its resources; `None` for
 /// another CPU, a file that isn't a PE image or one without a version.
-#[cfg(any(windows, test))]
+#[cfg(any(windows, any(test, feature = "test-support")))]
 fn dll_version(file: &mut (impl std::io::Read + std::io::Seek), machine: u16) -> Option<[u16; 4]> {
     use std::io::SeekFrom;
     let u16_at = |b: &[u8], at: usize| b.get(at..at + 2).map(|s| u16::from_le_bytes([s[0], s[1]]));

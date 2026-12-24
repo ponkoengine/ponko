@@ -136,11 +136,11 @@ impl Fixture {
 
         // A ground, a box on it, a sun, and a shadowed spot light above.
         let mut ctx = Ctx::new(1.0 / 60.0, Vec2::new(width as f32, height as f32));
-        let matte = MaterialDesc {
+        let matte = literal!(MaterialDesc {
             color: Color::WHITE,
             roughness: 1.0,
             ..Default::default()
-        };
+        });
         let material = ctx.gfx.create_material(matte);
         let ground = MeshData::plane(20.0);
         let cube = MeshData::cube(1.0);

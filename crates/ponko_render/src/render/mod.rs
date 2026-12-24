@@ -1,19 +1,5 @@
-//! Rendering: GPU capabilities and frame statistics, and with the `3d`
-//! feature the home of the 3D rendering types: meshes, materials, models,
-//! shaders and effects, levels of detail, instancing and render settings.
-//!
-//! See [3D rendering](https://ponko.dev/guide/3d.html) in the guide.
-//!
-//! **Maturity: tested**, from the guide chapter `3d.md`. Game: Shard Grove, played headless by
-//! `tests/shard_grove.rs`; its package is played headless in the list of checks. Tests:
-//! `tests/three.rs`, `tests/lights.rs`, `tests/morph3d.rs` and the 3D render tests. Platforms:
-//! Linux, macOS and Windows, headless (the workspace tests in the list of checks). Graphics:
-//! offscreen render tests, required on Windows (DirectX 12 on the WARP software adapter) and run on
-//! Linux and macOS only where a GPU is found. Missing: Shard Grove's frame-time baseline for the
-//! `baseline` and `webgl2` tiers (`desktop` is recorded on Windows and macOS), and its web build
-//! and window played by a person on a real GPU of each OS (#454).
-#![cfg_attr(feature = "3d", doc = " [`d3`](crate::d3) re-exports them for `use ponko::d3::*;`.")]
-#![cfg_attr(not(feature = "3d"), doc = " `d3` re-exports them for `use ponko::d3::*;`.")]
+//! Talking to the GPU: devices, pipelines, passes and shaders, and what they
+//! can do.
 #![deny(missing_docs)]
 
 // The GPU side (wgpu setup, textures, the instanced sprite pass) lives in
@@ -21,129 +7,173 @@
 
 #[cfg(feature = "window")]
 mod acquire;
-pub(crate) mod batch;
+#[doc(hidden)]
+pub mod batch;
 // Only the rule for sizes is used without the feature.
 #[cfg_attr(not(feature = "compressed-textures"), allow(dead_code))]
-pub(crate) mod block_format;
+#[doc(hidden)]
+pub mod block_format;
 #[cfg(all(feature = "window", feature = "compressed-textures"))]
-pub(crate) mod blocks;
-pub(crate) mod capabilities;
+#[doc(hidden)]
+pub mod blocks;
+#[doc(hidden)]
+pub mod capabilities;
 #[cfg(all(feature = "window", feature = "3d"))]
 mod cloud_noise;
 #[cfg(all(feature = "window", feature = "3d"))]
-mod clouds;
+#[doc(hidden)]
+pub mod clouds;
 #[cfg(feature = "window")]
 mod compile_hold;
 #[cfg(all(feature = "window", feature = "3d"))]
-mod debug_lines;
+#[doc(hidden)]
+pub mod debug_lines;
 #[cfg(feature = "dlss")]
 pub(crate) mod dlss;
 #[cfg(feature = "window")]
-pub(crate) mod dx12_compiler;
+#[doc(hidden)]
+pub mod dx12_compiler;
 #[cfg(all(feature = "window", windows))]
-pub(crate) mod dx12_shaders;
+#[doc(hidden)]
+pub mod dx12_shaders;
 #[cfg(feature = "inspector")]
-pub(crate) mod egui_overlay;
+#[doc(hidden)]
+pub mod egui_overlay;
 #[cfg(all(feature = "window", feature = "3d"))]
 mod frame_gen;
 #[cfg(all(feature = "window", feature = "3d"))]
-pub(crate) mod fsr;
+#[doc(hidden)]
+pub mod fsr;
 #[cfg(all(feature = "window", feature = "3d"))]
-pub(crate) mod fsr_fg;
+#[doc(hidden)]
+pub mod fsr_fg;
 #[cfg(all(feature = "window", feature = "3d"))]
-mod gi;
+#[doc(hidden)]
+pub mod gi;
 #[cfg(feature = "window")]
-mod gpu;
+#[doc(hidden)]
+pub mod gpu;
 #[cfg(all(feature = "window", feature = "3d"))]
-mod gpu3d;
+#[doc(hidden)]
+pub mod gpu3d;
 #[cfg(feature = "window")]
-pub(crate) mod gpu_loss;
+#[doc(hidden)]
+pub mod gpu_loss;
 #[cfg(feature = "window")]
-mod gpu_textures;
-pub(crate) mod hdr;
+#[doc(hidden)]
+pub mod gpu_textures;
+#[doc(hidden)]
+pub mod hdr;
 #[cfg(feature = "window")]
 mod hdr_metadata;
 #[cfg(feature = "window")]
-mod hdr_output;
+#[doc(hidden)]
+pub mod hdr_output;
 #[cfg(all(feature = "window", feature = "3d"))]
-mod lights;
+#[doc(hidden)]
+pub mod lights;
 #[cfg(feature = "window")]
-mod lights2d;
-#[cfg(all(
-    feature = "window",
-    not(target_arch = "wasm32"),
-    any(test, feature = "bench-internals")
-))]
-mod lights2d_bench;
-pub(crate) mod line_lists;
-pub(crate) mod masks;
+#[doc(hidden)]
+pub mod lights2d;
+#[doc(hidden)]
+pub mod line_lists;
+#[doc(hidden)]
+pub mod masks;
 #[cfg(feature = "window")]
-pub(crate) mod memory;
+#[doc(hidden)]
+pub mod memory;
 #[cfg(all(feature = "window", feature = "3d"))]
-pub(crate) mod metalfx;
+#[doc(hidden)]
+pub mod metalfx;
 #[cfg(all(feature = "window", feature = "3d"))]
-mod mips;
+#[doc(hidden)]
+pub mod mips;
 #[cfg(not(feature = "window"))]
-mod none;
+#[doc(hidden)]
+pub mod none;
 #[cfg(all(feature = "window", feature = "3d"))]
-mod occlusion;
+#[doc(hidden)]
+pub mod occlusion;
 #[cfg(all(feature = "window", feature = "3d", target_os = "macos"))]
 mod paced_present;
 #[cfg(all(feature = "window", feature = "3d"))]
-mod particles;
-pub(crate) mod pipeline_stats;
-mod pixels;
+#[doc(hidden)]
+pub mod particles;
+#[doc(hidden)]
+pub mod pipeline_stats;
+#[doc(hidden)]
+pub mod pixels;
 #[cfg(feature = "window")]
 mod post2d;
 #[cfg(all(feature = "window", feature = "3d"))]
-mod precipitation;
+#[doc(hidden)]
+pub mod precipitation;
 #[cfg(feature = "window")]
-mod query_sets;
+#[doc(hidden)]
+pub mod query_sets;
 #[cfg(all(feature = "window", feature = "3d"))]
-mod readback;
+#[doc(hidden)]
+pub mod readback;
 #[cfg(feature = "window")]
-pub(crate) mod refresh_range;
-pub(crate) mod report;
+#[doc(hidden)]
+pub mod refresh_range;
+#[doc(hidden)]
+pub mod report;
 #[cfg(all(feature = "window", feature = "3d"))]
-mod screen;
+#[doc(hidden)]
+pub mod screen;
 #[cfg(feature = "window")]
-pub(crate) mod shader_code;
+#[doc(hidden)]
+pub mod shader_code;
 #[cfg(feature = "window")]
 mod shader_diagnostics;
 #[cfg(feature = "window")]
 mod shader_rules;
-mod shader_status;
+#[doc(hidden)]
+pub mod shader_status;
 #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
-mod shared_gpu;
+#[doc(hidden)]
+pub mod shared_gpu;
 #[cfg(all(feature = "window", feature = "3d"))]
 mod smaa;
 #[cfg(feature = "window")]
 mod sprite_masks;
 #[cfg(feature = "window")]
-mod sprite_pipelines;
+#[doc(hidden)]
+pub mod sprite_pipelines;
 #[cfg(feature = "window")]
 mod srgb_output;
 #[cfg(all(feature = "window", feature = "3d"))]
-mod ssr;
+#[doc(hidden)]
+pub mod ssr;
 #[cfg(feature = "window")]
-pub(crate) mod surface_lifecycle;
+#[doc(hidden)]
+pub mod surface_lifecycle;
 #[cfg(all(feature = "window", feature = "3d"))]
-mod taa;
+#[doc(hidden)]
+pub mod taa;
 #[cfg(all(feature = "window", feature = "3d"))]
-pub(crate) mod texture_alpha;
+#[doc(hidden)]
+pub mod texture_alpha;
 #[cfg(feature = "window")]
-mod timer;
+#[doc(hidden)]
+pub mod timer;
 #[cfg(feature = "window")]
-pub(crate) mod traffic;
+#[doc(hidden)]
+pub mod traffic;
 #[cfg(feature = "window")]
-pub(crate) mod upload_timer;
-pub(crate) mod viewport;
+#[doc(hidden)]
+pub mod upload_timer;
+#[doc(hidden)]
+pub mod viewport;
 // A video frame's planes to RGBA on the GPU (the browser's decoder gives
 // RGBA itself).
 #[cfg(all(feature = "window", feature = "video", not(target_arch = "wasm32")))]
-mod video_yuv;
+#[doc(hidden)]
+pub mod video_yuv;
 #[cfg(feature = "window")]
-mod views;
+#[doc(hidden)]
+pub mod views;
 
 pub use crate::sprite_material::{BlendMode, SpriteMaterial, SpriteMaterialDesc, SpriteShader};
 #[cfg(feature = "3d")]
@@ -152,62 +182,54 @@ pub use capabilities::{
     GpuAdapter, GpuBatchLimits, GpuCapabilities, GpuFeature, GpuFeatureStatus, GpuLimits, GpuTier, RenderScaleRange,
 };
 #[cfg(feature = "window")]
-pub(crate) use gpu::Renderer;
+#[doc(hidden)]
+pub use gpu::Renderer;
 #[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
-pub(crate) use gpu::device_descriptor;
+#[doc(hidden)]
+pub use gpu::device_descriptor;
 #[cfg(all(feature = "window", feature = "3d"))]
-pub(crate) use gpu3d::{
+#[doc(hidden)]
+pub use gpu3d::{
     COMPUTE_VARIANT, EFFECT_VARIANT, FULL_MATERIAL_VARIANT, SKY_VARIANT, compose_compute, compose_effect,
     compose_shader, compose_sky,
 };
-pub(crate) use pixels::screen_projection;
+#[doc(hidden)]
+pub use pixels::screen_projection;
 #[cfg(feature = "window")]
-pub(crate) use pixels::surface_size;
+#[doc(hidden)]
+pub use pixels::surface_size;
 #[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
 pub use shared_gpu::Gpu;
 #[cfg(all(feature = "window", not(feature = "embed"), not(target_arch = "wasm32")))]
-pub(crate) use shared_gpu::Gpu;
+#[doc(hidden)]
+pub use shared_gpu::Gpu;
 
 #[cfg(all(feature = "window", feature = "3d"))]
-pub(crate) fn material_shader_stand_in(source: &str) -> &'static str {
+#[doc(hidden)]
+pub fn material_shader_stand_in(source: &str) -> &'static str {
     gpu3d::material_input_rules::MaterialInputMode::of(source).directive()
 }
-/// Unstable benchmark drivers for `ponko_bench` (feature `bench-internals`).
-#[doc(hidden)]
-#[cfg(all(
-    feature = "window",
-    feature = "3d",
-    not(target_arch = "wasm32"),
-    any(all(test, feature = "gpu-tests"), feature = "bench-internals")
-))]
-pub use gpu3d::{
-    LodBench, LodFrame, LodMemory, LodPath, LodScene, RecordBench, RecordScene, SceneBench, SceneFrame, SceneKind,
-    SceneSetup,
-};
 pub use hdr::{HdrEncoding, HdrMetadata, HdrOffReason, HdrOutput, HdrStatus};
-/// Unstable 2D lighting benchmark driver for `ponko_bench` (feature `bench-internals`).
-#[doc(hidden)]
-#[cfg(all(
-    feature = "window",
-    not(target_arch = "wasm32"),
-    any(test, feature = "bench-internals")
-))]
-pub use lights2d_bench::{Lights2DBench, Lights2DFrame, Lights2DScene};
 #[cfg(not(feature = "window"))]
-pub(crate) use none::Renderer;
+#[doc(hidden)]
+pub use none::Renderer;
 pub use pipeline_stats::{PipelineDiskCache, PipelineManifest, PipelineStats, PipelineWarmup};
 
 /// The 3D materials' anisotropic filtering until the game sets another
 /// (`Post::anisotropic_filtering`).
 #[cfg(feature = "3d")]
-pub(crate) const DEFAULT_ANISOTROPY: u16 = 8;
+#[doc(hidden)]
+pub const DEFAULT_ANISOTROPY: u16 = 8;
 #[cfg(all(feature = "window", feature = "3d"))]
-pub(crate) use shader_diagnostics::require_texel_portable;
+#[doc(hidden)]
+pub use shader_diagnostics::require_texel_portable;
 #[cfg(feature = "window")]
-pub(crate) use shader_diagnostics::{diagnose, without_location};
+#[doc(hidden)]
+pub use shader_diagnostics::{diagnose, without_location};
 /// Whether game shader `source` defines function `name` (comments aside).
 #[cfg(all(feature = "window", feature = "3d"))]
-pub(crate) fn defines_function(source: &str, name: &str) -> bool {
+#[doc(hidden)]
+pub fn defines_function(source: &str, name: &str) -> bool {
     shader_diagnostics::contract_tokens(source)
         .windows(3)
         .any(|t| t[0].0 == "fn" && t[1].0 == name && t[2].0 == "(")
@@ -429,7 +451,8 @@ pub struct GpuUploads {
 }
 
 impl GpuUploads {
-    pub(crate) const ZERO: Self = Self {
+    #[doc(hidden)]
+    pub const ZERO: Self = Self {
         instances: 0,
         sprites: 0,
         static_batches: 0,
@@ -446,7 +469,8 @@ impl GpuUploads {
     };
 
     /// The counts as JSON, for benchmark reports and the control endpoint.
-    pub(crate) fn json(&self) -> serde_json::Value {
+    #[doc(hidden)]
+    pub fn json(&self) -> serde_json::Value {
         serde_json::json!({
             "bytes": self.bytes(),
             "instances": self.instances,
@@ -484,7 +508,8 @@ impl GpuUploads {
 /// `render_inspector`) that [`RenderStats`] doesn't carry. Read once per
 /// drawn frame; a plain copy, so it costs nothing when nobody asks.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub(crate) struct RenderDetail {
+#[doc(hidden)]
+pub struct RenderDetail {
     /// The device has timestamp queries, so GPU times can be measured.
     pub gpu_timestamps: bool,
     /// Frames whose GPU timestamps have come back so far.
@@ -520,7 +545,8 @@ pub(crate) struct RenderDetail {
 
 /// What happened when we tried to draw a frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum FrameStatus {
+#[doc(hidden)]
+pub enum FrameStatus {
     Presented,
     /// The window is hidden or minimized; try again later.
     Occluded,
@@ -534,13 +560,15 @@ pub(crate) enum FrameStatus {
 impl FrameStatus {
     /// Whether the renderer drew the frame (to the window or offscreen):
     /// what the render inspector's history keeps.
-    pub(crate) fn drew(self) -> bool {
+    #[doc(hidden)]
+    pub fn drew(self) -> bool {
         matches!(self, Self::Presented | Self::Offscreen)
     }
 }
 
 /// A captured frame: RGBA8 sRGB pixels, row by row from the top.
-pub(crate) struct Screenshot {
+#[doc(hidden)]
+pub struct Screenshot {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
@@ -548,332 +576,13 @@ pub(crate) struct Screenshot {
 
 /// What `cargo test render_test` finds without the `gpu-tests` feature, so
 /// that a run without the GPU tests says why.
-#[cfg(all(test, not(feature = "gpu-tests")))]
-mod render_test {
-    #[test]
-    #[ignore = "the GPU tests are not in this build: add `--features gpu-tests`"]
-    fn gpu_tests_need_their_feature() {}
-}
-
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod animation_pointer_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod area_lights_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod atlas_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod auto_exposure_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod baked_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod bloom_halo_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod buffer_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests", feature = "compressed-textures"))]
-mod compressed_bench;
-#[cfg(all(test, feature = "window", feature = "gpu-tests", feature = "compressed-textures"))]
-mod compressed_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod compute_fragment_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod contact_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod coverage_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod crash_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod crowd_bench;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod crowd_look_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod crowd_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod debug_lines_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod draw_order_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod drawn_position_render_test;
-#[cfg(all(test, windows, feature = "window", feature = "gpu-tests"))]
-mod dx12_shaders_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod effect_shadow_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod far_terrain_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod first_frame_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod fog_limit_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod frame_alloc_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod frame_bench;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod gi_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod gpu_loss_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod gpu_memory_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod handle_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod icon_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod in_front_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod large_terrain_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod legions_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod light_shadow_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod lights2d_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod lights_bench;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod lod_motion_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod lod_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod material_inputs_bench;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod mesh_shader_bench;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod mesh_shader_proto;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod mesh_shader_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod mip_refresh_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod model_material_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests", feature = "compressed-textures"))]
-mod model_textures_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod occlusion_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod oit_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests", feature = "compressed-textures"))]
-mod packaged_normals_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod particle_kinds_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod pass_timing_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod planet_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod precipitation_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod readback_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod regression_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod regression_sequence_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
-mod regression_stage;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod removed_pass_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod render_target_frame_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod reverse_z_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod stereo_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod target_camera_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod translucency_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod vertex_color_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests", feature = "video"))]
-mod video_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod view_model_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod views2d_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod views_render_test;
-
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod camera_relative_bench;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod camera_relative_features_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod camera_relative_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod camera_relative_views_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod far_cells_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod gltf_extensions_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod gltf_sharing_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod hdr_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod hud_root_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod instance_cells_bench;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod instance_cells_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod instance_custom_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod instance_emissive_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod instance_moves_bench;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod instance_paths_bench;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod instance_paths_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod known_content_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod material_layers_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod mesh_levels_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod mirrored_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod model_fade_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod normal_map_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod path_levels_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod pipelines_ahead_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod prompt_row_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
-pub(crate) mod render_test_support;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod rich_text_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod scene_levels_bench;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod see_through_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod shadow_cache_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod shadow_filter_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod shafts_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod single_sample_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod skeleton2d_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod skin_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod sprite_material_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod srgb_output_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod ssr_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod static_batch_bench;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod static_batch_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod sun_penumbra_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod target_effect_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod text3d_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests", feature = "text-shaping"))]
-mod text_shaping_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod tile_seams_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod touch_controls_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod transparency_bench;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod transparency_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod ui_animation_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod ui_data_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod ui_group_fade_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod ui_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod ui_widgets_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod ui_windows_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod upload_bench;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod upload_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod upscale_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod variant_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod water_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod write_batch_render_test;
-
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod aa_edge_grading_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod ao_aa_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod taa_render_test;
-
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod environment_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod sky_kit_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod terrain_example_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod water_kit_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod water_look_render_test;
-
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod decal_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod shader_namespace_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod shader_noise_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod terrain_height_render_test;
+#[cfg(all(any(test, feature = "test-support"), feature = "window", feature = "3d"))]
+#[doc(hidden)]
+pub mod render_test_support;
 
 #[cfg(all(feature = "window", feature = "3d"))]
-mod environment;
-
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod material_inputs_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod quality_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod render_options_render_test;
-
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod residency_render_test;
-
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod asset_lifetime_render_test;
-
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod asset_group_render_test;
-
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod long_run_render_test;
-
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod mesh_arena_render_test;
-
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod mesh_update_render_test;
-
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod ray_query_prototype_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod ray_tracing_probe_render_test;
-#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
-mod texture_resize_render_test;
+#[doc(hidden)]
+pub mod environment;
 
 #[cfg(feature = "3d")]
 pub use crate::three::Upscaler;
@@ -881,18 +590,19 @@ pub use crate::three::Upscaler;
 pub use crate::three::bake_lighting_gpu;
 // Layers over a material's surface (glTF's material extensions).
 #[cfg(feature = "3d")]
+pub use crate::three::InstanceCell;
+#[cfg(feature = "3d")]
 pub use crate::three::{
     AmbientOcclusion, AntiAliasing, AutoExposure, AutoExposureResponse, BatchCulling, Blend, Compute, ComputePass,
     Crowd, CrowdAnimation, CrowdClip, CrowdInstance, CrowdLevel, CrowdOptions, DepthOfField, EnvironmentMap,
-    FarCellBuilder, GlobalIllumination, GpuBuffer, GraphicsQuality, Icon, IconPart, InFront, InstanceBatch,
-    InstanceBatchOptions, InstanceLevel, InstancePath, LightShaftMode, Lighting, LodFadeTime, LodGroup, LodHysteresis,
-    LodLevel, LodPick, LodRenderer, LodSettings, LodShadow, MAX_CROWD_INSTANCES, MAX_CROWD_LEVELS, MAX_INSTANCE_PATHS,
-    Material, MaterialDesc, MaterialInputs, Mesh, MeshCost, MeshData, MeshLevel, MeshLevels, Model, ModelCamera,
-    ModelEmissive, ModelFade, ModelLight, ModelLightKind, ModelMaterial, ModelMaterials, ModelPart, ModelProjection,
-    PathMotion, PostVolume, Readback, ReceivesDecals, RenderPasses, RenderTarget, SceneSettings, Shader, ShadowFilter,
-    ShadowMesh, ShadowOnly, Sky, SkyShader, SplitToning, Stencil, StencilCompare, StencilFace, StencilOp, StreamedLod,
-    SweepFrame, SweepOptions, TargetCamera, TargetEffect, TextureMap, TextureTransform, TextureTransformOverrides,
-    Tonemap,
+    FarCellBuilder, GlobalIllumination, GpuBuffer, GraphicsQuality, InFront, InstanceBatch, InstanceBatchOptions,
+    InstanceLevel, InstancePath, LightShaftMode, Lighting, LodFadeTime, LodGroup, LodHysteresis, LodLevel, LodPick,
+    LodRenderer, LodSettings, LodShadow, MAX_CROWD_INSTANCES, MAX_CROWD_LEVELS, MAX_INSTANCE_PATHS, Material,
+    MaterialDesc, MaterialInputs, Mesh, MeshCost, MeshData, MeshLevel, MeshLevels, Model, ModelEmissive, ModelFade,
+    ModelLight, ModelLightKind, ModelMaterial, ModelMaterials, ModelPart, PathMotion, PostVolume, Readback,
+    ReceivesDecals, RenderPasses, RenderTarget, SceneSettings, Shader, ShadowFilter, ShadowMesh, ShadowOnly, Sky,
+    SkyShader, SplitToning, Stencil, StencilCompare, StencilFace, StencilOp, SweepFrame, SweepOptions, TargetCamera,
+    TargetEffect, TextureMap, TextureTransform, TextureTransformOverrides, Tonemap,
 };
 #[cfg(feature = "3d")]
 pub use crate::three::{
@@ -900,24 +610,17 @@ pub use crate::three::{
     Lightmapped, MAX_LIGHTMAP_PAGES, Unbaked, WorldBake, bake_lighting,
 };
 #[cfg(feature = "3d")]
-pub use crate::three::{CloudQuality, Clouds, DayNight, KitSun, Moon, SkyKit};
-/// Unstable extraction benchmark driver for `ponko_bench` (feature `bench-internals`).
-#[doc(hidden)]
-#[cfg(all(feature = "3d", any(test, feature = "bench-internals")))]
-pub use crate::three::{ExtractionBench, ExtractionSample};
-#[cfg(feature = "3d")]
-pub use crate::three::{InstanceCell, InstanceCellData};
+pub use crate::three::{CloudQuality, Clouds, KitSun, Moon, SkyKit};
 #[cfg(feature = "3d")]
 pub use crate::three::{
     MAX_PRECIPITATION_COUNT, Precipitation, PrecipitationCover, PrecipitationKind, PrecipitationMap, Weather,
 };
 #[cfg(feature = "3d")]
 pub use crate::three::{MaterialLayers, Transmission};
-#[cfg(all(feature = "mesh-simplify", not(target_arch = "wasm32")))]
-pub use crate::three::{SimplifiedMesh, SimplifyOptions};
 
 /// Shared additive JSON shape for the inspector and frame benchmarks.
-pub(crate) fn state_changes_json(changes: Option<[u32; 5]>) -> serde_json::Value {
+#[doc(hidden)]
+pub fn state_changes_json(changes: Option<[u32; 5]>) -> serde_json::Value {
     changes.map_or(
         serde_json::Value::Null,
         |[pipelines, bind_groups, vertex_buffers, index_buffers, draws]| {

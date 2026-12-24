@@ -9,7 +9,8 @@ use super::{Blend, InFront, MaterialDesc, OrmMaps, TextureMap, linear};
 /// A material as the GPU reads it (one uniform block).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
-pub(crate) struct MaterialUniform {
+#[doc(hidden)]
+pub struct MaterialUniform {
     /// Linear RGBA.
     pub color: [f32; 4],
     /// Linear RGB, then whether it is unlit (1/0).
@@ -48,7 +49,8 @@ pub(crate) struct MaterialUniform {
 /// matrix is entry zero, so ordinary uniforms keep their original layout.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-pub(crate) struct MaterialUvUniform {
+#[doc(hidden)]
+pub struct MaterialUvUniform {
     additional: [[[f32; 4]; 2]; 3],
     /// Two words of two-bit transform indices, then a bit per map for UV1.
     indices: [u32; 4],
@@ -61,16 +63,20 @@ struct MultiUvMaterialUniform {
     uv: MaterialUvUniform,
 }
 
-pub(crate) const MULTI_UV_SHADER: &str = "// ponko: the built-in shader with per-map UVs\n";
+#[doc(hidden)]
+pub const MULTI_UV_SHADER: &str = "// ponko: the built-in shader with per-map UVs\n";
 
-pub(crate) const LAYERED_MULTI_UV_SHADER: &str = "// ponko: the layered built-in shader with per-map UVs\n";
+#[doc(hidden)]
+pub const LAYERED_MULTI_UV_SHADER: &str = "// ponko: the layered built-in shader with per-map UVs\n";
 
 /// A material's textures, in binding order: base color, normal map, ORM
 /// map, emissive map and two for custom shaders. `None`: the default.
-pub(crate) type MaterialTextures = [Option<u32>; 6];
+#[doc(hidden)]
+pub type MaterialTextures = [Option<u32>; 6];
 
 /// Everything the GPU needs to make or change a material.
-pub(crate) struct GpuMaterialDesc {
+#[doc(hidden)]
+pub struct GpuMaterialDesc {
     pub uniform: MaterialUniform,
     pub uv: Option<MaterialUvUniform>,
     pub textures: MaterialTextures,
@@ -95,7 +101,8 @@ pub(crate) struct GpuMaterialDesc {
 }
 
 #[cfg(feature = "window")]
-pub(crate) struct GpuMaterialInputs {
+#[doc(hidden)]
+pub struct GpuMaterialInputs {
     pub values: [[f32; 4]; 12],
     pub textures: [Option<u32>; 2],
     pub array: Option<u32>,
@@ -105,12 +112,14 @@ pub(crate) struct GpuMaterialInputs {
 const ADDITIVE_COVERAGE: u32 = 3;
 
 impl GpuMaterialDesc {
-    pub(crate) fn new(desc: &MaterialDesc) -> Self {
+    #[doc(hidden)]
+    pub fn new(desc: &MaterialDesc) -> Self {
         Self::of(desc, &|_| true)
     }
 
     /// [`new`](Self::new), with the layer maps `live` says are freed left out.
-    pub(crate) fn of(desc: &MaterialDesc, live: &dyn Fn(crate::texture::Texture) -> bool) -> Self {
+    #[doc(hidden)]
+    pub fn of(desc: &MaterialDesc, live: &dyn Fn(crate::texture::Texture) -> bool) -> Self {
         let mut gpu = Self::base(desc);
         gpu.uniform.emissive[3] = if desc.unlit { 1.0 } else { 0.0 };
         // The transparent entry reads the coverage for an additive material
@@ -212,7 +221,8 @@ impl GpuMaterialDesc {
     /// reflection from roughness 0.6 (a new material's) up. A map can only
     /// lower the roughness.
     #[cfg(feature = "window")]
-    pub(crate) fn glossy(&self) -> bool {
+    #[doc(hidden)]
+    pub fn glossy(&self) -> bool {
         let unlit = self.uniform.emissive[3] > 0.0;
         !unlit && (self.uniform.params[0] < 0.6 || self.textures[2].is_some())
     }

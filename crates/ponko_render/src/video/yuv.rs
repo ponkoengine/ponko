@@ -12,7 +12,8 @@ use rayon::prelude::*;
 
 /// How the color planes are subsampled.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Subsampling {
+#[doc(hidden)]
+pub enum Subsampling {
     /// 4:2:0: half width, half height.
     Both,
     /// 4:2:2: half width.
@@ -25,14 +26,16 @@ pub(crate) enum Subsampling {
 
 /// The Y'CbCr to RGB matrix the video was encoded with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Matrix {
+#[doc(hidden)]
+pub enum Matrix {
     Bt601,
     Bt709,
     Bt2020,
 }
 
 /// One decoded frame's planes.
-pub(crate) struct Planes<'a> {
+#[doc(hidden)]
+pub struct Planes<'a> {
     pub width: usize,
     pub height: usize,
     pub subsampling: Subsampling,
@@ -49,7 +52,8 @@ pub(crate) struct Planes<'a> {
 /// One decoded frame's planes, copied out of the decoder, rows packed
 /// (each plane's stride is its width).
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Frame {
+#[doc(hidden)]
+pub struct Frame {
     pub width: usize,
     pub height: usize,
     pub subsampling: Option<Subsampling>,
@@ -157,7 +161,8 @@ const ROWS_PER_TASK: usize = 64;
 
 /// Writes `planes` into `rgba` (`width * height * 4` bytes, top row first,
 /// alpha 255).
-pub(crate) fn to_rgba(planes: &Planes<'_>, rgba: &mut [u8]) {
+#[doc(hidden)]
+pub fn to_rgba(planes: &Planes<'_>, rgba: &mut [u8]) {
     let row_bytes = planes.width * 4;
     debug_assert_eq!(rgba.len(), row_bytes * planes.height);
     let c = coefficients(planes.matrix, planes.full_range);

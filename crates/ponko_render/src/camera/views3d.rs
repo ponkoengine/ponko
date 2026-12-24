@@ -59,7 +59,7 @@ pub struct View3D {
     /// and which [`layers`](crate::d3::Camera::layers). The engine keeps
     /// its size in pixels up to date.
     pub camera: Camera3D,
-    /// The color behind a flat sky (as [`Graphics::clear`](crate::gfx::Graphics::clear)
+    /// The color behind a flat sky (as `Graphics::clear`
     /// is for the main camera); `None` (the default) uses the game's.
     pub clear: Option<Color>,
     /// Its own post settings (resolution, antialiasing, ambient occlusion,

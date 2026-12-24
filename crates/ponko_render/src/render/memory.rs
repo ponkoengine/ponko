@@ -26,7 +26,8 @@ use super::report::GpuMemory;
 /// A class of [`GpuMemory`], named after its field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(not(feature = "3d"), allow(dead_code))]
-pub(crate) enum MemoryClass {
+#[doc(hidden)]
+pub enum MemoryClass {
     Textures,
     Meshes,
     GpuBuffers,
@@ -41,7 +42,8 @@ pub(crate) enum MemoryClass {
 
 /// What has been counted so far (see the module docs).
 #[derive(Default)]
-pub(crate) struct MemoryTally {
+#[doc(hidden)]
+pub struct MemoryTally {
     textures: HashSet<wgpu::Texture>,
     buffers: HashSet<wgpu::Buffer>,
     memory: GpuMemory,
@@ -153,7 +155,7 @@ impl MemoryTally {
     /// a texture's size where the caller can ask the allocator how it lays
     /// one out (drivers tile textures and keep compression data beside
     /// them).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn placed_bytes(&self, page: u64, mut placed: impl FnMut(&wgpu::Texture) -> Option<u64>) -> u64 {
         let textures = self
             .textures
@@ -203,7 +205,8 @@ impl MemoryClass {
 /// One texture or buffer the engine holds, from a listing tally: what
 /// `perf.get` lists in `render_inspector.gpu_allocations`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub(crate) struct GpuAllocation {
+#[doc(hidden)]
+pub struct GpuAllocation {
     /// The [`GpuMemory`] class it is counted under (`"frame_targets"`).
     pub class: &'static str,
     /// What it is (`"scene color"`, `"sun shadow map"`), the same for every
@@ -233,7 +236,8 @@ pub(crate) struct GpuAllocation {
 /// What a [`GpuAllocation`] is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum AllocationKind {
+#[doc(hidden)]
+pub enum AllocationKind {
     Texture,
     Buffer,
     /// Memory counted by its size: a shared arena, a query set.
@@ -246,7 +250,8 @@ pub(crate) enum AllocationKind {
 /// resolves), and copy (only copied to and from).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum BufferUsage {
+#[doc(hidden)]
+pub enum BufferUsage {
     Staging,
     Index,
     Vertex,
@@ -310,7 +315,8 @@ impl BufferUsage {
 /// largest first: how many there are, the `limit` largest, the bytes of
 /// the rest, and the buffers' bytes by [`BufferUsage`] (all of them, listed
 /// or not).
-pub(crate) fn allocations_json(list: &[GpuAllocation], limit: usize) -> serde_json::Value {
+#[doc(hidden)]
+pub fn allocations_json(list: &[GpuAllocation], limit: usize) -> serde_json::Value {
     let listed = limit.min(list.len());
     let by_usage: serde_json::Map<String, serde_json::Value> = BufferUsage::ALL
         .iter()
@@ -330,7 +336,8 @@ pub(crate) fn allocations_json(list: &[GpuAllocation], limit: usize) -> serde_js
 
 /// The platform's own figure for the memory `device` holds, or why there
 /// is none (see [`GpuMemory::adapter_bytes`]).
-pub(crate) fn adapter_bytes(device: &wgpu::Device) -> (Option<u64>, &'static str) {
+#[doc(hidden)]
+pub fn adapter_bytes(device: &wgpu::Device) -> (Option<u64>, &'static str) {
     if let Some(report) = device.generate_allocator_report() {
         return (
             Some(report.total_allocated_bytes),
@@ -355,7 +362,8 @@ pub(crate) fn adapter_bytes(device: &wgpu::Device) -> (Option<u64>, &'static str
 /// whichever backend wgpu runs on; Metal's working set on Apple platforms;
 /// `VK_EXT_memory_budget` on the Vulkan backend (on Windows when DXGI
 /// doesn't know the adapter); else `None`.
-pub(crate) fn video_memory(device: &wgpu::Device, info: &wgpu::AdapterInfo) -> Option<super::report::VideoMemory> {
+#[doc(hidden)]
+pub fn video_memory(device: &wgpu::Device, info: &wgpu::AdapterInfo) -> Option<super::report::VideoMemory> {
     let _ = (device, info);
     #[cfg(windows)]
     if let Some(memory) = dxgi_video_memory(info.vendor, info.device) {

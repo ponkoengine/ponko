@@ -33,7 +33,8 @@ pub(super) trait SwapChain {
 
 /// What to do with this frame.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum Next<I> {
+#[doc(hidden)]
+pub enum Next<I> {
     /// Draw into the image and present it.
     Image(I),
     Occluded,
@@ -47,7 +48,8 @@ pub(super) enum Next<I> {
 /// An answer, and whether the swap chain changed (or is about to), so that
 /// the targets and history made for the last one are stale.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) struct Taken<I> {
+#[doc(hidden)]
+pub struct Taken<I> {
     pub next: Next<I>,
     pub changed: bool,
 }

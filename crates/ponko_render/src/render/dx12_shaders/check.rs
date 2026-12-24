@@ -12,7 +12,8 @@ use wgpu::naga;
 use wgpu::wgc::validation::{BindingLayoutSource, Interface, InterfaceVar, ShaderStageForValidation, StageIo};
 
 /// One stage's module, as wgpu-core validated it, and its entry point.
-pub(super) struct Stage<'a> {
+#[doc(hidden)]
+pub struct Stage<'a> {
     pub module: &'a naga::Module,
     pub info: &'a naga::valid::ModuleInfo,
     pub interface: &'a Interface,
@@ -20,10 +21,12 @@ pub(super) struct Stage<'a> {
 }
 
 /// A layout's bind groups' entries, sorted by binding.
-pub(super) type Groups = [Option<Arc<[wgpu::BindGroupLayoutEntry]>>];
+#[doc(hidden)]
+pub type Groups = [Option<Arc<[wgpu::BindGroupLayoutEntry]>>];
 
 /// Whether wgpu would build `desc` from these stages.
-pub(super) fn render(
+#[doc(hidden)]
+pub fn render(
     desc: &wgpu::RenderPipelineDescriptor<'_>,
     vertex: &Stage<'_>,
     fragment: Option<&Stage<'_>>,
@@ -82,7 +85,8 @@ pub(super) fn render(
 }
 
 /// Whether wgpu would build a compute pipeline of `stage`.
-pub(super) fn compute(stage: &Stage<'_>, groups: &Groups, limits: &wgpu::Limits) -> bool {
+#[doc(hidden)]
+pub fn compute(stage: &Stage<'_>, groups: &Groups, limits: &wgpu::Limits) -> bool {
     interface(
         stage,
         ShaderStageForValidation::Compute,

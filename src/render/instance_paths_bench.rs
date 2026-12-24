@@ -87,10 +87,10 @@ fn run(count: usize, path: BatchPath, mode: Mode) -> Option<(Route, Measured)> {
     }
     let mesh = rig.mesh(
         &box_mesh,
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::WHITE,
             ..Default::default()
-        },
+        }),
     );
     rig.ctx.scene3d.lighting.shadows = true;
     rig.ctx.scene3d.lighting.shadow_distance = 80.0;

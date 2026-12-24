@@ -113,7 +113,8 @@ impl FrameGen {
     /// MetalFX's interpolator where it runs (macOS), else AMD's generator
     /// where the GPU has compute shaders; `PONKO_FRAME_GENERATION=fsr`
     /// picks AMD's where both run.
-    pub(crate) fn supported(&mut self, device: &wgpu::Device) -> bool {
+    #[doc(hidden)]
+    pub fn supported(&mut self, device: &wgpu::Device) -> bool {
         if let Some(s) = self.supported {
             return s;
         }
@@ -131,19 +132,22 @@ impl FrameGen {
     }
 
     /// The window format the images were made for.
-    pub(crate) fn format(&self) -> Option<wgpu::TextureFormat> {
+    #[doc(hidden)]
+    pub fn format(&self) -> Option<wgpu::TextureFormat> {
         self.images.as_ref().map(|i| i.format)
     }
 
     /// Forgets the last frame's picture: the next frame is shown alone.
-    pub(crate) fn reset(&mut self) {
+    #[doc(hidden)]
+    pub fn reset(&mut self) {
         self.has_previous = false;
     }
 
     /// The images for a `size` window in `format`, made when first needed
     /// and again when either changes (forgetting the last picture).
     /// `None` where the generator's output can't be made.
-    pub(crate) fn prepare(&mut self, device: &wgpu::Device, size: (u32, u32), format: wgpu::TextureFormat) -> bool {
+    #[doc(hidden)]
+    pub fn prepare(&mut self, device: &wgpu::Device, size: (u32, u32), format: wgpu::TextureFormat) -> bool {
         if self
             .images
             .as_ref()
@@ -169,14 +173,16 @@ impl FrameGen {
     }
 
     /// The image this frame's UI is drawn into (cleared to transparent).
-    pub(crate) fn ui_view(&self) -> Option<&wgpu::TextureView> {
+    #[doc(hidden)]
+    pub fn ui_view(&self) -> Option<&wgpu::TextureView> {
         self.images.as_ref().map(|i| &i.ui_view)
     }
 
     /// The textures a generated frame is made from and into: the last
     /// picture, this one, the UI and the output. `None` without a last
     /// picture.
-    pub(crate) fn sources(&self) -> Option<(&wgpu::Texture, &wgpu::Texture, &wgpu::Texture, &wgpu::Texture)> {
+    #[doc(hidden)]
+    pub fn sources(&self) -> Option<(&wgpu::Texture, &wgpu::Texture, &wgpu::Texture, &wgpu::Texture)> {
         let i = self.images.as_ref().filter(|_| self.has_previous)?;
         Some((&i.scene[1 - self.current], &i.scene[self.current], &i.ui, &i.output))
     }
@@ -213,13 +219,15 @@ impl FrameGen {
     }
 
     /// After the frame: this picture becomes the last one.
-    pub(crate) fn advance(&mut self) {
+    #[doc(hidden)]
+    pub fn advance(&mut self) {
         self.current = 1 - self.current;
         self.has_previous = true;
     }
 
     /// Counts the images (frame targets).
-    pub(crate) fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
+    #[doc(hidden)]
+    pub fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
         use crate::render::memory::MemoryClass as C;
         if let Some(i) = &self.images {
             for s in &i.scene {
@@ -231,7 +239,8 @@ impl FrameGen {
     }
 
     /// The generated frame's output (the debug screenshot reads it).
-    pub(crate) fn output(&self) -> Option<&wgpu::Texture> {
+    #[doc(hidden)]
+    pub fn output(&self) -> Option<&wgpu::Texture> {
         self.images.as_ref().map(|i| &i.output)
     }
 }

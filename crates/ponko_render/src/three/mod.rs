@@ -15,6 +15,8 @@
 /// field: `with_field(value)` returns the description with that field set.
 /// An `Option<T>` field's method takes `impl Into<Option<T>>`, so both
 /// `with_texture(image)` and `with_texture(None)` work.
+#[doc(hidden)]
+#[macro_export]
 macro_rules! with_fields {
     () => {};
     ($(#[$doc:meta])* $field:ident: Option<$ty:ty> => $name:ident; $($rest:tt)*) => {
@@ -24,7 +26,7 @@ macro_rules! with_fields {
             self.$field = $field.into();
             self
         }
-        with_fields! { $($rest)* }
+        $crate::with_fields! { $($rest)* }
     };
     ($(#[$doc:meta])* $field:ident: $ty:ty => $name:ident; $($rest:tt)*) => {
         $(#[$doc])*
@@ -33,172 +35,159 @@ macro_rules! with_fields {
             self.$field = $field;
             self
         }
-        with_fields! { $($rest)* }
+        $crate::with_fields! { $($rest)* }
     };
 }
 
-mod animator;
-pub(crate) mod api;
-pub(crate) mod bake;
+#[doc(hidden)]
+pub mod animator;
+#[doc(hidden)]
+pub mod bake;
 #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
 pub use bake::bake_lighting_gpu;
 pub use bake::{
     BakeModel, BakeStats, BakeTexture, BakedLighting, GltfBake, LightBakeScene, LightBakeSettings, LightmapRect,
     Lightmapped, MAX_LIGHTMAP_PAGES, Unbaked, WorldBake, bake_lighting,
 };
-mod clip;
-pub(crate) mod collect;
-mod compute;
-mod day_night;
-mod effect;
-pub(crate) mod gpu_material;
-pub use day_night::DayNight;
-mod environment_map;
-#[cfg(any(test, feature = "bench-internals"))]
-mod extraction_bench;
-mod files;
-pub(crate) mod readback;
-#[cfg(any(test, feature = "bench-internals"))]
-pub use extraction_bench::{ExtractionBench, ExtractionSample};
-pub(crate) mod gi;
-pub(crate) mod gltf;
-mod gltf_ext;
-mod gltf_import;
-pub(crate) mod gltf_levels;
-pub(crate) mod gltf_motion;
-mod gltf_parts;
-pub(crate) mod gltf_props;
-mod gltf_scene;
-pub(crate) mod held_item;
-mod ik;
-pub(crate) mod joints;
-pub use held_item::HeldItem;
-pub(crate) mod instances;
-mod retarget;
-#[cfg(test)]
-mod shadow_tent_test;
+#[doc(hidden)]
+pub mod clip;
+#[doc(hidden)]
+pub mod collect;
+#[doc(hidden)]
+pub mod compute;
+#[doc(hidden)]
+pub mod effect;
+#[doc(hidden)]
+pub mod environment_map;
+#[doc(hidden)]
+pub mod gi;
+#[doc(hidden)]
+pub mod gpu_material;
+#[doc(hidden)]
+pub mod instances;
+#[doc(hidden)]
+pub mod readback;
 pub use instances::{BatchCulling, InstanceBatch, InstanceBatchOptions, InstanceCell, InstanceLevel};
-pub(crate) mod paths;
+#[doc(hidden)]
+pub mod paths;
 pub use paths::{InstancePath, MAX_INSTANCE_PATHS, PathMotion};
-pub(crate) mod crowd;
+#[doc(hidden)]
+pub mod crowd;
 pub use crowd::{
     Crowd, CrowdAnimation, CrowdClip, CrowdInstance, CrowdLevel, CrowdOptions, MAX_CROWD_INSTANCES, MAX_CROWD_LEVELS,
 };
-pub(crate) mod instance_cells;
-pub use instance_cells::InstanceCellData;
-mod lod;
-pub(crate) mod occlusion;
+#[doc(hidden)]
+pub mod lod;
+#[doc(hidden)]
+pub mod occlusion;
 pub use gi::GlobalIllumination;
 #[cfg(feature = "window")]
 pub(crate) use gi::MAX_GI_PROBES_PER_FRAME;
-pub use ik::{look_at_joint, two_bone_ik};
 pub use lod::{
     LodFadeTime, LodGroup, LodHysteresis, LodLevel, LodPick, LodRenderer, LodSettings, LodShadow, MeshLevel, MeshLevels,
 };
-pub use retarget::{HumanBone, HumanoidMap, RetargetError, Retargeter};
-mod animated_material;
-pub(crate) mod lights;
-pub(crate) mod material_extras;
-pub(crate) mod material_file;
+#[doc(hidden)]
+pub mod animated_material;
+#[doc(hidden)]
+pub mod lights;
 mod material_variant;
-mod model_reload;
-mod stencil;
+#[doc(hidden)]
+pub mod stencil;
 pub use stencil::{Stencil, StencilCompare, StencilFace, StencilOp};
-mod mesh;
-mod shapes;
+#[doc(hidden)]
+pub mod mesh;
+#[doc(hidden)]
+pub mod shapes;
 mod sweep;
 pub use lights::{LIGHT_SHADOW_ATLAS_SIZE, LIGHT_SHADOW_SIZE, MAX_LIGHT_SHADOW_VIEWS, PointLight3D, SpotLight3D};
-pub(crate) use lights::{MAX_LIGHT_SHADOW_RESOLUTION, MIN_LIGHT_SHADOW_RESOLUTION};
+#[doc(hidden)]
+pub use lights::{MAX_LIGHT_SHADOW_RESOLUTION, MIN_LIGHT_SHADOW_RESOLUTION};
 #[cfg(feature = "window")]
-pub(crate) use material_variant::{MaterialInstancing, MaterialSides, MaterialVariantKey};
+#[doc(hidden)]
+pub use material_variant::{MaterialInstancing, MaterialSides, MaterialVariantKey};
 pub(crate) mod shadow_atlas;
-pub(crate) use shadow_atlas::{MAX_LIGHT_SHADOW_ATLAS, MIN_LIGHT_SHADOW_ATLAS};
+#[doc(hidden)]
+pub use shadow_atlas::{MAX_LIGHT_SHADOW_ATLAS, MIN_LIGHT_SHADOW_ATLAS};
 pub(crate) mod depth_sort;
-pub(crate) mod particles;
-pub(crate) mod planet;
+#[doc(hidden)]
+pub mod particles;
 pub use particles::{
     ParticleBlend3D, ParticleDirection3D, ParticleEmitter3D, ParticleSettings3D, ParticleShape3D, ParticleTurbulence3D,
 };
 mod decal;
-mod post;
-pub(crate) mod precipitation;
+#[doc(hidden)]
+pub mod post;
+#[doc(hidden)]
+pub mod precipitation;
 pub(crate) mod projected;
 pub use projected::{Decal3D, ReceivesDecals};
-pub(crate) mod probe;
+#[doc(hidden)]
+pub mod probe;
 pub use probe::{ProbeRefresh, ReflectionProbe3D, ReflectionRefresh3D};
-mod auto_quality;
-pub(crate) mod autotune;
-#[cfg(test)]
-mod extraction_test;
-#[cfg(test)]
-mod gltf_scene_test;
+#[doc(hidden)]
+pub mod auto_quality;
+#[doc(hidden)]
+pub mod autotune;
 mod material_layers;
 pub use material_layers::MaterialLayers;
-mod transmission;
-pub(crate) use material_layers::{LAYERED_SHADER, LayerSlots, MAP_KINDS, MapKind};
+#[doc(hidden)]
+pub mod transmission;
+#[doc(hidden)]
+pub use material_layers::{LAYERED_SHADER, LayerSlots, MAP_KINDS, MapKind};
 pub use transmission::Transmission;
-mod quality;
-mod resident;
-mod retained;
-#[cfg(test)]
-pub(crate) use retained::SERIAL;
-mod origin_shift;
-mod sliced_mesh;
-mod streamed;
-pub(crate) use streamed::LoadedFile;
-pub use streamed::StreamedLod;
-mod pose;
-#[cfg(test)]
-mod pose_test;
+#[doc(hidden)]
+pub mod quality;
+#[doc(hidden)]
+pub mod retained;
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub use retained::SERIAL;
+#[doc(hidden)]
+pub mod pose;
 pub use pose::SkeletonPose;
-mod skin;
-pub(crate) mod strips;
+#[doc(hidden)]
+pub mod skin;
+#[doc(hidden)]
+pub mod strips;
 pub use strips::{Line3D, Trail3D};
-pub(crate) mod text3d;
-pub use text3d::Text3D;
-mod block_mesh;
-mod far_cells;
-mod far_terrain;
-mod ground_entity;
-pub(crate) mod text_frame;
-pub(crate) use ground_entity::{GroundVersions, Owned};
-pub(crate) mod large_terrain;
+#[doc(hidden)]
+pub mod far_cells;
+#[doc(hidden)]
+pub mod text_frame;
 pub use far_cells::FarCellBuilder;
-#[cfg(all(feature = "mesh-simplify", not(target_arch = "wasm32")))]
-mod simplify;
-#[cfg(all(feature = "mesh-simplify", not(target_arch = "wasm32")))]
-pub use simplify::{SimplifiedMesh, SimplifyOptions};
-mod shader_status;
-pub(crate) use crate::render::{ShaderDiagnostic, ShaderKind};
-pub(crate) use shader_status::{COMPUTE_STAND_IN, EFFECT_STAND_IN};
-mod icon;
-mod settings;
-mod sky;
+#[doc(hidden)]
+pub mod shader_status;
+#[doc(hidden)]
+pub use crate::render::{ShaderDiagnostic, ShaderKind};
+#[doc(hidden)]
+pub use shader_status::{COMPUTE_STAND_IN, EFFECT_STAND_IN};
+#[doc(hidden)]
+pub mod settings;
+#[doc(hidden)]
+pub mod sky;
 mod sky_kit;
-mod sky_shader;
-mod target;
-pub(crate) use icon::PendingIcon;
-pub use icon::{Icon, IconPart};
-mod terrain;
-pub(crate) mod terrain_file;
-mod terrain_height;
-#[cfg(test)]
-pub(crate) mod test_alloc;
-pub use far_terrain::FarTerrain;
-#[cfg(feature = "physics3d")]
-pub use large_terrain::LargeTerrainColliders;
-pub use large_terrain::{
-    LARGE_TERRAIN_MAX_LEVELS, LargeTerrain, LargeTerrainDesc, LargeTerrainStats, LargeTerrainTile, TerrainHit,
-    TerrainRegion, TerrainSample,
-};
-mod texture_array;
-mod texture_transforms;
-use texture_transforms::OrmMaps;
+#[doc(hidden)]
+pub mod target;
+#[doc(hidden)]
+pub mod terrain;
+#[doc(hidden)]
+pub mod terrain_height;
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub mod test_alloc;
+#[doc(hidden)]
+pub mod texture_array;
+#[doc(hidden)]
+pub mod texture_transforms;
+#[doc(hidden)]
+pub use texture_transforms::OrmMaps;
 pub use texture_transforms::{TextureMap, TextureTransformOverrides};
-pub(crate) mod view_model;
+#[doc(hidden)]
+pub mod view_model;
 pub use view_model::{VIEW_MODEL_LAYER, ViewModel};
 
-pub(crate) use animator::character;
+#[doc(hidden)]
+pub use animator::character;
 pub use animator::character::{CharacterAnimator, GraphNow, GraphValue, PlayOnce};
 pub use animator::{
     AnimationGraph, AnimationLayer, AnimationState, Animator, JointMask, LayerBlend, LayerId, Motion, MotionChild,
@@ -208,29 +197,32 @@ pub use clip::{
     AnimatedProperty, AnimationClip, AnimationTrack, Interpolation, JointAnimation, MaterialProperty, MorphAnimation,
     PropertyAnimation,
 };
-pub(crate) use gpu_material::GpuMaterialDesc;
+#[doc(hidden)]
+pub use gpu_material::GpuMaterialDesc;
 #[cfg(feature = "window")]
-pub(crate) use gpu_material::GpuMaterialInputs;
+#[doc(hidden)]
+pub use gpu_material::GpuMaterialInputs;
 #[cfg(feature = "window")]
-pub(crate) use gpu_material::{MaterialTextures, MaterialUniform};
-pub(crate) mod motion;
-pub(crate) use auto_quality::AutoQuality;
+#[doc(hidden)]
+pub use gpu_material::{MaterialTextures, MaterialUniform};
+#[doc(hidden)]
+pub mod motion;
+#[doc(hidden)]
+pub use auto_quality::AutoQuality;
 pub use autotune::{QualityAutotune, QualityAutotuneReason, QualityAutotuneStatus, QualityChange};
 #[cfg(feature = "window")]
-pub(crate) use collect::{
+#[doc(hidden)]
+pub use collect::{
     FADED, INSTANCE_BRIDGE, Instance3D, MAX_CASCADES, MAX_SHADOW_VIEWS, MIRRORED, MaterialOverride, RUN_FLAGS,
     shadow_views,
 };
-pub(crate) use collect::{Frame3D, MAX_SHADOW_RESOLUTION, MIN_SHADOW_RESOLUTION, SHADOW_MAP_SIZE};
+#[doc(hidden)]
+pub use collect::{Frame3D, MAX_SHADOW_RESOLUTION, MIN_SHADOW_RESOLUTION, SHADOW_MAP_SIZE};
 pub use compute::{Compute, ComputePass, GpuBuffer};
 pub use effect::{Effect, ScreenEffect, TargetEffect};
 pub use environment_map::EnvironmentMap;
-pub(crate) use files::{Files3D, SharedImage};
-pub use gltf_ext::{ModelCamera, ModelProjection};
-mod model_light;
-pub use gltf_motion::GltfAnimation;
-pub use gltf_props::{NodeBody, NodeCollider, NodeProperties, gltf_properties_schema};
-pub use gltf_scene::{GltfNode, GltfOptions, GltfRoot, GltfScene, GltfSceneNode, SpawnPoint};
+#[doc(hidden)]
+pub mod model_light;
 pub use mesh::{MeshData, MorphFrame, MorphTarget};
 pub use model_light::{ModelLight, ModelLightKind};
 pub use post::Upscaler;
@@ -238,25 +230,32 @@ pub use post::{
     AmbientOcclusion, AntiAliasing, AutoExposure, AutoExposureResponse, DepthOfField, Post, PostVolume, SplitToning,
     Tonemap,
 };
-pub(crate) use post::{MAX_RENDER_SCALE, MIN_RENDER_SCALE};
+#[doc(hidden)]
+pub use post::{MAX_RENDER_SCALE, MIN_RENDER_SCALE};
 #[cfg(feature = "window")]
-pub(crate) use post::{PostUniform, scaled_size_with_cap};
+#[doc(hidden)]
+pub use post::{PostUniform, scaled_size_with_cap};
 #[cfg(feature = "window")]
-pub(crate) use precipitation::PrecipitationLayer;
+#[doc(hidden)]
+pub use precipitation::PrecipitationLayer;
 pub use precipitation::{
     MAX_PRECIPITATION_COUNT, Precipitation, PrecipitationCover, PrecipitationKind, PrecipitationMap, Weather,
 };
-pub(crate) use precipitation::{MapWindow, PrecipitationDraw};
+#[doc(hidden)]
+pub use precipitation::{MapWindow, PrecipitationDraw};
 pub use quality::GraphicsQuality;
 pub use readback::Readback;
 pub use settings::{RenderPasses, SceneSettings};
 #[cfg(feature = "window")]
 pub(crate) use skin::blend as blend_skin;
 pub use skin::{AttachToJoint, MorphWeights, Skeleton, SkeletonJoint, SkinOf};
-pub(crate) use skin::{MeshMorph, MeshSkin, SkinFrame};
-#[cfg(all(test, feature = "window"))]
-pub(crate) use skin::{SkinDraw, normalized as normalized_weights};
-pub(crate) use sky::SkyLight;
+#[doc(hidden)]
+pub use skin::{MeshMorph, MeshSkin, SkinFrame};
+#[cfg(all(any(test, feature = "test-support"), feature = "window"))]
+#[doc(hidden)]
+pub use skin::{SkinDraw, normalized as normalized_weights};
+#[doc(hidden)]
+pub use sky::SkyLight;
 pub use sky::{LightShaftMode, Sky, SkyShader};
 #[cfg(feature = "window")]
 pub(crate) use sky_kit::CLOUD_SHADOW_TEXELS;
@@ -264,11 +263,6 @@ pub use sky_kit::{CloudQuality, Clouds, KitSun, Moon, SkyKit};
 pub use sweep::{SweepFrame, SweepOptions};
 pub use target::{RenderTarget, TargetCamera};
 pub use terrain::{Heightfield, TERRAIN_LODS, TerrainMaterialDesc, TerrainTile, TerrainTileData};
-pub use terrain_file::TerrainFile;
-pub(crate) use terrain_file::{
-    follow_files as follow_terrain_files, give_tiles as give_terrain_tiles, prepare_scene as prepare_scene_terrain,
-    restore_tiles as restore_terrain_tiles,
-};
 pub use terrain_height::TerrainHeightMapDesc;
 pub use texture_array::{TextureArray, TextureKind};
 
@@ -277,12 +271,13 @@ use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
 use crate::{color::Color, texture::Texture};
 use ponko_ecs::Component;
 
-pub(crate) use ponko_base::transform::look_rotation;
+#[doc(hidden)]
+pub use ponko_base::transform::look_rotation;
 pub use ponko_base::transform::{Transform3D, flat_distance};
 
 /// A mesh on the GPU: triangles, split into parts that each have a
-/// [`Material`]. Made with [`Graphics::create_mesh`](crate::gfx::Graphics::create_mesh) or
-/// loaded with [`Graphics::load_mesh`](crate::gfx::Graphics::load_mesh); a cheap handle.
+/// [`Material`]. Made with `Graphics::create_mesh` or
+/// loaded with `Graphics::load_mesh`; a cheap handle.
 ///
 /// ```no_run
 /// # use ponko::prelude::*;
@@ -294,14 +289,15 @@ pub use ponko_base::transform::{Transform3D, flat_distance};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(C)] // shared with C/C++ (`PonkoMesh`)
 pub struct Mesh {
-    pub(crate) id: u32,
+    #[doc(hidden)]
+    pub id: u32,
 }
 
 impl Mesh {
     /// No mesh: a [`Model`] showing it draws nothing and casts no shadow, at
     /// almost no cost. For models that are sometimes hidden, such as
     /// plants beyond their draw distance. No mesh is ever made with its
-    /// id. The same value as [`Handle::NONE`](crate::handle::Handle::NONE).
+    /// id. The same value as `Handle::NONE`.
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -318,17 +314,19 @@ impl Mesh {
     /// Its slot in the engine's mesh tables and the renderer: the id
     /// without its generation (see [`SlotIds`](ponko_base::slots::SlotIds)).
     #[inline]
-    pub(crate) fn slot(self) -> u32 {
+    #[doc(hidden)]
+    pub fn slot(self) -> u32 {
         self.id & SLOT_MASK
     }
 }
 
 /// The slot bits of a [`Mesh`] or [`GpuBuffer`] id (see
 /// [`SlotIds`](ponko_base::slots::SlotIds)).
-pub(crate) const SLOT_MASK: u32 = ponko_base::slots::INDEX_MASK;
+#[doc(hidden)]
+pub const SLOT_MASK: u32 = ponko_base::slots::INDEX_MASK;
 
 /// What one mesh cost to draw in the last frame, from
-/// [`Graphics::mesh_costs`](crate::gfx::Graphics::mesh_costs).
+/// `Graphics::mesh_costs`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MeshCost {
     /// The mesh.
@@ -348,7 +346,7 @@ pub struct MeshCost {
 
 /// How a surface looks: its color (and texture), how rough and how metallic
 /// it is, and light it gives off. Made with
-/// [`Graphics::create_material`](crate::gfx::Graphics::create_material); a cheap handle.
+/// `Graphics::create_material`; a cheap handle.
 ///
 /// ```no_run
 /// # use ponko::prelude::*;
@@ -359,12 +357,13 @@ pub struct MeshCost {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(C)] // shared with C/C++ (`PonkoMaterial`)
 pub struct Material {
-    pub(crate) id: u32,
+    #[doc(hidden)]
+    pub id: u32,
 }
 
 /// A material shader written in WGSL: made with
-/// [`Graphics::load_shader`](crate::gfx::Graphics::load_shader) or
-/// [`Graphics::create_shader`](crate::gfx::Graphics::create_shader); a cheap handle. See
+/// `Graphics::load_shader` or
+/// `Graphics::create_shader`; a cheap handle. See
 /// the 3D chapter of the guide for what a shader can do ("Custom shaders"
 /// and "The shader contract").
 ///
@@ -387,7 +386,7 @@ pub struct Material {
 ///   other way round, so `surface` gets the same normals as without it.
 ///   There are no defines; skinned meshes use the same pipelines.
 /// - Culling uses the mesh's bounds before `vertex` moves anything: grow
-///   them with [`Graphics::set_mesh_gpu_bounds`](crate::gfx::Graphics::set_mesh_gpu_bounds)
+///   them with `Graphics::set_mesh_gpu_bounds`
 ///   for shaders that move vertices far.
 ///
 /// ```no_run
@@ -400,7 +399,8 @@ pub struct Material {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(C)] // shared with C/C++ (`PonkoShader`)
 pub struct Shader {
-    pub(crate) id: u32,
+    #[doc(hidden)]
+    pub id: u32,
 }
 
 /// How a material covers what's behind it.
@@ -464,7 +464,7 @@ pub enum InFront {
 ///
 /// A shader whose first nonempty line is `// ponko: material inputs` reads
 /// [`values`](Self::values) as `custom_extra[0..12]` and the shared vectors
-/// of [`Graphics::set_material_globals`](crate::gfx::Graphics::set_material_globals)
+/// of `Graphics::set_material_globals`
 /// as `custom_globals[0..16]`; `// ponko: material inputs + textures` also
 /// gives it `custom_texture2`, `custom_texture3` and `custom_array3`.
 /// Materials whose shader has neither line draw exactly as before, at the
@@ -655,7 +655,8 @@ pub struct MaterialDesc {
     /// that moves (a door, a crate, a lift). Default false.
     pub tile_follows_model: bool,
     /// Which packed ORM channels came from glTF texture references.
-    pub(crate) orm_maps: OrmMaps,
+    #[doc(hidden)]
+    pub orm_maps: OrmMaps,
     /// The alpha below which a [`Blend::Cutout`] material's pixels are cut
     /// out (glTF's `alphaCutoff`). Default 0.5. Other blend modes ignore it.
     pub alpha_cutoff: f32,
@@ -744,7 +745,8 @@ impl TextureTransform {
     }
 
     /// Whether every value is finite.
-    pub(crate) fn is_finite(&self) -> bool {
+    #[doc(hidden)]
+    pub fn is_finite(&self) -> bool {
         self.offset.is_finite() && self.rotation.is_finite() && self.scale.is_finite()
     }
 }
@@ -915,7 +917,7 @@ pub struct Model {
 /// billboard), or `None` for no shadow from this entity.
 ///
 /// Without it, the model's own mesh casts the shadow (unless
-/// [`Graphics::set_mesh_shadows`](crate::gfx::Graphics::set_mesh_shadows)
+/// `Graphics::set_mesh_shadows`
 /// turned that mesh's shadows off).
 ///
 /// Far from the camera, a shadow is a few texels of the shadow map, so a
@@ -950,7 +952,7 @@ pub struct ShadowMesh(#[field(asset = "model")] pub Option<Mesh>);
 /// finite strength draws as 0. So copies of one mesh with one material can be
 /// lit and unlit (a lamp switched on, a window lit at night) without a
 /// material each, and drawn together. Instance batches set theirs per
-/// instance instead ([`Graphics::set_instance_emissive`](crate::gfx::Graphics::set_instance_emissive)).
+/// instance instead (`Graphics::set_instance_emissive`).
 ///
 /// It works on plain, skinned and [`LodGroup`] models. The emission lights
 /// bloom and global illumination as the material's does and casts no shadow;
@@ -986,7 +988,8 @@ impl Default for ModelEmissive {
 impl ModelEmissive {
     /// What the shader multiplies by: the strength, or 0 for a negative or
     /// not finite one.
-    pub(crate) fn strength(&self) -> f32 {
+    #[doc(hidden)]
+    pub fn strength(&self) -> f32 {
         if self.0.is_finite() { self.0.max(0.0) } else { 0.0 }
     }
 }
@@ -1114,7 +1117,7 @@ pub struct ShadowOnly;
 /// a [`TerrainTile`]. A separate [`ShadowMesh`] keeps its own materials.
 /// For some parts only, see [`ModelMaterials`].
 ///
-/// In scene files it names a [material file](crate::assets::MaterialFile),
+/// In scene files it names a material file,
 /// `"ModelMaterial": { "file": "materials/wet.json" }`; an image to cover the
 /// model with, `{ "texture": "bricks.png" }`; or a material of a model,
 /// `{ "mesh": "rocks.glb", "material": "Wet" }`, by its name in that file (or
@@ -1141,8 +1144,8 @@ pub struct ModelMaterial(pub Material);
 /// still the glass after the next export. A part without a name, or one of
 /// several with the same, goes by its number, from 0: a loaded file's
 /// materials in the order its nodes use them (a node, then its children, top
-/// to bottom), one part for [`Graphics::create_mesh`](crate::gfx::Graphics::create_mesh).
-/// [`Graphics::mesh_parts`](crate::gfx::Graphics::mesh_parts) lists them.
+/// to bottom), one part for `Graphics::create_mesh`.
+/// `Graphics::mesh_parts` lists them.
 ///
 /// Parts that aren't listed keep the [`ModelMaterial`] if the entity has
 /// one, else the mesh's own material. A part the mesh doesn't have is
@@ -1167,9 +1170,11 @@ pub struct ModelMaterial(pub Material);
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Component)]
 pub struct ModelMaterials {
     /// Sorted by part: numbers first, then names as their [`part_key`].
-    list: Box<[(u32, Material)]>,
+    #[doc(hidden)]
+    pub list: Box<[(u32, Material)]>,
     /// The names of the last ones in `list`.
-    names: Box<[String]>,
+    #[doc(hidden)]
+    pub names: Box<[String]>,
 }
 
 /// Which part of a model: what [`ModelMaterials`] lists. A number or a text
@@ -1211,7 +1216,8 @@ fn part_key(name: &str) -> u32 {
 }
 
 impl ModelPart {
-    fn key(&self) -> u32 {
+    #[doc(hidden)]
+    pub fn key(&self) -> u32 {
         match self {
             Self::Number(number) => u32::try_from(*number).unwrap_or(u32::MAX).min(NAMED - 1),
             Self::Name(name) => part_key(name),
@@ -1269,7 +1275,8 @@ impl ModelMaterials {
     }
 
     /// The sorted pairs, to compare lists by.
-    pub(crate) fn raw(&self) -> &[(u32, Material)] {
+    #[doc(hidden)]
+    pub fn raw(&self) -> &[(u32, Material)] {
         &self.list
     }
 
@@ -1281,14 +1288,16 @@ impl ModelMaterials {
 
     /// The material for part `number` of a mesh whose parts have the names
     /// `keys` ([`Assets3D::part_keys`]).
-    pub(crate) fn of_part(&self, number: usize, keys: &[u32]) -> Option<Material> {
+    #[doc(hidden)]
+    pub fn of_part(&self, number: usize, keys: &[u32]) -> Option<Material> {
         let named = || self.keyed(keys.get(number).copied().filter(|&key| key != 0)?);
         self.keyed(number as u32).or_else(named)
     }
 
     /// Adds `(part, material)` by number to `out` for a mesh whose parts have
     /// the names `keys`, sorted. Where they start, and how many.
-    pub(crate) fn numbered(&self, keys: &[u32], out: &mut Vec<(u32, u32)>) -> (u32, u32) {
+    #[doc(hidden)]
+    pub fn numbered(&self, keys: &[u32], out: &mut Vec<(u32, u32)>) -> (u32, u32) {
         let start = out.len();
         let numbers = self.list.len() - self.names.len();
         out.extend(self.list[..numbers].iter().map(|&(part, m)| (part, m.id)));
@@ -1418,11 +1427,13 @@ pub struct Camera3D {
     pub layers: crate::camera::RenderLayers,
     /// The window's size in logical pixels, kept up to date by the engine;
     /// its part of it comes from `rect`.
-    window: Vec2,
+    #[doc(hidden)]
+    pub window: Vec2,
 }
 
 impl Camera3D {
-    pub(crate) fn new(viewport: Vec2) -> Self {
+    #[doc(hidden)]
+    pub fn new(viewport: Vec2) -> Self {
         Self {
             position: Vec3::new(0.0, 2.0, 8.0),
             rotation: look_rotation(Vec3::new(0.0, -2.0, -8.0)),
@@ -1440,23 +1451,27 @@ impl Camera3D {
 
     /// Whether it draws `ctx.debug`'s 3D lines and labels (see
     /// [`debug_draw`](Self::debug_draw)); `target`: it is a target camera.
-    pub(crate) fn draws_debug(&self, target: bool) -> bool {
+    #[doc(hidden)]
+    pub fn draws_debug(&self, target: bool) -> bool {
         self.layers.intersects(crate::camera::RenderLayers::DEFAULT)
             && self.debug_draw.unwrap_or(!target || self.particles)
     }
 
-    pub(crate) fn set_viewport(&mut self, viewport: Vec2) {
+    #[doc(hidden)]
+    pub fn set_viewport(&mut self, viewport: Vec2) {
         self.window = viewport;
     }
 
     /// Learns the window's size (its part of it comes from its
     /// [`rect`](Self::rect)).
-    pub(crate) fn place(&mut self, window: Vec2) {
+    #[doc(hidden)]
+    pub fn place(&mut self, window: Vec2) {
         self.window = window;
     }
 
     /// Its part of the window's top-left corner, in logical pixels.
-    pub(crate) fn origin(&self) -> Vec2 {
+    #[doc(hidden)]
+    pub fn origin(&self) -> Vec2 {
         self.rect.pixels(self.window).min
     }
 
@@ -1476,7 +1491,7 @@ impl Camera3D {
 
     /// The size the camera projects to, in logical pixels: the window's, or
     /// that of the part of it its [`rect`](Self::rect) gives it. Kept up to
-    /// date by the engine (as [`d2::Camera::viewport`](crate::d2::Camera::viewport)).
+    /// date by the engine (as `d2::Camera::viewport`).
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -1525,18 +1540,20 @@ impl Camera3D {
     /// The camera's own space to clip space: a reverse-Z perspective, with
     /// the near plane at depth 1 and the far plane at depth 0 (see
     /// [`reverse_z_perspective`]).
-    pub(crate) fn projection(&self) -> Mat4 {
+    #[doc(hidden)]
+    pub fn projection(&self) -> Mat4 {
         let aspect = (self.viewport().x / self.viewport().y.max(1.0)).max(1e-3);
         reverse_z_perspective(self.fov_y, aspect, self.near, self.far)
     }
 
     /// World to the camera's own space.
-    pub(crate) fn view(&self) -> Mat4 {
+    #[doc(hidden)]
+    pub fn view(&self) -> Mat4 {
         Mat4::from_rotation_translation(self.rotation, self.position).inverse()
     }
 
     /// The ray from the camera through window point `screen` (logical
-    /// pixels, as [`Input::mouse_pos`](crate::input::Input::mouse_pos)): its start and
+    /// pixels, as `Input::mouse_pos`): its start and
     /// unit direction. For picking things in the world with the mouse.
     ///
     /// ```no_run
@@ -1587,7 +1604,7 @@ pub(crate) fn reverse_z_perspective(fov_y: f32, aspect: f32, near: f32, far: f32
 /// reverse-Z depth `depth` of [`reverse_z_perspective`]: the inverse of
 /// that projection's depth (the shaders' depth of field and global
 /// illumination do the same).
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) fn linear_depth(depth: f32, near: f32, far: f32) -> f32 {
     // depth = near * (far - d) / (d * (far - near)), solved for d.
     if far.is_finite() {
@@ -1816,7 +1833,8 @@ impl Default for Lighting {
 impl Lighting {
     /// [`ambient_saturation`](Self::ambient_saturation) in its range (1
     /// where it isn't a number).
-    pub(crate) fn ambient_saturation(&self) -> f32 {
+    #[doc(hidden)]
+    pub fn ambient_saturation(&self) -> f32 {
         if self.ambient_saturation.is_nan() {
             1.0
         } else {
@@ -1825,7 +1843,8 @@ impl Lighting {
     }
     /// The sun's shadow map size, clamped to what the GPU can make (`limit`
     /// 0: no limit known).
-    pub(crate) fn shadow_size(&self, limit: u32) -> u32 {
+    #[doc(hidden)]
+    pub fn shadow_size(&self, limit: u32) -> u32 {
         let limit = if limit == 0 { u32::MAX } else { limit };
         self.shadow_resolution
             .clamp(MIN_SHADOW_RESOLUTION, MAX_SHADOW_RESOLUTION)
@@ -1839,7 +1858,8 @@ impl Lighting {
             .min(limit)
     }
     /// The lights' shadow atlas size, clamped likewise.
-    pub(crate) fn light_shadow_atlas_size(&self, limit: u32) -> u32 {
+    #[doc(hidden)]
+    pub fn light_shadow_atlas_size(&self, limit: u32) -> u32 {
         let limit = if limit == 0 { u32::MAX } else { limit };
         let size = self
             .light_shadow_atlas
@@ -1848,7 +1868,8 @@ impl Lighting {
         shadow_atlas::floor_pow2(size)
     }
     /// How many light shadow views are allowed this frame.
-    pub(crate) fn light_shadow_budget(&self) -> usize {
+    #[doc(hidden)]
+    pub fn light_shadow_budget(&self) -> usize {
         (self.light_shadow_views as usize).min(MAX_LIGHT_SHADOW_VIEWS)
     }
     /// How much a contact-hardening shadow's edge widens per unit of
@@ -1856,7 +1877,8 @@ impl Lighting {
     /// caster, at one unit (`2 × tan(size / 2)`), with
     /// [`shadow_strength`](Self::shadow_strength) clamped to 0 to 1 (1
     /// where it isn't a number).
-    pub(crate) fn shadow_strength(&self) -> f32 {
+    #[doc(hidden)]
+    pub fn shadow_strength(&self) -> f32 {
         if self.shadow_strength.is_nan() {
             1.0
         } else {
@@ -1902,7 +1924,7 @@ pub(crate) const MAX_SHADOW_SUN_SIZE: f32 = 10.0;
 /// set is drawn once all of it is built. Shaders made meanwhile are
 /// composed for the new filter at once. The set drawn before is kept, so
 /// switching back draws at once. A loading screen can wait for it with
-/// [`Graphics::warm_render_pipelines_for`](crate::gfx::Graphics::warm_render_pipelines_for).
+/// `Graphics::warm_render_pipelines_for`.
 /// The first frame's filter is composed inside that frame while there are
 /// only a few shaders (a scene set up before it, a menu before a world).
 /// Choose the filter once (a setting), not from frame to frame.
@@ -1961,7 +1983,8 @@ impl ShadowFilter {
     /// How far, in shadow map texels, the sun shadow lookup moves out along
     /// the surface's normal with this filter: the kernel's radius for the
     /// tents (as other engines scale it), 1.5 for the others.
-    pub(crate) fn normal_offset(self) -> f32 {
+    #[doc(hidden)]
+    pub fn normal_offset(self) -> f32 {
         match self {
             Self::Tent5 => TENT5_RADIUS,
             Self::Tent7 => TENT7_RADIUS,
@@ -1971,13 +1994,16 @@ impl ShadowFilter {
 }
 
 /// [`ShadowFilter::Tent5`]'s tent radius, in shadow map texels.
-pub(crate) const TENT5_RADIUS: f32 = 2.5;
+#[doc(hidden)]
+pub const TENT5_RADIUS: f32 = 2.5;
 /// [`ShadowFilter::Tent7`]'s tent radius, in shadow map texels.
-pub(crate) const TENT7_RADIUS: f32 = 3.5;
+#[doc(hidden)]
+pub const TENT7_RADIUS: f32 = 3.5;
 
 /// This frame's 3D scene, as the renderer gets it.
 #[derive(Clone, Copy)]
-pub(crate) struct Scene3D<'a> {
+#[doc(hidden)]
+pub struct Scene3D<'a> {
     pub frame: &'a Frame3D,
     pub lighting: &'a Lighting,
     pub sky: &'a Sky,
@@ -1997,14 +2023,16 @@ pub(crate) const MESH_VERTEX_BYTES: u64 = 44;
 
 /// Estimated GPU bytes of a mesh made from `data`: its vertex and index
 /// buffers as the renderer lays them out.
-pub(crate) fn mesh_gpu_bytes(data: &MeshData) -> u64 {
+#[doc(hidden)]
+pub fn mesh_gpu_bytes(data: &MeshData) -> u64 {
     data.positions.len() as u64 * MESH_VERTEX_BYTES + data.indices.len() as u64 * 4
 }
 
 /// What the engine keeps about each mesh and material on the CPU side: for
 /// culling, and for headless runs, which have no GPU.
 #[derive(Default)]
-pub(crate) struct Assets3D {
+#[doc(hidden)]
+pub struct Assets3D {
     pub morph_entities: Vec<ponko_ecs::Entity>,
     pub morph_bases: std::collections::HashMap<ponko_ecs::Entity, (u32, MorphWeights, MorphWeights)>,
     /// Bounding sphere of each mesh, in its own space: center and radius.
@@ -2079,7 +2107,8 @@ pub(crate) struct Assets3D {
     pub gi_supported: bool,
     /// Baked lighting set with `Graphics::set_baked_lighting` that the
     /// renderer hasn't taken yet: `Some(None)` takes it away.
-    pub(crate) baked_upload: Option<Option<bake::BakedLayers>>,
+    #[doc(hidden)]
+    pub baked_upload: Option<Option<bake::BakedLayers>>,
     /// Render targets made so far.
     pub render_targets: Vec<crate::texture::Texture>,
     /// GPU buffers' lengths, by slot; 0 for a freed one.
@@ -2089,19 +2118,23 @@ pub(crate) struct Assets3D {
     pub gpu_buffer_ids: ponko_base::slots::SlotIds,
     /// Reads of GPU buffers and render targets back to the CPU
     /// (`Graphics::read_gpu_buffer`).
-    pub(crate) readbacks: readback::Readbacks,
+    #[doc(hidden)]
+    pub readbacks: readback::Readbacks,
     pub instance_batches: Vec<Option<instances::Batch>>,
     pub instance_batch_revision: u64,
     /// Scratch for `Graphics::set_instance_emissive`: the instances whose
     /// emissive strength changed (kept, so setting it every frame doesn't
     /// allocate).
-    pub(crate) emissive_changed: Vec<u32>,
+    #[doc(hidden)]
+    pub emissive_changed: Vec<u32>,
     /// Rows of `instance_batches` with instances moved since the last
     /// frame (`Graphics::set_instance_transforms`), and scratch for the
     /// cells they moved in (both kept, so moving instances every frame
     /// doesn't allocate).
-    pub(crate) moved_rows: Vec<u32>,
-    pub(crate) moved_cells: Vec<u32>,
+    #[doc(hidden)]
+    pub moved_rows: Vec<u32>,
+    #[doc(hidden)]
+    pub moved_cells: Vec<u32>,
     /// Crowds (`Graphics::create_crowd`), by id; `None` once freed.
     pub crowds: Vec<Option<crowd::CrowdData>>,
     /// Freed GPU buffers' ids whose compute passes haven't been removed yet;
@@ -2121,15 +2154,18 @@ pub(crate) struct Assets3D {
 }
 
 /// What the parts of a mesh are called.
-pub(crate) struct PartNames {
+#[doc(hidden)]
+pub struct PartNames {
     pub names: Box<[String]>,
     /// Their [`part_key`]s; 0 without a name.
-    keys: Box<[u32]>,
+    #[doc(hidden)]
+    pub keys: Box<[u32]>,
 }
 
 impl Assets3D {
     /// Notes what material `id` is made of now.
-    pub(crate) fn keep_desc(&mut self, id: u32, desc: MaterialDesc) {
+    #[doc(hidden)]
+    pub fn keep_desc(&mut self, id: u32, desc: MaterialDesc) {
         self.in_front += usize::from(desc.in_front != InFront::No);
         if let Some(old) = self.material_descs.insert(id, desc) {
             self.in_front -= usize::from(old.in_front != InFront::No);
@@ -2138,14 +2174,16 @@ impl Assets3D {
 
     /// The names of the parts of the mesh in `slot`, to look up in a
     /// [`ModelMaterials`]; empty when none has a name.
-    pub(crate) fn part_keys(&self, slot: u32) -> &[u32] {
+    #[doc(hidden)]
+    pub fn part_keys(&self, slot: u32) -> &[u32] {
         let parts = self.mesh_parts.get(slot as usize).and_then(Option::as_ref);
         parts.map_or(&[], |p| &p.keys)
     }
 
     /// Notes what the materials of the parts of the mesh in `slot` are
     /// called in their file (empty: no name).
-    fn name_parts(&mut self, slot: usize, names: Box<[String]>) {
+    #[doc(hidden)]
+    pub fn name_parts(&mut self, slot: usize, names: Box<[String]>) {
         let named = names.iter().any(|name| !name.is_empty()).then(|| {
             let keys = names.iter().map(|name| part_key(name)).collect();
             std::sync::Arc::new(PartNames { names, keys })
@@ -2160,7 +2198,8 @@ impl Assets3D {
     }
 
     /// A known array retains its white fallback even after its slot is reused.
-    fn knows_array(&self, array: TextureArray) -> bool {
+    #[doc(hidden)]
+    pub fn knows_array(&self, array: TextureArray) -> bool {
         self.arrays_live.was_made(array.id)
             && self
                 .arrays
@@ -2169,19 +2208,22 @@ impl Assets3D {
     }
 
     /// Mesh `id`'s bounds, unless there's no such mesh or it was freed.
-    pub(crate) fn live_bounds(&self, id: u32) -> Option<(Vec3, f32)> {
+    #[doc(hidden)]
+    pub fn live_bounds(&self, id: u32) -> Option<(Vec3, f32)> {
         self.bounds.get(self.mesh_slot(id)?).copied().filter(|&(_, r)| r >= 0.0)
     }
 
     /// The corners of the box around mesh `id`, in its own space.
-    pub(crate) fn live_box(&self, id: u32) -> Option<(Vec3, Vec3)> {
+    #[doc(hidden)]
+    pub fn live_box(&self, id: u32) -> Option<(Vec3, Vec3)> {
         let (middle, _) = self.live_bounds(id)?;
         let half = *self.half_sizes.get(self.mesh_slot(id)?)?;
         Some((middle - half, middle + half))
     }
 
     /// Keeps the bounds of the mesh in `slot`.
-    pub(crate) fn set_bounds(&mut self, slot: usize, data: &MeshData) {
+    #[doc(hidden)]
+    pub fn set_bounds(&mut self, slot: usize, data: &MeshData) {
         if self.bounds.len() <= slot {
             self.bounds.resize(slot + 1, (Vec3::ZERO, -1.0));
         }
@@ -2195,19 +2237,22 @@ impl Assets3D {
     /// The slot of mesh `id`, unless the id is stale (its slot was given
     /// to a newer mesh) or was never made. Freed meshes keep their slot
     /// until it is reused; [`live_bounds`](Self::live_bounds) tells those apart.
-    pub(crate) fn mesh_slot(&self, id: u32) -> Option<usize> {
+    #[doc(hidden)]
+    pub fn mesh_slot(&self, id: u32) -> Option<usize> {
         self.mesh_ids.slot(id).filter(|&slot| slot < self.bounds.len())
     }
 
     /// The live mesh handle in `slot`, for what the renderer reports by slot.
-    pub(crate) fn mesh_in_slot(&self, slot: u32) -> Mesh {
+    #[doc(hidden)]
+    pub fn mesh_in_slot(&self, slot: u32) -> Mesh {
         Mesh {
             id: self.mesh_ids.id_in(slot as usize),
         }
     }
 
     /// The slot of GPU buffer `id`, unless the id is stale or was never made.
-    pub(crate) fn gpu_buffer_slot(&self, id: u32) -> Option<usize> {
+    #[doc(hidden)]
+    pub fn gpu_buffer_slot(&self, id: u32) -> Option<usize> {
         self.gpu_buffer_ids
             .slot(id)
             .filter(|&slot| slot < self.gpu_buffers.len())
@@ -2215,25 +2260,29 @@ impl Assets3D {
 
     /// How the mesh in `id`'s slot binds to joints, if it's skinned. Takes
     /// a mesh id or a slot; check the mesh with `live_bounds` first.
-    pub(crate) fn skin(&self, id: u32) -> Option<&MeshSkin> {
+    #[doc(hidden)]
+    pub fn skin(&self, id: u32) -> Option<&MeshSkin> {
         self.skins.get((id & SLOT_MASK) as usize)?.as_deref()
     }
 
     /// The morph targets of the mesh in `id`'s slot, if it has any (as
     /// [`skin`](Self::skin)).
-    pub(crate) fn morph(&self, id: u32) -> Option<&MeshMorph> {
+    #[doc(hidden)]
+    pub fn morph(&self, id: u32) -> Option<&MeshMorph> {
         self.morphs.get((id & SLOT_MASK) as usize)?.as_deref()
     }
 
     /// Whether the mesh in `id`'s slot casts shadows (the default; as
     /// [`skin`](Self::skin)).
-    pub(crate) fn casts_shadows(&self, id: u32) -> bool {
+    #[doc(hidden)]
+    pub fn casts_shadows(&self, id: u32) -> bool {
         !self.shadowless.get((id & SLOT_MASK) as usize).copied().unwrap_or(false)
     }
 }
 
 /// sRGB color to linear RGBA, for the GPU.
-pub(crate) fn linear(c: Color) -> [f32; 4] {
+#[doc(hidden)]
+pub fn linear(c: Color) -> [f32; 4] {
     // Most tints are white: skip the three `powf`s (this runs per instance).
     if c.r == 1.0 && c.g == 1.0 && c.b == 1.0 {
         return [1.0, 1.0, 1.0, c.a];
@@ -2249,7 +2298,8 @@ pub(crate) fn linear(c: Color) -> [f32; 4] {
 }
 
 /// Linear light back to sRGB.
-pub(crate) fn to_srgb(linear: f32) -> f32 {
+#[doc(hidden)]
+pub fn to_srgb(linear: f32) -> f32 {
     // Exact for white, which the formula misses by a rounding step.
     if linear == 1.0 {
         1.0

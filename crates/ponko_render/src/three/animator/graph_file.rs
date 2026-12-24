@@ -15,7 +15,8 @@ use crate::three::pose::Joints;
 
 /// The states of a graph file, over the clips of one model.
 #[derive(Debug)]
-pub(super) struct Machine {
+#[doc(hidden)]
+pub struct Machine {
     pub values: Vec<Arc<str>>,
     follows: Vec<Option<From>>,
     base: Arc<AnimationGraph>,
@@ -36,7 +37,8 @@ struct Over {
 }
 
 /// A clip of the model: what it plays and what happens in it.
-pub(super) struct Clips<'a> {
+#[doc(hidden)]
+pub struct Clips<'a> {
     pub names: &'a [String],
     pub clips: &'a [AnimationClip],
     pub events: &'a [Vec<AnimationEvent>],
@@ -277,7 +279,8 @@ const LEAN: f32 = 0.08;
 
 /// How a character moves, as its game or its physics says.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Walk {
+#[doc(hidden)]
+pub struct Walk {
     /// Where to and how fast, in the world.
     pub velocity: Vec3,
     pub facing: Quat,
@@ -286,7 +289,8 @@ pub(crate) struct Walk {
 
 /// The same for the values that follow it.
 #[derive(Debug, Clone, Default)]
-pub(super) struct Moves {
+#[doc(hidden)]
+pub struct Moves {
     speed: f32,
     forward: f32,
     sideways: f32,

@@ -1,17 +1,20 @@
 //! Block-compressed textures on the GPU (feature `compressed-textures`):
 //! which formats the device samples, and uploading a
 //! [`CompressedImage`](super::block_format::CompressedImage) with its mipmaps.
+
 use super::block_format::{BLOCK, BlockFormat, CompressedImage, GpuFormats};
 use crate::render::traffic::{Counted, Upload};
 
 /// The device features that sample block formats, asked for where the
 /// adapter has them.
-pub(crate) const FEATURES: wgpu::Features = wgpu::Features::TEXTURE_COMPRESSION_BC
+#[doc(hidden)]
+pub const FEATURES: wgpu::Features = wgpu::Features::TEXTURE_COMPRESSION_BC
     .union(wgpu::Features::TEXTURE_COMPRESSION_ETC2)
     .union(wgpu::Features::TEXTURE_COMPRESSION_ASTC);
 
 /// The block format families a device with `features` samples.
-pub(crate) fn gpu_formats(features: wgpu::Features) -> GpuFormats {
+#[doc(hidden)]
+pub fn gpu_formats(features: wgpu::Features) -> GpuFormats {
     GpuFormats {
         bc: features.contains(wgpu::Features::TEXTURE_COMPRESSION_BC),
         etc2: features.contains(wgpu::Features::TEXTURE_COMPRESSION_ETC2),
@@ -61,7 +64,8 @@ pub(crate) fn wgpu_format(format: BlockFormat, srgb: bool) -> wgpu::TextureForma
 ///
 /// The caller has checked the device samples the format and the size is
 /// whole blocks (`block_format::block_aligned`).
-pub(crate) fn upload(
+#[doc(hidden)]
+pub fn upload(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     label: &str,

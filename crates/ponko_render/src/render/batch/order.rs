@@ -8,7 +8,8 @@ use super::{DrawList, SpriteInstance, f16_value, sort_by_depth, z_key};
 
 /// What a list knows about the entities behind its sprites.
 #[derive(Debug, Default)]
-pub(super) struct Entities {
+#[doc(hidden)]
+pub struct Entities {
     /// The depths sorted by y until they are turned off.
     kept_by_y: Vec<f32>,
     /// Those and the ones that the levels there now sort by y.
@@ -34,7 +35,8 @@ pub(super) struct Entities {
 }
 
 impl Entities {
-    pub(super) fn clear(&mut self) {
+    #[doc(hidden)]
+    pub fn clear(&mut self) {
         self.groups.clear();
         self.ids.clear();
         self.open = None;
@@ -66,7 +68,8 @@ impl Entities {
 
 /// Where a sprite stands: the lower edge of its picture, or its pivot if that
 /// isn't in the middle.
-pub(crate) fn base_of(s: &SpriteInstance) -> f32 {
+#[doc(hidden)]
+pub fn base_of(s: &SpriteInstance) -> f32 {
     let middle = f16_value(s.pivot[1]) == 0.5;
     s.pos[1] + if middle { s.size[1].abs() * 0.5 } else { 0.0 }
 }

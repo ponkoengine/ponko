@@ -98,9 +98,10 @@ impl MeshData {
         ])
     }
 
-    /// What [`Graphics::shape`](crate::gfx::Graphics::shape) knows these
+    /// What `Graphics::shape` knows these
     /// triangles in `paint` by.
-    pub(super) fn shape_key(&self, paint: [u32; 4]) -> u64 {
+    #[doc(hidden)]
+    pub fn shape_key(&self, paint: [u32; 4]) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut key = std::hash::DefaultHasher::new();
         let mut floats = |values: &[f32]| values.iter().for_each(|v| v.to_bits().hash(&mut key));

@@ -14,7 +14,8 @@ use glam::{Mat4, Vec3};
 
 /// The cameras and counters carried from frame to frame.
 #[derive(Default)]
-pub(super) struct History {
+#[doc(hidden)]
+pub struct History {
     /// A successful reload (or a late rollback) changed the scene's shading.
     pub(super) content_changed: bool,
     /// Frames drawn with temporal antialiasing in a row (the jitter's position).
@@ -24,29 +25,34 @@ pub(super) struct History {
     pub(super) taa_frame_read: usize,
     /// The last frame's unjittered camera, when its image is in the
     /// history: camera motion is measured from it.
-    pub(super) previous: Option<Mat4>,
+    #[doc(hidden)]
+    pub previous: Option<Mat4>,
     /// The same camera measured from that frame's render origin (camera-
     /// relative rendering; the origin zero with it off), and the origin.
     pub(super) previous_relative: Option<(Mat4, Vec3)>,
     /// The unjittered camera of the last frame drawn: camera cuts are
     /// measured from it.
-    pub(super) camera: Option<Mat4>,
+    #[doc(hidden)]
+    pub camera: Option<Mat4>,
     /// The unjittered camera of the last frame prepared with motion blur
     /// on: the blur follows the camera's motion since then.
     pub(super) blur_camera: Option<Mat4>,
     /// The time (`frame.time.xy`) of the last frame drawn: a material's
     /// `vertex` runs as of it for the motion pass (`frame.time.zw`).
-    pub(super) time: Option<(f64, f32)>,
+    #[doc(hidden)]
+    pub time: Option<(f64, f32)>,
     /// Why this frame dropped the temporal history, if it did.
-    #[cfg(test)]
-    pub(super) reset: HistoryReset,
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub reset: HistoryReset,
 }
 
 impl History {
     /// The world origin moved by `delta`: the cameras kept from earlier
     /// frames are restated in the moved world, so the next frame is no
     /// camera cut and motion is measured as before.
-    pub(super) fn shift_origin(&mut self, delta: Vec3) {
+    #[doc(hidden)]
+    pub fn shift_origin(&mut self, delta: Vec3) {
         let back = Mat4::from_translation(delta);
         for camera in [&mut self.previous, &mut self.camera, &mut self.blur_camera]
             .into_iter()
@@ -63,14 +69,15 @@ impl History {
     /// This frame's decision: why the history is dropped, if it is.
     /// `requested`: the game asked; `targets`: the targets are made again;
     /// `now`: this frame's unjittered camera, checked for a cut.
-    pub(super) fn decide(&mut self, requested: bool, targets: bool, now: Mat4) -> HistoryReset {
+    #[doc(hidden)]
+    pub fn decide(&mut self, requested: bool, targets: bool, now: Mat4) -> HistoryReset {
         let reset = HistoryReset {
             content: std::mem::take(&mut self.content_changed),
             requested,
             targets,
             camera_cut: self.camera.is_some_and(|before| camera_cut(before, now)),
         };
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         {
             self.reset = reset;
         }
@@ -89,7 +96,8 @@ impl History {
     /// A frame was resolved by temporal antialiasing with camera `now`: the
     /// next one continues the jitter sequence and reads the image this one
     /// wrote.
-    pub(super) fn resolved(&mut self, now: Mat4) {
+    #[doc(hidden)]
+    pub fn resolved(&mut self, now: Mat4) {
         self.previous = Some(now);
         self.taa_frame = self.taa_frame.wrapping_add(1);
         self.taa_frame_read = self.taa_read;
@@ -103,7 +111,8 @@ impl History {
 /// frame in `Renderer3D::prepare`, before any effect prepares, so they all
 /// agree.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct HistoryReset {
+#[doc(hidden)]
+pub struct HistoryReset {
     /// Shader reload or rollback: the old image has different shading.
     pub content: bool,
     /// The game asked (`Graphics::reset_temporal_history`): a teleport or a new

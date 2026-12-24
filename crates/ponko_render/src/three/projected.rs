@@ -45,7 +45,7 @@ pub const MAX_DECALS_PER_CLUSTER: usize = 64;
 /// [`GpuFeature::Decals`](crate::render::GpuFeature::Decals)).
 ///
 /// Images come from the texture array set with
-/// [`Graphics::set_decal_textures`](crate::gfx::Graphics::set_decal_textures); without
+/// `Graphics::set_decal_textures`; without
 /// one a decal is a flat `color` rectangle. Surfaces whose model has no
 /// matching [`ReceivesDecals`] layer are skipped, as are transparent
 /// materials.
@@ -187,7 +187,8 @@ pub(crate) fn receiver_mask(r: Option<&ReceivesDecals>) -> f32 {
 /// Eight RGBA32Float texels, one row per decal (see `mesh.wgsl`).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
-pub(crate) struct GpuDecal {
+#[doc(hidden)]
+pub struct GpuDecal {
     /// World to the box: rows of the affine matrix taking the box to
     /// -0.5..0.5 on each axis.
     pub to_box: [[f32; 4]; 3],
@@ -219,7 +220,8 @@ struct Candidate {
 /// This frame's decals, in drawing order, and the froxels that see them:
 /// the same grid as the lights (see [`super::lights::LightGrid`]).
 #[derive(Default)]
-pub(crate) struct DecalGrid {
+#[doc(hidden)]
+pub struct DecalGrid {
     pub records: Vec<GpuDecal>,
     /// R32Uint words: (offset, count) for each cell, then the decals'
     /// indices (`first_row` + the decal's number). Offsets count from the

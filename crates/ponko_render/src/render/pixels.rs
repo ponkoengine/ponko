@@ -4,7 +4,8 @@ use glam::{Mat4, Vec2};
 
 /// Maps window pixels ((0, 0) top-left, y down) to wgpu clip space
 /// (x right, y up, both -1..1).
-pub(crate) fn screen_projection(size: Vec2) -> Mat4 {
+#[doc(hidden)]
+pub fn screen_projection(size: Vec2) -> Mat4 {
     let size = size.max(Vec2::ONE);
     Mat4::from_cols(
         glam::vec4(2.0 / size.x, 0.0, 0.0, 0.0),
@@ -18,7 +19,8 @@ pub(crate) fn screen_projection(size: Vec2) -> Mat4 {
 /// window. winit's `inner_size` is that everywhere but iOS, where it is the
 /// safe area's (the outer size is the screen's, which the view fills).
 #[cfg(feature = "window")]
-pub(crate) fn surface_size(window: &winit::window::Window) -> winit::dpi::PhysicalSize<u32> {
+#[doc(hidden)]
+pub fn surface_size(window: &winit::window::Window) -> winit::dpi::PhysicalSize<u32> {
     #[cfg(target_os = "ios")]
     return window.outer_size();
     #[cfg(not(target_os = "ios"))]

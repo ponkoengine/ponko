@@ -48,7 +48,7 @@ pub struct MeshData {
     /// belong in `uvs`, which stays full floats.
     pub uvs1: Vec<Vec2>,
     /// For skinned meshes: up to four joints per corner that move it (see
-    /// [`Graphics::create_skinned_mesh`](crate::gfx::Graphics::create_skinned_mesh)). Empty
+    /// `Graphics::create_skinned_mesh`). Empty
     /// for meshes that don't bend.
     pub joints: Vec<[u16; 4]>,
     /// How much each of `joints` moves the corner; they're scaled to add
@@ -56,7 +56,7 @@ pub struct MeshData {
     pub weights: Vec<[f32; 4]>,
     /// Shapes the mesh can blend toward (blend shapes: a smile, a blink, a
     /// dent), each as offsets from these corners. A model's
-    /// [`MorphWeights`](crate::anim::MorphWeights) say how much of each to add.
+    /// `MorphWeights` say how much of each to add.
     /// Empty for meshes that don't change shape.
     pub morph_targets: Vec<MorphTarget>,
     /// Optional piecewise linear channels. Each entry links a target's deltas
@@ -83,7 +83,7 @@ pub struct MeshData {
 #[derive(Debug, Clone, Default, PartialEq)]
 #[non_exhaustive]
 pub struct MorphTarget {
-    /// What it's called, to find it by name ([`Graphics::morph_target`](crate::gfx::Graphics::morph_target)).
+    /// What it's called, to find it by name (`Graphics::morph_target`).
     pub name: String,
     /// One offset per corner.
     pub positions: Vec<Vec3>,
@@ -173,7 +173,7 @@ impl MeshData {
     /// of joint `joint` of a skeleton: every corner it adds moves with that
     /// joint alone. The way to build a skinned mesh in code from simple
     /// shapes (a body, legs, wings) for
-    /// [`create_skinned_mesh`](crate::gfx::Graphics::create_skinned_mesh)
+    /// `create_skinned_mesh`
     /// or a crowd: place each shape where it sits in the skeleton's rest
     /// pose and name the joint that carries it.
     ///
@@ -500,7 +500,8 @@ impl MeshData {
     }
 
     /// What doesn't fit in the data, for [`check`](Self::check).
-    pub(crate) fn problem(&self) -> Result<(), String> {
+    #[doc(hidden)]
+    pub fn problem(&self) -> Result<(), String> {
         let corners = self.positions.len();
         if self.indices.is_empty() || !self.indices.len().is_multiple_of(3) {
             return Err(format!("{} indices: needs 3 per triangle", self.indices.len()));
@@ -637,7 +638,8 @@ impl MeshData {
 
     /// The smallest sphere around the origin-centered box that holds every
     /// corner: center and radius. For culling.
-    pub(crate) fn bounds(&self) -> (Vec3, f32) {
+    #[doc(hidden)]
+    pub fn bounds(&self) -> (Vec3, f32) {
         let (min, max) = self
             .positions
             .iter()
@@ -666,7 +668,8 @@ impl MeshData {
     /// all their attributes (`normals` in place of the mesh's own when
     /// given), and `indices` renumbered to them: a level of detail of the
     /// mesh as a mesh of its own. `indices` must be within the corners.
-    pub(crate) fn subset(&self, indices: &[u32], normals: Option<&[Vec3]>) -> MeshData {
+    #[doc(hidden)]
+    pub fn subset(&self, indices: &[u32], normals: Option<&[Vec3]>) -> MeshData {
         fn pick<T: Copy>(from: &[T], order: &[usize]) -> Vec<T> {
             if from.is_empty() {
                 Vec::new()
@@ -709,7 +712,8 @@ impl MeshData {
 
     /// Normals for every corner, averaged from the triangles around it,
     /// where none were given.
-    pub(crate) fn normals_or_computed(&self) -> std::borrow::Cow<'_, [Vec3]> {
+    #[doc(hidden)]
+    pub fn normals_or_computed(&self) -> std::borrow::Cow<'_, [Vec3]> {
         if !self.normals.is_empty() {
             return std::borrow::Cow::Borrowed(&self.normals);
         }
@@ -731,7 +735,8 @@ impl MeshData {
 /// The largest gap along `n × n` `heights`' edges to a coarser tile beside
 /// it: how far each edge height strays from the straight line between the
 /// heights every 2nd, 4th, ... apart around it, up to `coarsest` apart.
-pub(super) fn edge_gap(heights: &[f32], n: usize, coarsest: usize) -> f32 {
+#[doc(hidden)]
+pub fn edge_gap(heights: &[f32], n: usize, coarsest: usize) -> f32 {
     let cells = n - 1;
     let mut gap = 0.0f32;
     let edges: [&dyn Fn(usize) -> f32; 4] = [

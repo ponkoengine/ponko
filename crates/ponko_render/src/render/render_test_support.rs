@@ -76,12 +76,14 @@
 //! Every suite opens its device through these helpers (a test checks it).
 //! The older suites still carry their own readback and texture set-up and
 //! move over as they are touched.
+
 use super::gpu::GpuTexture;
 use crate::render::shader_code::ShaderDevice as _;
 use std::path::PathBuf;
 
 /// A device for one test, and what it runs on.
-pub(crate) struct TestGpu {
+#[doc(hidden)]
+pub struct TestGpu {
     pub info: wgpu::AdapterInfo,
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
@@ -113,13 +115,15 @@ mod kept {
     }
 
     /// What else lives as long as a kept device (its Direct3D 12 shader cache).
-    pub(super) type Extra = Option<Arc<dyn std::any::Any + Send + Sync>>;
+    #[doc(hidden)]
+    pub type Extra = Option<Arc<dyn std::any::Any + Send + Sync>>;
 
     static KEPT: Mutex<Vec<(Owner, wgpu::Device, wgpu::Queue, Extra)>> = Mutex::new(Vec::new());
 
     /// Installs, once, the panic hook that marks a thread that panicked
     /// (then runs the hook that was there).
-    pub(super) fn watch() {
+    #[doc(hidden)]
+    pub fn watch() {
         static HOOK: std::sync::Once = std::sync::Once::new();
         HOOK.call_once(|| {
             let previous = std::panic::take_hook();
@@ -137,7 +141,8 @@ mod kept {
     /// every device of a test that opens one per case, with all their
     /// memory, until the test ended: 36 renderers' worth ran a 4 GB card
     /// out of memory and Direct3D 12 removed the device.
-    pub(super) fn keep(device: &wgpu::Device, queue: &wgpu::Queue, extra: Extra) {
+    #[doc(hidden)]
+    pub fn keep(device: &wgpu::Device, queue: &wgpu::Queue, extra: Extra) {
         watch();
         let Ok(owner) = OWNER.try_with(|o| Owner {
             alive: Arc::downgrade(&o.0),
@@ -176,7 +181,8 @@ mod kept {
     }
 
     /// Whether this thread panicked, so its devices are left alive.
-    pub(super) fn panicked() -> bool {
+    #[doc(hidden)]
+    pub fn panicked() -> bool {
         OWNER.with(|o| o.1.load(Ordering::Relaxed))
     }
 }
@@ -193,7 +199,8 @@ fn env_set(name: &str) -> bool {
 /// Logs that the running test skips because the adapter can't do something
 /// it needs, and appends the line to `skips.log` in [`output_dir`], so a run
 /// can count its skips whatever the runner shows. The caller returns early.
-pub(super) fn skip(reason: impl std::fmt::Display) {
+#[doc(hidden)]
+pub fn skip(reason: impl std::fmt::Display) {
     let line = format!("render test SKIPPED [{}]: {reason}", test_name());
     eprintln!("{line}");
     append(&output_dir(), "skips.log", &line);
@@ -244,7 +251,8 @@ fn no_gpu_outcome(required: bool, opened_before: bool) -> NoGpu {
 /// failure under `PONKO_REQUIRE_GPU`, or once another test of this run has
 /// opened a device (the device was lost, and a skip would pass silently).
 /// Every suite reports a failed adapter or device request through this.
-pub(super) fn no_gpu(reason: impl std::fmt::Display) {
+#[doc(hidden)]
+pub fn no_gpu(reason: impl std::fmt::Display) {
     let opened = OPENED_A_DEVICE.load(std::sync::atomic::Ordering::Relaxed);
     match no_gpu_outcome(env_set("PONKO_REQUIRE_GPU"), opened) {
         NoGpu::Fail(why) => panic!("{reason}, and {why}"),
@@ -273,10 +281,12 @@ mod at_once {
     }
 
     /// A place taken from a [`Limiter`], given back on drop.
-    pub(super) struct Place(&'static Limiter);
+    #[doc(hidden)]
+    pub struct Place(&'static Limiter);
 
     impl Limiter {
-        pub(super) const fn new() -> Self {
+        #[doc(hidden)]
+        pub const fn new() -> Self {
             Self {
                 held: Mutex::new(0),
                 freed: Condvar::new(),
@@ -286,7 +296,8 @@ mod at_once {
         /// Waits for one of `limit` places. After `patience` it takes one
         /// anyway and says so: a test that waits on itself (a device opened
         /// on a thread it spawned) runs late instead of hanging.
-        pub(super) fn take(&'static self, limit: usize, patience: Duration) -> Place {
+        #[doc(hidden)]
+        pub fn take(&'static self, limit: usize, patience: Duration) -> Place {
             let held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
             let (mut held, waited) = self
                 .freed
@@ -302,7 +313,8 @@ mod at_once {
             Place(self)
         }
 
-        pub(super) fn held(&self) -> usize {
+        #[doc(hidden)]
+        pub fn held(&self) -> usize {
             *self.held.lock().unwrap_or_else(PoisonError::into_inner)
         }
     }
@@ -322,7 +334,8 @@ mod at_once {
     /// against 184 s with four).
     pub(super) const DEFAULT_AT_ONCE: usize = 1;
 
-    pub(super) fn limit() -> usize {
+    #[doc(hidden)]
+    pub fn limit() -> usize {
         std::env::var("PONKO_GPU_TESTS_AT_ONCE")
             .ok()
             .and_then(|v| v.trim().parse::<usize>().ok())
@@ -338,7 +351,8 @@ mod at_once {
 
     /// Takes this test thread's place in `limiter`, unless it holds one
     /// already. The place is given back when the thread ends.
-    pub(super) fn enter(limiter: &'static Limiter, limit: usize, patience: Duration) {
+    #[doc(hidden)]
+    pub fn enter(limiter: &'static Limiter, limit: usize, patience: Duration) {
         let _ = HELD.try_with(|held| {
             let mut held = held.borrow_mut();
             if held.is_none() {
@@ -349,7 +363,8 @@ mod at_once {
 }
 
 /// The tier `PONKO_GPU_TIER` forces on the suites, if any.
-pub(super) fn forced_tier() -> Option<crate::render::GpuTier> {
+#[doc(hidden)]
+pub fn forced_tier() -> Option<crate::render::GpuTier> {
     crate::render::GpuTier::forced()
 }
 
@@ -358,10 +373,8 @@ pub(super) fn forced_tier() -> Option<crate::render::GpuTier> {
 /// forced tier, a device on `backend` gets the limits the engine gives it
 /// there (`GpuTier::of_backend`: WebGL2's on OpenGL), as the window's
 /// device does. Every suite opens its device through this.
-pub(super) fn forced<'a>(
-    descriptor: &wgpu::DeviceDescriptor<'a>,
-    backend: wgpu::Backend,
-) -> wgpu::DeviceDescriptor<'a> {
+#[doc(hidden)]
+pub fn forced<'a>(descriptor: &wgpu::DeviceDescriptor<'a>, backend: wgpu::Backend) -> wgpu::DeviceDescriptor<'a> {
     let mut d = descriptor.clone();
     if let Some(tier) = forced_tier() {
         // CI checks for these lines: a run where nothing opened a device on
@@ -376,7 +389,8 @@ pub(super) fn forced<'a>(
 }
 
 /// Whether `device` has `feature`, as the renderer decides it.
-pub(super) fn available(device: &wgpu::Device, feature: crate::render::GpuFeature) -> bool {
+#[doc(hidden)]
+pub fn available(device: &wgpu::Device, feature: crate::render::GpuFeature) -> bool {
     super::capabilities::report(
         Default::default(),
         super::capabilities::GpuLimits::of(device),
@@ -389,7 +403,8 @@ pub(super) fn available(device: &wgpu::Device, feature: crate::render::GpuFeatur
 
 /// Whether `device` has `feature`; if not, logs a skip naming the forced
 /// tier (the caller returns early).
-pub(super) fn needs(device: &wgpu::Device, feature: crate::render::GpuFeature) -> bool {
+#[doc(hidden)]
+pub fn needs(device: &wgpu::Device, feature: crate::render::GpuFeature) -> bool {
     if available(device, feature) {
         return true;
     }
@@ -402,20 +417,23 @@ pub(super) fn needs(device: &wgpu::Device, feature: crate::render::GpuFeature) -
 /// at once (see [`at_once`]), until the test ends. [`gpu`] and the other
 /// helpers take it themselves; code that opens its own device (the files
 /// allowed to, and the engine's own devices in a test) calls this first.
-pub(crate) fn take_gpu_place() {
+#[doc(hidden)]
+pub fn take_gpu_place() {
     at_once::enter(&at_once::PROCESS, at_once::limit(), std::time::Duration::from_secs(300));
 }
 
 /// A device with default limits and no optional features, or `None` (the
 /// test returns early; see the module docs).
-pub(crate) fn gpu() -> Option<TestGpu> {
+#[doc(hidden)]
+pub fn gpu() -> Option<TestGpu> {
     gpu_with(|_| Ok(wgpu::DeviceDescriptor::default()))
 }
 
 /// A device made from the descriptor `describe` picks for the adapter.
 /// `describe` returns `Err(reason)` when the adapter can't run the test (a
 /// capability skip, logged with that reason).
-pub(super) fn gpu_with(
+#[doc(hidden)]
+pub fn gpu_with(
     describe: impl FnOnce(&wgpu::Adapter) -> Result<wgpu::DeviceDescriptor<'static>, String>,
 ) -> Option<TestGpu> {
     gpu_adjusted(describe, |_| {})
@@ -424,7 +442,8 @@ pub(super) fn gpu_with(
 /// [`gpu_with`], with `adjust` changing the descriptor after the forced
 /// tier was applied to it: for a test that takes a limit below (or sets it
 /// apart from) whatever tier runs.
-pub(super) fn gpu_adjusted(
+#[doc(hidden)]
+pub fn gpu_adjusted(
     describe: impl FnOnce(&wgpu::Adapter) -> Result<wgpu::DeviceDescriptor<'static>, String>,
     adjust: impl FnOnce(&mut wgpu::DeviceDescriptor<'static>),
 ) -> Option<TestGpu> {
@@ -581,7 +600,8 @@ pub(crate) fn has_view_formats(device: &wgpu::Device) -> bool {
 /// The `view_formats` the engine gives an sRGB image texture on `device`
 /// (`Renderer::image_view_formats`): its linear format where the device has
 /// view formats, none where it hasn't (see [`has_view_formats`]).
-pub(super) fn image_view_formats(device: &wgpu::Device) -> &'static [wgpu::TextureFormat] {
+#[doc(hidden)]
+pub fn image_view_formats(device: &wgpu::Device) -> &'static [wgpu::TextureFormat] {
     if has_view_formats(device) {
         &[wgpu::TextureFormat::Rgba8Unorm]
     } else {
@@ -589,51 +609,9 @@ pub(super) fn image_view_formats(device: &wgpu::Device) -> &'static [wgpu::Textu
     }
 }
 
-/// Game context with the production renderer drawing to a texture, no window.
-#[cfg(feature = "3d")]
-pub(super) fn offscreen_ctx(size: (u32, u32)) -> Option<crate::ctx::Ctx> {
-    let gpu = gpu()?;
-    let mut ctx = crate::ctx::Ctx::new(1.0 / 60.0, glam::Vec2::new(size.0 as f32, size.1 as f32));
-    ctx.audio.headless = true;
-    ctx.gfx.renderer = Some(super::gpu::Renderer::offscreen(gpu, size));
-    Some(ctx)
-}
-
-/// [`offscreen_ctx`] on a device that asks for as many sampled textures per
-/// shader stage as the engine's windows do (up to 24), where the adapter has
-/// them: the 3D features that take a slot past the 16 every device has (decals,
-/// global illumination, the terrain height map). `None` (the test skips,
-/// logging why) without a GPU, or when the adapter or the forced tier has
-/// fewer than `slots`.
-#[cfg(feature = "3d")]
-pub(super) fn offscreen_ctx_with_slots(size: (u32, u32), slots: u32) -> Option<crate::ctx::Ctx> {
-    let gpu = gpu_with(|adapter| {
-        Ok(wgpu::DeviceDescriptor {
-            required_limits: wgpu::Limits {
-                max_sampled_textures_per_shader_stage: adapter
-                    .limits()
-                    .max_sampled_textures_per_shader_stage
-                    .clamp(16, 24),
-                ..wgpu::Limits::default()
-            },
-            ..Default::default()
-        })
-    })?;
-    let have = gpu.device.limits().max_sampled_textures_per_shader_stage;
-    if have < slots {
-        skip(format_args!(
-            "needs {slots} sampled textures per shader stage; this device (or the forced tier) has {have}"
-        ));
-        return None;
-    }
-    let mut ctx = crate::ctx::Ctx::new(1.0 / 60.0, glam::Vec2::new(size.0 as f32, size.1 as f32));
-    ctx.audio.headless = true;
-    ctx.gfx.renderer = Some(super::gpu::Renderer::offscreen(gpu, size));
-    Some(ctx)
-}
-
 /// An adapter's name, backend, type and driver, for logs and metadata.
-pub(super) fn describe_adapter(info: &wgpu::AdapterInfo) -> String {
+#[doc(hidden)]
+pub fn describe_adapter(info: &wgpu::AdapterInfo) -> String {
     format!(
         "{} ({:?}, {:?}, driver {})",
         info.name,
@@ -655,7 +633,8 @@ fn driver(info: &wgpu::AdapterInfo) -> String {
 /// The texture set most suites draw with: a bind group layout for one
 /// filtered texture, a 1x1 white sRGB texture (also the renderer's default),
 /// and that texture as texture 0.
-pub(super) fn white_textures(
+#[doc(hidden)]
+pub fn white_textures(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
 ) -> (wgpu::BindGroupLayout, wgpu::Texture, Vec<GpuTexture>) {
@@ -728,7 +707,8 @@ pub(super) fn white_textures(
 }
 
 /// An offscreen colour target of `size` that can be drawn into and read back.
-pub(super) fn target(device: &wgpu::Device, size: (u32, u32), format: wgpu::TextureFormat) -> wgpu::Texture {
+#[doc(hidden)]
+pub fn target(device: &wgpu::Device, size: (u32, u32), format: wgpu::TextureFormat) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
         label: None,
         size: wgpu::Extent3d {
@@ -747,12 +727,14 @@ pub(super) fn target(device: &wgpu::Device, size: (u32, u32), format: wgpu::Text
 
 /// The first mip and layer of `texture` (made with `COPY_SRC`), row by row
 /// from the top with no padding. Waits for the GPU.
-pub(crate) fn read_texture(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture) -> Vec<u8> {
+#[doc(hidden)]
+pub fn read_texture(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture) -> Vec<u8> {
     read_texture_level(device, queue, texture, 0).0
 }
 
 /// [`read_texture`] of mip level `level`, with the level's width and height.
-pub(crate) fn read_texture_level(
+#[doc(hidden)]
+pub fn read_texture_level(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     texture: &wgpu::Texture,
@@ -808,7 +790,8 @@ pub(crate) fn read_texture_level(
 
 /// An RGBA8 image read back from the GPU, row by row from the top.
 #[derive(Clone, PartialEq)]
-pub(super) struct Image {
+#[doc(hidden)]
+pub struct Image {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
@@ -860,7 +843,8 @@ impl Image {
 
 /// Asserts that `test` holds for at least `at_least` (0..=1) of the pixels
 /// in the rectangle `x` by `y`: a semantic check ("the box is lit").
-pub(super) fn assert_region(
+#[doc(hidden)]
+pub fn assert_region(
     image: &Image,
     x: std::ops::Range<u32>,
     y: std::ops::Range<u32>,
@@ -878,7 +862,8 @@ pub(super) fn assert_region(
     );
 }
 
-pub(super) use ponko_image_diff::{Diff, Tolerance};
+#[doc(hidden)]
+pub use ponko_image_diff::{Diff, Tolerance};
 
 fn view(image: &Image) -> ponko_image_diff::Image<'_> {
     ponko_image_diff::Image {
@@ -888,7 +873,8 @@ fn view(image: &Image) -> ponko_image_diff::Image<'_> {
     }
 }
 
-pub(super) fn diff(a: &Image, b: &Image, channel: u8) -> Diff {
+#[doc(hidden)]
+pub fn diff(a: &Image, b: &Image, channel: u8) -> Diff {
     diff_within(
         a,
         b,
@@ -900,14 +886,16 @@ pub(super) fn diff(a: &Image, b: &Image, channel: u8) -> Diff {
     )
 }
 
-pub(super) fn diff_within(a: &Image, b: &Image, tolerance: Tolerance) -> Diff {
+#[doc(hidden)]
+pub fn diff_within(a: &Image, b: &Image, tolerance: Tolerance) -> Diff {
     ponko_image_diff::compare(&view(a), &view(b), tolerance).expect("valid render test images of equal size")
 }
 
 /// Prints `line` and appends it to `comparisons.log` in `output`: test
 /// runners hide what a passing test prints, and the margins a comparison
 /// passed with are what a first run on other hardware is read for.
-pub(super) fn record(output: &std::path::Path, line: &str) {
+#[doc(hidden)]
+pub fn record(output: &std::path::Path, line: &str) {
     eprintln!("{line}");
     append(output, "comparisons.log", &format!("[{}] {line}", test_name()));
 }
@@ -936,7 +924,8 @@ pub(super) struct ReferenceMeta {
 
 /// FNV-1a over `bytes`, as 16 hex digits (`scripts/check-reference-images.py`
 /// computes the same).
-pub(super) fn checksum(bytes: &[u8]) -> String {
+#[doc(hidden)]
+pub fn checksum(bytes: &[u8]) -> String {
     let mut hash = 0xcbf2_9ce4_8422_2325u64;
     for &b in bytes {
         hash = (hash ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3);
@@ -948,10 +937,11 @@ pub(super) fn checksum(bytes: &[u8]) -> String {
 /// (an archived test binary run on another machine), else where it was
 /// built.
 fn manifest_dir() -> PathBuf {
-    std::env::var_os("CARGO_MANIFEST_DIR")
-        .map(PathBuf::from)
-        .filter(|dir| dir.join("tests/fixtures/render").is_dir())
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")))
+    let package = std::env::var_os("CARGO_MANIFEST_DIR").map(PathBuf::from);
+    let root = package.iter().flat_map(|dir| dir.ancestors());
+    root.map(PathBuf::from)
+        .find(|dir| dir.join("tests/fixtures/render").is_dir())
+        .unwrap_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")))
 }
 
 fn fixtures() -> PathBuf {
@@ -959,7 +949,8 @@ fn fixtures() -> PathBuf {
 }
 
 /// Where failing comparisons leave their images.
-pub(super) fn output_dir() -> PathBuf {
+#[doc(hidden)]
+pub fn output_dir() -> PathBuf {
     std::env::var_os("CARGO_TARGET_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| manifest_dir().join("target"))
@@ -975,7 +966,8 @@ fn save_png(path: &std::path::Path, image: &Image) {
 /// `target/render-test-output/<test>.<n>.png` (`n` counts the test's images
 /// in the order it read them): what a test saw, for looking at a failure
 /// or showing a change. Does nothing otherwise.
-pub(super) fn keep_image(image: &Image) {
+#[doc(hidden)]
+pub fn keep_image(image: &Image) {
     use std::cell::Cell;
     thread_local!(static COUNT: Cell<u32> = const { Cell::new(0) });
     if !env_set("PONKO_RENDER_TEST_IMAGES") {
@@ -1013,7 +1005,8 @@ pub(super) fn update_request(update: bool, reason: Option<&str>, ci: bool) -> Re
 
 /// Who drew an image: the adapter's name, backend and driver.
 #[derive(Clone, Debug)]
-pub(super) struct Drawn {
+#[doc(hidden)]
+pub struct Drawn {
     pub adapter: String,
     pub backend: String,
     pub driver: String,
@@ -1037,7 +1030,8 @@ pub(super) struct ReferenceDirs {
 
 /// What a reference check did.
 #[derive(Debug, PartialEq)]
-pub(super) enum Checked {
+#[doc(hidden)]
+pub enum Checked {
     /// The image is within the tolerance of its reference.
     Matches,
     /// An update run: the image already matched, nothing was written.
@@ -1061,7 +1055,8 @@ fn difference_image(image: &Image, reference: &Image, tolerance: Tolerance) -> I
 /// effect off, the object moved), must be beyond `tolerance` of the stored
 /// reference, by at least twice its budget of outliers. A tolerance wide
 /// enough to let it through compares nothing.
-pub(super) fn reference_rejects(name: &str, image: &Image, tolerance: Tolerance, what: &str) {
+#[doc(hidden)]
+pub fn reference_rejects(name: &str, image: &Image, tolerance: Tolerance, what: &str) {
     let bytes = std::fs::read(fixtures().join(format!("{name}.png")))
         .unwrap_or_else(|e| panic!("no reference image {name}.png ({e})"));
     let decoded = image::load_from_memory(&bytes).unwrap().into_rgba8();
@@ -1087,7 +1082,8 @@ pub(super) fn reference_rejects(name: &str, image: &Image, tolerance: Tolerance,
 /// Compares `image` with the reference `tests/fixtures/render/<name>.png`
 /// within `tolerance` (see the module docs). `scene` describes the setup for
 /// the metadata; `gpu` is the adapter that drew `image`.
-pub(super) fn check_reference(name: &str, image: &Image, tolerance: Tolerance, scene: &str, gpu: &wgpu::AdapterInfo) {
+#[doc(hidden)]
+pub fn check_reference(name: &str, image: &Image, tolerance: Tolerance, scene: &str, gpu: &wgpu::AdapterInfo) {
     let reason = std::env::var("PONKO_REFERENCE_REASON").ok();
     let update = update_request(env_set("PONKO_UPDATE_REFERENCES"), reason.as_deref(), env_set("CI"))
         .unwrap_or_else(|e| panic!("{e}"));
@@ -1671,11 +1667,12 @@ mod reference_workflow {
         assert_eq!(checksum(b"foobar"), "85944171f73967e8");
     }
 
-    /// Every `*_render_test.rs` here, with its text.
+    /// Every `*_render_test.rs`, here and in the engine, with its text.
     fn suites() -> Vec<(String, String)> {
-        let dir = manifest_dir().join("src/render");
-        let mut suites: Vec<(String, String)> = std::fs::read_dir(&dir)
-            .unwrap()
+        let folders = ["src/render", "crates/ponko_render/src/render"];
+        let mut suites: Vec<(String, String)> = folders
+            .iter()
+            .flat_map(|folder| std::fs::read_dir(manifest_dir().join(folder)).unwrap())
             .filter_map(|entry| {
                 let path = entry.unwrap().path();
                 let name = path.file_name()?.to_str()?.to_owned();
@@ -1687,7 +1684,7 @@ mod reference_workflow {
         suites
     }
 
-    /// Every Rust file under `folder` (relative to the package), with its text.
+    /// Every Rust file under `folder` (relative to the checkout), with its text.
     fn sources(folder: &str) -> Vec<(String, String)> {
         fn walk(dir: &std::path::Path, root: &std::path::Path, found: &mut Vec<(String, String)>) {
             for entry in std::fs::read_dir(dir).unwrap() {
@@ -1709,27 +1706,30 @@ mod reference_workflow {
 
     /// The files that may open a GPU device themselves, and why.
     const OWN_DEVICE: [(&str, &str); 15] = [
-        ("src/render/gpu.rs", "the engine's own device"),
+        ("crates/ponko_render/src/render/gpu.rs", "the engine's own device"),
         (
-            "src/render/shared_gpu.rs",
+            "crates/ponko_render/src/render/shared_gpu.rs",
             "the device of a game that another process shows, as a window would get it",
         ),
         (
-            "src/render/hdr_metadata.rs",
+            "crates/ponko_render/src/render/hdr_metadata.rs",
             "surfaces on a bare CAMetalLayer and a hidden DX12 window need adapters compatible with them; \
              no adapter goes through no_gpu",
         ),
-        ("src/render/render_test_support.rs", "the shared helpers"),
+        (
+            "crates/ponko_render/src/render/render_test_support.rs",
+            "the shared helpers",
+        ),
         (
             "src/render/capabilities_render_test.rs",
             "forces its own tiers on the adapter, and reports a missing one through no_gpu",
         ),
         (
-            "src/render/browser_gpu.rs",
+            "crates/ponko_render/src/render/browser_gpu.rs",
             "the engine's own device in a browser: WebGPU first, WebGL2 as the fallback",
         ),
         (
-            "src/three/bake/gpu.rs",
+            "crates/ponko_render/src/three/bake/gpu.rs",
             "the GPU light baker's own device: a game calls it without a window, and no GPU is its `Unsupported` error",
         ),
         ("src/render/lights_bench.rs", "an ignored benchmark, run by hand"),
@@ -1750,11 +1750,11 @@ mod reference_workflow {
              reports and applies PONKO_GPU_TIER; its test reports a missing one through no_gpu",
         ),
         (
-            "src/render/hdr_output.rs",
+            "crates/ponko_render/src/render/hdr_output.rs",
             "a surface on a bare CAMetalLayer needs an adapter compatible with it; no adapter goes through no_gpu",
         ),
         (
-            "src/render/dlss.rs",
+            "crates/ponko_render/src/render/dlss.rs",
             "opens the window's GPU on a Vulkan instance with the extensions NGX asks for (made from wgpu-hal);              without NGX, which is the usual case, it steps aside and says so",
         ),
         (
@@ -1770,6 +1770,7 @@ mod reference_workflow {
         let suites = suites();
         assert!(suites.len() >= 30, "the suites are found: {}", suites.len());
         let mut files = sources("src");
+        files.extend(sources("crates/ponko_render/src"));
         files.extend(sources("tests"));
         assert!(files.len() > suites.len(), "the sources are found: {}", files.len());
         for (name, why) in OWN_DEVICE {
@@ -1783,7 +1784,9 @@ mod reference_workflow {
             );
         }
         for (name, why) in OWN_DEVICE {
-            if name == "src/render/browser_gpu.rs" || name == "src/render/render_test_support.rs" {
+            if name == "crates/ponko_render/src/render/browser_gpu.rs"
+                || name == "crates/ponko_render/src/render/render_test_support.rs"
+            {
                 continue; // the browser's device (no native tests), and the helpers
             }
             if name.starts_with("tests/") {

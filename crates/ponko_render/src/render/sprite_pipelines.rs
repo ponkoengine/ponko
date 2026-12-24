@@ -88,7 +88,8 @@ struct Material {
     bind_group: Option<(wgpu::BindGroup, [wgpu::Texture; 2])>,
 }
 
-pub(crate) struct SpritePipelines {
+#[doc(hidden)]
+pub struct SpritePipelines {
     builtin: crate::render::shader_code::ShaderCode,
     builtin_layout: wgpu::PipelineLayout,
     custom_layout: wgpu::PipelineLayout,
@@ -112,7 +113,8 @@ type Resolved = (Key, Option<usize>);
 impl SpritePipelines {
     /// `builtin` and `builtin_layout` are the renderer's sprite shader and
     /// its layout (camera, texture); materials add group 2.
-    pub(crate) fn new(
+    #[doc(hidden)]
+    pub fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         builtin: &crate::render::shader_code::ShaderCode,
@@ -204,7 +206,8 @@ impl SpritePipelines {
     /// by `render::diagnose`), new or replacing the old one. On an error
     /// the old version stays. `format`: the window's, to build its first
     /// pipeline now, inside the error check.
-    pub(crate) fn set_shader(
+    #[doc(hidden)]
+    pub fn set_shader(
         &mut self,
         device: &wgpu::Device,
         id: u32,
@@ -248,7 +251,8 @@ impl SpritePipelines {
     }
 
     /// Sprite shader `id` was freed: its materials draw the built-in look.
-    pub(crate) fn free_shader(&mut self, id: u32) {
+    #[doc(hidden)]
+    pub fn free_shader(&mut self, id: u32) {
         if let Some(slot) = self.shaders.get_mut(id as usize) {
             *slot = None;
         }
@@ -256,7 +260,8 @@ impl SpritePipelines {
     }
 
     /// Makes or changes sprite material `id`.
-    pub(crate) fn set_material(
+    #[doc(hidden)]
+    pub fn set_material(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -293,7 +298,8 @@ impl SpritePipelines {
     }
 
     /// Sprite material `id` was freed: what uses it draws the built-in look.
-    pub(crate) fn free_material(&mut self, id: u32) {
+    #[doc(hidden)]
+    pub fn free_material(&mut self, id: u32) {
         if let Some(slot) = self.materials.get_mut(id as usize) {
             *slot = None;
         }
@@ -324,7 +330,8 @@ impl SpritePipelines {
 
     /// Makes the pipelines and material bind groups `batches` need into
     /// `format`. Cheap when they exist: a lookup per batch with a look.
-    pub(crate) fn prepare(
+    #[doc(hidden)]
+    pub fn prepare(
         &mut self,
         device: &wgpu::Device,
         textures: &dyn TextureTable,
@@ -406,7 +413,8 @@ impl SpritePipelines {
     /// The pipeline and material bind group style key `style` draws with
     /// into `format`, once [`prepare`](Self::prepare)d. `None` if it
     /// couldn't be made (the batch is skipped).
-    pub(crate) fn get(
+    #[doc(hidden)]
+    pub fn get(
         &self,
         style: u32,
         format: wgpu::TextureFormat,
@@ -448,7 +456,8 @@ impl SpritePipelines {
     }
 
     /// The bind group (3) of mask `index` (`Batch::mask`) and where in it.
-    pub(crate) fn mask(&self, index: u32) -> Option<(&wgpu::BindGroup, u32)> {
+    #[doc(hidden)]
+    pub fn mask(&self, index: u32) -> Option<(&wgpu::BindGroup, u32)> {
         self.masks.as_ref()?.get(index)
     }
 
@@ -517,7 +526,8 @@ const PARAMS_BYTES: u64 = 64;
 /// browser's WebGPU answers later, and its rare late rejections (the
 /// shader was checked against every supported GPU before) show in the
 /// browser's console.
-pub(super) fn end_scope(scope: wgpu::ErrorScopeGuard) -> Option<String> {
+#[doc(hidden)]
+pub fn end_scope(scope: wgpu::ErrorScopeGuard) -> Option<String> {
     use std::future::Future;
     use std::task::{Context, Poll, Waker};
     let mut future = std::pin::pin!(scope.pop());
@@ -533,7 +543,8 @@ pub(super) fn end_scope(scope: wgpu::ErrorScopeGuard) -> Option<String> {
 impl SpritePipelines {
     /// Counts sprite materials' parameters and the white stand-in as other
     /// memory (see `memory.rs`); their textures are the game's.
-    pub(crate) fn tally_memory(&self, t: &mut super::memory::MemoryTally) {
+    #[doc(hidden)]
+    pub fn tally_memory(&self, t: &mut super::memory::MemoryTally) {
         use super::memory::MemoryClass as C;
         t.texture(C::Other, "sprite white stand-in", &self.white);
         for material in self.materials.iter().flatten() {

@@ -1,6 +1,6 @@
 //! Screen and world conversion for the 3D camera, next to the 2D camera's
-//! [`screen_to_world`](crate::d2::Camera::screen_to_world) and
-//! [`world_to_screen`](crate::d2::Camera::world_to_screen).
+//! `screen_to_world` and
+//! `world_to_screen`.
 
 use glam::{Vec2, Vec3, Vec4};
 
@@ -8,7 +8,7 @@ use crate::three::Camera3D;
 
 impl Camera3D {
     /// The window point (logical pixels, as
-    /// [`Input::mouse_pos`](crate::input::Input::mouse_pos)) where world
+    /// `Input::mouse_pos`) where world
     /// point `world` appears; `None` when it is behind the camera. Points
     /// outside the view give points outside the window.
     ///

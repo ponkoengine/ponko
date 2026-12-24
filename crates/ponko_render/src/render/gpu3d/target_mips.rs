@@ -17,7 +17,8 @@ use super::HDR_FORMAT;
 use crate::render::shader_code::ShaderDevice as _;
 
 /// The pipeline every chain is drawn with.
-pub(super) struct MipMaker {
+#[doc(hidden)]
+pub struct MipMaker {
     layout: wgpu::BindGroupLayout,
     pipeline: wgpu::RenderPipeline,
     sampler: wgpu::Sampler,
@@ -25,12 +26,14 @@ pub(super) struct MipMaker {
 
 /// One target's levels: for each level below the first, the bind group
 /// reading the level above and the view of the level itself.
-pub(super) struct MipChain {
+#[doc(hidden)]
+pub struct MipChain {
     levels: Vec<(wgpu::BindGroup, wgpu::TextureView)>,
 }
 
 impl MipMaker {
-    pub(super) fn new(device: &wgpu::Device) -> Self {
+    #[doc(hidden)]
+    pub fn new(device: &wgpu::Device) -> Self {
         let module = crate::render::shader_code::ShaderCode::new(
             device,
             Some("render target mipmaps"),
@@ -96,7 +99,8 @@ impl MipMaker {
     }
 
     /// The views and bind groups that make `texture`'s levels.
-    pub(super) fn chain(&self, device: &wgpu::Device, texture: &wgpu::Texture) -> MipChain {
+    #[doc(hidden)]
+    pub fn chain(&self, device: &wgpu::Device, texture: &wgpu::Texture) -> MipChain {
         let level = |level| {
             texture.create_view(&wgpu::TextureViewDescriptor {
                 label: Some("render target mip level"),
@@ -130,7 +134,8 @@ impl MipMaker {
 
     /// Records the passes that make every level of `chain` from the one
     /// above, top down.
-    pub(super) fn record(&self, encoder: &mut wgpu::CommandEncoder, chain: &MipChain, time: &super::PassTimer<'_, '_>) {
+    #[doc(hidden)]
+    pub fn record(&self, encoder: &mut wgpu::CommandEncoder, chain: &MipChain, time: &super::PassTimer<'_, '_>) {
         self.record_named(encoder, chain, time, "target mipmaps");
     }
 

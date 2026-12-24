@@ -41,6 +41,7 @@
 //! Transparent surfaces aren't in any of this: with `Post::ssr_transparent`
 //! each glossy transparent pixel marches its own ray in its fragment shader
 //! (`transparent_reflection` in `mesh_main.wgsl`).
+
 use crate::render::shader_code::ShaderDevice as _;
 use crate::render::traffic::{Counted, Upload};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -91,18 +92,20 @@ const COARSE_LEVELS: u32 = 4;
 pub(super) const COARSE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 
 /// Lets the cost test time frames with and without the filtered levels.
-#[cfg(test)]
-pub(super) static SKIP_FILTER: AtomicBool = AtomicBool::new(false);
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub static SKIP_FILTER: AtomicBool = AtomicBool::new(false);
+#[cfg(any(test, feature = "test-support"))]
 fn filter_skipped() -> bool {
     SKIP_FILTER.load(Ordering::Relaxed)
 }
-#[cfg(not(test))]
+#[cfg(not(any(test, feature = "test-support")))]
 fn filter_skipped() -> bool {
     false
 }
 
-pub(super) struct Ssr {
+#[doc(hidden)]
+pub struct Ssr {
     layout: wgpu::BindGroupLayout,
     trace_pipeline: wgpu::RenderPipeline,
     copy_pipeline: wgpu::RenderPipeline,
@@ -156,7 +159,8 @@ struct ThinTargets {
     trace_group: wgpu::BindGroup,
 }
 
-pub(super) struct SsrTargets {
+#[doc(hidden)]
+pub struct SsrTargets {
     /// The last frame's opaque image.
     history: wgpu::TextureView,
     /// The mipmapped image the opaque pass reads (see the module docs).
@@ -1193,7 +1197,7 @@ impl Ssr {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl Ssr {
     /// See `Renderer3D::check_mirrors`.
     pub fn check_mirrors(&self, device: &wgpu::Device, queue: &wgpu::Queue) {

@@ -5,7 +5,8 @@ use glam::Vec3;
 
 /// One triangle as the ray test reads it: a corner and the two edges from it.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Tri {
+#[doc(hidden)]
+pub struct Tri {
     pub v0: Vec3,
     pub e1: Vec3,
     pub e2: Vec3,
@@ -58,7 +59,8 @@ impl Tri {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Aabb {
+#[doc(hidden)]
+pub struct Aabb {
     pub min: Vec3,
     pub max: Vec3,
 }
@@ -108,14 +110,16 @@ struct Node {
 /// given in), the distance and the barycentrics of its second and third
 /// corners.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Hit {
+#[doc(hidden)]
+pub struct Hit {
     pub tri: u32,
     pub t: f32,
     pub u: f32,
     pub v: f32,
 }
 
-pub(super) struct Bvh {
+#[doc(hidden)]
+pub struct Bvh {
     nodes: Vec<Node>,
     /// The triangles in leaf order, and where each came from.
     tris: Vec<Tri>,

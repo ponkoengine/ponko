@@ -177,9 +177,11 @@ pub enum Upscaler {
 }
 
 /// Smallest [`Post::render_scale`]: [`Post::MIN_RENDER_SCALE`].
-pub(crate) const MIN_RENDER_SCALE: f32 = 0.25;
+#[doc(hidden)]
+pub const MIN_RENDER_SCALE: f32 = 0.25;
 /// Largest [`Post::render_scale`]: [`Post::MAX_RENDER_SCALE`].
-pub(crate) const MAX_RENDER_SCALE: f32 = 2.0;
+#[doc(hidden)]
+pub const MAX_RENDER_SCALE: f32 = 2.0;
 
 /// Ground-truth ambient occlusion. Radius is in world units; quality controls
 /// angular slices and horizon steps. On by default, so that things stand on
@@ -330,7 +332,8 @@ impl DepthOfField {
 
     /// Whether the pass runs: enabled, with a blur above zero and finite
     /// settings.
-    pub(crate) fn is_on(&self) -> bool {
+    #[doc(hidden)]
+    pub fn is_on(&self) -> bool {
         self.enabled
             && self.blur.is_finite()
             && self.blur > 0.0
@@ -625,7 +628,7 @@ pub struct Post {
     /// at the window's resolution: below 1 is cheaper and softer, above 1
     /// (supersampling) sharper and costlier. From [`Post::MIN_RENDER_SCALE`]
     /// to [`Post::MAX_RENDER_SCALE`]; anything else is clamped. Default 1.
-    /// The window's [native pixel cap](crate::window::WindowService::set_cap_3d_to_native_pixels)
+    /// The window's native pixel cap
     /// can reduce this scale further.
     pub render_scale: f32,
     /// How much the scaled image is sharpened, 0 to 1 (an adaptive
@@ -958,7 +961,8 @@ impl Post {
 
     /// [`anisotropic_filtering`](Self::anisotropic_filtering) as the GPU
     /// takes it: 1, 2, 4, 8 or 16.
-    pub(crate) fn anisotropy_level(&self) -> u32 {
+    #[doc(hidden)]
+    pub fn anisotropy_level(&self) -> u32 {
         1 << (31 - self.anisotropic_filtering.clamp(1, 16).leading_zeros())
     }
 
@@ -1306,7 +1310,8 @@ pub(crate) fn scaled_size(window: (u32, u32), scale: f32, limit: u32) -> (u32, u
 }
 
 /// Apply the display factor after clamping the authored render scale.
-pub(crate) fn scaled_size_with_cap(window: (u32, u32), scale: f32, limit: u32, cap: f32) -> (u32, u32) {
+#[doc(hidden)]
+pub fn scaled_size_with_cap(window: (u32, u32), scale: f32, limit: u32, cap: f32) -> (u32, u32) {
     let scale = if scale.is_nan() {
         1.0
     } else {
@@ -1320,7 +1325,8 @@ pub(crate) fn scaled_size_with_cap(window: (u32, u32), scale: f32, limit: u32, c
 /// [`Post`] as the post shader reads it.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-pub(crate) struct PostUniform {
+#[doc(hidden)]
+pub struct PostUniform {
     /// x: exposure multiplier, y: bloom, z: contrast, w: saturation.
     pub grade: [f32; 4],
     /// White balance multipliers in LMS space; w: vignette.
@@ -1595,19 +1601,6 @@ fn white_balance(temperature: f32, tint: f32) -> [f32; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn msaa_is_a_post_setting_that_headless_runs_keep() {
-        crate::game::Game::new("samples", 32, 32).run_headless_with(2, |ctx| {
-            assert_eq!(ctx.scene3d.post.msaa, 4, "the default");
-            // Without a GPU nothing is switched; any count, even one no GPU
-            // takes, is kept as the setting and ignored.
-            for samples in [0, 1, 2, 8] {
-                ctx.scene3d.post.msaa = samples;
-                assert_eq!(ctx.scene3d.post.msaa, samples);
-            }
-        });
-    }
 
     #[test]
     fn display_factor_multiplies_the_clamped_authored_scale() {

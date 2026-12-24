@@ -15,17 +15,22 @@ use ponko_ecs::{Changed, Or, QueryFilter, Tick, With, Without, World};
 use std::sync::Arc;
 
 /// Default width and height of each of the sun's shadow maps, in texels.
-pub(crate) const SHADOW_MAP_SIZE: u32 = 2048;
+#[doc(hidden)]
+pub const SHADOW_MAP_SIZE: u32 = 2048;
 /// Smallest and largest sun shadow map a game may ask for.
-pub(crate) const MIN_SHADOW_RESOLUTION: u32 = 256;
-pub(crate) const MAX_SHADOW_RESOLUTION: u32 = 4096;
+#[doc(hidden)]
+pub const MIN_SHADOW_RESOLUTION: u32 = 256;
+#[doc(hidden)]
+pub const MAX_SHADOW_RESOLUTION: u32 = 4096;
 
 /// The most shadow cascades: shadow maps, each covering a stretch of the
 /// view further out than the one before.
-pub(crate) const MAX_CASCADES: usize = 4;
+#[doc(hidden)]
+pub const MAX_CASCADES: usize = 4;
 /// Shadow views: the sun's cascades in `0..MAX_CASCADES`, then point and
 /// spot lights' views.
-pub(crate) const MAX_SHADOW_VIEWS: usize = MAX_CASCADES + super::lights::MAX_LIGHT_SHADOW_VIEWS;
+#[doc(hidden)]
+pub const MAX_SHADOW_VIEWS: usize = MAX_CASCADES + super::lights::MAX_LIGHT_SHADOW_VIEWS;
 
 /// One drawn model, as the GPU reads it: the model matrix's columns, and the
 /// tint in linear color.
@@ -39,7 +44,8 @@ pub(crate) const MAX_SHADOW_VIEWS: usize = MAX_CASCADES + super::lights::MAX_LIG
 /// set one), which costs no more instance data.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
-pub(crate) struct Instance3D {
+#[doc(hidden)]
+pub struct Instance3D {
     pub model: [[f32; 4]; 4],
     pub color: [f32; 4],
 }
@@ -50,13 +56,15 @@ impl Instance3D {
     /// level fading in, and negative for the one fading out, which keeps the
     /// pixels the other doesn't (`-(1 - fade)` for a level that is `fade`
     /// of the way to the other). The shader reads it from the second column's `w`.
-    pub(crate) fn with_fade(mut self, fade: f32) -> Self {
+    #[doc(hidden)]
+    pub fn with_fade(mut self, fade: f32) -> Self {
         self.model[1][3] = fade;
         self
     }
 
     /// The crossfade set by [`with_fade`](Self::with_fade).
-    pub(crate) fn fade(&self) -> f32 {
+    #[doc(hidden)]
+    pub fn fade(&self) -> f32 {
         self.model[1][3]
     }
 
@@ -64,7 +72,8 @@ impl Instance3D {
     /// scales, its parents' included): every triangle is then turned
     /// around, and its outside faces the camera clockwise.
     #[inline]
-    pub(crate) fn mirrored(&self) -> bool {
+    #[doc(hidden)]
+    pub fn mirrored(&self) -> bool {
         let axis = |c: usize| Vec3::new(self.model[c][0], self.model[c][1], self.model[c][2]);
         axis(0).cross(axis(1)).dot(axis(2)) < 0.0
     }
@@ -74,12 +83,14 @@ impl Instance3D {
     /// instance batch's per-instance emissive): the matrix's fourth column's
     /// `w`, which an affine matrix has at 1, so an instance nobody set one
     /// for glows as its material says.
-    pub(crate) fn emissive(&self) -> f32 {
+    #[doc(hidden)]
+    pub fn emissive(&self) -> f32 {
         self.model[3][3]
     }
 
     /// The same, with the emissive strength set (see [`emissive`](Self::emissive)).
-    pub(crate) fn with_emissive(mut self, emissive: f32) -> Self {
+    #[doc(hidden)]
+    pub fn with_emissive(mut self, emissive: f32) -> Self {
         self.model[3][3] = emissive;
         self
     }
@@ -87,17 +98,21 @@ impl Instance3D {
 
 /// The renderer uploads the instances that changed since the frame before;
 /// two of them with up to this many unchanged ones between go in one write.
-pub(crate) const INSTANCE_BRIDGE: usize = 15;
+#[doc(hidden)]
+pub const INSTANCE_BRIDGE: usize = 15;
 
 /// Set in the mesh id of a run whose instances are crossfading (dithered):
 /// their depth and shadow passes run a fragment shader for the dither.
-pub(crate) const FADED: u32 = 1 << 31;
+#[doc(hidden)]
+pub const FADED: u32 = 1 << 31;
 /// Set in the mesh id of a run whose instances' transforms mirror the mesh
 /// (see [`Instance3D::mirrored`]): they draw with the pipelines that take
 /// the other winding as the front.
-pub(crate) const MIRRORED: u32 = 1 << 30;
+#[doc(hidden)]
+pub const MIRRORED: u32 = 1 << 30;
 /// Every flag a run's mesh id may carry: `id & !RUN_FLAGS` is the mesh.
-pub(crate) const RUN_FLAGS: u32 = FADED | MIRRORED;
+#[doc(hidden)]
+pub const RUN_FLAGS: u32 = FADED | MIRRORED;
 /// The grid camera-relative rendering's render origin snaps to, in metres:
 /// it moves only when the camera crosses a line of it, and any position
 /// near the camera minus it is exact in `f32`.
@@ -105,14 +120,16 @@ pub(crate) const RENDER_ORIGIN_GRID: f32 = 1024.0;
 
 /// The render origin for a camera at `camera`: its x and z on the
 /// [`RENDER_ORIGIN_GRID`], y 0 (heights stay absolute).
-pub(crate) fn render_origin_of(camera: Vec3) -> Vec3 {
+#[doc(hidden)]
+pub fn render_origin_of(camera: Vec3) -> Vec3 {
     let snap = |v: f32| (v / RENDER_ORIGIN_GRID).round() * RENDER_ORIGIN_GRID;
     Vec3::new(snap(camera.x), 0.0, snap(camera.z))
 }
 
 /// `camera` measured from `origin`: its position less `origin` (exact for
 /// a camera near a render origin), the rest as it is.
-pub(crate) fn camera_from(camera: &Camera3D, origin: Vec3) -> Camera3D {
+#[doc(hidden)]
+pub fn camera_from(camera: &Camera3D, origin: Vec3) -> Camera3D {
     let mut near = *camera;
     near.position -= origin;
     near
@@ -121,7 +138,8 @@ pub(crate) fn camera_from(camera: &Camera3D, origin: Vec3) -> Camera3D {
 /// `t` measured from `origin`: its position less `origin`, before it is
 /// turned and scaled, so what it places near `origin` keeps `f32`'s
 /// precision there.
-pub(crate) fn transform_from(t: &Transform3D, origin: Vec3) -> Transform3D {
+#[doc(hidden)]
+pub fn transform_from(t: &Transform3D, origin: Vec3) -> Transform3D {
     Transform3D {
         position: t.position - origin,
         ..*t
@@ -131,7 +149,8 @@ pub(crate) fn transform_from(t: &Transform3D, origin: Vec3) -> Transform3D {
 /// What a world's models are drawn with besides their materials' plain
 /// pipelines. Once set it stays: what was there may come back.
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct DrawNeeds {
+#[doc(hidden)]
+pub struct DrawNeeds {
     /// It has groups with levels of detail, which can crossfade.
     pub crossfade: bool,
     /// A model fades by itself ([`ModelFade`](super::ModelFade)).
@@ -150,7 +169,8 @@ impl DrawNeeds {
 
 /// [`DrawNeeds`] noted from the tasks that work the models out.
 #[derive(Default)]
-pub(crate) struct NotedNeeds {
+#[doc(hidden)]
+pub struct NotedNeeds {
     model_fade: std::sync::atomic::AtomicBool,
     mirrored: std::sync::atomic::AtomicBool,
 }
@@ -185,7 +205,8 @@ impl NotedNeeds {
 /// draws it, and a frame only works out what changed (see
 /// [`retained`](super::retained)), without allocating once warm.
 #[derive(Default)]
-pub(crate) struct Frame3D {
+#[doc(hidden)]
+pub struct Frame3D {
     /// The renderer was last prepared with a scene that had something to
     /// draw. Until a frame prepares it with an empty scene, it draws that
     /// frame's passes, views and models again (`Ctx::prepare_3d`).
@@ -370,7 +391,7 @@ pub(crate) struct Frame3D {
     pub gi: Option<Box<super::gi::GiFrame>>,
     /// Tests: what the probes' views leave out, as they did before they
     /// saw it (for before/after images).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub gi_leave_out: super::gi::GiLeaveOut,
     /// The meshes drawn with other materials than their own (a
     /// [`ModelMaterial`], [`ModelMaterials`] or both), each combination
@@ -405,7 +426,8 @@ pub(crate) struct Frame3D {
 
 /// A mesh drawn with other materials than its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct MaterialOverride {
+#[doc(hidden)]
+pub struct MaterialOverride {
     pub mesh: u32,
     /// The material of every part ([`ModelMaterial`]), or `u32::MAX`: each
     /// part's own.
@@ -440,7 +462,8 @@ impl MaterialOverride {
 /// it the mesh id its models are drawn with) for as long as a model uses it,
 /// whatever is added or goes. Kept by an [`OverrideKeeper`].
 #[derive(Default, Clone)]
-pub(crate) struct Overrides {
+#[doc(hidden)]
+pub struct Overrides {
     pub list: Vec<MaterialOverride>,
     /// `(part, material)` of every distinct per-part list, each sorted by
     /// part, and what those with names are in the meshes that have them.
@@ -713,7 +736,8 @@ impl Overrides {
         self.numbering = NUMBERINGS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
-    pub(crate) fn hash(parts: &[(u32, crate::render::Material)]) -> u64 {
+    #[doc(hidden)]
+    pub fn hash(parts: &[(u32, crate::render::Material)]) -> u64 {
         // FNV-1a: the lists are a few entries long.
         let mut h = 0xcbf2_9ce4_8422_2325u64;
         for &(part, material) in parts {
@@ -778,7 +802,7 @@ impl Overrides {
     }
 
     /// The per-part list of entry `o`.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn parts_of(&self, o: &MaterialOverride) -> &[(u32, u32)] {
         &self.parts[o.parts.0 as usize..(o.parts.0 + o.parts.1) as usize]
     }
@@ -786,7 +810,8 @@ impl Overrides {
 
 /// What one target camera draws this frame.
 #[derive(Default)]
-pub(crate) struct ViewFrame {
+#[doc(hidden)]
+pub struct ViewFrame {
     /// The render target's texture id and size.
     pub target: u32,
     pub size: (u32, u32),
@@ -827,7 +852,8 @@ impl Frame3D {
     /// cascades' boxes, the occlusion grid, the motion's last matrices)
     /// is restated in the moved world, here and in every view frame it
     /// keeps.
-    pub(crate) fn shift_origin(&mut self, delta: Vec3) {
+    #[doc(hidden)]
+    pub fn shift_origin(&mut self, delta: Vec3) {
         let back = Mat4::from_translation(delta);
         for cache in self.cascade_cache.iter_mut().flatten() {
             cache.view_proj *= back;
@@ -855,7 +881,8 @@ impl Frame3D {
     /// collected another world (an icon's) or another camera. Frames of
     /// cameras not drawing now wait in `spare_views` while `live` says
     /// their target still exists.
-    pub(crate) fn reuse_views(&mut self, targets: impl Iterator<Item = u32>, live: impl Fn(u32) -> bool) {
+    #[doc(hidden)]
+    pub fn reuse_views(&mut self, targets: impl Iterator<Item = u32>, live: impl Fn(u32) -> bool) {
         self.spare_views.append(&mut self.views);
         for target in targets {
             let view = match self.spare_views.iter().position(|v| v.target == target) {
@@ -1590,15 +1617,17 @@ impl Frame3D {
 
 impl Frame3D {
     /// How many times the instance array was packed again.
-    #[cfg(test)]
-    pub(crate) fn repacks(&self) -> u32 {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn repacks(&self) -> u32 {
         self.lists.repacks
     }
 
     /// Whether the models are worked out without comparing them (see
     /// `Tracked::rush`).
-    #[cfg(test)]
-    pub(crate) fn rushing(&self) -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn rushing(&self) -> bool {
         self.tracked.rushing()
     }
 
@@ -1610,7 +1639,8 @@ impl Frame3D {
     /// game loop keeps the logs they need (see
     /// [`changes_seen`](Self::changes_seen)). Other frames (an icon's
     /// world) compare every model each frame, as with this off.
-    pub(crate) fn follow_changes(&mut self, on: bool) {
+    #[doc(hidden)]
+    pub fn follow_changes(&mut self, on: bool) {
         self.tracked.follow = on;
     }
 
@@ -1618,7 +1648,8 @@ impl Frame3D {
     /// ([`changes_seen`](Self::changes_seen)) the collection still holds
     /// the removal logs back: 0 (the main view) lets go at the first frame
     /// it skips; a target camera drawn every few frames holds them across.
-    pub(crate) fn hold_changes(&mut self, asks: u32) {
+    #[doc(hidden)]
+    pub fn hold_changes(&mut self, asks: u32) {
         self.tracked.hold = asks;
     }
 
@@ -1627,7 +1658,8 @@ impl Frame3D {
     /// [`forget_removed`](ponko_ecs::World::forget_removed): the oldest of
     /// this frame's and its target cameras' views' (those waiting to draw
     /// again too).
-    pub(crate) fn changes_seen(&mut self, world: &ponko_ecs::World) -> Option<ponko_ecs::Tick> {
+    #[doc(hidden)]
+    pub fn changes_seen(&mut self, world: &ponko_ecs::World) -> Option<ponko_ecs::Tick> {
         // The overrides' table is as old as the oldest of them, or a little
         // older.
         let own = self.tracked.changes_seen(world);
@@ -1640,8 +1672,9 @@ impl Frame3D {
     }
 
     /// What the model collection's last frame did.
-    #[cfg(any(test, feature = "bench-internals"))]
-    pub(crate) fn model_stats(&self) -> retained::Stats {
+    #[cfg(any(test, feature = "test-support", feature = "bench-internals"))]
+    #[doc(hidden)]
+    pub fn model_stats(&self) -> retained::Stats {
         self.tracked.stats()
     }
 
@@ -1650,15 +1683,17 @@ impl Frame3D {
     /// frame, tested as the culler tests them, from what is kept per model.
     /// Worked out when asked; `None` while what is kept is stale (see
     /// `Tracked::count_spheres`).
-    pub(crate) fn frustum_culled_models(&self) -> Option<usize> {
+    #[doc(hidden)]
+    pub fn frustum_culled_models(&self) -> Option<usize> {
         let planes = frustum_planes(self.view_proj);
         (self.tracked).count_spheres(|[x, y, z, r]| !sphere_visible(&planes, Vec3::new(x, y, z), r))
     }
 
     /// Bytes the model collection keeps between frames: its buffers'
     /// capacity (instances, lists and what is remembered per model).
-    #[cfg(any(test, feature = "bench-internals"))]
-    pub(crate) fn extraction_bytes(&self) -> usize {
+    #[cfg(any(test, feature = "test-support", feature = "bench-internals"))]
+    #[doc(hidden)]
+    pub fn extraction_bytes(&self) -> usize {
         let runs = self.runs.capacity() + self.shadow_runs.iter().map(Vec::capacity).sum::<usize>();
         self.instances.capacity() * size_of::<Instance3D>()
             + self.lists.bytes()
@@ -1672,7 +1707,8 @@ impl Frame3D {
 /// What a frame culls with: the camera's and the shadow views' planes.
 static MODELS_SCOPE: crate::perf::ProfileScope = crate::perf::ProfileScope::new("render/collect/models");
 
-pub(super) struct Culler<'a> {
+#[doc(hidden)]
+pub struct Culler<'a> {
     planes: [Vec4; 6],
     /// What the sun's shadows can fall on.
     receivers: [Vec4; 6],
@@ -1710,7 +1746,8 @@ pub(super) struct Culler<'a> {
 }
 
 /// A mesh swap's `to` that leaves the model out of the camera.
-pub(crate) const SWAPPED_OUT: u32 = u32::MAX;
+#[doc(hidden)]
+pub const SWAPPED_OUT: u32 = u32::MAX;
 
 /// Set by [`Culler::classify_uncounted`] when the occlusion grid hid the
 /// sphere from the camera (past every view bit).
@@ -1943,7 +1980,8 @@ impl Culler<'_> {
 }
 
 /// The shadow views drawn this frame: the sun's cascades, then the light views.
-pub(crate) fn shadow_views(cascades: usize, light_views: usize) -> impl Iterator<Item = usize> + Clone {
+#[doc(hidden)]
+pub fn shadow_views(cascades: usize, light_views: usize) -> impl Iterator<Item = usize> + Clone {
     (0..cascades).chain(MAX_CASCADES..MAX_CASCADES + light_views)
 }
 
@@ -2009,8 +2047,9 @@ pub(crate) fn fixed_splits(near: f32, distance: f32, count: usize, fractions: [f
 /// orthographic box around that part of the view, facing along the
 /// sunlight, moved in whole shadow-map texels so shadow edges don't shimmer
 /// as the camera moves.
-#[cfg(test)]
-pub(crate) fn sun_view_proj(camera: &Camera3D, sun_direction: Vec3, near: f32, far: f32, size: u32) -> (Mat4, f32) {
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub fn sun_view_proj(camera: &Camera3D, sun_direction: Vec3, near: f32, far: f32, size: u32) -> (Mat4, f32) {
     let (m, texel, _) = sun_box(slice_sphere(camera, near, far), sun_direction, size, 1.0);
     (m, texel)
 }
@@ -2200,13 +2239,15 @@ fn cropped(m: Mat4, rect: Option<(glam::Vec2, glam::Vec2)>) -> Mat4 {
 /// The six planes of a view volume (`xyz` normal pointing in, `w`
 /// distance), from a projection-times-view matrix with 0..1 depth: left,
 /// right, bottom, top, near, far.
-pub(crate) fn frustum_planes(m: Mat4) -> [Vec4; 6] {
+#[doc(hidden)]
+pub fn frustum_planes(m: Mat4) -> [Vec4; 6] {
     let r = [m.row(0), m.row(1), m.row(2), m.row(3)];
     let planes = [r[3] + r[0], r[3] - r[0], r[3] + r[1], r[3] - r[1], r[2], r[3] - r[2]];
     planes.map(|p| p / p.truncate().length().max(f32::MIN_POSITIVE))
 }
 
-pub(crate) fn sphere_visible(planes: &[Vec4], center: Vec3, radius: f32) -> bool {
+#[doc(hidden)]
+pub fn sphere_visible(planes: &[Vec4], center: Vec3, radius: f32) -> bool {
     planes.iter().all(|p| p.truncate().dot(center) + p.w >= -radius)
 }
 
@@ -2222,7 +2263,8 @@ pub(crate) fn sphere_touches_box(center: Vec3, radius: f32, min: Vec3, max: Vec3
 /// all of `planes` at once (normals toward the inside, unit length): the
 /// segment is clipped plane by plane, each moved out by the radius. Tighter
 /// than [`capsule_visible`], which asks each plane alone.
-pub(super) fn capsule_crosses<'a>(planes: impl IntoIterator<Item = &'a Vec4>, a: Vec3, b: Vec3, radius: f32) -> bool {
+#[doc(hidden)]
+pub fn capsule_crosses<'a>(planes: impl IntoIterator<Item = &'a Vec4>, a: Vec3, b: Vec3, radius: f32) -> bool {
     let (mut from, mut to) = (0.0f32, 1.0f32);
     for p in planes {
         let at_a = p.truncate().dot(a) + p.w + radius;

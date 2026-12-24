@@ -44,7 +44,8 @@ pub(super) fn halton(mut index: u32, base: u32) -> f32 {
 
 /// Frame `frame`'s jitter in pixels, each in -0.5..0.5: Halton (2, 3), the
 /// sequence's zeroth element skipped.
-pub(super) fn jitter(frame: u32) -> [f32; 2] {
+#[doc(hidden)]
+pub fn jitter(frame: u32) -> [f32; 2] {
     jitter_of(frame, JITTER_SAMPLES)
 }
 
@@ -81,7 +82,8 @@ struct TaaUniform {
 }
 
 /// One frame's resolve settings.
-pub(super) struct Resolve {
+#[doc(hidden)]
+pub struct Resolve {
     /// The jittered camera (the one the frame was drawn with), unjittered
     /// and the unjittered one of the last frame.
     pub jittered: Mat4,
@@ -107,7 +109,8 @@ const STILL_BLEND: f32 = 0.1;
 const SAMPLE_WEIGHT: f32 = std::f32::consts::PI / 2.29;
 
 /// The resolve pass and its pipeline.
-pub(super) struct Taa {
+#[doc(hidden)]
+pub struct Taa {
     layout: wgpu::BindGroupLayout,
     pipeline: wgpu::RenderPipeline,
     uniform: wgpu::Buffer,
@@ -122,7 +125,8 @@ pub(super) struct Taa {
 }
 
 /// The images temporal antialiasing needs, as big as the window.
-pub(super) struct TaaTargets {
+#[doc(hidden)]
+pub struct TaaTargets {
     /// The lit frame the 3D passes resolve into (instead of `hdr`).
     pub input: wgpu::Texture,
     pub input_view: wgpu::TextureView,
@@ -142,7 +146,8 @@ impl TaaTargets {
 /// The temporal upscaler's images (`Upscaler::Temporal`): two histories of
 /// the output's size, each read by one bind group that also reads the
 /// tone mapped frame at the render size, the motion vectors and the depth.
-pub(super) struct UpscaleTargets {
+#[doc(hidden)]
+pub struct UpscaleTargets {
     history: [wgpu::TextureView; 2],
     groups: [wgpu::BindGroup; 2],
     /// The output's size.
@@ -166,11 +171,12 @@ impl UpscaleTargets {
 }
 
 /// Shared by TAA and temporal AO, without allocating TAA color histories.
-pub(super) struct VelocityTargets {
+#[doc(hidden)]
+pub struct VelocityTargets {
     /// Multisampled motion of moved models, resolved into `velocity`.
     pub velocity_color: wgpu::TextureView,
     velocity: wgpu::TextureView,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub velocity_texture: wgpu::Texture,
 }
 impl VelocityTargets {
@@ -216,7 +222,7 @@ impl VelocityTargets {
         Self {
             velocity,
             velocity_color,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             velocity_texture,
         }
     }
@@ -602,7 +608,7 @@ fn resolve_pass(
     pass.draw(0..3, 0..1);
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl Taa {
     /// See `Renderer3D::check_mirrors`.
     pub fn check_mirrors(&self, device: &wgpu::Device, queue: &wgpu::Queue) {

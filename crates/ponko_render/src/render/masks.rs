@@ -4,12 +4,14 @@
 use super::batch::SpriteInstance;
 
 /// The most masks one sprite has.
-pub(crate) const MOST: usize = 4;
+#[doc(hidden)]
+pub const MOST: usize = 4;
 
 /// One mask as the GPU reads it (`Mask` in `sprite_masked.wgsl`).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Default, bytemuck::Pod, bytemuck::Zeroable)]
-pub(crate) struct MaskShape {
+#[doc(hidden)]
+pub struct MaskShape {
     /// Two rows that turn a place in the world into one in the picture, 0 to
     /// 1 from its top-left corner, with `shift` added.
     pub turn: [f32; 4],
@@ -52,7 +54,8 @@ impl MaskShape {
 
 /// The masks of a sprite: it shows where all of them let it.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub(crate) struct Chain {
+#[doc(hidden)]
+pub struct Chain {
     pub shapes: [MaskShape; MOST],
     pub textures: [u32; MOST],
     pub len: usize,
@@ -73,7 +76,8 @@ impl Chain {
 
 /// The masks this frame's draws name, by 1-based index; 0 is none.
 #[derive(Debug, Default)]
-pub(crate) struct MaskTable {
+#[doc(hidden)]
+pub struct MaskTable {
     pub chains: Vec<Chain>,
     /// Whether this frame's masks were looked for.
     pub followed: bool,

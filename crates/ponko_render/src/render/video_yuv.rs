@@ -66,7 +66,8 @@ struct Set {
 }
 
 /// Converts decoded frames into RGBA textures on the GPU.
-pub(crate) struct YuvToRgba {
+#[doc(hidden)]
+pub struct YuvToRgba {
     layout: wgpu::BindGroupLayout,
     pipeline: wgpu::RenderPipeline,
     /// By luma and chroma size.

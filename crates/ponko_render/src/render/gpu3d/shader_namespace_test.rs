@@ -19,6 +19,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::crowds::compose_crowd;
+#[cfg(test)]
 use super::material_input_rules::MaterialInputMode;
 use super::shaders::{
     compose_compute, compose_compute_fragment, compose_effect, compose_shader_storage, with_light_shafts,
@@ -35,14 +36,15 @@ pub(crate) const RESERVED_PREFIX: &str = "ponko_";
 const MARK: &str = "/*@@ponko-game@@*/";
 
 /// The names in scope at v0.2.0-rc.1, by kind of game shader.
-const RC1: &str = include_str!("../../../tests/fixtures/shaders/engine-names-0.2.0-rc.1.txt");
+const RC1: &str = include_str!("../../../../../tests/fixtures/shaders/engine-names-0.2.0-rc.1.txt");
 
 /// The names `main` had in scope of game shaders after rc.1 without the
 /// prefix, renamed under it before a release shipped them (#840).
-const RENAMED: &str = include_str!("../../../tests/fixtures/shaders/names-renamed-before-0.2.1.txt");
+const RENAMED: &str = include_str!("../../../../../tests/fixtures/shaders/names-renamed-before-0.2.1.txt");
 
 /// The kinds of game shader, as the fixture and [`compositions`] name them.
-pub(crate) const KINDS: [&str; 5] = ["material", "sprite", "sky", "effect", "compute"];
+#[doc(hidden)]
+pub const KINDS: [&str; 5] = ["material", "sprite", "sky", "effect", "compute"];
 
 /// Names the engine declares only in a material shader whose first line
 /// opts in to more inputs (`// ponko: material inputs`, `... + textures`):
@@ -144,7 +146,7 @@ fn engine_names_by_kind() -> BTreeMap<&'static str, BTreeSet<String>> {
 /// The cook's part files (`crates/ponko_cli/src/cook/shaders/`), by kind:
 /// what `ponko cook` puts around a game's shader.
 fn cook_names_by_kind() -> BTreeMap<&'static str, BTreeSet<String>> {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("crates/ponko_cli/src/cook/shaders");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/ponko_cli/src/cook/shaders");
     let read = |file: &str| std::fs::read_to_string(dir.join(file)).unwrap();
     let prelude = read("mesh_prelude.wgsl");
     let mut by_kind: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
@@ -194,7 +196,8 @@ fn unreserved_additions(now: &BTreeSet<String>, rc1: &BTreeSet<String>) -> Vec<S
 /// scope under another spelling: the ones renamed for #840, and the
 /// unprefixed spelling of every name the engine added after rc.1 under the
 /// prefix (so a future `ponko_x` is checked with a game's own `x`).
-pub(crate) fn names_games_may_declare() -> BTreeSet<String> {
+#[doc(hidden)]
+pub fn names_games_may_declare() -> BTreeSet<String> {
     let rc1: BTreeSet<String> = rc1_names().into_values().flatten().collect();
     let mut names: BTreeSet<String> = RENAMED
         .lines()
@@ -217,7 +220,8 @@ pub(crate) fn names_games_may_declare() -> BTreeSet<String> {
 /// A game's shader of `kind` that declares a function of its own under
 /// each of `names` and draws with all of them: its hook makes 0.5 of each
 /// name's `x` into the green channel (1 in all, with `x = 2 / n`).
-pub(crate) fn game_shader(kind: &str, names: &BTreeSet<String>) -> String {
+#[doc(hidden)]
+pub fn game_shader(kind: &str, names: &BTreeSet<String>) -> String {
     let mut code = String::new();
     for name in names {
         code.push_str(&format!("fn {name}(x: f32) -> f32 {{ return x * 0.5; }}\n"));

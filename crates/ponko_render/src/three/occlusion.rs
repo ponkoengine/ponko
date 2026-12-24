@@ -19,7 +19,8 @@ use glam::{Mat4, Vec2, Vec3};
 
 /// Farthest-depth pyramid of an earlier frame's camera view.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct OcclusionGrid {
+#[doc(hidden)]
+pub struct OcclusionGrid {
     /// The view-projection the depth was drawn with.
     pub view_proj: Mat4,
     /// Where the camera was.
@@ -38,30 +39,34 @@ const MAX_CELLS: u32 = 4;
 impl OcclusionGrid {
     /// The world origin moved by `delta`: the camera the depth was drawn
     /// with, restated in the moved world (the depths stay as they are).
-    pub(crate) fn shift_origin(&mut self, delta: Vec3) {
+    #[doc(hidden)]
+    pub fn shift_origin(&mut self, delta: Vec3) {
         self.view_proj *= Mat4::from_translation(delta);
         self.camera -= delta;
     }
 
-    pub(crate) fn base(&self) -> Option<&(u32, u32, Vec<f32>)> {
+    #[doc(hidden)]
+    pub fn base(&self) -> Option<&(u32, u32, Vec<f32>)> {
         self.levels.first()
     }
 
     /// Every level, finest first: each one's size and farthest depths, row
     /// by row from the top (each cell the farthest of the four below it).
-    pub(crate) fn levels(&self) -> &[(u32, u32, Vec<f32>)] {
+    #[doc(hidden)]
+    pub fn levels(&self) -> &[(u32, u32, Vec<f32>)] {
         &self.levels
     }
 
     /// The picture's size in cells of `level`; that level has as many cells,
     /// rounded up.
-    pub(crate) fn picture(&self, level: usize) -> Vec2 {
+    #[doc(hidden)]
+    pub fn picture(&self, level: usize) -> Vec2 {
         self.picture / (1u32 << level) as f32
     }
 
     /// A grid of `width` x `height` farthest depths, row by row from the top,
     /// that end where the picture does.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn new(view_proj: Mat4, camera: Vec3, width: u32, height: u32, depth: Vec<f32>) -> Self {
         let mut grid = Self::default();
         grid.rebuild(view_proj, camera, Vec2::new(width as f32, height as f32), &depth);

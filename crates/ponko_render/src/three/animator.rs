@@ -1,4 +1,5 @@
 //! Shared animation graphs and per-entity playback.
+
 use super::pose::{Joints, Op, Outgoing, Playing, Reference, Sampled, Want};
 use super::{AnimationClip, Skeleton, SkeletonJoint, Transform3D};
 use crate::anim::graph::{
@@ -13,8 +14,10 @@ use ponko_ecs::Component;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
-pub(crate) mod character;
-pub(crate) mod graph_file;
+#[doc(hidden)]
+pub mod character;
+#[doc(hidden)]
+pub mod graph_file;
 
 /// An overlay of an [`Animator`], as [`Animator::add_layer`] returns it:
 /// overlays are numbered from 0 in the order they were added (the base
@@ -171,12 +174,13 @@ pub struct AnimationState {
     pub in_step: bool,
     /// It has no clip: the character stays as it was, and a layer shows what
     /// is below it.
-    pub(crate) empty: bool,
+    #[doc(hidden)]
+    pub empty: bool,
 }
 impl AnimationState {
     /// A motion at normal speed. A clip loops unless [it
     /// doesn't](crate::anim::AnimationClip::is_looping), and brings its
-    /// [events](crate::anim::AnimationClip::events).
+    /// events.
     /// ```
     /// use ponko::prelude::*;
     /// let s = ponko::anim::AnimationState::new(ponko::anim::Motion::Clip(ponko::anim::AnimationClip::new("idle", &ponko::anim::Skeleton::new(vec![]), vec![])));
@@ -240,13 +244,19 @@ impl AnimationState {
 /// ```
 #[derive(Debug)]
 pub struct AnimationGraph {
-    parameters: Vec<AnimationParameter>,
-    pub(super) states: Vec<AnimationState>,
-    transitions: Vec<AnimationTransition>,
-    initial: usize,
+    #[doc(hidden)]
+    pub parameters: Vec<AnimationParameter>,
+    #[doc(hidden)]
+    pub states: Vec<AnimationState>,
+    #[doc(hidden)]
+    pub transitions: Vec<AnimationTransition>,
+    #[doc(hidden)]
+    pub initial: usize,
     /// No other graph of this program has it.
-    pub(super) id: u64,
-    clips: Vec<AnimationClip>,
+    #[doc(hidden)]
+    pub id: u64,
+    #[doc(hidden)]
+    pub clips: Vec<AnimationClip>,
     /// What the clips do, looked up once (and again after a reload).
     facts: Mutex<Facts>,
     /// Whether a clip keys more than joints: 0 not known, else the reloads
@@ -276,7 +286,8 @@ impl AnimationGraph {
     }
     /// Per joint of `joints`: the furthest any clip moves it from its parent,
     /// and the most it scales it, its rest pose included.
-    pub(super) fn reach(&self, joints: &Joints) -> JointReach {
+    #[doc(hidden)]
+    pub fn reach(&self, joints: &Joints) -> JointReach {
         let mut facts = self.facts.lock().unwrap_or_else(PoisonError::into_inner);
         let now = super::clip::reloads();
         if facts.reloads != now {
@@ -363,7 +374,8 @@ impl AnimationGraph {
 impl AnimationState {
     /// What of its clock is one time through: seconds, or 1 for a blend whose
     /// clips go in step.
-    pub(super) fn length(&self) -> f32 {
+    #[doc(hidden)]
+    pub fn length(&self) -> f32 {
         let seconds = self.motion.duration();
         if self.in_step && seconds > 0. { 1. } else { seconds }
     }
@@ -377,7 +389,8 @@ impl AnimationState {
         if seconds > 0. { 1. / f64::from(seconds) } else { 1. }
     }
 
-    pub(super) fn clock(&self, time: f64) -> Clock {
+    #[doc(hidden)]
+    pub fn clock(&self, time: f64) -> Clock {
         Clock {
             time,
             looping: self.looping,
@@ -388,7 +401,8 @@ impl AnimationState {
 
 /// How far a motion is.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Clock {
+#[doc(hidden)]
+pub struct Clock {
     pub time: f64,
     pub looping: bool,
     /// `time` counts times through instead of seconds.
@@ -510,7 +524,8 @@ impl Motion {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn sample(
+    #[doc(hidden)]
+    pub fn sample(
         &self,
         clock: Clock,
         weight: f32,
@@ -622,7 +637,8 @@ impl Motion {
 }
 impl Motion {
     /// Adds every clip in it to `out`.
-    fn clips(&self, out: &mut Vec<AnimationClip>) {
+    #[doc(hidden)]
+    pub fn clips(&self, out: &mut Vec<AnimationClip>) {
         match self {
             Self::Clip(c) => out.push(c.clone()),
             Self::Blend1D { children, .. } => children.iter().for_each(|(_, c)| c.motion.clips(out)),
@@ -807,7 +823,8 @@ impl Default for RootMotion {
 }
 impl RootMotion {
     /// Moves an entity by it.
-    pub(crate) fn apply(self, t: &mut Transform3D) {
+    #[doc(hidden)]
+    pub fn apply(self, t: &mut Transform3D) {
         t.position += t.rotation * (self.position * t.scale);
         t.rotation = (t.rotation * self.rotation).normalize();
     }
@@ -816,7 +833,8 @@ impl RootMotion {
 /// the root faced at its start.
 #[derive(Clone, Copy)]
 struct Step {
-    position: Vec3,
+    #[doc(hidden)]
+    pub position: Vec3,
     angle: f32,
 }
 impl Step {
@@ -847,7 +865,8 @@ impl Step {
 /// How far `q` is turned about the vertical axis from `rest`: the yaw left
 /// when the tilt is taken out. It doesn't depend on which way the joint's own
 /// axes point, and holds through a forward roll.
-pub(super) fn turn(q: Quat, rest: Quat) -> f32 {
+#[doc(hidden)]
+pub fn turn(q: Quat, rest: Quat) -> f32 {
     let from_rest = q * rest.inverse();
     2. * from_rest.y.atan2(from_rest.w)
 }
@@ -880,26 +899,31 @@ fn angle_delta(a: f32, b: f32) -> f32 {
 /// ```
 #[derive(Debug, Clone, Component)]
 pub struct Animator {
-    graph: Arc<AnimationGraph>,
-    parameters: Vec<AnimationParameter>,
+    #[doc(hidden)]
+    pub graph: Arc<AnimationGraph>,
+    #[doc(hidden)]
+    pub parameters: Vec<AnimationParameter>,
     state: usize,
     /// Seconds into the state, unwrapped (whole loops included). f64: an
     /// f32 counting up would step in milliseconds after hours in one
     /// looping state, and the animation would run slow and judder.
-    time: f64,
+    #[doc(hidden)]
+    pub time: f64,
     /// Where the state was entered (normalized), until time first passes in it.
     entered: Option<f64>,
     fade: Option<Fade>,
     pending: Option<(usize, f32, f32)>,
     /// What the last update left playing, for whoever wants the pose.
     playing: Option<Arc<Playing>>,
-    events: Vec<Arc<str>>,
+    #[doc(hidden)]
+    pub events: Vec<Arc<str>>,
     layers: Vec<AnimationLayer>,
     /// The state it came from last.
     before: usize,
     /// It is a layer of a graph file: a state without a clip shows what is
     /// below it.
-    pub(super) over: bool,
+    #[doc(hidden)]
+    pub over: bool,
     /// How much of what is below it hid as its fade began.
     cover: f32,
     root_delta: RootMotion,
@@ -1252,7 +1276,7 @@ impl Animator {
     /// Queue an immediate state change at a normalized time; applied on update.
     /// Use [`try_play`](Self::try_play) for states from outside.
     /// The pose snaps: with TAA or temporal AO on, call
-    /// [`Graphics::reset_motion`](crate::gfx::Graphics::reset_motion) for the
+    /// `Graphics::reset_motion` for the
     /// posed model on that frame, so its jump is not read as motion.
     ///
     /// # Panics
@@ -1483,7 +1507,8 @@ impl Animator {
     }
 
     /// Goes to `state`, unless it is there or on its way.
-    pub(super) fn go(&mut self, state: StateId, fade: f32) {
+    #[doc(hidden)]
+    pub fn go(&mut self, state: StateId, fade: f32) {
         if self.pending.map_or(self.state, |(to, ..)| to) != state.0 {
             self.pending = Some((state.0, fade, 0.));
         }
@@ -2087,20 +2112,6 @@ mod tests {
             new(vec![], vec![idle(), fast], vec![], 0),
             AnimationGraphError::InvalidSpeed(StateId(1))
         );
-    }
-    #[test]
-    fn automatic_updates_run_without_a_renderer_and_manual_animators_are_skipped() {
-        let mut ctx = crate::ctx::Ctx::new(0.25, Vec2::ONE);
-        let s = skeleton();
-        let c = clip(&s, 3.);
-        let graph = graph(vec![], vec![AnimationState::new(Motion::Clip(c))], vec![], 0);
-        let automatic = ctx.world.spawn((Animator::new(graph.clone()), s.clone()));
-        let mut manual = Animator::new(graph);
-        manual.manual = true;
-        let manual = ctx.world.spawn((manual, s));
-        ctx.update_animators();
-        near(ctx.world.get::<Skeleton>(automatic).unwrap().pose[0].position.x, 3.);
-        near(ctx.world.get::<Skeleton>(manual).unwrap().pose[0].position.x, 0.);
     }
     #[test]
     fn first_matching_transition_wins_and_target_offset_is_applied() {

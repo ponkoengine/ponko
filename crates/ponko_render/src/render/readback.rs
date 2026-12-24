@@ -299,7 +299,7 @@ impl Readbacks {
     }
 
     /// How many staging buffers there are (spare and in flight).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn staging_buffers(&self) -> usize {
         self.spare.len() + self.in_flight.len()
     }

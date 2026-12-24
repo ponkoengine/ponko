@@ -71,7 +71,8 @@ const STEP_STRIDE: u64 = 256;
 const STEPS: u64 = 64;
 
 /// Why the generator can't run on `device` (`Err`), or `Ok`.
-pub(crate) fn support(device: &wgpu::Device) -> Result<(), &'static str> {
+#[doc(hidden)]
+pub fn support(device: &wgpu::Device) -> Result<(), &'static str> {
     if cfg!(target_arch = "wasm32") {
         return Err(crate::render::capabilities::BROWSER_ONE_IMAGE);
     }
@@ -748,13 +749,15 @@ pub(crate) struct FsrFrameGen {
 impl FsrFrameGen {
     /// Notes a drawn frame no frame was generated for: the next generated
     /// frame starts the history over (its optical flow has no last frame).
-    pub(crate) fn skip(&mut self) {
+    #[doc(hidden)]
+    pub fn skip(&mut self) {
         self.skipped = true;
     }
 
     /// Records one generated frame from `input` into a command buffer to
     /// submit after this frame's own (and the UI's).
-    pub(crate) fn generate(
+    #[doc(hidden)]
+    pub fn generate(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -957,7 +960,8 @@ impl FsrFrameGen {
 
     /// After the generator's command buffer was submitted: reads back its
     /// GPU time when the readback buffer is free.
-    pub(crate) fn submitted(&self) {
+    #[doc(hidden)]
+    pub fn submitted(&self) {
         if let Some(Some(t)) = &self.timing {
             t.read_back();
         }
@@ -978,7 +982,8 @@ impl FsrFrameGen {
     }
 
     /// Counts its images and buffers as frame targets.
-    pub(crate) fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
+    #[doc(hidden)]
+    pub fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
         if let Some(i) = &self.images {
             i.tally_memory(t);
         }

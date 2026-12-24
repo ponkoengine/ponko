@@ -4,6 +4,7 @@
 //! is sent again and the characters' clocks, which the GPU moves on, carry
 //! on; the CPU path moves its copy. Nothing counts as an update: a crowd
 //! standing still writes no motion across the shift.
+
 use super::*;
 
 /// The pipeline that moves records, made the first time the origin moves

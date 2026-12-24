@@ -13,28 +13,38 @@ use crate::render::traffic::Mirror;
 use crate::three::Frame3D;
 
 /// The sun's shadow map, the lights' shadow atlas and their passes' frames.
-pub(super) struct ShadowMaps {
+#[doc(hidden)]
+pub struct ShadowMaps {
     /// The frame uniform alone, for the shadow pass (which can't also read
     /// the shadow map it draws into): one copy per cascade, each with its
     /// `caster_view_proj`, `stride` bytes apart.
-    pub(super) frames: wgpu::Buffer,
+    #[doc(hidden)]
+    pub frames: wgpu::Buffer,
     /// What each copy in `frames` holds.
-    pub(super) mirrors: Vec<Mirror>,
-    pub(super) stride: u64,
-    pub(super) bind_group: wgpu::BindGroup,
+    #[doc(hidden)]
+    pub mirrors: Vec<Mirror>,
+    #[doc(hidden)]
+    pub stride: u64,
+    #[doc(hidden)]
+    pub bind_group: wgpu::BindGroup,
     /// What `bind_group` is made of, to make it again when the terrain
     /// height map changes (the shadow passes' vertex hooks read it too).
-    pub(super) stand_ins: ShadowStandIns,
+    #[doc(hidden)]
+    pub stand_ins: ShadowStandIns,
     /// Each cascade's layer of the shadow map, drawn into.
-    pub(super) layers: Vec<wgpu::TextureView>,
+    #[doc(hidden)]
+    pub layers: Vec<wgpu::TextureView>,
     /// The sun's shadow map as made: its width and its layers (a 1x1 one
     /// without shadows).
-    pub(super) dims: (u32, u32),
+    #[doc(hidden)]
+    pub dims: (u32, u32),
     /// The sun's shadow map, one layer per cascade (tests read it back).
-    #[cfg(test)]
-    pub(super) map: wgpu::Texture,
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub map: wgpu::Texture,
     /// The width of the point and spot lights' shadow atlas, once made.
-    pub(super) light_dims: Option<u32>,
+    #[doc(hidden)]
+    pub light_dims: Option<u32>,
     /// The atlas, drawn into (each view into its tile); `None` until a
     /// light first casts shadows.
     pub(super) light_atlas: Option<wgpu::TextureView>,
@@ -80,7 +90,7 @@ impl ShadowMaps {
             dimension: Some(wgpu::TextureViewDimension::D2Array),
             ..Default::default()
         });
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         {
             self.map = map.clone();
         }
@@ -149,7 +159,8 @@ impl ShadowMaps {
 impl ShadowMaps {
     /// Counts the sun's shadow map and its passes' uniforms as shadows, and
     /// the lights' atlas as atlases (see `memory.rs`).
-    pub(super) fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
+    #[doc(hidden)]
+    pub fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
         use crate::render::memory::MemoryClass as C;
         t.buffer(C::Shadows, "shadow pass uniforms", &self.frames);
         for layer in &self.layers {
@@ -167,27 +178,34 @@ impl ShadowMaps {
 /// (it draws into the shadow map, and lights nothing), and the terrain
 /// height map, which a material's `vertex` may read there as in the lit
 /// passes, so that moved geometry casts its shadow where it is drawn.
-pub(super) struct ShadowStandIns {
-    pub(super) layout: wgpu::BindGroupLayout,
-    pub(super) frames: wgpu::Buffer,
+#[doc(hidden)]
+pub struct ShadowStandIns {
+    #[doc(hidden)]
+    pub layout: wgpu::BindGroupLayout,
+    #[doc(hidden)]
+    pub frames: wgpu::Buffer,
     pub(super) no_shadow: wgpu::TextureView,
     pub(super) no_shadow_sampler: wgpu::Sampler,
     pub(super) no_sky: wgpu::TextureView,
     pub(super) no_sky_sampler: wgpu::Sampler,
-    pub(super) lights: crate::render::lights::LightTextures,
+    #[doc(hidden)]
+    pub lights: crate::render::lights::LightTextures,
     pub(super) no_light_shadow: wgpu::TextureView,
     /// Where the layout has global illumination's probes: their stand-in.
     pub(super) no_gi: Option<wgpu::TextureView>,
     /// Where it has the decal images: the stand-in, and their sampler.
-    pub(super) decals: Option<(wgpu::TextureView, wgpu::Sampler)>,
+    #[doc(hidden)]
+    pub decals: Option<(wgpu::TextureView, wgpu::Sampler)>,
     /// Where it has the terrain height map: its stand-in.
-    pub(super) height: Option<wgpu::TextureView>,
+    #[doc(hidden)]
+    pub height: Option<wgpu::TextureView>,
 }
 
 impl ShadowStandIns {
     /// The shadow passes' bind group, with the terrain height map `height`
     /// where the layout has one (`None`: the stand-in).
-    pub(super) fn bind_group(&self, device: &wgpu::Device, height: Option<&wgpu::TextureView>) -> wgpu::BindGroup {
+    #[doc(hidden)]
+    pub fn bind_group(&self, device: &wgpu::Device, height: Option<&wgpu::TextureView>) -> wgpu::BindGroup {
         let size = wgpu::BufferSize::new(size_of::<super::FrameUniform>() as u64);
         let view = |binding, view| wgpu::BindGroupEntry {
             binding,

@@ -1,9 +1,11 @@
 //! Camera-local light textures, grown only when a new high-water mark is reached.
+
 use crate::render::traffic::{Counted, Upload};
 use crate::three::lights::{LIST_WIDTH, LightGrid};
 use crate::three::projected::{DECAL_TEXELS, DecalGrid};
 
-pub(super) struct LightTextures {
+#[doc(hidden)]
+pub struct LightTextures {
     pub records: wgpu::Texture,
     pub indices: wgpu::Texture,
     pub records_view: wgpu::TextureView,

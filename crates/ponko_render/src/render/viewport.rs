@@ -12,7 +12,7 @@ use crate::color::Color;
 /// `height`. [`Viewport::FULL`] (the default) is the whole window.
 ///
 /// Fractions keep a layout when the window is resized: a left half stays a
-/// left half. Each camera has one ([`d2::Camera::rect`](crate::d2::Camera::rect),
+/// left half. Each camera has one (`d2::Camera::rect`,
 /// `d3::Camera::rect`), and its screen and world conversions, picking and
 /// aspect ratio follow it. Holding one costs nothing.
 ///
@@ -114,7 +114,7 @@ impl Viewport {
     }
 
     /// Whether window point `point` (logical pixels, as
-    /// [`Input::mouse_pos`](crate::input::Input::mouse_pos)) is inside, in a
+    /// `Input::mouse_pos`) is inside, in a
     /// window of `window` logical pixels.
     ///
     /// ```
@@ -130,7 +130,8 @@ impl Viewport {
 
     /// Whether it covers the whole window (to the nearest pixel of a
     /// 16k-wide one).
-    pub(crate) fn is_full(&self) -> bool {
+    #[doc(hidden)]
+    pub fn is_full(&self) -> bool {
         let close = |a: f32, b: f32| (a - b).abs() < 1.0 / 16384.0;
         close(self.x, 0.0) && close(self.y, 0.0) && close(self.width, 1.0) && close(self.height, 1.0)
     }
@@ -138,7 +139,8 @@ impl Viewport {
     /// The rectangle in physical pixels of a `size` window, snapped to whole
     /// pixels and kept inside it: `[x, y, width, height]`, at least 1 x 1
     /// (a viewport that covers less than a pixel still draws one).
-    pub(crate) fn physical(&self, size: [u32; 2]) -> [u32; 4] {
+    #[doc(hidden)]
+    pub fn physical(&self, size: [u32; 2]) -> [u32; 4] {
         let [w, h] = [size[0].max(1) as f32, size[1].max(1) as f32];
         // A broken (NaN or infinite) number: the window's edge.
         let or = |v: f32, default: f32| if v.is_finite() { v } else { default };
@@ -154,7 +156,7 @@ impl Viewport {
 
 /// Which views draw something: one bit per layer, 32 layers. As a component on
 /// an entity it says which layers the entity is on; as a camera's
-/// [`layers`](crate::d2::Camera::layers) it says which layers that camera
+/// `layers` it says which layers that camera
 /// draws.
 ///
 /// A camera draws what shares at least one layer with it.
@@ -167,9 +169,9 @@ impl Viewport {
 ///
 /// In 3D it applies to `Model`s (plain, skinned
 /// and in a `LodGroup`): a model a camera doesn't
-/// draw still casts its shadow there. 2D [`Sprite`](crate::d2::Sprite)
+/// draw still casts its shadow there. 2D `Sprite`
 /// entities take it too, and sprites drawn with calls take theirs from
-/// [`Graphics::set_layers`](crate::gfx::Graphics::set_layers). Checking it
+/// `Graphics::set_layers`. Checking it
 /// costs one AND per model or sprite batch and camera.
 ///
 /// In scene files it's `"RenderLayers": 2` (the bits).
@@ -252,7 +254,8 @@ impl RenderLayers {
 /// window, its layers and its clear color.
 #[derive(Debug, Clone, Copy)]
 #[cfg_attr(not(feature = "window"), allow(dead_code))]
-pub(crate) struct Camera2DFrame {
+#[doc(hidden)]
+pub struct Camera2DFrame {
     pub view_proj: glam::Mat4,
     pub rect: Viewport,
     pub layers: u32,

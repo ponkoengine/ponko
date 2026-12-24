@@ -6,7 +6,8 @@ use crate::color::Color;
 /// One 3D line as the GPU reads it (32 bytes).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
-pub(crate) struct LineInstance {
+#[doc(hidden)]
+pub struct LineInstance {
     pub a: [f32; 3],
     /// In pixels.
     pub width: f32,
@@ -20,7 +21,8 @@ pub(crate) struct LineInstance {
 /// cameras (the window's cameras draw those as screen text).
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(not(feature = "3d"), allow(dead_code))]
-pub(crate) struct GpuLabel {
+#[doc(hidden)]
+pub struct GpuLabel {
     pub at: glam::Vec3,
     pub color: Color,
     /// In pixels.
@@ -42,7 +44,8 @@ pub(crate) struct GpuLabel {
 /// alpha to coverage then (`render::debug_lines`). Cleared each frame,
 /// capacity kept.
 #[derive(Default, Debug)]
-pub(crate) struct GpuLines {
+#[doc(hidden)]
+pub struct GpuLines {
     pub tested: Vec<LineInstance>,
     pub tested_blended: Vec<LineInstance>,
     pub top: Vec<LineInstance>,
@@ -59,12 +62,14 @@ pub(crate) struct GpuLines {
 impl GpuLines {
     /// No line or label this frame.
     #[cfg_attr(not(feature = "3d"), allow(dead_code))]
-    pub(crate) fn is_empty(&self) -> bool {
+    #[doc(hidden)]
+    pub fn is_empty(&self) -> bool {
         self.lists().iter().all(|l| l.is_empty()) && self.labels.is_empty()
     }
 
     #[cfg_attr(not(feature = "3d"), allow(dead_code))]
-    pub(crate) fn clear(&mut self) {
+    #[doc(hidden)]
+    pub fn clear(&mut self) {
         self.tested.clear();
         self.tested_blended.clear();
         self.top.clear();
@@ -76,19 +81,22 @@ impl GpuLines {
 
     /// The four lists of lines, in the order they are drawn.
     #[cfg_attr(not(feature = "3d"), allow(dead_code))]
-    pub(crate) fn lists(&self) -> [&[LineInstance]; 4] {
+    #[doc(hidden)]
+    pub fn lists(&self) -> [&[LineInstance]; 4] {
         [&self.tested, &self.tested_blended, &self.top, &self.top_blended]
     }
 
     /// How many lines there are.
     #[cfg_attr(not(feature = "3d"), allow(dead_code))]
-    pub(crate) fn line_count(&self) -> usize {
+    #[doc(hidden)]
+    pub fn line_count(&self) -> usize {
         self.lists().iter().map(|l| l.len()).sum()
     }
 
     /// Adds `other`'s lines (not its labels: those are the main camera's).
     #[cfg_attr(not(feature = "3d"), allow(dead_code))]
-    pub(crate) fn extend_lines(&mut self, other: &GpuLines) {
+    #[doc(hidden)]
+    pub fn extend_lines(&mut self, other: &GpuLines) {
         self.tested.extend_from_slice(&other.tested);
         self.tested_blended.extend_from_slice(&other.tested_blended);
         self.top.extend_from_slice(&other.top);

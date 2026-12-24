@@ -1,4 +1,5 @@
 //! Punctual lights and retained, conservative CPU froxel lists.
+
 use super::collect::{frustum_planes, sphere_touches_box, sphere_visible};
 use super::shadow_atlas::{MIN_TILE, Tile, fit, floor_pow2, pack, round_pow2};
 use super::{Camera3D, Transform3D, linear};
@@ -9,7 +10,8 @@ use ponko_ecs::{Component, Entity, Without, World};
 
 /// The lights that shine: every pass over them uses it, so a light has the
 /// same number in each.
-type Shown = Without<Hidden>;
+#[doc(hidden)]
+pub type Shown = Without<Hidden>;
 
 /// Omnidirectional light at its entity's [`Transform3D::position`].
 ///
@@ -135,16 +137,20 @@ pub const LIGHT_SHADOW_SIZE: u32 = 1024;
 /// ```
 pub const LIGHT_SHADOW_ATLAS_SIZE: u32 = 4096;
 /// Smallest and largest point or spot light shadow view a game may ask for.
-pub(crate) const MIN_LIGHT_SHADOW_RESOLUTION: u32 = 128;
-pub(crate) const MAX_LIGHT_SHADOW_RESOLUTION: u32 = 2048;
+#[doc(hidden)]
+pub const MIN_LIGHT_SHADOW_RESOLUTION: u32 = 128;
+#[doc(hidden)]
+pub const MAX_LIGHT_SHADOW_RESOLUTION: u32 = 2048;
 
-pub(crate) const GRID: [usize; 3] = [16, 9, 24];
+#[doc(hidden)]
+pub const GRID: [usize; 3] = [16, 9, 24];
 /// How far outside a view a light still counts as near it, as a share of its
 /// distance to the camera: about 11 degrees of turning.
 const NEAR_VIEW: f32 = 0.2;
 /// Seconds a light on screen takes to lose its shadow to a nearer one, or to
 /// gain one.
-pub(crate) const SHADOW_FADE: f32 = 0.25;
+#[doc(hidden)]
+pub const SHADOW_FADE: f32 = 0.25;
 const CELLS: usize = GRID[0] * GRID[1] * GRID[2];
 pub(crate) const LIST_WIDTH: usize = 1024;
 
@@ -156,7 +162,8 @@ pub(super) struct PhotometricLight;
 /// Four RGBA32Float texels, one row per light.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-pub(crate) struct GpuLight {
+#[doc(hidden)]
+pub struct GpuLight {
     pub position_range: [f32; 4],
     /// Linear, times the intensity. w: how far its shadow is faded out (0:
     /// all of it, 1: none), while it passes to or from another light.
@@ -167,7 +174,8 @@ pub(crate) struct GpuLight {
 
 /// What a [`LightGrid`] may give the shadowed lights.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct LightShadows {
+#[doc(hidden)]
+pub struct LightShadows {
     /// How many shadow views, all lights together (0: none).
     pub budget: usize,
     /// The widest tile, in texels.
@@ -216,7 +224,8 @@ impl Candidate {
 }
 
 #[derive(Default)]
-pub(crate) struct LightGrid {
+#[doc(hidden)]
+pub struct LightGrid {
     pub lights: Vec<GpuLight>,
     /// World to each light shadow view's clip space: a spot light's one
     /// view, or a point light's six faces (+X, -X, +Y, -Y, +Z, -Z).
@@ -263,7 +272,7 @@ impl LightGrid {
     /// Lists the lights each cluster sees. Shadowed lights nearest the
     /// camera also get shadow views, up to `budget` of them (0: none), each
     /// a tile of an `atlas`² shadow atlas up to `size` texels wide.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn collect(&mut self, world: &mut World, camera: &Camera3D, budget: usize, size: u32, atlas: u32) {
         let shadows = LightShadows {
             budget,
@@ -767,7 +776,8 @@ impl PointLight3D {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+#[doc(hidden)]
+pub mod tests {
     use super::*;
     use crate::three::test_alloc;
     use glam::vec3;

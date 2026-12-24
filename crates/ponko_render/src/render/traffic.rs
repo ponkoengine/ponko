@@ -14,7 +14,8 @@ use super::GpuUploads;
 /// What an upload is for: the field of [`GpuUploads`] it counts into.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(not(feature = "3d"), allow(dead_code))]
-pub(crate) enum Upload {
+#[doc(hidden)]
+pub enum Upload {
     /// Per-frame 3D model records (transforms and colors).
     Instances,
     /// 2D sprite records.
@@ -41,7 +42,7 @@ thread_local! {
     static COUNTS: Cell<GpuUploads> = const { Cell::new(GpuUploads::ZERO) };
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 thread_local! {
     /// Upload calls: `write_buffer`, `write_texture`, `create_buffer_init`.
     /// In `wgpu` each write makes and maps a staging buffer of its own.
@@ -50,8 +51,9 @@ thread_local! {
 
 /// The upload calls since the last call on this thread, by [`Upload`] kind
 /// (indexed `kind as usize`), which are then reset.
-#[cfg(all(test, feature = "3d"))]
-pub(crate) fn take_writes() -> [u32; 10] {
+#[cfg(all(any(test, feature = "test-support"), feature = "3d"))]
+#[doc(hidden)]
+pub fn take_writes() -> [u32; 10] {
     WRITES.with(|w| w.replace([0; 10]))
 }
 
@@ -64,7 +66,7 @@ fn count(f: impl FnOnce(&mut GpuUploads)) {
 }
 
 fn add(kind: Upload, bytes: u64) {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     WRITES.with(|w| {
         let mut writes = w.get();
         writes[kind as usize] += 1;
@@ -105,7 +107,8 @@ fn created(size: u64) {
 /// old one (bind groups, a [`Mirror`]) anew: the old one is dropped. When
 /// `needed` is more than `most`, `capacity` ends below it: the caller
 /// draws only what fits, and says so (see [`too_big`]).
-pub(crate) fn outgrown(capacity: &mut usize, needed: usize, most: usize) -> bool {
+#[doc(hidden)]
+pub fn outgrown(capacity: &mut usize, needed: usize, most: usize) -> bool {
     if needed <= *capacity {
         return false;
     }
@@ -131,7 +134,8 @@ pub(crate) fn most_bytes(device: &wgpu::Device, usage: wgpu::BufferUsages) -> us
 
 /// Says `message` where a developer sees it on every platform: stderr,
 /// or the browser's console (stderr goes nowhere there).
-pub(crate) fn warn(message: &str) {
+#[doc(hidden)]
+pub fn warn(message: &str) {
     ponko_base::messages::say_plain(ponko_base::messages::Level::Warn, None, message);
 }
 
@@ -139,7 +143,7 @@ pub(crate) fn warn(message: &str) {
 /// `most` this device's buffers hold, and what is drawn instead (`then`).
 /// The caller reports once until it fits again, not every frame.
 pub(crate) fn too_big(what: &str, needed: usize, most: usize, then: &str) {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     TOO_BIG.with(|c| c.set(c.get() + 1));
     warn(&format!(
         "ponko: {what} need {needed} bytes, more than this GPU's buffers hold ({most}); {then}"
@@ -149,22 +153,24 @@ pub(crate) fn too_big(what: &str, needed: usize, most: usize, then: &str) {
 /// Like [`too_big`], for a count that isn't bytes: `what` are `needed`,
 /// more than the `most` the device takes at once.
 #[cfg_attr(not(feature = "3d"), allow(dead_code))]
-pub(crate) fn too_many(what: &str, needed: u64, most: u64, then: &str) {
-    #[cfg(test)]
+#[doc(hidden)]
+pub fn too_many(what: &str, needed: u64, most: u64, then: &str) {
+    #[cfg(any(test, feature = "test-support"))]
     TOO_BIG.with(|c| c.set(c.get() + 1));
     warn(&format!(
         "ponko: {what}: {needed}, more than this GPU takes at once ({most}); {then}"
     ));
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 thread_local! {
     static TOO_BIG: Cell<u32> = const { Cell::new(0) };
 }
 
 /// The [`too_big`] reports since the last call on this thread.
-#[cfg(all(test, feature = "3d"))]
-pub(crate) fn take_too_big() -> u32 {
+#[cfg(all(any(test, feature = "test-support"), feature = "3d"))]
+#[doc(hidden)]
+pub fn take_too_big() -> u32 {
     TOO_BIG.with(|c| c.replace(0))
 }
 
@@ -177,7 +183,8 @@ pub(crate) fn reallocated() {
 /// Counted uploads and buffer creations: `device.new_buffer(&desc)` for
 /// `create_buffer`, `device.uploading(kind).create_buffer_init(&desc)`,
 /// and `queue.uploading(kind).write_buffer(..)` / `.write_texture(..)`.
-pub(crate) trait Counted {
+#[doc(hidden)]
+pub trait Counted {
     /// This device or queue, counting what it uploads as `kind`.
     fn uploading(&self, kind: Upload) -> Uploading<'_, Self> {
         Uploading { to: self, kind }
@@ -187,7 +194,8 @@ impl Counted for wgpu::Device {}
 impl Counted for wgpu::Queue {}
 
 /// A device or queue whose uploads count as one kind.
-pub(crate) struct Uploading<'a, T: ?Sized> {
+#[doc(hidden)]
+pub struct Uploading<'a, T: ?Sized> {
     to: &'a T,
     kind: Upload,
 }
@@ -210,7 +218,7 @@ impl Uploading<'_, wgpu::Queue> {
         }
         // wgpu's own allocations (a staging buffer a write) aren't the
         // caller's: tests that count a module's allocations leave them out.
-        #[cfg(all(test, feature = "3d"))]
+        #[cfg(all(any(test, feature = "test-support"), feature = "3d"))]
         let _wgpu = crate::three::test_alloc::unmarked();
         // Lands at the next submission: what is held must go first.
         submit_held();
@@ -246,7 +254,8 @@ impl Uploading<'_, wgpu::Queue> {
 /// its own (one staging buffer for it costs little next to its bytes, and
 /// they aren't copied twice), unless its buffer already has batched writes
 /// this frame: it then joins them, to land after them.
-pub(crate) const BATCHED_WRITE_BYTES: usize = 64 * 1024;
+#[doc(hidden)]
+pub const BATCHED_WRITE_BYTES: usize = 64 * 1024;
 
 /// A frame's small buffer writes, gathered into one upload.
 ///
@@ -271,7 +280,8 @@ pub(crate) const BATCHED_WRITE_BYTES: usize = 64 * 1024;
 /// formats of single-texel blocks join it too.
 #[derive(Default)]
 #[cfg_attr(not(feature = "3d"), allow(dead_code))]
-pub(crate) struct WriteBatch {
+#[doc(hidden)]
+pub struct WriteBatch {
     bytes: Vec<u8>,
     copies: Vec<BatchedCopy>,
     staging: Option<wgpu::Buffer>,
@@ -322,7 +332,8 @@ thread_local! {
 /// `false` (and `batch` dropped) when a batch is already gathering here:
 /// the outer one takes the writes.
 #[cfg_attr(not(feature = "3d"), allow(dead_code))]
-pub(crate) fn begin_batch(batch: WriteBatch) -> bool {
+#[doc(hidden)]
+pub fn begin_batch(batch: WriteBatch) -> bool {
     BATCH.with(|b| {
         let mut b = b.borrow_mut();
         if b.is_some() {
@@ -335,7 +346,8 @@ pub(crate) fn begin_batch(batch: WriteBatch) -> bool {
 
 /// Stops gathering this thread's writes and gives the batch back.
 #[cfg_attr(not(feature = "3d"), allow(dead_code))]
-pub(crate) fn end_batch() -> WriteBatch {
+#[doc(hidden)]
+pub fn end_batch() -> WriteBatch {
     BATCH.with(|b| b.borrow_mut().take()).unwrap_or_default()
 }
 
@@ -492,7 +504,8 @@ impl WriteBatch {
     /// buffers are held (see [`hold`]): then each upload of the hold goes
     /// after the last one in the staging buffer, as copies of earlier ones
     /// wait in held buffers.
-    pub(crate) fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+    #[doc(hidden)]
+    pub fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
         if self.copies.is_empty() {
             self.bytes.clear();
             return;
@@ -534,12 +547,14 @@ impl WriteBatch {
     }
 
     /// Whether uploaded writes wait for [`record`](Self::record).
-    pub(crate) fn has_copies(&self) -> bool {
+    #[doc(hidden)]
+    pub fn has_copies(&self) -> bool {
         !self.copies.is_empty()
     }
 
     /// Records the uploaded writes' copies into place, first in `encoder`.
-    pub(crate) fn record(&mut self, encoder: &mut wgpu::CommandEncoder) {
+    #[doc(hidden)]
+    pub fn record(&mut self, encoder: &mut wgpu::CommandEncoder) {
         if let Some(staging) = &self.staging {
             for copy in &self.copies {
                 match &copy.to {
@@ -617,7 +632,8 @@ thread_local! {
 /// records); one that cannot (unaligned, a compressed texture's, made
 /// outside a batch) submits what is held first.
 #[cfg_attr(not(feature = "3d"), allow(dead_code))]
-pub(crate) fn hold(queue: &wgpu::Queue) {
+#[doc(hidden)]
+pub fn hold(queue: &wgpu::Queue) {
     HELD.with(|held| {
         let mut held = held.borrow_mut();
         held.queue = Some(queue.clone());
@@ -637,7 +653,8 @@ fn held_generation() -> Option<u64> {
 
 /// Submits `buffers`, or holds them after the ones held (see [`hold`]).
 #[cfg_attr(not(feature = "3d"), allow(dead_code))]
-pub(crate) fn submit(queue: &wgpu::Queue, buffers: impl IntoIterator<Item = wgpu::CommandBuffer>) {
+#[doc(hidden)]
+pub fn submit(queue: &wgpu::Queue, buffers: impl IntoIterator<Item = wgpu::CommandBuffer>) {
     let buffers = HELD.with(|h| {
         let mut h = h.borrow_mut();
         if h.queue.is_none() {
@@ -660,7 +677,8 @@ pub(crate) fn submit(queue: &wgpu::Queue, buffers: impl IntoIterator<Item = wgpu
 /// after it, in the frame's first buffer); writes made on their own land
 /// first anyway, at its submission.
 #[cfg_attr(not(feature = "3d"), allow(dead_code))]
-pub(crate) fn submit_copy(
+#[doc(hidden)]
+pub fn submit_copy(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     label: Option<&str>,
@@ -694,7 +712,8 @@ fn submit_held() {
 /// Ends the hold: submits what is held, in one submission. Gives the
 /// command buffers and submissions made since [`hold`].
 #[cfg_attr(not(feature = "3d"), allow(dead_code))]
-pub(crate) fn release() -> (usize, u32) {
+#[doc(hidden)]
+pub fn release() -> (usize, u32) {
     submit_held();
     HELD.with(|h| {
         let mut h = h.borrow_mut();
@@ -838,7 +857,8 @@ fn init_mapped(device: &wgpu::Device, desc: &wgpu::util::BufferInitDescriptor<'_
 }
 
 /// `Device::create_buffer`, counted.
-pub(crate) trait NewBuffer {
+#[doc(hidden)]
+pub trait NewBuffer {
     fn new_buffer(&self, desc: &wgpu::BufferDescriptor<'_>) -> wgpu::Buffer;
 }
 impl NewBuffer for wgpu::Device {
@@ -860,7 +880,8 @@ impl NewBuffer for wgpu::Device {
 /// took 0.56 ms uncapped (241 writes), 0.37 ms with 64 writes a list,
 /// 0.27 ms with 32 and 0.17 ms with 16 (37 writes), for 98, 208, 264 and
 /// 292 KB uploaded. A few changes still upload only themselves.
-pub(crate) const MAX_WRITES: usize = 16;
+#[doc(hidden)]
+pub const MAX_WRITES: usize = 16;
 
 /// [`MAX_WRITES`] while a [`WriteBatch`] gathers the writes (see
 /// [`gathering`]): a write is then a copy command from the batch's one
@@ -870,7 +891,8 @@ pub(crate) const MAX_WRITES: usize = 16;
 /// models enter and leave the views) 16 writes a list uploaded about 2.4 MB
 /// a frame for 75 KB of changes.
 #[cfg(feature = "3d")]
-pub(crate) const MAX_BATCHED_WRITES: usize = 128;
+#[doc(hidden)]
+pub const MAX_BATCHED_WRITES: usize = 128;
 
 /// Whether a [`WriteBatch`] gathers this thread's writes (see
 /// [`begin_batch`]).
@@ -886,7 +908,8 @@ const SKIP_PAGES: usize = 64;
 /// be read back to check that it holds what the mirror says
 /// (`Renderer3D::check_mirrors`); otherwise none.
 #[cfg_attr(not(feature = "3d"), allow(dead_code))]
-pub(crate) const MIRRORED: wgpu::BufferUsages = if cfg!(test) {
+#[doc(hidden)]
+pub const MIRRORED: wgpu::BufferUsages = if cfg!(any(test, feature = "test-support")) {
     wgpu::BufferUsages::COPY_SRC
 } else {
     wgpu::BufferUsages::empty()
@@ -899,7 +922,8 @@ pub(crate) const MIRRORED: wgpu::BufferUsages = if cfg!(test) {
 /// anew), or the next writes would be skipped against the old contents.
 #[derive(Default)]
 #[cfg_attr(not(feature = "3d"), allow(dead_code))]
-pub(crate) struct Mirror {
+#[doc(hidden)]
+pub struct Mirror {
     bytes: Vec<u8>,
     /// Scratch for `sync_capped`: the runs of changed pages, and the gaps
     /// between them.
@@ -1083,7 +1107,8 @@ impl Mirror {
 /// forgotten in the same step, so no write is ever skipped against
 /// contents a replaced buffer held.
 #[cfg_attr(not(feature = "3d"), allow(dead_code))]
-pub(crate) struct Synced {
+#[doc(hidden)]
+pub struct Synced {
     buffer: wgpu::Buffer,
     mirror: Mirror,
     /// How many bytes it holds.
@@ -1184,7 +1209,7 @@ impl Synced {
     }
 }
 
-#[cfg(all(test, feature = "3d"))]
+#[cfg(all(any(test, feature = "test-support"), feature = "3d"))]
 impl Mirror {
     /// What the buffer holds, as far as this mirror knows.
     pub fn bytes(&self) -> &[u8] {
@@ -1208,7 +1233,7 @@ impl Mirror {
     }
 }
 
-#[cfg(all(test, feature = "3d"))]
+#[cfg(all(any(test, feature = "test-support"), feature = "3d"))]
 impl Synced {
     /// See [`Mirror::check`].
     pub fn check(&self, device: &wgpu::Device, queue: &wgpu::Queue) {
@@ -1217,14 +1242,9 @@ impl Synced {
 }
 
 /// Reads `len` bytes of `buffer` from `at` back from the GPU.
-#[cfg(all(test, feature = "3d"))]
-pub(crate) fn read_back(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    buffer: &wgpu::Buffer,
-    at: u64,
-    len: u64,
-) -> Vec<u8> {
+#[cfg(all(any(test, feature = "test-support"), feature = "3d"))]
+#[doc(hidden)]
+pub fn read_back(device: &wgpu::Device, queue: &wgpu::Queue, buffer: &wgpu::Buffer, at: u64, len: u64) -> Vec<u8> {
     let size = len.next_multiple_of(4);
     let readback = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("read back"),
@@ -1242,7 +1262,8 @@ pub(crate) fn read_back(
 }
 
 /// The counts since the last call on this thread, which are then reset.
-pub(crate) fn take() -> GpuUploads {
+#[doc(hidden)]
+pub fn take() -> GpuUploads {
     COUNTS.with(|c| c.replace(GpuUploads::ZERO))
 }
 

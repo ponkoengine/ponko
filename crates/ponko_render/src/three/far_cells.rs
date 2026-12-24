@@ -32,7 +32,7 @@ use crate::color::Color;
 /// however many copies it holds, on every GPU tier (WebGL2 too).
 ///
 /// Being an instance batch, the cell follows
-/// [`origin::shift`](crate::origin::shift) with every
+/// `origin::shift` with every
 /// other batch, without being built again; and as its positions are
 /// relative to its center, a cell far from the world's origin keeps its
 /// precision.
@@ -60,7 +60,8 @@ use crate::color::Color;
 /// ```
 #[derive(Clone, Debug)]
 pub struct FarCellBuilder {
-    center: Vec3,
+    #[doc(hidden)]
+    pub center: Vec3,
     /// Three corners per triangle, relative to `center`.
     corners: Vec<Vec3>,
     /// One linear colour per corner.
@@ -305,7 +306,8 @@ fn facing(normal: Vec3) -> u8 {
 #[derive(Clone, Copy, Default)]
 struct Corner {
     normal: Vec3,
-    color: [f32; 3],
+    #[doc(hidden)]
+    pub color: [f32; 3],
     weight: f32,
 }
 
@@ -406,39 +408,4 @@ fn linear(c: Color) -> [f32; 3] {
 fn srgb(c: [f32; 3]) -> Color {
     let encode = |v: f32| super::to_srgb(v.clamp(0.0, 1.0));
     Color::rgb(encode(c[0]), encode(c[1]), encode(c[2]))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::prelude::*;
-
-    #[test]
-    fn a_far_cell_batch_follows_an_origin_shift_without_being_rebuilt() {
-        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
-            let mut cell = FarCellBuilder::new(vec3(9000.0, 0.0, -4000.0));
-            cell.add(
-                &MeshData::cube(10.0),
-                Color::WHITE,
-                &[Mat4::from_translation(vec3(9010.0, 5.0, -4000.0))],
-                &[],
-            );
-            let white = ctx.gfx.default_material();
-            let mesh = ctx.gfx.create_mesh(&cell.build(1.0), white);
-            let batch = ctx.gfx.create_instance_batch(
-                mesh,
-                &[Mat4::from_translation(cell.center())],
-                crate::render::InstanceBatchOptions::default(),
-            );
-            let before = ctx.gfx.assets3d.mesh_ids.slot(mesh.id);
-            crate::origin::shift(ctx, vec3(8192.0, 0.0, -4096.0));
-            let b = ctx.gfx.assets3d.instance_batches[batch.id as usize]
-                .as_ref()
-                .expect("the batch is live");
-            let at = Mat4::from_cols_array_2d(&b.instances[0].model).w_axis.truncate();
-            assert_eq!(at, vec3(808.0, 0.0, 96.0));
-            assert_eq!(ctx.gfx.assets3d.mesh_ids.slot(mesh.id), before, "same mesh");
-            assert_eq!(b.levels[0].mesh, mesh);
-        });
-    }
 }

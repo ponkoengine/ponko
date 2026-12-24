@@ -19,7 +19,7 @@ use super::{
 /// draw: the engine guesses it from the card before the first frame, times
 /// the first frames and goes one or two lower if they take too long (see
 /// [`SceneSettings::set_auto_quality`]). Choose one yourself with
-/// [`Game::graphics_quality`](crate::game::Game::graphics_quality) or, from an
+/// `Game::graphics_quality` or, from an
 /// options menu, [`SceneSettings::set_quality`]. Either writes the fields of
 /// [`SceneSettings::lighting`] and [`SceneSettings::post`] in the table and
 /// leaves the others alone. A preset holds no settings of its own: change
@@ -137,7 +137,8 @@ impl GraphicsQuality {
     }
 
     /// The settings this preset writes.
-    fn preset(self) -> Preset {
+    #[doc(hidden)]
+    pub fn preset(self) -> Preset {
         let low = Preset {
             render_scale: 0.67,
             sharpen: 0.5,
@@ -232,8 +233,10 @@ impl GraphicsQuality {
 /// The part of [`SceneSettings`] presets write to.
 #[derive(Clone, Copy)]
 struct Written {
-    lighting: Lighting,
-    post: Post,
+    #[doc(hidden)]
+    pub lighting: Lighting,
+    #[doc(hidden)]
+    pub post: Post,
 }
 
 impl Written {
@@ -256,8 +259,9 @@ macro_rules! preset {
         /// The settings a preset writes. Private: the settings themselves
         /// live in [`Lighting`] and [`Post`].
         #[derive(Debug, Clone, Copy, PartialEq)]
-        pub(crate) struct Preset {
-            $(pub(crate) $field: $kind,)*
+        #[doc(hidden)]
+        pub struct Preset {
+            $(#[doc(hidden)] pub $field: $kind,)*
         }
 
         impl Preset {
@@ -367,7 +371,7 @@ impl SceneSettings {
     /// game starts with the new preset, one without it draws with 2x where
     /// the GPU has that, and one with it smooths its edges with FXAA (see
     /// [`Post::msaa`]). To start with a preset, use
-    /// [`Game::graphics_quality`](crate::game::Game::graphics_quality).
+    /// `Game::graphics_quality`.
     ///
     /// ```no_run
     /// # use ponko::prelude::*;
@@ -392,7 +396,8 @@ impl SceneSettings {
 
     /// From preset `was` to `quality`, keeping the fields that aren't as
     /// `was` wrote them.
-    pub(super) fn move_quality(&mut self, was: GraphicsQuality, quality: GraphicsQuality) {
+    #[doc(hidden)]
+    pub fn move_quality(&mut self, was: GraphicsQuality, quality: GraphicsQuality) {
         let mut written = Written::of(self);
         quality.preset().write_over(was.preset(), &mut written);
         written.put(self);
@@ -440,7 +445,8 @@ impl SceneSettings {
 
     /// The lighting and post settings with every field a preset writes as
     /// the renderer uses it (see [`clamp_quality`](Self::clamp_quality)).
-    pub(crate) fn clamped_quality(&self) -> (Lighting, Post) {
+    #[doc(hidden)]
+    pub fn clamped_quality(&self) -> (Lighting, Post) {
         let mut written = Written::of(self);
         Preset::read(&written).write(&mut written);
         (written.lighting, written.post)
@@ -719,46 +725,6 @@ mod tests {
         assert_eq!(q.light_shadow_resolution, 128);
         assert_eq!(q.light_shadow_atlas, 4096);
         assert_eq!((q.ao_slices, q.ao_steps), (1, 16));
-    }
-
-    #[test]
-    fn applying_a_preset_and_reading_it_back_round_trips() {
-        crate::game::Game::new("quality", 64, 64).run_headless_with(0, |ctx| {
-            assert_eq!(ctx.scene3d.quality(), Some(GraphicsQuality::High));
-            for q in [
-                GraphicsQuality::Ultra,
-                GraphicsQuality::Low,
-                GraphicsQuality::High,
-                GraphicsQuality::Medium,
-            ] {
-                ctx.scene3d.set_quality(q);
-                assert_eq!(ctx.scene3d.quality(), Some(q));
-                let p = q.preset();
-                let s = &ctx.scene3d;
-                assert_eq!(s.post.render_scale, p.render_scale);
-                assert_eq!(s.lighting.shadow_resolution, p.shadow_resolution);
-                assert_eq!(s.post.ambient_occlusion.enabled, p.ambient_occlusion);
-                assert_eq!(s.post.ao_half_resolution, p.ao_half_resolution);
-                assert_eq!(s.post.ao_temporal, p.ao_temporal);
-                assert_eq!(s.post.ssr, p.ssr);
-                assert_eq!(s.post.ssr_thin_objects, p.ssr_thin_objects);
-                assert_eq!(s.lighting.gi.enabled, p.gi);
-            }
-        });
-    }
-
-    #[test]
-    fn tweaks_after_a_preset_stick_and_make_it_custom() {
-        crate::game::Game::new("quality", 64, 64).run_headless_with(0, |ctx| {
-            ctx.scene3d.post.ambient_occlusion.radius = 3.5;
-            ctx.scene3d.set_quality(GraphicsQuality::High);
-            assert_eq!(
-                ctx.scene3d.post.ambient_occlusion.radius, 3.5,
-                "settings outside the preset stay"
-            );
-            ctx.scene3d.lighting.shadow_cascades = 2;
-            assert_eq!(ctx.scene3d.quality(), None);
-        });
     }
 
     #[test]

@@ -1,4 +1,5 @@
 //! Animation tracks and allocation-free steady-state pose sampling.
+
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
@@ -147,7 +148,8 @@ impl AnimationTrack {
         let part = |k: usize| most(&mut self.values.iter().skip(k).step_by(3));
         part(1) + (part(0) + part(2)) * longest * (4.0 / 27.0)
     }
-    pub(super) fn sample(&self, time: f32, rotation: bool) -> Vec4 {
+    #[doc(hidden)]
+    pub fn sample(&self, time: f32, rotation: bool) -> Vec4 {
         let end = self.times.partition_point(|t| *t <= time);
         if end == 0 {
             return self.value(0);
@@ -184,7 +186,8 @@ impl AnimationTrack {
 impl AnimationTrack {
     /// What it does from `start` to `end`, from 0 on. `turns`: it is a
     /// rotation.
-    pub(crate) fn part(&self, start: f32, end: f32, turns: bool) -> Self {
+    #[doc(hidden)]
+    pub fn part(&self, start: f32, end: f32, turns: bool) -> Self {
         let cubic = self.interpolation() == Interpolation::CubicSpline;
         let mut times = vec![0.0];
         let mut values = Vec::new();
@@ -246,7 +249,8 @@ impl AnimationTrack {
 }
 impl JointAnimation {
     /// Puts what it has keys for at `time` into `pose`; the rest stays.
-    pub(super) fn write(&self, time: f32, pose: &mut crate::d3::Transform) {
+    #[doc(hidden)]
+    pub fn write(&self, time: f32, pose: &mut crate::d3::Transform) {
         if let Some(t) = &self.translation {
             pose.position = t.sample(time, false).truncate();
         }
@@ -443,7 +447,7 @@ pub enum AnimatedProperty {
     /// Whether joint `.0` of the skeleton shows (x at least 0.5) or is
     /// hidden with everything under it, as glTF's `KHR_node_visibility`
     /// has it: what hangs from it isn't drawn, and lights and models
-    /// attached to it with [`AttachToJoint`](crate::anim::AttachToJoint)
+    /// attached to it with `AttachToJoint`
     /// go out. See [`Skeleton::joint_visible`].
     JointVisible(usize),
     /// A value of a material. Materials are shared: every model drawn with
@@ -493,13 +497,15 @@ static MATERIAL_CLIPS: AtomicUsize = AtomicUsize::new(0);
 
 /// How many clips were replaced by newer ones from their changed files: what
 /// was worked out from clips holds for as long as this stays.
-pub(super) fn reloads() -> u64 {
+#[doc(hidden)]
+pub fn reloads() -> u64 {
     RELOADS.load(Ordering::Relaxed)
 }
 static RELOADS: AtomicU64 = AtomicU64::new(0);
 
 /// Whether a live clip animates a material.
-pub(crate) fn any_material_clips() -> bool {
+#[doc(hidden)]
+pub fn any_material_clips() -> bool {
     MATERIAL_CLIPS.load(Ordering::Relaxed) > 0
 }
 
@@ -589,7 +595,7 @@ struct Binding {
 
 /// Cheaply cloned, shared animation data. A clip loaded from a file plays
 /// the file's new version in every clone when the file is exported again
-/// while the game runs ([hot reload](crate::game::Game::hot_reload)); one
+/// while the game runs (hot reload); one
 /// changed with a `with_*` method is a clip of its own. Sampling clamps time; for looping
 /// use `time.rem_euclid(clip.duration())` when duration is positive.
 /// The first sample on each distinct joint list allocates a name mapping, kept
@@ -616,18 +622,21 @@ impl AnimationClip {
 
     /// Makes this clip, and every clone of it (those in animation graphs
     /// too), play what `new` holds: its file was exported again.
-    pub(crate) fn replace(&self, new: AnimationClip) {
+    #[doc(hidden)]
+    pub fn replace(&self, new: AnimationClip) {
         // Nobody else sets it: reloads run on the game's thread.
         let _ = self.data().newer.set(new.0);
         RELOADS.fetch_add(1, Ordering::Relaxed);
     }
 
     /// Whether `other` is a clone of this clip.
-    pub(super) fn is(&self, other: &AnimationClip) -> bool {
+    #[doc(hidden)]
+    pub fn is(&self, other: &AnimationClip) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
     }
 
-    pub(crate) fn source_joints(&self) -> &Arc<[SkeletonJoint]> {
+    #[doc(hidden)]
+    pub fn source_joints(&self) -> &Arc<[SkeletonJoint]> {
         &self.data().joints
     }
     /// Makes a clip from tracks for `source`. Duration is the last key time.
@@ -748,8 +757,8 @@ impl AnimationClip {
     }
 
     /// Whether it starts over at its end where nothing else is asked for:
-    /// in an [`AnimationState`](crate::anim::AnimationState), and when a
-    /// [`CharacterAnimator`](crate::anim::CharacterAnimator) or a
+    /// in an `AnimationState`, and when a
+    /// `CharacterAnimator` or a
     /// [`GltfAnimation`](crate::d3::GltfAnimation) plays it. It does unless
     /// [`with_looping`](Self::with_looping) or the [import
     /// settings](crate::import) of its file say otherwise.
@@ -775,7 +784,7 @@ impl AnimationClip {
     }
 
     /// What happens in it, such as a step or a hit, which every state that
-    /// plays it reports: said in the [import settings](crate::import) of its
+    /// plays it reports: said in the import settings of its
     /// file or [with it](Self::with_events).
     #[must_use]
     pub fn events(&self) -> &[AnimationEvent] {

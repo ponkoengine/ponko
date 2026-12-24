@@ -221,7 +221,7 @@ impl Rig {
 fn diagonal_cutout(rig: &mut Rig) {
     let shader =
         rig.shader("fn surface(s: Surface) -> Surface { var o = s; o.alpha = s.uv.x + s.uv.y - 0.5; return o; }");
-    let desc = MaterialDesc {
+    let desc = literal!(MaterialDesc {
         color: Color::rgb(0.0, 0.0, 0.0),
         emissive: Color::WHITE,
         roughness: 1.0,
@@ -229,7 +229,7 @@ fn diagonal_cutout(rig: &mut Rig) {
         shader: Some(shader),
         double_sided: true,
         ..Default::default()
-    };
+    });
     let plane = rig.mesh(&MeshData::plane(1.0), desc);
     rig.ctx.world.spawn((
         Transform3D {

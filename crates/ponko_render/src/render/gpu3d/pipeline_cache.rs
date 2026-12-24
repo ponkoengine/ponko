@@ -32,14 +32,15 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use super::ShaderPipelines;
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 use super::ShaderVariant;
 use crate::render::PipelineStats;
 
 /// The optional parts of the engine's code a material shader is composed
 /// with: whichever the device has room for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) struct Features {
+#[doc(hidden)]
+pub struct Features {
     pub decals: bool,
     pub gi: bool,
     /// Per-model storage buffers (`items` in `vertex`).
@@ -66,7 +67,8 @@ pub(crate) struct Features {
 /// Which shader module a set is built from: the game's code and the
 /// engine parts composed around it. Equal keys compose equal modules.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub(crate) struct ModuleKey {
+#[doc(hidden)]
+pub struct ModuleKey {
     /// The game's WGSL as given (empty for the built-in shader).
     pub source: Arc<str>,
     pub features: Features,
@@ -74,7 +76,8 @@ pub(crate) struct ModuleKey {
 
 /// What a set's pipelines draw into.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) struct TargetKey {
+#[doc(hidden)]
+pub struct TargetKey {
     pub color: wgpu::TextureFormat,
     pub depth: wgpu::TextureFormat,
     pub velocity: wgpu::TextureFormat,
@@ -83,7 +86,8 @@ pub(crate) struct TargetKey {
 
 /// One pipeline set: a module drawn into one kind of target.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub(crate) struct SetKey {
+#[doc(hidden)]
+pub struct SetKey {
     pub module: ModuleKey,
     pub targets: TargetKey,
 }
@@ -91,16 +95,18 @@ pub(crate) struct SetKey {
 /// One variant of one set: everything that decides a material pipeline,
 /// with the pass's [`PipelineRole`](super::PipelineRole). Names a built
 /// variant when listing the cache ([`MaterialCache::built_keys`]).
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub(crate) struct PipelineKey {
+#[doc(hidden)]
+pub struct PipelineKey {
     pub set: SetKey,
     pub variant: ShaderVariant,
 }
 
 /// Counters the sets and the renderer add to, from any recording thread.
 #[derive(Default)]
-pub(crate) struct Counters {
+#[doc(hidden)]
+pub struct Counters {
     /// Variant sets built while drawing, since the renderer last took them
     /// (`RenderStats::pipelines_built`).
     pub frame_misses: AtomicU64,
@@ -201,7 +207,8 @@ impl Counters {
 }
 
 /// The material shaders' pipeline sets by [`SetKey`].
-pub(crate) struct MaterialCache {
+#[doc(hidden)]
+pub struct MaterialCache {
     /// Sets in use; an entry whose set every shader let go of is dead and
     /// pruned on the next insert.
     sets: HashMap<SetKey, Weak<ShaderPipelines>>,
@@ -239,12 +246,13 @@ impl MaterialCache {
     }
 
     /// The live sets.
-    pub(super) fn live(&self) -> impl Iterator<Item = (&SetKey, Arc<ShaderPipelines>)> {
+    #[doc(hidden)]
+    pub fn live(&self) -> impl Iterator<Item = (&SetKey, Arc<ShaderPipelines>)> {
         self.sets.iter().filter_map(|(k, s)| Some((k, s.upgrade()?)))
     }
 
     /// The pipeline keys built so far, in no particular order.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn built_keys(&self) -> Vec<PipelineKey> {
         let mut keys = Vec::new();
         for (key, set) in self.live() {

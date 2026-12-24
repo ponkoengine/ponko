@@ -107,7 +107,8 @@ impl Webgl2Refusal {
     /// surface error does ("could not create a GPU surface (...)"), and
     /// never repeats wgpu's guess ("webgl2 not available or canvas already
     /// in use").
-    pub(super) fn message(&self) -> String {
+    #[doc(hidden)]
+    pub fn message(&self) -> String {
         match self {
             Self::Taken(said) => format!(
                 "could not create a GPU surface (the browser says: {said}): the game's canvas \
@@ -147,7 +148,8 @@ fn words(message: &str) -> String {
 }
 
 #[cfg(target_arch = "wasm32")]
-pub(super) use web::{Opened, open, round_trip};
+#[doc(hidden)]
+pub use web::{Opened, open, round_trip};
 
 #[cfg(target_arch = "wasm32")]
 mod web {
@@ -159,18 +161,25 @@ mod web {
     use winit::window::Window;
 
     /// A GPU opened for the game's window.
-    pub(in crate::render) struct Opened {
-        pub(in crate::render) instance: wgpu::Instance,
-        pub(in crate::render) surface: wgpu::Surface<'static>,
-        pub(in crate::render) adapter: wgpu::Adapter,
-        pub(in crate::render) device: wgpu::Device,
-        pub(in crate::render) queue: wgpu::Queue,
+    #[doc(hidden)]
+    pub struct Opened {
+        #[doc(hidden)]
+        pub instance: wgpu::Instance,
+        #[doc(hidden)]
+        pub surface: wgpu::Surface<'static>,
+        #[doc(hidden)]
+        pub adapter: wgpu::Adapter,
+        #[doc(hidden)]
+        pub device: wgpu::Device,
+        #[doc(hidden)]
+        pub queue: wgpu::Queue,
     }
 
     /// Opens WebGPU where the browser has a working one, else WebGL2, and
     /// logs which (one line). `device_descriptor` gives the device to ask
     /// an adapter for.
-    pub(in crate::render) async fn open(
+    #[doc(hidden)]
+    pub async fn open(
         window: Arc<Window>,
         display: winit::event_loop::OwnedDisplayHandle,
         device_descriptor: &dyn Fn(&wgpu::Adapter) -> wgpu::DeviceDescriptor<'static>,
@@ -418,7 +427,8 @@ mod web {
     /// most about a second), then for one more task: a device lost
     /// meanwhile has had its `lost` promise settle, and its device-lost
     /// callback run, by then.
-    pub(in crate::render) async fn round_trip(queue: &wgpu::Queue) {
+    #[doc(hidden)]
+    pub async fn round_trip(queue: &wgpu::Queue) {
         let done = Signal::default();
         let done_in_callback = done.clone();
         queue.on_submitted_work_done(move || done_in_callback.set());

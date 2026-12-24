@@ -1,11 +1,10 @@
 //! [`TerrainTile`]: a square of heightfield terrain, drawn more coarsely
 //! further from the camera.
 
-use glam::{Vec2, Vec3, Vec4};
+use glam::{Vec2, Vec3};
 
-use super::{Material, MaterialDesc, Mesh, MeshData, TextureArray};
+use super::{Mesh, MeshData, TextureArray};
 use crate::error::Error;
-use crate::gfx::Graphics;
 use ponko_ecs::{Component, Entity};
 
 /// The most ground layers a terrain material blends.
@@ -13,8 +12,8 @@ pub const TERRAIN_LAYERS: usize = 8;
 
 /// What a terrain material is made from: ground layers (grass, dirt, rock,
 /// ...) and a weight map saying how much of each shows where. Made into a
-/// [`Material`] with [`Graphics::create_terrain_material`](crate::gfx::Graphics::create_terrain_material) and used for
-/// [`Graphics::create_terrain_tile`](crate::gfx::Graphics::create_terrain_tile).
+/// [`Material`] with `Graphics::create_terrain_material` and used for
+/// `Graphics::create_terrain_tile`.
 ///
 /// The layers' textures are lined up with the world, not with each tile,
 /// so they run on across tile edges; each repeats every
@@ -42,21 +41,21 @@ pub const TERRAIN_LAYERS: usize = 8;
 /// description itself is a few numbers and three texture-array handles; the
 /// memory is that of those arrays, which you make and free yourself. Drawing
 /// reads the weight map and, for every ground pixel, blends each of the
-/// layers it has (at most [`TerrainTile::LAYERS`](crate::terrain::TerrainTile::LAYERS)), with an
+/// layers it has (at most `TerrainTile::LAYERS`), with an
 /// extra normal-map read per layer when `normals` is set.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct TerrainMaterialDesc {
-    /// Each layer's color texture ([`TextureKind::Color`](crate::terrain::TextureKind::Color)),
-    /// up to [`TerrainTile::LAYERS`](crate::terrain::TerrainTile::LAYERS).
+    /// Each layer's color texture (`TextureKind::Color`),
+    /// up to `TerrainTile::LAYERS`.
     pub layers: TextureArray,
     /// The layers' normal maps, one each in the same order
-    /// ([`TextureKind::Data`](crate::terrain::TextureKind::Data), OpenGL style).
+    /// (`TextureKind::Data`, OpenGL style).
     /// Default none.
     pub normals: Option<TextureArray>,
     /// How strong the normal maps are. Default 1.
     pub normal_strength: f32,
-    /// How much of each layer shows where ([`TextureKind::Data`](crate::terrain::TextureKind::Data)):
+    /// How much of each layer shows where (`TextureKind::Data`):
     /// its first image's red, green, blue and alpha are layers 0 to 3, its
     /// second image's are layers 4 to 7. Weights are evened out to add up
     /// to 1; where they are all 0, the first layer shows.
@@ -115,7 +114,8 @@ impl TerrainMaterialDesc {
     }
 
     /// Says what's wrong, if anything.
-    pub(crate) fn check(&self) -> Result<(), String> {
+    #[doc(hidden)]
+    pub fn check(&self) -> Result<(), String> {
         let count = self.layers.layers() as usize;
         if count > TERRAIN_LAYERS {
             return Err(format!(
@@ -159,14 +159,14 @@ impl TerrainMaterialDesc {
 pub const TERRAIN_LODS: usize = 4;
 
 /// A square of terrain from a grid of heights, made with
-/// [`Graphics::create_terrain_tile`](crate::gfx::Graphics::create_terrain_tile). Spawn it with a [`d3::Transform`](crate::d3::Transform)
+/// `Graphics::create_terrain_tile`. Spawn it with a [`d3::Transform`](crate::d3::Transform)
 /// at the tile's corner, instead of a [`Model`](crate::render::Model). The renderer
 /// picks a detail level by how far the camera is: the full grid nearer than
 /// `lod_distance`, then every 2nd height to twice that, every 4th to four
 /// times that, and every 8th beyond. Skirts hide the cracks where tiles of
 /// different detail meet.
 ///
-/// A [`Handle`](crate::handle::Handle): check it with `ctx.is_live(tile)` (live
+/// A `Handle`: check it with `ctx.is_live(tile)` (live
 /// while all its meshes are) and free all its meshes with `ctx.free(tile)`.
 ///
 /// ```no_run
@@ -187,10 +187,12 @@ pub const TERRAIN_LODS: usize = 4;
 #[component(no_reflect)]
 pub struct TerrainTile {
     /// The meshes, finest first.
-    pub(crate) lods: [Mesh; TERRAIN_LODS],
+    #[doc(hidden)]
+    pub lods: [Mesh; TERRAIN_LODS],
     /// Up to how far from the camera the finest mesh is drawn, in world
     /// units. Default: the tile's size.
-    pub(crate) lod_distance: f32,
+    #[doc(hidden)]
+    pub lod_distance: f32,
 }
 
 // The C library reads a tile as `PonkoTerrainTile` and can only check its
@@ -328,162 +330,9 @@ pub(crate) fn lod_at(distance: f32, lod_distance: f32) -> usize {
     (doublings + 1).min(TERRAIN_LODS - 1)
 }
 
-/// # Terrain
-impl Graphics {
-    /// Makes a material for terrain from ground layers and a weight map
-    /// (see [`TerrainMaterialDesc`]). It's an ordinary [`Material`]: give
-    /// it to [`Graphics::create_terrain_tile`](crate::gfx::Graphics::create_terrain_tile), or to any mesh.
-    ///
-    /// ```no_run
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx, desc: ponko::terrain::TerrainMaterialDesc, heights: &[f32]) {
-    /// let ground = ctx.gfx.create_terrain_material(&desc);
-    /// let tile = ctx.gfx.create_terrain_tile(heights, 256.0, ground);
-    /// # }
-    /// ```
-    ///
-    /// # Panics
-    ///
-    /// If there are more than [`TerrainTile::LAYERS`](crate::terrain::TerrainTile::LAYERS) layers, too few weight
-    /// images or normal maps, a size isn't above 0, or an array comes from
-    /// another game.
-    pub fn create_terrain_material(&mut self, desc: &TerrainMaterialDesc) -> Material {
-        self.try_create_terrain_material(desc)
-            .unwrap_or_else(|e| panic!("{}", e.context("create_terrain_material")))
-    }
-
-    /// [`create_terrain_material`](Self::create_terrain_material) with errors
-    /// as values.
-    ///
-    /// # Errors
-    ///
-    /// [`ErrorKind::Invalid`](crate::error::ErrorKind::Invalid) for a
-    /// description that doesn't fit together (too many layers, too few weight
-    /// images or normal maps, a size not above 0),
-    /// [`BadHandle`](crate::error::ErrorKind::BadHandle) for an array this game
-    /// didn't make.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// use ponko::terrain::{TerrainMaterialDesc, TextureKind};
-    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
-    ///     let pixel: &[u8] = &[255; 4];
-    ///     // Five layers need two weight images (four layers each), but there is one.
-    ///     let layers = ctx.gfx.create_texture_array(1, 1, &[pixel; 5], TextureKind::Color);
-    ///     let weights = ctx.gfx.create_texture_array(1, 1, &[pixel], TextureKind::Data);
-    ///     let desc = TerrainMaterialDesc::new(layers, weights, Vec2::ZERO, vec2(64.0, 64.0));
-    ///     let err = ctx.gfx.try_create_terrain_material(&desc).unwrap_err();
-    ///     assert_eq!(err.kind(), ErrorKind::Invalid);
-    /// });
-    /// ```
-    pub fn try_create_terrain_material(&mut self, desc: &TerrainMaterialDesc) -> Result<Material, crate::error::Error> {
-        let material = self.terrain_material_desc(desc)?;
-        Ok(self.create_material(material))
-    }
-
-    /// The material `desc` describes, checked, with the terrain shader made
-    /// (once): what [`try_create_terrain_material`](Self::try_create_terrain_material)
-    /// creates, and what a terrain tile's material is updated to when the
-    /// tile moves.
-    pub(crate) fn terrain_material_desc(
-        &mut self,
-        desc: &TerrainMaterialDesc,
-    ) -> Result<MaterialDesc, crate::error::Error> {
-        desc.check()
-            .map_err(|e| crate::error::Error::new(crate::error::ErrorKind::Invalid, e))?;
-        let arrays = [Some(desc.layers), desc.normals, Some(desc.weights)];
-        if arrays.into_iter().flatten().any(|a| !self.has_texture_array(a)) {
-            return Err(crate::error::Error::new(
-                crate::error::ErrorKind::BadHandle,
-                "that texture array wasn't made by this game; create or load it in this game",
-            ));
-        }
-        let shader = match self.files3d.terrain_shader {
-            Some(shader) => shader,
-            None => {
-                let shader = self.try_create_shader("terrain.wgsl (built in)", include_str!("terrain.wgsl"))?;
-                self.files3d.terrain_shader = Some(shader);
-                shader
-            }
-        };
-        let inverse = desc.layer_size.map(|s| if s > 0.0 { 1.0 / s } else { 0.0 });
-        let custom = [
-            Vec4::new(
-                desc.layers.layers() as f32,
-                desc.normal_strength,
-                if desc.normals.is_some() { 1.0 } else { 0.0 },
-                0.0,
-            ),
-            Vec4::from_slice(&inverse[..4]),
-            Vec4::from_slice(&inverse[4..]),
-            Vec4::new(
-                desc.weights_corner.x,
-                desc.weights_corner.y,
-                1.0 / desc.weights_size.x,
-                1.0 / desc.weights_size.y,
-            ),
-        ];
-        Ok(MaterialDesc {
-            roughness: desc.roughness,
-            weathering: desc.weathering,
-            shader: Some(shader),
-            custom,
-            custom_arrays: arrays,
-            ..Default::default()
-        })
-    }
-
-    /// Makes a [`TerrainTile`] `size` wide from a square grid of heights
-    /// (see [`MeshData::heightfield`]: row after row along +Z, NaN for a
-    /// hole), drawn with `material`. Neighbouring tiles share their edge
-    /// heights, so a tile of n × n heights starts where the last one ended,
-    /// `size` further on.
-    ///
-    /// ```no_run
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx, heights: &[f32], ground: ponko::render::Material) {
-    /// let tile = ctx.gfx.create_terrain_tile(heights, 256.0, ground);
-    /// ctx.world.spawn((ponko::d3::Transform::at(vec3(256.0, 0.0, 0.0)), tile));
-    /// # }
-    /// ```
-    ///
-    /// # Panics
-    ///
-    /// If `heights` isn't a square grid of at least 2 × 2, `size` isn't
-    /// above 0, or the material comes from another game.
-    pub fn create_terrain_tile(&mut self, heights: &[f32], size: f32, material: Material) -> TerrainTile {
-        self.upload_terrain_tile(&TerrainTileData::new(heights, size), material)
-    }
-
-    /// Puts a tile's meshes, made by [`TerrainTileData::new`] (on any
-    /// thread), on the GPU: the fast half of [`Graphics::create_terrain_tile`](crate::gfx::Graphics::create_terrain_tile),
-    /// for tiles streamed in while the game runs.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
-    ///     let ground = ctx.gfx.default_material();
-    ///     let job = ponko::streaming::Job::spawn(|| ponko::terrain::TerrainTileData::new(&[0.0; 33 * 33], 64.0));
-    ///     let tile = ctx.gfx.upload_terrain_tile(&job.wait(), ground);
-    ///     assert_eq!(tile.lod_distance(), 64.0);
-    /// });
-    /// ```
-    ///
-    /// # Panics
-    ///
-    /// If the material comes from another game.
-    pub fn upload_terrain_tile(&mut self, data: &TerrainTileData, material: Material) -> TerrainTile {
-        let lods = std::array::from_fn(|i| self.create_mesh(&data.lods[i], material));
-        TerrainTile {
-            lods,
-            lod_distance: data.size(),
-        }
-    }
-}
-
 /// The meshes of a terrain tile at every detail level, made on the CPU
-/// from its heights: build them on a worker thread with a [`Job`](crate::streaming::Job),
-/// then [`Graphics::upload_terrain_tile`](crate::gfx::Graphics::upload_terrain_tile) on the game's.
+/// from its heights: build them on a worker thread with a `Job`,
+/// then `Graphics::upload_terrain_tile` on the game's.
 ///
 /// ```
 /// # use ponko::prelude::*;
@@ -492,13 +341,14 @@ impl Graphics {
 /// ```
 #[derive(Debug, Clone)]
 pub struct TerrainTileData {
-    lods: [MeshData; TERRAIN_LODS],
+    #[doc(hidden)]
+    pub lods: [MeshData; TERRAIN_LODS],
     ground: Heightfield,
 }
 
 impl TerrainTileData {
     /// A tile `size` wide from a square grid of heights, as
-    /// [`Graphics::create_terrain_tile`](crate::gfx::Graphics::create_terrain_tile) takes them.
+    /// `Graphics::create_terrain_tile` takes them.
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -562,14 +412,16 @@ impl TerrainTileData {
 /// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct Heightfield {
-    heights: Vec<f32>,
+    #[doc(hidden)]
+    pub heights: Vec<f32>,
     n: usize,
-    size: f32,
+    #[doc(hidden)]
+    pub size: f32,
 }
 
 impl Heightfield {
     /// A tile `size` wide from n × n heights, as
-    /// [`Graphics::create_terrain_tile`](crate::gfx::Graphics::create_terrain_tile) takes them (NaN for a hole).
+    /// `Graphics::create_terrain_tile` takes them (NaN for a hole).
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -601,7 +453,8 @@ impl Heightfield {
 
     /// [`new`](Self::new) keeping `heights` instead of copying them; for
     /// heights the caller checked already.
-    pub(crate) fn from_vec(heights: Vec<f32>, size: f32) -> Self {
+    #[doc(hidden)]
+    pub fn from_vec(heights: Vec<f32>, size: f32) -> Self {
         let n = (heights.len() as f64).sqrt() as usize;
         debug_assert!(n >= 2 && n * n == heights.len() && size > 0.0);
         Self { heights, n, size }

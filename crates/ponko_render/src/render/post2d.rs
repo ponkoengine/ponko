@@ -16,7 +16,8 @@ use crate::post2d::{Post2D, VARIANT};
 use crate::render::{ShaderDiagnostic, ShaderKind};
 
 /// The world's image: room above white, for bloom, and no banding.
-pub(super) const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+#[doc(hidden)]
+pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 /// `EffectMaterial` in `post2d_prelude.wgsl`.
 #[repr(C)]
@@ -45,9 +46,12 @@ const SPREAD: f64 = 0.6;
 /// One camera's part of the window: `[x, y, width, height]` in pixels, and
 /// from the world to it.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Part {
-    pub(super) rect: [u32; 4],
-    pub(super) view_proj: Mat4,
+#[doc(hidden)]
+pub struct Part {
+    #[doc(hidden)]
+    pub rect: [u32; 4],
+    #[doc(hidden)]
+    pub view_proj: Mat4,
 }
 
 /// A picture passes read, with the settings buffer.
@@ -86,7 +90,8 @@ struct Passes {
     views: ViewPipelines,
 }
 
-pub(super) struct Post {
+#[doc(hidden)]
+pub struct Post {
     inputs: wgpu::BindGroupLayout,
     images: wgpu::BindGroupLayout,
     layout: wgpu::PipelineLayout,
@@ -202,7 +207,8 @@ fn pipeline(
 }
 
 impl Post {
-    pub(super) fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+    #[doc(hidden)]
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
         let entry = |binding, visibility, ty| wgpu::BindGroupLayoutEntry {
             binding,
             visibility,
@@ -307,7 +313,8 @@ impl Post {
     /// Compiles effect `id` from its composed WGSL (already checked by
     /// `render::diagnose`), new or in place of the old one. On an error the
     /// old one stays.
-    pub(super) fn set_effect(
+    #[doc(hidden)]
+    pub fn set_effect(
         &mut self,
         device: &wgpu::Device,
         id: u32,
@@ -334,7 +341,8 @@ impl Post {
     }
 
     /// Effect `id` was freed.
-    pub(super) fn free_effect(&mut self, id: u32) {
+    #[doc(hidden)]
+    pub fn free_effect(&mut self, id: u32) {
         if let Some(effect) = self.effects.get_mut(id as usize) {
             *effect = None;
         }
@@ -344,7 +352,8 @@ impl Post {
     /// and `size`, the pictures, each pass's settings and bind groups.
     /// `sprites`: a plain sprite pipeline into [`FORMAT`].
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn prepare(
+    #[doc(hidden)]
+    pub fn prepare(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -547,7 +556,8 @@ impl Post {
 
     /// The image the world is drawn into, and what draws plain sprites and
     /// cameras' backgrounds into it. `None` until [`prepare`](Self::prepare)d.
-    pub(super) fn world(&self) -> Option<(&wgpu::TextureView, &wgpu::RenderPipeline, &ViewPipelines)> {
+    #[doc(hidden)]
+    pub fn world(&self) -> Option<(&wgpu::TextureView, &wgpu::RenderPipeline, &ViewPipelines)> {
         let passes = self.passes.as_ref()?;
         Some((&self.pictures.as_ref()?.turns[0].view, &passes.sprites, &passes.views))
     }
@@ -564,7 +574,8 @@ impl Post {
 
     /// The image [`make_under`](Self::make_under) made.
     #[cfg(feature = "3d")]
-    pub(super) fn under(&self) -> Option<&wgpu::TextureView> {
+    #[doc(hidden)]
+    pub fn under(&self) -> Option<&wgpu::TextureView> {
         Some(&self.pictures.as_ref()?.under.as_ref()?.view)
     }
 
@@ -587,7 +598,8 @@ impl Post {
 
     /// The game's effects and the ready-made looks over the world's image,
     /// into `target`; what no camera shows is `clear`.
-    pub(super) fn draw(
+    #[doc(hidden)]
+    pub fn draw(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         target: &wgpu::TextureView,

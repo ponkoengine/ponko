@@ -6,15 +6,20 @@ use std::sync::Arc;
 
 /// The host's GPU device, as embedded games share it. Cheap to clone; make
 /// one per device and give it to every
-/// [`Game::embed`](crate::game::Game::embed).
+/// `Game::embed`.
 #[derive(Clone)]
 pub struct Gpu {
-    pub(crate) adapter: wgpu::Adapter,
-    pub(crate) device: wgpu::Device,
-    pub(crate) queue: wgpu::Queue,
-    pub(crate) loss: Arc<super::gpu_loss::Loss>,
+    #[doc(hidden)]
+    pub adapter: wgpu::Adapter,
+    #[doc(hidden)]
+    pub device: wgpu::Device,
+    #[doc(hidden)]
+    pub queue: wgpu::Queue,
+    #[doc(hidden)]
+    pub loss: Arc<super::gpu_loss::Loss>,
     #[cfg(windows)]
-    pub(crate) dx12_shaders: Option<Arc<super::dx12_shaders::Dx12Shaders>>,
+    #[doc(hidden)]
+    pub dx12_shaders: Option<Arc<super::dx12_shaders::Dx12Shaders>>,
 }
 
 impl std::fmt::Debug for Gpu {
@@ -26,7 +31,7 @@ impl std::fmt::Debug for Gpu {
 }
 
 impl Gpu {
-    /// Wraps a device opened with [`device_descriptor`](crate::embed::device_descriptor). Sets the device's
+    /// Wraps a device opened with `device_descriptor`. Sets the device's
     /// lost-device callback.
     #[must_use]
     pub fn new(adapter: wgpu::Adapter, device: wgpu::Device, queue: wgpu::Queue) -> Self {
@@ -54,8 +59,9 @@ impl Gpu {
 
 impl Gpu {
     /// Opens the GPU a window would get, without one.
-    pub(crate) fn open() -> Result<Self, String> {
-        #[cfg(all(test, feature = "window", feature = "3d"))]
+    #[doc(hidden)]
+    pub fn open() -> Result<Self, String> {
+        #[cfg(all(any(test, feature = "test-support"), feature = "window", feature = "3d"))]
         super::render_test_support::take_gpu_place();
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backend_options: super::dx12_compiler::backend_options(),

@@ -13,12 +13,14 @@
 //! The sorted copies join the main view's see-through list (see
 //! `draw_order.rs`): a batch's instances are drawn far to near among the
 //! see-through models, other batches, ribbons, lines and particles.
+
 use super::*;
 
 /// What a see-through CPU-path batch keeps to draw its visible instances
 /// far to near in the main view. Its vectors keep their capacity, so a
 /// frame allocates nothing once the most visible instances were seen.
-pub(crate) struct BlendOrder {
+#[doc(hidden)]
+pub struct BlendOrder {
     /// The batch's instances, as uploaded.
     instances: Vec<Instance3D>,
     /// Their custom values, for a batch with them.
@@ -33,9 +35,11 @@ pub(crate) struct BlendOrder {
     /// The visible instances, far to near.
     sorted: Vec<Instance3D>,
     /// Stretches of `sorted` of one level each: (level, start, count).
-    pub(in crate::render::gpu3d) runs: Vec<(u32, u32, u32)>,
+    #[doc(hidden)]
+    pub runs: Vec<(u32, u32, u32)>,
     /// `sorted` on the GPU.
-    pub(super) buffer: Option<wgpu::Buffer>,
+    #[doc(hidden)]
+    pub buffer: Option<wgpu::Buffer>,
     /// The visible instances' custom values in the same order, and on the
     /// GPU, for a batch with them.
     sorted_custom: Vec<[f32; 4]>,
@@ -45,7 +49,8 @@ pub(crate) struct BlendOrder {
 }
 
 impl BlendOrder {
-    pub(super) fn new(instances: &[Instance3D], custom: Option<&[[f32; 4]]>) -> Self {
+    #[doc(hidden)]
+    pub fn new(instances: &[Instance3D], custom: Option<&[[f32; 4]]>) -> Self {
         Self {
             instances: instances.to_vec(),
             custom: custom.map(<[_]>::to_vec),
@@ -64,7 +69,8 @@ impl BlendOrder {
     /// Instances from `start` on changed (their emissive strength, custom
     /// value or place): copied over the kept ones, and sorted and uploaded
     /// again this frame.
-    pub(super) fn set(&mut self, start: usize, instances: &[Instance3D], custom: Option<&[[f32; 4]]>) {
+    #[doc(hidden)]
+    pub fn set(&mut self, start: usize, instances: &[Instance3D], custom: Option<&[[f32; 4]]>) {
         self.instances[start..start + instances.len()].copy_from_slice(instances);
         if let (Some(kept), Some(custom)) = (&mut self.custom, custom) {
             kept[start..start + custom.len()].copy_from_slice(custom);
@@ -73,7 +79,8 @@ impl BlendOrder {
     }
 
     /// The main view's visible lists changed: sort again this frame.
-    pub(super) fn invalidate(&mut self) {
+    #[doc(hidden)]
+    pub fn invalidate(&mut self) {
         self.eye = None;
     }
 
@@ -81,13 +88,8 @@ impl BlendOrder {
     /// far to near from `eye`, unless that is what was sorted last, and
     /// uploads it. Past what one vertex buffer holds, nothing is sorted
     /// and the batch draws in its own order.
-    pub(super) fn prepare(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        visible: &[Vec<(u32, u32)>],
-        eye: Vec3,
-    ) {
+    #[doc(hidden)]
+    pub fn prepare(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, visible: &[Vec<(u32, u32)>], eye: Vec3) {
         if self.eye == Some(eye) {
             return;
         }
@@ -176,19 +178,22 @@ impl BlendOrder {
     }
 
     /// The visible instances, far to near, as uploaded.
-    pub(in crate::render::gpu3d) fn sorted(&self) -> &[Instance3D] {
+    #[doc(hidden)]
+    pub fn sorted(&self) -> &[Instance3D] {
         &self.sorted
     }
 
     /// The level of the instance at `at` in [`Self::sorted`].
-    pub(in crate::render::gpu3d) fn level_at(&self, at: u32) -> u32 {
+    #[doc(hidden)]
+    pub fn level_at(&self, at: u32) -> u32 {
         let run = self.runs.partition_point(|&(_, start, _)| start <= at);
         self.runs.get(run.wrapping_sub(1)).map_or(0, |r| r.0)
     }
 
     /// The order last made: each instance's (level, index in the batch).
-    #[cfg(test)]
-    pub(crate) fn order(&self) -> Vec<(u32, u32)> {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn order(&self) -> Vec<(u32, u32)> {
         self.keys
             .iter()
             .map(|&key| self.items[(key & u64::from(u32::MAX)) as usize])
@@ -196,7 +201,8 @@ impl BlendOrder {
     }
 
     /// Counts the far-to-near copy as instance batches (see `memory.rs`).
-    pub(super) fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
+    #[doc(hidden)]
+    pub fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
         for buffer in [&self.buffer, &self.custom_buffer].into_iter().flatten() {
             t.buffer(
                 crate::render::memory::MemoryClass::InstanceBatches,

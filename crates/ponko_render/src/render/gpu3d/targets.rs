@@ -23,19 +23,23 @@ use crate::render::traffic::{MIRRORED, Mirror, NewBuffer};
 #[derive(Default)]
 pub(super) struct RenderTargets {
     /// Every render target's texture, by texture id.
-    pub(super) textures: Vec<(u32, wgpu::Texture)>,
+    #[doc(hidden)]
+    pub textures: Vec<(u32, wgpu::Texture)>,
     /// What target cameras need of the render targets they draw into,
     /// made the first time one does, by texture id.
-    pub(super) views: Vec<(u32, ViewTarget)>,
+    #[doc(hidden)]
+    pub views: Vec<(u32, ViewTarget)>,
     /// What compute passes need of the render targets they run on, made
     /// the first time one does, by texture id.
-    pub(super) computes: Vec<(u32, ComputeState)>,
+    #[doc(hidden)]
+    pub computes: Vec<(u32, ComputeState)>,
     /// Render targets compute passes can't run on (a format the fragment
     /// path can't draw into), reported once each, by texture id.
     pub(super) unrunnable: Vec<u32>,
     /// Mipmapped render targets' chains, by texture id: `None` until their
     /// levels are first made (see `target_mips.rs`).
-    pub(super) mips: Vec<(u32, Option<super::target_mips::MipChain>)>,
+    #[doc(hidden)]
+    pub mips: Vec<(u32, Option<super::target_mips::MipChain>)>,
     /// What makes the chains, once a mipmapped target needs it.
     pub(super) mip_maker: Option<super::target_mips::MipMaker>,
     /// Mipmapped targets whose levels this frame's target camera stage
@@ -49,7 +53,8 @@ pub(super) struct RenderTargets {
 impl RenderTargets {
     /// Keeps render target `id` (`texture`, in `HDR_FORMAT`), for target
     /// cameras and compute passes.
-    pub(super) fn add(&mut self, id: u32, texture: &wgpu::Texture) {
+    #[doc(hidden)]
+    pub fn add(&mut self, id: u32, texture: &wgpu::Texture) {
         self.textures.push((id, texture.clone()));
         if texture.mip_level_count() > 1 {
             self.mips.push((id, None));
@@ -59,7 +64,8 @@ impl RenderTargets {
     /// Notes that render target `id` was written: a mipmapped one gets its
     /// levels made again in this frame's target camera stage (`late`: in
     /// the next frame's, it was written after that).
-    pub(super) fn wrote(&mut self, id: u32, late: bool) {
+    #[doc(hidden)]
+    pub fn wrote(&mut self, id: u32, late: bool) {
         let Some(i) = self.mips.iter().position(|&(t, _)| t == id) else {
             return;
         };
@@ -116,7 +122,8 @@ impl RenderTargets {
 
     /// Render target `id` was freed: target cameras and compute passes let
     /// go of it and of what they made for it.
-    pub(super) fn free(&mut self, id: u32) {
+    #[doc(hidden)]
+    pub fn free(&mut self, id: u32) {
         self.textures.retain(|&(t, _)| t != id);
         self.views.retain(|&(t, _)| t != id);
         self.computes.retain(|&(t, _)| t != id);
@@ -608,41 +615,55 @@ impl Renderer3D {
 }
 
 /// Scene-sized targets: the window's size times `Post::render_scale`.
-pub(super) struct Targets {
-    pub(super) samples: u32,
-    pub(super) ao: Option<crate::render::screen::AoTargets>,
-    pub(super) ssr: Option<crate::render::ssr::SsrTargets>,
+#[doc(hidden)]
+pub struct Targets {
+    #[doc(hidden)]
+    pub samples: u32,
+    #[doc(hidden)]
+    pub ao: Option<crate::render::screen::AoTargets>,
+    #[doc(hidden)]
+    pub ssr: Option<crate::render::ssr::SsrTargets>,
     /// With GTAO, screen-space reflections or the light shafts' pass: what
     /// the opaque pass reads them by (its scene bind group).
     pub(super) opaque_scene: Option<wgpu::BindGroup>,
     /// With the light shafts' own pass: its image (see `shafts.rs`).
-    pub(super) shafts: Option<super::shafts::ShaftTargets>,
+    #[doc(hidden)]
+    pub shafts: Option<super::shafts::ShaftTargets>,
     /// With temporal antialiasing: the lit frame's image, history and motion.
-    pub(super) taa: Option<crate::render::taa::TaaTargets>,
-    pub(super) velocity: Option<crate::render::taa::VelocityTargets>,
+    #[doc(hidden)]
+    pub taa: Option<crate::render::taa::TaaTargets>,
+    #[doc(hidden)]
+    pub velocity: Option<crate::render::taa::VelocityTargets>,
     /// With a temporal platform upscaler: how much see-through surfaces
     /// changed each pixel (`reactive.rs`).
     pub(super) reactive: Option<super::reactive::ReactiveMask>,
     /// With the temporal upscaler: its window-sized histories (instead of
     /// `taa`).
-    pub(super) upscaler: Option<crate::render::taa::UpscaleTargets>,
+    #[doc(hidden)]
+    pub upscaler: Option<crate::render::taa::UpscaleTargets>,
     /// The post chain's images (see `post.rs`).
-    pub(super) post: PostTargets,
+    #[doc(hidden)]
+    pub post: PostTargets,
     /// Multisampled HDR color, resolved into `hdr`.
-    pub(super) color: wgpu::TextureView,
-    pub(super) hdr: wgpu::TextureView,
+    #[doc(hidden)]
+    pub color: wgpu::TextureView,
+    #[doc(hidden)]
+    pub hdr: wgpu::TextureView,
     pub(super) hdr_texture: wgpu::Texture,
     /// A copy of the opaque scene, for transparent shaders that read it.
-    pub(super) scene_texture: wgpu::Texture,
+    #[doc(hidden)]
+    pub scene_texture: wgpu::Texture,
     /// Lazily allocated per view, retained so a moving camera does not
     /// allocate images each time a refractive model comes into view.
     refraction: Option<RefractionCopy>,
     pub(super) refraction_active: bool,
     /// The scene bind group of the transparent pass: `scene_texture` and
     /// `depth` (or its copy, `depth_copy`).
-    pub(super) scene: wgpu::BindGroup,
+    #[doc(hidden)]
+    pub scene: wgpu::BindGroup,
     /// On the GL backend: the copy of `depth` the transparent pass reads.
-    pub(super) depth_copy: Option<super::depth_copy::DepthCopyTarget>,
+    #[doc(hidden)]
+    pub depth_copy: Option<super::depth_copy::DepthCopyTarget>,
     /// `scene_texture` as a render target: screen effects swap between it
     /// and `hdr` (ping-pong), each reading one and writing the other.
     pub(super) scene_view: wgpu::TextureView,
@@ -650,21 +671,28 @@ pub(super) struct Targets {
     pub(super) scene_of_hdr: wgpu::BindGroup,
     /// Multisampled depth, written by the prepass: the attachment (with
     /// the stencil, when the scene depth has one).
-    pub(super) depth: wgpu::TextureView,
+    #[doc(hidden)]
+    pub depth: wgpu::TextureView,
     /// `depth`'s depth alone, as the passes that sample it read it.
     pub(super) depth_read: wgpu::TextureView,
-    pub(super) size: (u32, u32),
+    #[doc(hidden)]
+    pub size: (u32, u32),
 }
 
-pub(super) struct RefractionCopy {
-    pub(super) texture: wgpu::Texture,
-    pub(super) scene: wgpu::BindGroup,
-    pub(super) mips: super::target_mips::MipChain,
+#[doc(hidden)]
+pub struct RefractionCopy {
+    #[doc(hidden)]
+    pub texture: wgpu::Texture,
+    #[doc(hidden)]
+    pub scene: wgpu::BindGroup,
+    #[doc(hidden)]
+    pub mips: super::target_mips::MipChain,
 }
 
 impl Targets {
     /// The HDR copy with roughness levels for this frame, if needed.
-    pub(super) fn refraction(&self) -> Option<&RefractionCopy> {
+    #[doc(hidden)]
+    pub fn refraction(&self) -> Option<&RefractionCopy> {
         self.refraction.as_ref().filter(|_| self.refraction_active)
     }
     /// What the 3D passes resolve the lit frame into: `hdr`, or with
@@ -685,8 +713,10 @@ impl Targets {
 }
 
 /// The shared parts of every frame bind group: the shadow map and the sky.
-pub(super) struct FrameSources {
-    pub(super) layout: wgpu::BindGroupLayout,
+#[doc(hidden)]
+pub struct FrameSources {
+    #[doc(hidden)]
+    pub layout: wgpu::BindGroupLayout,
     pub(super) shadow_view: wgpu::TextureView,
     /// Point and spot lights' shadow views (a 1x1 stand-in until a light
     /// first casts shadows).
@@ -695,28 +725,27 @@ pub(super) struct FrameSources {
     pub(super) sky_view: wgpu::TextureView,
     pub(super) sky_sampler: wgpu::Sampler,
     /// Whether the layout has the decal images (see `supports_decals`).
-    pub(super) decals: bool,
+    #[doc(hidden)]
+    pub decals: bool,
     /// The decal images: a stand-in until the game sets some.
     pub(super) decal_view: wgpu::TextureView,
     pub(super) decal_sampler: wgpu::Sampler,
     /// Whether the layout has global illumination's probes (see
     /// `supports_gi`), and their atlas: a stand-in while it's off.
-    pub(super) gi: bool,
+    #[doc(hidden)]
+    pub gi: bool,
     pub(super) gi_view: wgpu::TextureView,
     /// Whether the layout has the terrain height map (see
     /// `GpuLimits::terrain_height`), and its image: a stand-in until the
     /// game makes one.
-    pub(super) height: bool,
+    #[doc(hidden)]
+    pub height: bool,
     pub(super) height_view: wgpu::TextureView,
 }
 
 impl FrameSources {
-    pub(super) fn bind_group(
-        &self,
-        device: &wgpu::Device,
-        frame: &wgpu::Buffer,
-        lights: &LightTextures,
-    ) -> wgpu::BindGroup {
+    #[doc(hidden)]
+    pub fn bind_group(&self, device: &wgpu::Device, frame: &wgpu::Buffer, lights: &LightTextures) -> wgpu::BindGroup {
         self.bind_group_shadowed(device, frame, lights, &self.shadow_view)
     }
 
@@ -852,19 +881,25 @@ pub(super) fn decal_entries<'a>(
 /// depth of its size, resolved into the target's texture, and its own
 /// frame uniform.
 pub(super) struct ViewTarget {
-    pub(super) color: wgpu::TextureView,
-    pub(super) depth: wgpu::TextureView,
+    #[doc(hidden)]
+    pub color: wgpu::TextureView,
+    #[doc(hidden)]
+    pub depth: wgpu::TextureView,
     /// `depth`'s depth alone, as its screen effects sample it.
     pub(super) depth_read: wgpu::TextureView,
     /// The first level of the render target's texture.
-    pub(super) resolve: wgpu::TextureView,
+    #[doc(hidden)]
+    pub resolve: wgpu::TextureView,
     /// The render target's texture.
-    pub(super) image: wgpu::Texture,
+    #[doc(hidden)]
+    pub image: wgpu::Texture,
     /// This frame's background: `None` for the frame's clear colour and
     /// sky (`TargetCamera::clear`).
-    pub(super) clear: Option<wgpu::Color>,
+    #[doc(hidden)]
+    pub clear: Option<wgpu::Color>,
     /// This frame's screen effects, in order: (effect, material slot).
-    pub(super) effects: Vec<(u32, u32)>,
+    #[doc(hidden)]
+    pub effects: Vec<(u32, u32)>,
     /// What its screen effects read and write, made the first time it has
     /// some.
     pub(super) effect_targets: Option<ViewEffects>,
@@ -872,23 +907,27 @@ pub(super) struct ViewTarget {
     /// What `frame_buffer` holds (see `sync_frame`).
     pub(super) frame_mirror: Mirror,
     pub(super) frame_bind_group: wgpu::BindGroup,
-    pub(super) lights: LightTextures,
+    #[doc(hidden)]
+    pub lights: LightTextures,
 }
 
 /// What a target camera's screen effects swap its picture with: a scratch
 /// texture of its size, and the scene bind groups reading the picture or
 /// the scratch, each with the camera's depth.
 pub(super) struct ViewEffects {
-    pub(super) scratch: wgpu::Texture,
+    #[doc(hidden)]
+    pub scratch: wgpu::Texture,
     pub(super) scratch_view: wgpu::TextureView,
-    pub(super) of_image: wgpu::BindGroup,
+    #[doc(hidden)]
+    pub of_image: wgpu::BindGroup,
     pub(super) of_scratch: wgpu::BindGroup,
 }
 
 impl ViewEffects {
     /// What `target`'s screen effects need: a scratch of its size, and the
     /// scene bind groups (of `layout`) reading its picture or the scratch.
-    pub(super) fn new(
+    #[doc(hidden)]
+    pub fn new(
         device: &wgpu::Device,
         layout: &wgpu::BindGroupLayout,
         target: &ViewTarget,
@@ -925,12 +964,16 @@ impl ViewEffects {
 /// A render target compute passes run on: the scratch texture each pass
 /// writes (then copied back into the target) and its bind group.
 pub(super) struct ComputeState {
-    pub(super) target: wgpu::Texture,
-    pub(super) scratch: wgpu::Texture,
-    pub(super) group: wgpu::BindGroup,
+    #[doc(hidden)]
+    pub target: wgpu::Texture,
+    #[doc(hidden)]
+    pub scratch: wgpu::Texture,
+    #[doc(hidden)]
+    pub group: wgpu::BindGroup,
     /// Where passes run as fragment passes (no compute shaders): the views
     /// they draw into and the copy back's bind group.
-    pub(super) fragment: Option<super::compute_fragment::FragmentTargets>,
+    #[doc(hidden)]
+    pub fragment: Option<super::compute_fragment::FragmentTargets>,
 }
 
 /// The frame's bindings (group 0) as material shaders see them. The
@@ -1132,7 +1175,8 @@ impl RenderTargets {
     /// Counts the game's render targets as textures, and what target
     /// cameras and compute passes made for them as frame targets (their
     /// frame uniforms and light grids as other memory; see `memory.rs`).
-    pub(super) fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
+    #[doc(hidden)]
+    pub fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
         use crate::render::memory::MemoryClass as C;
         for (_, texture) in &self.textures {
             t.texture(C::Textures, "render target", texture);
@@ -1155,7 +1199,8 @@ impl RenderTargets {
 impl Targets {
     /// Counts the scene-sized targets and those of the effects that are on
     /// as frame targets (see `memory.rs`).
-    pub(super) fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
+    #[doc(hidden)]
+    pub fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
         use crate::render::memory::MemoryClass as C;
         for (label, view) in [
             ("3d color", &self.color),

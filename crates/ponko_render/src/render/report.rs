@@ -74,7 +74,7 @@ pub struct GpuMemory {
 }
 
 /// What the operating system says about the GPU's own memory (VRAM), for
-/// this game: [`Graphics::video_memory`](crate::gfx::Graphics::video_memory).
+/// this game: `Graphics::video_memory`.
 ///
 /// Past [`budget`](Self::budget), the system moves some of the game's
 /// textures and buffers to system memory, and every frame that reads them
@@ -237,7 +237,8 @@ pub struct GpuPass {
 
 /// A pass in one frame's raw GPU timeline.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct PassSpan {
+#[doc(hidden)]
+pub struct PassSpan {
     pub name: &'static str,
     /// Start, in ms after the frame's first timestamp.
     pub start_ms: f32,
@@ -293,11 +294,11 @@ pub struct TextureAlphaMemory {
 }
 
 /// Which presentation modes the window's surface offers
-/// ([`Graphics::present_support`]).
+/// (`Graphics::present_support`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct PresentSupport {
-    /// Adaptive vsync (relaxed FIFO): see [`Graphics::set_adaptive_vsync`].
+    /// Adaptive vsync (relaxed FIFO): see `Graphics::set_adaptive_vsync`.
     pub adaptive: bool,
     /// Frames shown at once, tearing (immediate): what vsync off uses.
     pub immediate: bool,
@@ -305,7 +306,7 @@ pub struct PresentSupport {
     pub mailbox: bool,
 }
 
-/// A display's variable refresh range ([`Monitor::variable_refresh`](crate::window::Monitor::variable_refresh)).
+/// A display's variable refresh range (`Monitor::variable_refresh`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RefreshRange {
     /// The lowest refresh rate, in millihertz.

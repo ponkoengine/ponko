@@ -46,7 +46,8 @@ fn fs_fill() -> @location(0) vec4<f32> {
 
 /// The copy and fill pipelines for one target format, made when a frame
 /// first has views.
-pub(super) struct ViewPipelines {
+#[doc(hidden)]
+pub struct ViewPipelines {
     format: wgpu::TextureFormat,
     #[cfg_attr(not(feature = "3d"), allow(dead_code))]
     layout: wgpu::BindGroupLayout,
@@ -56,14 +57,17 @@ pub(super) struct ViewPipelines {
 
 /// One 3D view's picture: drawn by the 3D frame, copied into the window.
 #[cfg_attr(not(feature = "3d"), allow(dead_code))]
-pub(super) struct ViewOutput {
+#[doc(hidden)]
+pub struct ViewOutput {
     texture: wgpu::Texture,
-    pub(super) view: wgpu::TextureView,
+    #[doc(hidden)]
+    pub view: wgpu::TextureView,
     group: wgpu::BindGroup,
 }
 
 impl ViewPipelines {
-    pub(super) fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
+    #[doc(hidden)]
+    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
         let module = crate::render::shader_code::ShaderCode::new(device, Some("window views"), SHADER);
         let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("window view picture"),
@@ -137,13 +141,15 @@ impl ViewPipelines {
     }
 
     /// The format these pipelines draw into.
-    pub(super) fn format(&self) -> wgpu::TextureFormat {
+    #[doc(hidden)]
+    pub fn format(&self) -> wgpu::TextureFormat {
         self.format
     }
 
     /// `output`, made again unless it already is `size` (in this format).
     #[cfg(feature = "3d")]
-    pub(super) fn output(&self, device: &wgpu::Device, output: &mut Option<ViewOutput>, size: (u32, u32)) {
+    #[doc(hidden)]
+    pub fn output(&self, device: &wgpu::Device, output: &mut Option<ViewOutput>, size: (u32, u32)) {
         if output
             .as_ref()
             .is_some_and(|o| (o.texture.width(), o.texture.height()) == size && o.texture.format() == self.format)
@@ -178,7 +184,8 @@ impl ViewPipelines {
 
     /// Copies `output` into `rect` (`[x, y, width, height]` in pixels, its
     /// size) of the pass's target.
-    pub(super) fn copy(&self, pass: &mut wgpu::RenderPass<'_>, output: &ViewOutput, rect: [u32; 4]) {
+    #[doc(hidden)]
+    pub fn copy(&self, pass: &mut wgpu::RenderPass<'_>, output: &ViewOutput, rect: [u32; 4]) {
         let [x, y, w, h] = rect;
         pass.set_viewport(x as f32, y as f32, w as f32, h as f32, 0.0, 1.0);
         pass.set_scissor_rect(x, y, w, h);
@@ -188,7 +195,8 @@ impl ViewPipelines {
     }
 
     /// Fills `rect` of the pass's target with `color`.
-    pub(super) fn fill(&self, pass: &mut wgpu::RenderPass<'_>, rect: [u32; 4], color: Color) {
+    #[doc(hidden)]
+    pub fn fill(&self, pass: &mut wgpu::RenderPass<'_>, rect: [u32; 4], color: Color) {
         let [x, y, w, h] = rect;
         pass.set_viewport(x as f32, y as f32, w as f32, h as f32, 0.0, 1.0);
         pass.set_scissor_rect(x, y, w, h);
@@ -204,38 +212,49 @@ impl ViewPipelines {
 /// layers and its clear color. Plain values, so the renderer keeps the
 /// list between frames.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct SpriteView {
-    pub(super) rect: [u32; 4],
-    pub(super) layers: u32,
-    pub(super) clear: Option<Color>,
+#[doc(hidden)]
+pub struct SpriteView {
+    #[doc(hidden)]
+    pub rect: [u32; 4],
+    #[doc(hidden)]
+    pub layers: u32,
+    #[doc(hidden)]
+    pub clear: Option<Color>,
 }
 
 /// The renderer's window views: the pipelines (made when first needed),
 /// each 3D view's picture, and what this frame draws where.
 #[derive(Default)]
-pub(super) struct WindowViews {
-    pub(super) pipelines: Option<ViewPipelines>,
+#[doc(hidden)]
+pub struct WindowViews {
+    #[doc(hidden)]
+    pub pipelines: Option<ViewPipelines>,
     /// One picture per 3D view, the main camera's first.
-    pub(super) outputs: Vec<Option<ViewOutput>>,
+    #[doc(hidden)]
+    pub outputs: Vec<Option<ViewOutput>>,
     /// This frame's 3D pictures: (picture, rectangle, whether the 3D frame
     /// drew it). Empty when the main camera fills the window alone: the 3D
     /// frame then draws straight into the window, as without views.
-    pub(super) frame3d: Vec<(usize, [u32; 4], bool)>,
+    #[doc(hidden)]
+    pub frame3d: Vec<(usize, [u32; 4], bool)>,
     /// The GPU timer's frame was begun when the 3D views were drawn.
     pub(super) timer_begun: bool,
     /// The 3D views' draw calls this frame (the main view's are counted
     /// as without views).
     #[cfg_attr(not(feature = "3d"), allow(dead_code))]
-    pub(super) draw_calls: usize,
+    #[doc(hidden)]
+    pub draw_calls: usize,
     /// The 3D views' command buffers and submissions last frame (one,
     /// unless a write that could not wait made the held ones go early).
     #[cfg_attr(not(feature = "3d"), allow(dead_code))]
-    pub(super) submitted: (usize, u32),
+    #[doc(hidden)]
+    pub submitted: (usize, u32),
 }
 
 impl WindowViews {
     /// The pipelines for `format`, made (again) when needed.
-    pub(super) fn pipelines(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) -> &ViewPipelines {
+    #[doc(hidden)]
+    pub fn pipelines(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) -> &ViewPipelines {
         if self.pipelines.as_ref().is_none_or(|p| p.format() != format) {
             self.pipelines = Some(ViewPipelines::new(device, format));
         }
@@ -261,7 +280,8 @@ impl WindowViews {
     /// buffer, so a view prepared after the main frame was recorded still
     /// reads its own camera and lights, and the main frame its own.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn draw_3d<'a>(
+    #[doc(hidden)]
+    pub fn draw_3d<'a>(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -319,7 +339,8 @@ impl WindowViews {
     /// Copies this frame's 3D pictures into their rectangles of `view` (a
     /// target of `size`), the rest cleared to `clear`. `false` (and nothing
     /// recorded) when this frame has no 3D views.
-    pub(super) fn composite(
+    #[doc(hidden)]
+    pub fn composite(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         view: &wgpu::TextureView,

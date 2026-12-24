@@ -85,7 +85,8 @@ pub(super) const POST_CHAIN: [&str; 11] = [
 
 /// The post chain's own passes: depth of field, auto exposure, bloom, tone
 /// mapping, antialiasing and scaling.
-pub(super) struct PostChain {
+#[doc(hidden)]
+pub struct PostChain {
     /// The format of the image the chain ends in (the window's).
     output_format: wgpu::TextureFormat,
     /// What the pipelines ending in `output_format` are made from, to make
@@ -107,11 +108,14 @@ pub(super) struct PostChain {
     /// Camera motion blur: built the first time it is on, as depth of field.
     motion_blur: Option<wgpu::RenderPipeline>,
     /// The post settings as the shader reads them, and what the buffer holds.
-    pub(super) buffer: wgpu::Buffer,
-    pub(super) mirror: Mirror,
+    #[doc(hidden)]
+    pub buffer: wgpu::Buffer,
+    #[doc(hidden)]
+    pub mirror: Mirror,
     linear_clamp: wgpu::Sampler,
     /// Bound as the bloom input of the bloom steps themselves.
-    pub(super) black: wgpu::TextureView,
+    #[doc(hidden)]
+    pub black: wgpu::TextureView,
     /// This frame's lookup table texture (or white), and whether bloom runs.
     lut: u32,
     bloom_on: bool,
@@ -134,7 +138,8 @@ pub(super) struct PostChain {
     pub(super) missing_multisampling: bool,
     /// The color the frames prepared from now on are cleared to (linear):
     /// the tone mapping pass grades only what models cover of a pixel.
-    pub(super) background: wgpu::Color,
+    #[doc(hidden)]
+    pub background: wgpu::Color,
     /// Auto exposure: the layout of the adapted exposure's group (group 3
     /// of the tone mapping, bloom prefilter and adaptation passes), the
     /// group read while it is off (0 stops, never read: the shader skips
@@ -207,13 +212,15 @@ impl Metering {
 
     /// The first image of the meter and the adapted exposure this frame
     /// writes, for the frame checks.
-    pub(super) fn images(&self) -> (&wgpu::TextureView, &wgpu::TextureView) {
+    #[doc(hidden)]
+    pub fn images(&self) -> (&wgpu::TextureView, &wgpu::TextureView) {
         (&self.levels[0], &self.states[self.write])
     }
 
     /// Counts the meter's levels as frame targets and the two exposures as
     /// other memory (see `memory.rs`).
-    pub(super) fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
+    #[doc(hidden)]
+    pub fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
         use crate::render::memory::MemoryClass as C;
         for view in &self.levels {
             t.view(C::FrameTargets, "auto exposure meter", view);
@@ -225,14 +232,16 @@ impl Metering {
 
     /// The adapted exposure written this frame: what bloom and tone
     /// mapping read (test hook).
-    #[cfg(test)]
-    pub(super) fn state(&self) -> &wgpu::TextureView {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn state(&self) -> &wgpu::TextureView {
         &self.states[self.write]
     }
 }
 
 /// The post chain's images, of the scene's size.
-pub(super) struct PostTargets {
+#[doc(hidden)]
+pub struct PostTargets {
     /// The chain's output format when these were made.
     format: wgpu::TextureFormat,
     /// With FXAA: the tone mapped frame before it, and the bind group FXAA
@@ -265,7 +274,8 @@ impl PostTargets {
     /// this frame: a link with an image of its own (FXAA's input, the
     /// scaling pass's) switched on or off. The scene's images are then
     /// made again, these with them.
-    pub(super) fn stale(&self, chain: &PostChain, upscaled: bool) -> bool {
+    #[doc(hidden)]
+    pub fn stale(&self, chain: &PostChain, upscaled: bool) -> bool {
         self.ldr.is_some() != (chain.aa == AntiAliasing::Fxaa)
             || self.upscale.is_some() != upscaled
             || self.format != chain.output_format
@@ -283,13 +293,15 @@ impl PostTargets {
         self.ldr.as_ref()
     }
 
-    pub(super) fn upscaled(&self) -> Option<&wgpu::TextureView> {
+    #[doc(hidden)]
+    pub fn upscaled(&self) -> Option<&wgpu::TextureView> {
         self.upscale.as_ref()
     }
 
     /// Tests: whether the frame ends in the scaling pass.
-    #[cfg(test)]
-    pub(super) fn scales_output(&self) -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn scales_output(&self) -> bool {
         self.upscale.is_some()
     }
 }
@@ -297,8 +309,9 @@ impl PostTargets {
 impl PostChain {
     /// The antialiasing this frame uses (what was asked for, or its
     /// stand-in on this device).
-    #[cfg(test)]
-    pub(super) fn antialiasing(&self) -> AntiAliasing {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn antialiasing(&self) -> AntiAliasing {
         self.aa
     }
 
@@ -345,7 +358,8 @@ impl PostChain {
     /// Which of the chain's optional links this frame records, as the
     /// frame's description names them (`passes.rs`): the frame checks hold
     /// the recording to it.
-    pub(super) fn features(&self, images: &PostTargets) -> passes::Features {
+    #[doc(hidden)]
+    pub fn features(&self, images: &PostTargets) -> passes::Features {
         use passes::Features;
         Features::BLOOM
             .only_if(self.bloom_on)
@@ -372,7 +386,8 @@ impl PostChain {
     /// statistics: depth of field, auto exposure, the post pass, the bloom
     /// steps and the antialiasing passes (the scaling pass isn't counted). `images`: the chain's, once
     /// made.
-    pub(super) fn draw_calls(&self, images: Option<&PostTargets>) -> usize {
+    #[doc(hidden)]
+    pub fn draw_calls(&self, images: Option<&PostTargets>) -> usize {
         let antialiasing = match self.aa {
             AntiAliasing::None | AntiAliasing::Taa => 0,
             AntiAliasing::Fxaa => 1,
@@ -387,7 +402,8 @@ impl PostChain {
         1 + antialiasing + bloom + metering + usize::from(self.depth_of_field_on()) + usize::from(self.motion_blur_on())
     }
 
-    pub(super) fn new(
+    #[doc(hidden)]
+    pub fn new(
         device: &wgpu::Device,
         texture_layout: &wgpu::BindGroupLayout,
         format: wgpu::TextureFormat,
@@ -608,7 +624,8 @@ impl PostChain {
     /// this camera's last frame, and whether the game asked to forget the
     /// past frames (auto exposure then starts at its target).
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn prepare(
+    #[doc(hidden)]
+    pub fn prepare(
         &mut self,
         (device, queue): (&wgpu::Device, &wgpu::Queue),
         post: &crate::d3::Post,
@@ -735,7 +752,8 @@ impl PostChain {
     /// turns an effect on (auto exposure's meter, reduction and
     /// adaptation), so turning it on later only makes its images. Returns
     /// (built, total) like the material warm-up: done when equal.
-    pub(super) fn warm(&mut self, device: &wgpu::Device) -> (usize, usize) {
+    #[doc(hidden)]
+    pub fn warm(&mut self, device: &wgpu::Device) -> (usize, usize) {
         if self.meter_pipelines.is_none() {
             self.meter_pipelines = Some(self.meter_pipelines(device));
         }
@@ -957,8 +975,9 @@ impl PostChain {
         }
     }
 
-    #[cfg(test)]
-    pub(super) fn smaa_pipeline(&self) -> Option<wgpu::RenderPipeline> {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn smaa_pipeline(&self) -> Option<wgpu::RenderPipeline> {
         self.smaa.as_ref().map(Smaa::first_pipeline)
     }
 
@@ -970,7 +989,8 @@ impl PostChain {
 
     /// The chain's images for a scene of `size`, reading the frame from
     /// `hdr` or (after an odd number of screen effects) `scene_view`.
-    pub(super) fn targets(
+    #[doc(hidden)]
+    pub fn targets(
         &self,
         device: &wgpu::Device,
         size: (u32, u32),
@@ -1075,7 +1095,8 @@ impl PostChain {
     /// texture). `temporal`: the temporal upscaler, its histories and the
     /// one it reads, when it scales the frame instead of the stretch.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn record<'t>(
+    #[doc(hidden)]
+    pub fn record<'t>(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         images: &PostTargets,
@@ -1319,7 +1340,7 @@ fn exposure_target(device: &wgpu::Device) -> wgpu::TextureView {
             // Tests read it back.
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::TEXTURE_BINDING
-                | if cfg!(test) {
+                | if cfg!(any(test, feature = "test-support")) {
                     wgpu::TextureUsages::COPY_SRC
                 } else {
                     wgpu::TextureUsages::empty()
@@ -1439,7 +1460,8 @@ impl Renderer3D {
 impl PostChain {
     /// Counts SMAA's targets as frame targets, and the chain's uniform and
     /// black stand-in as other memory (see `memory.rs`).
-    pub(super) fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
+    #[doc(hidden)]
+    pub fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
         use crate::render::memory::MemoryClass as C;
         if let Some(smaa) = &self.smaa {
             smaa.tally_memory(t);
@@ -1455,17 +1477,13 @@ impl PostChain {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl Renderer3D {
     /// The exposure auto exposure adapted to in the last frame drawn, in
     /// stops added to `Post::exposure`: the main camera's (`view` `None`)
     /// or window view `view`'s. `None` while it is off (test hook).
-    pub(crate) fn auto_exposure_stops(
-        &self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        view: Option<usize>,
-    ) -> Option<f32> {
+    #[doc(hidden)]
+    pub fn auto_exposure_stops(&self, device: &wgpu::Device, queue: &wgpu::Queue, view: Option<usize>) -> Option<f32> {
         let metering = match view {
             None => self.post.metering(),
             Some(index) => self.view_metering(index),
@@ -1487,7 +1505,8 @@ impl Renderer3D {
 
     /// The sizes of the auto exposure meter's images, while it is on (test
     /// hook).
-    pub(crate) fn auto_exposure_meter_sizes(&self) -> Option<Vec<(u32, u32)>> {
+    #[doc(hidden)]
+    pub fn auto_exposure_meter_sizes(&self) -> Option<Vec<(u32, u32)>> {
         self.post.metering().map(|m| {
             m.levels
                 .iter()
@@ -1500,7 +1519,8 @@ impl Renderer3D {
 impl PostTargets {
     /// Counts bloom's levels and the antialiasing and scaling passes'
     /// inputs as frame targets (see `memory.rs`).
-    pub(super) fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
+    #[doc(hidden)]
+    pub fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
         use crate::render::memory::MemoryClass as C;
         for view in &self.bloom_mips {
             t.view(C::FrameTargets, "3d bloom", view);

@@ -92,10 +92,12 @@ const ADVANCE_AT: u64 = 512;
 /// Seconds of game time between two moves of a crowd's clock (see the
 /// module's docs): the 32-bit seconds the shaders add stay below this
 /// (plus a frame), precise to about 2 microseconds.
-pub(super) const REBASE_SECONDS: f64 = 16.0;
+#[doc(hidden)]
+pub const REBASE_SECONDS: f64 = 16.0;
 /// Room for the probes global illumination updates in a frame, after the
 /// views (see `Params::probes` in `crowd_cull.wgsl`).
-const PROBES: u64 = crate::three::gi::MAX_GI_PROBES_PER_FRAME as u64;
+#[doc(hidden)]
+pub const PROBES: u64 = crate::three::gi::MAX_GI_PROBES_PER_FRAME as u64;
 /// The most bytes the depth grid's uniform takes (a uniform binding's most
 /// on most devices).
 const GRID_BYTES: u64 = 64 << 10;
@@ -456,7 +458,8 @@ pub(super) struct Crowds {
 }
 
 impl Crowds {
-    pub(super) fn new(shadow_frame: wgpu::BindGroupLayout) -> Self {
+    #[doc(hidden)]
+    pub fn new(shadow_frame: wgpu::BindGroupLayout) -> Self {
         Self {
             shadow_frame,
             crowds: Vec::new(),
@@ -471,7 +474,8 @@ impl Crowds {
     }
 
     /// Whether a frame draws any crowd.
-    pub(super) fn has_draws(&self) -> bool {
+    #[doc(hidden)]
+    pub fn has_draws(&self) -> bool {
         self.crowds.iter().flatten().any(|c| c.count > 0)
     }
 
@@ -502,7 +506,7 @@ impl Crowds {
 
     /// GPU objects the crowds made: buffers, bind groups and pipelines
     /// (none without a crowd).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn gpu_objects(&self) -> usize {
         let crowds: usize = self
             .crowds
@@ -516,7 +520,8 @@ impl Crowds {
         crowds + if self.shared.is_some() { 11 } else { 0 } + self.sets.len()
     }
 
-    pub(super) fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
+    #[doc(hidden)]
+    pub fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
         use crate::render::memory::MemoryClass as C;
         for crowd in self.crowds.iter().flatten() {
             match &crowd.path {
@@ -689,7 +694,7 @@ impl Shared {
 /// nothing in a steady frame).
 macro_rules! gpu {
     ($call:expr) => {{
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let _wgpu = crate::three::test_alloc::unmarked();
         $call
     }};
@@ -1182,7 +1187,7 @@ impl Renderer3D {
             return;
         }
         // Tests count what the crowd code itself allocates in a frame.
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let _crowd_code = crate::three::test_alloc::marked();
         let last_now = if extra {
             now
@@ -2283,27 +2288,31 @@ impl CpuPath {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl Renderer3D {
     /// GPU objects made for crowds (see [`Crowds::gpu_objects`]).
-    pub(crate) fn crowd_gpu_objects(&self) -> usize {
+    #[doc(hidden)]
+    pub fn crowd_gpu_objects(&self) -> usize {
         self.crowds.gpu_objects()
     }
 
     /// Whether this frame runs the crowds' cull pass.
-    pub(crate) fn crowds_cull(&self) -> bool {
+    #[doc(hidden)]
+    pub fn crowds_cull(&self) -> bool {
         self.crowds.culls()
     }
 
     /// Whether crowd `id` takes the GPU path (`None`: no such crowd).
-    pub(crate) fn crowd_on_gpu(&self, id: u32) -> Option<bool> {
+    #[doc(hidden)]
+    pub fn crowd_on_gpu(&self, id: u32) -> Option<bool> {
         let crowd = self.crowds.crowds.get(id as usize)?.as_ref()?;
         Some(matches!(crowd.path, Path::Gpu(_)))
     }
 
     /// Global illumination's face direction views this frame (empty
     /// without probe updates), as `crowd_drawn` numbers views.
-    pub(crate) fn crowd_gi_faces(&self) -> std::ops::Range<usize> {
+    #[doc(hidden)]
+    pub fn crowd_gi_faces(&self) -> std::ops::Range<usize> {
         self.lists
             .gi_batch_slot
             .map_or(0..0, |gi| gi + 1..gi + crate::three::gi::GI_BATCH_FACES)
@@ -2311,14 +2320,16 @@ impl Renderer3D {
 
     /// Crowd `id`'s clock as the last frame's shaders got it: seconds since
     /// its epoch, at that frame and at the one before.
-    pub(crate) fn crowd_clock(&self, id: u32) -> Option<(f32, f32)> {
+    #[doc(hidden)]
+    pub fn crowd_clock(&self, id: u32) -> Option<(f32, f32)> {
         let crowd = self.crowds.crowds.get(id as usize)?.as_ref()?;
         Some((crowd.elapsed, crowd.past_elapsed))
     }
 
     /// How many characters of crowd `id` the last frame drawn put in view
     /// `view` (summed over its levels; read back from the GPU on the GPU path).
-    pub(crate) fn crowd_drawn(&self, device: &wgpu::Device, queue: &wgpu::Queue, id: u32, view: usize) -> Option<u32> {
+    #[doc(hidden)]
+    pub fn crowd_drawn(&self, device: &wgpu::Device, queue: &wgpu::Queue, id: u32, view: usize) -> Option<u32> {
         self.crowd_drawn_dithered(device, queue, id, view)
             .map(|(whole, dithered)| whole + dithered)
     }
@@ -2374,7 +2385,8 @@ impl Renderer3D {
 /// `Shaders::set_parts`) needs to build their crowd pipelines off the frame
 /// too, so the first frame drawing the new sets builds none: the crowd
 /// layouts and the crowd entries drawn now.
-pub(super) struct CrowdParts {
+#[doc(hidden)]
+pub struct CrowdParts {
     layouts: (wgpu::PipelineLayout, wgpu::PipelineLayout),
     input_layouts: [Option<(wgpu::PipelineLayout, wgpu::PipelineLayout)>; 2],
     height_layouts: [Option<(wgpu::PipelineLayout, wgpu::PipelineLayout)>; 3],
@@ -2393,7 +2405,8 @@ pub(super) struct CrowdBuilt {
 impl Crowds {
     /// The crowd entries drawn now and what building them needs, for a
     /// composition built off the frame; `None` without crowds on the GPU.
-    pub(super) fn parts(&self) -> Option<CrowdParts> {
+    #[doc(hidden)]
+    pub fn parts(&self) -> Option<CrowdParts> {
         let shared = self.shared.as_ref()?;
         if self.sets.is_empty() {
             return None;
@@ -2419,7 +2432,8 @@ impl Crowds {
 
     /// Takes the entries built for `set` (composed with new parts): its
     /// crowds draw with them from now on.
-    pub(super) fn adopt(&mut self, set: &Arc<ShaderPipelines>, targets: TargetKey, built: Vec<CrowdBuilt>) {
+    #[doc(hidden)]
+    pub fn adopt(&mut self, set: &Arc<ShaderPipelines>, targets: TargetKey, built: Vec<CrowdBuilt>) {
         for b in built {
             let prepass_normals: [std::sync::OnceLock<wgpu::RenderPipeline>; 2] = Default::default();
             for (slot, pipeline) in prepass_normals.iter().zip(b.prepass_normals) {

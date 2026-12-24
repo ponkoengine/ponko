@@ -6,6 +6,7 @@
 //! ([`Viewers`]). Whoever else asks (a system that wants to know where a
 //! hand is) gets the same pose at that moment, so nothing in the game can
 //! tell whether a character is on screen.
+
 use std::cell::RefCell;
 use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
@@ -19,14 +20,15 @@ use super::{AnimatedProperty, Camera3D, PointLight3D, SkeletonJoint, SpotLight3D
 use crate::anim::AnimationParameter;
 use ponko_ecs::World;
 
-pub(crate) type Joints = Arc<[SkeletonJoint]>;
+#[doc(hidden)]
+pub type Joints = Arc<[SkeletonJoint]>;
 
-/// Where each joint of a [`Skeleton`](crate::anim::Skeleton) sits relative
+/// Where each joint of a `Skeleton` sits relative
 /// to its parent: a list of [`Transform`](crate::d3::Transform)s, by joint
 /// index, to read and change like any `Vec`.
 ///
-/// An [`Animator`](crate::anim::Animator) or
-/// [`CharacterAnimator`](crate::anim::CharacterAnimator) only notes what
+/// An `Animator` or
+/// `CharacterAnimator` only notes what
 /// plays; the joints are worked out when they are first read, or just before
 /// drawing if a camera can see the character or its shadow. A pose nobody
 /// reads and nobody sees costs nearly nothing.
@@ -53,7 +55,8 @@ pub struct SkeletonPose {
 static NOTHING_KEYED: MorphPose = MorphPose::new();
 
 impl SkeletonPose {
-    pub(super) fn rest(joints: Joints) -> Self {
+    #[doc(hidden)]
+    pub fn rest(joints: Joints) -> Self {
         Self {
             now: OnceLock::from(joints.iter().map(|j| j.rest).collect::<Vec<_>>()),
             joints,
@@ -65,7 +68,8 @@ impl SkeletonPose {
     }
 
     /// Forgets the pose, for the one that `ops` (empty now) will describe.
-    pub(super) fn start(&mut self, joints: &Joints) -> &mut Vec<Op> {
+    #[doc(hidden)]
+    pub fn start(&mut self, joints: &Joints) -> &mut Vec<Op> {
         if !Arc::ptr_eq(&self.joints, joints) {
             self.joints = joints.clone();
             self.reaches.clear();
@@ -82,7 +86,8 @@ impl SkeletonPose {
     }
 
     /// Whether the joints still have to be worked out.
-    pub(crate) fn is_pending(&self) -> bool {
+    #[doc(hidden)]
+    pub fn is_pending(&self) -> bool {
         self.now.get().is_none()
     }
 
@@ -95,7 +100,8 @@ impl SkeletonPose {
     }
 
     /// The morph weights and other values the clips key.
-    pub(crate) fn morphs(&self) -> &MorphPose {
+    #[doc(hidden)]
+    pub fn morphs(&self) -> &MorphPose {
         if let Some(morphs) = self.morphs.get() {
             return morphs;
         }
@@ -121,7 +127,8 @@ impl SkeletonPose {
     /// The matrix of one joint of a pending pose, as
     /// [`Skeleton::update`](super::Skeleton::update) works it out, from the
     /// joints it hangs from alone. `hidden`: joints that don't show.
-    pub(super) fn chain_matrix(&self, joint: usize, hidden: impl Fn(usize) -> bool) -> Option<Mat4> {
+    #[doc(hidden)]
+    pub fn chain_matrix(&self, joint: usize, hidden: impl Fn(usize) -> bool) -> Option<Mat4> {
         thread_local!(static CHAIN: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) });
         self.joints.get(joint)?;
         let mut chain = CHAIN.take();
@@ -145,7 +152,8 @@ impl SkeletonPose {
     /// How far from the entity's origin `skin`'s mesh can reach in this
     /// pending pose, and how much a joint can stretch it. `None`: can't be
     /// told.
-    pub(super) fn reach(&mut self, skin: &Arc<MeshSkin>) -> Option<(f32, f32)> {
+    #[doc(hidden)]
+    pub fn reach(&mut self, skin: &Arc<MeshSkin>) -> Option<(f32, f32)> {
         let what = plays(&self.ops)?;
         let known = |r: &&Reach| r.what == what && std::ptr::eq(r.skin.as_ptr(), Arc::as_ptr(skin));
         if let Some(r) = self.reaches.iter().find(known) {
@@ -215,14 +223,16 @@ impl<'a> IntoIterator for &'a mut SkeletonPose {
 
 /// A pose while it is worked out.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct Sampled {
+#[doc(hidden)]
+pub struct Sampled {
     pub joints: Vec<Transform3D>,
     pub morphs: MorphPose,
 }
 
 /// What of a pose is wanted.
 #[derive(Clone, Copy)]
-pub(crate) enum Want<'a> {
+#[doc(hidden)]
+pub enum Want<'a> {
     All,
     Joints,
     Morphs,
@@ -294,7 +304,8 @@ impl Sampled {
 /// A step of working out a pose. They run on a stack of poses: `Play` puts
 /// one on it, `Layer` lays the topmost over the one below.
 #[derive(Debug, Clone)]
-pub(super) enum Op {
+#[doc(hidden)]
+pub enum Op {
     Play(Arc<Playing>),
     Layer {
         weight: f32,
@@ -308,7 +319,8 @@ pub(super) enum Op {
 
 /// What an additive layer's pose is measured from.
 #[derive(Debug, Clone)]
-pub(super) enum Reference {
+#[doc(hidden)]
+pub enum Reference {
     Rest,
     /// The start of the state that plays.
     Start(Arc<Playing>),
@@ -317,7 +329,8 @@ pub(super) enum Reference {
 
 /// What one animator plays, without its layers.
 #[derive(Debug, Clone)]
-pub(super) struct Playing {
+#[doc(hidden)]
+pub struct Playing {
     pub graph: Arc<AnimationGraph>,
     pub state: usize,
     pub time: f64,
@@ -327,7 +340,8 @@ pub(super) struct Playing {
 }
 
 #[derive(Debug, Clone)]
-pub(super) enum Outgoing {
+#[doc(hidden)]
+pub enum Outgoing {
     State(usize, f64),
     /// The pose a fade was in when another took over.
     Frozen(Arc<Sampled>),
@@ -539,7 +553,8 @@ fn furthest(ops: &[Op], joints: &Joints, skin: &MeshSkin) -> (f32, f32) {
 
 /// Everything that can see a character or its shadow this frame.
 #[derive(Default)]
-pub(crate) struct Viewers {
+#[doc(hidden)]
+pub struct Viewers {
     /// Off: as if all of the world were on screen.
     pub on: bool,
     cameras: Vec<[Vec4; 6]>,
@@ -632,7 +647,8 @@ impl Viewers {
 }
 
 /// Whether the pose hides joint `j`: at rest, or by a clip.
-pub(super) fn hides(joints: &Joints, morphs: &MorphPose, j: usize) -> bool {
+#[doc(hidden)]
+pub fn hides(joints: &Joints, morphs: &MorphPose, j: usize) -> bool {
     let rest = joints[j].visible;
     !match morphs.property(AnimatedProperty::JointVisible(j)) {
         Some((v, c)) => v.x + (1.0 - c) * if rest { 1.0 } else { 0.0 } >= 0.5,

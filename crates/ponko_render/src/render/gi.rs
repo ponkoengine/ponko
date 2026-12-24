@@ -18,6 +18,7 @@
 //!   read back a frame or two later, for the probe planner, which gives
 //!   probes whose light is still changing their turns sooner (see
 //!   `three/gi.rs`, `GI_CHANGE_BOOST`).
+
 use super::lights::LightTextures;
 use crate::render::shader_code::ShaderDevice as _;
 use crate::render::traffic::{NewBuffer, Upload};
@@ -77,7 +78,8 @@ struct Updates {
     strength: [f32; 4],
 }
 
-pub(super) struct Gi {
+#[doc(hidden)]
+pub struct Gi {
     layout: wgpu::BindGroupLayout,
     /// The update's group 0: only the sky's light (the frame's bindings 3
     /// and 4). Binding the whole frame there (its shadow maps) in a compute
@@ -355,7 +357,7 @@ impl Gi {
             // Tests read the probes' codes back (`probe_codes`).
             usage: wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_DST
-                | if cfg!(test) {
+                | if cfg!(any(test, feature = "test-support")) {
                     wgpu::TextureUsages::COPY_SRC
                 } else {
                     wgpu::TextureUsages::empty()
@@ -615,7 +617,7 @@ impl Gi {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl Gi {
     /// Each slot's code: which probe it holds (`GiGrid::code`), negated
     /// where the update found the probe buried in a wall (see

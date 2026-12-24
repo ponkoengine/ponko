@@ -111,6 +111,9 @@
 // `#[derive(Component)]` names the trait `::ponko::prelude::Component`, in
 // this crate too; tests also include example files as they are.
 extern crate self as ponko;
+#[cfg(feature = "3d")]
+#[macro_use(with_fields)]
+extern crate ponko_render;
 
 /// `literal!(MaterialDesc { color, ..Default::default() })`: a struct literal
 /// of a `#[non_exhaustive]` type of `ponko_render`, which only that crate can

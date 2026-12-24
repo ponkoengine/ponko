@@ -30,7 +30,8 @@ use crate::render::{Stencil, StencilCompare, StencilFace, StencilOp};
 
 /// The scene depth with stencil: 24-bit (or more) depth and 8-bit stencil,
 /// on every backend including WebGL2.
-pub(super) const STENCIL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24PlusStencil8;
+#[doc(hidden)]
+pub const STENCIL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24PlusStencil8;
 
 /// The roles with stencil pipelines, in the order of a set's slots.
 const ROLES: [PipelineRole; 4] = [
@@ -97,13 +98,15 @@ impl StencilSet {
 
 /// Every stencil material's pipelines, by material id.
 #[derive(Default)]
-pub(super) struct StencilPipelines {
+#[doc(hidden)]
+pub struct StencilPipelines {
     by_material: Vec<Option<StencilSet>>,
     /// The ids with a set, so a frame checks only those.
     ids: Vec<u32>,
     /// Whether some material ever had a stencil: the scene depth then has
     /// stencil bits.
-    pub(super) wanted: bool,
+    #[doc(hidden)]
+    pub wanted: bool,
     /// The pipelines of shader sets replaced by a composition with other
     /// parts (see [`StencilPipelines::adopt`]), while those sets are kept:
     /// switching back takes them instead of building them again.
@@ -169,7 +172,8 @@ impl StencilPipelines {
     /// Drops the pipelines whose shader set changed (a reload, a freed
     /// shader, a new sample count or depth format): they are built again
     /// from the current one when drawn.
-    pub(super) fn refresh(&mut self, shaders: &Shaders) {
+    #[doc(hidden)]
+    pub fn refresh(&mut self, shaders: &Shaders) {
         for &id in &self.ids {
             let Some(set) = self.by_material[id as usize].as_mut() else {
                 continue;
@@ -223,17 +227,20 @@ impl StencilPipelines {
     }
 
     /// Whether material `id` has a stencil state.
-    pub(super) fn has(&self, id: u32) -> bool {
+    #[doc(hidden)]
+    pub fn has(&self, id: u32) -> bool {
         self.by_material.get(id as usize).is_some_and(Option::is_some)
     }
 
     /// Material `id`'s stencil reference, if it has a stencil state.
-    pub(super) fn reference(&self, id: u32) -> Option<u32> {
+    #[doc(hidden)]
+    pub fn reference(&self, id: u32) -> Option<u32> {
         self.by_material.get(id as usize)?.as_ref().map(|s| s.reference)
     }
 
     /// Whether any live material has a stencil state.
-    pub(super) fn any(&self) -> bool {
+    #[doc(hidden)]
+    pub fn any(&self) -> bool {
         !self.ids.is_empty()
     }
 
@@ -249,7 +256,8 @@ impl StencilPipelines {
     /// build when it first draws one (all roles and instancing, stencil
     /// writes on and off; not the view model's, nor mirrored draws'):
     /// (built, total) slots.
-    pub(super) fn warm(&self) -> (usize, usize) {
+    #[doc(hidden)]
+    pub fn warm(&self) -> (usize, usize) {
         for &id in &self.ids {
             let Some(Some(set)) = self.by_material.get(id as usize) else {
                 continue;
@@ -340,7 +348,8 @@ impl StencilPipelines {
     /// now if needed; `read_only`: its stencil writes off. `None` when it has no
     /// stencil or `role` no stencil pipeline (the caller then uses the
     /// shader's own).
-    pub(super) fn pipeline(
+    #[doc(hidden)]
+    pub fn pipeline(
         &self,
         id: u32,
         variant: ShaderVariant,
@@ -367,7 +376,8 @@ impl StencilPipelines {
     /// The stencil pipeline sets drawn now and which of their pipelines are
     /// built, for a composition built off the frame (see
     /// `Shaders::set_parts`); `None` without stencil materials.
-    pub(super) fn parts(&self) -> Option<StencilParts> {
+    #[doc(hidden)]
+    pub fn parts(&self) -> Option<StencilParts> {
         let mut drawn: Vec<StencilDrawn> = Vec::new();
         for &id in &self.ids {
             let Some(set) = self.by_material[id as usize].as_ref() else {
@@ -392,7 +402,8 @@ impl StencilPipelines {
 
     /// The pipelines built off the frame for `new`, the shader set that
     /// replaces `old`: the materials drawing with `old` take them.
-    pub(super) fn adopt(&mut self, old: &Arc<ShaderPipelines>, new: &Arc<ShaderPipelines>, built: Vec<StencilBuilt>) {
+    #[doc(hidden)]
+    pub fn adopt(&mut self, old: &Arc<ShaderPipelines>, new: &Arc<ShaderPipelines>, built: Vec<StencilBuilt>) {
         for &id in &self.ids {
             let Some(set) = self.by_material[id as usize].as_mut() else {
                 continue;
@@ -424,13 +435,15 @@ struct StencilDrawn {
 
 /// What composing the material shaders again for new parts needs to build
 /// their stencil pipelines off the frame (see `StencilPipelines::parts`).
-pub(super) struct StencilParts {
+#[doc(hidden)]
+pub struct StencilParts {
     drawn: Vec<StencilDrawn>,
 }
 
 /// A stencil pipeline set built off the frame for a shader set composed
 /// with new parts.
-pub(super) struct StencilBuilt {
+#[doc(hidden)]
+pub struct StencilBuilt {
     sides: Sides,
     state: wgpu::StencilState,
     pipelines: Pipelines,
@@ -471,7 +484,8 @@ pub(super) struct StencilJob {
 }
 
 impl StencilJob {
-    pub(super) fn run(&self) {
+    #[doc(hidden)]
+    pub fn run(&self) {
         self.pipelines[self.slot].get_or_init(|| build_slot(&self.shader, self.sides, &self.state, self.slot));
     }
 }
@@ -529,7 +543,8 @@ fn build_slot(
 impl StencilPipelines {
     /// Where material `id` draws among the solid ones: 0 without a stencil
     /// (first), otherwise after them by its [`Stencil::order`].
-    pub(super) fn rank(&self, id: u32) -> u64 {
+    #[doc(hidden)]
+    pub fn rank(&self, id: u32) -> u64 {
         match self.by_material.get(id as usize) {
             Some(Some(set)) => 1 + (i64::from(set.order) - i64::from(i32::MIN)) as u64,
             _ => 0,
@@ -538,7 +553,8 @@ impl StencilPipelines {
 }
 
 /// The stencil state of `stencil`.
-pub(super) fn state(stencil: &Stencil) -> wgpu::StencilState {
+#[doc(hidden)]
+pub fn state(stencil: &Stencil) -> wgpu::StencilState {
     wgpu::StencilState {
         front: face(&stencil.front),
         back: face(&stencil.back),
@@ -588,7 +604,8 @@ fn op(o: StencilOp) -> wgpu::StencilOperation {
 /// `depth_ops`: none without stencil bits, otherwise the same access as the
 /// depth (cleared to 0 with it, read-only with it), so the two aspects
 /// never disagree.
-pub(super) fn ops(stencil: bool, depth_ops: Option<wgpu::Operations<f32>>) -> Option<wgpu::Operations<u32>> {
+#[doc(hidden)]
+pub fn ops(stencil: bool, depth_ops: Option<wgpu::Operations<f32>>) -> Option<wgpu::Operations<u32>> {
     let depth = depth_ops.filter(|_| stencil)?;
     Some(wgpu::Operations {
         load: match depth.load {

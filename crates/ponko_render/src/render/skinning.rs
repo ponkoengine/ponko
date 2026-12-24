@@ -27,7 +27,8 @@ const CHUNK: u32 = 512;
 const SHADER: &str = include_str!("skin.wgsl");
 
 /// What a skinned mesh keeps on the GPU besides its rest-pose vertices.
-pub(super) struct GpuSkin {
+#[doc(hidden)]
+pub struct GpuSkin {
     /// Per corner: 4 joints as u16 pairs, then 4 weights.
     influences: wgpu::Buffer,
     /// Its morph targets' offsets, target after target: per corner the
@@ -54,16 +55,20 @@ static NEXT_SKIN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::n
 /// One corner's offset in one morph target (6 words in skin.wgsl).
 #[repr(C)]
 #[derive(Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
-pub(super) struct Delta {
+#[doc(hidden)]
+pub struct Delta {
     pub position: [f32; 3],
     pub normal: [f32; 3],
 }
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-pub(super) struct Influence {
-    pub(super) joints: [u16; 4],
-    pub(super) weights: [f32; 4],
+#[doc(hidden)]
+pub struct Influence {
+    #[doc(hidden)]
+    pub joints: [u16; 4],
+    #[doc(hidden)]
+    pub weights: [f32; 4],
 }
 
 /// CPU path: where one skinned model's posed corners go.
@@ -137,7 +142,8 @@ struct Params {
     pad: [u32; 2],
 }
 
-pub(super) struct Skinning {
+#[doc(hidden)]
+pub struct Skinning {
     /// `None` without compute shaders.
     pipeline: Option<(wgpu::ComputePipeline, wgpu::BindGroupLayout)>,
     /// With `pipeline`: the one posing positions only, for the last
@@ -194,7 +200,7 @@ pub(super) struct Skinning {
 
 impl Skinning {
     /// Whether meshes are posed by the compute shader (else on the CPU).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn uses_compute(&self) -> bool {
         self.pipeline.is_some()
     }
@@ -714,7 +720,7 @@ impl Skinning {
     }
 
     /// See `Renderer3D::check_mirrors`.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn check_mirrors(&self, device: &wgpu::Device, queue: &wgpu::Queue) {
         for buffer in [
             &self.joints,

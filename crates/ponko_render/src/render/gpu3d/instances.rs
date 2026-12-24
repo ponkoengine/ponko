@@ -28,6 +28,7 @@
 //! Every device limit a batch can hit is checked before the GPU is asked:
 //! a batch or a view that doesn't fit falls back or is skipped, and says so
 //! once (`traffic::too_big`), instead of failing wgpu's validation.
+
 use super::*;
 use crate::render::{BatchCulling, InstanceBatchStats, InstanceLevel};
 use crate::three::gi::GI_BATCH_FACES;
@@ -96,7 +97,8 @@ type DrawKey = (u32, u32, u32);
 
 /// Which path the batches made from now on take.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum BatchPath {
+#[doc(hidden)]
+pub enum BatchPath {
     /// The renderer picks: the GPU-driven path where the device has it and
     /// the batch is large enough to gain from it.
     #[default]
@@ -112,7 +114,8 @@ pub(crate) enum BatchPath {
 
 /// Why a batch is on the path it is on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Route {
+#[doc(hidden)]
+pub enum Route {
     /// Culled by the compute pass, drawn indirectly.
     Gpu,
     /// On the CPU: under the crossover (fewer than [`GPU_BATCH_MIN`]
@@ -131,7 +134,7 @@ pub(crate) enum Route {
 /// batch code itself allocates nothing while a frame is recorded.
 macro_rules! gpu {
     ($call:expr) => {{
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let _wgpu = crate::three::test_alloc::unmarked();
         $call
     }};
@@ -139,14 +142,19 @@ macro_rules! gpu {
 
 /// One view's frustum and eye, for this frame's culling of every batch.
 #[derive(Clone, Copy, PartialEq)]
-pub(super) struct SlotView {
-    pub(super) planes: [glam::Vec4; 6],
-    pub(super) eye: Vec3,
+#[doc(hidden)]
+pub struct SlotView {
+    #[doc(hidden)]
+    pub planes: [glam::Vec4; 6],
+    #[doc(hidden)]
+    pub eye: Vec3,
     /// An icon draws a world of its own, without the game's batches or crowds.
-    pub(super) isolated: bool,
+    #[doc(hidden)]
+    pub isolated: bool,
     /// A target camera's culling box `(min, max)`: batches, cells and
     /// crowds that don't touch it aren't drawn in this view.
-    pub(super) cull_box: Option<(Vec3, Vec3)>,
+    #[doc(hidden)]
+    pub cull_box: Option<(Vec3, Vec3)>,
 }
 
 impl SlotView {
@@ -220,11 +228,13 @@ impl HotRow {
 /// The renderer's batch settings and per-frame scratch (kept between
 /// frames, so a steady frame allocates nothing).
 #[derive(Default)]
-pub(crate) struct Batching {
+#[doc(hidden)]
+pub struct Batching {
     /// The path batches made from now on take (tests and benchmarks force one).
     pub path: BatchPath,
     /// This frame's views, by slot (crowds cull against them too).
-    pub(super) slots: Vec<SlotView>,
+    #[doc(hidden)]
+    pub slots: Vec<SlotView>,
     /// Every live batch level as (key, mesh, batch, level), sorted (see
     /// `order_batches`): levels of one pipeline, material and mesh are
     /// drawn together, so they share what is bound.
@@ -290,16 +300,17 @@ pub(crate) struct Batching {
     probe_radii: Option<u32>,
     /// Tests and benchmarks: GPU-culled probe face views without the size
     /// cut, as before it, to compare.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub no_probe_cut: bool,
     /// Tests and benchmarks: the probes' views test every instance of the
     /// cells they see, without leaving out whole cells too far from them
     /// first (see `far_from_probes`), as before that, to compare.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub no_far_cells: bool,
     /// Cells of CPU-culled batches the probes' views left out whole as too
     /// far from their probe in the last prepared frame (tests).
-    pub(crate) far_cells: u32,
+    #[doc(hidden)]
+    pub far_cells: u32,
     /// The instance vertices of every instance cell on the CPU path, one
     /// range each (made with the first such cell).
     cell_vertices: Option<CellVertices>,
@@ -317,27 +328,27 @@ pub(crate) struct Batching {
     /// its own bind group and draws on the GPU-driven path, its block of
     /// records in the batches' pools), to compare. Set before the first
     /// batch is made.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub separate_cells: bool,
     /// Tests: GPU-driven cells in their own pools but each drawn on its
     /// own, as on a device without `Features::INDIRECT_FIRST_INSTANCE`.
     /// Set before the first batch is made.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub ungrouped_cells: bool,
     /// Tests and benchmarks: how many replacements were written in place
     /// (see `replace_in_place`) since the batching began.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub replaced_in_place: u32,
     /// Benchmarks: make every replaced batch anew, as before in-place
     /// replacement, to compare.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub never_in_place: bool,
     /// The records `write_instance_records` writes to a pool (kept, so
     /// changing an instance every frame allocates nothing).
     record_scratch: Vec<[f32; 4]>,
     /// Tests: the (first instance, count) runs `write_instance_records`
     /// wrote since the batching began, by batch row.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub written_records: Vec<(u32, u32, u32)>,
 }
 
@@ -367,7 +378,7 @@ impl Batching {
     /// bytes). `None` when it can't grow that far (the cell then takes a
     /// buffer of its own).
     fn cell_vertices(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, vertices: &[u8]) -> Option<(u64, u64)> {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if self.separate_cells {
             return None;
         }
@@ -488,7 +499,8 @@ impl Batching {
     }
 
     /// Counts the cells' vertex buffer as instance batches (see `memory.rs`).
-    pub(super) fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
+    #[doc(hidden)]
+    pub fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
         if let Some(shared) = &self.cell_vertices {
             t.buffer(
                 crate::render::memory::MemoryClass::InstanceBatches,
@@ -821,7 +833,8 @@ impl Pool {
 
 /// One batch level in one view: where its visible list and its draw
 /// arguments are in the pool, and the bind group its draws read through.
-pub(crate) struct BatchView {
+#[doc(hidden)]
+pub struct BatchView {
     /// The batch's records and this view's visible list, and the buffer
     /// generations (records, visibility) it was made with.
     read: Option<(wgpu::BindGroup, [u32; 2])>,
@@ -933,7 +946,8 @@ struct Pooled {
 /// `None` when it has to be built again), and whether this frame drew it.
 type Seen = (Option<(SlotView, (f32, f32))>, bool);
 
-pub(crate) struct StaticBatch {
+#[doc(hidden)]
+pub struct StaticBatch {
     /// The batch's distance levels; twice ([`BatchFacing::Mixed`]), first
     /// for the instances as made, then for those that mirror the mesh, if
     /// it has both (see [`StaticBatch::level_facing`]).
@@ -958,7 +972,8 @@ pub(crate) struct StaticBatch {
     /// frame's transform ([`PAST`]), and a compute pass places its
     /// instances each frame (see `instances/paths.rs`).
     travels: bool,
-    pub(super) paths: Option<Box<paths::GpuPaths>>,
+    #[doc(hidden)]
+    pub paths: Option<Box<paths::GpuPaths>>,
     /// For an instance cell: the batch it belongs to.
     parent: Option<u32>,
     pooled: Option<Pooled>,
@@ -988,15 +1003,18 @@ pub(crate) struct StaticBatch {
     /// What `origin_radii` are made from, for those batches: the
     /// instances' bounding spheres, shared with the engine's batch.
     spheres: Option<std::sync::Arc<Vec<[f32; 4]>>>,
-    pub(super) compute: bool,
-    pub(crate) route: Route,
+    #[doc(hidden)]
+    pub compute: bool,
+    #[doc(hidden)]
+    pub route: Route,
     arguments: Vec<Vec<u32>>,
     pub options: crate::render::InstanceBatchOptions,
     legacy_distance: bool,
     pub count: u32,
     /// CPU-path batches with a see-through material: their visible
     /// instances in the main view, far to near (see `blend_order.rs`).
-    pub(crate) blend: Option<Box<BlendOrder>>,
+    #[doc(hidden)]
+    pub blend: Option<Box<BlendOrder>>,
 }
 
 struct DistanceQuad {
@@ -1028,7 +1046,8 @@ impl StaticBatch {
     fn record_bytes(&self) -> u64 {
         record_bytes_of(self.custom, self.travels)
     }
-    pub(super) fn view(&self, slot: usize, level: usize) -> Option<&BatchView> {
+    #[doc(hidden)]
+    pub fn view(&self, slot: usize, level: usize) -> Option<&BatchView> {
         self.view_index(slot, level)
             .map(|i| &self.views[i])
             .filter(|v| v.active && (v.read.is_some() || v.group.is_some()))
@@ -1050,10 +1069,12 @@ impl StaticBatch {
         self.views.push(view);
         self.views.len() - 1
     }
-    pub(super) fn casts(&self) -> bool {
+    #[doc(hidden)]
+    pub fn casts(&self) -> bool {
         self.options.cast_shadows && self.levels.iter().any(|l| l.shadows)
     }
-    pub(super) fn shadow_distance(&self) -> bool {
+    #[doc(hidden)]
+    pub fn shadow_distance(&self) -> bool {
         self.casts()
             && if self.legacy_distance {
                 self.options.max_distance.is_finite()
@@ -1088,7 +1109,8 @@ impl StaticBatch {
     }
 
     /// Whether the level has anything to draw in the view.
-    pub(super) fn draws(&self, slot: usize, level: usize) -> bool {
+    #[doc(hidden)]
+    pub fn draws(&self, slot: usize, level: usize) -> bool {
         if self.compute {
             self.view(slot, level).is_some()
         } else {
@@ -1099,7 +1121,8 @@ impl StaticBatch {
     }
 }
 
-pub(super) struct Culling {
+#[doc(hidden)]
+pub struct Culling {
     layout: wgpu::BindGroupLayout,
     pipeline: wgpu::ComputePipeline,
     /// Prefixes cell counts and scatters instances in source order.
@@ -1128,7 +1151,8 @@ pub(super) struct Culling {
     /// (six, a seventh with a custom value, and three more with the last
     /// frame's transform), whether it has a custom value, and where the
     /// last frame's transform starts (see `instance_vertex.wgsl`).
-    pub(super) marker: wgpu::Buffer,
+    #[doc(hidden)]
+    pub marker: wgpu::Buffer,
     /// Places path batches' instances; made with the first one.
     paths: Option<paths::PathPass>,
     pools: Vec<Pool>,
@@ -1489,7 +1513,7 @@ impl Culling {
 
     /// Where view `view`'s draw arguments start (part 0), in bytes, and
     /// how far apart its parts' are (tests read them back).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     fn view_args(&self, view: &BatchView) -> (u64, u64) {
         match view.group {
             Some((g, column)) => {
@@ -1532,12 +1556,14 @@ fn range(buffer: &wgpu::Buffer, (at, bytes): (u64, u64)) -> wgpu::BindingResourc
     })
 }
 
-pub(super) fn planes(matrix: Mat4) -> [glam::Vec4; 6] {
+#[doc(hidden)]
+pub fn planes(matrix: Mat4) -> [glam::Vec4; 6] {
     let r = [matrix.row(0), matrix.row(1), matrix.row(2), matrix.row(3)];
     [r[3] + r[0], r[3] - r[0], r[3] + r[1], r[3] - r[1], r[2], r[3] - r[2]]
         .map(|p| p / p.truncate().length().max(f32::MIN_POSITIVE))
 }
-pub(super) fn intersects(min: Vec3, max: Vec3, planes: &[glam::Vec4; 6], eye: Vec3, near: f32, far: f32) -> bool {
+#[doc(hidden)]
+pub fn intersects(min: Vec3, max: Vec3, planes: &[glam::Vec4; 6], eye: Vec3, near: f32, far: f32) -> bool {
     let center = (min + max) * 0.5;
     let radius = (max - min).length() * 0.5;
     let distance = center.distance(eye);
@@ -1999,7 +2025,7 @@ impl Renderer3D {
             if let Some(blend) = made.blend.as_mut() {
                 blend.set(start as usize, instances, custom);
             }
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             self.batching.written_records.push((id, start, end - start));
         }
         self.batching.record_scratch = scratch;
@@ -2163,7 +2189,7 @@ impl Renderer3D {
     /// ranges and views, the fixed cost of a replacement. False when it
     /// can't; the caller then makes the batch anew.
     fn replace_in_place(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, id: u32, batch: &Batch) -> bool {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if self.batching.never_in_place {
             return false;
         }
@@ -2231,7 +2257,7 @@ impl Renderer3D {
         if probe_radii {
             made.make_origin_radii();
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         {
             self.batching.replaced_in_place += 1;
         }
@@ -2417,13 +2443,13 @@ impl Renderer3D {
         let mut pooled = None;
         if route == Route::Gpu {
             // Cells drawn together need each draw's first instance.
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             let separate = self.batching.separate_cells;
-            #[cfg(not(test))]
+            #[cfg(not(any(test, feature = "test-support")))]
             let separate = false;
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             let ungrouped = self.batching.ungrouped_cells;
-            #[cfg(not(test))]
+            #[cfg(not(any(test, feature = "test-support")))]
             let ungrouped = false;
             let shared = !separate && !ungrouped && device.features().contains(wgpu::Features::INDIRECT_FIRST_INSTANCE);
             let culling = self
@@ -2607,7 +2633,8 @@ impl Renderer3D {
     }
 
     /// How the live batches are routed, and what the GPU-driven ones hold.
-    pub(crate) fn instance_batch_stats(&self) -> InstanceBatchStats {
+    #[doc(hidden)]
+    pub fn instance_batch_stats(&self) -> InstanceBatchStats {
         let mut stats = InstanceBatchStats::default();
         for batch in self.static_batches.iter().flatten() {
             stats.batches += 1;
@@ -2683,7 +2710,7 @@ impl Renderer3D {
         occlusion: bool,
     ) {
         // Tests count what preparing the batches allocates in a real frame.
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let _batch_code = crate::three::test_alloc::marked();
         if self.batching.order_stale {
             self.order_batches();
@@ -3071,9 +3098,9 @@ impl Renderer3D {
                             let hides = |min: Vec3, max: Vec3| {
                                 slot == 0 && grid.is_some_and(|(g, _)| g.hides(min, max, camera))
                             };
-                            #[cfg(test)]
+                            #[cfg(any(test, feature = "test-support"))]
                             let probe_cells = probe(slot).filter(|_| !batching.no_far_cells);
-                            #[cfg(not(test))]
+                            #[cfg(not(any(test, feature = "test-support")))]
                             let probe_cells = probe(slot);
                             cull_cells(
                                 batch,
@@ -3174,7 +3201,7 @@ impl Renderer3D {
     /// their group draws them), and looking at each of them again in every
     /// pass cost more than drawing.
     fn list_static_draws(&mut self) {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let _batch_code = crate::three::test_alloc::marked();
         let slots = self.batching.slots.len();
         let mut lists = std::mem::take(&mut self.batching.draw_lists);
@@ -3233,7 +3260,7 @@ impl Renderer3D {
     /// The culling half of [`finish_static`](Self::finish_static): the
     /// GPU-driven batches' jobs for this frame's views.
     fn finish_static_culling(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let _batch_code = crate::three::test_alloc::marked();
         let batching = &mut self.batching;
         batching.dispatches = 0;
@@ -3264,11 +3291,11 @@ impl Renderer3D {
         let occlusion = batching.occlusion;
         // The probes' face views (global illumination) cut by size.
         let probe_faces = self.lists.gi_batch_slot.map_or(0..0, |gi| gi + 1..gi + GI_BATCH_FACES);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let probe_faces = if batching.no_probe_cut { 0..0 } else { probe_faces };
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let far_cells = !batching.no_far_cells;
-        #[cfg(not(test))]
+        #[cfg(not(any(test, feature = "test-support")))]
         let far_cells = true;
         // Each cell group is drawn by the first batch row with an active
         // view in it (see `CellGroup`).
@@ -3593,7 +3620,7 @@ impl Renderer3D {
         }
         crate::profile_scope!("render/record/batches");
         // Tests count what this code allocates itself (see `gpu!`).
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let _batch_code = crate::three::test_alloc::marked();
         let mut state = BatchDraws::default();
         if kind.see_through() {
@@ -3952,7 +3979,8 @@ impl StaticBatch {
     }
 
     /// Counts the batch's instance records as instance batches (see `memory.rs`).
-    pub(super) fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
+    #[doc(hidden)]
+    pub fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
         if let Some(vertices) = &self.vertices {
             t.buffer(
                 crate::render::memory::MemoryClass::InstanceBatches,
@@ -3979,7 +4007,8 @@ impl StaticBatch {
 impl Culling {
     /// Counts the culling pools (records, visible lists, draw arguments)
     /// and the culling's own buffers as instance batches (see `memory.rs`).
-    pub(super) fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
+    #[doc(hidden)]
+    pub fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
         use crate::render::memory::MemoryClass as C;
         t.buffer(C::InstanceBatches, "culling occlusion", &self.occlusion);
         t.buffer(C::InstanceBatches, "culling marker", &self.marker);
@@ -3993,14 +4022,16 @@ impl Culling {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl Renderer3D {
     /// See [`PROBE_RADII_FRAMES`].
-    pub(crate) const PROBE_RADII_FRAMES: u32 = PROBE_RADII_FRAMES;
+    #[doc(hidden)]
+    pub const PROBE_RADII_FRAMES: u32 = PROBE_RADII_FRAMES;
 
     /// Instances batch `id` (on the CPU path) draws in this frame's probe
     /// views (global illumination), summed over the views and levels.
-    pub(crate) fn probe_view_instances(&self, id: u32) -> u32 {
+    #[doc(hidden)]
+    pub fn probe_view_instances(&self, id: u32) -> u32 {
         let (Some(first), Some(Some(batch))) = (self.lists.gi_batch_slot, self.static_batches.get(id as usize)) else {
             return 0;
         };
@@ -4018,7 +4049,8 @@ impl Renderer3D {
     /// Instances GPU-driven batch `id` drew in the last frame's probe face
     /// views (global illumination), summed over the views and levels: read
     /// back from their indirect draw arguments.
-    pub(crate) fn gpu_probe_view_instances(&self, device: &wgpu::Device, queue: &wgpu::Queue, id: u32) -> u32 {
+    #[doc(hidden)]
+    pub fn gpu_probe_view_instances(&self, device: &wgpu::Device, queue: &wgpu::Queue, id: u32) -> u32 {
         let (Some(gi), Some(Some(batch))) = (self.lists.gi_batch_slot, self.static_batches.get(id as usize)) else {
             return 0;
         };
@@ -4042,7 +4074,8 @@ impl Renderer3D {
     /// Bytes batch `id` keeps for global illumination's probe views on the
     /// CPU path (its `origin_radii`), and whether it shares the engine's
     /// bounding spheres instead of holding a copy.
-    pub(crate) fn probe_radii_bytes(&self, id: u32) -> (usize, bool) {
+    #[doc(hidden)]
+    pub fn probe_radii_bytes(&self, id: u32) -> (usize, bool) {
         let Some(Some(batch)) = self.static_batches.get(id as usize) else {
             return (0, false);
         };
@@ -4057,7 +4090,8 @@ impl Renderer3D {
 
     /// Of every live batch row: how many views (GPU path) and per-view lists
     /// (CPU path) it keeps, and the most kept by one row.
-    pub(crate) fn batch_view_lists(&self) -> (usize, usize, usize) {
+    #[doc(hidden)]
+    pub fn batch_view_lists(&self) -> (usize, usize, usize) {
         let live = self.static_batches.iter().flatten();
         let lists = |b: &StaticBatch| b.views.len() + b.visible.len();
         (
@@ -4070,7 +4104,8 @@ impl Renderer3D {
     /// Bytes of the pools' records buffers handed out to batches and cells,
     /// with the padding of each block to its pool's alignment, and the bytes
     /// the pools' buffers (records, lists, draw arguments) take.
-    pub(crate) fn pool_records(&self) -> (u64, u64) {
+    #[doc(hidden)]
+    pub fn pool_records(&self) -> (u64, u64) {
         let Some(culling) = &self.static_culling else {
             return (0, 0);
         };
@@ -4082,7 +4117,8 @@ impl Renderer3D {
         (used, culling.pools.iter().map(Pool::bytes).sum())
     }
 
-    pub(crate) fn batch_generations(&self) -> Vec<u32> {
+    #[doc(hidden)]
+    pub fn batch_generations(&self) -> Vec<u32> {
         self.static_culling
             .iter()
             .flat_map(|c| &c.pools)
@@ -4095,13 +4131,15 @@ impl Renderer3D {
             })
             .collect()
     }
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     /// Whether the batches' draw order and every row's view data are to
     /// be worked out again at the next frame.
-    pub(crate) fn batch_rows_stale(&self) -> (bool, bool) {
+    #[doc(hidden)]
+    pub fn batch_rows_stale(&self) -> (bool, bool) {
         (self.batching.order_stale, self.batching.hot_stale)
     }
-    pub(crate) fn check_batch_order(&self, device: &wgpu::Device, queue: &wgpu::Queue) {
+    #[doc(hidden)]
+    pub fn check_batch_order(&self, device: &wgpu::Device, queue: &wgpu::Queue) {
         for batch in self.static_batches.iter().flatten() {
             let Some(pooled) = &batch.pooled else { continue };
             let culling = self.static_culling.as_ref().unwrap();
@@ -4169,7 +4207,8 @@ impl Renderer3D {
 
     /// The batches' whole per-frame preparation, again, for the frame
     /// last prepared: what a test counts allocations of.
-    pub(crate) fn prepare_batches(
+    #[doc(hidden)]
+    pub fn prepare_batches(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -4183,7 +4222,8 @@ impl Renderer3D {
 
     /// Makes the culling pass take at most `views` views a frame, as a
     /// device with a small storage binding would.
-    pub(crate) fn limit_batch_views(&mut self, views: usize) {
+    #[doc(hidden)]
+    pub fn limit_batch_views(&mut self, views: usize) {
         if let Some(culling) = &mut self.static_culling {
             culling.max_views = views;
         }
@@ -4191,23 +4231,27 @@ impl Renderer3D {
 
     /// How many batch rows the last prepared frame's views saw (the others
     /// were skipped whole, see `Batching::touched`).
-    pub(crate) fn batch_rows_seen(&self) -> usize {
+    #[doc(hidden)]
+    pub fn batch_rows_seen(&self) -> usize {
         self.batching.touched.iter().filter(|&&seen| seen).count()
     }
 
     /// How often a CPU-path list was built so far.
-    pub(crate) fn batch_lists_built(&self) -> u32 {
+    #[doc(hidden)]
+    pub fn batch_lists_built(&self) -> u32 {
         self.batching.built
     }
 
     /// Which path batch `id` is on, and why.
-    pub(crate) fn batch_route(&self, id: u32) -> Option<Route> {
+    #[doc(hidden)]
+    pub fn batch_route(&self, id: u32) -> Option<Route> {
         Some(self.static_batches.get(id as usize)?.as_ref()?.route)
     }
 
     /// The indirect draw arguments of a GPU-driven batch's `view`th view:
     /// the buffer and where they start.
-    pub(crate) fn batch_view_args(&self, id: u32, view: usize) -> Option<(&wgpu::Buffer, u64)> {
+    #[doc(hidden)]
+    pub fn batch_view_args(&self, id: u32, view: usize) -> Option<(&wgpu::Buffer, u64)> {
         let batch = self.static_batches.get(id as usize)?.as_ref()?;
         let culling = self.static_culling.as_ref()?;
         let pool = &culling.pools[batch.pooled.as_ref()?.pool];
@@ -4217,7 +4261,8 @@ impl Renderer3D {
 
     /// The CPU path's cells' shared vertex buffer: (its capacity, bytes
     /// handed out, live ranges), if made.
-    pub(crate) fn cell_vertices_use(&self) -> Option<(u64, u64, u32)> {
+    #[doc(hidden)]
+    pub fn cell_vertices_use(&self) -> Option<(u64, u64, u32)> {
         let shared = self.batching.cell_vertices.as_ref()?;
         let arena = &shared.arena;
         let free: u64 = arena.free.iter().map(|f| f.1).sum();
@@ -4226,7 +4271,8 @@ impl Renderer3D {
 
     /// Whether row `id` (a cell on the CPU path) has its vertices in the
     /// cells' shared buffer.
-    pub(crate) fn batch_shares_vertices(&self, id: u32) -> bool {
+    #[doc(hidden)]
+    pub fn batch_shares_vertices(&self, id: u32) -> bool {
         self.static_batches
             .get(id as usize)
             .and_then(Option::as_ref)
@@ -4235,7 +4281,8 @@ impl Renderer3D {
 
     /// The draws the CPU path's cells make in view `slot` this frame, over
     /// every mesh and level: their visible runs joined across cells.
-    pub(crate) fn joined_cell_draws(&self, slot: usize) -> usize {
+    #[doc(hidden)]
+    pub fn joined_cell_draws(&self, slot: usize) -> usize {
         self.batching
             .joined
             .iter()
@@ -4246,20 +4293,23 @@ impl Renderer3D {
 
     /// Where a GPU-driven batch's block of records starts in its pool, and
     /// whether that is a pool of instance cells.
-    pub(crate) fn batch_record_start(&self, id: u32) -> Option<(u64, bool)> {
+    #[doc(hidden)]
+    pub fn batch_record_start(&self, id: u32) -> Option<(u64, bool)> {
         let batch = self.static_batches.get(id as usize)?.as_ref()?;
         let pooled = batch.pooled.as_ref()?;
         Some((pooled.records.0, self.static_culling.as_ref()?.pools[pooled.pool].cells))
     }
 
     /// What storage bindings start at multiples of on this device.
-    pub(crate) fn storage_alignment(&self) -> Option<u64> {
+    #[doc(hidden)]
+    pub fn storage_alignment(&self) -> Option<u64> {
         Some(self.static_culling.as_ref()?.align)
     }
 
     /// Live cell groups (cells of one batch drawn together in one view and
     /// level), and the cell views in them.
-    pub(crate) fn cell_groups(&self) -> (usize, u32) {
+    #[doc(hidden)]
+    pub fn cell_groups(&self) -> (usize, u32) {
         self.static_culling.as_ref().map_or((0, 0), |c| {
             let live = c.groups.iter().flatten();
             (live.clone().count(), live.map(|g| g.members).sum())
@@ -4268,13 +4318,9 @@ impl Renderer3D {
 
     /// A GPU-driven batch's block in its pool, read back: its header, its
     /// records, then its cells, in vec4s.
-    #[cfg(test)]
-    pub(crate) fn read_batch_block(
-        &self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        id: u32,
-    ) -> Option<Vec<[f32; 4]>> {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn read_batch_block(&self, device: &wgpu::Device, queue: &wgpu::Queue, id: u32) -> Option<Vec<[f32; 4]>> {
         let batch = self.static_batches.get(id as usize)?.as_ref()?;
         let pooled = batch.pooled.as_ref()?;
         let pool = &self.static_culling.as_ref()?.pools[pooled.pool];
@@ -4283,13 +4329,15 @@ impl Renderer3D {
     }
 
     /// The bytes of a GPU-driven batch's records and cells in its pool.
-    pub(crate) fn batch_record_bytes(&self, id: u32) -> Option<u64> {
+    #[doc(hidden)]
+    pub fn batch_record_bytes(&self, id: u32) -> Option<u64> {
         let batch = self.static_batches.get(id as usize)?.as_ref()?;
         Some(batch.pooled.as_ref()?.records.1)
     }
 
     /// (pools, pages, bytes handed out of all their buffers).
-    pub(crate) fn batch_pool_use(&self) -> (usize, usize, u64) {
+    #[doc(hidden)]
+    pub fn batch_pool_use(&self) -> (usize, usize, u64) {
         self.static_culling.as_ref().map_or((0, 0, 0), |c| {
             let used = |a: &Arena| a.end - a.free.iter().map(|f| f.1).sum::<u64>();
             let pages = c.pools.iter().flat_map(|p| &p.pages);

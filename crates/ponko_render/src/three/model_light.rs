@@ -8,10 +8,12 @@ use crate::color::Color;
 /// The light a file's punctual light gives at a distance where ponko's
 /// lights stop when the file says no range: its range is where its
 /// intensity over distance squared falls to this.
-pub(super) const UNLIMITED_RANGE_CUTOFF: f32 = 0.01;
+#[doc(hidden)]
+pub const UNLIMITED_RANGE_CUTOFF: f32 = 0.01;
 
 /// Where a local light of `intensity` with no range in its file stops.
-pub(super) fn unlimited_range(intensity: f32) -> f32 {
+#[doc(hidden)]
+pub fn unlimited_range(intensity: f32) -> f32 {
     (intensity / UNLIMITED_RANGE_CUTOFF).sqrt()
 }
 
@@ -46,7 +48,7 @@ pub enum ModelLightKind {
 }
 
 /// A light placed in a glTF file (`KHR_lights_punctual`), from
-/// [`Graphics::load_lights`](crate::gfx::Graphics::load_lights).
+/// `Graphics::load_lights`.
 ///
 /// Point and spot intensities are the file's candela divided by
 /// [`CANDELA_PER_UNIT`](Self::CANDELA_PER_UNIT), as Blender converts its
@@ -76,10 +78,10 @@ pub struct ModelLight {
     pub transform: Transform3D,
     /// What kind of light it is, with its color, intensity and reach.
     pub kind: ModelLightKind,
-    /// The joint of the file's [`Skeleton`](crate::anim::Skeleton) its node
+    /// The joint of the file's `Skeleton` its node
     /// is, in a file with skins or animations; `None` otherwise. Attach the
     /// light's entity there with
-    /// [`AttachToJoint`](crate::anim::AttachToJoint) (at no offset) and it
+    /// `AttachToJoint` (at no offset) and it
     /// follows its node's animation, and goes out while its node is hidden
     /// (glTF's `KHR_node_visibility`, maybe animated).
     pub joint: Option<usize>,
@@ -100,7 +102,7 @@ impl ModelLight {
     /// Local lights use inverse-square falloff (softened inside 1 cm)
     /// and fade toward their loaded range. A light the file gives no
     /// range reaches at least until its exposed light has faded to the
-    /// same small cutoff [`load_lights`](crate::gfx::Graphics::load_lights)
+    /// same small cutoff `load_lights`
     /// uses, so a low EV100 doesn't cut it short. The directional light
     /// replaces the scene sun and returns `None`. Point and spot lights
     /// spawn entities and return their handles.
@@ -165,11 +167,13 @@ impl ModelLight {
 }
 
 /// `child` placed in `parent`'s space.
-pub(super) fn compose(parent: &Transform3D, child: &Transform3D) -> Transform3D {
+#[doc(hidden)]
+pub fn compose(parent: &Transform3D, child: &Transform3D) -> Transform3D {
     transform_of(parent.matrix() * child.matrix())
 }
 
-pub(super) fn transform_of(matrix: Mat4) -> Transform3D {
+#[doc(hidden)]
+pub fn transform_of(matrix: Mat4) -> Transform3D {
     let (scale, rotation, position) = matrix.to_scale_rotation_translation();
     Transform3D {
         position,

@@ -75,7 +75,8 @@ impl Hdr10 {
 /// Gives the display behind `surface` (on `backend`, output in `encoding`)
 /// the HDR10 `metadata`. Whether it went out: false where the platform
 /// takes none (see the module's table) or the call failed.
-pub(crate) fn send(
+#[doc(hidden)]
+pub fn send(
     surface: &wgpu::Surface<'_>,
     backend: wgpu::Backend,
     encoding: HdrEncoding,
@@ -127,7 +128,8 @@ mod apple {
     const OPTICAL_OUTPUT_SCALE: f32 = crate::render::hdr_output::APPLE_PQ_SDR_WHITE_NITS;
 
     /// `EDRMetadata` on the layer wgpu draws `surface` into.
-    pub(super) fn send(surface: &wgpu::Surface<'_>, metadata: &crate::render::HdrMetadata) -> bool {
+    #[doc(hidden)]
+    pub fn send(surface: &wgpu::Surface<'_>, metadata: &crate::render::HdrMetadata) -> bool {
         let edr = CAEDRMetadata::HDR10MetadataWithMinLuminance_maxLuminance_opticalOutputScale(
             metadata.min_mastering_nits,
             metadata.max_mastering_nits,

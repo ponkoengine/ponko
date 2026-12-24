@@ -99,10 +99,10 @@ impl Scene {
             },
             camera,
             // Every cascade is drawn every frame, as in a first frame.
-            lighting: Lighting {
+            lighting: literal!(Lighting {
                 shadow_refresh: 1,
                 ..Default::default()
-            },
+            }),
             frame: following(),
             models,
             skins: SkinFrame::default(),
@@ -1813,11 +1813,11 @@ fn window_views_collect_without_allocating_once_warm() {
     scene
         .world
         .spawn((Transform3D::at(Vec3::new(6.0, 5.0, 2.0)).looking_at(Vec3::ZERO), cone));
-    let mut settings = crate::render::SceneSettings {
+    let mut settings = literal!(crate::render::SceneSettings {
         camera: scene.camera,
         lighting: scene.lighting,
         ..Default::default()
-    };
+    });
     for side in [-1.0, 1.0] {
         let mut camera = scene.camera;
         camera.position = Vec3::new(30.0 * side, 12.0, 0.0);

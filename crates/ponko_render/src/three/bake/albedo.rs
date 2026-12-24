@@ -102,7 +102,8 @@ impl BakeTexture {
     /// The linear color at texture coordinates `uv` (0, 0 the top left
     /// corner), filtered between the four nearest texels, repeating.
     #[must_use]
-    pub(crate) fn sample(&self, uv: Vec2) -> Vec3 {
+    #[doc(hidden)]
+    pub fn sample(&self, uv: Vec2) -> Vec3 {
         let (w, h) = (self.width as f32, self.height as f32);
         let p = Vec2::new(uv.x * w - 0.5, uv.y * h - 0.5);
         let base = p.floor();
@@ -120,8 +121,9 @@ impl BakeTexture {
     }
 
     /// Its texels in linear color, row by row (for the GPU baker).
-    #[cfg(any(test, all(feature = "window", not(target_arch = "wasm32"))))]
-    pub(crate) fn texels(&self) -> &[Vec3] {
+    #[cfg(any(test, feature = "test-support", all(feature = "window", not(target_arch = "wasm32"))))]
+    #[doc(hidden)]
+    pub fn texels(&self) -> &[Vec3] {
         &self.texels
     }
 }

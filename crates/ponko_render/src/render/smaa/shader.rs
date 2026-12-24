@@ -156,7 +156,8 @@ impl ShaderStage {
     }
 }
 
-pub(crate) struct ShaderSource {
+#[doc(hidden)]
+pub struct ShaderSource {
     pub quality: ShaderQuality,
 }
 impl ShaderSource {

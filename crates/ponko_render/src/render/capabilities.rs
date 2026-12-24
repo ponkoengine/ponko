@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 /// renderer feature that depends on the device, whether it's available and
 /// what the renderer does instead when it isn't.
 ///
-/// From [`Graphics::gpu_capabilities`](crate::gfx::Graphics::gpu_capabilities). It is
+/// From `Graphics::gpu_capabilities`. It is
 /// decided once, when the GPU is opened, and doesn't change while the game
 /// runs. Serializes to JSON (`serde_json::to_value`) for tools.
 ///
@@ -243,7 +243,8 @@ pub struct GpuBatchLimits {
 /// by the cell. Measured on an offscreen benchmark, on one Apple GPU on
 /// Metal and nowhere else: see `crates/ponko_bench/STATIC_BATCHES.md` for
 /// the numbers and the command. Other GPUs may cross over elsewhere.
-pub(crate) const GPU_BATCH_MIN: u32 = 131_072;
+#[doc(hidden)]
+pub const GPU_BATCH_MIN: u32 = 131_072;
 
 /// Smaller batches are GPU-driven when instances times the triangles of
 /// their heaviest mesh reach this. The CPU path culls by the cell, so it
@@ -251,7 +252,8 @@ pub(crate) const GPU_BATCH_MIN: u32 = 131_072;
 /// thousands of triangles that costs the GPU more than the compute pass
 /// does. Measured in the same benchmark (the "spread" rows): the paths
 /// cross between 8 and 20 million instance-triangles.
-pub(crate) const GPU_BATCH_TRIANGLES: u64 = 1 << 24;
+#[doc(hidden)]
+pub const GPU_BATCH_TRIANGLES: u64 = 1 << 24;
 
 /// Bytes a GPU-driven batch needs per instance at most: its record (six
 /// vec4s), and a cell (two vec4s) when every instance has its own.
@@ -305,7 +307,7 @@ pub enum GpuFeature {
     MetalFxSpatialUpscaling,
     /// Apple's MetalFX temporal scaler (`Upscaler::MetalFxTemporal`): macOS,
     /// on a GPU MetalFX supports; the render scales it takes are
-    /// [`Graphics::metalfx_temporal_render_scale`](crate::gfx::Graphics::metalfx_temporal_render_scale).
+    /// `Graphics::metalfx_temporal_render_scale`.
     MetalFxTemporalUpscaling,
     /// Frame generation (`Graphics::set_frame_generation`): MetalFX's frame
     /// interpolation on macOS 26 or later on a GPU it supports, else AMD's
@@ -648,7 +650,8 @@ impl GpuTier {
     /// ones that would be asked for: each no better than the tier's floor
     /// (and never raised: a request below the floor stays as it is);
     /// `requested` itself for `Desktop`.
-    pub(crate) fn device_limits(self, requested: wgpu::Limits) -> wgpu::Limits {
+    #[doc(hidden)]
+    pub fn device_limits(self, requested: wgpu::Limits) -> wgpu::Limits {
         match self {
             GpuTier::WebGl2 => requested.or_worse_values_from(&wgpu::Limits::downlevel_webgl2_defaults()),
             GpuTier::Baseline => requested.or_worse_values_from(&wgpu::Limits::downlevel_defaults()),
@@ -666,7 +669,8 @@ impl GpuTier {
     /// a compute-class device (temporal antialiasing, ambient occlusion,
     /// occlusion culling, compute passes) fail there. The engine draws on
     /// OpenGL as on WebGL2, where it has a fallback for each of them.
-    pub(crate) fn of_backend(backend: wgpu::Backend) -> Option<GpuTier> {
+    #[doc(hidden)]
+    pub fn of_backend(backend: wgpu::Backend) -> Option<GpuTier> {
         (backend == wgpu::Backend::Gl).then_some(GpuTier::WebGl2)
     }
 
@@ -677,7 +681,8 @@ impl GpuTier {
     /// (a 1280x720 window on a 2x display is 2560x1440), more than the
     /// tiers' 2048 floor; a real device of the tier draws such a window
     /// because it has that much. Every feature check is still the tier's.
-    pub(crate) fn window_limits(self, requested: wgpu::Limits) -> wgpu::Limits {
+    #[doc(hidden)]
+    pub fn window_limits(self, requested: wgpu::Limits) -> wgpu::Limits {
         let max_texture_dimension_2d = requested.max_texture_dimension_2d;
         wgpu::Limits {
             max_texture_dimension_2d,
@@ -687,7 +692,8 @@ impl GpuTier {
 
     /// The optional device features to keep when this tier is forced:
     /// below `Desktop`, no timestamp queries.
-    pub(crate) fn device_features(self, engine: wgpu::Features) -> wgpu::Features {
+    #[doc(hidden)]
+    pub fn device_features(self, engine: wgpu::Features) -> wgpu::Features {
         match self {
             GpuTier::Desktop => engine,
             _ => engine - wgpu::Features::TIMESTAMP_QUERY,
@@ -710,7 +716,8 @@ pub(crate) const BROWSER_ONE_IMAGE: &str = "a browser shows one image per animat
 impl GpuLimits {
     /// Whether the device runs compute passes: WebGL2 has no compute
     /// shaders or storage textures.
-    pub(crate) fn compute(&self) -> bool {
+    #[doc(hidden)]
+    pub fn compute(&self) -> bool {
         self.max_compute_workgroups_per_dimension > 0 && self.max_storage_textures_per_shader_stage > 0
     }
 
@@ -720,12 +727,14 @@ impl GpuLimits {
     }
 
     /// Whether the per-instance culling pass can bind its buffers.
-    pub(crate) fn compute_culling(&self) -> bool {
+    #[doc(hidden)]
+    pub fn compute_culling(&self) -> bool {
         self.compute() && self.max_storage_buffers_per_shader_stage >= CULLING_STORAGE_BUFFERS
     }
 
     /// What these limits allow for instance batches.
-    pub(crate) fn instance_batches(&self) -> GpuBatchLimits {
+    #[doc(hidden)]
+    pub fn instance_batches(&self) -> GpuBatchLimits {
         let gpu_driven = self.compute_culling();
         // 128 bytes an instance is the most a batch's records and cells
         // take (a cell per instance); 64 KiB covers the block's header and
@@ -756,18 +765,21 @@ impl GpuLimits {
     }
 
     /// Whether AMD's frame generator can bind its storage buffers.
-    pub(crate) fn frame_generation(&self) -> bool {
+    #[doc(hidden)]
+    pub fn frame_generation(&self) -> bool {
         self.compute() && self.max_storage_buffers_per_shader_stage >= FRAME_GENERATION_STORAGE_BUFFERS
     }
 
     /// Whether the mesh shaders have a texture slot to spare for decals.
-    pub(crate) fn decals(&self) -> bool {
+    #[doc(hidden)]
+    pub fn decals(&self) -> bool {
         self.max_sampled_textures_per_shader_stage >= DECAL_SAMPLED_TEXTURES
     }
 
     /// Whether global illumination fits: compute shaders, and a texture
     /// slot past the decals' for the probes (the 18th).
-    pub(crate) fn gi(&self) -> bool {
+    #[doc(hidden)]
+    pub fn gi(&self) -> bool {
         self.compute() && self.max_sampled_textures_per_shader_stage > DECAL_SAMPLED_TEXTURES
     }
 
@@ -777,7 +789,8 @@ impl GpuLimits {
     /// Without one, a full-size pass copies it into the image the opaque
     /// pass reads the reflections from (see `ssr.rs`).
     #[cfg(feature = "3d")]
-    pub(crate) fn reflection_spread(&self) -> bool {
+    #[doc(hidden)]
+    pub fn reflection_spread(&self) -> bool {
         self.max_sampled_textures_per_shader_stage > DECAL_SAMPLED_TEXTURES + u32::from(self.gi())
     }
 
@@ -809,7 +822,8 @@ impl GpuLimits {
     /// existing feature comes first. With one more slot both fit; with
     /// fewer the opt-in was already unavailable.
     #[cfg(feature = "3d")]
-    pub(crate) fn terrain_height(&self) -> bool {
+    #[doc(hidden)]
+    pub fn terrain_height(&self) -> bool {
         let slots = self.terrain_height_slots();
         self.max_sampled_textures_per_shader_stage >= slots && self.max_sampled_textures_per_shader_stage != slots + 2
     }
@@ -834,7 +848,8 @@ impl GpuLimits {
     /// one the materials march the shafts themselves, as with
     /// `LightShaftMode::InMaterial`.
     #[cfg(feature = "3d")]
-    pub(crate) fn light_shaft_pass(&self) -> bool {
+    #[doc(hidden)]
+    pub fn light_shaft_pass(&self) -> bool {
         let slots = self.light_shaft_slots();
         self.reflection_spread()
             && self.max_sampled_textures_per_shader_stage >= slots
@@ -845,7 +860,8 @@ impl GpuLimits {
 /// Builds the report from what the device has: the inputs a GPU gives
 /// (`timestamps`: whether the device has timestamp queries; `msaa`: the
 /// samples the game asked for and the ones used), without the GPU itself.
-pub(crate) fn report(
+#[doc(hidden)]
+pub fn report(
     adapter: GpuAdapter,
     limits: GpuLimits,
     timestamps: bool,
@@ -1033,7 +1049,8 @@ fn storage_reason(limits: &GpuLimits, needed: u32, no_compute: &str) -> String {
 #[cfg(feature = "window")]
 impl GpuLimits {
     /// The limits `device` was opened with.
-    pub(crate) fn of(device: &wgpu::Device) -> Self {
+    #[doc(hidden)]
+    pub fn of(device: &wgpu::Device) -> Self {
         Self::from_wgpu(&device.limits())
     }
 
@@ -1054,7 +1071,8 @@ impl GpuLimits {
 
 #[cfg(feature = "window")]
 impl GpuAdapter {
-    pub(crate) fn of(info: &wgpu::AdapterInfo) -> Self {
+    #[doc(hidden)]
+    pub fn of(info: &wgpu::AdapterInfo) -> Self {
         let device_type = match info.device_type {
             wgpu::DeviceType::DiscreteGpu => "discrete_gpu",
             wgpu::DeviceType::IntegratedGpu => "integrated_gpu",
@@ -1075,7 +1093,8 @@ impl GpuAdapter {
 /// The report for `device`, opened on the adapter described by `info`;
 /// `msaa`: the 3D frame's samples the game asked for, and the ones used.
 #[cfg(feature = "window")]
-pub(crate) fn of_device(info: &wgpu::AdapterInfo, device: &wgpu::Device, msaa: (u32, u32)) -> GpuCapabilities {
+#[doc(hidden)]
+pub fn of_device(info: &wgpu::AdapterInfo, device: &wgpu::Device, msaa: (u32, u32)) -> GpuCapabilities {
     #[cfg_attr(not(feature = "3d"), allow(unused_mut))]
     let mut caps = report(
         GpuAdapter::of(info),
@@ -1108,7 +1127,8 @@ pub(crate) fn of_device(info: &wgpu::AdapterInfo, device: &wgpu::Device, msaa: (
 /// fields are fixed since 0.2.0, and read with
 /// `Graphics::metalfx_temporal_render_scale`.
 #[cfg(feature = "window")]
-pub(crate) fn metalfx_temporal_render_scale(device: &wgpu::Device) -> Option<RenderScaleRange> {
+#[doc(hidden)]
+pub fn metalfx_temporal_render_scale(device: &wgpu::Device) -> Option<RenderScaleRange> {
     #[cfg(feature = "3d")]
     {
         // MetalFX states output-to-input factors; the render scale is the
@@ -1720,7 +1740,7 @@ mod tests {
     fn the_guides_web_backend_table_is_generated_from_the_tier_code() {
         const START: &str = "<!-- web-backend-table:start -->\n";
         const END: &str = "<!-- web-backend-table:end -->";
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("book/src/web.md");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../book/src/web.md");
         let text = std::fs::read_to_string(&path).unwrap();
         let (before, rest) = text
             .split_once(START)

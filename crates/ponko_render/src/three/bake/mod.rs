@@ -10,23 +10,29 @@
 //! directly every frame, with their real-time shadows, so moving models
 //! still cast shadows on baked ones.
 
-mod albedo;
+#[doc(hidden)]
+pub mod albedo;
 mod bc6h;
-mod bvh;
+#[doc(hidden)]
+pub mod bvh;
 #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
-mod gpu;
+#[doc(hidden)]
+pub mod gpu;
 mod pack;
-mod sources;
-mod trace;
-mod uv;
-
-use crate::error::OrPanic as _;
+#[doc(hidden)]
+pub mod sources;
+#[doc(hidden)]
+pub mod trace;
+#[doc(hidden)]
+pub mod uv;
 pub use albedo::BakeTexture;
 #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
 pub use gpu::bake_lighting_gpu;
-#[cfg(all(feature = "window", not(target_arch = "wasm32"), test))]
-pub(crate) use gpu::bake_on as bake_lighting_on;
-pub(crate) use sources::BakeSources;
+#[cfg(all(feature = "window", not(target_arch = "wasm32"), any(test, feature = "test-support")))]
+#[doc(hidden)]
+pub use gpu::bake_on as bake_lighting_on;
+#[doc(hidden)]
+pub use sources::BakeSources;
 pub use sources::{GltfBake, Unbaked, WorldBake};
 
 use glam::{Mat3, Mat4, UVec3, Vec2, Vec3};
@@ -140,9 +146,11 @@ impl LightBakeSettings {
 pub struct BakeModel {
     /// Corner positions and normals in the world, and lightmap
     /// coordinates (the mesh's [`uvs1`](MeshData::uvs1)).
-    positions: Vec<Vec3>,
+    #[doc(hidden)]
+    pub positions: Vec<Vec3>,
     normals: Vec<Vec3>,
-    uvs1: Vec<Vec2>,
+    #[doc(hidden)]
+    pub uvs1: Vec<Vec2>,
     /// The mesh's texture coordinates, which albedo maps are read with.
     uvs: Vec<Vec2>,
     /// The texture its color is multiplied with (see `with_albedo_map`).
@@ -151,7 +159,8 @@ pub struct BakeModel {
     /// Index ranges (of `indices`) drawn with materials of their own: a
     /// mesh of several parts, from a world or a glTF scene. Triangles in
     /// none take the model's own.
-    parts: Vec<(std::ops::Range<u32>, PartMaterial)>,
+    #[doc(hidden)]
+    pub parts: Vec<(std::ops::Range<u32>, PartMaterial)>,
     /// Its color (sRGB, as [`MaterialDesc::color`]): how much light it
     /// bounces, times its [albedo map](Self::with_albedo_map) where it has
     /// one. Default white.
@@ -220,8 +229,9 @@ impl BakeModel {
     }
 
     /// The same without an albedo map.
-    #[cfg(test)]
-    pub(crate) fn without_albedo_map(mut self) -> Self {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn without_albedo_map(mut self) -> Self {
         self.albedo_map = None;
         self
     }
@@ -249,19 +259,22 @@ impl BakeModel {
 
     /// Draws the triangles of `indices` (a range of the mesh's indices)
     /// with `material` instead of the model's own.
-    pub(crate) fn with_part(mut self, indices: std::ops::Range<u32>, material: PartMaterial) -> Self {
+    #[doc(hidden)]
+    pub fn with_part(mut self, indices: std::ops::Range<u32>, material: PartMaterial) -> Self {
         self.parts.push((indices, material));
         self
     }
 
     /// The material of the model's `k`th triangle: its part's, else the
     /// model's own (`None`).
-    fn part_of(&self, k: usize) -> Option<usize> {
+    #[doc(hidden)]
+    pub fn part_of(&self, k: usize) -> Option<usize> {
         let first = (k * 3) as u32;
         self.parts.iter().position(|(range, _)| range.contains(&first))
     }
 
-    fn triangles(&self) -> impl Iterator<Item = [usize; 3]> + '_ {
+    #[doc(hidden)]
+    pub fn triangles(&self) -> impl Iterator<Item = [usize; 3]> + '_ {
         let n = self.positions.len();
         self.indices
             .as_chunks::<3>()
@@ -293,7 +306,8 @@ impl BakeModel {
 /// What a part of a [`BakeModel`] is made of (see `BakeModel::with_part`),
 /// in linear color.
 #[derive(Debug, Clone)]
-pub(crate) struct PartMaterial {
+#[doc(hidden)]
+pub struct PartMaterial {
     pub albedo: Vec3,
     pub emissive: Vec3,
     pub double_sided: bool,
@@ -302,7 +316,8 @@ pub(crate) struct PartMaterial {
 
 impl PartMaterial {
     /// `material` drawn tinted with `tint` (sRGB, as a model's color).
-    pub(crate) fn of(material: &MaterialDesc, tint: Color) -> Self {
+    #[doc(hidden)]
+    pub fn of(material: &MaterialDesc, tint: Color) -> Self {
         let rgb = |c: Color| {
             let [r, g, b, _] = linear(c);
             Vec3::new(r, g, b)
@@ -324,7 +339,8 @@ pub(crate) type BakedLayers = std::sync::Arc<GpuBaked>;
 /// and the pages array (`page_size` square: the light, then the
 /// directions as `d * 0.5 + 0.5`).
 #[derive(Debug, Clone)]
-pub(crate) struct GpuBaked {
+#[doc(hidden)]
+pub struct GpuBaked {
     pub header_side: u32,
     /// The header's rows: as many as it fills (at most `header_side`).
     pub header_rows: u32,
@@ -347,7 +363,8 @@ pub(crate) struct GpuBaked {
 
 /// How the GPU holds a bake's pages.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PageFormat {
+#[doc(hidden)]
+pub enum PageFormat {
     /// RGBA half floats, 8 bytes a texel: an uncompressed bake.
     Half,
     /// BC6H blocks, 1 byte a texel.
@@ -418,10 +435,14 @@ impl GpuBaked {
 /// ```
 #[derive(Debug, Clone)]
 pub struct LightBakeScene {
-    pub(crate) models: Vec<BakeModel>,
-    lamps: Vec<Lamp>,
-    sun: Option<(Vec3, Vec3)>,
-    sky: SkyLight,
+    #[doc(hidden)]
+    pub models: Vec<BakeModel>,
+    #[doc(hidden)]
+    pub lamps: Vec<Lamp>,
+    #[doc(hidden)]
+    pub sun: Option<(Vec3, Vec3)>,
+    #[doc(hidden)]
+    pub sky: SkyLight,
 }
 
 impl LightBakeScene {
@@ -550,7 +571,7 @@ pub struct LightmapRect {
 
 /// Draws a [`Model`](crate::render::Model) with its lightmap from the
 /// baked lighting set with
-/// [`Graphics::set_baked_lighting`](crate::gfx::Graphics::set_baked_lighting):
+/// `Graphics::set_baked_lighting`:
 /// the model's index in the [`LightBakeScene`] it was baked in (get it from
 /// [`BakedLighting::lightmap`]). The model's mesh must have the lightmap
 /// coordinates it was baked with. Without baked lighting set, or with an
@@ -602,16 +623,18 @@ struct Probes {
 
 /// The result of [`bake_lighting`]: lightmap pages (half floats), where
 /// each model's lightmap is, the probe volume. Draw with it through
-/// [`Graphics::set_baked_lighting`](crate::gfx::Graphics::set_baked_lighting);
+/// `Graphics::set_baked_lighting`;
 /// keep it in a file with [`to_bytes`](Self::to_bytes) and
 /// [`from_bytes`](Self::from_bytes).
 #[derive(Debug, Clone, PartialEq)]
 pub struct BakedLighting {
-    page_size: u32,
+    #[doc(hidden)]
+    pub page_size: u32,
     /// Per page: irradiance over pi (rgb, a: 1 where baked), and with
     /// `directional`, the light's mean direction (xyz, its length how much
     /// it comes from that way).
-    light: Vec<Vec<[u16; 4]>>,
+    #[doc(hidden)]
+    pub light: Vec<Vec<[u16; 4]>>,
     direction: Vec<Vec<[u16; 4]>>,
     rects: Vec<Option<LightmapRect>>,
     probes: Option<Probes>,
@@ -619,7 +642,8 @@ pub struct BakedLighting {
     /// For a compressed bake, each page as BC6H blocks (the light pages,
     /// then the directions as `d * 0.5 + 0.5`): `light` and `direction`
     /// hold what they decode to.
-    blocks: Option<Vec<Vec<u8>>>,
+    #[doc(hidden)]
+    pub blocks: Option<Vec<Vec<u8>>>,
 }
 
 /// The most lightmap pages a bake makes.
@@ -666,7 +690,8 @@ impl BakedLighting {
 
     /// The same with its pages block-compressed (BC6H), and its texels
     /// what the blocks decode to.
-    pub(crate) fn compress(mut self) -> Self {
+    #[doc(hidden)]
+    pub fn compress(mut self) -> Self {
         if self.blocks.is_some() {
             return self;
         }
@@ -766,7 +791,7 @@ impl BakedLighting {
     }
 
     /// The GPU memory it takes when set with
-    /// [`Graphics::set_baked_lighting`](crate::gfx::Graphics::set_baked_lighting),
+    /// `Graphics::set_baked_lighting`,
     /// in bytes: a small array for the table of lightmaps and the probes,
     /// and each page's light and directions: 1 byte a texel compressed
     /// (on a GPU that samples BC6H; 4 on the others), else 8. 0 when its
@@ -785,7 +810,8 @@ impl BakedLighting {
     /// two texels per model (x, y, width, height; page), then three texels
     /// per probe. The pages: each page's light, then their directions (as
     /// `d * 0.5 + 0.5`).
-    pub(crate) fn gpu_layers(&self) -> Result<GpuBaked, Error> {
+    #[doc(hidden)]
+    pub fn gpu_layers(&self) -> Result<GpuBaked, Error> {
         let table = HEADER_TEXELS as usize + 2 * self.rects.len();
         let probes = self.probes.as_ref().map_or(0, |p| p.coefficients.len());
         let holds = |side: usize| table.div_ceil(side) * side + 3 * probes <= side * side;
@@ -876,7 +902,7 @@ impl BakedLighting {
 
     /// The bake as bytes, to keep in a file and load with
     /// [`from_bytes`](Self::from_bytes) (or
-    /// [`Graphics::load_baked_lighting`](crate::gfx::Graphics::load_baked_lighting)):
+    /// `Graphics::load_baked_lighting`):
     /// compressed with LZ4, a compressed bake's pages as their blocks (1
     /// byte a texel), an uncompressed one's as half floats (8).
     #[must_use]
@@ -891,7 +917,8 @@ impl BakedLighting {
     /// What follows the magic and version in [`to_bytes`](Self::to_bytes)
     /// (before LZ4); `version_2` false: version 1's (with the pages as half
     /// floats).
-    fn body(&self, version_2: bool) -> Vec<u8> {
+    #[doc(hidden)]
+    pub fn body(&self, version_2: bool) -> Vec<u8> {
         let mut out = Vec::new();
         let u = |out: &mut Vec<u8>, v: u32| out.extend_from_slice(&v.to_le_bytes());
         let f = |out: &mut Vec<u8>, v: f32| out.extend_from_slice(&v.to_le_bytes());
@@ -959,8 +986,9 @@ impl BakedLighting {
 
     /// The mean absolute difference between the directions of `self` and
     /// `other`, over the texels `self` baked (for tests).
-    #[cfg(test)]
-    pub(crate) fn direction_error(&self, other: &Self) -> f32 {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn direction_error(&self, other: &Self) -> f32 {
         let (mut sum, mut n) = (0.0, 0u64);
         for (p, page) in self.direction.iter().enumerate() {
             for (i, d) in page.iter().enumerate() {
@@ -975,7 +1003,7 @@ impl BakedLighting {
     }
 
     /// The bake in version 1's format (for tests of reading it).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn to_bytes_v1(&self) -> Vec<u8> {
         let mut out = MAGIC.to_vec();
         out.extend_from_slice(&1u32.to_le_bytes());
@@ -1160,12 +1188,15 @@ impl BakedLighting {
 
 /// Reads [`BakedLighting::to_bytes`]'s little-endian values in order.
 struct Reader<'a> {
-    bytes: &'a [u8],
-    at: usize,
+    #[doc(hidden)]
+    pub bytes: &'a [u8],
+    #[doc(hidden)]
+    pub at: usize,
 }
 
 impl<'a> Reader<'a> {
-    fn take(&mut self, n: usize) -> Result<&'a [u8], Error> {
+    #[doc(hidden)]
+    pub fn take(&mut self, n: usize) -> Result<&'a [u8], Error> {
         let s = self
             .bytes
             .get(self.at..self.at.saturating_add(n))
@@ -1174,131 +1205,15 @@ impl<'a> Reader<'a> {
         Ok(s)
     }
 
-    fn u32(&mut self) -> Result<u32, Error> {
+    #[doc(hidden)]
+    pub fn u32(&mut self) -> Result<u32, Error> {
         let b = self.take(4)?;
         Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
     }
 
-    fn f32(&mut self) -> Result<f32, Error> {
+    #[doc(hidden)]
+    pub fn f32(&mut self) -> Result<f32, Error> {
         Ok(f32::from_bits(self.u32()?))
-    }
-}
-
-/// # Baked lighting
-impl crate::gfx::Graphics {
-    /// Draws with `baked` lighting from now on (`None`: without any).
-    /// Models with a [`Lightmapped`] component take their indirect light
-    /// from their lightmap; every other model inside the probe volume takes
-    /// it from the probes (where real-time global illumination doesn't
-    /// already light it). Each model's material must leave its third
-    /// custom texture array empty: that slot (`custom_array2`) carries the
-    /// baked lighting, so a material that uses it (terrain) isn't lit by it.
-    /// The lightmap pages go in the second slot (`custom_array1`): a
-    /// material that sets its own array there takes the probes' light
-    /// instead of its lightmap.
-    /// Setting new baked lighting replaces the old.
-    ///
-    /// The probe volume starts where it was baked, in today's coordinates,
-    /// and follows the world origin from then on: after
-    /// [`origin::shift`](crate::origin::shift) there is nothing to set again.
-    /// Set a bake before the first shift, or bake it in the coordinates of
-    /// the moment you set it.
-    ///
-    /// GPU memory: [`BakedLighting::gpu_bytes`]. Works on every GPU tier,
-    /// WebGL2 too. Headless, nothing is drawn.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
-    ///     let scene = ponko::render::LightBakeScene::new(&ctx.scene3d.lighting, &ctx.scene3d.sky);
-    ///     let settings = ponko::render::LightBakeSettings::default().with_page_size(64);
-    ///     let baked = ponko::render::bake_lighting(&scene, &settings).unwrap();
-    ///     ctx.gfx.set_baked_lighting(Some(&baked)).unwrap();
-    ///     ctx.gfx.set_baked_lighting(None).unwrap();
-    /// });
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// [`ErrorKind::Limit`] when its pages are larger than this GPU's
-    /// textures or its tables don't fit its first layer (the message says
-    /// which setting to change).
-    pub fn set_baked_lighting(&mut self, baked: Option<&BakedLighting>) -> Result<(), Error> {
-        let layers = match baked {
-            Some(b) => Some(std::sync::Arc::new(b.gpu_layers()?)),
-            None => None,
-        };
-        if let (Some(layers), Some(renderer)) = (&layers, self.renderer.as_ref())
-            && !self.headless
-        {
-            let (max, max_layers) = renderer.max_texture_array_size();
-            let pages = layers.layers().1;
-            if layers.page_size.max(layers.header_side) > max || pages > max_layers {
-                return Err(Error::new(
-                    ErrorKind::Limit,
-                    format!(
-                        "set_baked_lighting: {pages} layers of {} x {} are more than this GPU takes ({max} x {max}, {max_layers} layers); \
-                         bake with a smaller page_size",
-                        layers.page_size, layers.page_size
-                    ),
-                ));
-            }
-        }
-        self.assets3d.baked_upload = Some(layers);
-        self.upload_baked_lighting();
-        Ok(())
-    }
-
-    /// Hands baked lighting set with [`set_baked_lighting`](Self::set_baked_lighting)
-    /// to the renderer, once there is one.
-    pub(crate) fn upload_baked_lighting(&mut self) {
-        if self.headless || self.renderer.is_none() {
-            return;
-        }
-        if let (Some(upload), Some(renderer)) = (self.assets3d.baked_upload.take(), self.renderer.as_mut()) {
-            renderer.set_baked_lighting(upload.as_deref());
-        }
-    }
-
-    /// Reads baked lighting saved with [`BakedLighting::to_bytes`] from the
-    /// [asset sources](crate::assets::Assets::add_source) or `assets/`, for
-    /// [`set_baked_lighting`](Self::set_baked_lighting).
-    ///
-    /// # Panics
-    ///
-    /// If the file is missing, can't be read or isn't baked lighting (the
-    /// message names it); [`try_load_baked_lighting`](Self::try_load_baked_lighting)
-    /// returns the error instead.
-    #[must_use]
-    #[track_caller]
-    pub fn load_baked_lighting(&self, path: &str) -> BakedLighting {
-        self.try_load_baked_lighting(path).or_panic()
-    }
-
-    /// [`load_baked_lighting`](Self::load_baked_lighting) with errors as
-    /// values.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
-    ///     let err = ctx.gfx.try_load_baked_lighting("no/such.lighting").unwrap_err();
-    ///     assert_eq!(err.kind(), ErrorKind::NotFound);
-    /// });
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// [`ErrorKind::NotFound`] or [`Io`](ErrorKind::Io) when the file can't
-    /// be read, [`Decode`](ErrorKind::Decode) when it isn't baked lighting,
-    /// each with the path.
-    pub fn try_load_baked_lighting(&self, path: &str) -> Result<BakedLighting, Error> {
-        let _loading = crate::slow_frames::loading("load_baked_lighting", path);
-        let bytes = self
-            .asset_sources
-            .find(path)?
-            .into_bytes()
-            .map_err(|e| e.with_path(path))?;
-        BakedLighting::from_bytes(&bytes).map_err(|e| e.with_path(path))
     }
 }
 
@@ -1312,10 +1227,12 @@ fn probe_irradiance(c: &[f32; 12], n: Vec3) -> Vec3 {
 /// faces there (its face, and its smoothed normal), whose it is.
 #[derive(Clone, Copy)]
 struct Texel {
-    position: Vec3,
+    #[doc(hidden)]
+    pub position: Vec3,
     face: Vec3,
     normal: Vec3,
-    model: u32,
+    #[doc(hidden)]
+    pub model: u32,
     /// Whether the texel's center is on the triangle (not just near it).
     exact: bool,
     /// Its page and place on it (`page << 32 | index`): what seeds its rays.
@@ -1327,7 +1244,8 @@ struct Texel {
 /// inside geometry.
 #[derive(Clone, Copy, Default)]
 struct Gathered {
-    light: Vec3,
+    #[doc(hidden)]
+    pub light: Vec3,
     direction: Vec3,
     inside: bool,
     rays: u64,
@@ -1723,8 +1641,9 @@ fn trace_scene(scene: &LightBakeScene, bounces: u32) -> (TraceScene, Vec<Tri>, V
 /// with `samples` rays a pixel: linear color, row by row from the top.
 /// What baked lighting and realtime global illumination are measured
 /// against.
-#[cfg(test)]
-pub(crate) fn reference_image(
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub fn reference_image(
     scene: &LightBakeScene,
     eye: Vec3,
     view_proj: Mat4,
@@ -2141,4 +2060,5 @@ fn f16_to_f32(h: u16) -> f32 {
 }
 
 #[cfg(test)]
-mod tests;
+#[doc(hidden)]
+pub mod tests;

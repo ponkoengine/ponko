@@ -46,7 +46,7 @@ use crate::texture::Texture;
 /// from green. See [`Transmission`] for the transmission map channels.
 /// One image may serve several maps (glTF files often pack
 /// them). A material reads **at most two distinct layer images**
-/// ([`Graphics::try_create_material`](crate::gfx::Graphics::try_create_material)
+/// (`Graphics::try_create_material`
 /// says so otherwise); the same image as a sheen or specular color and as
 /// another map counts twice, as it is read once as color and once as data.
 ///
@@ -240,7 +240,8 @@ impl MaterialLayers {
     }
 
     /// Which layers are on, as the shader's bits ([`layer_bits`]).
-    pub(crate) fn bits(&self) -> u32 {
+    #[doc(hidden)]
+    pub fn bits(&self) -> u32 {
         let mut bits = 0;
         if self.clearcoat > 0.0 {
             bits |= layer_bits::CLEARCOAT;
@@ -271,7 +272,8 @@ impl MaterialLayers {
 
     /// The layer maps in the shader's order ([`MapKind`]), each with
     /// whether it is read as color (sRGB) or data.
-    pub(crate) fn maps(&self) -> [(Option<Texture>, MapKind); MAP_KINDS] {
+    #[doc(hidden)]
+    pub fn maps(&self) -> [(Option<Texture>, MapKind); MAP_KINDS] {
         use MapKind as K;
         [
             (self.clearcoat_map, K::Clearcoat),
@@ -294,7 +296,8 @@ impl MaterialLayers {
     }
 
     /// Sets every layer map, in the shader's order ([`MapKind`]).
-    pub(crate) fn with_maps(mut self, maps: [Option<Texture>; MAP_KINDS]) -> Self {
+    #[doc(hidden)]
+    pub fn with_maps(mut self, maps: [Option<Texture>; MAP_KINDS]) -> Self {
         let [
             a,
             b,
@@ -333,7 +336,8 @@ impl MaterialLayers {
     }
 
     /// Checks the values: what's out of range, in words.
-    pub(crate) fn problem(&self) -> Option<String> {
+    #[doc(hidden)]
+    pub fn problem(&self) -> Option<String> {
         let unit =
             |name: &str, v: f32| (!(0.0..=1.0).contains(&v)).then(|| format!("{name} goes from 0 to 1 (got {v})"));
         self.transmission
@@ -370,7 +374,8 @@ impl MaterialLayers {
 /// The game code of the layered build of the built-in shader: nothing of
 /// its own. The engine composes this exact text with the layers' code on
 /// (`compose_material`), as it composes `""` without.
-pub(crate) const LAYERED_SHADER: &str = "// ponko: the built-in shader with material layers\n";
+#[doc(hidden)]
+pub const LAYERED_SHADER: &str = "// ponko: the built-in shader with material layers\n";
 
 /// The shader's bits for each layer (`MaterialData.layer_info.x`).
 pub(crate) mod layer_bits {
@@ -384,12 +389,14 @@ pub(crate) mod layer_bits {
 }
 
 /// How many kinds of layer map there are.
-pub(crate) const MAP_KINDS: usize = 16;
+#[doc(hidden)]
+pub const MAP_KINDS: usize = 16;
 
 /// A kind of layer map, in the shader's order: map `k`'s slot is bits
 /// `2k..2k + 2` of `MaterialData.layer_info.y`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum MapKind {
+#[doc(hidden)]
+pub enum MapKind {
     Clearcoat,
     ClearcoatRoughness,
     ClearcoatNormal,
@@ -412,7 +419,8 @@ impl MapKind {
     /// How the map's image is read: `Some(true)` as color (sRGB decoded),
     /// `Some(false)` as data, `None` either way (it reads only alpha,
     /// which sRGB leaves alone).
-    pub(crate) fn srgb(self) -> Option<bool> {
+    #[doc(hidden)]
+    pub fn srgb(self) -> Option<bool> {
         match self {
             MapKind::SheenColor
             | MapKind::SpecularColor
@@ -427,7 +435,8 @@ impl MapKind {
 /// Where a material's layer maps are bound: up to two images, each read
 /// as color or as data, and each map's slot (0: none, 1 or 2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) struct LayerSlots {
+#[doc(hidden)]
+pub struct LayerSlots {
     /// The two images (texture ids), each with whether it is read as sRGB.
     pub images: [Option<(u32, bool)>; 2],
     /// Each map's slot, two bits per [`MapKind`].
@@ -438,7 +447,8 @@ impl LayerSlots {
     /// Places `layers`' maps (those `live` keeps) in at most two slots,
     /// first come first placed, and says how many distinct images all of
     /// them would need (more than two: the rest are left out).
-    pub(crate) fn of(layers: &MaterialLayers, live: impl Fn(Texture) -> bool) -> (Self, usize) {
+    #[doc(hidden)]
+    pub fn of(layers: &MaterialLayers, live: impl Fn(Texture) -> bool) -> (Self, usize) {
         Self::place(
             layers
                 .maps()
@@ -448,7 +458,8 @@ impl LayerSlots {
 
     /// [`of`](Self::of) for maps given as image ids (texture ids, or a
     /// file's image indices).
-    pub(crate) fn place(maps: [(Option<u32>, MapKind); MAP_KINDS]) -> (Self, usize) {
+    #[doc(hidden)]
+    pub fn place(maps: [(Option<u32>, MapKind); MAP_KINDS]) -> (Self, usize) {
         let mut slots = Self::default();
         let mut needed = 0;
         for (k, (map, kind)) in maps.into_iter().enumerate() {

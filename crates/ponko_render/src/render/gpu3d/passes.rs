@@ -52,7 +52,8 @@ use std::fmt;
 
 /// A GPU resource that steps of a frame share.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Resource {
+#[doc(hidden)]
+pub enum Resource {
     /// The GPU-culled draws of static batches, for every view.
     VisibleDraws,
     /// Skinned models' posed vertices.
@@ -205,7 +206,8 @@ pub(crate) enum Resource {
 
 /// How long a resource's contents last.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Lifetime {
+#[doc(hidden)]
+pub enum Lifetime {
     /// Written fresh every frame it is used in: reading it before a step
     /// writes it reads garbage, and nothing reads it after the frame.
     Frame,
@@ -217,7 +219,8 @@ pub(crate) enum Lifetime {
 
 /// A resource's format, by the role that decides it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Format {
+#[doc(hidden)]
+pub enum Format {
     /// A buffer, not a texture.
     Buffer,
     /// The depth format.
@@ -255,7 +258,8 @@ pub(crate) enum Format {
 
 /// How many samples a pixel of a resource has.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Samples {
+#[doc(hidden)]
+pub enum Samples {
     One,
     /// The frame's multisampling: one too, without [`Features::MSAA`].
     Scene,
@@ -263,7 +267,8 @@ pub(crate) enum Samples {
 
 /// What a resource is.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Desc {
+#[doc(hidden)]
+pub struct Desc {
     pub name: &'static str,
     pub lifetime: Lifetime,
     pub format: Format,
@@ -275,7 +280,8 @@ pub(crate) struct Desc {
 
 impl Resource {
     /// Every resource, in declaration order.
-    pub(crate) const ALL: [Resource; 61] = {
+    #[doc(hidden)]
+    pub const ALL: [Resource; 61] = {
         use Resource::*;
         [
             VisibleDraws,
@@ -342,7 +348,8 @@ impl Resource {
         ]
     };
 
-    pub(crate) const fn desc(self) -> Desc {
+    #[doc(hidden)]
+    pub const fn desc(self) -> Desc {
         use Format as F;
         use Lifetime::{External, Frame, Persistent};
         use Samples::{One, Scene};
@@ -424,11 +431,13 @@ impl Resource {
         }
     }
 
-    pub(crate) const fn name(self) -> &'static str {
+    #[doc(hidden)]
+    pub const fn name(self) -> &'static str {
         self.desc().name
     }
 
-    pub(crate) const fn lifetime(self) -> Lifetime {
+    #[doc(hidden)]
+    pub const fn lifetime(self) -> Lifetime {
         self.desc().lifetime
     }
 }
@@ -443,12 +452,13 @@ impl Resource {
 /// reflection spread slot took bit 40. Keep it that way: anything that
 /// stores a frame's features stores the names.
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) struct Features(u64);
+#[doc(hidden)]
+pub struct Features(u64);
 
 macro_rules! features {
     ($($(#[$doc:meta])* $name:ident = $bit:expr, $text:expr;)*) => {
         impl Features {
-            $($(#[$doc])* pub(crate) const $name: Features = Features(1 << $bit);)*
+            $($(#[$doc])* pub const $name: Features = Features(1 << $bit);)*
             /// Each flag with its name.
             const NAMES: &'static [(Features, &'static str)] = &[$((Features::$name, $text)),*];
         }
@@ -591,7 +601,8 @@ features! {
 }
 
 impl Features {
-    pub(crate) const NONE: Features = Features(0);
+    #[doc(hidden)]
+    pub const NONE: Features = Features(0);
 
     /// A frame with `flag` has `needs` too.
     const IMPLIES: &'static [(Features, Features)] = &[
@@ -638,23 +649,28 @@ impl Features {
         (Features::MOTION_KEPT, Features::VIEW_MODEL_MOTION),
     ];
 
-    pub(crate) const fn with(self, other: Features) -> Features {
+    #[doc(hidden)]
+    pub const fn with(self, other: Features) -> Features {
         Features(self.0 | other.0)
     }
 
-    pub(crate) const fn without(self, other: Features) -> Features {
+    #[doc(hidden)]
+    pub const fn without(self, other: Features) -> Features {
         Features(self.0 & !other.0)
     }
 
-    pub(crate) const fn contains(self, other: Features) -> bool {
+    #[doc(hidden)]
+    pub const fn contains(self, other: Features) -> bool {
         self.0 & other.0 == other.0
     }
 
-    pub(crate) const fn intersects(self, other: Features) -> bool {
+    #[doc(hidden)]
+    pub const fn intersects(self, other: Features) -> bool {
         self.0 & other.0 != 0
     }
 
-    pub(crate) const fn is_empty(self) -> bool {
+    #[doc(hidden)]
+    pub const fn is_empty(self) -> bool {
         self.0 == 0
     }
 
@@ -664,7 +680,8 @@ impl Features {
     }
 
     /// With every flag these imply.
-    pub(crate) fn closed(self) -> Features {
+    #[doc(hidden)]
+    pub fn closed(self) -> Features {
         let mut all = self;
         // The implications are one level deep, except cut-outs -> target
         // cameras -> views: two rounds reach everything.
@@ -680,7 +697,8 @@ impl Features {
 
     /// Whether a frame can have exactly these: every implied flag is set
     /// and no two exclude each other.
-    pub(crate) fn check(self) -> Result<(), PassError> {
+    #[doc(hidden)]
+    pub fn check(self) -> Result<(), PassError> {
         for &(flag, needs) in Features::IMPLIES {
             if self.contains(flag) && !self.contains(needs) {
                 return Err(PassError::MissingFeature { flag, needs });
@@ -728,7 +746,8 @@ impl fmt::Debug for Features {
 
 /// A condition on a frame's features: all of `all` and none of `none`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct When {
+#[doc(hidden)]
+pub struct When {
     pub all: Features,
     pub none: Features,
 }
@@ -739,7 +758,8 @@ impl When {
         none: Features::NONE,
     };
 
-    pub(crate) const fn holds(self, features: Features) -> bool {
+    #[doc(hidden)]
+    pub const fn holds(self, features: Features) -> bool {
         features.contains(self.all) && !features.intersects(self.none)
     }
 
@@ -777,7 +797,8 @@ impl fmt::Display for When {
 }
 
 /// In frames with all of `features`.
-pub(crate) const fn on(features: Features) -> When {
+#[doc(hidden)]
+pub const fn on(features: Features) -> When {
     When {
         all: features,
         none: Features::NONE,
@@ -786,7 +807,8 @@ pub(crate) const fn on(features: Features) -> When {
 
 /// How a step touches a resource.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Access {
+#[doc(hidden)]
+pub enum Access {
     /// A color attachment whose old contents don't matter (cleared, or
     /// covered completely).
     Color,
@@ -820,7 +842,8 @@ pub(crate) enum Access {
 
 impl Access {
     /// Whether it reads what an earlier step of this frame wrote.
-    pub(crate) const fn reads(self) -> bool {
+    #[doc(hidden)]
+    pub const fn reads(self) -> bool {
         matches!(
             self,
             Access::ColorLoad
@@ -833,7 +856,8 @@ impl Access {
         )
     }
 
-    pub(crate) const fn writes(self) -> bool {
+    #[doc(hidden)]
+    pub const fn writes(self) -> bool {
         matches!(
             self,
             Access::Color
@@ -880,7 +904,8 @@ impl Access {
 
 /// One resource a step uses, how, and in which frames.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Use {
+#[doc(hidden)]
+pub struct Use {
     pub resource: Resource,
     pub access: Access,
     /// On top of the step's own condition.
@@ -888,7 +913,8 @@ pub(crate) struct Use {
 }
 
 impl Use {
-    pub(crate) const fn new(resource: Resource, access: Access) -> Use {
+    #[doc(hidden)]
+    pub const fn new(resource: Resource, access: Access) -> Use {
         Use {
             resource,
             access,
@@ -897,13 +923,15 @@ impl Use {
     }
 
     /// Only in frames with all of `features`.
-    pub(crate) const fn on(mut self, features: Features) -> Use {
+    #[doc(hidden)]
+    pub const fn on(mut self, features: Features) -> Use {
         self.when.all = self.when.all.with(features);
         self
     }
 
     /// Only in frames with none of `features`.
-    pub(crate) const fn off(mut self, features: Features) -> Use {
+    #[doc(hidden)]
+    pub const fn off(mut self, features: Features) -> Use {
         self.when.none = self.when.none.with(features);
         self
     }
@@ -911,7 +939,8 @@ impl Use {
 
 /// One piece of work inside a pass.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Step {
+#[doc(hidden)]
+pub struct Step {
     /// Its name, unique in its pass: what [`mark`] is called with.
     pub name: &'static str,
     /// The frames it is recorded in, on top of its pass's condition.
@@ -925,7 +954,8 @@ type At = (usize, usize);
 
 /// One pass of a frame (a `Part`), as data.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Pass {
+#[doc(hidden)]
+pub struct Pass {
     /// Its name, also its command buffer's label.
     pub name: &'static str,
     /// The passes it must be recorded after, when they're in the frame.
@@ -1037,11 +1067,14 @@ const OCCLUSION_USES: &[Use] = &[
 /// Index of each part's pass in [`FRAME_PASSES`].
 pub(crate) const PRELUDE: usize = 0;
 pub(crate) const SHADOW: usize = 1;
-pub(crate) const VIEWS: usize = 2;
+#[doc(hidden)]
+pub const VIEWS: usize = 2;
 pub(crate) const GI: usize = 3;
 pub(crate) const PREPASS: usize = 4;
-pub(crate) const OPAQUE: usize = 5;
-pub(crate) const TRANSPARENT: usize = 6;
+#[doc(hidden)]
+pub const OPAQUE: usize = 5;
+#[doc(hidden)]
+pub const TRANSPARENT: usize = 6;
 pub(crate) const POST: usize = 7;
 
 /// The passes of a 3D frame, in the order `draw` records them. Each is
@@ -1745,7 +1778,8 @@ pub(crate) const FRAME_PASSES: [Pass; 8] = [
 
 /// A contradiction in a table of passes, a frame, or what a part recorded.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub(crate) enum PassError {
+#[doc(hidden)]
+pub enum PassError {
     /// Two passes share a name.
     DuplicateName(&'static str),
     /// Two steps of `pass` share a name.
@@ -2504,7 +2538,8 @@ thread_local! {
 /// whatever condition decides them. Does nothing in release builds, and
 /// outside a part (a test that records one pass by hand).
 #[inline]
-pub(crate) fn mark(step: &'static str) {
+#[doc(hidden)]
+pub fn mark(step: &'static str) {
     if cfg!(debug_assertions) {
         RECORDING.with(|recording| {
             let (pass, steps) = recording.get();
@@ -2525,7 +2560,8 @@ pub(crate) fn mark(step: &'static str) {
 /// Starts noting the steps of a part of pass `pass` on this thread. Returns
 /// what to hand [`recorded`]: the part this thread was recording before (a
 /// thread may record a part while it waits inside another).
-pub(crate) fn recording(pass: usize) -> (usize, u64) {
+#[doc(hidden)]
+pub fn recording(pass: usize) -> (usize, u64) {
     RECORDING.with(|recording| recording.replace((pass, 0)))
 }
 
@@ -2540,13 +2576,14 @@ pub(crate) fn step_bits(pass: usize, names: &[&str]) -> u64 {
 }
 
 /// The steps noted since [`recording`], as a bit per step of the pass.
-pub(crate) fn recorded(outer: (usize, u64)) -> u64 {
+#[doc(hidden)]
+pub fn recorded(outer: (usize, u64)) -> u64 {
     RECORDING.with(|recording| recording.replace(outer)).1
 }
 
 /// Checks the steps a part of pass `pass` recorded (see [`recorded`])
 /// against the ones the pass declares for a frame with `features`.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) fn check_recorded(table: &[Pass], pass: usize, features: Features, steps: u64) -> Result<(), PassError> {
     check_recorded_steps(table, pass, features, steps, u64::MAX)
 }
@@ -2585,8 +2622,9 @@ pub(crate) fn check_recorded_steps(
 
 /// The frame's passes, one per line, with their steps and what each uses:
 /// for reading a frame's structure in tests and reviews.
-#[cfg(test)]
-pub(crate) fn describe(table: &[Pass]) -> String {
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub fn describe(table: &[Pass]) -> String {
     let mut text = String::new();
     for pass in table {
         text.push_str(&format!(
@@ -2617,7 +2655,7 @@ pub(crate) fn describe(table: &[Pass]) -> String {
 /// How many of `resources` are alive at once, at most, in a frame: the
 /// textures they need if every one whose lifetime is over gave its memory
 /// to the next.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) fn alive_at_once(table: &[Pass], order: &[usize], features: Features, resources: &[Resource]) -> usize {
     let spans: Vec<(Place, Place)> = resources
         .iter()
@@ -2631,4 +2669,5 @@ pub(crate) fn alive_at_once(table: &[Pass], order: &[usize], features: Features,
 }
 
 #[cfg(test)]
-mod tests;
+#[doc(hidden)]
+pub mod tests;

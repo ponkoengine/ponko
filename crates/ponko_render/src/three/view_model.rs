@@ -135,7 +135,8 @@ impl ViewModel {
 
 /// `camera` without the view model's layers: what the main camera and the
 /// window views draw while a view model is on.
-pub(crate) fn without_view_model(camera: &Camera3D, view_model: Option<&ViewModel>) -> Camera3D {
+#[doc(hidden)]
+pub fn without_view_model(camera: &Camera3D, view_model: Option<&ViewModel>) -> Camera3D {
     let mut camera = *camera;
     if let Some(vm) = view_model {
         camera.layers = RenderLayers(camera.layers.0 & !vm.layers.0);
@@ -145,7 +146,8 @@ pub(crate) fn without_view_model(camera: &Camera3D, view_model: Option<&ViewMode
 
 /// What the view-model camera draws this frame, collected into
 /// `main.view_model` (kept between frames); dropped without a view model.
-pub(crate) fn collect_view_model(
+#[doc(hidden)]
+pub fn collect_view_model(
     world: &mut World,
     assets: &super::Assets3D,
     main: &mut super::Frame3D,

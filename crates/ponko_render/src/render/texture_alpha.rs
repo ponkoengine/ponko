@@ -7,6 +7,7 @@
 //! once a region upload needs one: it is read back from the GPU once and
 //! then updated from each upload. Full uploads are compared by summary.
 //! Shadows never read these: the GPU samples the texture itself.
+
 use std::collections::HashMap;
 
 /// One texture's alpha. Size takes part because filtering depends on it.
@@ -79,7 +80,8 @@ fn summarize(words: impl Iterator<Item = u64>, tail: &[u8]) -> (bool, u64) {
 /// The CPU memory alpha bookkeeping holds (see
 /// [`AssetInventory::texture_alpha`](crate::inventory::AssetInventory::texture_alpha)).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct AlphaMemory {
+#[doc(hidden)]
+pub struct AlphaMemory {
     pub summaries: usize,
     pub masks: usize,
     pub mask_bytes: u64,
@@ -89,7 +91,8 @@ pub(crate) struct AlphaMemory {
 /// Every CPU-uploaded texture's alpha, by texture id. Render targets and
 /// block-compressed textures have none: any change to them counts.
 #[derive(Default)]
-pub(crate) struct TextureAlphas {
+#[doc(hidden)]
+pub struct TextureAlphas {
     textures: HashMap<u32, TextureAlpha>,
     /// Masks built so far (each read back once).
     masks_built: u64,
@@ -182,7 +185,7 @@ impl TextureAlphas {
     }
 
     /// Masks built so far (tests: each texture's is built once).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn masks_built(&self) -> u64 {
         self.masks_built
     }
@@ -191,7 +194,8 @@ impl TextureAlphas {
 /// Reads mip 0 of an RGBA8 `texture` back and returns its alpha, waiting
 /// for the GPU: `None` for other formats and in the browser, which can't
 /// wait. Uploads queued before this are included.
-pub(crate) fn read_alpha(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture) -> Option<Vec<u8>> {
+#[doc(hidden)]
+pub fn read_alpha(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture) -> Option<Vec<u8>> {
     if cfg!(target_arch = "wasm32")
         || !matches!(
             texture.format(),

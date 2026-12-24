@@ -4,12 +4,14 @@
 //! pipeline creation there. Reading the scene depth with `textureLoad` used
 //! to (naga can't write a texel load of a depth texture as GLSL), which
 //! stopped every scene-reading material and every screen effect on WebGL2.
+
 use super::*;
 use naga::back::glsl;
 
 /// What a WebGL2 device builds: no decals, global illumination or instance
 /// storage, one sample per pixel, the scene depth read as a float texture.
-pub(super) fn webgl2_material(user: &str) -> String {
+#[doc(hidden)]
+pub fn webgl2_material(user: &str) -> String {
     for_samples(&compose_shader_storage(user, false, false, false), 1, true).into_owned()
 }
 
@@ -55,7 +57,7 @@ fn surface(s: Surface) -> Surface {
 /// A material reading each instance's custom value in both stages (the
 /// guide's palette, and a lift in `vertex`).
 const INSTANCE_CUSTOM: &str = concat!(
-    include_str!("../../../tests/fixtures/shaders/instance-palette.wgsl"),
+    include_str!("../../../../../tests/fixtures/shaders/instance-palette.wgsl"),
     "
 fn vertex(v: Vertex) -> Vertex {
     var out = v;
@@ -113,7 +115,8 @@ fn effect(p: Pixel) -> vec3<f32> {
 
 /// `source` as GLSL `version` for each of its vertex and fragment entry
 /// points, as wgpu's GL backend writes it, or the first error.
-pub(super) fn translate(name: &str, source: &str, version: glsl::Version) -> Result<Vec<String>, String> {
+#[doc(hidden)]
+pub fn translate(name: &str, source: &str, version: glsl::Version) -> Result<Vec<String>, String> {
     let module = naga::front::wgsl::parse_str(source).map_err(|e| e.emit_to_string_with_path(source, name))?;
     let info = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
         .validate(&module)
@@ -177,7 +180,8 @@ fn integer_vector_select(module: &naga::Module, info: &naga::valid::ModuleInfo) 
     Ok(())
 }
 
-pub(super) const WEBGL2: glsl::Version = glsl::Version::Embedded {
+#[doc(hidden)]
+pub const WEBGL2: glsl::Version = glsl::Version::Embedded {
     version: 300,
     is_webgl: true,
 };

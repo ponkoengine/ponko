@@ -1,7 +1,8 @@
 //! The inspector's picture, drawn over the frame.
 
 /// What the overlay draws this frame: egui's triangles and texture changes.
-pub(crate) struct Overlay {
+#[doc(hidden)]
+pub struct Overlay {
     pub primitives: Vec<egui::ClippedPrimitive>,
     pub textures: egui::TexturesDelta,
     pub pixels_per_point: f32,

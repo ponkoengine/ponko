@@ -129,11 +129,11 @@ impl Ground {
         });
         let target = output.create_view(&Default::default());
         let mut ctx = Ctx::new(1.0 / 60.0, Vec2::new(side as f32, side as f32));
-        let matte = MaterialDesc {
+        let matte = literal!(MaterialDesc {
             color: Color::WHITE,
             roughness: 1.0,
             ..Default::default()
-        };
+        });
         let material = ctx.gfx.create_material(matte);
         let ground = MeshData::plane(extent);
         let cube = MeshData::cube(0.04);
@@ -539,11 +539,11 @@ fn render(downlevel: bool, benchmark: bool) {
 
     // A white ground, a box 3 up, and a spot light 6 up pointing down.
     let mut ctx = Ctx::new(1.0 / 60.0, Vec2::new(width as f32, height as f32));
-    let matte = MaterialDesc {
+    let matte = literal!(MaterialDesc {
         color: Color::WHITE,
         roughness: 1.0,
         ..Default::default()
-    };
+    });
     let material = ctx.gfx.create_material(matte);
     let ground = MeshData::plane(20.0);
     let cube = MeshData::cube(1.0);

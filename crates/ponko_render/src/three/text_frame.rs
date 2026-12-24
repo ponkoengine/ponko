@@ -6,7 +6,8 @@ use crate::texture::Texture;
 /// One corner of a glyph quad.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
-pub(crate) struct TextVertex {
+#[doc(hidden)]
+pub struct TextVertex {
     pub position: [f32; 3],
     pub uv: [f32; 2],
     pub color: [f32; 4],
@@ -19,7 +20,8 @@ pub(crate) struct TextVertex {
 /// This frame's 3D text: glyph quads (a triangle list), farthest text
 /// first, and the atlas they sample.
 #[derive(Default)]
-pub(crate) struct TextFrame {
+#[doc(hidden)]
+pub struct TextFrame {
     pub vertices: Vec<TextVertex>,
     /// How many of the last `vertices` are debug labels on top (target
     /// cameras only), drawn after everything else without a depth test.
@@ -31,7 +33,8 @@ pub(crate) struct TextFrame {
 
 impl TextFrame {
     /// Nothing to draw (keeping the storage and the atlas).
-    pub(crate) fn clear(&mut self) {
+    #[doc(hidden)]
+    pub fn clear(&mut self) {
         self.vertices.clear();
         self.on_top = 0;
     }

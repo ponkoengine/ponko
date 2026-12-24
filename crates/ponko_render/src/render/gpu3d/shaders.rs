@@ -29,12 +29,14 @@ use crate::render::taa;
 use crate::three::motion::MovedInstance;
 use crate::three::{Instance3D, ShaderDiagnostic, ShaderKind};
 
-pub(super) use super::vertex_motion::VertexPast;
+#[doc(hidden)]
+pub use super::vertex_motion::VertexPast;
 
 mod ahead;
 mod parts;
 pub(super) use ahead::Job as AheadJob;
-pub(super) use parts::{Companions, OffFrame, Wait};
+#[doc(hidden)]
+pub use parts::{Companions, OffFrame, Wait};
 
 /// The most shader sets the first frame's parts are composed for inside
 /// that frame (see [`Shaders::set_parts`]); with more they are built off
@@ -42,10 +44,12 @@ pub(super) use parts::{Companions, OffFrame, Wait};
 const FIRST_FRAME_SETS: usize = 8;
 
 /// Every material shader's pipelines, and what they are built with.
-pub(super) struct Shaders {
+#[doc(hidden)]
+pub struct Shaders {
     /// Pipeline layouts of the material shaders: lit passes, and the
     /// shadow pass (which can't read the shadow map it draws into).
-    pub(super) layout: wgpu::PipelineLayout,
+    #[doc(hidden)]
+    pub layout: wgpu::PipelineLayout,
     pub(super) shadow_layout: wgpu::PipelineLayout,
     pub(super) input_layouts: [Option<super::material_inputs::InputLayouts>; 2],
     /// The layouts of shaders that read the terrain height map in
@@ -56,9 +60,11 @@ pub(super) struct Shaders {
     pub(super) requested_inputs: std::collections::HashMap<u32, MaterialInputMode>,
     /// Each shader's pipelines; 0 is the built-in shader. Shaders with the
     /// same code share one set (see `pipeline_cache.rs`).
-    pub(super) sets: Vec<Arc<ShaderPipelines>>,
+    #[doc(hidden)]
+    pub sets: Vec<Arc<ShaderPipelines>>,
     /// The sets by key, and the counters behind `PipelineStats`.
-    pub(super) cache: MaterialCache,
+    #[doc(hidden)]
+    pub cache: MaterialCache,
     /// Whether every shader builds all its variants up front (after
     /// [`Shaders::warm_step`]), instead of when first drawn.
     warm_variants: bool,
@@ -89,7 +95,8 @@ pub(super) struct Shaders {
 
 impl Shaders {
     /// The layouts' owner, with the built-in shader (slot 0) built.
-    pub(super) fn new(
+    #[doc(hidden)]
+    pub fn new(
         device: &wgpu::Device,
         layout: wgpu::PipelineLayout,
         shadow_layout: wgpu::PipelineLayout,
@@ -149,20 +156,22 @@ impl Shaders {
             disk_file: None,
             float_depth,
             parts: Default::default(),
-            off_frame_parts: !cfg!(test),
+            off_frame_parts: !cfg!(any(test, feature = "test-support")),
             ahead: Default::default(),
         }
     }
 
     /// Changes between supported multisampled counts. Both use the same
     /// WGSL and layouts; every pipeline (including lazy variants) must change.
-    pub(super) fn set_samples(&mut self, samples: u32) {
+    #[doc(hidden)]
+    pub fn set_samples(&mut self, samples: u32) {
         self.retarget(samples, self.cache.targets.depth);
     }
 
     /// The scene depth's format the pipelines draw into: plain depth, or
     /// depth with stencil once a material has a stencil (see `stencil.rs`).
-    pub(super) fn depth_format(&self) -> wgpu::TextureFormat {
+    #[doc(hidden)]
+    pub fn depth_format(&self) -> wgpu::TextureFormat {
         self.cache.targets.depth
     }
 
@@ -223,8 +232,9 @@ impl Shaders {
 
     /// Builds a change of parts after the first frame off the frame
     /// (`true`), or inside it (see `off_frame_parts`).
-    #[cfg(test)]
-    pub(super) fn build_parts_off_frame(&mut self, off_frame: bool) {
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn build_parts_off_frame(&mut self, off_frame: bool) {
         self.off_frame_parts = off_frame;
     }
 
@@ -414,7 +424,8 @@ impl Shaders {
 
     /// Shader `id` was freed: its slot draws with the built-in shader, and
     /// its pipelines go unless another shader shares them.
-    pub(super) fn free(&mut self, id: u32) {
+    #[doc(hidden)]
+    pub fn free(&mut self, id: u32) {
         let builtin = self.sets[0].clone();
         if let Some(slot) = self.sets.get_mut(id as usize) {
             *slot = builtin;
@@ -554,10 +565,14 @@ impl Shaders {
 /// What a set is composed and built for.
 #[derive(Clone, Copy)]
 pub(super) struct Composition {
-    pub(super) features: Features,
-    pub(super) samples: u32,
-    pub(super) depth: wgpu::TextureFormat,
-    pub(super) float_depth: bool,
+    #[doc(hidden)]
+    pub features: Features,
+    #[doc(hidden)]
+    pub samples: u32,
+    #[doc(hidden)]
+    pub depth: wgpu::TextureFormat,
+    #[doc(hidden)]
+    pub float_depth: bool,
 }
 
 /// The game's code `source` composed by `compose` (from the code as drawn,
@@ -612,7 +627,8 @@ fn recomposed(
 ///
 /// With `float_depth` (the GL backend, see [`reads_depth_as_float`]) the
 /// scene depth is declared as a float texture instead (see [`depth_as_float`]).
-pub(in crate::render) fn for_samples(source: &str, samples: u32, float_depth: bool) -> std::borrow::Cow<'_, str> {
+#[doc(hidden)]
+pub fn for_samples(source: &str, samples: u32, float_depth: bool) -> std::borrow::Cow<'_, str> {
     if float_depth {
         // OpenGL ES 3.0 has no textureQueryLevels, and its refraction
         // image has only the base level (see prepare_refraction_copy).
@@ -660,7 +676,7 @@ pub(in crate::render) fn depth_samples(source: &str, samples: u32) -> std::borro
 /// an unfilterable float texture on every backend; the other backends keep
 /// the depth binding, so their shaders stay as they were.
 pub(super) fn reads_depth_as_float(device: &wgpu::Device) -> bool {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     if FORCE_FLOAT_DEPTH.get() {
         return true;
     }
@@ -683,7 +699,8 @@ const CONTACT_FALLBACK: &str =
 /// of a depth texture (see [`reads_depth_as_float`]). The lines don't
 /// move, so error messages point at the same lines. A source without them
 /// is returned as it is.
-pub(in crate::render) fn without_contact_shadows(source: &str) -> std::borrow::Cow<'_, str> {
+#[doc(hidden)]
+pub fn without_contact_shadows(source: &str) -> std::borrow::Cow<'_, str> {
     let (Some(begin), Some(end)) = (source.find(CONTACT_BEGIN), source.find(CONTACT_END)) else {
         return std::borrow::Cow::Borrowed(source);
     };
@@ -697,11 +714,12 @@ pub(in crate::render) fn without_contact_shadows(source: &str) -> std::borrow::C
     std::borrow::Cow::Owned(out)
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 thread_local! {
     /// Tests: renderers made on this thread read the scene depth as a float
     /// texture on any backend, so the GL path runs on the test machine's GPU.
-    pub(crate) static FORCE_FLOAT_DEPTH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    #[doc(hidden)]
+    pub static FORCE_FLOAT_DEPTH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Whether a renderer with `float_depth` and `samples` per pixel samples the
@@ -841,24 +859,30 @@ fn load_arguments(source: &str, after: usize) -> Option<LoadCall> {
 
 /// One material shader's pipelines: a [`Pipelines`] set per
 /// [`ShaderVariant`] (see `variants.rs` for the whole list).
-pub(super) struct ShaderPipelines {
+#[doc(hidden)]
+pub struct ShaderPipelines {
     /// [`Instancing::Plain`], one-sided and double-sided: built with the shader.
-    pub(super) sides: [Pipelines; 2],
+    #[doc(hidden)]
+    pub sides: [Pipelines; 2],
     /// [`Instancing::Crossfade`], built ahead of time (`ahead.rs`; or all at once by
     /// [`Renderer3D::warm_pipelines`]).
-    pub(super) fade: [std::sync::OnceLock<Pipelines>; 2],
+    #[doc(hidden)]
+    pub fade: [std::sync::OnceLock<Pipelines>; 2],
     /// [`Instancing::Shared`]: buffer-driven instances, which all share
     /// their entity's one instance record (a zero-stride instance buffer);
     /// built ahead of time (or by [`Renderer3D::warm_pipelines`]).
-    pub(super) shared: [std::sync::OnceLock<Pipelines>; 2],
+    #[doc(hidden)]
+    pub shared: [std::sync::OnceLock<Pipelines>; 2],
     /// [`Instancing::Custom`]: CPU-path instances with custom values, for
     /// a shader that reads them; built ahead of time. A shader that
     /// doesn't read them draws such instances with its plain set.
-    pub(super) custom: [std::sync::OnceLock<Pipelines>; 2],
+    #[doc(hidden)]
+    pub custom: [std::sync::OnceLock<Pipelines>; 2],
     /// Draws whose transforms mirror the mesh, by [`Instancing`], one-sided
     /// and double-sided: built ahead of time (the plain ones also by
     /// [`Renderer3D::warm_pipelines`]).
-    pub(super) mirrored: [[std::sync::OnceLock<Pipelines>; 2]; 4],
+    #[doc(hidden)]
+    pub mirrored: [[std::sync::OnceLock<Pipelines>; 2]; 4],
     /// The view model's cut-out held items (see `view_model.rs`), one per
     /// [`ShaderVariant::ALL`]: lit, cutting their own holes and writing
     /// their own depth. Built the first time one is drawn; never without
@@ -872,11 +896,14 @@ pub(super) struct ShaderPipelines {
     /// The pipelines of materials that show through what is before them
     /// ([`ShaderPipelines::in_front`]), one pair (the hidden part, always)
     /// per [`ShaderVariant::ALL`], built when first drawn.
-    pub(super) in_front: [[std::sync::OnceLock<wgpu::RenderPipeline>; 2]; ShaderVariant::ALL.len()],
-    pub(super) builder: SideBuilder,
+    #[doc(hidden)]
+    pub in_front: [[std::sync::OnceLock<wgpu::RenderPipeline>; 2]; ShaderVariant::ALL.len()],
+    #[doc(hidden)]
+    pub builder: SideBuilder,
     /// The non-plain variants a frame drew, one bit per index in
     /// [`ShaderVariant::ALL`] (for the run's `PipelineManifest`).
-    pub(super) drawn: std::sync::atomic::AtomicU16,
+    #[doc(hidden)]
+    pub drawn: std::sync::atomic::AtomicU16,
     /// The variants frames asked for and did without (see
     /// [`drawable`](Self::drawable)), one bit each as in `drawn`.
     asked: std::sync::atomic::AtomicU16,
@@ -884,17 +911,20 @@ pub(super) struct ShaderPipelines {
     /// before anything is recorded, so all of its passes agree.
     undithered: std::sync::atomic::AtomicU16,
     /// The cache's counters: builds, misses, and the sets this one drops.
-    pub(super) counters: Arc<pipeline_cache::Counters>,
+    #[doc(hidden)]
+    pub counters: Arc<pipeline_cache::Counters>,
     /// Whether shaders draw with it: sets built for code the GPU then
     /// rejected were never used, so dropping them invalidates nothing.
-    pub(super) in_use: bool,
+    #[doc(hidden)]
+    pub in_use: bool,
     /// Whether it reads the scene behind it (`scene_color`, `scene_position`,
     /// `scene_distance`): its transparent surfaces then need a copy of it.
     pub(super) reads_scene: bool,
     /// Whether the game's code names a surface's roughness: its materials may
     /// be smooth whatever their own values say.
     pub(super) sets_roughness: bool,
-    pub(super) inputs: MaterialInputMode,
+    #[doc(hidden)]
+    pub inputs: MaterialInputMode,
     /// Whether it reads the terrain height map in `custom_array0`'s slot
     /// (see [`height_in_material`]): its pipelines use the material layouts
     /// of `Shaders::height_layouts`, and its materials draw with their
@@ -909,13 +939,15 @@ pub(super) struct ShaderPipelines {
 impl ShaderPipelines {
     /// The pipelines of `variant`. One not built yet is built now, and
     /// counted in `built`.
-    pub(super) fn variant(&self, variant: ShaderVariant) -> &Pipelines {
+    #[doc(hidden)]
+    pub fn variant(&self, variant: ShaderVariant) -> &Pipelines {
         self.lookup(variant, true)
     }
 
     /// The pipelines of `variant`, built now if needed; `drawing`: a
     /// frame needs them (a miss), not warming.
-    pub(super) fn lookup(&self, variant: ShaderVariant, drawing: bool) -> &Pipelines {
+    #[doc(hidden)]
+    pub fn lookup(&self, variant: ShaderVariant, drawing: bool) -> &Pipelines {
         let variant = self.own(variant);
         let Some(lazy) = self.lazy(variant) else {
             return &self.sides[variant.sides.index()];
@@ -1034,7 +1066,8 @@ impl ShaderPipelines {
     }
 
     /// Whether a frame drew `variant` (not only warming built it).
-    pub(super) fn drawn(&self, variant: ShaderVariant) -> bool {
+    #[doc(hidden)]
+    pub fn drawn(&self, variant: ShaderVariant) -> bool {
         self.drawn.load(std::sync::atomic::Ordering::Relaxed) & (1u16 << variant_index(variant)) != 0
     }
 
@@ -1096,7 +1129,8 @@ impl ShaderPipelines {
     /// something hides it (`always` false, at the material's share) or
     /// everywhere (`always` true), built now the first time (counted as a
     /// build). See [`crate::three::InFront`].
-    pub(super) fn in_front(&self, variant: ShaderVariant, always: bool) -> &wgpu::RenderPipeline {
+    #[doc(hidden)]
+    pub fn in_front(&self, variant: ShaderVariant, always: bool) -> &wgpu::RenderPipeline {
         let variant = self.own(variant);
         self.in_front[variant_index(variant)][usize::from(always)].get_or_init(|| {
             self.counters.missed();
@@ -1108,7 +1142,8 @@ impl ShaderPipelines {
     }
 
     /// Whether `variant` is built.
-    pub(super) fn built(&self, variant: ShaderVariant) -> bool {
+    #[doc(hidden)]
+    pub fn built(&self, variant: ShaderVariant) -> bool {
         // A shader that doesn't read the custom value draws it with its
         // plain set: it has no set of its own.
         self.has_own_set(variant) && self.lazy(variant).is_none_or(|lazy| lazy.get().is_some())
@@ -1122,7 +1157,8 @@ impl ShaderPipelines {
 
     /// Builds every variant warming builds (see [`ShaderVariant::warmed`])
     /// that isn't built yet.
-    pub(super) fn warm(&self) {
+    #[doc(hidden)]
+    pub fn warm(&self) {
         for variant in ShaderVariant::warmed() {
             self.lookup(variant, false);
         }
@@ -1140,7 +1176,8 @@ impl ShaderPipelines {
     }
 
     /// What its `vertex` reads of the last frame.
-    pub(super) fn past(&self) -> VertexPast {
+    #[doc(hidden)]
+    pub fn past(&self) -> VertexPast {
         self.builder.past
     }
 }
@@ -1155,11 +1192,16 @@ impl Drop for ShaderPipelines {
     }
 }
 
-pub(super) struct Pipelines {
-    pub(super) prepass: wgpu::RenderPipeline,
-    pub(super) opaque: wgpu::RenderPipeline,
-    pub(super) transparent: wgpu::RenderPipeline,
-    pub(super) shadow: wgpu::RenderPipeline,
+#[doc(hidden)]
+pub struct Pipelines {
+    #[doc(hidden)]
+    pub prepass: wgpu::RenderPipeline,
+    #[doc(hidden)]
+    pub opaque: wgpu::RenderPipeline,
+    #[doc(hidden)]
+    pub transparent: wgpu::RenderPipeline,
+    #[doc(hidden)]
+    pub shadow: wgpu::RenderPipeline,
     /// The depth passes of cut-out materials, which run the material's
     /// shader for its alpha. Solid ones write depth without any.
     pub(super) prepass_cutout: wgpu::RenderPipeline,
@@ -1167,15 +1209,18 @@ pub(super) struct Pipelines {
     /// Cut-out materials with multisampling: alpha to coverage in the
     /// prepass (with a color target it doesn't write) and the opaque pass.
     /// `None` without multisampling.
-    pub(super) coverage: Option<[wgpu::RenderPipeline; 2]>,
+    #[doc(hidden)]
+    pub coverage: Option<[wgpu::RenderPipeline; 2]>,
     /// Solid surfaces lit without a prepass: they write their own depth.
     pub(super) opaque_solid: wgpu::RenderPipeline,
     /// Motion vectors of moved models, over the opaque pass's depth.
-    pub(super) velocity: wgpu::RenderPipeline,
+    #[doc(hidden)]
+    pub velocity: wgpu::RenderPipeline,
     /// Motion vectors of the models a shader's `vertex` moves while their
     /// matrix holds still: only for shaders whose `vertex` reads the last
     /// frame ([`SideBuilder::past`]), `None` for every other.
-    pub(super) velocity_still: Option<wgpu::RenderPipeline>,
+    #[doc(hidden)]
+    pub velocity_still: Option<wgpu::RenderPipeline>,
 }
 
 impl Pipelines {
@@ -1196,7 +1241,8 @@ impl Pipelines {
 
     /// The pipeline of `role`; `None` for the coverage roles without
     /// multisampling.
-    pub(super) fn role(&self, role: PipelineRole) -> Option<&wgpu::RenderPipeline> {
+    #[doc(hidden)]
+    pub fn role(&self, role: PipelineRole) -> Option<&wgpu::RenderPipeline> {
         Some(match role {
             PipelineRole::Prepass => &self.prepass,
             PipelineRole::PrepassCutout => &self.prepass_cutout,
@@ -1242,7 +1288,8 @@ pub(super) fn prepass_normals<'a>(
 }
 
 /// The built-in parts of every material shader.
-pub(super) const MESH_PRELUDE: &str = concat!(
+#[doc(hidden)]
+pub const MESH_PRELUDE: &str = concat!(
     include_str!("../sky_sampling.wgsl"),
     "\n",
     include_str!("../mesh.wgsl"),
@@ -1543,7 +1590,8 @@ pub(crate) fn supports_reflection_spread(device: &wgpu::Device) -> bool {
 /// Whether `device` has a texture slot to spare for projected decals.
 /// Native devices ask for more than the default when the adapter has it;
 /// WebGL2 doesn't, and skips decals.
-pub(crate) fn supports_decals(device: &wgpu::Device) -> bool {
+#[doc(hidden)]
+pub fn supports_decals(device: &wgpu::Device) -> bool {
     GpuLimits::of(device).decals()
 }
 
@@ -1579,7 +1627,8 @@ pub(in crate::render) fn gi_update_source() -> String {
 
 /// Whether `device` can draw global illumination: compute shaders, and a
 /// texture slot past the decals' for the probes (the 18th).
-pub(crate) fn supports_gi(device: &wgpu::Device) -> bool {
+#[doc(hidden)]
+pub fn supports_gi(device: &wgpu::Device) -> bool {
     GpuLimits::of(device).gi()
 }
 
@@ -1612,14 +1661,16 @@ pub(super) fn reads_scene(user: &str) -> bool {
 /// A whole material shader: the engine's prelude, the game's code (with
 /// pass-through `vertex` and `surface` functions when it has none) and the
 /// engine's entry points.
-pub(crate) fn compose_shader(user: &str) -> String {
+#[doc(hidden)]
+pub fn compose_shader(user: &str) -> String {
     compose_material(&super::vertex_motion::with_past(user), true, true)
 }
 
 /// [`compose_shader`] for a device with (`decals`) or without a texture
 /// slot for projected decals (and none for global illumination either).
-#[cfg(test)]
-pub(crate) fn compose_shader_with(user: &str, decals: bool) -> String {
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub fn compose_shader_with(user: &str, decals: bool) -> String {
     compose_material(&super::vertex_motion::with_past(user), decals, decals)
 }
 
@@ -1683,7 +1734,8 @@ pub(super) fn compose_material(user: &str, decals: bool, gi: bool) -> String {
 /// The material shader a device with or without instance storage draws
 /// with: the game's code `user` reading the last frame where the motion
 /// pass asks it to (see `vertex_motion.rs`).
-pub(super) fn compose_shader_storage(user: &str, decals: bool, gi: bool, storage: bool) -> String {
+#[doc(hidden)]
+pub fn compose_shader_storage(user: &str, decals: bool, gi: bool, storage: bool) -> String {
     compose_storage(&super::vertex_motion::with_past(user), decals, gi, storage)
 }
 
@@ -1699,7 +1751,8 @@ fn compose_storage(user: &str, decals: bool, gi: bool, storage: bool) -> String 
 
 /// A whole screen effect shader from the game's part: the mesh prelude
 /// (bindings and helpers), `Pixel`, the game's `effect`, the entry points.
-pub(crate) fn compose_effect(user: &str) -> String {
+#[doc(hidden)]
+pub fn compose_effect(user: &str) -> String {
     let mut source =
         String::with_capacity(MESH_PRELUDE.len() + EFFECT_PRELUDE.len() + user.len() + EFFECT_MAIN.len() + 100);
     source.push_str(MESH_PRELUDE);
@@ -1713,7 +1766,8 @@ pub(crate) fn compose_effect(user: &str) -> String {
 
 /// A whole compute pass shader from the game's part: the mesh prelude
 /// (bindings and helpers), `Cell`, the game's `compute`, the entry point.
-pub(crate) fn compose_compute(user: &str) -> String {
+#[doc(hidden)]
+pub fn compose_compute(user: &str) -> String {
     let mut source =
         String::with_capacity(MESH_PRELUDE.len() + COMPUTE_PRELUDE.len() + user.len() + COMPUTE_MAIN.len() + 100);
     source.push_str(MESH_PRELUDE);
@@ -1751,8 +1805,9 @@ pub(crate) fn compose_compute_fragment(user: &str) -> String {
 
 /// Checks a composed shader, with an error message that points at the
 /// line, as WGSL compilers print them.
-#[cfg(test)]
-pub(crate) fn check_shader(name: &str, source: &str) -> Result<(), String> {
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub fn check_shader(name: &str, source: &str) -> Result<(), String> {
     use wgpu::naga;
     let module = naga::front::wgsl::parse_str(source).map_err(|e| e.emit_to_string_with_path(source, name))?;
     naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
@@ -1763,11 +1818,14 @@ pub(crate) fn check_shader(name: &str, source: &str) -> Result<(), String> {
 
 /// The variant the engine checks every material shader against first:
 /// every optional part on.
-pub(crate) const FULL_MATERIAL_VARIANT: &str = "material shader with decals, global illumination and instance storage";
+#[doc(hidden)]
+pub const FULL_MATERIAL_VARIANT: &str = "material shader with decals, global illumination and instance storage";
 
-pub(crate) const EFFECT_VARIANT: &str = "screen effect";
+#[doc(hidden)]
+pub const EFFECT_VARIANT: &str = "screen effect";
 
-pub(crate) const COMPUTE_VARIANT: &str = "compute pass";
+#[doc(hidden)]
+pub const COMPUTE_VARIANT: &str = "compute pass";
 
 /// The material shader variant this device compiles.
 pub(super) fn material_variant(decals: bool, gi: bool, storage: bool) -> String {
@@ -1943,36 +2001,47 @@ pub(super) fn build_pipelines(
 /// What it takes to build a material shader's pipelines, kept to build the
 /// crossfade variants when a frame first needs them.
 #[derive(Clone)]
-pub(super) struct SideBuilder {
-    pub(super) device: wgpu::Device,
-    pub(super) module: crate::render::shader_code::ShaderCode,
-    pub(super) layout: wgpu::PipelineLayout,
+#[doc(hidden)]
+pub struct SideBuilder {
+    #[doc(hidden)]
+    pub device: wgpu::Device,
+    #[doc(hidden)]
+    pub module: crate::render::shader_code::ShaderCode,
+    #[doc(hidden)]
+    pub layout: wgpu::PipelineLayout,
     pub(super) shadow_layout: wgpu::PipelineLayout,
-    pub(super) samples: u32,
+    #[doc(hidden)]
+    pub samples: u32,
     /// The scene depth's format (shadow maps keep plain depth).
-    pub(super) depth: wgpu::TextureFormat,
+    #[doc(hidden)]
+    pub depth: wgpu::TextureFormat,
     /// What its `vertex` reads of the last frame: with anything, each set
     /// also has a still motion pipeline ([`Pipelines::velocity_still`]).
-    pub(super) past: VertexPast,
+    #[doc(hidden)]
+    pub past: VertexPast,
     /// A crowd's set (see `crowds.rs`): a third vertex buffer brings each
     /// corner's joints and weights, the instance buffer is a zero-stride
     /// marker, and the motion vectors come from `vs_velocity_still` (the
     /// crowd's records as of the last frame), with no still variant.
-    pub(super) crowd: bool,
+    #[doc(hidden)]
+    pub crowd: bool,
     /// Whether the module has the vertex entry points of instances with
     /// custom values (its game code reads them, see
     /// [`reads_instance_custom`]): only then is [`Instancing::Custom`]
     /// built as its own variant.
-    pub(super) custom: bool,
+    #[doc(hidden)]
+    pub custom: bool,
     /// The driver's pipeline cache, where the backend has one (see
     /// `Renderer3D::open_pipeline_cache`).
-    pub(super) cache: Option<wgpu::PipelineCache>,
+    #[doc(hidden)]
+    pub cache: Option<wgpu::PipelineCache>,
     /// Set while it builds off the frame (see `shaders/parts.rs`): its
     /// pipelines are then built on the calling thread, never on the frame
     /// pool, whose threads the frames need meanwhile.
     pub(super) off_frame: Option<Arc<OffFrame>>,
     /// The shader's name, for who asks what a frame built.
-    pub(super) name: Arc<str>,
+    #[doc(hidden)]
+    pub name: Arc<str>,
 }
 
 impl SideBuilder {
@@ -2294,7 +2363,8 @@ impl SideBuilder {
     /// instancing the instance buffer's stride and (crossfading) the
     /// dithering fragment entry points; each role's entry points come from
     /// [`PipelineRole`].
-    pub(super) fn build(&self, variant: ShaderVariant) -> Pipelines {
+    #[doc(hidden)]
+    pub fn build(&self, variant: ShaderVariant) -> Pipelines {
         let culled = variant.primitive();
         // Both faces cast shadows; `front_facing` still tells them apart.
         let unculled = wgpu::PrimitiveState {

@@ -11,11 +11,14 @@
 /// The smallest tile a light shadow view gets, in texels.
 pub(crate) const MIN_TILE: u32 = 64;
 /// The smallest and largest light shadow atlas, in texels a side.
-pub(crate) const MIN_LIGHT_SHADOW_ATLAS: u32 = 1024;
-pub(crate) const MAX_LIGHT_SHADOW_ATLAS: u32 = 8192;
+#[doc(hidden)]
+pub const MIN_LIGHT_SHADOW_ATLAS: u32 = 1024;
+#[doc(hidden)]
+pub const MAX_LIGHT_SHADOW_ATLAS: u32 = 8192;
 
 /// A view's place in the atlas: x, y (from the top left) and side, in texels.
-pub(crate) type Tile = [u32; 3];
+#[doc(hidden)]
+pub type Tile = [u32; 3];
 
 /// The largest power of two at most `v` (1 for 0).
 pub(crate) fn floor_pow2(v: u32) -> u32 {
@@ -36,7 +39,8 @@ pub(crate) fn round_pow2(v: f32) -> u32 {
 /// area is too big, the largest tile is halved (the least important one
 /// among equals); once every tile is [`MIN_TILE`], the least important
 /// light is dropped. Returns how many lights (from the front) are kept.
-pub(crate) fn fit(lights: &mut [(u32, u32)], atlas: u32) -> usize {
+#[doc(hidden)]
+pub fn fit(lights: &mut [(u32, u32)], atlas: u32) -> usize {
     let atlas = floor_pow2(atlas.max(MIN_TILE));
     for light in lights.iter_mut() {
         light.0 = floor_pow2(light.0.clamp(MIN_TILE, atlas));
@@ -68,7 +72,8 @@ pub(crate) fn fit(lights: &mut [(u32, u32)], atlas: u32) -> usize {
 /// Places a tile of each side in `sides` (powers of two from [`MIN_TILE`]
 /// to `atlas`, together no bigger than the atlas: see [`fit`]) and writes
 /// them to `tiles`, in the same order. `order` is scratch space.
-pub(crate) fn pack(sides: &[u32], atlas: u32, order: &mut Vec<u32>, tiles: &mut Vec<Tile>) {
+#[doc(hidden)]
+pub fn pack(sides: &[u32], atlas: u32, order: &mut Vec<u32>, tiles: &mut Vec<Tile>) {
     order.clear();
     order.extend(0..sides.len() as u32);
     order.sort_unstable_by_key(|&i| (std::cmp::Reverse(sides[i as usize]), i));

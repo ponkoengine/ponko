@@ -128,11 +128,15 @@ pub(super) fn from_origin(m: [[f32; 4]; 4], origin: glam::Vec3) -> [[f32; 4]; 4]
 /// camera's matrices built from it (unjittered and as drawn), and the last
 /// frame's camera restated from it.
 #[derive(Clone, Copy)]
-pub(super) struct Relative {
-    pub(super) origin: glam::Vec3,
+#[doc(hidden)]
+pub struct Relative {
+    #[doc(hidden)]
+    pub origin: glam::Vec3,
     pub(super) unjittered: glam::Mat4,
-    pub(super) view_proj: glam::Mat4,
-    pub(super) previous: glam::Mat4,
+    #[doc(hidden)]
+    pub view_proj: glam::Mat4,
+    #[doc(hidden)]
+    pub previous: glam::Mat4,
 }
 
 /// `abs`, the main view's frame in absolute coordinates, measured from
@@ -314,7 +318,7 @@ mod tests {
         let names: Vec<&str> = rust.iter().map(|(name, _)| *name).collect();
         assert_eq!(names, declared_fields(), "every field of FrameUniform is listed here");
         let engine = super::super::compose_shader("");
-        let cook = include_str!("../../../crates/ponko_cli/src/cook/shaders/mesh_prelude.wgsl");
+        let cook = include_str!("../../../../../crates/ponko_cli/src/cook/shaders/mesh_prelude.wgsl");
         for (what, source) in [("mesh.wgsl", engine.as_str()), ("the cook's mesh_prelude.wgsl", cook)] {
             let (members, span) = shader_frame(source);
             let shader: Vec<(&str, usize)> = members.iter().map(|(n, o)| (n.as_str(), *o)).collect();

@@ -44,7 +44,8 @@ use std::sync::atomic::AtomicBool;
 /// Whether a custom function participates in shadows, and whether its
 /// inputs can vary independently of the cached geometry and material.
 #[derive(Clone, Copy, Default)]
-pub(super) struct ShaderShadow {
+#[doc(hidden)]
+pub struct ShaderShadow {
     pub vertex: bool,
     pub surface: bool,
     vertex_volatile: bool,
@@ -159,7 +160,8 @@ impl ShadowContent {
 type Ident<'a> = &'a dyn Fn(u32) -> (u32, u32, &'a [(u32, u32)]);
 
 /// What places a view: see [`ShadowContent`].
-pub(super) struct ViewKey {
+#[doc(hidden)]
+pub struct ViewKey {
     pub caster: [[f32; 4]; 4],
     pub eye: [f32; 3],
     pub tile: [u32; 3],
@@ -168,7 +170,8 @@ pub(super) struct ViewKey {
 }
 
 /// Which views this frame draws and keeps, and what each layer and tile holds.
-pub(super) struct ShadowCache {
+#[doc(hidden)]
+pub struct ShadowCache {
     /// Bumped by every change to what shadow passes read.
     epoch: u64,
     /// What each view's layer or tile holds now.
@@ -207,10 +210,10 @@ pub(super) struct ShadowCache {
     /// Tests: keep views placed the same whatever their casters do (models,
     /// or instance batches' distance bands): the lag kept views used to
     /// have, a negative control for comparisons.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub ignore_casters: bool,
     /// Tests: views whose casters this frame compared one by one.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub compared: u32,
 }
 
@@ -233,9 +236,9 @@ impl Default for ShadowCache {
             shaders: vec![ShaderShadow::default()],
             materials: Vec::new(),
             marks: Vec::new(),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             ignore_casters: false,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             compared: 0,
         }
     }
@@ -336,13 +339,13 @@ impl ShadowCache {
     /// same generation of its caster list. True if kept.
     pub fn unchanged(&mut self, v: usize, key: &ViewKey, eye: bool) -> bool {
         let drawn = &self.drawn[v];
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let (same, eye) = if self.ignore_casters {
             (drawn.generation != 0, true)
         } else {
             (drawn.generation == key.generation, eye)
         };
-        #[cfg(not(test))]
+        #[cfg(not(any(test, feature = "test-support")))]
         let same = drawn.generation == key.generation;
         let kept = same && drawn.placed(self.epoch, key, eye);
         if kept {
@@ -444,7 +447,7 @@ impl ShadowCache {
         volatile: bool,
     ) -> bool {
         let bit = 1 << v;
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         {
             self.compared += u32::from(!volatile);
         }
@@ -473,7 +476,7 @@ impl ShadowCache {
         self.box_mask = 0;
         self.kept = 0;
         self.light_kept = 0;
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         {
             self.compared = 0;
         }
@@ -749,7 +752,7 @@ pub(super) fn tile_clear_pipeline(device: &wgpu::Device) -> wgpu::RenderPipeline
     })
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl Renderer3D {
     /// Number of sun cascade passes actually redrawn after both cache layers.
     pub fn shadow_cascades_redrawn(&self) -> u32 {

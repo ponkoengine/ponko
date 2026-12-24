@@ -66,7 +66,8 @@ impl<'a> GpuGather<'a> {
     ///
     /// [`ErrorKind::Unsupported`] when the device has no compute shaders
     /// or fewer than three storage buffers a stage (WebGL2).
-    pub(crate) fn new(device: &'a wgpu::Device, queue: &'a wgpu::Queue) -> Result<Self, Error> {
+    #[doc(hidden)]
+    pub fn new(device: &'a wgpu::Device, queue: &'a wgpu::Queue) -> Result<Self, Error> {
         let limits = device.limits();
         if limits.max_storage_buffers_per_shader_stage < 3 || limits.max_compute_invocations_per_workgroup < 64 {
             return Err(Error::new(
@@ -430,7 +431,8 @@ impl Gatherer for GpuGather<'_> {
 /// [`bake_lighting`](super::bake_lighting) with the light gathered on
 /// `device`: the same lightmaps and probes within the noise of the rays
 /// (the GPU's random numbers are its own).
-pub(crate) fn bake_on(
+#[doc(hidden)]
+pub fn bake_on(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     scene: &LightBakeScene,
@@ -476,7 +478,7 @@ pub fn bake_lighting_gpu(scene: &LightBakeScene, settings: &LightBakeSettings) -
     descriptor.flags = wgpu::InstanceFlags::from_env_or_default();
     descriptor.backend_options = crate::render::dx12_compiler::backend_options();
     // A test takes one of the places GPU tests share (render_test_support).
-    #[cfg(all(test, feature = "window", feature = "3d"))]
+    #[cfg(all(any(test, feature = "test-support"), feature = "window", feature = "3d"))]
     crate::render::render_test_support::take_gpu_place();
     let instance = wgpu::Instance::new(descriptor);
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {

@@ -4,6 +4,7 @@
 //! renderer's own copies of boxes, spheres and distances move on the CPU.
 //! CPU-path batches (small ones, and every batch where there is no
 //! compute) are written again in place from the engine's moved copy.
+
 use super::*;
 
 /// The pipeline that moves records (`shift.wgsl`), made the first time the

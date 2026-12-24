@@ -140,18 +140,21 @@ impl TextureTransformOverrides {
         self.uv1 = (self.uv1 & !bit) | (u32::from(uses_uv1) * bit);
     }
 
-    pub(crate) fn is_empty(&self) -> bool {
+    #[doc(hidden)]
+    pub fn is_empty(&self) -> bool {
         self.uv1 == 0 && self.mask == 0
     }
 
-    pub(crate) fn is_finite(&self) -> bool {
+    #[doc(hidden)]
+    pub fn is_finite(&self) -> bool {
         self.transforms.iter().all(TextureTransform::is_finite)
     }
 }
 
 /// Which channels of a packed ORM image represent actual texture references.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum OrmMaps {
+#[doc(hidden)]
+pub enum OrmMaps {
     #[default]
     Both,
     MetallicRoughness,
@@ -160,13 +163,15 @@ pub(crate) enum OrmMaps {
 
 /// A deduplicated table. Entry zero is the fallback when the table is full.
 #[derive(Default)]
-pub(super) struct TransformTable {
+#[doc(hidden)]
+pub struct TransformTable {
     transforms: [TextureTransform; 4],
     count: usize,
 }
 
 impl TransformTable {
-    pub(super) fn insert(&mut self, transform: TextureTransform) -> Option<usize> {
+    #[doc(hidden)]
+    pub fn insert(&mut self, transform: TextureTransform) -> Option<usize> {
         if let Some(i) = self.transforms[..self.count].iter().position(|t| *t == transform) {
             return Some(i);
         }
@@ -176,7 +181,8 @@ impl TransformTable {
         Some(i)
     }
 
-    pub(super) fn rows(&self, i: usize) -> [[f32; 4]; 2] {
+    #[doc(hidden)]
+    pub fn rows(&self, i: usize) -> [[f32; 4]; 2] {
         uv_rows(self.transforms[i])
     }
 }

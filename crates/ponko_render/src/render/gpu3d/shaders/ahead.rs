@@ -59,7 +59,8 @@ impl Uses {
 }
 
 /// A pipeline (or a variant's set of them) to build.
-pub(in crate::render::gpu3d) enum Job {
+#[doc(hidden)]
+pub enum Job {
     Variant(Arc<ShaderPipelines>, ShaderVariant),
     /// The depth prepass with the reflections' normals, solid or cut-out.
     Normals(Arc<ShaderPipelines>, ShaderVariant, bool),
@@ -273,7 +274,7 @@ impl Renderer3D {
     }
 
     /// Waits for what is being built, and for what is missing after it.
-    #[cfg(all(test, feature = "gpu-tests"))]
+    #[cfg(all(any(test, feature = "test-support"), feature = "gpu-tests"))]
     pub(crate) fn finish_ahead(&mut self) {
         self.build_ahead();
         while let Some(worker) = self.shaders.ahead.worker.take() {

@@ -501,11 +501,11 @@ impl BatchRig {
 
 /// A material that glows `color` whatever the light.
 pub(super) fn glow(color: Color) -> MaterialDesc {
-    MaterialDesc {
+    literal!(MaterialDesc {
         color: Color::BLACK,
         emissive: color,
         ..Default::default()
-    }
+    })
 }
 
 /// The wall of [`field`]: a thin box across the middle of the field.
@@ -540,11 +540,11 @@ fn field(rig: &mut BatchRig) -> Field {
     let cubes = rig.batch(
         cube,
         &grid(1.0, Vec3::ZERO),
-        InstanceBatchOptions {
+        literal!(InstanceBatchOptions {
             cell_size: 4.0,
             max_distance: 26.0,
             ..Default::default()
-        },
+        }),
     );
     let colors = [Color::GREEN, Color::BLUE, Color::YELLOW];
     let bands = [(0.0, 12.0), (10.0, 24.0), (24.0, 38.0)];
@@ -565,10 +565,10 @@ fn field(rig: &mut BatchRig) -> Field {
         &levels,
         &grid(2.0, vec3(0.5, 0.9, -0.5)),
         &[],
-        InstanceBatchOptions {
+        literal!(InstanceBatchOptions {
             cell_size: 6.0,
             ..Default::default()
-        },
+        }),
     );
     let two = rig.mesh_halves(
         &MeshData::sphere(0.35, 8),
@@ -578,10 +578,10 @@ fn field(rig: &mut BatchRig) -> Field {
     let halves = rig.batch(
         two,
         &grid(4.0, vec3(0.25, 1.8, -0.25)),
-        InstanceBatchOptions {
+        literal!(InstanceBatchOptions {
             cell_size: 8.0,
             ..Default::default()
-        },
+        }),
     );
     let wall = rig.mesh(&MeshData::cube(1.0), glow(Color::GRAY));
     let mut at = Transform3D::at((WALL.0 + WALL.1) * 0.5);
@@ -777,10 +777,10 @@ fn both_paths_cast_the_same_sun_shadows_as_the_camera_moves() {
         // A lit ground under the field, so the batches' shadows show.
         let ground = rig.mesh(
             &MeshData::plane(120.0),
-            MaterialDesc {
+            literal!(MaterialDesc {
                 color: Color::WHITE,
                 ..Default::default()
-            },
+            }),
         );
         rig.ctx
             .world
@@ -1008,11 +1008,11 @@ fn both_paths_draw_the_same_transparent_cutout_and_coloured_batches() {
         // one behind another would blend in whatever order a path draws.
         let pane = rig.mesh(
             &MeshData::cube(0.8),
-            MaterialDesc {
+            literal!(MaterialDesc {
                 color: Color::rgba(1.0, 0.2, 0.2, 0.5),
                 blend: Blend::Transparent,
                 ..Default::default()
-            },
+            }),
         );
         let tiles: Vec<Mat4> = row(-6.0, 0.3)
             .into_iter()
@@ -1022,18 +1022,18 @@ fn both_paths_draw_the_same_transparent_cutout_and_coloured_batches() {
         // Cutout cubes: the cutout pipelines and their shadows.
         let fence = rig.mesh(
             &MeshData::cube(0.8),
-            MaterialDesc {
+            literal!(MaterialDesc {
                 color: Color::rgb(0.2, 1.0, 0.2),
                 blend: Blend::Cutout,
                 ..Default::default()
-            },
+            }),
         );
         rig.batch(fence, &row(-10.0, 2.0), Default::default());
         // A colour per instance, at two levels.
-        let white = MaterialDesc {
+        let white = literal!(MaterialDesc {
             color: Color::WHITE,
             ..Default::default()
-        };
+        });
         let levels = [(0.0, 22.0, 0.8), (22.0, 300.0, 0.5)].map(|(min_distance, max_distance, size)| InstanceLevel {
             mesh: rig.mesh(&MeshData::cube(size), white),
             min_distance,
@@ -1130,11 +1130,11 @@ fn a_view_at_rest_keeps_its_cpu_lists_and_a_move_or_an_update_builds_them_again(
             .map(|i| Mat4::from_translation(vec3((i % 64) as f32 - 32.0 + shift, 0.2, -((i / 64) as f32))))
             .collect()
     };
-    let options = InstanceBatchOptions {
+    let options = literal!(InstanceBatchOptions {
         cell_size: 8.0,
         max_distance: 40.0,
         ..Default::default()
-    };
+    });
     // A rig on the CPU path looking from `x`, with the batch at `shift`.
     let rig_at = |x: f32, shift: f32| -> Option<(BatchRig, InstanceBatch)> {
         let mut rig = BatchRig::new(RigSetup::default())?;
@@ -1279,9 +1279,11 @@ fn heavy_meshes_and_the_batch_options_pick_the_path() {
             .map(|i| Mat4::from_translation(vec3((i % 64) as f32 - 32.0, 0.0, -((i / 64) as f32))))
             .collect()
     };
-    let with = |culling| InstanceBatchOptions {
-        culling,
-        ..Default::default()
+    let with = |culling| {
+        literal!(InstanceBatchOptions {
+            culling,
+            ..Default::default()
+        })
     };
     // A sphere of 2,024 triangles: 16.8 million instance-triangles, the
     // measured crossover, are 8,290 instances of it.
@@ -1304,11 +1306,11 @@ fn heavy_meshes_and_the_batch_options_pick_the_path() {
     // when large. Asking for the GPU path still gets it.
     let glass = rig.mesh(
         &MeshData::sphere(0.3, 46),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::rgba(1.0, 1.0, 1.0, 0.5),
             blend: Blend::Transparent,
             ..Default::default()
-        },
+        }),
     );
     assert_eq!(route(&mut rig, glass, enough, Auto), Route::CpuSmall, "see-through");
     assert_eq!(route(&mut rig, glass, enough, PreferGpu), Route::Gpu);
@@ -1344,10 +1346,10 @@ fn neighbouring_visible_cells_are_one_draw_on_the_cpu_path() {
     let batch = rig.batch(
         mesh,
         &transforms,
-        InstanceBatchOptions {
+        literal!(InstanceBatchOptions {
             cell_size: 4.0,
             ..Default::default()
-        },
+        }),
     );
     rig.ctx.scene3d.camera.position = vec3(0.0, 30.0, 10.0);
     rig.ctx.scene3d.camera.look_at(vec3(0.0, 0.0, -25.0));
@@ -1363,11 +1365,11 @@ fn neighbouring_visible_cells_are_one_draw_on_the_cpu_path() {
     let batch = rig.batch(
         mesh,
         &transforms,
-        InstanceBatchOptions {
+        literal!(InstanceBatchOptions {
             cell_size: 4.0,
             max_distance: 45.0,
             ..Default::default()
-        },
+        }),
     );
     rig.frame();
     let b = rig.renderer.static_batches[batch.id as usize].as_ref().unwrap();
@@ -1728,10 +1730,10 @@ fn batches_past_one_pool_get_another_and_draw_the_same() {
 pub(super) fn ground(rig: &mut BatchRig) {
     let ground = rig.mesh(
         &MeshData::plane(160.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::WHITE,
             ..Default::default()
-        },
+        }),
     );
     rig.ctx
         .world
@@ -1791,10 +1793,10 @@ fn a_big_batch_keeps_every_view_past_one_page() {
         let transforms: Vec<_> = (0..8000)
             .map(|i| Mat4::from_translation(vec3((i % 100) as f32 * 0.7 - 35.0, 1.5, -((i / 100) as f32) * 0.7)))
             .collect();
-        let options = InstanceBatchOptions {
+        let options = literal!(InstanceBatchOptions {
             cell_size: 8.0,
             ..Default::default()
-        };
+        });
         rig.batch_levels(&levels, &transforms, &[], options);
         for (x, z) in [(-12.0, -8.0), (12.0, -8.0), (-12.0, -30.0), (12.0, -30.0)] {
             let _ = shadowed_lamp(rig, vec3(x, 6.0, z), 40.0);
@@ -2114,10 +2116,10 @@ fn batch_views_past_one_dispatch_are_not_drawn_and_reported() {
             .map(|i| Mat4::from_translation(vec3(i as f32 * 0.5 - 16.0, 0.0, z)))
             .collect()
     };
-    let options = InstanceBatchOptions {
+    let options = literal!(InstanceBatchOptions {
         cell_size: 4.0,
         ..Default::default()
-    };
+    });
     traffic::take_too_big();
     // Twelve batches of 8 cells each: 96 cells, of which 64 fit. The
     // reference has the eight batches that fit, and nothing else.
@@ -2467,15 +2469,15 @@ fn material_blend_changes_reroute_auto_batches_without_transform_updates() {
     let forced = rig.batch(
         mesh,
         &data,
-        InstanceBatchOptions {
+        literal!(InstanceBatchOptions {
             culling: BatchCulling::PreferGpu,
             ..Default::default()
-        },
+        }),
     );
     assert_eq!(rig.renderer.batch_route(automatic.id), Some(Route::Gpu));
     // BatchRig mirrors the production Renderer wrapper's material update path.
     for (blend, expected) in [(Blend::Transparent, Route::CpuSmall), (Blend::Opaque, Route::Gpu)] {
-        let gpu = GpuMaterialDesc::new(&MaterialDesc { blend, ..desc });
+        let gpu = GpuMaterialDesc::new(&literal!(MaterialDesc { blend, ..desc }));
         assert!(
             rig.renderer
                 .update_material(&rig.gpu.device, &rig.gpu.queue, 0, &gpu, &rig.textures)
@@ -2558,10 +2560,10 @@ fn material_value_updates_leave_batch_rows_alone() {
         rig.renderer.check_batch_order(&rig.gpu.device, &rig.gpu.queue);
     }
     // Negative control: drawn two-sided, its pipeline changes.
-    let gpu = GpuMaterialDesc::new(&MaterialDesc {
+    let gpu = GpuMaterialDesc::new(&literal!(MaterialDesc {
         double_sided: true,
         ..fading
-    });
+    }));
     rig.renderer
         .update_material(&rig.gpu.device, &rig.gpu.queue, 1, &gpu, &rig.textures);
     assert!(

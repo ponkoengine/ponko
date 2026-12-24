@@ -9,19 +9,17 @@
 //! updated meanwhile takes that as its new base.
 
 use glam::{Vec2, Vec4};
-use ponko_ecs::World;
 
-use super::clip::any_material_clips;
-use super::{AnimatedProperty, Material, MaterialDesc, MaterialProperty, Skeleton, linear};
+use super::{Material, MaterialDesc, MaterialProperty, linear};
 use crate::color::Color;
-use crate::gfx::Graphics;
 
 /// What a glTF file says of a material, beyond its description, that its
 /// animated values combine with: the description's emissive color is the
 /// file's emissive factor times its strength, and its alpha the file's
 /// times what transmission lets through.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct MaterialFactors {
+#[doc(hidden)]
+pub struct MaterialFactors {
     /// Linear RGB, before the strength.
     pub emissive: [f32; 3],
     pub emissive_strength: f32,
@@ -32,7 +30,8 @@ pub(crate) struct MaterialFactors {
 impl MaterialFactors {
     /// The factors a description stands for on its own: its emissive color
     /// at strength 1, its alpha as it is.
-    fn of(desc: &MaterialDesc) -> Self {
+    #[doc(hidden)]
+    pub fn of(desc: &MaterialDesc) -> Self {
         let [r, g, b, _] = linear(desc.emissive);
         Self {
             emissive: [r, g, b],
@@ -44,14 +43,20 @@ impl MaterialFactors {
 
 /// One material clips animate.
 #[derive(Debug, Clone)]
-pub(crate) struct AnimatedMaterial {
-    material: Material,
-    base: MaterialDesc,
-    factors: MaterialFactors,
+#[doc(hidden)]
+pub struct AnimatedMaterial {
+    #[doc(hidden)]
+    pub material: Material,
+    #[doc(hidden)]
+    pub base: MaterialDesc,
+    #[doc(hidden)]
+    pub factors: MaterialFactors,
     /// What the animation wrote last (`None`: the base is on).
-    written: Option<MaterialDesc>,
+    #[doc(hidden)]
+    pub written: Option<MaterialDesc>,
     /// This frame's description and factors, while clips key it.
-    next: Option<(MaterialDesc, MaterialFactors)>,
+    #[doc(hidden)]
+    pub next: Option<(MaterialDesc, MaterialFactors)>,
 }
 
 /// sRGB from linear, as glTF factors become a [`Color`].
@@ -62,7 +67,8 @@ fn srgb(linear: f32) -> f32 {
 impl MaterialProperty {
     /// The property's value in `desc` (and `factors`), in the components the
     /// clip keys it in.
-    pub(crate) fn value_in(self, desc: &MaterialDesc, factors: &MaterialFactors) -> Vec4 {
+    #[doc(hidden)]
+    pub fn value_in(self, desc: &MaterialDesc, factors: &MaterialFactors) -> Vec4 {
         let rgb = |c: Color| {
             let [r, g, b, _] = linear(c);
             Vec4::new(r, g, b, 0.0)
@@ -105,7 +111,8 @@ impl MaterialProperty {
 
     /// Sets the property to `v` in `desc` (and `factors`), each value kept in
     /// the range the material takes.
-    pub(crate) fn set_in(self, desc: &mut MaterialDesc, factors: &mut MaterialFactors, v: Vec4) {
+    #[doc(hidden)]
+    pub fn set_in(self, desc: &mut MaterialDesc, factors: &mut MaterialFactors, v: Vec4) {
         let unit = |v: f32| v.clamp(0.0, 1.0);
         let color = |v: Vec4| Color::rgb(srgb(v.x), srgb(v.y), srgb(v.z));
         let layers = &mut desc.layers;
@@ -152,82 +159,11 @@ impl MaterialProperty {
 
 impl AnimatedMaterial {
     /// The description `desc` with the emissive color of `factors`.
-    fn finished(mut desc: MaterialDesc, factors: &MaterialFactors) -> MaterialDesc {
+    #[doc(hidden)]
+    pub fn finished(mut desc: MaterialDesc, factors: &MaterialFactors) -> MaterialDesc {
         let [r, g, b] = factors.emissive.map(|c| srgb(c * factors.emissive_strength));
         desc.emissive = Color::rgb(r, g, b);
         desc
-    }
-}
-
-impl Graphics {
-    /// Puts this frame's animated material values (what the clips sampled
-    /// into the world's skeletons) on their materials. Nothing to do while
-    /// no live clip animates a material and none was animated.
-    pub(crate) fn apply_animated_materials(&mut self, world: &mut World) {
-        let files = &mut self.files3d;
-        if !any_material_clips() && files.animated_materials.is_empty() {
-            return;
-        }
-        let descs = &self.assets3d.material_descs;
-        let factors_of = &files.material_factors;
-        let animated = &mut files.animated_materials;
-        world.query::<&Skeleton>().for_each(|skeleton| {
-            if !skeleton.pose.morphs().keys_materials() {
-                return;
-            }
-            for (target, sum, coverage) in skeleton.pose.morphs().properties() {
-                let AnimatedProperty::Material(material, property) = target else {
-                    continue;
-                };
-                let Some(&now) = descs.get(&material.id) else {
-                    continue; // freed, or not this game's
-                };
-                let state = animated.entry(material.id).or_insert_with(|| AnimatedMaterial {
-                    material,
-                    base: now,
-                    factors: factors_of
-                        .get(&material.id)
-                        .copied()
-                        .unwrap_or_else(|| MaterialFactors::of(&now)),
-                    written: None,
-                    next: None,
-                });
-                let (desc, factors) = state.next.get_or_insert_with(|| {
-                    // Updated by the game since the animation wrote it: the
-                    // game's is the new base.
-                    if state.written.is_some_and(|w| w != now) || (state.written.is_none() && state.base != now) {
-                        state.base = now;
-                        state.factors = MaterialFactors::of(&now);
-                    }
-                    (state.base, state.factors)
-                });
-                let value = sum + property.value_in(desc, factors) * (1.0 - coverage);
-                property.set_in(desc, factors, value);
-            }
-        });
-        let writes = &mut files.animated_writes;
-        writes.clear();
-        for state in animated.values_mut() {
-            let desc = match state.next.take() {
-                Some((desc, factors)) => AnimatedMaterial::finished(desc, &factors),
-                None if state.written.is_some() => state.base,
-                None => continue,
-            };
-            if state.written.unwrap_or(state.base) != desc {
-                writes.push((state.material, desc));
-            }
-            state.written = (desc != state.base).then_some(desc);
-        }
-        // Materials back on their base need no state: none is kept for a
-        // game whose clips stopped animating materials.
-        animated.retain(|_, s| s.written.is_some());
-        let mut writes = std::mem::take(&mut self.files3d.animated_writes);
-        for (material, desc) in writes.drain(..) {
-            // Out-of-range values were clamped; a description the material
-            // still refuses keeps what it had.
-            let _ = self.try_update_material(material, desc);
-        }
-        self.files3d.animated_writes = writes;
     }
 }
 
@@ -279,95 +215,6 @@ mod tests {
         MaterialProperty::Color.set_in(&mut desc, &mut factors, Vec4::new(1.0, 1.0, 1.0, 2.0));
         assert_eq!((desc.roughness, desc.layers.ior, desc.color.a), (1.0, 1.0, 1.0));
         assert!(desc.layers.problem().is_none());
-    }
-
-    /// A clip tinting `material` from white to blue over a second.
-    fn tint(material: Material) -> crate::anim::AnimationClip {
-        use crate::anim::{AnimationClip, AnimationTrack, Interpolation, PropertyAnimation};
-        let track = AnimationTrack::new(
-            vec![0.0, 1.0],
-            vec![Vec4::ONE, Vec4::new(0.0, 0.0, 1.0, 1.0)],
-            Interpolation::Linear,
-        );
-        AnimationClip::new("tint", &Skeleton::new(vec![]), vec![]).with_property_tracks(vec![PropertyAnimation::new(
-            AnimatedProperty::Material(material, MaterialProperty::Color),
-            track,
-        )])
-    }
-
-    #[test]
-    fn sampled_material_values_reach_the_material_and_go_back_after() {
-        crate::game::Game::new("tint", 1, 1).run_headless_with(0, |ctx| {
-            let red = Color::rgb(1.0, 0.0, 0.0);
-            let material = ctx
-                .gfx
-                .create_material(MaterialDesc::default().with_color(red).with_roughness(0.25));
-            let clip = tint(material);
-            let mut skeleton = Skeleton::new(vec![]);
-            clip.sample(1.0, &mut skeleton);
-            let body = ctx.world.spawn((skeleton,));
-            let desc = |ctx: &crate::ctx::Ctx| ctx.gfx.assets3d.material_descs[&material.id];
-            ctx.gfx.apply_animated_materials(&mut ctx.world);
-            assert_eq!(desc(ctx).color, Color::rgb(0.0, 0.0, 1.0));
-            assert_eq!(desc(ctx).roughness, 0.25, "what isn't keyed stays");
-            // Half way, in linear light: half of white's.
-            ctx.world.get_mut::<Skeleton>(body).unwrap().reset_pose();
-            clip.sample(0.5, ctx.world.get_mut::<Skeleton>(body).unwrap());
-            ctx.gfx.apply_animated_materials(&mut ctx.world);
-            let [r, _, b, _] = linear(desc(ctx).color);
-            assert!((r - 0.5).abs() < 1e-3 && (b - 1.0).abs() < 1e-3, "{r} {b}");
-            // Half the weight: halfway between that and the base's red.
-            ctx.world.get_mut::<Skeleton>(body).unwrap().reset_pose();
-            clip.sample_blended(1.0, 0.5, ctx.world.get_mut::<Skeleton>(body).unwrap());
-            ctx.gfx.apply_animated_materials(&mut ctx.world);
-            let [r, g, b, _] = linear(desc(ctx).color);
-            assert!(
-                (r - 0.5).abs() < 1e-3 && g.abs() < 1e-3 && (b - 0.5).abs() < 1e-3,
-                "{r} {g} {b}"
-            );
-            // Nothing keys it: back to the base, and no state kept.
-            ctx.world.get_mut::<Skeleton>(body).unwrap().reset_pose();
-            ctx.gfx.apply_animated_materials(&mut ctx.world);
-            assert_eq!(desc(ctx).color, red);
-            assert!(ctx.gfx.files3d.animated_materials.is_empty());
-        });
-    }
-
-    #[test]
-    fn a_material_the_game_changes_meanwhile_is_the_new_base() {
-        crate::game::Game::new("tint", 1, 1).run_headless_with(0, |ctx| {
-            let material = ctx.gfx.create_material(MaterialDesc::default());
-            let clip = tint(material);
-            let mut skeleton = Skeleton::new(vec![]);
-            clip.sample_blended(1.0, 0.0, &mut skeleton);
-            let body = ctx.world.spawn((skeleton,));
-            ctx.gfx.apply_animated_materials(&mut ctx.world);
-            let green = MaterialDesc::default().with_color(Color::rgb(0.0, 1.0, 0.0));
-            ctx.gfx.update_material(material, green);
-            ctx.gfx.apply_animated_materials(&mut ctx.world);
-            assert_eq!(
-                ctx.gfx.assets3d.material_descs[&material.id].color,
-                Color::rgb(0.0, 1.0, 0.0)
-            );
-            ctx.world.get_mut::<Skeleton>(body).unwrap().reset_pose();
-            ctx.gfx.apply_animated_materials(&mut ctx.world);
-            assert_eq!(ctx.gfx.assets3d.material_descs[&material.id], green);
-        });
-    }
-
-    #[test]
-    fn a_freed_material_is_left_alone() {
-        crate::game::Game::new("tint", 1, 1).run_headless_with(0, |ctx| {
-            let material = ctx.gfx.create_material(MaterialDesc::default());
-            let clip = tint(material);
-            let mut skeleton = Skeleton::new(vec![]);
-            clip.sample(1.0, &mut skeleton);
-            ctx.world.spawn((skeleton,));
-            ctx.free(material);
-            ctx.gfx.apply_animated_materials(&mut ctx.world);
-            assert!(ctx.gfx.files3d.animated_materials.is_empty());
-            assert!(!ctx.gfx.assets3d.material_descs.contains_key(&material.id));
-        });
     }
 
     #[test]

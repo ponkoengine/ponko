@@ -12,10 +12,12 @@
 use std::sync::OnceLock;
 
 /// The volume's side in texels.
-pub(super) const SIDE: u32 = 64;
+#[doc(hidden)]
+pub const SIDE: u32 = 64;
 
 /// The baked volume, RGBA8 texels, x fastest, then y, then z.
-pub(super) fn volume() -> &'static [u8] {
+#[doc(hidden)]
+pub fn volume() -> &'static [u8] {
     static VOLUME: OnceLock<Vec<u8>> = OnceLock::new();
     VOLUME.get_or_init(bake)
 }

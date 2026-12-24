@@ -6,6 +6,7 @@
 //! last frame's transform) and each cell's box. Culling, shadows and the
 //! motion pass then read the records as they read any batch's. A frame
 //! uploads the clock (64 bytes a batch) and the motions that changed.
+
 use super::*;
 use crate::three::paths::{PathFrame, PathState};
 
@@ -13,7 +14,8 @@ use crate::three::paths::{PathFrame, PathState};
 const PARAMS: u64 = 64;
 
 /// The pipeline that places path batches' instances, made with the first.
-pub(in crate::render::gpu3d) struct PathPass {
+#[doc(hidden)]
+pub struct PathPass {
     layout: wgpu::BindGroupLayout,
     pipeline: wgpu::ComputePipeline,
 }
@@ -68,7 +70,8 @@ impl PathPass {
 }
 
 /// A GPU-driven path batch's buffers and this frame's state.
-pub(in crate::render::gpu3d) struct GpuPaths {
+#[doc(hidden)]
+pub struct GpuPaths {
     /// The pool its records are in.
     pool: usize,
     /// The baked paths and the instances' motions (see `paths.wgsl`).
@@ -85,7 +88,8 @@ pub(in crate::render::gpu3d) struct GpuPaths {
     row: u32,
     /// Whether its instances move this frame: then it draws its motion
     /// vectors (see `draw_batch_level`).
-    pub(in crate::render::gpu3d) moving: bool,
+    #[doc(hidden)]
+    pub moving: bool,
     /// Whether the compute pass places its instances this frame: while
     /// they move, and once after its records were written from the
     /// engine's (which places them only at its own reads). A batch that
@@ -99,7 +103,8 @@ pub(in crate::render::gpu3d) struct GpuPaths {
 impl GpuPaths {
     /// Uploads `batch`'s paths and motions (`state`), its records being at
     /// byte `at` of pool `pool`'s records buffer.
-    pub(super) fn new(
+    #[doc(hidden)]
+    pub fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         culling: &mut Culling,
@@ -172,13 +177,8 @@ impl GpuPaths {
 
     /// This frame of the batch (see `Graphics::flush_instance_paths`): the
     /// clock, and the motions and paths that changed.
-    pub(super) fn frame(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        state: &PathState,
-        frame: &PathFrame<'_>,
-    ) {
+    #[doc(hidden)]
+    pub fn frame(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, state: &PathState, frame: &PathFrame<'_>) {
         let (time, past) = (frame.time.to_bits(), frame.past.to_bits());
         if self.words[8] != time || self.words[9] != past || self.words[6] != state.baked.count as u32 {
             self.words[6] = state.baked.count as u32;
@@ -229,7 +229,8 @@ impl GpuPaths {
 
     /// Its records were written from the engine's: placed this frame and
     /// the next.
-    pub(super) fn refresh(&mut self) {
+    #[doc(hidden)]
+    pub fn refresh(&mut self) {
         self.place = true;
         self.fresh = true;
     }
@@ -270,7 +271,8 @@ impl GpuPaths {
     }
 
     /// Places the batch's instances: one workgroup a cell.
-    pub(super) fn dispatch(&self, pass: &mut wgpu::ComputePass<'_>, paths: &PathPass) {
+    #[doc(hidden)]
+    pub fn dispatch(&self, pass: &mut wgpu::ComputePass<'_>, paths: &PathPass) {
         let Some((bind, _)) = &self.bind else {
             return;
         };
@@ -282,7 +284,8 @@ impl GpuPaths {
         pass.dispatch_workgroups(self.row, self.cells.div_ceil(self.row), 1);
     }
 
-    pub(super) fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
+    #[doc(hidden)]
+    pub fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
         use crate::render::memory::MemoryClass as C;
         t.buffer(C::InstanceBatches, "instance path points", &self.paths);
         t.buffer(C::InstanceBatches, "instance path motions", &self.motion);

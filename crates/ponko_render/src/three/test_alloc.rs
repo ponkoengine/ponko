@@ -2,7 +2,8 @@
 //! and which part of that is the engine's own and not a library's.
 
 /// The system allocator, counting on the threads that ask for it.
-pub(crate) struct Counting;
+#[doc(hidden)]
+pub struct Counting;
 thread_local! { static ALLOCS: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) }; }
 // Marked code (see `marked`): whether this thread is in it now, how
 // often it was entered, and how often it allocated, while counting.
@@ -40,7 +41,8 @@ unsafe impl std::alloc::GlobalAlloc for Counting {
 static ALLOCATOR: Counting = Counting;
 
 /// Restores what [`marked`] or [`unmarked`] changed.
-pub(crate) struct Mark(bool);
+#[doc(hidden)]
+pub struct Mark(bool);
 impl Drop for Mark {
     fn drop(&mut self) {
         MARKED.with(|m| m.set((self.0, m.get().1, m.get().2)));
@@ -57,18 +59,21 @@ fn mark(on: bool) -> Mark {
 /// marked code: a test can then tell a module's own allocations from
 /// those of the libraries it calls, without reading call stacks (which
 /// need debug info the CI builds leave out).
-pub(crate) fn marked() -> Mark {
+#[doc(hidden)]
+pub fn marked() -> Mark {
     mark(true)
 }
 /// Until the guard drops, allocations don't count as marked code's: put
 /// around a call into a library from marked code.
-pub(crate) fn unmarked() -> Mark {
+#[doc(hidden)]
+pub fn unmarked() -> Mark {
     mark(false)
 }
 /// Runs `f` and returns how often this thread allocated (or
 /// reallocated) in it, how often it entered marked code, and how many
 /// of the allocations marked code made itself.
-pub(crate) fn count_marked_allocations<R>(f: impl FnOnce() -> R) -> (R, [usize; 3]) {
+#[doc(hidden)]
+pub fn count_marked_allocations<R>(f: impl FnOnce() -> R) -> (R, [usize; 3]) {
     MARKED.with(|m| m.set((false, 0, 0)));
     let (result, all) = count_allocations(f);
     let (_, entered, marked) = MARKED.with(|m| m.get());
@@ -77,7 +82,8 @@ pub(crate) fn count_marked_allocations<R>(f: impl FnOnce() -> R) -> (R, [usize; 
 
 /// Runs `f` and returns how often it allocated (or reallocated) on
 /// this thread: the lib tests' counting allocator, for other modules.
-pub(crate) fn count_allocations<R>(f: impl FnOnce() -> R) -> (R, usize) {
+#[doc(hidden)]
+pub fn count_allocations<R>(f: impl FnOnce() -> R) -> (R, usize) {
     ALLOCS.with(|n| n.set(Some(0)));
     let result = f();
     (result, ALLOCS.with(|n| n.replace(None).expect("counting began above")))

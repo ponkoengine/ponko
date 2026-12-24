@@ -2,11 +2,8 @@
 //! a vignette, a color table and an old television, and a game's own
 //! [`ScreenEffect2D`]s. Works without the `3d` feature.
 
-use glam::Vec4;
-
-use crate::error::OrPanic as _;
-use crate::gfx::Graphics;
 use crate::texture::Texture;
+use glam::Vec4;
 
 /// How the finished 2D world is shown: `ctx.gfx.post2d`. Set a field and the
 /// next frame has the look; the default changes nothing and costs nothing.
@@ -161,12 +158,13 @@ impl Default for Crt {
 /// `material_sample1(uv)` read what the [`ScreenEffect2D`] brings. Colors
 /// are linear, with 1 as white and more where bloom will glow.
 ///
-/// Load one with [`Graphics::load_effect2d`]; free it with
-/// [`Graphics::free`].
+/// Load one with `Graphics::load_effect2d`; free it with
+/// `Graphics::free`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(C)] // shared with C/C++ (`PonkoEffect2D`)
 pub struct Effect2D {
-    pub(crate) id: u32,
+    #[doc(hidden)]
+    pub id: u32,
 }
 
 /// One entry of [`Post2D::effects`]: an [`Effect2D`] with its settings.
@@ -225,23 +223,14 @@ impl ScreenEffect2D {
     }
 }
 
-/// The game's 2D screen effects (`ctx.gfx.effects2d`).
-#[derive(Default)]
-pub(crate) struct EffectAssets {
-    made: u32,
-    pub(crate) live: ponko_base::slots::LiveSet,
-    loaded: std::collections::HashMap<crate::assets::Origin, Effect2D>,
-}
-
 /// The variant name in 2D effects' diagnostics.
-pub(crate) const VARIANT: &str = "2d effect";
-
-/// What an effect file that doesn't compile draws until fixed.
-const STAND_IN: &str = "fn effect(p: Pixel) -> vec4<f32> { return p.color; }";
+#[doc(hidden)]
+pub const VARIANT: &str = "2d effect";
 
 /// The game's WGSL between the engine's code: what is compiled.
 #[must_use]
-pub(crate) fn compose(user: &str) -> String {
+#[doc(hidden)]
+pub fn compose(user: &str) -> String {
     // The markers are what `render::diagnose` finds the game's code by.
     [
         include_str!("render/post2d_prelude.wgsl"),
@@ -251,147 +240,4 @@ pub(crate) fn compose(user: &str) -> String {
         include_str!("render/post2d_effect.wgsl"),
     ]
     .concat()
-}
-
-/// # Screen effects in 2D
-impl Graphics {
-    /// Loads a full-screen effect for 2D (WGSL, see [`Effect2D`]) from an
-    /// [added asset source](crate::assets::Assets::add_source) or `assets/`.
-    /// With hot reload on, saving the file changes the running game; an error
-    /// keeps the old version, and [`shader_status`](Self::shader_status) says
-    /// where it is. Loading the same file again returns the same effect.
-    ///
-    /// # Panics
-    ///
-    /// If the file can't be read or doesn't compile (the message says
-    /// where). With hot reload on, a file that doesn't compile changes nothing
-    /// on the screen until a saved fix compiles.
-    #[track_caller]
-    pub fn load_effect2d(&mut self, path: &str) -> Effect2D {
-        self.try_load_effect2d(path).or_panic()
-    }
-
-    /// [`load_effect2d`](Self::load_effect2d) with errors as values.
-    ///
-    /// # Errors
-    ///
-    /// [`ErrorKind::NotFound`](crate::error::ErrorKind::NotFound),
-    /// [`Io`](crate::error::ErrorKind::Io), [`Decode`](crate::error::ErrorKind::Decode)
-    /// or [`Shader`](crate::error::ErrorKind::Shader) (with the compiler's log).
-    pub fn try_load_effect2d(&mut self, path: &str) -> Result<Effect2D, crate::error::Error> {
-        let _loading = crate::slow_frames::loading("load_effect2d", path);
-        let found = match self
-            .asset_sources
-            .lookup(path, |origin| self.effects2d.loaded.get(origin).copied())?
-        {
-            crate::assets::Lookup::Cached(_, effect) => return Ok(effect),
-            crate::assets::Lookup::Found(found) => found,
-        };
-        let origin = found.origin.clone();
-        let source = found.into_text(path)?;
-        let effect = match self.try_create_effect2d(path, &source) {
-            Ok(effect) => effect,
-            Err(e) if self.keeps_failed_load(&origin) => {
-                let e = e.with_path(path);
-                Self::report_stand_in(path, &e);
-                self.compile_effect2d(path, STAND_IN, None).map_err(|_| e)?;
-                self.new_effect2d()
-            }
-            Err(e) => return Err(e.with_path(path)),
-        };
-        self.effects2d.loaded.insert(origin.clone(), effect);
-        if let crate::assets::Origin::File(file) = origin {
-            self.watcher
-                .watch(path, file, crate::hot_reload::Asset::Effect2D(effect.id));
-        }
-        Ok(effect)
-    }
-
-    /// Makes a 2D screen effect from WGSL source (see [`Effect2D`]); `name`
-    /// is for error messages.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
-    ///     let negative = ctx.gfx.create_effect2d("negative", "
-    ///         fn effect(p: Pixel) -> vec4<f32> {
-    ///             return vec4<f32>(1.0 - p.color.rgb, p.color.a);
-    ///         }");
-    ///     ctx.gfx.post2d.effects.push(d2::ScreenEffect::new(negative));
-    /// });
-    /// ```
-    ///
-    /// # Panics
-    ///
-    /// If it doesn't compile (the message says where).
-    #[track_caller]
-    pub fn create_effect2d(&mut self, name: &str, source: &str) -> Effect2D {
-        self.try_create_effect2d(name, source).or_panic()
-    }
-
-    /// [`create_effect2d`](Self::create_effect2d) with errors as values.
-    ///
-    /// # Errors
-    ///
-    /// [`ErrorKind::Shader`](crate::error::ErrorKind::Shader) with the
-    /// compiler's log; [`shader_status`](Self::shader_status) has it as data.
-    pub fn try_create_effect2d(&mut self, name: &str, source: &str) -> Result<Effect2D, crate::error::Error> {
-        let _loading = crate::slow_frames::loading("create_effect2d", name);
-        let compiled = self.compile_effect2d(name, source, None);
-        self.record_shader(name, crate::render::ShaderKind::Effect2D, false, compiled)?;
-        Ok(self.new_effect2d())
-    }
-
-    fn new_effect2d(&mut self) -> Effect2D {
-        let id = self.effects2d.made;
-        self.effects2d.made += 1;
-        self.effects2d.live.insert(id);
-        Effect2D { id }
-    }
-
-    /// Recompiles an effect whose file changed (hot reload). On an error the
-    /// last good version stays.
-    pub(crate) fn reload_effect2d(&mut self, id: u32, name: &str, source: &str) -> Result<(), String> {
-        if !self.effects2d.live.contains(id) {
-            return Ok(());
-        }
-        let compiled = self.compile_effect2d(name, source, Some(id));
-        Ok(self.record_shader(name, crate::render::ShaderKind::Effect2D, true, compiled)?)
-    }
-
-    /// Checks `source` and hands it to the GPU, as effect `replace` or as the
-    /// next one.
-    fn compile_effect2d(
-        &mut self,
-        name: &str,
-        source: &str,
-        replace: Option<u32>,
-    ) -> Result<(), Box<crate::render::ShaderDiagnostic>> {
-        let composed = compose(source);
-        #[cfg(feature = "window")]
-        crate::render::diagnose(name, crate::render::ShaderKind::Effect2D, VARIANT, &composed)?;
-        let id = replace.unwrap_or(self.effects2d.made);
-        if let Some(renderer) = self.renderer.as_mut()
-            && !self.headless
-        {
-            renderer.set_effect2d(id, name, &composed)?;
-        }
-        let _ = (name, composed, id);
-        Ok(())
-    }
-
-    /// Frees effect `id`: where it is still listed it does nothing.
-    pub(crate) fn free_effect2d_id(&mut self, id: u32) {
-        if !self.effects2d.live.remove(id) {
-            return;
-        }
-        self.effects2d.loaded.retain(|_, e| e.id != id);
-        self.watcher
-            .forget(|a| matches!(a, crate::hot_reload::Asset::Effect2D(e) if *e == id));
-        if let Some(renderer) = self.renderer.as_mut()
-            && !self.headless
-        {
-            renderer.free_effect2d(id);
-        }
-    }
 }

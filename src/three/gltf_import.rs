@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use glam::{Mat4, Quat, Vec3, Vec4};
 use serde_json::{Value, json};
 
-use super::{AnimationClip, AnimationTrack, Interpolation, JointAnimation, MaterialProperty, MorphAnimation};
+use super::{AnimationClip, AnimationTrack, MaterialProperty, MorphAnimation};
 use super::{PropertyAnimation, Skeleton};
 use crate::anim::AnimationEvent;
 use crate::import::{ModelClip, ModelSettings, Up};

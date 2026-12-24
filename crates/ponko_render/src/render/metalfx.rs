@@ -20,19 +20,23 @@
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
-pub(crate) use macos::{INTERPOLATION_OUTPUT_USAGE, make_metal_texture, pixel_format};
+#[doc(hidden)]
+pub use macos::{INTERPOLATION_OUTPUT_USAGE, make_metal_texture, pixel_format};
 #[cfg(target_os = "macos")]
-pub(crate) use macos::{PlatformUpscale, interpolation_support, spatial_support, temporal_support};
+#[doc(hidden)]
+pub use macos::{PlatformUpscale, interpolation_support, spatial_support, temporal_support};
 
 /// Stand-in where MetalFX doesn't exist: nothing is ever made or recorded.
 #[cfg(not(target_os = "macos"))]
 #[derive(Default)]
-pub(crate) struct PlatformUpscale;
+#[doc(hidden)]
+pub struct PlatformUpscale;
 
 #[cfg(not(target_os = "macos"))]
 impl PlatformUpscale {
     /// Never on: the frame is stretched as with `Upscaler::Bilinear`.
-    pub(crate) fn prepare(
+    #[doc(hidden)]
+    pub fn prepare(
         &mut self,
         _: &wgpu::Device,
         _: &wgpu::Queue,
@@ -43,7 +47,8 @@ impl PlatformUpscale {
     }
 
     /// Never on.
-    pub(crate) fn motion_on(&self) -> bool {
+    #[doc(hidden)]
+    pub fn motion_on(&self) -> bool {
         false
     }
 
@@ -52,39 +57,46 @@ impl PlatformUpscale {
         (0.0, 0)
     }
 
-    pub(crate) fn interpolate(&mut self, _: &wgpu::Device, _: &InterpolateInput<'_>) -> Option<wgpu::CommandBuffer> {
+    #[doc(hidden)]
+    pub fn interpolate(&mut self, _: &wgpu::Device, _: &InterpolateInput<'_>) -> Option<wgpu::CommandBuffer> {
         None
     }
 
     /// Nothing to record.
-    pub(crate) fn record(&self, _: &wgpu::Device, _: &wgpu::TextureView, _: &mut Vec<wgpu::CommandBuffer>) {}
+    #[doc(hidden)]
+    pub fn record(&self, _: &wgpu::Device, _: &wgpu::TextureView, _: &mut Vec<wgpu::CommandBuffer>) {}
 
     /// Nothing held.
-    pub(crate) fn tally_memory(&self, _: &mut crate::render::memory::MemoryTally) {}
+    #[doc(hidden)]
+    pub fn tally_memory(&self, _: &mut crate::render::memory::MemoryTally) {}
 }
 
 /// Why the spatial scaler can't run here (`Err`), or `Ok`.
 #[cfg(not(target_os = "macos"))]
-pub(crate) fn spatial_support(_: &wgpu::Device) -> Result<(), &'static str> {
+#[doc(hidden)]
+pub fn spatial_support(_: &wgpu::Device) -> Result<(), &'static str> {
     Err("MetalFX exists only on macOS")
 }
 
 /// Why the temporal scaler can't run here (`Err`), or the render scales
 /// it supports.
 #[cfg(not(target_os = "macos"))]
-pub(crate) fn temporal_support(_: &wgpu::Device) -> Result<(f32, f32), &'static str> {
+#[doc(hidden)]
+pub fn temporal_support(_: &wgpu::Device) -> Result<(f32, f32), &'static str> {
     Err("MetalFX exists only on macOS")
 }
 
 /// Why frame interpolation can't run here (`Err`), or `Ok`.
 #[cfg(not(target_os = "macos"))]
-pub(crate) fn interpolation_support(_: &wgpu::Device) -> Result<(), &'static str> {
+#[doc(hidden)]
+pub fn interpolation_support(_: &wgpu::Device) -> Result<(), &'static str> {
     Err("MetalFX frame interpolation exists only on macOS")
 }
 
 /// What the scaler reads and writes this frame.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub(crate) struct FrameInput<'a> {
+#[doc(hidden)]
+pub struct FrameInput<'a> {
     /// The tone mapped frame at the render size.
     pub input: &'a wgpu::Texture,
     /// The window's size: the output's.
@@ -101,7 +113,8 @@ pub(crate) struct FrameInput<'a> {
 /// interpolation: the frame's depth and moved models' motion, and the
 /// cameras the motion of the rest comes from.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub(crate) struct MotionInput<'a> {
+#[doc(hidden)]
+pub struct MotionInput<'a> {
     /// The scene depth the frame was drawn with (multisampled, reversed:
     /// 1 near, 0 far).
     pub depth: &'a wgpu::TextureView,
@@ -125,7 +138,8 @@ pub(crate) struct MotionInput<'a> {
 /// The camera a frame was drawn with, as frame interpolation reads it.
 #[derive(Clone, Copy, Debug, Default)]
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub(crate) struct CameraInput {
+#[doc(hidden)]
+pub struct CameraInput {
     pub near: f32,
     pub far: f32,
     /// The vertical field of view, in degrees.
@@ -139,7 +153,8 @@ pub(crate) struct CameraInput {
 /// goes, the camera, the time between the two frames, and whether to drop
 /// the interpolator's history.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub(crate) struct InterpolateInput<'a> {
+#[doc(hidden)]
+pub struct InterpolateInput<'a> {
     pub previous: &'a wgpu::Texture,
     pub current: &'a wgpu::Texture,
     pub ui: &'a wgpu::Texture,

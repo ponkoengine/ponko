@@ -29,7 +29,8 @@ use crate::render::shader_code::ShaderDevice as _;
 /// The surface format and color space HDR output takes on a window, and
 /// how the frame is encoded for them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct OutputChoice {
+#[doc(hidden)]
+pub struct OutputChoice {
     pub format: wgpu::TextureFormat,
     pub color_space: wgpu::SurfaceColorSpace,
     pub encoding: HdrEncoding,
@@ -98,7 +99,7 @@ fn candidates(backend: wgpu::Backend) -> &'static [OutputChoice] {
 
 /// The HDR output a surface offering `formats` takes on `backend`, or none
 /// (tests; the renderer goes through [`choose_output_as`]).
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) fn choose_output(
     backend: wgpu::Backend,
     formats: &[wgpu::SurfaceFormatCapabilities],
@@ -196,7 +197,8 @@ pub(crate) fn display_report(info: &wgpu::DisplayHdrInfo) -> DisplayReport {
 /// The output pass's settings, as `hdr_output.wgsl` reads them.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
-pub(crate) struct OutputUniform {
+#[doc(hidden)]
+pub struct OutputUniform {
     /// x: the encoding ([`HdrEncoding`] as a number); y: 1 when the
     /// overlay (the inspector) is laid over the frame.
     pub mode: [u32; 4],
@@ -236,7 +238,8 @@ impl OutputUniform {
 
 /// The window's HDR state: the settings, what the surface offered, and
 /// (when the window opened with HDR on) the frame image and its pass.
-pub(crate) struct Hdr {
+#[doc(hidden)]
+pub struct Hdr {
     pub settings: HdrOutput,
     /// The HDR output the surface offered when the window opened.
     pub choice: Option<OutputChoice>,
@@ -378,7 +381,8 @@ impl Hdr {
 }
 
 /// The frame image HDR output draws into, and the pass that encodes it.
-pub(crate) struct HdrPass {
+#[doc(hidden)]
+pub struct HdrPass {
     layout: wgpu::BindGroupLayout,
     pipeline_layout: wgpu::PipelineLayout,
     shader: crate::render::shader_code::ShaderCode,

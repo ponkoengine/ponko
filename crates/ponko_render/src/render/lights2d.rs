@@ -51,14 +51,20 @@ struct Targets {
 /// [`Lights2D::draw`]: its light camera (`index` into the views
 /// [`Lights2D::prepare`] was given), its sprite camera, its rectangle of
 /// the target (`[x, y, width, height]`, pixels) and its render layers.
-pub(crate) struct LitView<'a> {
-    pub(crate) index: usize,
-    pub(crate) camera: &'a wgpu::BindGroup,
-    pub(crate) rect: [u32; 4],
-    pub(crate) layers: u32,
+#[doc(hidden)]
+pub struct LitView<'a> {
+    #[doc(hidden)]
+    pub index: usize,
+    #[doc(hidden)]
+    pub camera: &'a wgpu::BindGroup,
+    #[doc(hidden)]
+    pub rect: [u32; 4],
+    #[doc(hidden)]
+    pub layers: u32,
 }
 
-pub(crate) struct Lights2D {
+#[doc(hidden)]
+pub struct Lights2D {
     view_buffer: wgpu::Buffer,
     view_group: wgpu::BindGroup,
     view_layout: wgpu::BindGroupLayout,
@@ -118,13 +124,15 @@ fn tiny(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat,
 
 impl Lights2D {
     /// The format of the frame it lights.
-    pub(crate) fn format(&self) -> wgpu::TextureFormat {
+    #[doc(hidden)]
+    pub fn format(&self) -> wgpu::TextureFormat {
         self.format
     }
 
     /// `camera_layout` and `texture_layout`: the sprite pass's (the normal
     /// pass draws the same sprites); `format`: the frame's.
-    pub(crate) fn new(
+    #[doc(hidden)]
+    pub fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         format: wgpu::TextureFormat,
@@ -410,7 +418,8 @@ impl Lights2D {
     /// of `views`, drawn with [`LitView`]s), and finds whether `batches`
     /// (the world's) need the normal pass.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn prepare(
+    #[doc(hidden)]
+    pub fn prepare(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -517,7 +526,8 @@ impl Lights2D {
     /// draws each camera's sprites and then lights them before the next
     /// camera draws over its own part.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn draw(
+    #[doc(hidden)]
+    pub fn draw(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         frame_view: &wgpu::TextureView,
@@ -802,7 +812,8 @@ impl Lights2D {
     /// Counts the light map, its stencil and the normal map target as
     /// frame targets, and the lights' buffers as other memory (see
     /// `memory.rs`).
-    pub(super) fn tally_memory(&self, t: &mut super::memory::MemoryTally) {
+    #[doc(hidden)]
+    pub fn tally_memory(&self, t: &mut super::memory::MemoryTally) {
         use super::memory::MemoryClass as C;
         if let Some(targets) = &self.targets {
             t.view(C::FrameTargets, "2d light map", &targets.light_map);

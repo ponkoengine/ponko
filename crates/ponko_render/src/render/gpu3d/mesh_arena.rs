@@ -14,6 +14,7 @@
 //! world that was hundreds of megabytes of unused GPU memory. Freeing the
 //! meshes at the end of an arena lowers its high-water mark, and a buffer
 //! left far larger than its contents shrinks again.
+
 use super::resources::Vertex;
 use crate::render::traffic::{self, Counted, NewBuffer, Upload};
 use std::ops::Range;
@@ -50,7 +51,8 @@ fn planned_size(current: u64, needed: u64, limit: u64) -> u64 {
 }
 
 #[derive(Clone)]
-pub(super) struct Allocation {
+#[doc(hidden)]
+pub struct Allocation {
     pub vertices: Range<u32>,
     pub indices: Range<u32>,
 }
@@ -69,7 +71,7 @@ struct Arena<T> {
     mirror: Option<Vec<T>>,
     buffer: Option<wgpu::Buffer>,
     /// Negative control for tests: growth drops the old contents.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     lose_on_grow: bool,
 }
 
@@ -186,7 +188,7 @@ impl<T: bytemuck::Pod + bytemuck::Zeroable> Arena<T> {
             return;
         }
         if size != current {
-            let copies = self.mirror.is_none() || cfg!(test);
+            let copies = self.mirror.is_none() || cfg!(any(test, feature = "test-support"));
             let buffer = device.new_buffer(&wgpu::BufferDescriptor {
                 label: Some("shared mesh arena"),
                 size,
@@ -206,7 +208,7 @@ impl<T: bytemuck::Pod + bytemuck::Zeroable> Arena<T> {
                         .write_buffer(&buffer, 0, bytemuck::cast_slice(mirror));
                     self.dirty.clear();
                 }
-                #[cfg(test)]
+                #[cfg(any(test, feature = "test-support"))]
                 (None, Some(_)) if self.lose_on_grow => {}
                 (None, Some(old)) => {
                     // Submitted now, so the queue writes below (applied at the
@@ -276,7 +278,8 @@ fn copies_index_buffers(device: &wgpu::Device) -> bool {
 }
 
 #[derive(Default)]
-pub(super) struct MeshArena {
+#[doc(hidden)]
+pub struct MeshArena {
     vertices: Arena<Vertex>,
     indices: Arena<u32>,
     live: usize,
@@ -397,15 +400,17 @@ impl super::Renderer3D {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl super::Renderer3D {
     /// Keeps the index arena's CPU mirror, as where the GPU can't copy
     /// index buffers (WebGL2). Before the first mesh.
-    pub(crate) fn force_index_mirror_for_test(&mut self) {
+    #[doc(hidden)]
+    pub fn force_index_mirror_for_test(&mut self) {
         self.resources.mesh_arena.index_mirror = Some(true);
     }
     /// Negative control: growing the arena forgets what it held.
-    pub(crate) fn lose_mesh_arena_on_grow_for_test(&mut self) {
+    #[doc(hidden)]
+    pub fn lose_mesh_arena_on_grow_for_test(&mut self) {
         let arena = &mut self.resources.mesh_arena;
         (arena.vertices.lose_on_grow, arena.indices.lose_on_grow) = (true, true);
     }

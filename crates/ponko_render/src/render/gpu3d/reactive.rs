@@ -21,7 +21,8 @@
 
 use crate::render::shader_code::ShaderDevice as _;
 /// The mask's format: one 8-bit channel.
-pub(super) const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
+#[doc(hidden)]
+pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
 
 /// Below this squashed difference a pixel isn't reactive at all.
 const LOW: f32 = 0.02;
@@ -67,7 +68,8 @@ pub(super) struct ReactivePass {
 }
 
 impl ReactivePass {
-    pub(super) fn new(device: &wgpu::Device) -> Self {
+    #[doc(hidden)]
+    pub fn new(device: &wgpu::Device) -> Self {
         let entry = |binding| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
@@ -117,7 +119,8 @@ impl ReactivePass {
     }
 
     /// A render-sized mask (`size`) for this pass.
-    pub(super) fn mask(&self, device: &wgpu::Device, size: (u32, u32)) -> ReactiveMask {
+    #[doc(hidden)]
+    pub fn mask(&self, device: &wgpu::Device, size: (u32, u32)) -> ReactiveMask {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("3d reactive mask"),
             size: wgpu::Extent3d {
@@ -145,8 +148,10 @@ impl ReactivePass {
 /// One frame size's mask, and the group reading the two images it is made
 /// from (made again when either texture changes).
 pub(super) struct ReactiveMask {
-    pub(super) texture: wgpu::Texture,
-    pub(super) view: wgpu::TextureView,
+    #[doc(hidden)]
+    pub texture: wgpu::Texture,
+    #[doc(hidden)]
+    pub view: wgpu::TextureView,
     layout: wgpu::BindGroupLayout,
     pipeline: wgpu::RenderPipeline,
     /// The group, with the opaque copy and lit textures it reads.
@@ -157,7 +162,8 @@ impl ReactiveMask {
     /// Reads the mask from `opaque` (the scene copy: the frame before the
     /// transparent pass; only its first level is read) and `lit` (the frame
     /// after it), from this frame on.
-    pub(super) fn prepare(&mut self, device: &wgpu::Device, opaque: &wgpu::Texture, lit: &wgpu::Texture) {
+    #[doc(hidden)]
+    pub fn prepare(&mut self, device: &wgpu::Device, opaque: &wgpu::Texture, lit: &wgpu::Texture) {
         if self.group.as_ref().is_none_or(|(_, o, l)| o != opaque || l != lit) {
             let first_level = |t: &wgpu::Texture| {
                 t.create_view(&wgpu::TextureViewDescriptor {
@@ -184,7 +190,8 @@ impl ReactiveMask {
     }
 
     /// Records the mask (nothing before `prepare`).
-    pub(super) fn record(
+    #[doc(hidden)]
+    pub fn record(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         timestamp_writes: Option<wgpu::RenderPassTimestampWrites<'_>>,

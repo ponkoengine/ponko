@@ -8,13 +8,13 @@ use super::{Camera3D, ComputePass, Lighting, LodSettings, Post, ScreenEffect, Sk
 
 /// How the 3D world is drawn (feature `3d`): the camera, the light, the sky
 /// and fog, what happens to the frame on its way to the screen, levels of
-/// detail and the game's own GPU passes. It is [`Ctx::scene3d`](crate::ctx::Ctx::scene3d); the
+/// detail and the game's own GPU passes. It is `Ctx::scene3d`; the
 /// renderer reads it when the frame is drawn.
 ///
 /// Each 3D setting has one home here, and the fields are public, so a system
 /// can change several at once (`let s = &mut ctx.scene3d;`). The one setting
 /// shared with 2D stays outside: the background color,
-/// [`Graphics::clear`](crate::gfx::Graphics::clear), which shows behind the
+/// `Graphics::clear`, which shows behind the
 /// 3D world only with a flat sky ([`Sky::atmosphere`] off). The graphics
 /// quality presets ([`set_quality`](Self::set_quality)) and automatic quality
 /// ([`set_quality_autotune`](Self::set_quality_autotune)) write into
@@ -159,7 +159,8 @@ pub struct SceneSettings {
     pub weather: super::Weather,
     /// Automatic quality's policy, freeze and pins (the running controller
     /// lives on the context).
-    pub(crate) autotune: AutotuneSettings,
+    #[doc(hidden)]
+    pub autotune: AutotuneSettings,
 }
 
 impl Default for SceneSettings {
@@ -171,7 +172,8 @@ impl Default for SceneSettings {
 }
 
 impl SceneSettings {
-    pub(crate) fn new(viewport: Vec2) -> Self {
+    #[doc(hidden)]
+    pub fn new(viewport: Vec2) -> Self {
         Self {
             camera: Camera3D::new(viewport),
             lighting: Lighting::default(),
@@ -189,7 +191,7 @@ impl SceneSettings {
     }
 
     /// Set up the lighting of a glTF preview from the file's punctual
-    /// `lights` (from [`Graphics::try_load_lights`](crate::gfx::Graphics::try_load_lights)),
+    /// `lights` (from `Graphics::try_load_lights`),
     /// placed at `model` with exposure `ev100` (see
     /// [`ModelLight::place_exposed`](super::ModelLight::place_exposed)). Also
     /// chooses the hue-preserving tone curve and, if [`environment`](Self::environment)
@@ -224,7 +226,7 @@ impl SceneSettings {
     }
 
     /// The camera that draws the window at `screen` (logical pixels, as
-    /// [`mouse_pos`](crate::input::Input::mouse_pos)): the last of the
+    /// `mouse_pos`): the last of the
     /// [`views`](Self::views) whose rectangle holds it (they draw on top),
     /// else the main [`camera`](Self::camera), also outside every
     /// rectangle. For picking with several cameras: aim through it with
@@ -355,24 +357,4 @@ pub struct RenderPasses {
     /// # }
     /// ```
     pub effects: Vec<ScreenEffect>,
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn replaced_settings_get_the_windows_view_at_the_next_frame() {
-        let mut ctx = crate::ctx::Ctx::new(1.0 / 60.0, Vec2::new(800.0, 600.0));
-        ctx.scene3d = SceneSettings::default();
-        let center = Vec2::new(400.0, 300.0);
-        let off = ctx.scene3d.camera.screen_ray(center).1;
-        assert!(
-            off.dot(ctx.scene3d.camera.forward()) < 0.99,
-            "a 1x1 view: the center is far off"
-        );
-        ctx.frame_prepare_services(web_time::Instant::now());
-        let (_, ray) = ctx.scene3d.camera.screen_ray(center);
-        assert!(ray.dot(ctx.scene3d.camera.forward()) > 0.9999, "{ray}");
-    }
 }

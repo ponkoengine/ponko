@@ -6,8 +6,6 @@
 //! `window` feature. Everything here also exists headless, so a settings
 //! menu reads and writes the same values with or without a window.
 
-use crate::gfx::Graphics;
-
 /// Paper white when the game sets none: the brightness, in nits, of SDR
 /// white (UI, sprites, a white diffuse surface) on an HDR display.
 pub(crate) const DEFAULT_PAPER_WHITE_NITS: f32 = 200.0;
@@ -24,7 +22,7 @@ pub(crate) const SCRGB_NITS: f32 = 80.0;
 ///
 /// **Off by default**, and then nothing changes: the frame is drawn exactly
 /// as before. Turn it on with
-/// [`Game::hdr_output`](crate::game::Game::hdr_output) before the window
+/// `Game::hdr_output` before the window
 /// opens, or at any time with `ctx.gfx.set_hdr_output` (a player's settings
 /// menu): the window then picks an HDR format and color space where the
 /// display system offers one (see [`HdrStatus`]). While the game runs,
@@ -232,7 +230,8 @@ pub struct HdrStatus {
 
 impl HdrStatus {
     /// SDR output, for `reason`.
-    pub(crate) fn sdr(available: bool, reason: HdrOffReason) -> Self {
+    #[doc(hidden)]
+    pub fn sdr(available: bool, reason: HdrOffReason) -> Self {
         Self {
             available,
             active: false,
@@ -296,7 +295,8 @@ impl std::fmt::Display for HdrOffReason {
 
 /// What the display reports, as `hdr_output.rs` reads it from wgpu.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub(crate) struct DisplayReport {
+#[doc(hidden)]
+pub struct DisplayReport {
     /// The panel's peak in nits (Windows).
     pub peak_nits: Option<f32>,
     /// Headroom over SDR white now (macOS directly, Windows from nits).
@@ -307,7 +307,8 @@ pub(crate) struct DisplayReport {
 /// a display reporting `display`. `relative`: 1.0 is the system's SDR white
 /// (Apple, browsers), so a reported headroom is over paper white; otherwise
 /// a reported peak in nits counts first.
-pub(crate) fn brightness(settings: &HdrOutput, relative: bool, display: DisplayReport) -> (f32, f32, f32) {
+#[doc(hidden)]
+pub fn brightness(settings: &HdrOutput, relative: bool, display: DisplayReport) -> (f32, f32, f32) {
     let paper = settings.paper_white();
     let asked = settings.peak_nits;
     let peak = if asked.is_finite() && asked > 0.0 {
@@ -326,7 +327,8 @@ pub(crate) fn brightness(settings: &HdrOutput, relative: bool, display: DisplayR
 /// Linear BT.709 (1.0 = paper white) to PQ, as the output pass encodes it:
 /// to BT.2020 primaries, scaled to nits, through SMPTE ST 2084's curve.
 #[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn pq_encode(rgb: [f32; 3], paper_white: f32) -> [f32; 3] {
+#[doc(hidden)]
+pub fn pq_encode(rgb: [f32; 3], paper_white: f32) -> [f32; 3] {
     let m = BT709_TO_BT2020;
     let c2020 = [0, 1, 2].map(|r| m[r][0] * rgb[0] + m[r][1] * rgb[1] + m[r][2] * rgb[2]);
     c2020.map(|c| pq_curve(c.max(0.0) * paper_white / MAX_NITS))
@@ -354,7 +356,8 @@ pub(crate) const BT709_TO_BT2020: [[f32; 3]; 3] = [
 /// Where the tone mapped 3D frame stops following the SDR curve and its
 /// highlights open up toward the peak (`post.wgsl`'s `expand_highlights`).
 #[cfg_attr(not(test), allow(dead_code))]
-pub(crate) const HIGHLIGHT_KNEE: f32 = 0.8;
+#[doc(hidden)]
+pub const HIGHLIGHT_KNEE: f32 = 0.8;
 
 /// The HDR form of a tone mapped color (each channel in 0..=1): below the
 /// knee unchanged, above it the brightest channel opened up to `headroom`
@@ -362,7 +365,8 @@ pub(crate) const HIGHLIGHT_KNEE: f32 = 0.8;
 /// slope at the knee. A CPU twin of `post.wgsl`'s `expand_highlights`, for
 /// tests.
 #[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn expand_highlights(c: [f32; 3], headroom: f32) -> [f32; 3] {
+#[doc(hidden)]
+pub fn expand_highlights(c: [f32; 3], headroom: f32) -> [f32; 3] {
     let m = c[0].max(c[1]).max(c[2]);
     let k = HIGHLIGHT_KNEE;
     if m <= k || headroom <= 1.0 {
@@ -373,58 +377,6 @@ pub(crate) fn expand_highlights(c: [f32; 3], headroom: f32) -> [f32; 3] {
     let g = r * t + (1.0 - r) * t * t;
     let expanded = k + (headroom - k) * g;
     c.map(|x| x * expanded / m)
-}
-
-/// # Screen and quality settings: HDR
-impl Graphics {
-    /// The HDR output settings ([`HdrOutput`]): what
-    /// [`Game::hdr_output`](crate::game::Game::hdr_output) or
-    /// [`set_hdr_output`](Self::set_hdr_output) set last.
-    /// ```
-    /// use ponko::prelude::*;
-    /// Game::new("hdr", 64, 64).run_headless_with(1, |ctx| {
-    ///     assert!(!ctx.gfx.hdr_output().enabled);
-    /// });
-    /// ```
-    #[must_use]
-    pub fn hdr_output(&self) -> crate::render::HdrOutput {
-        self.hdr_output
-    }
-
-    /// Changes the HDR output settings from the next frame: paper white,
-    /// peak and HDR10 metadata, and `enabled` switches the window between
-    /// HDR and SDR output while the game runs. Switching reconfigures the
-    /// surface and rebuilds the pipelines that target it. In SDR the
-    /// renderer releases the HDR frame image and output pass.
-    /// [`hdr_status`](Self::hdr_status) says what the window does.
-    /// ```
-    /// use ponko::prelude::*;
-    /// Game::new("hdr", 64, 64).run_headless_with(1, |ctx| {
-    ///     let mut hdr = ctx.gfx.hdr_output();
-    ///     hdr.paper_white_nits = 300.0;
-    ///     ctx.gfx.set_hdr_output(hdr);
-    ///     assert_eq!(ctx.gfx.hdr_output().paper_white_nits, 300.0);
-    /// });
-    /// ```
-    pub fn set_hdr_output(&mut self, settings: crate::render::HdrOutput) {
-        self.hdr_output = settings;
-        #[cfg(feature = "window")]
-        if let Some(renderer) = &mut self.renderer {
-            renderer.set_hdr_output(settings);
-        }
-    }
-
-    /// What the window does with the HDR settings: whether HDR is active,
-    /// the encoding, the paper white and peak in use, what the display
-    /// reports, and why HDR is off when it is. See [`HdrStatus`].
-    #[must_use]
-    pub fn hdr_status(&self) -> crate::render::HdrStatus {
-        #[cfg(feature = "window")]
-        if let Some(renderer) = &self.renderer {
-            return renderer.hdr_status();
-        }
-        HdrStatus::sdr(false, HdrOffReason::Headless)
-    }
 }
 
 #[cfg(test)]

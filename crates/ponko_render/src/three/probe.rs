@@ -1,13 +1,11 @@
 //! Local, axis-aligned reflection volumes. Captures are explicit
-//! ([`Graphics::bake_reflection_probe`]) or follow a probe's
+//! (`Graphics::bake_reflection_probe`) or follow a probe's
 //! [`ReflectionRefresh3D`]: then the engine captures it again by itself, a
 //! step per frame, and blends the new capture in over the old one.
-use crate::d3::Transform as Transform3D;
-use crate::error::OrPanic as _;
-use crate::gfx::Graphics;
+
 use crate::texture::Texture;
 use glam::Vec3;
-use ponko_ecs::{Component, Entity, World};
+use ponko_ecs::{Component, Entity};
 
 /// A local environment at an entity's [`Transform3D::position`].
 ///
@@ -116,7 +114,7 @@ pub enum ProbeRefresh {
     #[default]
     Never,
     /// Once when the probe has no content yet, then on each
-    /// [`Graphics::refresh_reflection_probe`].
+    /// `Graphics::refresh_reflection_probe`.
     OnDemand,
     /// Again every this many seconds of frame time, counted from the start
     /// of the previous capture.
@@ -144,7 +142,7 @@ pub enum ProbeRefresh {
 /// frame drawn and starts from the sky's environment; one that can't (four
 /// are in use) stays on the sky. Each refreshing probe keeps a 2.5 MiB copy
 /// of its maps on the GPU.
-/// [`Graphics::bake_reflection_probe`] and
+/// `Graphics::bake_reflection_probe` and
 /// [`load_reflection_probe`](Graphics::load_reflection_probe) still replace
 /// the content at once, cancelling a refresh in progress.
 ///
@@ -194,10 +192,12 @@ const CAPTURE_STEPS: u8 = 6;
 /// The sun, the sky's light and colors, then a sky shader (its id plus one,
 /// 0 for none), its authored-ambient flag and its sixteen parameters, then
 /// how much color the sky's light keeps, and the land below the horizon.
-pub(crate) type LightingKey = [f32; 43];
+#[doc(hidden)]
+pub type LightingKey = [f32; 43];
 
 /// What a probe's capture depends on in `lighting` and `sky`.
-pub(crate) fn lighting_key(lighting: &super::Lighting, sky: &super::Sky) -> LightingKey {
+#[doc(hidden)]
+pub fn lighting_key(lighting: &super::Lighting, sky: &super::Sky) -> LightingKey {
     let rgb = |c| {
         let [r, g, b, _] = super::linear(c);
         [r, g, b]
@@ -265,7 +265,8 @@ pub(crate) fn lighting_change(a: &LightingKey, b: &LightingKey) -> f32 {
 
 /// One piece of an automatic refresh, for the renderer (slots count from 1).
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) enum RefreshStep {
+#[doc(hidden)]
+pub enum RefreshStep {
     /// A new slot: the sky's maps become its content (no work counted).
     Seed(u32),
     /// Face `face` is rendered into render target `target` (the capture
@@ -284,7 +285,8 @@ pub(crate) enum RefreshStep {
 
 /// A slot's automatic refresh.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub(crate) struct Refreshing {
+#[doc(hidden)]
+pub struct Refreshing {
     /// Steps done of the refresh in progress.
     pub step: Option<u8>,
     /// Where the refresh in progress captures from.
@@ -306,7 +308,8 @@ pub(crate) struct Refreshing {
 /// The scheduler's state, copied before a frame so a frame that isn't
 /// drawn can be undone.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub(crate) struct RefreshState {
+#[doc(hidden)]
+pub struct RefreshState {
     pub slots: [Refreshing; 4],
     /// The slot whose refresh is in progress.
     pub active: Option<u32>,
@@ -316,7 +319,8 @@ pub(crate) struct RefreshState {
 
 /// One probe as the scheduler sees it this frame.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct ProbeSeen {
+#[doc(hidden)]
+pub struct ProbeSeen {
     pub slot: u32,
     pub center: Vec3,
     pub refresh: Option<ReflectionRefresh3D>,
@@ -484,7 +488,8 @@ impl RefreshState {
 }
 
 #[derive(Default)]
-pub(crate) struct ProbeAssets {
+#[doc(hidden)]
+pub struct ProbeAssets {
     pub captures: Vec<[Texture; 6]>,
     pub pending: Vec<(u32, Vec3)>,
     pub uploads: Vec<(u32, std::sync::Arc<Vec<u16>>)>,
@@ -539,226 +544,18 @@ impl ProbeAssets {
     }
 }
 
-/// # Making reflection probes
-impl Graphics {
-    /// Queue six 128² HDR scene views and GGX filtering on the next rendered
-    /// frame, for the probe on `entity` of `world` (the game's is `ctx.world`). Calling again refreshes the same content. At most four captures
-    /// can be allocated in a context. Headless simulation queues no GPU work.
-    /// ```
-    /// use ponko::prelude::*;
-    /// Game::new("probe", 1, 1).run_headless_with(0, |ctx| {
-    ///     let e = ctx.world.spawn((ponko::d3::Transform::default(), ponko::d3::ReflectionProbe::default()));
-    ///     ctx.gfx.bake_reflection_probe(&mut ctx.world, e).unwrap();
-    /// });
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// [`ErrorKind::NotFound`](crate::error::ErrorKind::NotFound) if `entity` has no
-    /// probe or no transform, [`Invalid`](crate::error::ErrorKind::Invalid) if the
-    /// probe's volume or intensity is zero or its content is unknown,
-    /// [`Limit`](crate::error::ErrorKind::Limit) if four captures are already
-    /// allocated.
-    pub fn bake_reflection_probe(&mut self, world: &mut World, entity: Entity) -> Result<(), crate::error::Error> {
-        let (slot, center) = self.probe_slot(world, entity, true)?;
-        self.assets3d.probes.pending.retain(|&(s, _)| s != slot);
-        self.assets3d.probes.pending.push((slot, center));
-        self.assets3d.probes.refresh.replaced(slot);
-        Ok(())
-    }
-
-    /// Capture the probe on `entity` of `world` again over the next frames
-    /// and blend it in, as its [`ReflectionRefresh3D`] does (a probe without
-    /// one blends over a second). Use it for
-    /// [`ProbeRefresh::OnDemand`]; [`bake_reflection_probe`](Self::bake_reflection_probe)
-    /// replaces the content at once instead. A refresh already in progress
-    /// finishes first. Headless simulation queues no GPU work.
-    /// ```
-    /// use ponko::prelude::*;
-    /// Game::new("probe", 1, 1).run_headless_with(0, |ctx| {
-    ///     let e = ctx.world.spawn((ponko::d3::Transform::default(), ponko::d3::ReflectionProbe::default()));
-    ///     ctx.gfx.refresh_reflection_probe(&mut ctx.world, e).unwrap();
-    /// });
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// The same as [`bake_reflection_probe`](Self::bake_reflection_probe).
-    pub fn refresh_reflection_probe(&mut self, world: &mut World, entity: Entity) -> Result<(), crate::error::Error> {
-        let (slot, _) = self.probe_slot(world, entity, false)?;
-        self.assets3d.probes.refresh.request(slot);
-        Ok(())
-    }
-
-    /// The probe's slot (allocated when it has none: `filled` says whether
-    /// its maps will hold something this frame) and its center.
-    #[track_caller]
-    fn probe_slot(
-        &mut self,
-        world: &mut World,
-        entity: Entity,
-        filled: bool,
-    ) -> Result<(u32, Vec3), crate::error::Error> {
-        use crate::error::{Error, ErrorKind};
-        let probe = *world
-            .get::<ReflectionProbe3D>(entity)
-            .ok_or_else(|| Error::new(ErrorKind::NotFound, "entity has no reflection probe"))?;
-        let center = world
-            .get::<Transform3D>(entity)
-            .ok_or_else(|| Error::new(ErrorKind::NotFound, "probe has no transform"))?
-            .position;
-        if probe.weight(center, center) == 0.0 {
-            return Err(Error::new(ErrorKind::Invalid, "probe has invalid volume or intensity"));
-        }
-        if probe.content != 0 {
-            if probe.content as usize > self.assets3d.probes.captures.len() {
-                return Err(Error::new(ErrorKind::Invalid, "invalid reflection content"));
-            }
-            return Ok((probe.content, center));
-        }
-        if self.assets3d.probes.captures.len() == 4 {
-            return Err(Error::new(
-                ErrorKind::Limit,
-                "four reflection environments are already allocated",
-            ));
-        }
-        let faces = std::array::from_fn(|_| self.make_render_target(128, 128).or_panic().texture);
-        self.assets3d.probes.captures.push(faces);
-        let slot = self.assets3d.probes.captures.len() as u32;
-        world.get_mut::<ReflectionProbe3D>(entity).unwrap().content = slot;
-        self.assets3d.probes.refresh.slots[slot as usize - 1] = Refreshing {
-            filled,
-            ..Default::default()
-        };
-        Ok((slot, center))
-    }
-
-    /// Engine side, before collecting the frame's views: gives new
-    /// refreshing probes a slot, then runs the refresh scheduler for one
-    /// frame of `dt` seconds into `steps`.
-    pub(crate) fn schedule_probe_refresh(
-        &mut self,
-        world: &mut World,
-        dt: f32,
-        lighting: &LightingKey,
-        steps: &mut Vec<RefreshStep>,
-    ) {
-        let mut fresh = std::mem::take(&mut self.assets3d.probes.fresh);
-        fresh.clear();
-        // A probe that can't have a slot (four are in use, or its box is
-        // empty) stays on the sky, as an unbaked probe does, and isn't
-        // tried again every frame.
-        if self.assets3d.probes.captures.len() < 4 {
-            world
-                .query::<(Entity, &Transform3D, &ReflectionProbe3D, &ReflectionRefresh3D)>()
-                .for_each(|(e, t, p, r)| {
-                    if p.content == 0 && r.when != ProbeRefresh::Never && p.weight(t.position, t.position) > 0.0 {
-                        fresh.push(e);
-                    }
-                });
-        }
-        for &e in &fresh {
-            let _ = self.probe_slot(world, e, false);
-        }
-        self.assets3d.probes.fresh = fresh;
-        let probes = &mut self.assets3d.probes;
-        probes.seen.clear();
-        let seen = &mut probes.seen;
-        let count = probes.captures.len();
-        world
-            .query::<(&Transform3D, &ReflectionProbe3D, Option<&ReflectionRefresh3D>)>()
-            .for_each(|(t, p, r)| {
-                if (1..=count).contains(&(p.content as usize)) && p.weight(t.position, t.position) > 0.0 {
-                    seen.push(ProbeSeen {
-                        slot: p.content,
-                        center: t.position,
-                        refresh: r.copied(),
-                    });
-                }
-            });
-        probes.refresh_before = Some(probes.refresh);
-        let captures = &probes.captures;
-        probes.refresh.frame(
-            dt,
-            lighting,
-            &probes.seen,
-            |slot| captures[slot as usize - 1].map(|t| t.id),
-            steps,
-        );
-    }
-}
-
 /// Packed frame metadata; also the shader uniform layout.
 #[repr(C)]
 #[derive(Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
-pub(crate) struct ProbeUniform {
+#[doc(hidden)]
+pub struct ProbeUniform {
     pub center: [f32; 4],
     pub size: [f32; 4],
     pub params: [f32; 4],
 }
 
-/// # Loading reflection probes
-impl Graphics {
-    /// Load a latitude-longitude image (`.hdr`, or `.exr` with the `image-exr` feature), from the [added asset
-    /// sources](crate::assets::Assets::add_source) or `assets/`, as the baked content
-    /// of the probe on `entity` of `world` (the game's is `ctx.world`).
-    /// Pixels are linear radiance, with +Y at the top and +X at the center.
-    /// The file must have a 2:1 aspect ratio. Filtering runs next rendered frame.
-    /// ```no_run
-    /// # use ponko::prelude::*;
-    /// # fn load(ctx: &mut Ctx, probe: Entity) {
-    /// ctx.gfx.load_reflection_probe(&mut ctx.world, probe, "interior.hdr");
-    /// # }
-    /// ```
-    ///
-    /// # Panics
-    ///
-    /// If the file is missing or not a 2:1 image, or the probe can't be
-    /// baked; use [`try_load_reflection_probe`](Self::try_load_reflection_probe)
-    /// to handle that.
-    #[track_caller]
-    pub fn load_reflection_probe(&mut self, world: &mut World, entity: Entity, name: &str) {
-        self.try_load_reflection_probe(world, entity, name).or_panic();
-    }
-
-    /// [`load_reflection_probe`](Self::load_reflection_probe) with errors as
-    /// values.
-    ///
-    /// # Errors
-    ///
-    /// [`ErrorKind::NotFound`](crate::error::ErrorKind::NotFound) if the file
-    /// is missing, [`Io`](crate::error::ErrorKind::Io) if it can't be read,
-    /// [`Decode`](crate::error::ErrorKind::Decode) if it isn't an image or
-    /// holds non-finite radiance, [`Invalid`](crate::error::ErrorKind::Invalid)
-    /// if it isn't 2:1, and the errors of
-    /// [`bake_reflection_probe`](Self::bake_reflection_probe).
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("probe", 1, 1).run_headless_with(0, |ctx| {
-    ///     let e = ctx.world.spawn((ponko::d3::Transform::default(), ponko::d3::ReflectionProbe::default()));
-    ///     let err = ctx.gfx.try_load_reflection_probe(&mut ctx.world, e, "no/such.hdr").unwrap_err();
-    ///     assert_eq!(err.kind(), ErrorKind::NotFound);
-    /// });
-    /// ```
-    pub fn try_load_reflection_probe(
-        &mut self,
-        world: &mut World,
-        entity: Entity,
-        name: &str,
-    ) -> Result<(), crate::error::Error> {
-        let pixels = self.try_load_environment(name)?.0;
-        self.bake_reflection_probe(world, entity)?;
-        let slot = world.get::<ReflectionProbe3D>(entity).unwrap().content;
-        self.assets3d.probes.pending.retain(|&(s, _)| s != slot);
-        self.assets3d.probes.uploads.retain(|(s, _)| *s != slot);
-        self.assets3d.probes.uploads.push((slot, pixels));
-        self.assets3d.probes.refresh.replaced(slot);
-        Ok(())
-    }
-}
-
-pub(crate) fn cube_direction(face: u32, u: f32, v: f32) -> Vec3 {
+#[doc(hidden)]
+pub fn cube_direction(face: u32, u: f32, v: f32) -> Vec3 {
     let x = u * 2.0 - 1.0;
     let y = v * 2.0 - 1.0;
     match face {
@@ -1009,39 +806,6 @@ mod tests {
         probes.settle(false);
         assert_eq!(probes.refresh.active, None);
         assert!(probes.refresh.slots[0].requested);
-    }
-
-    #[test]
-    fn a_refreshing_probe_gets_a_slot_by_itself_unless_none_is_free() {
-        let mut ctx = crate::prelude::Ctx::new(1.0 / 60.0, glam::Vec2::ONE);
-        ctx.set_headless(true);
-        let refreshing = || {
-            (
-                Transform3D::default(),
-                ReflectionProbe3D::default(),
-                ReflectionRefresh3D::default(),
-            )
-        };
-        let first = ctx.world.spawn(refreshing());
-        let mut steps = Vec::new();
-        ctx.gfx
-            .schedule_probe_refresh(&mut ctx.world, 0.1, &[0.0; 43], &mut steps);
-        let slot = ctx.world.get::<ReflectionProbe3D>(first).unwrap().content;
-        assert_eq!(slot, 1);
-        assert_eq!(steps[0], RefreshStep::Seed(1), "it starts from the sky: {steps:?}");
-        assert!(matches!(steps[1], RefreshStep::Capture { slot: 1, face: 0, .. }));
-        for _ in 0..3 {
-            let e = ctx.world.spawn((Transform3D::default(), ReflectionProbe3D::default()));
-            ctx.gfx.bake_reflection_probe(&mut ctx.world, e).unwrap();
-        }
-        let fifth = ctx.world.spawn(refreshing());
-        for _ in 0..3 {
-            steps.clear();
-            ctx.gfx
-                .schedule_probe_refresh(&mut ctx.world, 0.1, &[0.0; 43], &mut steps);
-        }
-        assert_eq!(ctx.world.get::<ReflectionProbe3D>(fifth).unwrap().content, 0);
-        assert!(steps.iter().all(|s| !matches!(s, RefreshStep::Seed(5))));
     }
 
     #[test]

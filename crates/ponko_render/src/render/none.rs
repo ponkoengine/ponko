@@ -7,7 +7,8 @@ use super::batch::DrawList;
 use super::{FrameStatus, RenderStats, Screenshot};
 use crate::color::Color;
 
-pub(crate) enum Renderer {}
+#[doc(hidden)]
+pub enum Renderer {}
 
 impl Renderer {
     pub fn stats(&self) -> RenderStats {
@@ -72,7 +73,8 @@ impl Renderer {
     pub fn gpu_untimed(&self) -> Option<super::report::GpuUntimed> {
         match *self {}
     }
-    pub(crate) fn set_gpu_timing_every(&mut self, _n: u32) {
+    #[doc(hidden)]
+    pub fn set_gpu_timing_every(&mut self, _n: u32) {
         match *self {}
     }
     pub fn gpu_frame(&self) -> Option<(&[super::report::PassSpan], u64)> {
@@ -427,7 +429,8 @@ impl Renderer {
         match *self {}
     }
     #[cfg(feature = "3d")]
-    pub(crate) fn quality_sample(&self) -> Option<crate::three::autotune::Sample> {
+    #[doc(hidden)]
+    pub fn quality_sample(&self) -> Option<crate::three::autotune::Sample> {
         None
     }
     #[cfg(feature = "3d")]

@@ -36,7 +36,8 @@ use super::gpu3d::HDR_FORMAT;
 pub(super) const SKY_KIT_COMMON: &str = include_str!("sky_kit_common.wgsl");
 /// The kit's sky shader (its `sky` function).
 const SKY_KIT: &str = include_str!("sky_kit.wgsl");
-const CLOUDS: &str = include_str!("sky_kit_clouds.wgsl");
+#[doc(hidden)]
+pub const CLOUDS: &str = include_str!("sky_kit_clouds.wgsl");
 const SHADOW: &str = include_str!("sky_kit_shadow.wgsl");
 /// The air lookup's entry point, composed after the kit's sky shader.
 pub(super) const AIR_MAIN: &str = include_str!("sky_kit_air.wgsl");
@@ -110,7 +111,8 @@ pub(super) fn interleave_step(frame: u32) -> (u32, u32) {
 }
 
 /// What the passes are made from, from the 3D renderer.
-pub(super) struct Sources<'a> {
+#[doc(hidden)]
+pub struct Sources<'a> {
     /// The frame bind group's layout (group 0 of the cloud passes).
     pub frame_layout: &'a wgpu::BindGroupLayout,
     /// Adapts a whole sky shader module to the frame (its samples and
@@ -121,7 +123,8 @@ pub(super) struct Sources<'a> {
     pub depth_format: wgpu::TextureFormat,
 }
 
-pub(super) struct Clouds {
+#[doc(hidden)]
+pub struct Clouds {
     shadow_pipeline: wgpu::RenderPipeline,
     shadow_buffer: wgpu::Buffer,
     shadow_mirror: Mirror,
@@ -134,7 +137,7 @@ pub(super) struct Clouds {
     pub volumetric: bool,
     /// Tests: march every pixel each frame whatever the preset (the
     /// presets' cost before the interleaved march).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub full_march: bool,
 }
 
@@ -305,7 +308,7 @@ impl Clouds {
             volume: None,
             shadows: false,
             volumetric: false,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             full_march: false,
         }
     }
@@ -542,9 +545,9 @@ impl Clouds {
         billows: glam::Vec2,
         quality: CloudQuality,
     ) {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let full_march = self.full_march;
-        #[cfg(not(test))]
+        #[cfg(not(any(test, feature = "test-support")))]
         let full_march = false;
         let Some(v) = &mut self.volume else { return };
         if !v.noise_written {
@@ -690,7 +693,7 @@ impl Clouds {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl Clouds {
     /// See `Renderer3D::check_mirrors`.
     pub fn check_mirrors(&self, device: &wgpu::Device, queue: &wgpu::Queue) {
@@ -718,7 +721,7 @@ impl Images {
                 format: HDR_FORMAT,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                     | wgpu::TextureUsages::TEXTURE_BINDING
-                    | if cfg!(test) {
+                    | if cfg!(any(test, feature = "test-support")) {
                         wgpu::TextureUsages::COPY_SRC
                     } else {
                         wgpu::TextureUsages::empty()

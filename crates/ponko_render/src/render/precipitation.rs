@@ -81,7 +81,8 @@ struct Cover {
 }
 
 /// The pipeline and what it binds.
-pub(super) struct PrecipitationPass {
+#[doc(hidden)]
+pub struct PrecipitationPass {
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     cover: Cover,
@@ -96,7 +97,8 @@ const SHADER: &str = include_str!("precipitation.wgsl");
 
 /// The shader: the mesh prelude (the frame's bindings and its lighting and
 /// fog functions), then the pass.
-pub(super) fn source(prelude: &str) -> String {
+#[doc(hidden)]
+pub fn source(prelude: &str) -> String {
     format!("{prelude}\n{SHADER}")
 }
 
@@ -104,7 +106,8 @@ impl PrecipitationPass {
     /// The pass over a scene of `samples` per pixel and `depth` format,
     /// reading the frame bind group of `frame_layout`; `prelude` is the
     /// mesh prelude.
-    pub(super) fn new(
+    #[doc(hidden)]
+    pub fn new(
         device: &wgpu::Device,
         frame_layout: &wgpu::BindGroupLayout,
         prelude: &str,
@@ -197,7 +200,8 @@ impl PrecipitationPass {
     /// (`None`: nothing), seen through `view_proj` (the view's matrix as the
     /// frame uniform has it) from a camera `eye` away from where that
     /// matrix measures from, in a frame `height` pixels tall.
-    pub(super) fn prepare(
+    #[doc(hidden)]
+    pub fn prepare(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -207,7 +211,7 @@ impl PrecipitationPass {
         height: u32,
     ) {
         // Tests count what preparing the pass allocates in a real frame.
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let _precipitation_code = crate::three::test_alloc::marked();
         self.update_cover(device, queue, draw);
         let (layout, cover) = (&self.layout, &self.cover);
@@ -240,7 +244,7 @@ impl PrecipitationPass {
         eye: glam::Vec3,
         height: u32,
     ) {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let _precipitation_code = crate::three::test_alloc::marked();
         if draw.is_none() && !self.targets.iter().any(|(t, _)| *t == target) {
             return; // nothing to draw, and nothing to take back
@@ -297,14 +301,16 @@ impl PrecipitationPass {
     }
 
     /// Whether the main view (or the window view being drawn) draws any.
-    pub(super) fn has_draws(&self) -> bool {
+    #[doc(hidden)]
+    pub fn has_draws(&self) -> bool {
         self.main.instances > 0
     }
 
     /// Draws the main view's (or the window view being drawn's) particles
     /// into `pass`, whose group 0 holds the frame bind group. Sets the
     /// pipeline and group 1.
-    pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+    #[doc(hidden)]
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         self.draw_slot(&self.main, pass);
     }
 
@@ -334,7 +340,7 @@ impl PrecipitationPass {
             return;
         }
         // wgpu's recording of the draw is the library's, not the pass's.
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let _wgpu = crate::three::test_alloc::unmarked();
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(1, &slot.group, &[]);

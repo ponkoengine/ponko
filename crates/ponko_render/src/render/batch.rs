@@ -18,13 +18,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use bytemuck::{Pod, Zeroable};
 
 mod order;
-pub(crate) use order::base_of;
+#[doc(hidden)]
+pub use order::base_of;
 
 /// One sprite as the GPU sees it (one instance of a 6-vertex quad): 36
 /// bytes, so a million sprites upload 36 MB per frame.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
-pub(crate) struct SpriteInstance {
+#[doc(hidden)]
+pub struct SpriteInstance {
     /// Where the pivot lands, in world units. Full `f32`: positions need it.
     pub pos: [f32; 2],
     /// Final size in world units (texture size × scale; may be negative to flip).
@@ -42,10 +44,12 @@ pub(crate) struct SpriteInstance {
 }
 
 /// The whole texture, as `SpriteInstance::uv`.
-pub(crate) const FULL_UV: [u16; 4] = [0, 0, u16::MAX, u16::MAX];
+#[doc(hidden)]
+pub const FULL_UV: [u16; 4] = [0, 0, u16::MAX, u16::MAX];
 
 /// A texture region in 0..1 coordinates as `SpriteInstance::uv`.
-pub(crate) fn uv_region(min: [f32; 2], size: [f32; 2]) -> [u16; 4] {
+#[doc(hidden)]
+pub fn uv_region(min: [f32; 2], size: [f32; 2]) -> [u16; 4] {
     let q = |x: f32| (x.clamp(0.0, 1.0) * 65535.0).round() as u16;
     [q(min[0]), q(min[1]), q(size[0]), q(size[1])]
 }
@@ -100,7 +104,8 @@ impl SpriteInstance {
 /// `f16` becomes infinity, too small becomes zero.
 #[inline]
 /// The value of half-float `bits` (as [`f16_bits`] makes them).
-pub(crate) fn f16_value(bits: u16) -> f32 {
+#[doc(hidden)]
+pub fn f16_value(bits: u16) -> f32 {
     // The center pivot nearly every sprite uses.
     if bits == 0x3800 {
         return 0.5;
@@ -116,7 +121,8 @@ pub(crate) fn f16_value(bits: u16) -> f32 {
     }
 }
 
-pub(crate) fn f16_bits(x: f32) -> u16 {
+#[doc(hidden)]
+pub fn f16_bits(x: f32) -> u16 {
     let b = x.to_bits();
     let sign = ((b >> 16) & 0x8000) as u16;
     let exp = ((b >> 23) & 0xff) as i32;
@@ -149,7 +155,8 @@ pub(crate) fn f16_bits(x: f32) -> u16 {
 
 /// A run of instances that share one texture, clip, look and render layers.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Batch {
+#[doc(hidden)]
+pub struct Batch {
     pub clip: Option<crate::camera::Rect>,
     /// The render layers its sprites are on (`RenderLayers` bits): a 2D
     /// camera draws it if they share one with the camera's.
@@ -180,17 +187,20 @@ impl Batch {
 
 /// The bit in [`Batch::views`] of the frame's 2D camera `index` (the main
 /// one is 0). Cameras from the 32nd on share the last.
-pub(crate) fn view_bit(index: usize) -> u32 {
+#[doc(hidden)]
+pub fn view_bit(index: usize) -> u32 {
     1 << index.min(31)
 }
 
 /// Every 2D camera.
-pub(crate) const ALL_VIEWS: u32 = u32::MAX;
+#[doc(hidden)]
+pub const ALL_VIEWS: u32 = u32::MAX;
 
 /// A sprite as it was pushed on a [`DrawList`], with its clip and style:
 /// kept to push it again ([`DrawList::replay`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Recorded {
+#[doc(hidden)]
+pub struct Recorded {
     instance: SpriteInstance,
     texture: u32,
     z: f32,
@@ -202,7 +212,8 @@ pub(crate) struct Recorded {
 /// One world-space UI panel's drawing this frame: drawn into a render
 /// target before the 3D frame that shows it.
 #[derive(Default)]
-pub(crate) struct PanelDraw {
+#[doc(hidden)]
+pub struct PanelDraw {
     /// The render target's texture id.
     pub texture: u32,
     /// Its size in pixels.
@@ -213,7 +224,8 @@ pub(crate) struct PanelDraw {
 /// Draw commands for one frame. All buffers are reused between frames,
 /// so steady-state frames don't allocate.
 #[derive(Debug, Default)]
-pub(crate) struct DrawList {
+#[doc(hidden)]
+pub struct DrawList {
     instances: Vec<SpriteInstance>,
     textures: Vec<u32>,
     zs: Vec<f32>,
@@ -260,7 +272,8 @@ pub(crate) struct DrawList {
 /// `origin` on (the list's coordinates are the target's, `scale` pixels to
 /// a unit). `size` 0: nothing to draw.
 #[derive(Debug, Default)]
-pub(crate) struct Offscreen {
+#[doc(hidden)]
+pub struct Offscreen {
     pub texture: u32,
     pub list: DrawList,
     pub origin: [u32; 2],
@@ -271,7 +284,8 @@ pub(crate) struct Offscreen {
 
 /// Room for up to `n` sprites at the end of a [`DrawList`], to be filled
 /// from many threads at once by [`DrawList::extend`].
-pub(crate) struct Slots {
+#[doc(hidden)]
+pub struct Slots {
     instances: *mut SpriteInstance,
     textures: *mut u32,
     zs: *mut f32,
@@ -400,7 +414,8 @@ pub(crate) const CLIPPED: u32 = 1 << 31;
 
 /// A style key with this bit is a triangle-list vertex, not a sprite (see
 /// the module docs). Below [`CLIPPED`], above every style key.
-pub(crate) const MESH: u32 = 1 << 30;
+#[doc(hidden)]
+pub const MESH: u32 = 1 << 30;
 
 /// `z` moved `dz` along in depth; exactly `z` when `dz` is 0 (`-0.0 + 0.0`
 /// would sort apart from `-0.0`).

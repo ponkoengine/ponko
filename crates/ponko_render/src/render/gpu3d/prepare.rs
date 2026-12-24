@@ -254,7 +254,8 @@ impl Renderer3D {
     /// Switches between adapter-supported multisampled counts (2, 4 and 8) at a frame
     /// boundary. A pending asynchronous shader verdict must settle first,
     /// otherwise it could restore pipelines for the previous sample count.
-    pub(crate) fn set_samples(&mut self, device: &wgpu::Device, samples: u32) -> bool {
+    #[doc(hidden)]
+    pub fn set_samples(&mut self, device: &wgpu::Device, samples: u32) -> bool {
         if samples == self.samples {
             return true;
         }
@@ -394,7 +395,8 @@ impl Renderer3D {
 
     /// Presentation stopped or its surface was recreated. The next drawn
     /// frame must have new targets even when its dimensions did not change.
-    pub(crate) fn invalidate_targets(&mut self) {
+    #[doc(hidden)]
+    pub fn invalidate_targets(&mut self) {
         self.targets = None;
         // begin_history observes the missing targets and makes the single
         // reset decision before any temporal consumer prepares again.
@@ -1006,7 +1008,8 @@ impl Renderer3D {
     /// history and the camera motion is measured from, temporal AO's
     /// history and SSR's last image. Each starts over from the next frame
     /// it draws, so a reset asked for on a frame that draws nothing holds.
-    pub(super) fn forget_history(&mut self) {
+    #[doc(hidden)]
+    pub fn forget_history(&mut self) {
         self.history.previous = None;
         if let Some(ao) = &mut self.screen.ao {
             ao.reset();
@@ -1882,7 +1885,7 @@ impl Renderer3D {
                 [n.x, n.y, n.z, g.intensity],
                 [origin.x, origin.y, origin.z, gi.rows() as f32],
             ];
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             if self.gi_unsettled {
                 uniform.gi[0][1] = 1.0;
             }
@@ -2265,7 +2268,7 @@ impl Renderer3D {
     ) {
         use super::super::debug_lines::{DebugLines, SeeThrough};
         let see_through = SeeThrough::for_samples(self.samples);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         let see_through = self.debug_see_through.unwrap_or(see_through);
         let made_for = (self.samples, self.shaders.depth_format(), see_through);
         if self.debug_lines.as_ref().is_some_and(|l| l.made_for != made_for) {

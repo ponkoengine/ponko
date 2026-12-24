@@ -169,7 +169,8 @@ impl SrgbEncode {
 /// Whether a window configured as `config` needs [`SrgbEncode`]: its
 /// format isn't sRGB and it has no sRGB view (`views_allowed`: the
 /// adapter's `SURFACE_VIEW_FORMATS`).
-pub(crate) fn needed(format: wgpu::TextureFormat, views_allowed: bool) -> bool {
+#[doc(hidden)]
+pub fn needed(format: wgpu::TextureFormat, views_allowed: bool) -> bool {
     format.add_srgb_suffix() != format && !views_allowed
 }
 

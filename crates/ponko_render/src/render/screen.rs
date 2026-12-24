@@ -2,6 +2,7 @@
 //! denoising: occlusion in red, the contact shadow in green. With
 //! screen-space reflections, the denoised result goes into the first level
 //! of their image instead (see `ssr.rs`).
+
 use crate::render::shader_code::ShaderDevice as _;
 use crate::render::traffic::{Counted, Upload};
 use glam::{Mat4, Vec3};
@@ -18,7 +19,8 @@ struct Settings {
     params: [f32; 4],
     sun: [f32; 4],
 }
-pub(super) struct Ao {
+#[doc(hidden)]
+pub struct Ao {
     layout: wgpu::BindGroupLayout,
     raw_pipeline: wgpu::RenderPipeline,
     blur_pipeline: wgpu::RenderPipeline,
@@ -35,7 +37,8 @@ pub(super) struct Ao {
     pub temporal: bool,
     signature: Option<(bool, bool, [f32; 4])>,
 }
-pub(super) struct AoTargets {
+#[doc(hidden)]
+pub struct AoTargets {
     raw: wgpu::TextureView,
     pub output: wgpu::TextureView,
     raw_group: wgpu::BindGroup,
@@ -392,7 +395,7 @@ impl Ao {
 }
 use bytemuck::Zeroable;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl Ao {
     /// See `Renderer3D::check_mirrors`.
     pub fn check_mirrors(&self, device: &wgpu::Device, queue: &wgpu::Queue) {

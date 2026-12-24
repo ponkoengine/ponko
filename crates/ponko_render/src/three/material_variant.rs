@@ -2,7 +2,8 @@
 
 /// Which faces of a material's triangles are drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum MaterialSides {
+#[doc(hidden)]
+pub enum MaterialSides {
     /// Back faces culled: the default.
     One,
     /// Both faces drawn (`MaterialDesc::double_sided`); `surface` sees the
@@ -12,10 +13,12 @@ pub(crate) enum MaterialSides {
 
 impl MaterialSides {
     /// Every supported value, in renderer build order.
-    pub(crate) const ALL: [MaterialSides; 2] = [MaterialSides::One, MaterialSides::Both];
+    #[doc(hidden)]
+    pub const ALL: [MaterialSides; 2] = [MaterialSides::One, MaterialSides::Both];
 
     /// Resolve the draw flags using the renderer's precedence.
-    pub(crate) fn of(double_sided: bool) -> Self {
+    #[doc(hidden)]
+    pub fn of(double_sided: bool) -> Self {
         if double_sided {
             MaterialSides::Both
         } else {
@@ -24,14 +27,16 @@ impl MaterialSides {
     }
 
     #[cfg(feature = "window")]
-    pub(crate) fn index(self) -> usize {
+    #[doc(hidden)]
+    pub fn index(self) -> usize {
         self as usize
     }
 }
 
 /// How a draw's instances reach the vertex shader.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum MaterialInstancing {
+#[doc(hidden)]
+pub enum MaterialInstancing {
     /// One instance record per model (transform, tint, decal layers).
     Plain,
     /// Like `Plain`, for models crossfading between two levels of detail:
@@ -50,8 +55,9 @@ pub(crate) enum MaterialInstancing {
 
 impl MaterialInstancing {
     /// Every supported value, in renderer build order.
-    #[cfg(test)]
-    pub(crate) const ALL: [MaterialInstancing; 4] = [
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub const ALL: [MaterialInstancing; 4] = [
         MaterialInstancing::Plain,
         MaterialInstancing::Crossfade,
         MaterialInstancing::Shared,
@@ -60,7 +66,8 @@ impl MaterialInstancing {
 
     /// The instancing of a draw: buffer-driven wins over crossfading.
     /// Resolve the draw flags using the renderer's precedence.
-    pub(crate) fn of(fading: bool, shared: bool) -> Self {
+    #[doc(hidden)]
+    pub fn of(fading: bool, shared: bool) -> Self {
         if shared {
             MaterialInstancing::Shared
         } else if fading {
@@ -71,19 +78,22 @@ impl MaterialInstancing {
     }
 
     #[cfg(feature = "window")]
-    pub(crate) fn fades(self) -> bool {
+    #[doc(hidden)]
+    pub fn fades(self) -> bool {
         self == MaterialInstancing::Crossfade
     }
 
     #[cfg(feature = "window")]
-    pub(crate) fn shared(self) -> bool {
+    #[doc(hidden)]
+    pub fn shared(self) -> bool {
         self == MaterialInstancing::Shared
     }
 
     /// Whether its draws bring each instance's custom value in a buffer of
     /// their own (see [`MaterialInstancing::Custom`]).
     #[cfg(feature = "window")]
-    pub(crate) fn custom(self) -> bool {
+    #[doc(hidden)]
+    pub fn custom(self) -> bool {
         self == MaterialInstancing::Custom
     }
 }
@@ -95,22 +105,26 @@ impl MaterialInstancing {
 /// identity, target formats, samples and device features also enter the
 /// renderer's private pipeline cache key. This is not a serialized cache ID.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) struct MaterialVariantKey {
+#[doc(hidden)]
+pub struct MaterialVariantKey {
     /// Which triangle faces are drawn.
-    pub(crate) sides: MaterialSides,
+    #[doc(hidden)]
+    pub sides: MaterialSides,
     /// How vertex instances are supplied.
     pub(crate) instancing: MaterialInstancing,
     /// Whether the draw's transforms mirror the mesh (a negative
     /// determinant: one or three negative scales), which turns every
     /// triangle around: its outside then faces the camera clockwise.
-    pub(crate) mirrored: bool,
+    #[doc(hidden)]
+    pub mirrored: bool,
 }
 
 impl MaterialVariantKey {
     /// Every variant, in renderer build order: the plain ones first (those
     /// are built with the shader), the mirrored ones last. A place here is
     /// what a recorded pipeline list holds.
-    pub(crate) const ALL: [MaterialVariantKey; 16] = [
+    #[doc(hidden)]
+    pub const ALL: [MaterialVariantKey; 16] = [
         MaterialVariantKey::new(MaterialSides::One, MaterialInstancing::Plain),
         MaterialVariantKey::new(MaterialSides::Both, MaterialInstancing::Plain),
         MaterialVariantKey::new(MaterialSides::One, MaterialInstancing::Crossfade),
@@ -139,7 +153,8 @@ impl MaterialVariantKey {
     }
 
     /// The key of an unmirrored draw from its two independent features.
-    pub(crate) const fn new(sides: MaterialSides, instancing: MaterialInstancing) -> Self {
+    #[doc(hidden)]
+    pub const fn new(sides: MaterialSides, instancing: MaterialInstancing) -> Self {
         Self {
             sides,
             instancing,
@@ -148,7 +163,8 @@ impl MaterialVariantKey {
     }
 
     /// The same, for a draw whose transforms mirror the mesh or don't.
-    pub(crate) const fn facing(mut self, mirrored: bool) -> Self {
+    #[doc(hidden)]
+    pub const fn facing(mut self, mirrored: bool) -> Self {
         self.mirrored = mirrored;
         self
     }

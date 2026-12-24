@@ -7,7 +7,8 @@ use super::bvh::{Bvh, Tri};
 
 /// What a model's surfaces are made of, in linear color.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Surface {
+#[doc(hidden)]
+pub struct Surface {
     pub albedo: Vec3,
     pub emissive: Vec3,
     pub double_sided: bool,
@@ -17,7 +18,8 @@ pub(super) struct Surface {
 
 /// A point or spot light, as the renderer lights with it.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Lamp {
+#[doc(hidden)]
+pub struct Lamp {
     pub position: Vec3,
     /// Linear color times intensity.
     pub radiance: Vec3,
@@ -30,7 +32,8 @@ pub(super) struct Lamp {
 /// The sky's light from each direction, as the renderer's ambient light:
 /// times the ambient intensity.
 #[derive(Clone, Debug)]
-pub(super) enum SkyLight {
+#[doc(hidden)]
+pub enum SkyLight {
     /// Without an atmosphere: sky above, ground below, an optional equator
     /// color on the horizon.
     Colors {
@@ -55,7 +58,8 @@ impl SkyLight {
     }
 }
 
-pub(super) struct TraceScene {
+#[doc(hidden)]
+pub struct TraceScene {
     pub bvh: Bvh,
     /// Per triangle: which surface, its unit face normal, its corners'
     /// normals.
@@ -78,7 +82,8 @@ pub(super) struct TraceScene {
 
 /// What a ray brought back: the light, and whether it hit the back of a
 /// one-sided surface first (it started inside something).
-pub(super) struct Incoming {
+#[doc(hidden)]
+pub struct Incoming {
     pub light: Vec3,
     pub back: bool,
 }
@@ -251,7 +256,8 @@ pub(super) fn sphere_sample(u1: f32, u2: f32) -> Vec3 {
 /// Sample `i` of a two-dimensional low-discrepancy sequence (R2), shifted
 /// by `offset` (each texel its own), so few samples cover the hemisphere
 /// evenly.
-pub(super) fn r2(i: u32, offset: (f32, f32)) -> (f32, f32) {
+#[doc(hidden)]
+pub fn r2(i: u32, offset: (f32, f32)) -> (f32, f32) {
     const A1: f64 = 0.754_877_666_246_692_8;
     const A2: f64 = 0.569_840_290_998_053_3;
     let x = (f64::from(offset.0) + A1 * f64::from(i)).fract() as f32;
@@ -261,7 +267,8 @@ pub(super) fn r2(i: u32, offset: (f32, f32)) -> (f32, f32) {
 
 /// A small random number generator (SplitMix64), seeded per texel so the
 /// result doesn't depend on which thread bakes it.
-pub(super) struct Rng {
+#[doc(hidden)]
+pub struct Rng {
     state: u64,
     /// Rays traced with it so far.
     pub rays: u64,

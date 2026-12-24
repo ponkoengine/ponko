@@ -350,7 +350,8 @@ impl CloudQuality {
 
     /// This one, or `other` where it is `Auto` (`Medium` where both are).
     #[cfg(feature = "window")]
-    pub(crate) fn or(self, other: Self) -> Self {
+    #[doc(hidden)]
+    pub fn or(self, other: Self) -> Self {
         match (self, other) {
             (CloudQuality::Auto, CloudQuality::Auto) => CloudQuality::Medium,
             (CloudQuality::Auto, other) => other,
@@ -434,7 +435,8 @@ pub(crate) const CLOUD_SHADOW_EXTENT: f32 = 8000.0;
 
 impl SkyKit {
     /// The direction toward the moon, for the sun toward `to_sun`.
-    pub(crate) fn to_moon(self, to_sun: Vec3) -> Vec3 {
+    #[doc(hidden)]
+    pub fn to_moon(self, to_sun: Vec3) -> Vec3 {
         match self.moon.direction.and_then(|d| (-d).try_normalize()) {
             Some(d) => d,
             None => turned(to_sun, sky_pole(), -self.moon.phase * std::f32::consts::TAU),
@@ -528,7 +530,8 @@ impl SkyKit {
     }
 
     /// Whether the cloud shadow map is drawn and read.
-    pub(crate) fn casts_shadows(&self) -> bool {
+    #[doc(hidden)]
+    pub fn casts_shadows(&self) -> bool {
         self.clouds.shadows > 0.0 && self.clouds.coverage > 0.0 && self.clouds.density > 0.0
     }
 

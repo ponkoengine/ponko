@@ -35,7 +35,8 @@
 
 mod check;
 mod dxc;
-pub(crate) mod layout;
+#[doc(hidden)]
+pub mod layout;
 mod store;
 
 use std::borrow::Cow;
@@ -54,7 +55,8 @@ use self::store::Store;
 const MAX_LAYOUTS: usize = 4096;
 
 /// A device's Direct3D 12 shader cache.
-pub(crate) struct Dx12Shaders {
+#[doc(hidden)]
+pub struct Dx12Shaders {
     device: wgpu::Device,
     /// The address of wgpu-hal's device behind `device`: its identity.
     raw: usize,
@@ -624,12 +626,12 @@ impl Dx12Shaders {
             multiview_mask: desc.multiview_mask,
             cache: desc.cache,
         };
-        #[cfg(all(test, feature = "3d"))]
+        #[cfg(all(any(test, feature = "test-support"), feature = "3d"))]
         verify::compare(
             &[Some(vs_hlsl.as_str()), fs_code.as_ref().map(|(_, _, h)| h.as_str())],
             || drop(self.device.create_render_pipeline(desc)),
         );
-        #[cfg(not(all(test, feature = "3d")))]
+        #[cfg(not(all(any(test, feature = "test-support"), feature = "3d")))]
         let _ = vs_hlsl;
         let keys = [Some(vs_key), fs_code.as_ref().map(|(k, _, _)| *k)];
         self.guarded(&keys, || self.device.create_render_pipeline(&passthrough))
@@ -653,11 +655,11 @@ impl Dx12Shaders {
                 None,
                 &layout,
             )?;
-            #[cfg(all(test, feature = "3d"))]
+            #[cfg(all(any(test, feature = "test-support"), feature = "3d"))]
             verify::compare(&[Some(hlsl.as_str())], || {
                 drop(self.device.create_compute_pipeline(desc))
             });
-            #[cfg(not(all(test, feature = "3d")))]
+            #[cfg(not(all(any(test, feature = "test-support"), feature = "3d")))]
             let _ = hlsl;
             let module = self.module(desc.label, entry, &code);
             let passthrough = wgpu::ComputePipelineDescriptor {
@@ -770,10 +772,11 @@ fn shader_model(device: &wgpu::Device, dxc: &dxc::Dxc) -> Option<hlsl::ShaderMod
     })
 }
 
-#[cfg(all(test, feature = "3d"))]
+#[cfg(all(any(test, feature = "test-support"), feature = "3d"))]
 impl Dx12Shaders {
     /// Pipelines built from cached bytecode and through wgpu so far.
-    pub(crate) fn pipeline_counts(&self) -> (u64, u64) {
+    #[doc(hidden)]
+    pub fn pipeline_counts(&self) -> (u64, u64) {
         (
             self.passthrough.load(Ordering::Relaxed),
             self.fallback.load(Ordering::Relaxed),
@@ -781,14 +784,16 @@ impl Dx12Shaders {
     }
 
     /// The shared store's compiles and hits so far.
-    pub(crate) fn store_counts(&self) -> (u64, u64) {
+    #[doc(hidden)]
+    pub fn store_counts(&self) -> (u64, u64) {
         let s = &self.store.stats;
         (s.compiles.load(Ordering::Relaxed), s.hits.load(Ordering::Relaxed))
     }
 
     /// Damages every bytecode the store holds (one byte in the middle), as
     /// a broken cache would.
-    pub(crate) fn damage_store(&self) {
+    #[doc(hidden)]
+    pub fn damage_store(&self) {
         self.store.damage_all();
     }
 }
@@ -809,14 +814,17 @@ fn raw_device(device: &wgpu::Device) -> Option<usize> {
 /// through wgpu, and the HLSL wgpu-hal logs for it (`log::debug!` in
 /// `dx12::Device::load_shader`) is compared with the engine's.
 #[cfg(all(test, feature = "3d"))]
-pub(crate) mod verify {
+#[doc(hidden)]
+pub mod verify {
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::sync::{Mutex, PoisonError};
     use std::thread::ThreadId;
 
     static ON: AtomicBool = AtomicBool::new(false);
-    pub(crate) static COMPARED: AtomicU64 = AtomicU64::new(0);
-    pub(crate) static DIFFERENT: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    #[doc(hidden)]
+    pub static COMPARED: AtomicU64 = AtomicU64::new(0);
+    #[doc(hidden)]
+    pub static DIFFERENT: Mutex<Vec<String>> = Mutex::new(Vec::new());
     static SEEN: Mutex<Vec<(ThreadId, String)>> = Mutex::new(Vec::new());
 
     struct Capture;
@@ -842,7 +850,8 @@ pub(crate) mod verify {
     }
 
     /// Turns the comparison on (for the rest of the process) or off.
-    pub(crate) fn set(on: bool) {
+    #[doc(hidden)]
+    pub fn set(on: bool) {
         static LOGGER: Capture = Capture;
         let _ = log::set_logger(&LOGGER);
         log::set_max_level(if on {
@@ -855,7 +864,8 @@ pub(crate) mod verify {
 
     /// Builds the pipeline through wgpu (`make`) and compares the HLSL it
     /// logs on this thread with the engine's, stage by stage.
-    pub(super) fn compare(engine: &[Option<&str>], make: impl FnOnce()) {
+    #[doc(hidden)]
+    pub fn compare(engine: &[Option<&str>], make: impl FnOnce()) {
         if !ON.load(Ordering::Relaxed) {
             return;
         }

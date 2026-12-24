@@ -92,7 +92,8 @@ impl Transmission {
         self
     }
 
-    pub(crate) fn problem(&self) -> Option<String> {
+    #[doc(hidden)]
+    pub fn problem(&self) -> Option<String> {
         let unit =
             |name: &str, v: f32| (!(0.0..=1.0).contains(&v)).then(|| format!("{name} goes from 0 to 1 (got {v})"));
         unit("transmission", self.factor)
