@@ -53,7 +53,7 @@ pub use level::{
     Properties, TileInfo, TileLayer, Tileset,
 };
 pub use placed::{LevelTile, TileMapFile};
-pub(crate) use placed::{PlacedMaps, comes_with_its_map, follow_maps, forget_maps};
+pub(crate) use placed::{PlacedMaps, follow_maps, forget_maps};
 pub use terrain::{Terrain, TerrainCell, TerrainChange, TerrainKind, TerrainMarks, TerrainSet};
 pub use tiled::tiled_json;
 
@@ -608,7 +608,7 @@ impl TileMap {
     }
 
     /// The box around all its cells, from its place: what to
-    /// [limit](crate::camera::Camera::bounds) a camera to. An isometric map
+    /// [limit](crate::camera::FollowCamera2D::bounds) a camera to. An isometric map
     /// reaches out to the left of its place.
     #[must_use]
     pub fn bounds(&self) -> Rect {

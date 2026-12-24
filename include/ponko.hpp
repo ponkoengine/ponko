@@ -1076,6 +1076,17 @@ using character3d = PonkoCharacter3D;
 /// The built-in `Joint2D` component (Rust `d2::Joint`): holds two bodies together. Make one with hinge_joint2d
 /// and friends.
 using joint2d = PonkoJoint2D;
+/// The built-in `Surface` component (Rust `Surface`): what an entity and all that is attached to it is
+/// made of, for sounds, dust and bullet holes. Make one with surface_of; ctx::surface tells it of a hit.
+using surface = PonkoSurface;
+/// The number of the surface called `name`, the same as long as the program runs; 0 for "". What
+/// ctx::surface and character3d::ground_surface give.
+inline std::uint32_t surface_id(const char* name) { return ponko_surface_id(name); }
+/// The name of surface `id`, "" for 0.
+inline const char* surface_name(std::uint32_t id) { return ponko_surface_name(id); }
+/// A surface called `name`, with its collider's friction and bounciness:
+/// `world.spawn(at, collider3d_box({1, 1, 1}), surface_of("wood"))`.
+inline surface surface_of(const char* name) { return ponko_surface(name); }
 /// The built-in `Joint3D` component (Rust `d3::Joint`): holds two bodies together. Make one with hinge_joint3d
 /// and friends.
 using joint3d = PonkoJoint3D;
@@ -1107,10 +1118,8 @@ inline collision_groups collision_layer(const char* name) {
 }
 /// What a filter3d holds; build one with ponko::filter3d.
 struct query_filter3d {
-    /// Look through `exclude_entity`.
-    bool exclude = false;
-    /// The entity to look through, when `exclude`.
-    std::uint64_t exclude_entity = 0;
+    /// What it looks through (filter3d::exclude, exclude_tree).
+    PonkoExcluded exclude{};
     /// The query touches colliders as a collider with these groups would.
     collision_groups groups = ponko_collision_groups_all();
     /// Sees sensors as well.
@@ -1557,13 +1566,22 @@ inline friction_curve friction_curve_sideways() { return ponko_friction_curve_si
 inline collision_groups groups(std::uint32_t memberships, std::uint32_t filter) { return {memberships, filter}; }
 /// In every group, touching every group: what a new collider has (Rust `CollisionGroups::default()`).
 inline collision_groups collision_groups_all() { return ponko_collision_groups_all(); }
+namespace detail {
+inline void exclude(PonkoExcluded& through, entity e, bool tree) {
+    if (ponko_excluded_add(&through, e, tree) != PONKO_OK) throw std::invalid_argument(ponko_last_error());
+}
+}
 /// What a 2D query sees: every solid collider (no sensors) in every group by default (Rust `d2::QueryFilter`).
 struct filter2d {
     PonkoQueryFilter2D raw{};
     /// The groups the query touches as; the C calls take them next to `raw`.
     collision_groups raw_groups = ponko_collision_groups_all();
-    /// Ignores entity `e` (say, the one casting).
-    filter2d& exclude(entity e) { raw.exclude = true; raw.exclude_entity = e; return *this; }
+    /// Looks through `e` (say, the one casting). Each call adds one, up to eight; more throw
+    /// std::invalid_argument: put them on a collision layer of their own.
+    filter2d& exclude(entity e) { detail::exclude(raw.exclude, e, false); return *this; }
+    /// Looks through `e` and everything attached to it: the player with the gun in their hand
+    /// (Rust `QueryFilter::exclude_tree`).
+    filter2d& exclude_tree(entity e) { detail::exclude(raw.exclude, e, true); return *this; }
     /// Sees only the colliders on these layers: `.layers({"wall", "door"})` (Rust `QueryFilter::layers`).
     filter2d& layers(std::initializer_list<const char*> names) {
         raw_groups = ponko_collision_layers(names.begin(), names.size());
@@ -1578,8 +1596,12 @@ struct filter2d {
 /// What a 3D query sees: every solid collider (no sensors) by default.
 struct filter3d {
     query_filter3d raw{};
-    /// Looks through `e` (say, the one casting).
-    filter3d& exclude(entity e) { raw.exclude = true; raw.exclude_entity = e; return *this; }
+    /// Looks through `e` (say, the one casting). Each call adds one, up to eight; more throw
+    /// std::invalid_argument: put them on a collision layer of their own.
+    filter3d& exclude(entity e) { detail::exclude(raw.exclude, e, false); return *this; }
+    /// Looks through `e` and everything attached to it: the player with the gun in their hand
+    /// (Rust `QueryFilter::exclude_tree`).
+    filter3d& exclude_tree(entity e) { detail::exclude(raw.exclude, e, true); return *this; }
     /// Sees only the colliders on these layers: `.layers({"wall", "door"})` (Rust `QueryFilter::layers`).
     filter3d& layers(std::initializer_list<const char*> names) {
         raw.groups = ponko_collision_layers(names.begin(), names.size());
@@ -2131,7 +2153,6 @@ inline query_filter_ex query_filter_ex_defaults() {
 inline query_filter_ex query_filter_ex_of(const filter2d& f) {
     query_filter_ex x = query_filter_ex_defaults();
     x.exclude = f.raw.exclude;
-    x.exclude_entity = f.raw.exclude_entity;
     x.groups = f.raw_groups;
     x.sensors = f.raw.sensors;
     return x;
@@ -2140,7 +2161,6 @@ inline query_filter_ex query_filter_ex_of(const filter2d& f) {
 inline query_filter_ex query_filter_ex_of(const filter3d& f) {
     query_filter_ex x = query_filter_ex_defaults();
     x.exclude = f.raw.exclude;
-    x.exclude_entity = f.raw.exclude_entity;
     x.groups = f.raw.groups;
     x.sensors = f.raw.sensors;
     return x;
@@ -2349,6 +2369,45 @@ inline result<color> parse_color(std::string_view text) {
     return digits.size() == 8 ? hex_rgba(n) : hex(n);
 }
 
+class ctx;
+/// A save slot as a load menu shows it (Rust `SaveSlot`), from ctx::save_slots.
+class save_slot_info {
+public:
+    /// The slot, for load_world and delete_world.
+    std::string name;
+    /// The line of text it was saved with; empty for none.
+    std::string text;
+    /// When it was saved, in milliseconds since 1970 (UTC); empty if that isn't known.
+    std::optional<std::int64_t> saved_at_ms;
+    /// How long ago that was, in seconds; empty if that isn't known.
+    std::optional<double> seconds_ago;
+    /// How long it was played, in seconds; empty if that isn't known.
+    std::optional<double> playtime;
+    /// A newer version of the game made it: this one can't load it.
+    bool from_newer_version = false;
+    /// The save is damaged: it can only be deleted.
+    bool broken = false;
+    /// Whether load_world can load it: neither of the two.
+    bool loads() const { return !broken && !from_newer_version; }
+    /// The picture it was saved with, if there is one: a texture of its own at each call, so call it once, when the
+    /// menu opens, and give the texture back with ctx::free when it closes.
+    std::optional<texture> picture(ctx& c) const;
+private:
+    friend class ctx;
+    save_slot_info(std::shared_ptr<PonkoSaveSlots> list, std::size_t index) : list_(std::move(list)), index_(index) {
+        PonkoSaveSlot s{};
+        detail::check(ponko_save_slots_get(list_.get(), index, &s));
+        name = s.name;
+        text = s.text;
+        if (s.saved_at_ms >= 0) saved_at_ms = s.saved_at_ms;
+        if (s.seconds_ago >= 0) seconds_ago = s.seconds_ago;
+        if (s.playtime >= 0) playtime = s.playtime;
+        from_newer_version = s.from_newer_version;
+        broken = s.broken;
+    }
+    std::shared_ptr<PonkoSaveSlots> list_;
+    std::size_t index_;
+};
 /// What ctx::storage_load found.
 enum class stored {
     /// There is no such file, as on the first start (or the game keeps no files: no game::app_id).
@@ -2598,6 +2657,39 @@ template<class T> field_info<T> entity_field(const char* name, entity T::*m) {
     field_info<T> info = field(name, m);
     info.raw.kind = PONKO_FIELD_ENTITY;
     return info;
+}
+namespace detail {
+template<class T, class Read> std::vector<T> read_list(const std::vector<PonkoField>& fields, Read read) {
+    std::size_t count = 0;
+    check(read(fields.data(), fields.size(), sizeof(T), nullptr, std::size_t(0), &count));
+    std::vector<T> list(count);
+    if (count) check(read(fields.data(), fields.size(), sizeof(T), list.data(), list.size(), &count));
+    return list;
+}
+template<class T> std::vector<PonkoField> list_fields(std::initializer_list<field_info<T>> fields) {
+    std::vector<PonkoField> raw;
+    raw.reserve(fields.size());
+    for (const auto& f : fields) raw.push_back(f.raw);
+    return raw;
+}
+template<class T> std::vector<PonkoField> list_of_values() {
+    static_assert(!std::is_same<T, bool>::value, "std::vector<bool> has no array to read into: read a list of std::uint8_t or of structs");
+    return {{"", std::uint32_t(field_type<T>::value), 0}};
+}
+}
+/// Reads a list of plain structs from JSON text: `fields` describe `T`, as for world_view::reflect. What an entry
+/// leaves out keeps the value a new `T` has. `at` names the list inside the file ("waves", or "easy.waves" for one
+/// inside another object); null if the file is the list. Throws, naming the entry and the field, if one doesn't fit.
+template<class T> std::vector<T> read_list(const std::string& json, std::initializer_list<field_info<T>> fields, const char* at = nullptr) {
+    return detail::read_list<T>(detail::list_fields(fields), [&](const PonkoField* f, std::size_t n, std::size_t size, void* out, std::size_t room, std::size_t* count) {
+        return ponko_read_list(json.c_str(), at, f, n, size, out, room, count);
+    });
+}
+/// read_list for a list of single values: numbers, vec2 or color.
+template<class T> std::vector<T> read_list(const std::string& json, const char* at = nullptr) {
+    return detail::read_list<T>(detail::list_of_values<T>(), [&](const PonkoField* f, std::size_t n, std::size_t size, void* out, std::size_t room, std::size_t* count) {
+        return ponko_read_list(json.c_str(), at, f, n, size, out, room, count);
+    });
 }
 /// Where a game's time and allocations went: frame times, systems, your
 /// profile scopes, allocations, the slowest frames and warnings with advice.
@@ -3248,6 +3340,7 @@ protected:
         else if constexpr (std::is_same<T, character3d>::value) status = ponko_character3d_component(world, &id);
         else if constexpr (std::is_same<T, joint3d>::value) status = ponko_joint3d_component(world, &id);
         else if constexpr (std::is_same<T, joint2d>::value) status = ponko_joint2d_component(world, &id);
+        else if constexpr (std::is_same<T, surface>::value) status = ponko_surface_component(world, &id);
         else if constexpr (std::is_same<T, contact_modifier3d>::value) status = ponko_contact_modifier3d_component(world, &id);
         else if constexpr (std::is_same<T, vehicle3d>::value) status = ponko_vehicle3d_component(world, &id);
         else if constexpr (std::is_same<T, terrain_collider>::value) status = ponko_terrain_collider_component(world, &id);
@@ -3368,8 +3461,9 @@ protected:
         static_assert(!std::disjunction<std::is_same<detail::bare<Ts>, sprite>...>::value,
                       "sprite is not a query column: query transform2d (and your own components) instead");
         static_assert(!std::disjunction<std::is_same<detail::bare<Ts>, rigid_body>..., std::is_same<detail::bare<Ts>, collider>...,
-                                        std::is_same<detail::bare<Ts>, character2d>..., std::is_same<detail::bare<Ts>, joint2d>...>::value,
-                      "rigid_body, collider, character2d and joint2d are not query columns: use get/set (velocity is fine)");
+                                        std::is_same<detail::bare<Ts>, character2d>..., std::is_same<detail::bare<Ts>, joint2d>...,
+                                        std::is_same<detail::bare<Ts>, surface>...>::value,
+                      "rigid_body, collider, character2d, joint2d and surface are not query columns: use get/set (velocity is fine)");
         static_assert(!std::disjunction<std::is_same<detail::bare<Ts>, rigid_body3d>..., std::is_same<detail::bare<Ts>, collider3d>...,
                                         std::is_same<detail::bare<Ts>, character3d>..., std::is_same<detail::bare<Ts>, joint3d>...,
                                         std::is_same<detail::bare<Ts>, contact_modifier3d>...>::value,
@@ -5795,6 +5889,20 @@ enum class content : std::uint32_t { normal = 0, start = 1, end = 2, flex_start 
 /// Horizontal text alignment within a node: the shared ponko::text_align.
 using text_align = ponko::text_align;
 
+/// Where a node is pinned in its parent.
+enum class pin : std::uint32_t {
+    none = PONKO_UI_PIN_NONE, top_left = PONKO_UI_PIN_TOP_LEFT, top = PONKO_UI_PIN_TOP, top_right = PONKO_UI_PIN_TOP_RIGHT,
+    left = PONKO_UI_PIN_LEFT, center = PONKO_UI_PIN_CENTER, right = PONKO_UI_PIN_RIGHT,
+    bottom_left = PONKO_UI_PIN_BOTTOM_LEFT, bottom = PONKO_UI_PIN_BOTTOM, bottom_right = PONKO_UI_PIN_BOTTOM_RIGHT,
+};
+
+/// What the player uses, for the rules of UI files (`"touch"` and `"controller"` in `"when"`).
+enum class device : std::uint32_t {
+    /// For tree::set_device: whatever the player uses.
+    in_use = PONKO_UI_DEVICE_IN_USE,
+    pointer = PONKO_UI_DEVICE_POINTER, touch = PONKO_UI_DEVICE_TOUCH, controller = PONKO_UI_DEVICE_CONTROLLER,
+};
+
 /// A node's layout (Rust `ui_layout::Style`), built by chaining:
 /// `ui::layout().column().size(ui::percent(1), ui::points(40)).padding(8).gap(4)`.
 class layout {
@@ -5848,6 +5956,27 @@ public:
     layout& min_size(length width, length height) { c_.min_width = width; c_.min_height = height; return *this; }
     /// Largest width and height.
     layout& max_size(length width, length height) { c_.max_width = width; c_.max_height = height; return *this; }
+    /// Never narrower than this, in points.
+    layout& min_width(float w) { c_.min_width = points(w); return *this; }
+    /// Never lower than this, in points.
+    layout& min_height(float h) { c_.min_height = points(h); return *this; }
+    /// Never wider than this, in points: a page of text that stays easy to read in a wide window.
+    layout& max_width(float w) { c_.max_width = points(w); return *this; }
+    /// Never higher than this, in points.
+    layout& max_height(float h) { c_.max_height = points(h); return *this; }
+    /// As wide as the parent lets it: in a row, the room its neighbours leave.
+    layout& fill_width(bool on = true) { c_.fill_width = on; return *this; }
+    /// As high as the parent lets it: in a column, the room its neighbours leave.
+    layout& fill_height(bool on = true) { c_.fill_height = on; return *this; }
+    /// Out of the flow, at one place of its parent, inside the parent's padding: a clock in the top right corner,
+    /// a dialog in the middle. A screen's root is pinned in the window.
+    layout& pin(ui::pin p) { c_.pin = static_cast<std::uint32_t>(p); return *this; }
+    /// Moves a pinned node: `x` to the right and `y` down of its place, whatever it is pinned to.
+    layout& offset(float x, float y) { c_.offset = {x, y}; return *this; }
+    /// A pinned node or a screen's root goes to the edges of the window, also under a phone's notch; what is in it stays clear of that.
+    layout& bleed(bool on = true) { c_.bleed = on; return *this; }
+    /// Whether left and right change places in a language written from right to left, as they do by themselves: `false` for a map or the keys of a keyboard.
+    layout& mirrored(bool on) { c_.mirrored = on; return *this; }
     /// Width over height to keep when only one is set.
     layout& aspect_ratio(float width_over_height) { c_.aspect_ratio = width_over_height; return *this; }
     /// Outside space; `automatic()` margins absorb free space (to center a node).
@@ -6219,9 +6348,18 @@ public:
         else if constexpr (std::is_convertible_v<T, PonkoColor>) { c.kind = PONKO_UI_CELL_COLOR; c.color = value; }
         else if constexpr (std::is_convertible_v<T, PonkoTexture>) { c.kind = PONKO_UI_CELL_TEXTURE; c.texture = value; }
         else { c.kind = PONKO_UI_CELL_TEXT; text = texts_.size(); texts_.emplace_back(value); }
-        auto column = static_cast<std::size_t>(std::find(columns_.begin(), columns_.end(), name) - columns_.begin());
-        if (column == columns_.size()) columns_.push_back(name);
-        cells_.push_back({count_ - 1, column, c, text});
+        put(name, c, text);
+        return *this;
+    }
+    /// Fills a list in this row, as tree::fill does one of a screen: the quests of a day.
+    template <typename Items, typename F>
+    list_row& fill(const std::string& name, const Items& items, F&& row) {
+        auto inner = std::make_unique<list_row>();
+        for (const auto& item : items) { inner->next(); row(item, *inner); }
+        PonkoUiCell c{};
+        c.kind = PONKO_UI_CELL_ROWS;
+        put(name, c, lists_.size());
+        lists_.push_back(std::move(inner));
         return *this;
     }
     /// Says which item this is, by an id that no other row has: the focus stays on it when the order changes.
@@ -6229,11 +6367,35 @@ public:
 
 private:
     friend class tree;
-    struct value { std::size_t row, column; PonkoUiCell cell; std::size_t text; };
+    // `at`: which of texts_ or lists_ the cell has.
+    struct value { std::size_t row, column; PonkoUiCell cell; std::size_t at; };
     void next() { ++count_; }
+    void put(const std::string& name, const PonkoUiCell& c, std::size_t at) {
+        auto column = static_cast<std::size_t>(std::find(columns_.begin(), columns_.end(), name) - columns_.begin());
+        if (column == columns_.size()) columns_.push_back(name);
+        cells_.push_back({count_ - 1, column, c, at});
+    }
+    // For C; valid until this row changes.
+    const PonkoUiRows& raw() {
+        names_.clear();
+        for (const auto& column : columns_) names_.push_back(column.c_str());
+        flat_.assign(names_.size() * count_, PonkoUiCell{});
+        for (const auto& v : cells_) {
+            PonkoUiCell c = v.cell;
+            if (c.kind == PONKO_UI_CELL_TEXT) c.text = texts_[v.at].c_str();
+            if (c.kind == PONKO_UI_CELL_ROWS) c.rows = &lists_[v.at]->raw();
+            flat_[v.row * names_.size() + v.column] = c;
+        }
+        raw_ = {names_.data(), names_.size(), flat_.data(), keys_.size() == count_ ? keys_.data() : nullptr, count_};
+        return raw_;
+    }
     std::vector<std::string> columns_, texts_;
     std::vector<value> cells_;
     std::vector<std::uint64_t> keys_;
+    std::vector<std::unique_ptr<list_row>> lists_;
+    std::vector<const char*> names_;
+    std::vector<PonkoUiCell> flat_;
+    PonkoUiRows raw_{};
     std::size_t count_ = 0;
 };
 
@@ -6673,20 +6835,21 @@ public:
     void fill(id screen, const std::string& name, const Items& items, F&& row) {
         list_row r;
         for (const auto& item : items) { r.next(); row(item, r); }
-        std::vector<const char*> names;
-        for (const auto& column : r.columns_) names.push_back(column.c_str());
-        std::vector<PonkoUiCell> cells(names.size() * r.count_);
-        for (auto [at_row, column, value, text] : r.cells_) {
-            if (value.kind == PONKO_UI_CELL_TEXT) value.text = r.texts_[text].c_str();
-            cells[at_row * names.size() + column] = value;
-        }
-        detail::check(ponko_ctx_ui_fill(raw_, target_, screen, name.c_str(), names.data(), names.size(), cells.data(),
-                                        r.keys_.size() == r.count_ ? r.keys_.data() : nullptr, r.count_));
+        const PonkoUiRows& rows = r.raw();
+        detail::check(ponko_ctx_ui_fill(raw_, target_, screen, name.c_str(), rows.columns, rows.column_count, rows.cells, rows.keys, rows.row_count));
     }
     /// In which row of a list the player used something since this system last ran: `if (auto i = ui.action_row(shop, "goods/buy")) buy(stock[*i]);`.
     std::optional<std::size_t> action_row(id screen, const std::string& name) const {
         std::int64_t row = -1; detail::check(ponko_ctx_ui_action_row(raw_, target_, screen, name.c_str(), &row));
         return row < 0 ? std::nullopt : std::optional<std::size_t>(static_cast<std::size_t>(row));
+    }
+    /// `action_row` for a list in the row of another one: the rows from the outer list's to the one it was in, none if
+    /// nothing was used. `if (auto at = ui.action_rows(log, "days/quests/claim"); !at.empty()) claim(days[at[0]].quests[at[1]]);`.
+    std::vector<std::size_t> action_rows(id screen, const std::string& name) const {
+        std::vector<std::size_t> rows(16);
+        std::size_t n = 0; detail::check(ponko_ctx_ui_action_rows(raw_, target_, screen, name.c_str(), rows.data(), rows.size(), &n));
+        rows.resize((std::min)(n, rows.size()));
+        return rows;
     }
     /// From which row to which the player dragged something since this system last ran, out of list `from` and onto a
     /// row of list `to`, which can be the same one: `if (auto d = ui.dropped_row(screen, "bag", "bag")) std::swap(bag[d->first], bag[d->second]);`.
@@ -6696,6 +6859,10 @@ public:
         if (a < 0) return std::nullopt;
         return std::pair(static_cast<std::size_t>(a), static_cast<std::size_t>(b));
     }
+    /// What the rules of UI files go by now (`"touch"` and `"controller"` in `"when"`).
+    ui::device device() const { std::uint32_t d = 0; detail::check(ponko_ctx_ui_device(raw_, target_, &d)); return static_cast<ui::device>(d); }
+    /// Has them go by `d`, whatever the player uses: a setting for a game that is played on a television.
+    void set_device(ui::device d) { detail::check(ponko_ctx_ui_set_device(raw_, target_, static_cast<std::uint32_t>(d))); }
     /// Gives this UI the theme of a file: its colours, its font and its named styles. A saved file changes the open screens.
     void load_theme(const std::string& path) { detail::check(ponko_ctx_ui_load_theme(raw_, target_, path.c_str())); }
     /// Gives a node the look of a named style of the theme, or of `primary` or `title`; an empty name takes it back.
@@ -7501,36 +7668,62 @@ struct action_binding {
     action_binding(ponko::wheel_axis a) : action_binding(wheel_axis(a)) {}
     ///@}
     /// Key `k` (a button, or 1 for an axis).
-    static action_binding key(ponko::key k) { return {{PONKO_ACTION_KEY, 0, static_cast<std::uint32_t>(k), 0, 0, 0, 0}}; }
+    static action_binding key(ponko::key k) { return of(PONKO_ACTION_KEY, 0, static_cast<std::uint32_t>(k), 0, 0, 0, 0); }
     /// Mouse button `b`.
-    static action_binding mouse(ponko::mouse b) { return {{PONKO_ACTION_MOUSE, 0, static_cast<std::uint32_t>(b), 0, 0, 0, 0}}; }
+    static action_binding mouse(ponko::mouse b) { return of(PONKO_ACTION_MOUSE, 0, static_cast<std::uint32_t>(b), 0, 0, 0, 0); }
     /// Button `b` of gamepad `p`.
-    static action_binding button(gamepad p, gamepad_button b) { return {{PONKO_ACTION_GAMEPAD_BUTTON, p.slot, static_cast<std::uint32_t>(b), 0, 0, 0, 0}}; }
+    static action_binding button(gamepad p, gamepad_button b) { return of(PONKO_ACTION_GAMEPAD_BUTTON, p.slot, static_cast<std::uint32_t>(b), 0, 0, 0, 0); }
     /// Two keys as an axis: `negative` -1, `positive` +1, both 0.
-    static action_binding keys(ponko::key negative, ponko::key positive) { return {{PONKO_ACTION_KEYS, 0, static_cast<std::uint32_t>(negative), static_cast<std::uint32_t>(positive), 0, 0, 0}}; }
+    static action_binding keys(ponko::key negative, ponko::key positive) { return of(PONKO_ACTION_KEYS, 0, static_cast<std::uint32_t>(negative), static_cast<std::uint32_t>(positive), 0, 0, 0); }
     /// Axis `a` of gamepad `p`; values within `deadzone` of 0 read 0.
-    static action_binding axis(gamepad p, gamepad_axis a, float deadzone = 0.15f) { return {{PONKO_ACTION_GAMEPAD_AXIS, p.slot, static_cast<std::uint32_t>(a), 0, 0, 0, deadzone}}; }
+    static action_binding axis(gamepad p, gamepad_axis a, float deadzone = 0.15f) { return of(PONKO_ACTION_GAMEPAD_AXIS, p.slot, static_cast<std::uint32_t>(a), 0, 0, 0, deadzone); }
     /// Four keys as a vector axis (WASD style): left, right, up, down.
-    static action_binding keys2(ponko::key left, ponko::key right, ponko::key up, ponko::key down) { return {{PONKO_ACTION_KEYS2, 0, static_cast<std::uint32_t>(left), static_cast<std::uint32_t>(right), static_cast<std::uint32_t>(up), static_cast<std::uint32_t>(down), 0}}; }
+    static action_binding keys2(ponko::key left, ponko::key right, ponko::key up, ponko::key down) { return of(PONKO_ACTION_KEYS2, 0, static_cast<std::uint32_t>(left), static_cast<std::uint32_t>(right), static_cast<std::uint32_t>(up), static_cast<std::uint32_t>(down), 0); }
     /// Stick `s` of gamepad `p` as a vector axis, with a radial `deadzone`.
-    static action_binding stick(gamepad p, ponko::stick s, float deadzone = 0.15f) { return {{PONKO_ACTION_GAMEPAD_STICK, p.slot, s == ponko::stick::left ? 0u : 1u, 0, 0, 0, deadzone}}; }
+    static action_binding stick(gamepad p, ponko::stick s, float deadzone = 0.15f) { return of(PONKO_ACTION_GAMEPAD_STICK, p.slot, s == ponko::stick::left ? 0u : 1u, 0, 0, 0, deadzone); }
     /// Two buttons of gamepad `p` as an axis: `negative` -1, `positive` +1, both 0.
-    static action_binding buttons(gamepad p, gamepad_button negative, gamepad_button positive) { return {{PONKO_ACTION_GAMEPAD_BUTTONS, p.slot, static_cast<std::uint32_t>(negative), static_cast<std::uint32_t>(positive), 0, 0, 0}}; }
+    static action_binding buttons(gamepad p, gamepad_button negative, gamepad_button positive) { return of(PONKO_ACTION_GAMEPAD_BUTTONS, p.slot, static_cast<std::uint32_t>(negative), static_cast<std::uint32_t>(positive), 0, 0, 0); }
     /// The d-pad of gamepad `p` as a vector axis.
-    static action_binding dpad(gamepad p) { return {{PONKO_ACTION_GAMEPAD_BUTTONS2, p.slot, PONKO_GAMEPAD_DPAD_LEFT, PONKO_GAMEPAD_DPAD_RIGHT, PONKO_GAMEPAD_DPAD_UP, PONKO_GAMEPAD_DPAD_DOWN, 0}}; }
+    static action_binding dpad(gamepad p) { return of(PONKO_ACTION_GAMEPAD_BUTTONS2, p.slot, PONKO_GAMEPAD_DPAD_LEFT, PONKO_GAMEPAD_DPAD_RIGHT, PONKO_GAMEPAD_DPAD_UP, PONKO_GAMEPAD_DPAD_DOWN, 0); }
     /// Touch gesture `g` as a button: a tap or a swipe for one frame, a long press, drag, pinch or
     /// rotation while it lasts.
-    static action_binding gesture(ponko::gesture g) { return {{PONKO_ACTION_GESTURE, 0, static_cast<std::uint32_t>(g), 0, 0, 0, 0}}; }
+    static action_binding gesture(ponko::gesture g) { return of(PONKO_ACTION_GESTURE, 0, static_cast<std::uint32_t>(g), 0, 0, 0, 0); }
     /// A gesture's amount this frame as a scalar axis, times `scale`.
-    static action_binding gesture_axis(ponko::gesture_axis a, float scale = 1.0f) { return {{PONKO_ACTION_GESTURE_AXIS, 0, static_cast<std::uint32_t>(a), 0, 0, 0, scale}}; }
+    static action_binding gesture_axis(ponko::gesture_axis a, float scale = 1.0f) { return of(PONKO_ACTION_GESTURE_AXIS, 0, static_cast<std::uint32_t>(a), 0, 0, 0, scale); }
     /// Digital step of the mouse's wheel.
-    static action_binding wheel(ponko::wheel_step w) { return {{PONKO_ACTION_WHEEL, 0, static_cast<std::uint32_t>(w), 0, 0, 0, 0}}; }
+    static action_binding wheel(ponko::wheel_step w) { return of(PONKO_ACTION_WHEEL, 0, static_cast<std::uint32_t>(w), 0, 0, 0, 0); }
     /// Scalar steps the wheel turned this frame, times `scale` (negative turns it round).
-    static action_binding wheel_axis(ponko::wheel_axis a, float scale = 1.0f) { return {{PONKO_ACTION_WHEEL_AXIS, 0, static_cast<std::uint32_t>(a), 0, 0, 0, scale}}; }
+    static action_binding wheel_axis(ponko::wheel_axis a, float scale = 1.0f) { return of(PONKO_ACTION_WHEEL_AXIS, 0, static_cast<std::uint32_t>(a), 0, 0, 0, scale); }
     /// Vector mouse movement as a speed, like a stick's: 1 at 1000 units a second, times `scale`. Multiply it by ctx::dt.
-    static action_binding mouse_motion(float scale = 1.0f, bool invert_x = false, bool invert_y = false) { return {{PONKO_ACTION_MOUSE_MOTION, 0, invert_x ? 1u : 0u, invert_y ? 1u : 0u, 0, 0, scale}}; }
+    static action_binding mouse_motion(float scale = 1.0f, bool invert_x = false, bool invert_y = false) { return of(PONKO_ACTION_MOUSE_MOTION, 0, invert_x ? 1u : 0u, invert_y ? 1u : 0u, 0, 0, scale); }
     /// Vector one-finger drag in window pixels, times `scale`.
-    static action_binding drag(float scale = 1.0f) { return {{PONKO_ACTION_DRAG, 0, 0, 0, 0, 0, scale}}; }
+    static action_binding drag(float scale = 1.0f) { return of(PONKO_ACTION_DRAG, 0, 0, 0, 0, 0, scale); }
+    /// Only once it has been down for `seconds`, until it is let go (Rust `ButtonBinding::Hold`). For buttons.
+    action_binding held(float seconds) const { action_binding b = *this; b.raw.press = PONKO_PRESS_HELD; b.raw.press_seconds = seconds; return b; }
+    /// Only the second of two quick presses (Rust `ButtonBinding::DoubleTap`). For buttons.
+    action_binding twice() const { action_binding b = *this; b.raw.press = PONKO_PRESS_TWICE; b.raw.press_seconds = 0; return b; }
+    /// Only while the button `other` is down: `action_binding::key(PONKO_KEY_S).with(PONKO_KEY_LEFT_CTRL)` (Rust
+    /// `ButtonBinding::Together`). For buttons; `other` is a plain one.
+    action_binding with(action_binding other) const {
+        action_binding b = *this;
+        b.raw.together = true;
+        b.raw.with_kind = other.raw.kind;
+        b.raw.with_pad = other.raw.pad;
+        b.raw.with_first = other.raw.first;
+        return b;
+    }
+private:
+    static action_binding of(PonkoActionSource kind, std::uint32_t pad, std::uint32_t first, std::uint32_t second, std::uint32_t third, std::uint32_t fourth, float scale) {
+        action_binding b;
+        b.raw.kind = kind;
+        b.raw.pad = pad;
+        b.raw.first = first;
+        b.raw.second = second;
+        b.raw.third = third;
+        b.raw.fourth = fourth;
+        b.raw.deadzone = scale;
+        return b;
+    }
 };
 
 /// A button, scalar axis, or vector axis with several alternative sources.
@@ -7554,9 +7747,11 @@ struct action {
     /// `Action::for_pad`). Write the bindings once, then install a copy per player.
     action for_pad(gamepad p) const {
         action a = *this;
-        for (auto& b : a.bindings)
+        for (auto& b : a.bindings) {
             if (b.kind == PONKO_ACTION_GAMEPAD_BUTTON || b.kind == PONKO_ACTION_GAMEPAD_AXIS || b.kind == PONKO_ACTION_GAMEPAD_STICK
                 || b.kind == PONKO_ACTION_GAMEPAD_BUTTONS || b.kind == PONKO_ACTION_GAMEPAD_BUTTONS2) b.pad = p.slot;
+            if (b.together && b.with_kind == PONKO_ACTION_GAMEPAD_BUTTON) b.with_pad = p.slot;
+        }
         return a;
     }
 private:
@@ -10178,6 +10373,19 @@ public:
     template<class T> result<void> try_load_json(const char* path, entity e) {
         return detail::attempt(ponko_ctx_load_json(raw_, path, e, id<T>()));
     }
+    /// Reads a list of plain structs from a JSON file in assets/ (waves, items, prices): ponko::read_list for a file.
+    /// Read it again when was_reloaded(path) says that the file changed.
+    template<class T> std::vector<T> load_list(const char* path, std::initializer_list<field_info<T>> fields, const char* at = nullptr) {
+        return detail::read_list<T>(detail::list_fields(fields), [&](const PonkoField* f, std::size_t n, std::size_t size, void* out, std::size_t room, std::size_t* count) {
+            return ponko_ctx_load_list(raw_, path, at, f, n, size, out, room, count);
+        });
+    }
+    /// load_list for a list of single values: numbers, vec2 or color.
+    template<class T> std::vector<T> load_list(const char* path, const char* at = nullptr) {
+        return detail::read_list<T>(detail::list_of_values<T>(), [&](const PonkoField* f, std::size_t n, std::size_t size, void* out, std::size_t room, std::size_t* count) {
+            return ponko_ctx_load_list(raw_, path, at, f, n, size, out, room, count);
+        });
+    }
     // Scenes and prefabs: worlds and entities kept as JSON under assets/.
     /// Replaces the world with the scene in assets/`path`; ids are kept.
     /// In a lockstep session call it from a sim system or setup, which every
@@ -10315,6 +10523,29 @@ public:
     void save_world(const char* slot) { detail::check(ponko_ctx_save_world(raw_, slot)); }
     /// Replaces the world with save slot `slot` (as load_scene does).
     void load_world(const char* slot) { detail::check(ponko_ctx_load_world(raw_, slot)); }
+    /// save_world with a line of text for the load menu and, with `picture`, a small picture of the world as the next
+    /// frame shows it, without the UI (Rust `Ctx::save_slot`). save_slots lists what was saved.
+    void save_slot(const char* slot, const char* text, bool picture = false) { detail::check(ponko_ctx_save_slot(raw_, slot, text, picture)); }
+    /// What every save_world from now on says about itself, as save_slot does for one (Rust `Storage::set_save_note`):
+    /// set it where the player gets to a new place, and an autosave has it too.
+    void set_save_note(const char* text, bool picture = false) { detail::check(ponko_ctx_set_save_note(raw_, text, picture)); }
+    /// The saves, the newest first, without reading a world (Rust `Storage::slots`).
+    std::vector<save_slot_info> save_slots() {
+        PonkoSaveSlots* list = nullptr;
+        detail::check(ponko_ctx_save_slots(raw_, &list));
+        const std::shared_ptr<PonkoSaveSlots> owner(list, ponko_save_slots_free);
+        std::vector<save_slot_info> slots;
+        const std::size_t count = ponko_save_slots_count(list);
+        slots.reserve(count);
+        for (std::size_t i = 0; i < count; ++i) slots.push_back(save_slot_info(owner, i));
+        return slots;
+    }
+    /// The newest save that can be loaded, for "Continue" (Rust `Storage::latest_slot`); empty if there is none.
+    std::optional<std::string> latest_save_slot() {
+        std::string name = detail::read_text([&](char* b, std::size_t c, std::size_t* n) { return ponko_ctx_latest_save_slot(raw_, b, c, n); });
+        if (name.empty()) return std::nullopt;
+        return name;
+    }
     /// Loads every old save (`*.json`) in the folder `folder` through the
     /// game's migrations, saves and loads each again, and returns how many
     /// loaded (Rust `Ctx::check_old_saves`). Throws naming every file that failed.
@@ -12860,6 +13091,12 @@ public:
     /// The size in pixels draw_text would cover with font `f` at `size`. Throws ponko::error for an unknown
     /// or freed font.
     vec2 measure_text(const char* text, font f, float size) { vec2 v{}; detail::check(ponko_ctx_measure_text_ex(raw_, text, f, size, &v)); return v; }
+    /// Where the place before byte `index` of the one-line `text` is, in pixels from its left edge: the caret of a text
+    /// field that the game draws itself (Rust `Graphics::text_caret`).
+    float text_caret(const char* text, font f, float size, std::size_t index) { float x = 0; detail::check(ponko_ctx_text_caret(raw_, text, f, size, index, &x)); return x; }
+    /// The byte index of the place between two characters nearest to `x` pixels from the left edge of the one-line
+    /// `text`: where a click puts the caret (Rust `Graphics::text_index_at`).
+    std::size_t text_index_at(const char* text, font f, float size, float x) { std::size_t index = 0; detail::check(ponko_ctx_text_index_at(raw_, text, f, size, x, &index)); return index; }
     /// Sets the fonts tried, in order, for characters `f` has no glyph for (Rust `set_font_fallbacks`); an
     /// empty list turns fallback off. Throws ponko::error for a font this game didn't load.
     void set_font_fallbacks(font f, const std::vector<font>& fallbacks) { detail::check(ponko_ctx_set_font_fallbacks(raw_, f, fallbacks.data(), fallbacks.size())); }
@@ -14024,6 +14261,21 @@ public:
         detail::check(ponko_ctx_physics3d_clear_terrain_rebuild(raw_));
         owner_->terrain_rebuild = nullptr;
     }
+    /// The name of what a query hit is made of there, for the sound and the hole, "" if nobody said (Rust
+    /// `Ctx::surface`): the entity's surface, else the material of the triangle, the layer painted on a
+    /// terrain, or the surface of what it is attached to.
+    const char* surface(const hit3d& hit) const {
+        std::uint32_t id = 0;
+        detail::check(ponko_ctx_surface3d(raw_, &hit, &id));
+        return ponko_surface_name(id);
+    }
+    /// The name of what a 2D query hit is made of: of a level's tiles, their class.
+    const char* surface(const ray_hit& hit) const {
+        std::uint32_t id = 0;
+        detail::check(ponko_ctx_surface(raw_, &hit, &id));
+        return ponko_surface_name(id);
+    }
+
     /// The closest collider a ray hits within `max_distance`.
     std::optional<hit3d> cast_ray3d(vec3 origin, vec3 direction, float max_distance, filter3d filter = {}) {
         const query_filter_ex f = query_filter_ex_of(filter);
@@ -15134,6 +15386,8 @@ public:
     game& msaa(std::uint32_t samples) { return check(ponko_game_msaa(raw_, samples)); }
     /// Fill the screen instead of opening a window.
     game& fullscreen(bool on) { return check(ponko_game_fullscreen(raw_, on)); }
+    /// Whether the player can change the window's size by its edges (default on).
+    game& resizable(bool on) { return check(ponko_game_resizable(raw_, on)); }
     /// Turns on the built-in spatial grid with cells `cell_size` wide, rebuilt from every transform2d at the
     /// start of each tick (ctx::spatial_*).
     game& spatial_grid(float cell_size) { return check(ponko_game_spatial_grid(raw_, cell_size)); }
@@ -15852,6 +16106,30 @@ inline entity spawn_scene_transform2d(ctx& c, const char* path, transform2d at) 
 }
 /// spawn_scene_transform2d at the position `at`.
 inline entity spawn_scene(ctx& c, const char* path, vec2 at) { return spawn_scene_transform2d(c, path, transform_at(at)); }
+inline std::optional<texture> save_slot_info::picture(ctx& c) const {
+    texture t{};
+    bool found = false;
+    detail::check(ponko_save_slots_picture(list_.get(), index_, c.raw(), &t, &found));
+    if (!found) return std::nullopt;
+    return t;
+}
+/// The entity that has the id `id` in the file of the level `root`, which spawn_scene or enter_level returned (Rust
+/// `SceneRoot::entity`); empty if the file has none, or it is gone by now. Throws if `root` is no level.
+inline std::optional<entity> scene_entity(ctx& c, entity root, std::uint64_t id) {
+    entity e = 0;
+    bool found = false;
+    detail::check(ponko_ctx_scene_entity(c.raw(), root, id, &e, &found));
+    if (!found) return std::nullopt;
+    return e;
+}
+/// The entities that came with the level `root` and are still there, in the file's order (Rust `SceneRoot::entities`).
+inline std::vector<entity> scene_entities(ctx& c, entity root) {
+    std::size_t count = 0;
+    detail::check(ponko_ctx_scene_entities(c.raw(), root, nullptr, 0, &count));
+    std::vector<entity> out(count);
+    if (count) detail::check(ponko_ctx_scene_entities(c.raw(), root, out.data(), out.size(), &count));
+    return out;
+}
 /// spawn_scene for a 3D level: `at` moves what is 3D in it.
 inline entity spawn_scene3d(ctx& c, const char* path, transform3d at) {
     entity root = 0;

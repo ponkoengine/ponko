@@ -159,6 +159,12 @@ ctx.ui.button(map, "").layout(town).radius(10.0);
 ctx.ui.label(map, "Old road").rotated(-0.6).layout(UiLayout::auto().pin(UiPin::Center));
 ```
 
+In C++ the words are those of `ponko::ui::layout`:
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:ui_pins}}
+```
+
 `hidden()` takes a node and its subtree out of layout, drawing, input and the
 accessibility tree; set the layout again without it to show the node.
 
@@ -941,6 +947,10 @@ ctx.ui.label(root, "Press [action=jump] to jump, hold [action=dash] to dash").ri
 let sign = ctx.ui.label(ctx.ui.world_layer(), "[action=use] Open").rich();
 sign.pin_to(door, vec3(0.0, 2.4, 0.0));
 # }
+```
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:ui_action_hints}}
 ```
 
 The picture is the key of the player's keyboard or the button of their

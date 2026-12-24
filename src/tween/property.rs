@@ -178,7 +178,7 @@ pub(super) fn between(step: &Step, start: TweenValue, k: f32) -> TweenValue {
 macro_rules! color_of {
     ($world:expr, $e:expr, |$c:ident| $body:expr) => {
         color_of!($world, $e, |$c| $body;
-            crate::d2::Sprite, crate::skeleton2d::Skeleton, crate::tilemap::TileMap,
+            crate::d2::Sprite, crate::d2::Text, crate::skeleton2d::Skeleton, crate::tilemap::TileMap,
             crate::d2::PointLight, crate::d2::SpotLight, crate::d2::DirectionalLight;
             crate::render::Model, crate::d3::PointLight, crate::d3::SpotLight,
             crate::d3::Text, crate::d3::Line, crate::d3::Decal)

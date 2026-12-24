@@ -4,17 +4,16 @@ use std::ffi::c_char;
 use crate::ctx::{ctx_access, ctx_access_calling_back, out, text};
 use crate::types::{PonkoEntity, PonkoTransform2D, PonkoVec2, to_c};
 use crate::{
-    PonkoCtx, PonkoRayHit, PonkoStatus, PonkoTransform3D, PonkoVec3, boundary, engine_error, invalid, invalid_owned,
+    PonkoCtx, PonkoExcluded, PonkoRayHit, PonkoStatus, PonkoTransform3D, PonkoVec3, boundary, engine_error, invalid,
+    invalid_owned,
 };
 
 /// Which colliders a filtered 2D query sees; zero initialization selects solids only.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PonkoQueryFilter2D {
-    /// Look through `exclude_entity` when true.
-    pub exclude: bool,
-    /// Entity ignored when `exclude` is true.
-    pub exclude_entity: u64,
+    /// What it looks through (`ponko_excluded_add`).
+    pub exclude: PonkoExcluded,
     /// Include sensors as well as solids.
     pub sensors: bool,
 }
@@ -23,7 +22,7 @@ pub struct PonkoQueryFilter2D {
 impl PonkoQueryFilter2D {
     fn into_engine(self) -> ponko::d2::QueryFilter {
         ponko::d2::QueryFilter {
-            exclude: self.exclude.then(|| ponko_ecs::Entity::from_bits(self.exclude_entity)),
+            exclude: self.exclude.to_engine(),
             layers: Default::default(),
             sensors: self.sensors,
         }
@@ -243,6 +242,83 @@ pub unsafe extern "C" fn ponko_ctx_spawn_scene(
     let at: ponko::d2::Transform = to_c(at);
     // SAFETY: forwarded caller contract.
     unsafe { spawn_scene(ctx, path, at.into(), out_root) }
+}
+
+/// The entity that has the id `id` in the file of the level `root`, which
+/// `ponko_ctx_spawn_scene` or `ponko_ctx_enter_level` returned (Rust
+/// `SceneRoot::entity`). `*out_found` is false if the file has no such
+/// entity, or it is gone by now.
+/// ```
+/// let (mut e, mut found) = (0, true);
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_scene_entity(std::ptr::null_mut(), 0, 1, &mut e, &mut found) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; the outputs writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_scene_entity(
+    ctx: *mut PonkoCtx,
+    root: u64,
+    id: u64,
+    out_entity: *mut u64,
+    out_found: *mut bool,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            if out_entity.is_null() || out_found.is_null() {
+                return Err(invalid("output is null"));
+            }
+            let found = scene_root(c, root)?.entity(id).filter(|&e| c.world.is_alive(e));
+            out_found.write(found.is_some());
+            out(out_entity, found.map_or(0, |e| e.to_bits()))
+        })
+    })
+}
+
+/// The entities that came with the level `root` and are still there, in the
+/// file's order (Rust `SceneRoot::entities`). The first `capacity` are
+/// written and `*out_count` is how many there are.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_scene_entities(std::ptr::null_mut(), 0, std::ptr::null_mut(), 0, &mut 0) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `entities` writable for `capacity` values (or null
+/// with capacity 0); `out_count` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_scene_entities(
+    ctx: *mut PonkoCtx,
+    root: u64,
+    entities: *mut u64,
+    capacity: usize,
+    out_count: *mut usize,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            if out_count.is_null() || (entities.is_null() && capacity > 0) {
+                return Err(invalid("output is null"));
+            }
+            let mut count = 0;
+            for e in scene_root(c, root)?.entities().filter(|&e| c.world.is_alive(e)) {
+                if count < capacity {
+                    entities.add(count).write(e.to_bits());
+                }
+                count += 1;
+            }
+            out(out_count, count)
+        })
+    })
+}
+
+fn scene_root(c: &ponko::prelude::Ctx, root: u64) -> Result<&ponko::prelude::SceneRoot, crate::Failure> {
+    c.world
+        .get::<ponko::prelude::SceneRoot>(ponko_ecs::Entity::from_bits(root))
+        .ok_or_else(|| {
+            crate::error(
+                PonkoStatus::PONKO_NOT_FOUND,
+                "the entity is not the root of a spawned level",
+            )
+        })
 }
 
 /// `ponko_ctx_spawn_scene` for a 3D level: `at` moves what is 3D in it.

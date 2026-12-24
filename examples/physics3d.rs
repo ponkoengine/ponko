@@ -6,7 +6,8 @@
 //!
 //! The mouse looks, WASD walks, Shift runs, Space jumps; left click shoves
 //! the crate you're looking at, right click drops a new crate where you
-//! look. A controller plays it as well. Escape opens the menu, with the
+//! look. What you hit sheds splinters, grit or grass, by its surface. A
+//! controller plays it as well. Escape opens the menu, with the
 //! speed of the view and its inversion.
 
 #[cfg(feature = "3d")]
@@ -43,8 +44,13 @@ fn build_world(ctx: &mut Ctx) {
     let look = grass(ctx);
     ctx.scene3d.sky.land_color = Color::hex(0x356228); // the grass goes on to the horizon
     let tile = ctx.gfx.create_terrain_tile(&heights, SIZE, look);
-    ctx.world
-        .spawn((Transform::at(corner), tile, RigidBody::fixed(), Collider::mesh(ground)));
+    ctx.world.spawn((
+        Transform::at(corner),
+        tile,
+        RigidBody::fixed(),
+        Collider::mesh(ground),
+        Surface::new("grass"),
+    ));
 
     // Stairs: fixed boxes 0.25 m higher each.
     let stone = ctx.gfx.create_material(MaterialDesc::color(Color::hex(0x9A948A)));
@@ -60,6 +66,7 @@ fn build_world(ctx: &mut Ctx) {
             Model::new(block),
             RigidBody::fixed(),
             Collider::cuboid(Vec3::ONE), // as large as the transform's scale
+            Surface::new("stone"),
         ));
     }
 
@@ -73,6 +80,7 @@ fn build_world(ctx: &mut Ctx) {
             RigidBody::dynamic(),
             Collider::cuboid(Vec3::ONE).density(150.0).friction(0.7),
             Velocity::default(),
+            Surface::new("wood"),
         ));
     }
 
@@ -131,18 +139,46 @@ fn walk(ctx: &mut Ctx) {
 
 // ANCHOR: queries
 /// Left click shoves whatever is in front of the eye, up to 30 m away.
-fn shove(ctx: &mut Ctx) {
+fn shove(ctx: &mut Ctx) -> Option<Hit> {
     let me = ctx.world.resource::<Player>().id;
     let (eye, forward) = (ctx.scene3d.camera.position, ctx.scene3d.camera.rotation * Vec3::NEG_Z);
     let filter = QueryFilter::default().exclude(me);
-    if let Some(hit) = ctx.physics3d.cast_ray(eye, forward, 30.0, filter)
-        && let Some(mass) = ctx.physics3d.mass(hit.entity)
-    {
+    let hit = ctx.physics3d.cast_ray(eye, forward, 30.0, filter)?;
+    if let Some(mass) = ctx.physics3d.mass(hit.entity) {
         ctx.physics3d
             .apply_impulse_at(hit.entity, forward * mass * 6.0, hit.point);
     }
+    Some(hit)
 }
 // ANCHOR_END: queries
+
+// ANCHOR: chips
+/// Bits of what was hit fly off: splinters, grit or blades of grass.
+fn chips(ctx: &mut Ctx, hit: &Hit) {
+    let (color, count, size) = match ctx.surface(hit).as_str() {
+        "wood" => (Color::hex(0xE0B070), 26, 0.05),
+        "stone" => (Color::hex(0xD8D4CC), 40, 0.04),
+        "grass" => (Color::hex(0x4F8A2C), 34, 0.03),
+        _ => return,
+    };
+    let bits = ParticleSettings::default()
+        .with_rate(0.0)
+        .with_burst(count)
+        .with_lifetime(0.4, 0.9)
+        .with_speed(1.5, 4.5)
+        .with_shape(ParticleShape::Cone { angle: 0.7 })
+        .with_gravity(vec3(0.0, -9.81, 0.0))
+        .with_size(size, size * 2.0)
+        .with_rotation(0.0, std::f32::consts::TAU)
+        .with_colors([color, color.with_alpha(0.0)]);
+    let out = Quat::from_rotation_arc(Vec3::Y, hit.normal);
+    ctx.world.spawn((
+        Transform::at(hit.point).rotated(out),
+        ParticleEmitter::new(bits),
+        Lifetime::seconds(1.0),
+    ));
+}
+// ANCHOR_END: chips
 
 // ANCHOR: shape_queries
 /// Right click drops a crate where a 1 m box pushed from the eye would stop
@@ -174,6 +210,7 @@ fn drop_crate(ctx: &mut Ctx) {
         RigidBody::dynamic(),
         Collider::cuboid(size).density(150.0).friction(0.7),
         Velocity::default(),
+        Surface::new("wood"),
     ));
 }
 // ANCHOR_END: shape_queries
@@ -188,7 +225,9 @@ fn eyes(ctx: &mut Ctx) {
         return; // the menu is open
     }
     if ctx.input.action_pressed("shove") {
-        shove(ctx);
+        if let Some(hit) = shove(ctx) {
+            chips(ctx, &hit);
+        }
         // The shove throws the view up a little.
         let eyes = ctx.world.resource_mut::<FirstPersonCamera>();
         eyes.kick(1.5f32.to_radians(), 0.2);

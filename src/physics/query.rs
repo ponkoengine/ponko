@@ -7,7 +7,8 @@ use rapier2d::parry::query::ShapeCastOptions;
 use rapier2d::prelude as rp;
 
 use super::{MAX_POLYGON_POINTS, Physics, Shape, from_rp, groups_to_rp, to_rp};
-use crate::collision::{SeenLayers, capsule_half_line};
+use crate::collision::{Excluded, SeenLayers, SurfaceAt, SurfaceId, capsule_half_line};
+use crate::ctx::Ctx;
 use glam::Vec2;
 use ponko_ecs::Entity;
 
@@ -25,8 +26,9 @@ use ponko_ecs::Entity;
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct QueryFilter {
-    /// An entity to look through (the one asking, usually).
-    pub exclude: Option<Entity>,
+    /// The entities it looks through (the one asking, usually): add them with
+    /// [`exclude`](Self::exclude) and [`exclude_tree`](Self::exclude_tree).
+    pub exclude: Excluded,
     /// The layers it sees: all of them by default.
     pub layers: SeenLayers,
     /// Sees sensors as well.
@@ -34,13 +36,28 @@ pub struct QueryFilter {
 }
 
 impl QueryFilter {
-    /// Looking through `entity`.
+    /// Looking through `entity` as well: up to eight of them add up. To look
+    /// through more, put them on a [layer](Self::layers) of their own.
     #[must_use]
-    pub fn exclude(self, entity: Entity) -> Self {
-        Self {
-            exclude: Some(entity),
-            ..self
-        }
+    pub fn exclude(mut self, entity: Entity) -> Self {
+        self.exclude.add(entity, false);
+        self
+    }
+    /// Looking through `entity` and everything attached to it: a player with
+    /// the gun in their hand. What is attached is as of the last physics step.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// /// What is in front of the player, who holds a gun.
+    /// fn aimed_at(ctx: &Ctx, player: Entity, eye: Vec2, ahead: Vec2) -> Option<Entity> {
+    ///     let filter = ponko::d2::QueryFilter::default().exclude_tree(player);
+    ///     ctx.physics.cast_ray(eye, ahead, 1000.0, filter).map(|hit| hit.entity)
+    /// }
+    /// ```
+    #[must_use]
+    pub fn exclude_tree(mut self, entity: Entity) -> Self {
+        self.exclude.add(entity, true);
+        self
     }
     /// Seeing only colliders on the layers with these names. Takes
     /// [`CollisionGroups`](crate::collision::CollisionGroups) as well: what
@@ -82,6 +99,12 @@ pub struct RayHit {
     /// How far the ray or shape went before the hit (0 if it started out
     /// inside or touching it).
     pub distance: f32,
+}
+
+impl SurfaceAt for RayHit {
+    fn surface_in(&self, ctx: &Ctx) -> SurfaceId {
+        ctx.physics.surface(self.entity)
+    }
 }
 
 /// The nearest point of a collider to a point
@@ -149,15 +172,30 @@ pub(super) fn with_shape<R>(shape: &Shape, f: impl FnOnce(&dyn rp::Shape) -> R) 
 }
 
 impl Physics {
-    fn query_filter(&self, filter: QueryFilter) -> rp::QueryFilter<'static> {
+    /// Runs `query` with rapier's form of `filter`.
+    fn seen<R>(&self, filter: QueryFilter, query: impl FnOnce(rp::QueryFilter<'_>) -> R) -> R {
         let mut result = rp::QueryFilter::default().groups(groups_to_rp(self.layers.seen(filter.layers)));
         if !filter.sensors {
             result = result.exclude_sensors();
         }
-        if let Some(link) = filter.exclude.and_then(|entity| self.link(entity)) {
-            result = result.exclude_rigid_body(link.body);
+        if filter.exclude.entities().is_empty() {
+            return query(result);
         }
-        result
+        if let Some(one) = filter.exclude.single() {
+            if let Some(link) = self.link(one) {
+                result = result.exclude_rigid_body(link.body);
+            }
+            return query(result);
+        }
+        let sees = |_: rp::ColliderHandle, c: &rp::Collider| {
+            !filter.exclude.has(Entity::from_bits(c.user_data as u64), &self.kin)
+        };
+        query(result.predicate(&sees))
+    }
+
+    /// What `entity` is made of.
+    pub(crate) fn surface(&self, entity: Entity) -> SurfaceId {
+        (self.kin.surface(entity)).or(|| self.kin.surface_above(entity))
     }
 
     /// The closest collider a ray from `origin` towards `direction` hits
@@ -187,9 +225,9 @@ impl Physics {
             return None;
         }
         let ray = rp::Ray::new(to_rp(origin), to_rp(dir));
-        let (handle, hit) = self
-            .world
-            .cast_ray_and_get_normal(&ray, max_distance, true, self.query_filter(filter))?;
+        let (handle, hit) = self.seen(filter, |seen| {
+            self.world.cast_ray_and_get_normal(&ray, max_distance, true, seen)
+        })?;
         Some(RayHit {
             entity: self.entity_of(handle)?,
             point: origin + dir * hit.time_of_impact,
@@ -224,19 +262,18 @@ impl Physics {
             return;
         }
         let ray = rp::Ray::new(to_rp(origin), to_rp(dir));
-        for (handle, _, hit) in self
-            .world
-            .intersect_ray(ray, max_distance, true, self.query_filter(filter))
-        {
-            if let Some(entity) = self.entity_of(handle) {
-                out.push(RayHit {
-                    entity,
-                    point: origin + dir * hit.time_of_impact,
-                    normal: from_rp(hit.normal),
-                    distance: hit.time_of_impact,
-                });
+        self.seen(filter, |seen| {
+            for (handle, _, hit) in self.world.intersect_ray(ray, max_distance, true, seen) {
+                if let Some(entity) = self.entity_of(handle) {
+                    out.push(RayHit {
+                        entity,
+                        point: origin + dir * hit.time_of_impact,
+                        normal: from_rp(hit.normal),
+                        distance: hit.time_of_impact,
+                    });
+                }
             }
-        }
+        });
         out.sort_unstable_by(|a, b| {
             a.distance
                 .total_cmp(&b.distance)
@@ -287,9 +324,9 @@ impl Physics {
                     distance: 0.0,
                 });
             }
-            let (handle, hit) = self
-                .world
-                .cast_shape(&pose, to_rp(dir), s, options, self.query_filter(filter))?;
+            let (handle, hit) = self.seen(filter, |seen| {
+                self.world.cast_shape(&pose, to_rp(dir), s, options, seen)
+            })?;
             Some(RayHit {
                 entity: self.entity_of(handle)?,
                 point: from_rp(hit.witness1),
@@ -378,9 +415,11 @@ impl Physics {
         }
         let pose = rp::Pose::new(to_rp(center), rotation);
         with_shape(shape, |s| {
-            for (handle, _) in self.world.intersect_shape(pose, s, self.query_filter(filter)) {
-                out.extend(self.entity_of(handle));
-            }
+            self.seen(filter, |seen| {
+                for (handle, _) in self.world.intersect_shape(pose, s, seen) {
+                    out.extend(self.entity_of(handle));
+                }
+            });
         });
     }
 
@@ -399,9 +438,11 @@ impl Physics {
         if !point.is_finite() {
             return;
         }
-        for (handle, _) in self.world.intersect_point(to_rp(point), self.query_filter(filter)) {
-            out.extend(self.entity_of(handle));
-        }
+        self.seen(filter, |seen| {
+            for (handle, _) in self.world.intersect_point(to_rp(point), seen) {
+                out.extend(self.entity_of(handle));
+            }
+        });
     }
 
     /// Every entity whose collider overlaps the circle, into `out` (cleared
@@ -470,9 +511,9 @@ impl Physics {
         if !point.is_finite() || !in_range(max_distance) {
             return None;
         }
-        let (handle, projection) =
-            self.world
-                .project_point(to_rp(point), max_distance, true, self.query_filter(filter))?;
+        let (handle, projection) = self.seen(filter, |seen| {
+            self.world.project_point(to_rp(point), max_distance, true, seen)
+        })?;
         let nearest = from_rp(projection.point);
         Some(PointHit {
             entity: self.entity_of(handle)?,
@@ -537,17 +578,19 @@ impl Physics {
         filter: QueryFilter,
         mut f: impl FnMut(Penetration),
     ) {
-        for (handle, collider) in self.world.intersect_shape(*pose, shape, self.query_filter(filter)) {
-            let Some(entity) = self.entity_of(handle) else { continue };
-            if let Some(c) = scratch::contact(pose, shape, collider.position(), collider.shape()) {
-                f(Penetration {
-                    entity,
-                    point: from_rp(c.point2),
-                    normal: from_rp(c.normal2),
-                    depth: (-c.dist).max(0.0),
-                });
+        self.seen(filter, |seen| {
+            for (handle, collider) in self.world.intersect_shape(*pose, shape, seen) {
+                let Some(entity) = self.entity_of(handle) else { continue };
+                if let Some(c) = scratch::contact(pose, shape, collider.position(), collider.shape()) {
+                    f(Penetration {
+                        entity,
+                        point: from_rp(c.point2),
+                        normal: from_rp(c.normal2),
+                        depth: (-c.dist).max(0.0),
+                    });
+                }
             }
-        }
+        });
     }
 }
 

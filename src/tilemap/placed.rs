@@ -15,8 +15,9 @@ use super::{
 };
 use crate::ctx::Ctx;
 use crate::ecs::Transform2D;
-use crate::ecs_core::{ComponentId, World};
+use crate::ecs_core::World;
 use crate::reflect::NotSaved;
+use crate::reflect::parts::Part;
 
 /// The map an entity shows: a Tiled (`.tmj`, `.tmx`) or LDtk (`.ldtk`)
 /// file, with its top-left corner at the entity's
@@ -775,13 +776,16 @@ impl Ctx {
                     }
                     place.is_none()
                 });
-                for (transform, collider, of) in bodies {
-                    let same = |e: &Entity| ctx.world.get::<Collider>(*e) == Some(&collider);
-                    let kept = old.get_mut(&at_place(&transform)).and_then(|there| {
+                for body in bodies {
+                    let same = |e: &Entity| {
+                        let made_of = ctx.world.get::<crate::collision::Surface>(*e).map(|s| s.name);
+                        ctx.world.get::<Collider>(*e) == Some(&body.1) && made_of.unwrap_or_default() == body.2
+                    };
+                    let kept = old.get_mut(&at_place(&body.0)).and_then(|there| {
                         let i = there.iter().position(same)?;
                         Some(there.swap_remove(i))
                     });
-                    entities.push(kept.unwrap_or_else(|| ctx.spawn_level_body(transform, collider, of)));
+                    entities.push(kept.unwrap_or_else(|| ctx.spawn_level_body(body)));
                 }
                 for e in old.into_values().flatten() {
                     ctx.world.despawn(e);
@@ -908,11 +912,18 @@ pub(crate) fn follow_maps(ctx: &mut Ctx) {
     }
 }
 
-/// Whether component `id` of an entity with these `components` is made again
-/// from its [`TileMapFile`]: a save needn't have it.
-pub(crate) fn comes_with_its_map(world: &World, id: ComponentId, components: &[ComponentId]) -> bool {
-    (world.component_id::<LevelRoot>() == Some(id) || world.component_id::<LevelCells>() == Some(id))
-        && (world.component_id::<TileMapFile>()).is_some_and(|map| components.contains(&map))
+// Made again from the entity's [`TileMapFile`]: a save needn't have them.
+::inventory::submit! {
+    Part::MadeAgain {
+        component: World::component_id::<LevelRoot>,
+        by: World::component_id::<TileMapFile>,
+    }
+}
+::inventory::submit! {
+    Part::MadeAgain {
+        component: World::component_id::<LevelCells>,
+        by: World::component_id::<TileMapFile>,
+    }
 }
 
 /// Takes what was spawned for the map at `root` out of the world.

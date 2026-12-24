@@ -52,9 +52,9 @@ static void query(PonkoCtx* ctx, void* user) {
     bool found = false; PonkoRayHit hit = {0};
     CHECK(ponko_ctx_cast_ray_filtered(ctx, (PonkoVec2){0, 0}, (PonkoVec2){1, 0}, 100, filter, &found, &hit) == PONKO_OK);
     CHECK(found && ponko_entity_bits(hit.entity) == state->solid && fabsf(hit.distance - 9) < .001f && fabsf(hit.point.x - 9) < .001f && fabsf(hit.normal.x + 1) < .001f);
-    filter.exclude = true; filter.exclude_entity = state->solid;
+    CHECK(ponko_excluded_add(&filter.exclude, state->solid, false) == PONKO_OK);
     CHECK(ponko_ctx_cast_ray_filtered(ctx, (PonkoVec2){0, 0}, (PonkoVec2){1, 0}, 100, filter, &found, &hit) == PONKO_OK && !found);
-    filter.exclude = false; filter.sensors = true;
+    filter.exclude.count = 0; filter.sensors = true;
     CHECK(ponko_ctx_cast_ray_filtered(ctx, (PonkoVec2){0, 0}, (PonkoVec2){1, 0}, 100, filter, &found, &hit) == PONKO_OK && found && fabsf(hit.distance - 4) < .001f);
     size_t count = 99;
     CHECK(ponko_ctx_overlap_ball(ctx, (PonkoVec2){5, 0}, 1, filter, NULL, 0, &count) == PONKO_OK && count == 1);

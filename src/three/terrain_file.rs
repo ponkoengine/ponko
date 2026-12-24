@@ -18,7 +18,9 @@
 //! textures, each repeating every `size` world units, and `weights` are
 //! RGBA PNGs over the whole tile saying how much of each layer shows where
 //! (red, green, blue and alpha of the first image are layers 0 to 3, of the
-//! second 4 to 7). Without layers the tile is drawn with the default
+//! second 4 to 7). What a layer is made of for a shot or a step
+//! ([`Ctx::surface`](crate::ctx::Ctx::surface)) is its `"surface"`, or else the
+//! name of its texture: `grass.png` is `"grass"`. Without layers the tile is drawn with the default
 //! material. Names are relative to the file.
 
 use glam::{Vec2, Vec3};
@@ -73,6 +75,8 @@ pub(crate) struct LayerJson {
     pub texture: String,
     #[serde(default = "layer_size")]
     pub size: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surface: Option<String>,
 }
 
 /// A terrain file read: its JSON, its heights as stored (0 is `low`,
@@ -142,6 +146,8 @@ struct FileTile {
     heights: std::sync::Arc<[f32]>,
     #[cfg(feature = "physics3d")]
     size: f32,
+    #[cfg(feature = "physics3d")]
+    surfaces: crate::d3::Surfaces,
 }
 
 /// The tiles made from terrain files, so a scene loaded again gets the
@@ -183,6 +189,8 @@ pub(crate) fn note_tile(ctx: &mut Ctx, path: &str, corner: Vec3, built: &Built, 
             heights: data.world_heights().into(),
             #[cfg(feature = "physics3d")]
             size: data.json.size,
+            #[cfg(feature = "physics3d")]
+            surfaces: data.surfaces(),
         },
     );
 }
@@ -351,8 +359,8 @@ fn give_collider(ctx: &mut Ctx, e: Entity, tile: TerrainTile) {
     let Some(file) = ctx.gfx.files3d.terrain_files.tiles.get(&tile) else {
         return;
     };
-    let (heights, size) = (file.heights.clone(), file.size);
-    let mesh = ctx.physics3d.heightfield(&heights, size);
+    let ground = crate::d3::CollisionMeshData::heightfield(&file.heights, file.size);
+    let mesh = ctx.physics3d.add_mesh(&ground.made_of(file.surfaces.clone()));
     if let Some(c) = ctx.world.get_mut::<crate::d3::TerrainCollider>(e) {
         c.mesh = mesh;
     }
@@ -483,6 +491,17 @@ impl TerrainJson {
 }
 
 impl TerrainData {
+    /// What its layers are made of, where each shows.
+    #[cfg(feature = "physics3d")]
+    pub(crate) fn surfaces(&self) -> crate::d3::Surfaces {
+        let name = |layer: &LayerJson| {
+            let file = std::path::Path::new(&layer.texture).file_stem();
+            let file = file.and_then(|name| name.to_str()).unwrap_or_default();
+            layer.surface.as_deref().unwrap_or(file).into()
+        };
+        crate::d3::Surfaces::painted(self.json.layers.iter().map(name).collect(), self.side, &self.weights)
+    }
+
     /// The heights in world units, as `create_terrain_tile` takes them.
     pub(crate) fn world_heights(&self) -> Vec<f32> {
         let (low, span) = (self.json.low, self.json.high - self.json.low);

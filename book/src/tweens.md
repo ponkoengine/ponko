@@ -45,7 +45,7 @@ ctx.world.tween(lamp, Tween::field("PointLight.intensity", 5.0).seconds(0.5));
 | `move_to(place)`, `move_by(way)` | The position: `vec2` in 2D, `vec3` in 3D |
 | `rotate_to(rotation)`, `rotate_by(turn)` | An angle in 2D. In 3D a `Quat`, an angle about the up axis (a door), or an axis as long as the angle |
 | `scale(size)` | The scale: a number, or a vector |
-| `color(tint)`, `alpha(a)` | The colour, and how see-through it is, of a sprite, a model, a light, a tile map, a 2D skeleton, a 3D text, line or decal |
+| `color(tint)`, `alpha(a)` | The colour, and how see-through it is, of a sprite, a model, a light, a text in the world, a tile map, a 2D skeleton, a 3D line or decal |
 | `field("Health.shield", to)` | Any number, vector or colour of a component a scene file can hold, yours too |
 | `material("roughness", to)` | A value of the `ModelMaterial` a model wears, for all that wear it |
 | `value(from, to, \|c: &mut Lamp, v\| ..)` | Whatever your closure sets in a component |

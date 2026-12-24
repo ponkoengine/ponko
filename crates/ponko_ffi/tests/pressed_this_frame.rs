@@ -20,6 +20,7 @@ unsafe fn pressed(ctx: *mut PonkoCtx, threshold: f32) -> Vec<PonkoActionBinding>
         third: 0,
         fourth: 0,
         deadzone: 0.0,
+        ..Default::default()
     }; 16];
     let mut count = 0;
     assert_eq!(
@@ -140,6 +141,7 @@ fn a_short_buffer_keeps_the_first_and_reports_the_full_count() {
             third: 0,
             fourth: 0,
             deadzone: 0.0,
+            ..Default::default()
         }; 3];
         assert_eq!(
             ponko_ctx_pressed_this_frame(ctx, 0.0, two.as_mut_ptr(), 2, &mut count),
@@ -172,6 +174,7 @@ fn bad_arguments_are_errors() {
             third: 0,
             fourth: 0,
             deadzone: 0.0,
+            ..Default::default()
         }];
         assert_eq!(
             ponko_ctx_pressed_this_frame(null_mut(), 0.0, one.as_mut_ptr(), 1, &mut count),
