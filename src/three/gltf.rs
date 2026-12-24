@@ -203,7 +203,7 @@ pub(crate) struct LoadedMaterial {
     pub double_sided: bool,
     /// The custom shader's values from the material's extras
     /// (`ponko:params`), if it has them (see `material_extras`).
-    pub custom: Option<[glam::Vec4; 4]>,
+    pub custom: Option<Vec<super::material_extras::Param>>,
     /// The custom shader its extras name (`ponko:shader`), as an asset name.
     pub shader: Option<String>,
     /// `KHR_materials_unlit`.
@@ -1473,7 +1473,7 @@ fn read_materials(
             .map_or(&serde_json::Value::Null, |i| &json["materials"][i]["extras"]);
         let (custom, shader) = match super::material_extras::CustomExtras::read(extras) {
             Ok(Some(c)) => (
-                Some(c.custom()),
+                Some(c.params),
                 c.shader.map(|s| crate::tilemap::resolve_relative_asset(name, &s)),
             ),
             Ok(None) => (None, None),

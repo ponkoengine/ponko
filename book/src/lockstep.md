@@ -314,8 +314,8 @@ stays deterministic.
 
 1. The host checks that the joiner receives at its address (over UDP: a
    cookie it has to send back, see [forged hellos](security.md#forged-hellos)),
-   welcomes it into a free slot and, at the end of the
-   next tick it runs, **captures** the state before tick `C`: the world's
+   welcomes it into a free slot and, at the end of a
+   tick it runs, **captures** the state before tick `C`: the world's
    hash, its reflected components and resources (`World::save`, the same
    as a saved game) and its **arrangement** (`World::save_arrangement`:
    the order queries visit entities in and the ids the next spawns get, so
@@ -324,6 +324,12 @@ stays deterministic.
    [large worlds](storage.md#large-worlds)) is taken on the game thread;
    the save, the hash's components, encoding and compression run on a
    background job.
+   In a game with [physics](physics.md) the host first says in its input for
+   the tick before `C` that **everybody makes the bodies again** after it, from
+   the components. The joiner has only the components, so all of them go on
+   from the same bodies, platforms, characters and joints included. Nobody
+   sees it but for this: what touches is reported as `CollisionStarted` once
+   more, sleeping bodies wake up, and a heap may settle by a hair.
 2. From `C` on, the host **keeps every input** of every player until the
    joiner has them. The session goes on meanwhile: nobody waits for a join.
 3. The state travels in chunks of up to 1,370 bytes, at most 256 in
@@ -381,10 +387,10 @@ its `restore` puts it back, and the engine sends that in place of the
 world. The world's hash is still checked after `restore`.
 
 What the engine's capture doesn't carry, so a joining game must not depend
-on it: events sent in the tick before `C` and not yet read, physics state
-(the bodies are rebuilt from the components, so a simulation with
-`physics` should send its own state through a `JoinState` or accept that
-its contacts start over), `Changed` / `Added` filters (every component
+on it: events sent in the tick before `C` and not yet read, what the game
+set on `ctx.physics` and `ctx.physics3d` itself while it ran (another gravity,
+a pause; the [bodies](#how-a-join-works) are the same for everybody), `Changed`
+/ `Added` filters (every component
 counts as seen when the joiner starts), state kept in systems
 (`Local`-style closures), [components that aren't
 reflected](scenes.md#engine-components-a-save-leaves-out), and what the

@@ -1,0 +1,16 @@
+{
+  "bindings": {
+    "move": {
+      "Axis2": [
+        { "Keys": { "left": "A", "right": "D", "up": "W", "down": "S" } },
+        { "Keys": { "left": "Left", "right": "Right", "up": "Up", "down": "Down" } },
+        { "Gamepad": { "pad": "any", "stick": "Left", "deadzone": 0.15 } }
+      ]
+    },
+    "attack": { "Button": [{ "Mouse": "Left" }, { "Key": "J" }, { "Gamepad": { "pad": "any", "button": "West" } }] },
+    "roll": { "Button": [{ "Key": "Space" }, { "Mouse": "Right" }, { "Gamepad": { "pad": "any", "button": "South" } }] },
+    "use": { "Button": [{ "Key": "E" }, { "Key": "Enter" }, { "Gamepad": { "pad": "any", "button": "North" } }] },
+    "drink": { "Button": [{ "Key": "Q" }, { "Gamepad": { "pad": "any", "button": "East" } }] },
+    "pause": { "Button": [{ "Key": "Escape" }, { "Key": "P" }, { "Gamepad": { "pad": "any", "button": "Start" } }] }
+  }
+}

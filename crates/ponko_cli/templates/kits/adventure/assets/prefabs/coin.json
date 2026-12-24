@@ -1,0 +1,16 @@
+{
+  "format": "ponko-prefab",
+  "version": 2,
+  "entities": [
+    { "entity": 0, "components": {
+      "Transform3D": {"position": [0.0, 0.0, 0.0]},
+      "Pickup": {"kind": "Coin"}
+    } },
+    { "entity": 1, "components": {
+      "EntityName": "Picture",
+      "Transform3D": {},
+      "Attached3D": {"to": 0, "offset": {"position": [0.0, 0.3, 0.0], "scale": [1.1, 1.1, 1.1]}},
+      "Model": {"mesh": "models/coin.glb"}
+    } }
+  ]
+}

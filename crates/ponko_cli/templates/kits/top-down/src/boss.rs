@@ -74,8 +74,8 @@ fn think(ctx: &mut Ctx) {
         let (spores, landed) = (slime.spores, slime.landed);
         land(ctx, e, at, spores, landed);
         if angry && landed % 2 == 0 {
-            waves::arrive(ctx, "prefabs/slime.json", at + vec2(40.0, 20.0));
-            waves::arrive(ctx, "prefabs/slime.json", at + vec2(-40.0, 20.0));
+            waves::arrive(ctx, "prefabs/slime.json", at, vec2(40.0, 20.0));
+            waves::arrive(ctx, "prefabs/slime.json", at, vec2(-40.0, 20.0));
         }
     } else if slime.clock > 0.0 {
         velocity.linear = Vec2::ZERO;

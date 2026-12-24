@@ -1,0 +1,22 @@
+{
+  "format": "ponko-prefab",
+  "version": 2,
+  "entities": [
+    { "entity": 0, "components": {
+      "Transform3D": {"position": [0.0, 0.0, 0.0]},
+      "Pickup": {"kind": "Potion"}
+    } },
+    { "entity": 1, "components": {
+      "EntityName": "Picture",
+      "Transform3D": {},
+      "Attached3D": {"to": 0, "offset": {"position": [0.0, 0.15, 0.0]}},
+      "Model": {"mesh": "models/bottle_A_green.glb"}
+    } },
+    { "entity": 2, "components": {
+      "EntityName": "Glow",
+      "Transform3D": {},
+      "Attached3D": {"to": 0, "offset": {"position": [0.0, 0.7, 0.0]}},
+      "PointLight3D": {"color": {"r": 0.494, "g": 0.878, "b": 0.541, "a": 1.0}, "intensity": 3.0, "range": 3.0}
+    } }
+  ]
+}

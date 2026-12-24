@@ -272,7 +272,7 @@ pub fn compose_sprite_shader(user: &str) -> String {
     out.push_str(user);
     out.push_str("\n// ---- the engine's entry points\n");
     out.push_str(include_str!("render/sprite_entries.wgsl"));
-    out
+    crate::render::with_image_names(out)
 }
 
 /// The variant name in sprite shaders' diagnostics.

@@ -2047,6 +2047,7 @@ impl Graphics {
         }
         self.assets3d.shader_ids.release(id);
         self.forget_shader_name(super::ShaderKind::Material, id);
+        self.undeclare((super::ShaderKind::Material, id));
         self.asset_ledger.freed(crate::inventory::AssetClass::Shader, id);
         self.files3d.loaded_shaders.retain(|_, s| s.id != id);
         if self.files3d.terrain_shader == Some(Shader { id }) {
@@ -2223,24 +2224,28 @@ impl Graphics {
         id: u32,
         replace: bool,
     ) -> Result<(), Box<super::ShaderDiagnostic>> {
+        let kind = super::ShaderKind::Material;
+        let read = crate::shader_api::read_shader(name, kind, source)?;
         #[cfg(feature = "window")]
         crate::render::diagnose(
             name,
-            super::ShaderKind::Material,
+            kind,
             crate::render::FULL_MATERIAL_VARIANT,
-            &crate::render::compose_shader(source),
+            &crate::render::compose_shader(&read.source),
         )?;
+        let source = self.guarded_shader(read.source, kind);
         if let Some(renderer) = self.renderer.as_mut()
             && !self.headless
         {
             let slot = (id & INDEX_MASK) + 1;
             if replace {
-                renderer.replace_shader(slot, name, source)?;
+                renderer.replace_shader(slot, name, &source)?;
             } else {
-                renderer.create_shader(slot, name, source)?;
+                renderer.create_shader(slot, name, &source)?;
             }
         }
-        let _ = (name, source, id, replace);
+        let _ = (source, replace);
+        self.declare((kind, id), read.values);
         Ok(())
     }
 
@@ -2701,6 +2706,22 @@ impl Graphics {
                 let before = old
                     .and_then(|old| self.assets3d.material_descs.get(&old.id).copied())
                     .unwrap_or_default();
+                let shader = if m.custom.is_some() || m.shader.is_some() {
+                    self.extras_shader(path, m)
+                } else {
+                    before.shader
+                };
+                let custom = match &m.custom {
+                    None => before.custom,
+                    Some(params) => {
+                        let values = shader.map(|s| self.shader_values(s).clone()).unwrap_or_default();
+                        let (custom, problems) = super::material_extras::custom(params, &values);
+                        for problem in problems {
+                            super::gltf_ext::warn(&format!("{path}: material \"{}\": {problem}", m.name));
+                        }
+                        custom
+                    }
+                };
                 let mut desc = before;
                 desc.color = m.color;
                 desc.texture = texture(m.image);
@@ -2713,12 +2734,8 @@ impl Graphics {
                 desc.emissive_map = texture(m.emissive_map);
                 desc.blend = m.blend;
                 desc.double_sided = m.double_sided;
-                desc.custom = m.custom.unwrap_or(before.custom);
-                desc.shader = if m.custom.is_some() || m.shader.is_some() {
-                    self.extras_shader(path, m)
-                } else {
-                    before.shader
-                };
+                desc.custom = custom;
+                desc.shader = shader;
                 desc.unlit = m.unlit;
                 desc.layers = m.layers.with_maps(m.layer_maps.map(texture));
                 desc.texture_transform = m.texture_transform;

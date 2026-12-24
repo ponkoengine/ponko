@@ -24,6 +24,7 @@ accept one it lists.
 | [`ponko new`](#ponko-new) | Makes a game project from a template |
 | [`ponko editor`](#ponko-editor) | Makes and edits games: projects, levels, assets, play |
 | [`ponko run`](#ponko-run) | Starts the game; with `--hot`, changes its code while it runs |
+| [`ponko open-report`](problem-reports.md#opening-one) | Starts the game at the moment a player's problem report was made |
 | [`ponko package`](#ponko-package) | Builds a game and packages it for players |
 | [`ponko notices`](#ponko-notices) | Writes `THIRD-PARTY-NOTICES.txt` for a library |
 | [`ponko pack`](#ponko-pack) | Packs a folder of assets into one asset pack |
@@ -55,7 +56,7 @@ walks through what it holds.
 | `--headless` | A simulation without a window, GPU or sound |
 | `--server` | A [dedicated server](servers.md): headless, a bot client, a Dockerfile |
 | `--plugin` | A [plugin crate](plugins.md#making-a-plugin-crate) for other people's games |
-| `--kit <name>` | A [starter kit](kits.md), a small finished game to change into your own: `platformer`, `top-down` |
+| `--kit <name>` | A [starter kit](kits.md), a small finished game to change into your own: `platformer`, `top-down`, `adventure` |
 | `--path <engine>` | Depend on an engine checkout on this machine |
 | `--git <url>` | Depend on an engine Git repository (its default branch) |
 

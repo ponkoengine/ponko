@@ -2412,6 +2412,14 @@ impl Ui {
             || self.overlay_wants_keyboard
             || self.panel_wants_keyboard
     }
+    /// Whether what is typed now goes into a text field, or into a tool over
+    /// the game.
+    pub(crate) fn is_typing(&self) -> bool {
+        self.focus
+            .is_some_and(|id| self.widget(id) == Some(UiWidget::TextInput))
+            || self.overlay_wants_keyboard
+            || self.panel_wants_keyboard
+    }
     pub(super) fn interactive(&self, id: UiId) -> bool {
         let mut at = Some(id);
         while let Some(id) = at {

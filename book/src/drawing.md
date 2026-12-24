@@ -569,8 +569,7 @@ its `Sprite` (or pass one with `DrawParams::with_blend`) to change that:
 
 For a look of your own, write a **sprite shader**: WGSL with one function,
 `fn fragment(p: SpritePixel) -> vec4<f32>`, that returns each pixel's color.
-A `SpriteMaterial` puts it together with four `vec4` parameters and two extra
-textures; add it next to a `Sprite`, or pass it with
+A `SpriteMaterial` puts it together with its values and images; add it next to a `Sprite`, or pass it with
 `DrawParams::with_material`. This one burns a sprite away with a glowing edge
 (the `sprite_effects` example animates it, next to an additive glow and an
 outline):
@@ -594,20 +593,16 @@ ctx.world.spawn((
 ));
 // A sprite with a shader of its own:
 let dissolve = ctx.gfx.load_sprite_shader("shaders/sprite_dissolve.wgsl");
-let burn = ctx.gfx.create_sprite_material(
-    SpriteMaterialDesc::new(dissolve)
-        .with_param(1, vec4(1.0, 0.5, 0.1, 1.0)) // the edge's color
-        .with_texture(0, noise),
-);
+let burn = ctx.gfx.create_sprite_material(SpriteMaterialDesc::new(dissolve));
+ctx.gfx.set_shader_image(burn, "noise", Some(noise));
+ctx.gfx.set_shader_value(burn, "glow", Color::rgb(0.5, 0.9, 1.0));
 ctx.world.spawn((ponko::d2::Transform::at(vec2(200.0, 300.0)), ponko::d2::Sprite::new(crab), burn));
 // Immediate draws take both too:
 let glow = DrawParams::default().with_blend(BlendMode::Additive).with_material(burn);
 ctx.gfx.draw_ex(crab, vec2(100.0, 100.0), glow);
 // Each frame: burn a little further.
-if let Some(desc) = ctx.gfx.sprite_material_desc(burn) {
-    let t = (ctx.time.elapsed() as f32 * 0.25).fract();
-    ctx.gfx.update_sprite_material(burn, desc.with_param(0, vec4(t, 0.0, 0.0, 0.0)));
-}
+let burned = (ctx.time.elapsed() as f32 * 0.25).fract();
+ctx.gfx.set_shader_value(burn, "burned", burned);
 ```
 
 </div>
@@ -628,7 +623,9 @@ What a sprite shader can use:
 - `p.color`: what the built-in look would draw (texture × tint), and its
   parts `p.texture` and `p.tint`; `p.uv` (in the texture), `p.local` (0 to 1
   across the sprite) and `p.world` (world units).
-- `material.params[0]` to `[3]`: the material's four `vec4<f32>`.
+- Values and images of its own, declared with a name, a range and a default:
+  see [Values with names](3d.md#values-with-names). Without them,
+  `material.params[0]` to `[3]` are the material's four `vec4<f32>`.
 - `sprite_sample(uv)` and `sprite_texel()` (the size of one texel in uv, for
   outlines and blurs), and `material_sample0(uv)` and `material_sample1(uv)`
   for the extra textures (white when the material has none).
@@ -699,28 +696,29 @@ a paint program, cut the strip out again and load it as a texture.
 An effect is WGSL with one function, called for every pixel:
 
 ```wgsl
-// A shock wave: params[0] is where it is in the world, how large, how strong.
-fn effect(p: Pixel) -> vec4<f32> {
-    let wave = material.params[0];
-    let away = p.world - wave.xy;
-    let ring = 1.0 - smoothstep(0.0, 30.0, abs(length(away) - wave.z));
-    return screen_color(world_to_uv(p.world - normalize(away + 0.001) * ring * wave.w));
-}
+{{#include ../../assets/shaders/shock.wgsl}}
 ```
 
 ```rust,no_run
 # use ponko::prelude::*;
 # fn f(ctx: &mut Ctx, at: Vec2, radius: f32) {
 let shock = ctx.gfx.load_effect2d("shaders/shock.wgsl");
-ctx.gfx.post2d.effects = vec![d2::ScreenEffect::new(shock).with_param(0, [at.x, at.y, radius, 12.0])];
+let mut wave = d2::ScreenEffect::new(shock);
+wave.params = (ctx.gfx.shader_values(shock)).numbers(&[
+    ("center", at.into()),
+    ("radius", radius.into()),
+    ("push", 12.0.into()),
+]);
+ctx.gfx.post2d.effects = vec![wave];
 # }
 ```
 
 `p.color` is the picture so far, `p.uv` goes from 0 to 1 over the camera's part
 of the screen, `p.world` is the place in the world, `p.screen` and `p.size` count
 pixels and `p.time` is in seconds. `screen_color(uv)` reads the picture anywhere,
-`world_to_uv` and `uv_to_world` go between the two. The four `material.params`
-and `material_sample0(uv)` and `material_sample1(uv)` read what the
+`world_to_uv` and `uv_to_world` go between the two. Its values have
+[names](3d.md#values-with-names); in an effect without them the four
+`material.params` and `material_sample0(uv)` and `material_sample1(uv)` read what the
 `d2::ScreenEffect` brings. Colors are linear, with 1 as white and more where it
 will glow. Several effects run in the order of the list, before the looks above.
 Like sprite shaders, an effect reloads when its file is saved, and an error says

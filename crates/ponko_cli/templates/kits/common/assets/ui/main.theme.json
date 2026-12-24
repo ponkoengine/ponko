@@ -19,8 +19,6 @@
     "primary": {
       "background": "accent",
       "color": "#241d38",
-      "text_outline": "#241d38",
-      "text_outline_width": 1,
       "focused": { "background": "#ffc070", "border": "#fff6e0" }
     },
     "game_title": {

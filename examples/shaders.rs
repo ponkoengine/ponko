@@ -88,8 +88,7 @@ fn main() {
             let lake = ctx.gfx.create_material(
                 MaterialDesc::color(Color::hex(0x1E4D6B))
                     .with_shader(water)
-                    .with_blend(Blend::Transparent)
-                    .with_custom([vec4(0.06, 1.5, 1.2, 1.2), Vec4::ZERO, Vec4::ZERO, Vec4::ZERO]),
+                    .with_blend(Blend::Transparent),
             );
             let mut surface = MeshData::plane(12.0);
             // More vertices, so the waves have something to move.
@@ -129,9 +128,10 @@ fn main() {
                 MaterialDesc::color(Color::hex(0x7FA83C))
                     .with_shader(wind)
                     .with_double_sided(true)
-                    .with_roughness(0.8)
-                    .with_custom([vec4(0.25, 2.0, 0.0, 0.0), Vec4::ZERO, Vec4::ZERO, Vec4::ZERO]),
+                    .with_roughness(0.8),
             );
+            // A value of the shader, by its name there.
+            ctx.gfx.set_shader_value(grass, "strength", 0.3);
             let blade = ctx.gfx.create_mesh(&blade(), grass);
             let mut seed = 7u32;
             let mut random = move || {

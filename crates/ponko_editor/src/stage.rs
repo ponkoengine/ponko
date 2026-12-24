@@ -331,6 +331,9 @@ impl Stage {
             ctx.assets.add_background_source(Folder(assets.to_path_buf()));
         }
         ctx.assets.set_group_frame_budget(6.0);
+        // A loop without an end in somebody's shader would take the editor
+        // along with the graphics card.
+        ctx.gfx.guard_shaders(true);
         let far = Entity::from_bits(Id::from(SPAWNED));
         if ctx.world.spawn_at(far, (OnStage,)) {
             ctx.world.despawn(far);
@@ -801,6 +804,17 @@ impl Stage {
             eprintln!("{name}: {why}");
         }
         self.frames = self.frames.max(2);
+    }
+
+    /// Reads shader `name` again, for all that have it. One that is broken
+    /// for a moment stays as it was. False if something has to be drawn anew
+    /// to have it.
+    pub fn shader_changed(&mut self, name: &str) -> bool {
+        self.frames = self.frames.max(2);
+        match self.game.ctx().reload_shader(name) {
+            Ok(there) => there || self.problems.is_empty(),
+            Err(_) => true,
+        }
     }
 
     /// File `name` of the project changed: looks at the prefabs that have
