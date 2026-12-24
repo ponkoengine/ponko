@@ -1,12 +1,12 @@
 {
   "format": "ponko-look",
   "version": 1,
-  "sun": { "height": -25, "turn": 140, "color": "#fff4e0", "strength": 3, "shadows": 0.95 },
-  "sky": { "kind": "clear", "light": 1.5, "haze": 1, "sun_size_degrees": 1.5, "stars": 1.5, "night_light": "#3d5480" },
-  "fog": { "density": 0, "start": 0, "end": 0, "sun_glow": 0, "beams": 0 },
+  "sun": { "height": -25, "turn": 140, "color": "#fff4e0", "strength": 3, "shadows": 1, "softness_degrees": 1 },
+  "sky": { "kind": "clear", "light": 1.5, "light_tint": 0.6, "haze": 1, "sun_size_degrees": 1.5, "stars": 1.5, "night_light": "#42557a" },
+  "fog": { "density": 0.002, "height": 0, "falloff": 30, "start": 0, "end": 0, "sun_glow": 0, "beams": 0 },
   "weather": { "kind": "dry" },
   "picture": {
-    "exposure": 0.5, "curve": "aces", "glow": 0.12, "contrast": 1, "saturation": 0.95,
-    "temperature": -0.05, "tint": 0, "vignette": 0.25
+    "exposure": 0.55, "auto_exposure": false, "curve": "aces", "glow": 0.1, "contrast": 1.05, "saturation": 0.85,
+    "temperature": 0, "tint": 0, "vignette": 0.2
   }
 }
