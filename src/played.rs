@@ -60,6 +60,11 @@ pub(crate) fn end_with_input() {
     });
 }
 
+/// Whether the editor says where this game's window goes.
+pub(crate) fn places_window() -> bool {
+    asked(PLACE).is_some()
+}
+
 pub(crate) fn asked(name: &str) -> Option<String> {
     let value = if ENV_CONTROL_HONORED {
         std::env::var(name).ok()

@@ -356,6 +356,7 @@ mod schema;
 mod scope;
 pub mod sequence;
 pub mod server;
+pub mod settings;
 pub mod sheet;
 #[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
 pub mod shown;

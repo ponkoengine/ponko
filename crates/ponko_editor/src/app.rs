@@ -63,6 +63,7 @@ impl App {
         let ctx = ui.ctx().clone();
         self.size = ui.max_rect().size();
         self.editor.update();
+        self.editor.menus.busy = false;
         import::update(&ctx, &mut self.editor);
         let close = ctx.input(|i| i.viewport().close_requested());
         if (close || std::mem::take(&mut self.editor.closes)) && !self.editor.quit {

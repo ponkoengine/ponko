@@ -520,6 +520,7 @@ impl Studio {
             self.frame(false)?;
             let editor = &self.app.editor;
             let busy = editor.thumbnails.is_busy()
+                || editor.menus.busy
                 || editor.import.is_busy()
                 || editor.placer.is_landing()
                 || editor.preview.as_ref().is_some_and(crate::preview::Preview::is_busy)

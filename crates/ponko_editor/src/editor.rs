@@ -101,6 +101,8 @@ pub struct Editor {
     pub(crate) levels: Vec<Level>,
     /// The files that a page edits, such as materials.
     pub sheets: Sheets,
+    /// How the open menus are looked at.
+    pub menus: crate::menus::Menus,
     /// Goes up when an image, a model or a shader changed: what shows them
     /// is drawn anew.
     pub drawn: u64,
@@ -201,6 +203,7 @@ impl Editor {
             layers: Layers::default(),
             levels: Vec::new(),
             sheets: Sheets::default(),
+            menus: crate::menus::Menus::default(),
             drawn: 0,
             materials: 0,
             active: None,
@@ -262,8 +265,10 @@ impl Editor {
 
     /// Runs command `id` now, if it can run.
     pub fn run(&mut self, id: &str) {
-        if let Some(command) = commands::find(id).filter(|c| (c.enabled)(self)) {
-            (command.run)(self);
+        if let Some(command) = commands::find(id).filter(|c| c.can(self)) {
+            if !crate::menus::run(self, id) {
+                (command.run)(self);
+            }
             self.write_files();
             self.ctx.request_repaint();
         }

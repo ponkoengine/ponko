@@ -149,9 +149,20 @@ impl Scan<'_> {
 /// the same keeps its own text, spaces and all. `order` gives the place of a
 /// key that is new.
 pub(super) fn patched(text: &str, spot: &Spot, old: &Value, new: &Value, order: &dyn Fn(&str) -> usize) -> String {
+    let before = &text[spot.span.clone()];
     if old == new {
-        return text[spot.span.clone()].to_string();
+        return before.to_string();
     }
+    let out = patched_in_place(text, spot, old, new, order);
+    // What was on one line and no longer fits there gets a line for each member.
+    let fits = |text: &str| text.len() <= LINE && !text.contains('\n');
+    if fits(before) && !fits(&out) {
+        return fresh(new, indent_at(text, spot.span.start), order);
+    }
+    out
+}
+
+fn patched_in_place(text: &str, spot: &Spot, old: &Value, new: &Value, order: &dyn Fn(&str) -> usize) -> String {
     let indent = indent_at(text, spot.span.start);
     match (&spot.inside, old, new) {
         (Inside::Object(members), Value::Object(was), Value::Object(now)) if !members.is_empty() => {
@@ -166,11 +177,28 @@ pub(super) fn patched(text: &str, spot: &Spot, old: &Value, new: &Value, order: 
                 None => ", ".to_string(),
             };
             let mut none = true;
+            let mut added: Vec<&String> = now.keys().filter(|k| spot.member(k).is_none()).collect();
+            added.sort_by_key(|k| order(k));
+            let mut added = added.into_iter().peekable();
+            let deeper = if lines { indent_at(text, first) } else { indent };
+            let member = |key: &String| format!("{}: {}", quoted(key), fresh(&now[key], deeper, order));
+            // New ones go to their place among those that have the usual order.
+            let usual = members.windows(2).all(|two| order(&two[0].key) <= order(&two[1].key));
             for (i, m) in members.iter().enumerate() {
                 let Some(value) = now.get(&m.key) else { continue };
+                let mut new = false;
+                while let Some(key) = added.next_if(|key| usual && order(key) < order(&m.key)) {
+                    if !none {
+                        out.push_str(&between);
+                    }
+                    out.push_str(&member(key));
+                    (none, new) = (false, true);
+                }
                 // The same key twice: the last one counts.
                 let counts = !members[i + 1..].iter().any(|later| later.key == m.key);
-                if !none {
+                if new {
+                    out.push_str(&between);
+                } else if !none {
                     out.push_str(&text[members[i - 1].value.span.end..m.start]);
                 }
                 none = false;
@@ -180,15 +208,12 @@ pub(super) fn patched(text: &str, spot: &Spot, old: &Value, new: &Value, order: 
                     None => out.push_str(&text[m.value.span.clone()]),
                 }
             }
-            let mut added: Vec<&String> = now.keys().filter(|k| spot.member(k).is_none()).collect();
-            added.sort_by_key(|k| order(k));
             for key in added {
                 if !none {
                     out.push_str(&between);
                 }
                 none = false;
-                let deeper = if lines { indent_at(text, first) } else { indent };
-                out.push_str(&format!("{}: {}", quoted(key), fresh(&now[key], deeper, order)));
+                out.push_str(&member(key));
             }
             out.push_str(&text[last..spot.span.end]);
             out

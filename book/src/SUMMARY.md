@@ -93,6 +93,7 @@
 - [From Blender to the game](blender.md)
 - [Importing from Unity](unity.md)
 - [Saves and settings](storage.md)
+  - [Player settings](player-settings.md)
 - [Reflection: components as JSON](reflection.md)
 - [Randomness, determinism and saving](determinism.md)
 

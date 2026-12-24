@@ -28,6 +28,10 @@ pub enum AssetKind {
     Project,
     Terrain,
     Tilemap,
+    /// A menu or a HUD.
+    Menu,
+    /// The colours and styles of menus.
+    Theme,
     Image,
     Model,
     Sound,
@@ -39,7 +43,7 @@ pub enum AssetKind {
 }
 
 impl AssetKind {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 17] = [
         Self::Level,
         Self::Prefab,
         Self::Material,
@@ -47,6 +51,8 @@ impl AssetKind {
         Self::Project,
         Self::Terrain,
         Self::Tilemap,
+        Self::Menu,
+        Self::Theme,
         Self::Image,
         Self::Model,
         Self::Sound,
@@ -66,6 +72,8 @@ impl AssetKind {
             Self::Project => icons::GEAR,
             Self::Terrain => icons::MOUNTAINS,
             Self::Tilemap => icons::GRID_NINE,
+            Self::Menu => icons::LAYOUT,
+            Self::Theme => icons::PAINT_BRUSH,
             Self::Image => icons::IMAGE,
             Self::Model => icons::CUBE,
             Self::Sound => icons::MUSIC_NOTES,
@@ -86,6 +94,8 @@ impl AssetKind {
             Self::Project => "Project Settings",
             Self::Terrain => "Terrain",
             Self::Tilemap => "Tilemap",
+            Self::Menu => "Menu",
+            Self::Theme => "Menu Theme",
             Self::Image => "Image",
             Self::Model => "Model",
             Self::Sound => "Sound",
@@ -106,6 +116,8 @@ impl AssetKind {
             "ponko-look" => Self::Look,
             "ponko-project" => Self::Project,
             "ponko-terrain" => Self::Terrain,
+            "ponko-ui" => Self::Menu,
+            "ponko-ui-theme" => Self::Theme,
             _ => return None,
         })
     }
