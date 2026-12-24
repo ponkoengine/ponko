@@ -240,12 +240,16 @@ fn a_list_at_rest_shows_the_new_values_of_its_items() {
         });
         frame(ui, UiInput::default());
     };
+    // Texts it had before don't show through its rows.
+    ui.set_items(list, ["Plain"]);
+    frame(&mut ui, UiInput::default());
     for _ in 0..5 {
         give(&mut ui, "Sword");
     }
     give(&mut ui, "Shield");
     let texts: Vec<_> = inside(&ui, list).into_iter().filter_map(|id| ui.text(id)).collect();
     assert!(texts.contains(&"Shield"), "{texts:?}");
+    assert!(ui.list_rows(list).all(|(row, _)| ui.text(row) == Some("")));
 }
 
 #[test]

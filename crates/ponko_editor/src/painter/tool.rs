@@ -426,7 +426,7 @@ impl Paint {
         }
         let Some(change) = change else { return };
         let label = if erase { "Erase Tiles" } else { "Paint Tiles" };
-        let edit = |tx: &mut crate::document::Tx| tx.map(change);
+        let edit = |tx: &mut crate::document::Tx| super::put(tx, change);
         if merge {
             view.doc.edit_merged(label, STROKE, edit);
         } else {

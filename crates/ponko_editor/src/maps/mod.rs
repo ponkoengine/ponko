@@ -9,6 +9,7 @@
 
 pub mod block;
 pub mod cells;
+pub mod decor;
 pub mod guess;
 pub mod look;
 pub mod sets;

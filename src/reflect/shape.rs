@@ -574,6 +574,10 @@ impl<'de> Deserializer<'de> for Look<'_> {
     }
 
     fn deserialize_newtype_struct<V: Visitor<'de>>(self, name: &'static str, visitor: V) -> Result<V::Value, Stop> {
+        if name == "Color" {
+            // It also reads text, and is saved as its four parts.
+            return self.deserialize_struct(name, &["r", "g", "b", "a"], visitor);
+        }
         if self.node.is_some() {
             if name == "Entity" {
                 return self.leaf(ValueSchema::Entity, || Err(Stop::Seen));

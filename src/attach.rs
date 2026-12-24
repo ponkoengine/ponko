@@ -17,8 +17,8 @@ use ponko_ecs::World;
 use ponko_ecs::{Component, Entity};
 
 /// Keeps this entity's [`d2::Transform`](crate::d2::Transform) position and
-/// rotation at an offset from another entity's, updated by
-/// [`follow_attachments`](crate::systems::follow_attachments).
+/// rotation at an offset from another entity's. The game places it at the end
+/// of every tick ([`follow_attachments`](crate::systems::follow_attachments)).
 ///
 /// Its own scale is left alone. When the entity it's attached to is despawned,
 /// this one is despawned too. Attachments can be attached to attachments.
@@ -34,7 +34,6 @@ use ponko_ecs::{Component, Entity};
 ///     .sim_system(|ctx: &mut Ctx| {
 ///         ctx.world.query::<(&mut ponko::d2::Transform, &Tank)>().for_each(|(t, _)| t.position.x += 1.0);
 ///     })
-///     .sim_system(systems::follow_attachments) // after the systems that move things
 ///     .run_headless_with(10, |ctx| {
 ///         let tank = ctx.world.spawn((ponko::d2::Transform::at(vec2(0.0, 0.0)), Tank));
 ///         let on_top = ponko::attach::Attached::to(tank).offset(vec2(0.0, -4.0));
@@ -167,7 +166,6 @@ fn place(world: &World, a: Attached) -> Option<(Vec2, f32)> {
 ///
 /// let mut lamp = None;
 /// let world = Game::new("carts", 320, 240)
-///     .sim_system(systems::follow_attachments)
 ///     .run_headless_with(1, |ctx| {
 ///         let cart = ctx.world.spawn((Transform::at(vec3(10.0, 0.0, 0.0)).scaled(2.0),));
 ///         let on_top = Attached3D::to(cart).offset(Transform::at(vec3(0.0, 1.0, 0.0)));
@@ -204,44 +202,8 @@ impl Attached3D {
     }
 }
 
-/// `rotation` as it turns seen through a space scaled by `scale`: where that
-/// mirrors (negative scales), it turns the other way round (a door ajar in
-/// a mirrored house). Its own inverse.
 #[cfg(feature = "3d")]
-fn mirrored3d(rotation: glam::Quat, scale: glam::Vec3) -> glam::Quat {
-    let sign = |s: f32| if s < 0.0 { -1.0 } else { 1.0 };
-    let [x, y, z] = scale.to_array().map(sign);
-    glam::Quat::from_xyzw(rotation.x * y * z, rotation.y * x * z, rotation.z * x * y, rotation.w)
-}
-
-/// `local`, given in `parent`'s space, as a world transform.
-#[cfg(feature = "3d")]
-pub(crate) fn compose3d(parent: &crate::d3::Transform, local: &crate::d3::Transform) -> crate::d3::Transform {
-    crate::d3::Transform {
-        position: parent.position + parent.rotation * (parent.scale * local.position),
-        rotation: (parent.rotation * mirrored3d(local.rotation, parent.scale)).normalize(),
-        scale: parent.scale * local.scale,
-    }
-}
-
-/// `world` in `parent`'s space: the inverse of [`compose3d`] (exact unless
-/// a scale is zero, or non-uniform and rotated).
-#[cfg(feature = "3d")]
-pub(crate) fn relative3d(parent: &crate::d3::Transform, world: &crate::d3::Transform) -> crate::d3::Transform {
-    let divide = |a: glam::Vec3, b: glam::Vec3| {
-        glam::Vec3::new(
-            if b.x == 0.0 { a.x } else { a.x / b.x },
-            if b.y == 0.0 { a.y } else { a.y / b.y },
-            if b.z == 0.0 { a.z } else { a.z / b.z },
-        )
-    };
-    let inverse = parent.rotation.inverse();
-    crate::d3::Transform {
-        position: divide(inverse * (world.position - parent.position), parent.scale),
-        rotation: mirrored3d((inverse * world.rotation).normalize(), parent.scale),
-        scale: divide(world.scale, parent.scale),
-    }
-}
+pub(crate) use ponko_base::transform::{compose3d, relative3d};
 
 /// Where `a` puts its entity: from the root of the chain down. `None` if
 /// something up the chain is gone (or the chain loops).

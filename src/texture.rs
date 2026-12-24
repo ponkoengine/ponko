@@ -22,49 +22,7 @@ use glam::Vec2;
 use crate::camera::Rect;
 use crate::color::Color;
 
-/// A handle to an image, with its width and height in pixels when the
-/// handle was made. Copies refer to the same image, so freeing it
-/// invalidates every copy, and two handles are equal when they name the same
-/// image.
-///
-/// An image loaded from a file can change its size while the game runs, with
-/// [hot reload](crate::game::Game::hot_reload): every copy of the handle draws
-/// the new image, and
-/// [`Graphics::texture_size`](crate::gfx::Graphics::texture_size) is its size
-/// now.
-///
-/// Get one from [`Graphics::load_texture`](crate::gfx::Graphics::load_texture) or
-/// [`Graphics::create_texture`](crate::gfx::Graphics::create_texture).
-///
-/// ```
-/// use ponko::prelude::*;
-///
-/// Game::new("Textures", 1, 1).run_headless_with(0, |ctx| {
-///     let stripe = ctx.gfx.create_texture(2, 1, &[255; 8]);
-///     assert_eq!(stripe.size(), vec2(2.0, 1.0));
-/// });
-/// ```
-#[derive(Debug, Clone, Copy)]
-#[repr(C)] // shared with C/C++ (`PonkoTexture`)
-pub struct Texture {
-    pub(crate) id: u32,
-    width: u32,
-    height: u32,
-}
-
-impl PartialEq for Texture {
-    fn eq(&self, other: &Self) -> bool {
-        self.id == other.id
-    }
-}
-
-impl Eq for Texture {}
-
-impl std::hash::Hash for Texture {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.id.hash(state);
-    }
-}
+pub use ponko_base::texture::Texture;
 
 /// The textures whose image got another size after they were made (a file
 /// edited while the game runs), with the size it has now. The handles the
@@ -186,54 +144,6 @@ pub(crate) fn inside(region: Rect, texture: Texture) -> Rect {
     }
 }
 
-impl Texture {
-    pub(crate) const fn new(id: u32, width: u32, height: u32) -> Self {
-        Self { id, width, height }
-    }
-
-    /// Width in pixels when the handle was made. An image edited while the
-    /// game runs can have another by now:
-    /// [`Graphics::texture_size`](crate::gfx::Graphics::texture_size).
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// # fn f(tex: Texture) {
-    /// let w = tex.width();
-    /// # }
-    /// ```
-    #[must_use]
-    pub fn width(&self) -> u32 {
-        self.width
-    }
-
-    /// Height in pixels when the handle was made (see [`width`](Self::width)).
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// # fn f(tex: Texture) {
-    /// let h = tex.height();
-    /// # }
-    /// ```
-    #[must_use]
-    pub fn height(&self) -> u32 {
-        self.height
-    }
-
-    /// Size in pixels as a vector, when the handle was made (see
-    /// [`width`](Self::width)).
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// # fn f(tex: Texture) {
-    /// let half = tex.size() / 2.0;
-    /// # }
-    /// ```
-    #[must_use]
-    pub fn size(&self) -> Vec2 {
-        Vec2::new(self.width as f32, self.height as f32)
-    }
-}
-
 /// How a texture looks when drawn bigger or smaller than its pixels:
 /// [`Graphics::set_texture_filter`](crate::gfx::Graphics::set_texture_filter).
 ///
@@ -295,7 +205,9 @@ pub struct DrawParams {
     /// Tint multiplied with the texture. Default white (no tint).
     pub color: Color,
     /// Draw order: higher `z` is drawn on top. Sprites with equal `z` are
-    /// drawn in the order you call `draw`. Default `0`.
+    /// drawn in the order you call `draw`, or by where they stand
+    /// ([`Graphics::set_y_sort`](crate::gfx::Graphics::set_y_sort)). Default
+    /// `0`.
     pub z: f32,
     /// Which point of the sprite sits at the draw position and is rotated
     /// around: `(0, 0)` top-left, `(0.5, 0.5)` center (default), `(1, 1)` bottom-right.

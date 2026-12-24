@@ -38,7 +38,7 @@ in the dark and light themes, open and closed.
 | Context menu | `.context_menu(entries)` / `set_context_menu` | the secondary button, Shift+F10 or a gamepad's North opens it | menu, menu item | `Chosen(node, entry)` |
 | Split panes | `split(parent, axis)` / `add_split` | arrows move the divider | splitter (the first pane's share of the length the divider leaves; 0.5, equal panes, at first) | `Changed` |
 | Drag and drop | `.draggable()`, `.drop_target()` / `set_draggable`, `set_drop_target` | confirm picks up; arrows choose a target; confirm drops; cancel puts it back | | `Dropped(item, onto)` |
-| Key binding | `key_binding(parent, binding)` / `add_key_binding` | confirm listens (it shows "Press a key"); the next key, mouse or gamepad button binds; Escape stops | button | `Changed` |
+| Key binding | `key_binding(parent, binding)` / `add_key_binding` | confirm listens ([it shows "Press a key"](#key-binding-fields)); the next key, mouse or gamepad button binds; Escape stops | button | `Changed` |
 | Tooltip | `.tooltip(text)` / `set_tooltip` | shown at once when keys focus the node | the node's description | none |
 | Floating window | `desk()`, `window(desk, title, options)` (Rust only) | F6 / Shift+F6 or the bumpers move between windows; confirm on the title bar picks the window up, arrows move it (with Shift, or after the menu button, they resize it), confirm puts it down; cancel closes it | window; its title bar a button | `Closed`, `Changed` when moved or resized |
 | Colour picker | `color_picker(parent, color, options)`, `color_button(parent, color, options)` (Rust only) | arrows move in the square (saturation across, value down) and along the strips; digits and hex in the fields; confirm keeps a field, or closes the pop-up; cancel closes the pop-up with the colour it opened with | colour well, sliders, text and number fields | `ColorChanged` while dragging, `ColorCommitted` on release |
@@ -233,7 +233,9 @@ windows; `ctx.ui.wheel_consumed()` says the same of the wheel (see
 ```
 
 `ctx.ui.wants_keyboard()` is false on a desk while no window has the
-focus, so the game's own keys keep working beside open windows. Escape
+focus, so the game's own keys keep working beside open windows. A tool bar
+belongs on the desk as well, beside the windows: its buttons take clicks,
+which those of a HUD don't, and clicking one leaves the game its keys. Escape
 on a desk closes the focused window and never pops the desk.
 
 The built-in words ("Close", "Collapse", "Expand", the names screen
@@ -242,6 +244,30 @@ it has `ui.window.close`, `ui.window.collapse` and `ui.window.expand`. A
 title in a right-to-left script puts the buttons on the left (with the
 `text-shaping` feature, which knows the script's direction). There is no
 modal window: a modal screen is `push_modal`.
+
+## Key-binding fields
+
+A key-binding field names its key the way the player knows it: the letter
+their keyboard layout has on it (Z for `Key::W` on a French keyboard), and
+the button's name on the controller they use ("Cross" on a PlayStation pad,
+"A" on an Xbox one). It changes when they switch the layout or pick up another
+controller, and keeps the last names when one is unplugged.
+
+While it listens it shows its placeholder, or "Press a key". A [string
+table](localization.md) translates that with `ui.key_binding.listening`, and
+the names with `input.` and the name of the picture that goes with them:
+
+| Key in the string table | English |
+|---|---|
+| `ui.key_binding.listening` | Press a key |
+| `input.key.space`, `input.key.enter`, `input.key.left_shift` | the keys without a letter |
+| `input.mouse.left`, `input.mouse.right` | Left Mouse, Right Mouse |
+| `input.pad.playstation.south`, `input.pad.xbox.south` | Cross, A |
+| `input.gesture.swipe_up` | Swipe Up |
+| `input.joystick.button` | Joystick {number} |
+
+[`ctx.binding_label`](actions.md#what-a-binding-is-called) gives the same name
+for a text of your own.
 
 ## Colour picker
 

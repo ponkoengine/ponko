@@ -142,6 +142,8 @@ pub(crate) struct UiState {
     pub(crate) rich_layout: rich::RichLayout,
     /// The glyphs of the UI node drawn now, handed to it after drawing.
     pub(crate) glyphs: retained_draw::Glyphs,
+    /// What keys and buttons are called now.
+    pub(crate) names: std::sync::Arc<crate::input::binding_names::BindingNames>,
     /// The `Strings` revision the retained UI was last localized to.
     pub(crate) localized: u64,
     /// The retained UI allowed IME for its focused text input.
@@ -178,6 +180,7 @@ mod file;
 mod file_parts;
 mod file_rows;
 mod file_text;
+mod file_tools;
 mod file_tree;
 mod group_fade;
 mod immediate;
@@ -218,6 +221,7 @@ pub use color_picker::{UiColorPickerOptions, UiColorPickerParts};
 pub(crate) use file::{FORMAT as FILE_FORMAT, schema as file_schema};
 pub use file::{UiFile, UiFileNames};
 pub use file_rows::UiRow;
+pub use file_tools::{UiFileNode, UiPose, patched_text};
 pub use file_tree::UiVar;
 pub(crate) use file_tree::{UiFilesHome, load_ui_files};
 pub use immediate::{UiImmediate, UiImmediateFrame};
@@ -231,7 +235,7 @@ pub use sounds::UiSounds;
 pub use table::{UiColumn, UiSortDirection, UiTableOptions};
 pub(crate) use theme_file::{FORMAT as THEME_FORMAT, schema as theme_schema};
 pub use toast::{ToastBuilder, ToastKind, ToastPlace};
-pub use widgets::{UiAxis, binding_label};
+pub use widgets::UiAxis;
 pub use window::{UiWindowLayout, UiWindowOptions};
 
 /// Unstable: the [Taffy](https://docs.rs/taffy/0.15.1/taffy/) layout crate

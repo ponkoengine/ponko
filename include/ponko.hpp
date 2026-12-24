@@ -684,6 +684,10 @@ struct gamepad_list {
 };
 /// Which stick, for ctx::gamepad_stick.
 enum class stick { left, right };
+/// A step of the mouse's wheel (Rust `WheelStep`), a button of an action: `{ponko::wheel_step::up}`.
+enum class wheel_step : std::uint32_t { up, down, left, right };
+/// How far the wheel turned (Rust `WheelAxis`): up or right is positive.
+enum class wheel_axis : std::uint32_t { vertical, horizontal };
 /// A touch gesture (Rust `Gesture`), for action_binding::gesture and ctx::gesture_events.
 enum class gesture : std::uint32_t { tap, double_tap, long_press, drag, pinch, rotate, swipe_left, swipe_right, swipe_up, swipe_down };
 /// A gesture's amount this frame (Rust `GestureAxis`), for action_binding::gesture_axis: pinch spread
@@ -871,6 +875,7 @@ using used_event = PonkoUsed;
 /// More about a message of ctx::toast (Rust `ToastBuilder`): its kind, how long it stays, a picture, and a
 /// name: a message takes the place of the one with the same name.
 struct toast_options : PonkoToast {
+    /// Information, for the usual time.
     toast_options() : PonkoToast(ponko_toast_defaults()) {}
     /// PONKO_TOAST_INFO, _SUCCESS, _WARNING or _ERROR: the color at its side.
     toast_options& with_kind(PonkoToastKind k) { kind = static_cast<std::uint32_t>(k); return *this; }
@@ -1089,7 +1094,7 @@ constexpr color white{1, 1, 1, 1}, black{0, 0, 0, 1}, gray{.5f, .5f, .5f, 1}, re
     green{0, 1, 0, 1}, blue{0, 0, 1, 1}, yellow{1, 1, 0, 1}, transparent{0, 0, 0, 0}, ponko_dark{.11f, .12f, .15f, 1};
 }
 /// Follows `to` at `offset` (in its space: turned by its rotation, stretched
-/// by its scale), turned `rotation` more. Needs game::follow_attachments().
+/// by its scale), turned `rotation` more. The game places it every tick.
 inline attached attach_to(entity to, vec2 offset = {0, 0}, float rotation = 0) { return {entity_of(to), offset, rotation}; }
 /// Gone after `seconds`, by itself; its sprite fades out over the last `fade` of them.
 inline lifetime lifetime_seconds(float seconds, float fade = 0) { return {seconds, fade, 0}; }
@@ -1160,7 +1165,7 @@ inline transform3d transform3d_at(vec3 position, quat rotation = {0, 0, 0, 1}, f
     transform3d t = ponko_transform3d_at(position); t.rotation = rotation; t.scale = {scale, scale, scale}; return t;
 }
 /// Follows `to` at `offset` (in its space: turned by its rotation, stretched
-/// by its scale, chains placed parents first). Needs game::follow_attachments().
+/// by its scale, chains placed parents first). The game places it every tick.
 inline attached3d attach3d_to(entity to, transform3d offset = ponko_transform3d_at({0, 0, 0})) {
     return {entity_of(to), {0, 0}, offset};
 }
@@ -1532,8 +1537,8 @@ public:
     template <class T> void shuffle(std::vector<T>& items) {
         for (std::size_t i = items.size(); i > 1; --i) std::swap(items[i - 1], items[below(std::uint32_t(i))]);
     }
-    /// One of `items`, each equally likely; null if there are none. It points into `items`.
     template <class T> const T* pick(const std::vector<T>&&) = delete; // it would point into a list that is gone
+    /// One of `items`, each equally likely; null if there are none. It points into `items`.
     template <class T> const T* pick(const std::vector<T>& items) {
         const std::uint32_t at = below(std::uint32_t(items.size()));
         return items.empty() ? nullptr : &items[at];
@@ -1545,9 +1550,9 @@ public:
         items.erase(items.begin() + std::ptrdiff_t(count), items.end());
         return items;
     }
+    template <class T> const T* weighted(const std::vector<std::pair<T, float>>&&) = delete;
     /// One of `items` by its weight: what weighs 6 comes six times as often as what weighs 1. Weights that are 0,
     /// negative or no number never come; null if nothing is left. It points into `items`.
-    template <class T> const T* weighted(const std::vector<std::pair<T, float>>&&) = delete;
     template <class T> const T* weighted(const std::vector<std::pair<T, float>>& items) {
         const auto weight = [](float w) { return std::isfinite(w) && w > 0 ? double(w) : 0.0; };
         double total = 0;
@@ -1744,7 +1749,8 @@ inline bool report_crash(const char* message) {
 /// from version 2, masked_tint (the model's colour tints only where the vertex colour's alpha is 1); from
 /// version 3, `unlit` and `layers` (a material_layers, all off by default); from version 4,
 /// `transmission` (a material_transmission, off by default); from version 5,
-/// `texture_transform` and `texture_transform_overrides`; from version 6, optional custom shader inputs.
+/// `texture_transform` and `texture_transform_overrides`; from version 6, optional custom shader inputs;
+/// from version 7, `tile_size` (one repeat of the images in metres, 0 is off) and `tile_follows_model`.
 using material_desc_ex = PonkoMaterialDescEx;
 /// Additional input vectors and images for a custom material shader.
 using material_inputs = PonkoMaterialInputs;
@@ -2369,14 +2375,20 @@ public:
 
 /// A number, a vector, a rotation or a color of a ponko::tween.
 struct tween_value {
+    /// A number.
     tween_value(float v) : text(number(v)) {}
+    /// A 2D vector.
     tween_value(vec2 v) : text(list({v.x, v.y})) {}
+    /// A 3D vector.
     tween_value(vec3 v) : text(list({v.x, v.y, v.z})) {}
+    /// A rotation.
     tween_value(quat v) : text(list({v.x, v.y, v.z, v.w})) {}
+    /// A color.
     tween_value(color v) : text(list({v.r, v.g, v.b, v.a})) {}
     /// As JSON.
     std::string text;
 
+    /// `v` as JSON writes it.
     static std::string number(float v) {
         if (!std::isfinite(v)) return "0";
         std::ostringstream out;
@@ -3213,7 +3225,7 @@ public:
         valid(); detail::check(ponko_despawn_on_exit(raw_, e, static_cast<std::uint32_t>(s)));
     }
     /// Brings children lists and the transforms of changed subtrees up to date now
-    /// (game::follow_attachments() does it once per tick).
+    /// (the game does it at the end of every tick).
     void update_hierarchy() { valid(); detail::check(ponko_update_hierarchy(raw_)); }
     /// Whether world saves hold `e` (Rust `NotSaved`): false leaves it out of
     /// saves, scenes and save slots, true puts it back. Levels mark everything
@@ -4063,6 +4075,17 @@ public:
     static mesh_data plane(float size) { return mesh_data(ponko_mesh_data_plane(size)); }
     /// A sphere of `radius` from `segments` slices around.
     static mesh_data sphere(float radius, std::uint32_t segments) { return mesh_data(ponko_mesh_data_sphere(radius, segments)); }
+    /// A box `size` wide, high and deep. These stand around the origin and take the
+    /// measures the colliders of the same names take.
+    static mesh_data cuboid(vec3 size) { return mesh_data(ponko_mesh_data_cuboid(size)); }
+    /// An upright capsule, `height` tall from end to end.
+    static mesh_data capsule(float height, float radius) { return mesh_data(ponko_mesh_data_capsule(height, radius)); }
+    /// An upright cylinder, `height` tall.
+    static mesh_data cylinder(float height, float radius) { return mesh_data(ponko_mesh_data_cylinder(height, radius)); }
+    /// A cone on its round base, `height` tall.
+    static mesh_data cone(float height, float radius) { return mesh_data(ponko_mesh_data_cone(height, radius)); }
+    /// A ring lying flat, its tube `tube` thick from the middle out.
+    static mesh_data torus(float radius, float tube) { return mesh_data(ponko_mesh_data_torus(radius, tube)); }
     /// A square of terrain `size` wide from n x n heights, row after row
     /// along +Z (NaN: a hole), using every `step`-th one, with skirts at the
     /// edges. Throws unless the heights are a square grid of at least 2 x 2.
@@ -7072,6 +7095,10 @@ struct action_binding {
     action_binding(gamepad_button b) : action_binding(button(any_gamepad, b)) {}
     action_binding(gamepad_axis a) : action_binding(axis(any_gamepad, a)) {}
     action_binding(ponko::stick s) : action_binding(stick(any_gamepad, s)) {}
+    /// A step of the wheel.
+    action_binding(ponko::wheel_step w) : action_binding(wheel(w)) {}
+    /// How many steps the wheel turned.
+    action_binding(ponko::wheel_axis a) : action_binding(wheel_axis(a)) {}
     ///@}
     /// Key `k` (a button, or 1 for an axis).
     static action_binding key(ponko::key k) { return {{PONKO_ACTION_KEY, 0, static_cast<std::uint32_t>(k), 0, 0, 0, 0}}; }
@@ -7096,7 +7123,13 @@ struct action_binding {
     static action_binding gesture(ponko::gesture g) { return {{PONKO_ACTION_GESTURE, 0, static_cast<std::uint32_t>(g), 0, 0, 0, 0}}; }
     /// A gesture's amount this frame as a scalar axis, times `scale`.
     static action_binding gesture_axis(ponko::gesture_axis a, float scale = 1.0f) { return {{PONKO_ACTION_GESTURE_AXIS, 0, static_cast<std::uint32_t>(a), 0, 0, 0, scale}}; }
-    /// A one-finger drag's movement this frame, in pixels times `scale`, as a vector axis.
+    /// Digital step of the mouse's wheel.
+    static action_binding wheel(ponko::wheel_step w) { return {{PONKO_ACTION_WHEEL, 0, static_cast<std::uint32_t>(w), 0, 0, 0, 0}}; }
+    /// Scalar steps the wheel turned this frame, times `scale` (negative turns it round).
+    static action_binding wheel_axis(ponko::wheel_axis a, float scale = 1.0f) { return {{PONKO_ACTION_WHEEL_AXIS, 0, static_cast<std::uint32_t>(a), 0, 0, 0, scale}}; }
+    /// Vector mouse movement as a speed, like a stick's: 1 at 1000 units a second, times `scale`. Multiply it by ctx::dt.
+    static action_binding mouse_motion(float scale = 1.0f, bool invert_x = false, bool invert_y = false) { return {{PONKO_ACTION_MOUSE_MOTION, 0, invert_x ? 1u : 0u, invert_y ? 1u : 0u, 0, 0, scale}}; }
+    /// Vector one-finger drag in window pixels, times `scale`.
     static action_binding drag(float scale = 1.0f) { return {{PONKO_ACTION_DRAG, 0, 0, 0, 0, 0, scale}}; }
 };
 
@@ -7190,6 +7223,24 @@ public:
         a.bindings.resize(n);
         detail::check(ponko_action_map_get(raw_, name, &a.kind, a.bindings.data(), a.bindings.size(), &n));
         return a;
+    }
+    /// Lays the bindings a player saved over these, the game's defaults: actions the save doesn't have keep
+    /// their default, one the player unbound stays unbound. Returns how many saved actions the game no longer has.
+    std::size_t apply_saved(const action_map& saved) {
+        std::size_t left_out = 0; detail::check(ponko_action_map_apply_saved(raw_, saved.raw_, &left_out)); return left_out;
+    }
+    /// Keeps only what differs from `defaults`: what to save for a player, read back with apply_saved.
+    void keep_changes(const action_map& defaults) { detail::check(ponko_action_map_keep_changes(raw_, defaults.raw_)); }
+    /// The actions that use a key, a button or a gamepad axis: ask before giving it to another one.
+    std::vector<std::string> actions_using(const action_binding& source) const {
+        std::vector<std::string> list;
+        for (std::size_t n = 0;; ) {
+            const PonkoStatus status = ponko_action_map_using(raw_, &source.raw, list.size(), nullptr, 0, &n);
+            if (status == PONKO_NOT_FOUND) return list;
+            detail::check(status);
+            const std::size_t i = list.size();
+            list.push_back(detail::read_text([&](char* b, std::size_t c, std::size_t* l) { return ponko_action_map_using(raw_, &source.raw, i, b, c, l); }));
+        }
     }
     /// The bindings in the versioned JSON format Rust and tools read (Rust `ActionMap::to_json`).
     std::string to_json() const {
@@ -7297,6 +7348,10 @@ struct pressed_input {
     bool is_key() const noexcept { return raw.kind == PONKO_ACTION_KEY; }
     /// Whether it is a mouse button.
     bool is_mouse() const noexcept { return raw.kind == PONKO_ACTION_MOUSE; }
+    /// Whether it is a step of the mouse's wheel.
+    bool is_wheel() const noexcept { return raw.kind == PONKO_ACTION_WHEEL; }
+    /// The wheel's step; meaningful when is_wheel().
+    ponko::wheel_step wheel() const noexcept { return static_cast<ponko::wheel_step>(raw.first); }
     /// Whether it is a gamepad button.
     bool is_gamepad_button() const noexcept { return raw.kind == PONKO_ACTION_GAMEPAD_BUTTON; }
     /// Whether it is a stick or trigger (bind it with `action::axis`).
@@ -10594,6 +10649,9 @@ public:
     /// Puts triangles on the GPU as a mesh of one material; draw it with
     /// entities that have a transform3d and a model_of(it).
     mesh create_mesh(const mesh_data& data, material m) { mesh x{}; detail::check(ponko_ctx_create_mesh(raw_, data.raw(), m, &x)); return x; }
+    /// A model of `data` in one plain color, to spawn (Rust `Graphics::shape`):
+    /// the same triangles and color give the same mesh again.
+    model shape(const mesh_data& data, color c) { model x{}; detail::check(ponko_ctx_shape(raw_, data.raw(), c, &x)); return x; }
     /// A mesh with no material of its own (Rust `Ctx::create_plain_mesh`):
     /// create_mesh with the default material, for meshes whose look comes from
     /// each model (set_model_material).
@@ -10919,7 +10977,7 @@ public:
         corners.resize(len);
         return corners;
     }
-    /// Makes `e` (with a transform3d) an agent; moves only with game::navmesh3d().
+    /// Makes `e` (with a transform3d) an agent, which the game moves every tick.
     /// Opt into sampled crowd avoidance; weight controls separation steering.
     void set_nav_avoidance(entity e, bool enabled = true, float weight = 2, float neighbour_distance = 3.6f) {
         detail::check(ponko_ctx_set_nav_avoidance(raw_, e, enabled, weight, neighbour_distance));
@@ -11873,6 +11931,9 @@ public:
     /// Puts what this frame draws in the world from now on on render layers `layers` (each frame starts on
     /// render_layers_default).
     void set_draw_layers(std::uint32_t layers) { detail::check(ponko_ctx_set_draw_layers(raw_, layers)); }
+    /// Sorts what is at depth `z` by where it stands, what is lower on the screen in front, until turned off again
+    /// (Rust `ctx.gfx.set_y_sort`): for games seen from above.
+    void set_y_sort(float z, bool on = true) { detail::check(ponko_ctx_set_y_sort(raw_, z, on)); }
     /// The main 3D camera as a view: the camera, its rectangle and layers.
     view3d camera3d_view() const { view3d v; detail::check(ponko_ctx_camera3d_view(raw_, &v)); return v; }
     /// Sets the main 3D camera, its rectangle and layers (its clear and post are the game's).
@@ -14001,6 +14062,11 @@ struct first_person_camera : PonkoFirstPersonCamera {
     static void remove_kept(ctx& c) { detail::check(ponko_ctx_set_first_person_camera_rig(c.raw(), nullptr)); }
 };
 
+/// How a third-person camera comes round behind a character by itself, for its `behind` (Rust `Behind::CHARACTER`).
+inline PonkoBehind behind_character() { return ponko_behind_character(); }
+/// The same for something that drives: sooner, and it looks where it goes (Rust `Behind::VEHICLE`).
+inline PonkoBehind behind_vehicle() { return ponko_behind_vehicle(); }
+
 /// A third-person camera behind a character (Rust d3::ThirdPersonCamera): follows it, and with
 /// update_physics comes in front of walls.
 struct third_person_camera : PonkoThirdPersonCamera {
@@ -14502,10 +14568,6 @@ public:
     game& inspector(bool on) { return check(ponko_game_inspector(raw_, on)); }
     /// The built-in camera controls: right/middle drag pans, the wheel zooms.
     game& camera_controls() { return check(ponko_game_camera_controls(raw_)); }
-    /// Adds the built-in system that moves attached entities next to the
-    /// entity they follow (and despawns them when it's gone). Add it after
-    /// the sim systems that move things.
-    game& follow_attachments() { return check(ponko_game_follow_attachments(raw_)); }
     /// Names the game's collision layers, at most 30, for 2D and 3D (Rust `Game::collision_layers`). They
     /// all touch each other, except the `ignored` pairs. "default", the layer of a collider that names
     /// none, is always there.
@@ -14554,8 +14616,6 @@ public:
     game& lockstep_steam_join(std::uint32_t app_id, std::uint64_t lobby) {
         return check(ponko_game_lockstep_steam_join(raw_, app_id, lobby));
     }
-    /// Moves navmesh agents every simulation tick, at this point in the order.
-    game& navmesh3d() { return check(ponko_game_navmesh3d(raw_)); }
     /// The water kit's systems (Rust water::WaterPlugin): updates water and floats buoyant bodies.
     game& water() { return check(ponko_game_water(raw_)); }
     /// A system on the fixed simulation tick; `every` > 1 runs it every n ticks.

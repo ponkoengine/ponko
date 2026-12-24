@@ -47,7 +47,7 @@ use crate::time::{Clock, DEFAULT_FIXED_HZ, FrameTiming, Passed, run_due};
 
 /// Trackpads report scrolling in pixels; this many logical pixels count as one
 /// wheel "notch" so `mouse_wheel()` means roughly the same on every device.
-const PIXELS_PER_SCROLL_LINE: f32 = 20.0;
+pub(crate) const PIXELS_PER_SCROLL_LINE: f32 = 20.0;
 
 /// How often to check whether a hidden/minimized window is visible again.
 const OCCLUDED_POLL: Duration = Duration::from_millis(100);
@@ -251,9 +251,11 @@ impl Systems {
     pub const DRAW_TILEMAPS: SystemId = SystemId(6);
     /// Sprite drawing.
     pub const DRAW_SPRITES: SystemId = SystemId(7);
-    /// Attachment transforms, when explicitly registered.
+    /// Places what is attached to something, at the end of every tick
+    /// ([`systems::follow_attachments`](crate::systems::follow_attachments)).
     pub const FOLLOW_ATTACHMENTS: SystemId = SystemId(8);
-    /// Navigation update, when explicitly registered.
+    /// Moves the navigation agents, after physics
+    /// (`systems::step_navmesh3d`, with the `navmesh` feature).
     pub const STEP_NAVMESH3D: SystemId = SystemId(9);
     #[cfg_attr(
         feature = "3d",
@@ -446,12 +448,6 @@ pub struct Game {
     width: u32,
     height: u32,
     fixed_hz: u32,
-    /// What [`say_what_nothing_moves`](Self::say_what_nothing_moves) said:
-    /// attachments, navigation agents.
-    #[cfg(debug_assertions)]
-    said_unmoved: (bool, bool),
-    #[cfg(debug_assertions)]
-    astray: crate::hierarchy::Astray,
     max_sim_time: Duration,
     /// `fixed_hz` was called: `physics3d` keeps that rate.
     fixed_hz_set: bool,
@@ -463,6 +459,8 @@ pub struct Game {
     #[cfg(feature = "3d")]
     graphics_quality: Option<crate::render::GraphicsQuality>,
     fullscreen: bool,
+    /// From `player_settings`: the game's own part, until it starts.
+    player_part: Option<crate::settings::OwnPart>,
     /// From `restore_window_settings`: open the first window with `window.json`.
     restore_window: bool,
     /// From `first_window`: the game's last word on the first window's
@@ -571,9 +569,11 @@ fn run_setups(setups: Vec<SetupFn>, ctx: &mut Ctx) -> Result<Vec<SystemFn>, crat
     for setup in setups {
         frame_fns.extend(setup(ctx)?);
         ctx.apply_commands();
+        ctx.follow_settings();
         ctx.follow_msaa();
     }
     project::after_setups(ctx, there)?;
+    ctx.settings_after_setup();
     Ok(frame_fns)
 }
 
@@ -932,6 +932,8 @@ fn forget_seen_removals<'a>(ctx: &mut Ctx, systems: impl Iterator<Item = &'a Sys
 fn run_one(s: &mut System, ctx: &mut Ctx, timing_index: usize) {
     // Input the system before fed reaches the retained UI first.
     ctx.feed_ui_same_frame();
+    // And so do the settings it changed.
+    ctx.follow_settings();
     #[cfg(feature = "profiling")]
     puffin::profile_scope!("system", s.name);
     // This thread's count (with the workers of its parallel loops): what
@@ -1154,10 +1156,6 @@ impl Game {
             width,
             height,
             fixed_hz: DEFAULT_FIXED_HZ,
-            #[cfg(debug_assertions)]
-            said_unmoved: (false, false),
-            #[cfg(debug_assertions)]
-            astray: Default::default(),
             max_sim_time: crate::time::MAX_SIM_TIME_PER_FRAME,
             fixed_hz_set: false,
             seed: crate::random::DEFAULT_SEED,
@@ -1166,6 +1164,7 @@ impl Game {
             #[cfg(feature = "3d")]
             graphics_quality: None,
             fullscreen: false,
+            player_part: None,
             restore_window: false,
             first_window: None,
             sim_systems: Vec::new(),
@@ -1226,6 +1225,15 @@ impl Game {
         };
         game.insert_system(Phase::BeforePhysics, System::last(crate::systems::play_sequences));
         game.insert_system(Phase::BeforePhysics, System::last(crate::systems::play_tweens));
+        #[cfg(feature = "navmesh")]
+        game.insert_system(Phase::AfterPhysics, {
+            let mut step = System::last(crate::nav3d::step_unless_the_game_did);
+            let (id, name) = builtin_id(std::any::type_name_of_val(&crate::systems::step_navmesh3d)).unzip();
+            step.builtin = id;
+            step.name = name.unwrap_or(step.name);
+            step
+        });
+        game.insert_system(Phase::SimLast, System::last(crate::systems::follow_attachments));
         game.insert_system(Phase::SimLast, System::last(crate::systems::expire_lifetimes));
         game.insert_system(Phase::Animate, System::last(crate::systems::play_real_time_tweens));
         #[cfg(feature = "3d")]
@@ -1643,6 +1651,19 @@ impl Game {
     fn insert_system(&mut self, phase: Phase, mut s: System) -> SystemId {
         let id = s.key;
         s.stage = phase;
+        // The engine's own copy of a built-in makes room for the game's.
+        if !s.last
+            && let Some(own) = s.builtin
+        {
+            for list in [
+                &mut self.sim_systems,
+                &mut self.systems,
+                &mut self.late_systems,
+                &mut self.draw_systems,
+            ] {
+                list.retain(|x| !x.last || x.builtin != Some(own));
+            }
+        }
         // A pending barrier belongs to the next system the game adds, not
         // to a built-in that stays at the end of the phase.
         if !s.last
@@ -3446,6 +3467,55 @@ impl Game {
         self
     }
 
+    /// Keeps what the player chooses: [`ctx.settings`](crate::ctx::Ctx::settings),
+    /// with volume, language, text size, window, graphics and keys, and the
+    /// game's own of type `T` beside them (`()` for none). They are applied
+    /// before the first frame and saved a moment after each change and when
+    /// the game ends, in [`ctx.storage`](crate::ctx::Ctx::storage), so the
+    /// game needs an [`app_id`](Self::app_id).
+    ///
+    /// Each field of `T` that the saved file doesn't have, or that can't be
+    /// read, is as [`Default`] says: fields can be added in an update, and a
+    /// damaged file never stops the game from starting. `settings.json` is
+    /// the player's and may go to their other computers; `device.json` has
+    /// the window and the graphics, and should stay.
+    ///
+    /// The window opens as the player left it (this takes the place of
+    /// [`restore_window_settings`](Self::restore_window_settings)). A headless
+    /// run neither reads nor writes the files, unless it has a
+    /// [`data_dir`](Self::data_dir) of its own. What the game's makers set,
+    /// not its players, is in [`project_settings`](Self::project_settings).
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// use serde::{Deserialize, Serialize};
+    ///
+    /// #[derive(Serialize, Deserialize)]
+    /// struct MySettings { screen_shake: bool }
+    /// impl Default for MySettings {
+    ///     fn default() -> Self { Self { screen_shake: true } }
+    /// }
+    ///
+    /// Game::new("Crab Quest", 1280, 720)
+    ///     .app_id("crab-quest")
+    ///     .player_settings::<MySettings>()
+    ///     .run_headless_with(0, |ctx| {
+    ///         assert!(ctx.settings.get::<MySettings>().screen_shake);
+    ///     });
+    /// ```
+    pub fn player_settings<T>(mut self) -> Self
+    where
+        T: Default + serde::Serialize + serde::de::DeserializeOwned + Send + Sync + 'static,
+    {
+        self.player_part = Some(crate::settings::OwnPart::new::<T>());
+        self
+    }
+
+    /// Whether its files are in a folder made for it, not in the player's own.
+    fn own_folder(&self) -> bool {
+        self.data_dir.is_some() || std::env::var_os("PONKO_DATA_DIR").is_some()
+    }
+
     /// Opens the first window with the settings the player saved last time
     /// ([`WindowService::save_settings`](crate::window::WindowService::save_settings),
     /// `window.json` in [`ctx.storage`](crate::ctx::Ctx::storage)), off by
@@ -3535,10 +3605,14 @@ impl Game {
         &self,
         storage: &crate::storage::Storage,
         monitors: &[crate::window::Monitor],
+        headless: bool,
     ) -> crate::window::WindowSettings {
         let defaults = self.default_window_settings();
         let title = defaults.title.clone();
-        let settings = if self.restore_window {
+        let settings = if self.player_part.is_some() && (!headless || self.own_folder()) {
+            let saved = crate::settings::Settings::window_over(storage, &defaults);
+            crate::window::startup_settings(defaults, saved, monitors)
+        } else if self.restore_window {
             crate::window::startup_settings(defaults, storage.read_json(crate::window::SETTINGS_FILE), monitors)
         } else {
             defaults
@@ -3626,6 +3700,7 @@ impl Game {
             .run_list(&mut self.draw_systems, 3, ctx, n_sim + n_frame + n_late, None);
         // Input the last system fed reaches the UI in this frame too.
         ctx.feed_ui_same_frame();
+        ctx.settings_frame();
         if ctx.time.sim_tick() == first_tick {
             ctx.input
                 .tick_skipped(speed == 0.0, fixed_steps > 0, ctx.time.frame_dt());
@@ -3668,41 +3743,6 @@ impl Game {
         }
     }
 
-    /// Attachments and navigation agents move only in a game that runs their
-    /// systems. Says so once, in a debug build, when it has some of them,
-    /// they should have moved and no such system is there.
-    #[cfg(debug_assertions)]
-    fn say_what_nothing_moves(&mut self, ctx: &Ctx) {
-        let runs = |id| self.sim_systems.iter().any(|s| s.key == id || s.builtin == Some(id));
-        let name = |e| match ctx.world.get::<crate::hierarchy::EntityName>(e) {
-            Some(name) => format!("{:?}", name.as_str()),
-            None => format!("{e:?}"),
-        };
-        if !self.said_unmoved.0
-            && !runs(Systems::FOLLOW_ATTACHMENTS)
-            && let Some(e) = crate::hierarchy::left_behind(&ctx.world, &mut self.astray)
-        {
-            self.said_unmoved.0 = true;
-            eprintln!(
-                "ponko: {} is attached to another entity but doesn't go along with it: this game doesn't run \
-                 `systems::follow_attachments`. Add `.add(Phase::SimLast, systems::follow_attachments)` to it",
-                name(e)
-            );
-        }
-        #[cfg(feature = "navmesh")]
-        if !self.said_unmoved.1
-            && !runs(Systems::STEP_NAVMESH3D)
-            && let Some(e) = crate::nav3d::left_standing(&ctx.world)
-        {
-            self.said_unmoved.1 = true;
-            eprintln!(
-                "ponko: {} has a NavAgent with a destination but nothing moves it: this game doesn't run \
-                 `systems::step_navmesh3d`. Add `.sim_system(systems::step_navmesh3d)` to it",
-                name(e)
-            );
-        }
-    }
-
     /// Lockstep: loads the state a player joining a running session
     /// downloaded, then says whether the next tick can run.
     fn lockstep_ready(&mut self, ctx: &mut Ctx) -> bool {
@@ -3731,10 +3771,6 @@ impl Game {
     /// unless the session stalls. True if the clock already moved on (the
     /// session ticks it).
     fn run_sim_list(&mut self, ctx: &mut Ctx, tick: u64) -> bool {
-        #[cfg(debug_assertions)]
-        if tick % 64 == 32 {
-            self.say_what_nothing_moves(ctx);
-        }
         let Some(mut session) = ctx.net.rollback.take() else {
             ctx.events.hold_ticks = 0;
             before_tick(ctx, tick);
@@ -4207,14 +4243,16 @@ impl Game {
                 }
             }
         }
-        if self.restore_window || self.first_window.is_some() {
-            let settings = self.first_window_settings(&ctx.storage, &ctx.window.monitors());
+        let keeps_window = self.player_part.is_some() && self.own_folder();
+        if self.restore_window || self.first_window.is_some() || keeps_window {
+            let settings = self.first_window_settings(&ctx.storage, &ctx.window.monitors(), true);
             ctx.set_window_size(settings.size);
             if let Err(e) = ctx.window.request(crate::window::WindowRequest::Settings(settings)) {
                 eprintln!("ponko: opening the window with its default settings: {e}");
             }
         }
         let control = self.start_control(&mut ctx, true);
+        ctx.start_settings(self.player_part.take(), self.own_folder());
         ctx.set_in_setup(true);
         let mut frame_fns =
             run_setups(std::mem::take(&mut self.setups), &mut ctx).inspect_err(crate::crash::report_error)?;
@@ -4309,6 +4347,7 @@ impl Game {
                 ctx.set_in_sim(true);
                 self.run_sim_tick(&mut ctx);
                 ctx.set_in_sim(false);
+                ctx.settings_frame();
                 end_timings(&mut ctx);
                 // Only simulation systems run here, so only they hold removals back.
                 forget_seen_removals(&mut ctx, self.sim_systems.iter());
@@ -4340,6 +4379,7 @@ impl Game {
                 observe(&mut ctx, tick_start.elapsed());
             }
         }
+        ctx.save_settings();
         let report = warmup.map(|_| ctx.perf.report());
         Ok((std::mem::take(&mut ctx.world), report))
     }
@@ -4438,6 +4478,10 @@ impl Game {
         #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
         if offscreen_asked() {
             return self.try_run_headless(u64::MAX).map(drop);
+        }
+        #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+        if let Some(by) = crate::played::asked(crate::shown::BY) {
+            return window::shown::run(self, &by);
         }
         #[cfg(feature = "window")]
         {
@@ -4746,6 +4790,8 @@ mod tests {
             .remove(Systems::UPDATE_AUDIO3D)
             .remove(Systems::EXPIRE_LIFETIMES)
             .remove(Systems::PLAY_TWEENS)
+            .remove(Systems::FOLLOW_ATTACHMENTS)
+            .remove(Systems::STEP_NAVMESH3D)
             .remove(Systems::PLAY_SEQUENCES)
             .remove(Systems::PLAY_REAL_TIME_TWEENS)
     }
@@ -4926,6 +4972,8 @@ mod tests {
             .remove(Systems::DRAW_PARTICLES)
             .remove(Systems::PLAY_SEQUENCES)
             .remove(Systems::PLAY_TWEENS)
+            .remove(Systems::STEP_NAVMESH3D)
+            .remove(Systems::FOLLOW_ATTACHMENTS)
             .remove(Systems::EXPIRE_LIFETIMES);
         assert!(game.sim_systems.is_empty());
         // Only positional audio (feature `3d`) is left in `Draw`.

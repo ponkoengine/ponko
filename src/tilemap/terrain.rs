@@ -462,7 +462,7 @@ impl TerrainSet {
 }
 
 /// A number from 0 up to 1 that depends on the cell alone.
-fn chance(cell: IVec2) -> f32 {
+pub(super) fn chance(cell: IVec2) -> f32 {
     let mut n = (cell.x as u32).wrapping_mul(0x9E37_79B1) ^ (cell.y as u32).wrapping_mul(0x85EB_CA77);
     n = (n ^ (n >> 15)).wrapping_mul(0x2C1B_3C6D);
     n = (n ^ (n >> 12)).wrapping_mul(0x297A_2D39);

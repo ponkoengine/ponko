@@ -9,7 +9,7 @@ use ponko_ecs::{Component, Entity};
 use serde_json::Value;
 
 use super::placed::LevelCells;
-use super::{AnimatedTile, LdtkLevel, LdtkWorld, Parallax, TerrainSet, TileAnimation, TileMap, TileOrder};
+use super::{AnimatedTile, Decoration, LdtkLevel, LdtkWorld, Parallax, TerrainSet, TileAnimation, TileMap, TileOrder};
 use crate::assets::{Assets, Origin};
 use crate::camera::Rect;
 use crate::color::Color;
@@ -134,6 +134,8 @@ pub struct Tileset {
     /// Its terrains, whose borders are chosen by themselves (Tiled's terrain
     /// sets).
     pub terrains: Vec<TerrainSet>,
+    /// What comes on them by itself.
+    pub decorations: Vec<Decoration>,
 }
 
 impl TileInfo {
@@ -321,6 +323,9 @@ pub enum LayerKind {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Layer {
+    /// Its number in a Tiled map, which stays the same whatever becomes of
+    /// the others; 0 in other maps.
+    pub id: u32,
     /// Its name.
     pub name: String,
     /// Its class (Tiled) or empty.
@@ -413,6 +418,12 @@ pub struct Level {
 /// property or with collision shapes. A layer or tile with the boolean property
 /// `one_way` is a ledge instead: things jump up through it and stand on it.
 /// The property `collision_layer` names the layer their colliders are on.
+///
+/// Neighbouring layers with the boolean property `y_sort` are drawn as one,
+/// sorted by where their tiles and objects stand
+/// ([`Graphics::set_y_sort`](crate::gfx::Graphics::set_y_sort)). They get the
+/// `z` of the first object layer if it is one of them, else that of the
+/// lowest.
 ///
 /// ```
 /// # use ponko::prelude::*;
@@ -613,11 +624,13 @@ pub struct LevelRoot {
     pub entities: Vec<Entity>,
     /// The authored offset applied at spawn, zero when placement is local.
     pub(crate) ldtk_offset: Vec2,
+    /// The depths it sorts by y while it is there.
+    pub(super) by_y: Vec<f32>,
 }
 
 /// On each collider of a spawned level: the layer it is from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Component)]
-#[cfg_attr(not(feature = "physics"), expect(dead_code))]
+#[cfg_attr(not(feature = "physics"), allow(dead_code))]
 pub(super) struct BodyOf(pub usize);
 
 /// On each layer entity of a spawned level: the layer's name and custom
@@ -822,15 +835,42 @@ impl Level {
         Ok(())
     }
 
+    /// Whether layer `index` is drawn sorted by y.
+    fn sorts_y(&self, index: usize) -> bool {
+        let layer = self.layers.get(index);
+        layer.is_some_and(|l| l.properties.bool("y_sort") == Some(true))
+    }
+
     /// The layers below the objects' layer count down from `options.z`,
-    /// those above up: the `z` of layer `index`.
+    /// those above up: the `z` of layer `index`. Neighbours sorted by y share
+    /// one.
     pub(super) fn layer_z(&self, index: usize, options: &LevelOptions) -> f32 {
         let objects = self
             .layers
             .iter()
             .position(|l| matches!(l.kind, LayerKind::Objects(_)))
             .unwrap_or(self.layers.len().saturating_sub(1));
+        let mut index = index;
+        if self.sorts_y(index) {
+            let from = (0..index)
+                .rev()
+                .take_while(|&i| self.sorts_y(i))
+                .last()
+                .unwrap_or(index);
+            let to = (index..self.layers.len())
+                .take_while(|&i| self.sorts_y(i))
+                .last()
+                .unwrap_or(index);
+            index = if (from..=to).contains(&objects) { objects } else { from };
+        }
         options.z + index as f32 - objects as f32
+    }
+
+    /// The `z` of map number `i` of layer `index`: just above the one before,
+    /// but one with it where they are sorted by y.
+    pub(super) fn map_z(&self, index: usize, options: &LevelOptions, i: usize) -> f32 {
+        let step = if self.sorts_y(index) { 0.0 } else { 1e-3 };
+        self.layer_z(index, options) + i as f32 * step
     }
 
     /// Where the tiles of tileset `set` are drawn in the cells of `tiles`.
@@ -1344,11 +1384,6 @@ pub(super) fn over(map: &TileMap) -> f32 {
     map.image_rect.map_or(0.0, |r| -r.min.y)
 }
 
-/// The `z` of the map number `i` of a layer at `z`.
-pub(super) fn stacked_z(z: f32, i: usize) -> f32 {
-    z + i as f32 * 1e-3
-}
-
 /// How the tiles placed on an object layer are drawn.
 struct ObjectLook {
     z: f32,
@@ -1464,7 +1499,9 @@ impl Ctx {
         entities: Vec<Entity>,
         files: Vec<ReadFile>,
     ) {
+        let sorted = (0..level.layers.len()).filter(|&i| level.sorts_y(i));
         let level_root = LevelRoot {
+            by_y: sorted.map(|i| level.layer_z(i, &options)).collect(),
             path: path.to_string(),
             ldtk_offset: ldtk_offset(&level, &options),
             options,
@@ -1582,7 +1619,7 @@ impl Ctx {
                     let over = |(of, map): &((u16, IVec2), TileMap)| of.1.y as f32 + over(map);
                     maps.sort_by(|a, b| over(a).total_cmp(&over(b)));
                     for (i, ((set, offset), mut map)) in maps.into_iter().enumerate() {
-                        map.z = stacked_z(z, i);
+                        map.z = level.map_z(index, options, i);
                         let of = TilesOf {
                             tileset: set,
                             moved: offset != IVec2::ZERO,

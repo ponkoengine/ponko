@@ -19,6 +19,7 @@ pub(crate) struct Taken {
     mouse: Edges<{ MouseButton::COUNT }>,
     pads: [Edges<{ GamepadButton::COUNT }>; MAX_GAMEPADS],
     wheel: Vec2,
+    stepped: [bool; 4],
     text_len: usize,
     pointer_pressed: bool,
     pointer_released: bool,
@@ -31,6 +32,7 @@ impl Default for Taken {
             mouse: Edges::NONE,
             pads: [Edges::NONE; MAX_GAMEPADS],
             wheel: Vec2::ZERO,
+            stepped: [false; 4],
             text_len: 0,
             pointer_pressed: false,
             pointer_released: false,
@@ -78,6 +80,7 @@ impl Input {
             *seen = pad.buttons.edges.frame;
         }
         s.wheel = self.moved.frame.wheel;
+        s.stepped = self.moved.frame.stepped;
         s.text_len = self.typed_text.frame.len();
         s.pointer_pressed = pressed;
         s.pointer_released = released;
@@ -115,6 +118,10 @@ impl Input {
         let (wheel, typed_text) = (&mut self.moved.frame.wheel, &mut self.typed_text.frame);
         held_back.wheel = *wheel;
         *wheel -= seen.wheel;
+        held_back.stepped = self.moved.frame.stepped;
+        for (now, seen) in self.moved.frame.stepped.iter_mut().zip(seen.stepped) {
+            *now &= !seen;
+        }
         let typed = seen.text_len.min(typed_text.len());
         text.clear();
         text.push_str(&typed_text[..typed]);
@@ -136,6 +143,7 @@ impl Input {
             pad.buttons.edges.frame = *back;
         }
         self.moved.frame.wheel = held_back.wheel;
+        self.moved.frame.stepped = held_back.stepped;
         self.typed_text.frame.insert_str(0, text);
         self.touch
             .set_pointer_edges(held_back.pointer_pressed, held_back.pointer_released);
@@ -147,9 +155,15 @@ impl Input {
     /// something: that is no press in the world. Simulation systems see those
     /// buttons up until they are let go and pressed again; frame systems see
     /// them as they are and ask `Ui::wants_keyboard` and `Ui::wants_pointer`.
-    pub(crate) fn take_used(&mut self, used: &UiUsed) {
-        if !used.any() {
+    /// `scrolled`: the UI had the wheel, whose steps are its own too.
+    pub(crate) fn take_used(&mut self, used: &UiUsed, scrolled: bool) {
+        let wheel = scrolled || matches!(used.captured, Some(ButtonBinding::Wheel(_)));
+        if !used.any() && !wheel {
             return;
+        }
+        if wheel {
+            self.moved.tick.stepped = [false; 4];
+            self.moved.tick.steps = Vec2::ZERO;
         }
         let buttons = used.buttons;
         let fingers = used.pointer && self.touch.pointer_is_touch;
@@ -214,6 +228,7 @@ impl Input {
                     edges.frame.pressed[i] && !edges.tick.pressed[i]
                 }),
                 ButtonBinding::Gesture(_) => fingers,
+                ButtonBinding::Wheel(_) => wheel,
                 _ => false,
             });
     }

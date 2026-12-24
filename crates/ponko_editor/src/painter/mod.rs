@@ -2,6 +2,7 @@
 //! what the two share. The maps themselves are in [`crate::maps`].
 
 mod areas;
+mod decor;
 mod panel;
 mod sheet;
 pub mod start;
@@ -316,7 +317,7 @@ impl Painter {
 }
 
 /// The flips of a number in a map, as the engine has them.
-fn stage_flips(gid: u32) -> u8 {
+pub fn stage_flips(gid: u32) -> u8 {
     let one = |on: u32, flip: u8| if gid & on == 0 { 0 } else { flip };
     one(cells::FLIP_X, TileMap::FLIP_X)
         | one(cells::FLIP_Y, TileMap::FLIP_Y)
@@ -397,6 +398,22 @@ pub fn can_start(editor: &Editor) -> bool {
                     .primary()
                     .is_some_and(|id| file_of(&level.doc, id).is_some()))
     })
+}
+
+/// Does a change of a layer's cells, and has the decorations on it follow.
+fn put(tx: &mut crate::document::Tx, change: Change) {
+    let around = match &change {
+        Change::Cells { map, layer, cells } => Some((
+            map.clone(),
+            *layer,
+            cells.iter().map(|(cell, ..)| *cell).collect::<Vec<_>>(),
+        )),
+        _ => None,
+    };
+    tx.map(change);
+    if let Some((file, layer, cells)) = around {
+        maps::decor::refresh(tx, &file, layer, &cells);
+    }
 }
 
 /// The cells of `layer` that become other ones, as a change; what is

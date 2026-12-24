@@ -41,7 +41,7 @@ impl Painter {
         let (change, _) = painted(&map, &target.file, layer, self.chosen.iter().map(|&cell| (cell, 0)));
         drop(map);
         if let Some(change) = change {
-            doc.edit("Erase Tiles", |tx| tx.map(change));
+            doc.edit("Erase Tiles", |tx| super::put(tx, change));
         }
     }
 
@@ -88,7 +88,7 @@ impl Painter {
         drop(map);
         if let Some(change) = change {
             let label = if copy { "Copy Tiles" } else { "Move Tiles" };
-            doc.edit(label, |tx| tx.map(change));
+            doc.edit(label, |tx| super::put(tx, change));
         }
         self.chosen = self.chosen.iter().map(|&cell| cell + by).collect();
     }

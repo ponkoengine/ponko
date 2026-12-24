@@ -1,4 +1,4 @@
-//! Attachments from C: PonkoAttached and ponko_game_follow_attachments.
+//! Attachments from C: PonkoAttached, which the game places.
 use ponko_ffi::*;
 use std::ffi::c_void;
 use std::ptr::null_mut;
@@ -89,7 +89,6 @@ fn c_attachments_follow_and_orphans_go() {
             ponko_game_sim_system(g, c"push".as_ptr(), 1, Some(push_base), user),
             PONKO_OK
         );
-        assert_eq!(ponko_game_follow_attachments(g), PONKO_OK);
         assert_eq!(ponko_game_run_headless(g, 3, Some(setup), user, &mut world), PONKO_OK);
         let mut t = PonkoTransform2D::default();
         let size = size_of::<PonkoTransform2D>();

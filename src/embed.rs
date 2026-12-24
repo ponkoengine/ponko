@@ -55,8 +55,6 @@
 //! }
 //! ```
 
-use std::sync::Arc;
-
 use glam::Vec2;
 
 use crate::ctx::Ctx;
@@ -67,58 +65,13 @@ use crate::render::Renderer;
 /// takes and returns.
 pub use wgpu;
 
+pub use crate::render::Gpu;
+
 /// What to open a GPU device with so the engine can draw on it: the
 /// features it uses where `adapter` has them, and the limits it needs.
 #[must_use]
 pub fn device_descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'static> {
     crate::render::device_descriptor(adapter, crate::render::GpuTier::forced())
-}
-
-/// The host's GPU device, as embedded games share it. Cheap to clone; make
-/// one per device and give it to every
-/// [`Game::embed`](crate::Game::embed).
-#[derive(Clone)]
-pub struct Gpu {
-    pub(crate) adapter: wgpu::Adapter,
-    pub(crate) device: wgpu::Device,
-    pub(crate) queue: wgpu::Queue,
-    pub(crate) loss: Arc<crate::render::gpu_loss::Loss>,
-    #[cfg(windows)]
-    pub(crate) dx12_shaders: Option<Arc<crate::render::dx12_shaders::Dx12Shaders>>,
-}
-
-impl std::fmt::Debug for Gpu {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Gpu")
-            .field("adapter", &self.adapter.get_info().name)
-            .finish_non_exhaustive()
-    }
-}
-
-impl Gpu {
-    /// Wraps a device opened with [`device_descriptor`]. Sets the device's
-    /// lost-device callback.
-    #[must_use]
-    pub fn new(adapter: wgpu::Adapter, device: wgpu::Device, queue: wgpu::Queue) -> Self {
-        let loss = Arc::new(crate::render::gpu_loss::Loss::default());
-        loss.watch(&device);
-        #[cfg(windows)]
-        let dx12_shaders = crate::render::dx12_shaders::Dx12Shaders::open(&adapter, &device);
-        Self {
-            adapter,
-            device,
-            queue,
-            loss,
-            #[cfg(windows)]
-            dx12_shaders,
-        }
-    }
-
-    /// Whether the device was lost: nothing can be drawn on it any more.
-    #[must_use]
-    pub fn is_lost(&self) -> bool {
-        self.loss.is_lost()
-    }
 }
 
 /// A game drawing into a texture of its host's; made by [`Game::embed`](crate::Game::embed).

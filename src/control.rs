@@ -137,7 +137,7 @@ pub(crate) fn instances_dir() -> Option<PathBuf> {
 /// the token keeps out everything else (other users, web pages talking to
 /// localhost), so it must not be guessable.
 #[cfg(any(unix, windows))]
-fn random_token() -> std::io::Result<String> {
+pub(crate) fn random_token() -> std::io::Result<String> {
     let mut bytes = [0u8; 16];
     getrandom::fill(&mut bytes).map_err(|e| std::io::Error::other(format!("no secure random source: {e}")))?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
@@ -145,7 +145,7 @@ fn random_token() -> std::io::Result<String> {
 
 /// No TCP endpoint on other platforms (the web), so no token either.
 #[cfg(not(any(unix, windows)))]
-fn random_token() -> std::io::Result<String> {
+pub(crate) fn random_token() -> std::io::Result<String> {
     Err(std::io::Error::new(
         std::io::ErrorKind::Unsupported,
         "the control endpoint needs a secure random source",
@@ -643,7 +643,7 @@ fn write_line(writer: &mut TcpStream, reply: &Value) -> std::io::Result<()> {
 
 /// Whether `sent` is `token`, in time that doesn't depend on where they
 /// differ, so the token can't be guessed a byte at a time.
-fn token_matches(sent: Option<&str>, token: &str) -> bool {
+pub(crate) fn token_matches(sent: Option<&str>, token: &str) -> bool {
     let Some(sent) = sent else {
         return false;
     };
@@ -2144,7 +2144,7 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
         }
         "texts.language" => {
             let strings = ctx.world.get_resource_mut::<crate::locale::Strings>();
-            let strings = strings.ok_or("this game has loaded no texts (see `Assets::load_strings`)")?;
+            let strings = strings.expect("refused by `unavailable` above");
             if let Some(language) = params.get("language").filter(|v| !v.is_null()) {
                 let code = language.as_str().ok_or("`language` must be a code like \"de\"")?;
                 if !strings.set_language(code) {
@@ -2535,6 +2535,7 @@ mod tests {
         let mut ctx = ctx();
         // Exercise the console handlers. The capabilities tests cover their disabled replies.
         ctx.console.enabled = Some(true);
+        ctx.world.insert_resource(crate::locale::Strings::default());
         for (name, _) in METHODS {
             if *name == "game.quit" || *name == "screenshot" {
                 continue;

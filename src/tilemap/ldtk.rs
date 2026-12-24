@@ -102,6 +102,7 @@ fn tilesets(defs: &Value, path: &str) -> (Vec<Tileset>, Vec<i64>) {
             object_pivot: Vec2::ZERO,
             tiles,
             terrains: Vec::new(),
+            decorations: Vec::new(),
         });
         uids.push(num_or(t, "uid", -1.0) as i64);
     }
@@ -350,6 +351,7 @@ pub(super) fn read(text_: &str, path: &str, wanted: Option<&str>, reader: &mut R
             }
         };
         layers.push(Layer {
+            id: 0,
             name,
             class: String::new(),
             offset: Vec2::new(

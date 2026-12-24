@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use ponko::d2::Transform;
 use ponko::prelude::*;
-use ponko::tilemap::{TerrainCell, TerrainMarks, TerrainSet, TileMapFile};
+use ponko::tilemap::{Decoration, Near, TerrainCell, TerrainMarks, TerrainSet, TileMapFile};
 use serde_json::{Value, json};
 
 type Map = HashMap<IVec2, (u32, u8)>;
@@ -214,6 +214,36 @@ fn flipped_tiles_stand_in_where_a_tileset_allows_it() {
 }
 
 #[test]
+fn decorations_come_as_often_as_their_rule_says_and_only_where_it_fits() {
+    let set = set_of(&corners(&["grass", "water"], &[(1, 2)]));
+    let mut map = Map::new();
+    let area = |to: IVec2| (0..to.x * to.y).map(move |i| ivec2(i % to.x, i / to.x));
+    paint(&set, &mut map, &area(ivec2(100, 100)).collect::<Vec<_>>(), 1);
+    paint(&set, &mut map, &area(ivec2(20, 100)).collect::<Vec<_>>(), 2);
+    let mut flower = Decoration {
+        name: "flower".into(),
+        tiles: vec![("plants".into(), 1), ("plants".into(), 2)],
+        chance: 0.1,
+        ..Decoration::default()
+    };
+    flower.near = std::array::from_fn(|_| Near::Not("water".into()));
+    flower.near[4] = Near::Is("grass".into());
+    let rules = Decoration::from_text(&Decoration::to_text(std::slice::from_ref(&flower)));
+    assert_eq!(rules, [flower]);
+    let shown = |cell| {
+        let (id, _) = map.get(&cell)?;
+        Some((&set, set.tiles[id]))
+    };
+    let got: Vec<(IVec2, u32)> = area(ivec2(100, 100))
+        .filter_map(|cell| Some((cell, Decoration::pick(&rules, cell, shown)?.1)))
+        .collect();
+    assert!((650..900).contains(&got.len()), "one in ten of 7,800: {}", got.len());
+    assert!(got.iter().all(|(cell, _)| cell.x > 21), "never beside water");
+    let first = got.iter().filter(|(_, id)| *id == 1).count();
+    assert!((got.len() / 3..got.len() * 2 / 3).contains(&first), "both flowers");
+}
+
+#[test]
 fn digging_in_a_running_game_mends_the_borders() {
     let mut tiles = blob();
     let more = json!({ "firstgid": 1, "name": "a", "image": "t.png", "imagewidth": 128, "imageheight": 96,
@@ -221,9 +251,20 @@ fn digging_in_a_running_game_mends_the_borders() {
     for (key, value) in more.as_object().unwrap() {
         tiles[key] = value.clone();
     }
-    let layer = json!({ "type": "tilelayer", "name": "Ground", "x": 0, "y": 0, "width": 4, "height": 3, "data": [0,0,0,0,0,0,0,0,0,0,0,0] });
+    // A tuft on ground that has nothing below.
+    let mut tuft = Decoration {
+        tiles: vec![("a".into(), 47)],
+        chance: 1.0,
+        ..Decoration::default()
+    };
+    (tuft.near[4], tuft.near[7]) = (Near::Is("grass".into()), Near::Is(String::new()));
+    let rules = Decoration::to_text(&[tuft]);
+    tiles["properties"] = json!([{ "name": Decoration::PROPERTY, "type": "string", "value": rules }]);
+    let layer = json!({ "id": 5, "type": "tilelayer", "name": "Ground", "x": 0, "y": 0, "width": 4, "height": 3, "data": [0,0,0,0,0,0,0,0,0,0,0,0] });
+    let mut over = layer.clone();
+    over["properties"] = json!([{ "name": Decoration::ON, "type": "int", "value": 5 }]);
     let map = json!({ "type": "map", "orientation": "orthogonal", "infinite": false, "width": 4, "height": 3,
-        "tilewidth": 16, "tileheight": 16, "tilesets": [tiles], "layers": [layer] });
+        "tilewidth": 16, "tileheight": 16, "tilesets": [tiles], "layers": [layer, over] });
     let picture: &[u8] = include_bytes!("fixtures/tilemaps/tiles.png");
     let files = ponko::assets::MemorySource::new("maps")
         .with("m.tmj", map.to_string())
@@ -255,6 +296,16 @@ fn digging_in_a_running_game_mends_the_borders() {
             assert_eq!(marks(ctx, 0, 1), [1, 0, 0, 0, 1, 1, 1, 1]);
             assert_eq!(marks(ctx, 0, 0), [1, 1, 1, 0, 1, 1, 1, 1]);
             assert_eq!(ctx.level_terrain(root, 0, ivec2(0, 0)).as_deref(), Some("grass"));
+            let tufts = |ctx: &mut Ctx| {
+                let has = |cell: &IVec2| ctx.level_tile(root, 1, *cell).is_some_and(|tile| tile.id == 47);
+                all.iter().copied().filter(has).collect::<Vec<_>>()
+            };
+            assert_eq!(
+                tufts(ctx),
+                [ivec2(1, 0), ivec2(0, 2), ivec2(1, 2), ivec2(2, 2), ivec2(3, 2)]
+            );
+            assert!(ctx.paint_level_terrain(root, 0, &[ivec2(1, 1)], Some("grass")));
+            assert!(!tufts(ctx).contains(&ivec2(1, 0)));
         })
         .run_headless_with(4, |ctx| {
             ctx.assets.add_source(files);

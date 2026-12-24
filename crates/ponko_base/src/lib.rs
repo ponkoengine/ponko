@@ -7,10 +7,13 @@ pub mod color;
 pub mod ease;
 pub mod error;
 pub mod math;
+mod noise;
 pub mod random;
 pub mod rect;
 #[doc(hidden)]
 pub mod suggest;
+pub mod texture;
+pub mod transform;
 
 /// What the examples in this crate's documentation name, as `ponko::prelude`
 /// has it.
@@ -22,5 +25,18 @@ pub mod prelude {
     pub use crate::math::*;
     pub use crate::random::{Random, Rng};
     pub use crate::rect::Rect;
+    pub use crate::texture::Texture;
     pub use ponko_ecs::{Component, Entity};
+}
+
+/// As `ponko::d2`, for the examples.
+#[doc(hidden)]
+pub mod d2 {
+    pub use crate::transform::Transform2D as Transform;
+}
+
+/// As `ponko::d3`, for the examples.
+#[doc(hidden)]
+pub mod d3 {
+    pub use crate::transform::{Transform3D as Transform, flat_distance};
 }

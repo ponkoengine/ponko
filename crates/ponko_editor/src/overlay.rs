@@ -31,15 +31,28 @@ fn island(ui: &mut Ui, at: Rect, right: bool, add: impl FnOnce(&mut Ui)) -> Rect
         .stroke(Stroke::new(1.0, t.line))
         .corner_radius(CornerRadius::same(space::ROUND_LARGE - 1))
         .inner_margin(Margin::same(3));
-    let shown = frame.show(&mut child, |ui| {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = space::XS;
-            add(ui);
-        });
-    });
-    // A click between the buttons doesn't go through to the level.
-    ui.interact(shown.response.rect, child.scope_id().with("island"), Sense::hover());
-    shown.response.rect
+    shield(ui, child.scope_id().with("island"), |_| {
+        frame.show(&mut child, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = space::XS;
+                add(ui);
+            });
+        })
+    })
+    .response
+    .rect
+}
+
+/// Shows something over the level, and keeps clicks and drags on it from going
+/// through: also one on a button, which would leave a drag to what is below.
+fn shield<R>(ui: &mut Ui, id: egui::Id, add: impl FnOnce(&mut Ui) -> egui::InnerResponse<R>) -> egui::InnerResponse<R> {
+    // It has to be there before the buttons, so where it was a frame ago.
+    if let Some(was) = ui.data(|data| data.get_temp::<Rect>(id)) {
+        ui.interact(was, id, Sense::click_and_drag());
+    }
+    let shown = add(ui);
+    ui.data_mut(|data| data.insert_temp(id, shown.response.rect));
+    shown
 }
 
 /// What an island adds around its buttons, and a line between them.
@@ -199,7 +212,8 @@ fn keys_card(ui: &mut Ui, editor: &mut Editor, kind: Kind, free: Rect) {
         .stroke(Stroke::new(1.0, t.line))
         .corner_radius(CornerRadius::same(space::ROUND_LARGE - 1))
         .inner_margin(Margin::symmetric(12, 8));
-    let shown = frame.show(&mut child, |ui| {
+    let id = child.scope_id().with("keys");
+    let card = |ui: &mut Ui| {
         ui.horizontal(|ui| {
             ui.label(widgets::icon(tool.icon).color(t.accent));
             ui.label(RichText::new(tool.name).font(theme::medium(size::BODY)).color(t.text));
@@ -233,9 +247,8 @@ fn keys_card(ui: &mut Ui, editor: &mut Editor, kind: Kind, free: Rect) {
                 });
             }
         });
-    });
-    // A click on it doesn't go through to the level.
-    ui.interact(shown.response.rect, child.scope_id().with("keys"), Sense::hover());
+    };
+    shield(ui, id, |_| frame.show(&mut child, card));
 }
 
 /// A line between two groups of buttons.
@@ -297,16 +310,23 @@ fn language_menu(ui: &mut Ui, editor: &mut Editor) {
     if editor.texts.book.tables.is_empty() {
         return;
     }
-    let now = editor.texts.language();
-    let first = editor.texts.book.tables[0].code == now;
     // Which one it is only says something once it isn't the usual one.
-    let short = match now {
-        _ if first => "Language".to_string(),
+    let first = editor.texts.book.tables[0].code == editor.texts.language();
+    let short = if first {
+        "Language".to_string()
+    } else {
+        language(editor)
+    };
+    menu_button(ui, &short, |ui| languages(ui, editor));
+}
+
+/// What the language that is shown is called.
+pub fn language(editor: &Editor) -> String {
+    match editor.texts.language() {
         Strings::PSEUDO => "Longer".into(),
         Strings::PSEUDO_RTL => "Right to left".into(),
         code => texts::names::english(code).unwrap_or(code).to_string(),
-    };
-    menu_button(ui, &short, |ui| languages(ui, editor));
+    }
 }
 
 /// The languages to choose from, in a menu.

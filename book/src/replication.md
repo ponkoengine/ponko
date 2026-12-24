@@ -453,8 +453,7 @@ fn put_down(ctx: &mut Ctx) {
 }
 
 let game = Game::new("Reef", 800, 600)
-    .sim_system(put_down)
-    .sim_system(systems::follow_attachments);
+    .sim_system(put_down);
 # let _ = game;
 ```
 

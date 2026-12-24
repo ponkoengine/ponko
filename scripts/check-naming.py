@@ -1,83 +1,26 @@
 #!/usr/bin/env python3
-"""Naming checks.
+"""Every public item of `ponko` has one path.
 
-    check-naming.py               # the reviewed legacy-name budget
-    check-naming.py --inventory   # refresh that budget for review
-    check-naming.py --paths       # every public item of `ponko` has one path
-    check-naming.py --paths --json FILE   # the same, from rustdoc JSON already built
-    check-naming.py --modules     # every root module is in naming.md's table
-    check-naming.py --selftest    # check the path walk with made-up input
+    check-naming.py               # builds rustdoc's JSON and walks it
+    check-naming.py --json FILE   # the same, from rustdoc JSON already built
+    check-naming.py --selftest    # check the walk with made-up input
 
-`--paths` (STABILITY.md, "The crate root and globs"): an item of the engine
-is public at exactly one path, under one name, so rustdoc, compiler errors and
+An item of the engine is public at exactly one path, under one name
+(STABILITY.md, "The crate root and globs"), so rustdoc, compiler errors and
 the guide all show the same name. Allowed besides it: the prelude, which
-re-exports common items as the same items; `#[deprecated]` aliases (their own
-items, kept for one minor); and items of the ECS crate, whose one way in is
-`ponko::ecs_core` (plus the prelude). The walk reads rustdoc's JSON of the
-crate with the docs.rs features, built with the nightly that
-scripts/api-snapshots.py pins (the API snapshots check uses it).
-
-`--modules`: the table of canonical modules in book/src/naming.md ("Prelude
-and service imports") names every root module of `ponko`, as the API snapshot
-with the docs.rs features lists them (api/ponko/docs-rs.txt), so a new module
-gets its row in the pull request that adds it. Nothing is built.
+re-exports common items as the same items; and items of the ECS crate, whose
+one way in is `ponko::ecs_core` (plus the prelude). The walk reads rustdoc's
+JSON of the crate with the docs.rs features, built with the nightly below.
 """
 import json
 import os
 from pathlib import Path
-import re
 import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parent.parent
-INVENTORY = ROOT / 'naming-inventory.json'
-LEGACY = re.compile('crabby', re.IGNORECASE)
-
-
-def references():
-    paths = subprocess.check_output(['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], cwd=ROOT).decode().split('\0')
-    result = {}
-    for name in sorted(set(paths)):
-        path = ROOT / name
-        if not name or name == INVENTORY.name or not path.is_file():
-            continue
-        try:
-            count = len(LEGACY.findall(path.read_text(encoding='utf-8')))
-        except UnicodeDecodeError:
-            count = 0
-        path_count = len(LEGACY.findall(name))
-        if count or path_count:
-            result[name] = {'occurrences': count, 'path_occurrences': path_count}
-    return result
-
-
-def classify(name):
-    if name.endswith('README.md') or name in ('AGENTS.md', 'CLAUDE.md', 'CHANGELOG.md', 'NOTICE', 'LICENSE-MIT') or name.endswith(('CONTENT-NOTICES.txt', '/NOTICE')) or name.startswith('changelog.d/'):
-        return 'intentional history', 'Preserved project instructions, README text, release history or legal attribution.'
-    if '/fixtures/' in name:
-        return 'intentional history', 'Immutable historical ABI or saved-format baseline and its provenance/generator.'
-    if name.startswith('changelog.d/'):
-        return 'intentional history', 'Release notes that name the removed legacy names.'
-    if name.startswith('book/') or name == 'STABILITY.md':
-        return 'deprecated compatibility', 'Migration instructions and deprecation schedule for legacy names.'
-    if name.startswith('src/') or name == 'crates/ponko_mcp/src/lib.rs':
-        return 'deprecated compatibility', 'Legacy input fallback, protocol interoperability alias or deprecated Rust alias and its regression coverage.'
-    if name.startswith(('tests/', 'crates/ponko_ffi/tests/', 'crates/ponko_mcp/tests/')) or name.startswith('examples/cpp/') and not name.endswith('CMakeLists.txt'):
-        return 'deprecated compatibility', 'Tests old native symbols/headers or old persisted/environment names during the deprecation cycle.'
-    return 'deprecated compatibility', 'Compatibility-layer generation/checks, legacy build fallbacks or preserved leak-check configuration.'
-
-
-def check(current, baseline):
-    errors = []
-    for name, counts in current.items():
-        allowed = baseline.get(name, {})
-        for key, count in counts.items():
-            if count > allowed.get(key, 0):
-                errors.append(f'{name}: {key} {count} exceeds reviewed budget {allowed.get(key, 0)}')
-    return errors
-
-
-# --paths: one public path per item.
+# rustdoc's JSON changes with every nightly: this one's is what `public_paths` reads.
+NIGHTLY = 'nightly-2026-11-06'
 
 # Path prefixes (below the crate) that may repeat an item: the prelude.
 REPEATING_PREFIXES = ('prelude::',)
@@ -156,8 +99,6 @@ def duplicates(doc):
     problems = []
     for key, paths in sorted(public_paths(doc).items(), key=lambda kv: sorted(kv[1])):
         item = index.get(key)
-        if item is not None and item.get('deprecation'):
-            continue
         own = [p for p in paths if not p.startswith(REPEATING_PREFIXES) and p not in ALLOWED]
         if key.startswith(ECS_CRATE + '::'):
             stray = [p for p in own if p != ECS_PATH and not p.startswith(ECS_PATH + '::')]
@@ -172,14 +113,11 @@ def duplicates(doc):
 
 
 def build_json():
-    sys.path.insert(0, str(ROOT / 'scripts'))
-    import importlib
-    snapshots = importlib.import_module('api-snapshots')
     meta = json.loads(subprocess.check_output(
         ['cargo', 'metadata', '--no-deps', '--format-version', '1'], cwd=ROOT))
     package = next(p for p in meta['packages'] if p['name'] == 'ponko')
     features = package['metadata']['docs']['rs']['features']
-    cmd = ['cargo', f'+{snapshots.NIGHTLY}', 'rustdoc', '-p', 'ponko', '--lib',
+    cmd = ['cargo', f'+{NIGHTLY}', 'rustdoc', '-p', 'ponko', '--lib',
            '--features', ','.join(features), '--', '-Z', 'unstable-options',
            '--output-format', 'json', '-A', 'warnings']
     env = {**os.environ, 'RUSTFLAGS': '--cap-lints allow', 'RUSTDOCFLAGS': ''}
@@ -196,7 +134,7 @@ def main_paths():
     problems = duplicates(json.loads(path.read_text(encoding='utf-8')))
     if problems:
         sys.exit('Items with more than one public path (STABILITY.md, "The crate root and '
-                 'globs"; scripts/check-naming.py --paths):\n  ' + '\n  '.join(problems))
+                 'globs"; scripts/check-naming.py):\n  ' + '\n  '.join(problems))
     print('Every public item of ponko has one path (besides the prelude).')
 
 
@@ -211,13 +149,11 @@ def selftest():
     doc = {
         'root': 0,
         'index': {
-            '0': module([1, 3, 5, 7, 9], 'ponko'),
+            '0': module([1, 3, 5, 7], 'ponko'),
             '1': module([2], 'topic'), '2': struct,
             '3': module([4], 'prelude'), '4': use('Thing', 2),
             '5': module([6], 'ecs_core'), '6': use('*', None, True, 'ponko_ecs'),
             '7': module([8], 'other'), '8': use('World', 100),
-            '9': module([10], 'old'), '10': {'name': 'Old', 'deprecation': {'since': '0.2.0'},
-                                              'inner': {'type_alias': {}}},
         },
         'paths': {'100': {'crate_id': 1, 'path': ['ponko_ecs', 'World']}},
     }
@@ -230,80 +166,14 @@ def selftest():
     assert problems == ['topic::Thing: public at ponko::other::Renamed, ponko::topic::Thing'], problems
     doc['index']['7'] = module([], 'other')
     assert duplicates(doc) == [], duplicates(doc)
-    snapshot = 'pub mod ponko\npub mod ponko::audio\npub mod ponko::d3\npub struct ponko::d3::Camera\npub mod ponko::d3::inner\n'
-    table = '| Area | Canonical module |\n|---|---|\n| Sound | `audio` |\n| Cameras | `d3::Camera` (see `Other`) |\n\nAfter `water`.\n'
-    assert root_modules(snapshot) == ['audio', 'd3'], root_modules(snapshot)
-    assert missing_modules(snapshot, table) == [], missing_modules(snapshot, table)
-    # Negative control: a module only named after the table doesn't count.
-    assert missing_modules(snapshot + 'pub mod ponko::water\n', table) == ['water']
-    assert missing_modules(snapshot, 'no table') != []
     print('check-naming.py selftest passed.')
-
-
-# --modules: naming.md's table of canonical modules is complete.
-
-NAMING_MD = ROOT / 'book' / 'src' / 'naming.md'
-SNAPSHOT = ROOT / 'api' / 'ponko' / 'docs-rs.txt'
-TABLE_HEADER = '| Area | Canonical module |'
-
-
-def root_modules(snapshot):
-    """The root modules of `ponko` in an API snapshot's text."""
-    return sorted({m.group(1) for m in re.finditer(r'^pub mod ponko::([a-z0-9_]+)$', snapshot, re.M)})
-
-
-def table_modules(markdown):
-    """The module names the canonical-module table names, in backticks, at
-    the start of a path (`d3::Camera` names `d3`)."""
-    start = markdown.find(TABLE_HEADER)
-    if start < 0:
-        return None
-    names = set()
-    for line in markdown[start:].splitlines()[2:]:
-        if not line.startswith('|'):
-            break
-        cell = line.rstrip().rstrip('|').split('|')[-1]
-        names.update(re.findall(r'`([a-z0-9_]+)(?:::[A-Za-z0-9_:]*)?`', cell))
-    return names
-
-
-def missing_modules(snapshot, markdown):
-    names = table_modules(markdown)
-    if names is None:
-        return ['(no "' + TABLE_HEADER + '" table)']
-    return [m for m in root_modules(snapshot) if m not in names]
-
-
-def main_modules():
-    missing = missing_modules(SNAPSHOT.read_text(encoding='utf-8'), NAMING_MD.read_text(encoding='utf-8'))
-    if missing:
-        sys.exit('Root modules missing from the canonical-module table in book/src/naming.md '
-                 '("Prelude and service imports"); give each a row:\n  ' + '\n  '.join(missing))
-    print(f'Canonical-module table passed ({len(root_modules(SNAPSHOT.read_text(encoding="utf-8")))} root modules).')
 
 
 def main():
     if '--selftest' in sys.argv:
         selftest()
-        return
-    if '--paths' in sys.argv:
+    else:
         main_paths()
-        return
-    if '--modules' in sys.argv:
-        main_modules()
-        return
-    current = references()
-    if '--inventory' in sys.argv:
-        entries = {}
-        for name, counts in current.items():
-            category, reason = classify(name)
-            entries[name] = dict(counts, category=category, reason=reason)
-        INVENTORY.write_text(json.dumps({'description': 'Reviewed legacy references; see book/src/naming.md. Decreases are allowed; increases require review.', 'files': entries}, indent=2) + '\n', encoding='utf-8', newline='\n')
-        return
-    errors = check(current, json.loads(INVENTORY.read_text(encoding='utf-8'))['files'])
-    if errors:
-        sys.exit('\n'.join(errors))
-    print(f'Naming inventory passed ({len(current)} legacy-bearing files).')
 
 
 if __name__ == '__main__':

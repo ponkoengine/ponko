@@ -5,19 +5,19 @@ use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use eframe::egui::{self, Color32, CornerRadius, Rect, RichText, Sense, Stroke, StrokeKind, TextEdit, Ui, Vec2, pos2};
+use eframe::egui::{self, Color32, Rect, RichText, Sense, Stroke, StrokeKind, TextEdit, Ui, Vec2};
 use ponko::prelude::{IVec2, ivec2};
 use ponko::tilemap::{TerrainCell, TerrainKind, TerrainMarks, TerrainSet};
 use serde_json::Value;
 
 use super::sheet::Tiles as Drawn;
-use super::{Ground, panel, start, tile::row};
+use super::{Ground, decor, panel, start, tile::row};
 use crate::editor::Editor;
 use crate::maps::cells::Stamp;
 use crate::maps::sets::Set;
 use crate::maps::{block, look, terrain};
 use crate::panels::sections;
-use crate::theme::{self, size, space, theme};
+use crate::theme::{self, size, theme};
 use crate::{icons, live, widgets};
 
 /// Marks of one stroke, and a name that is typed, join.
@@ -46,7 +46,7 @@ pub struct Terrains {
 }
 
 /// The color of a terrain on the tiles.
-fn color(set: &TerrainSet, mark: u8) -> Color32 {
+pub fn color(set: &TerrainSet, mark: u8) -> Color32 {
     let terrain = usize::from(mark).checked_sub(1).and_then(|at| set.terrains.get(at));
     terrain.map_or(Color32::TRANSPARENT, |terrain| {
         let part = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
@@ -145,50 +145,50 @@ impl Terrains {
 
     /// All terrains there are, and a new one for `set`.
     pub fn list(&mut self, ui: &mut Ui, editor: &mut Editor, sets: &[Set], set: &Set, chosen: &[u32]) {
-        let t = theme(ui);
         let now = super::with(|p| p.terrain);
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = Vec2::splat(4.0);
-            ui.add_space(6.0);
-            for tileset in sets {
-                for (at, of) in terrain::of(tileset).iter().enumerate() {
-                    for (n, own) in of.terrains.iter().enumerate() {
-                        let ground = Ground {
-                            tileset: tileset.index,
-                            set: at,
-                            terrain: n as u8 + 1,
-                        };
-                        let on = now == Some(ground);
-                        let font = theme::regular(size::SMALL);
-                        let text = ui.painter().layout_no_wrap(own.name.clone(), font, if on { t.text } else { t.text_dim });
-                        let room = Vec2::new(text.size().x + 38.0, 28.0);
-                        let (rect, response) = ui.allocate_exact_size(room, Sense::click());
-                        let info = egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, &own.name);
-                        response.widget_info(|| info.clone());
-                        let fill = if on { t.selected } else if response.hovered() { t.hover } else { t.field };
-                        let line = Stroke::new(1.0, if on { t.accent } else { t.line });
-                        let round = CornerRadius::same(space::ROUND);
-                        ui.painter().rect(rect, round, fill, line, StrokeKind::Inside);
-                        let picture = Rect::from_min_size(rect.min + Vec2::splat(4.0), Vec2::splat(20.0));
-                        ui.painter().rect_filled(picture, 2.0, color(of, n as u8 + 1));
-                        let mut drawn = Drawn::new(ui.ctx(), sets);
-                        if let Some(id) = own.tile {
-                            drawn.add(tileset.first + id, picture, Color32::WHITE);
-                        }
-                        drawn.paint(ui.painter());
-                        let at = pos2(rect.left() + 30.0, rect.center().y - text.size().y / 2.0);
-                        ui.painter().galley(at, text, t.text);
-                        if response.clicked() {
-                            take(tileset, ground);
-                            if self.editing.is_some() {
-                                self.editing = Some(ground);
-                            }
-                        }
-                        if response.double_clicked() {
+        let margin = egui::Margin::symmetric(6, 0);
+        egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| self.chips(ui, editor, sets, set, chosen, now));
+        });
+        ui.add_space(6.0);
+    }
+
+    fn chips(
+        &mut self,
+        ui: &mut Ui,
+        editor: &mut Editor,
+        sets: &[Set],
+        set: &Set,
+        chosen: &[u32],
+        now: Option<Ground>,
+    ) {
+        ui.spacing_mut().item_spacing = Vec2::splat(4.0);
+        for tileset in sets {
+            for (at, of) in terrain::of(tileset).iter().enumerate() {
+                for (n, own) in of.terrains.iter().enumerate() {
+                    let ground = Ground {
+                        tileset: tileset.index,
+                        set: at,
+                        terrain: n as u8 + 1,
+                    };
+                    let on = now == Some(ground);
+                    let tile = own.tile.map(|id| tileset.first + id);
+                    let response = decor::chip(ui, sets, on, &own.name, tile);
+                    if response.clicked() {
+                        take(tileset, ground);
+                        if self.editing.is_some() {
                             self.editing = Some(ground);
                         }
-                        response.on_hover_text("Paint with it: borders come by themselves").context_menu(|ui| {
-                            if widgets::menu_item(ui, icons::PENCIL_SIMPLE, "Mark Its Tiles", None, tileset.is_ours()).clicked() {
+                    }
+                    if response.double_clicked() {
+                        self.editing = Some(ground);
+                    }
+                    response
+                        .on_hover_text("Paint with it: borders come by themselves")
+                        .context_menu(|ui| {
+                            if widgets::menu_item(ui, icons::PENCIL_SIMPLE, "Mark Its Tiles", None, tileset.is_ours())
+                                .clicked()
+                            {
                                 take(tileset, ground);
                                 self.editing = Some(ground);
                             }
@@ -200,34 +200,35 @@ impl Terrains {
                                 });
                             }
                         });
-                    }
                 }
             }
-            if !self.is_marking(set) && set.is_ours() {
-                if let Some(ground) = now.filter(|ground| ground.tileset == set.index)
-                    && widgets::icon_button(ui, icons::PENCIL_SIMPLE, false, "Mark its tiles").clicked()
+        }
+        if !self.is_marking(set) && set.is_ours() {
+            if let Some(ground) = now.filter(|ground| ground.tileset == set.index)
+                && widgets::icon_button(ui, icons::PENCIL_SIMPLE, false, "Mark its tiles").clicked()
+            {
+                self.editing = Some(ground);
+            }
+            let hint = "Grass, walls or roads whose borders come by themselves. Choose their tiles first, or have all looked at";
+            if widgets::button(ui, icons::PLUS, "New Terrain")
+                .on_hover_text(hint)
+                .clicked()
+            {
+                self.add(editor, set, chosen);
+            }
+            let places: Vec<IVec2> = chosen.iter().map(|&id| set.at(id)).collect();
+            if let Some(from) = block::is_one(&places).and_then(|at| set.id_at(at))
+                && set.spacing() == 0
+            {
+                let hint = "Makes a picture with all 47 tiles of these two by three, as RPG Maker does while it paints";
+                if widgets::button(ui, icons::PLUS, "From an RPG Maker Block")
+                    .on_hover_text(hint)
+                    .clicked()
                 {
-                    self.editing = Some(ground);
-                }
-                let hint = "Grass, walls or roads whose borders come by themselves. Choose their tiles first, or have all looked at";
-                if widgets::button(ui, icons::PLUS, "New Terrain").on_hover_text(hint).clicked() {
-                    self.add(editor, set, chosen);
-                }
-                let places: Vec<IVec2> = chosen.iter().map(|&id| set.at(id)).collect();
-                if let Some(from) = block::is_one(&places).and_then(|at| set.id_at(at))
-                    && set.spacing() == 0
-                {
-                    let hint = "Makes a picture with all 47 tiles of these two by three, as RPG Maker does while it paints";
-                    if widgets::button(ui, icons::PLUS, "From an RPG Maker Block")
-                        .on_hover_text(hint)
-                        .clicked()
-                    {
-                        self.block(editor, set, from);
-                    }
+                    self.block(editor, set, from);
                 }
             }
-        });
-        ui.add_space(6.0);
+        }
     }
 
     /// Makes a terrain of the tiles that were chosen, or of all.

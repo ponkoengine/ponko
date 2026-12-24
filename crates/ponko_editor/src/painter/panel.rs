@@ -10,6 +10,7 @@ use eframe::egui::{
 };
 use ponko::prelude::{IVec2, ivec2};
 
+use super::decor::Decorations;
 use super::sheet;
 use super::terrain::Terrains;
 use super::tile::{Tile, row};
@@ -20,7 +21,7 @@ use crate::level::Level;
 use crate::maps::cells::{self, Stamp};
 use crate::maps::guess::Cuts;
 use crate::maps::sets::{self, Set};
-use crate::maps::{self, Change, Kind as Holds, Layer, Map};
+use crate::maps::{self, Change, Kind as Holds, Layer, Map, decor, terrain};
 use crate::panels::files::DraggedFile;
 use crate::panels::{Panel, PanelDef, Place, sections};
 use crate::project::AssetKind;
@@ -65,6 +66,7 @@ struct TilesPanel {
     marks: bool,
     tile: Tile,
     terrains: Terrains,
+    decorations: Decorations,
     /// The parts that were closed or opened.
     open: BTreeMap<String, bool>,
     /// The layer whose name is typed.
@@ -569,6 +571,22 @@ impl TilesPanel {
         if sections::head(ui, &mut self.open, &part).open {
             ui.add_space(6.0);
             self.terrains.list(ui, editor, &list, set, &ids);
+        }
+        if list.iter().any(|set| !terrain::of(set).is_empty()) {
+            let rules = list.iter().map(|set| decor::rules(set).len()).sum::<usize>();
+            let about = if rules == 0 { String::new() } else { rules.to_string() };
+            let part = sections::Part {
+                key: "tiles.decorations",
+                icon: icons::FLOWER,
+                title: "Decorations",
+                about: &about,
+                reset: None,
+                open: rules > 0,
+            };
+            if sections::head(ui, &mut self.open, &part).open {
+                ui.add_space(6.0);
+                self.decorations.ui(ui, editor, target, &list, set);
+            }
         }
         let part = sections::Part {
             key: "tiles.sheet",

@@ -931,7 +931,13 @@ impl WindowService {
     /// The insets the engine read from the platform (the page, on each
     /// resize). While a scenario's step holds the insets they wait, and
     /// apply once the scenario ends: a resize doesn't undo the step.
-    #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android", test))]
+    #[cfg(any(
+        target_arch = "wasm32",
+        target_os = "ios",
+        target_os = "android",
+        feature = "window",
+        test
+    ))]
     pub(crate) fn feed_platform_safe_insets(&mut self, insets: SafeInsets) {
         if self.scenario_insets {
             self.platform_insets = Some(insets.sanitized());
