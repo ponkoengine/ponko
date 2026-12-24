@@ -882,6 +882,12 @@ pub struct Post {
     /// as the dark parts) to 1 (none on white), as Unity's film grain
     /// "response" does. Default 0.8.
     pub film_grain_response: f32,
+    /// Lines round everything solid, as in a comic: see
+    /// [`Outline`](super::Outline). Default none.
+    pub outline: Option<super::Outline>,
+    /// The 3D picture in few, large pixels, as on old consoles: see
+    /// [`Retro`](super::Retro). Default none.
+    pub retro: Option<super::Retro>,
 }
 
 impl Default for Post {
@@ -923,6 +929,8 @@ impl Default for Post {
             motion_blur: 0.0,
             film_grain: 0.0,
             film_grain_response: 0.8,
+            outline: None,
+            retro: None,
         }
     }
 }
@@ -982,7 +990,10 @@ impl Post {
     /// ```
     #[must_use]
     pub fn render_size(&self, window: (u32, u32)) -> (u32, u32) {
-        scaled_size(window, self.render_scale, 0)
+        match self.retro {
+            Some(retro) => retro.size(window),
+            None => scaled_size(window, self.render_scale, 0),
+        }
     }
 
     /// A neutral lookup table of `n` x `n` x `n` colors as RGBA pixels,
@@ -1184,6 +1195,8 @@ impl Post {
             motion_blur: f(a.motion_blur, b.motion_blur),
             film_grain: f(a.film_grain, b.film_grain),
             film_grain_response: f(a.film_grain_response, b.film_grain_response),
+            outline: super::Outline::between(a.outline, b.outline, t),
+            retro: pick(t, a.retro, b.retro),
         }
     }
 }
@@ -1334,6 +1347,9 @@ pub struct PostUniform {
     pub mode: [u32; 4],
     /// x: bloom threshold, y: soft knee.
     pub bloom: [f32; 4],
+    /// `Post::retro` for the scaling pass: x how many of the output's pixels
+    /// one is wide (0: off), y how many steps each color has, z dithered.
+    pub retro: [f32; 4],
     /// For the scaling pass: one output pixel in uv (x, y), the sharpness
     /// (z) and the scene's size over the output's (w).
     pub output: [f32; 4],
@@ -1431,6 +1447,7 @@ impl PostUniform {
             balance: [l, m, s, post.vignette.clamp(0.0, 1.0)],
             mode: [post.tonemap as u32, lut_size.unwrap_or(0), u32::from(bloom > 0.0), 0],
             bloom: [post.bloom_threshold.max(0.0), 0.5, 0.0, 0.0],
+            retro: [0.0; 4],
             output: [0.0; 4],
             lens: lens(post),
             fringe: [
@@ -1568,6 +1585,14 @@ impl PostUniform {
         } else {
             post.sharpen.clamp(0.0, 1.0)
         };
+        if let Some(retro) = &post.retro {
+            self.retro = [
+                retro.pixel(output.1) as f32,
+                (retro.colors.clamp(2, 256) - 1) as f32,
+                f32::from(u8::from(retro.dither)),
+                0.0,
+            ];
+        }
         self.output = [
             1.0 / output.0.max(1) as f32,
             1.0 / output.1.max(1) as f32,

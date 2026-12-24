@@ -81,6 +81,8 @@ struct Frame {
     weather_amounts: array<vec4<f32>, 64>, // 16 to a row
     baked_probes: vec4<f32>, // xyz: baked lighting's lowest probe (see baked.wgsl); w: 0
     land: vec4<f32>,       // rgb: the land past the end of the level (`Sky::land_color`), linear; w: 0
+    toon: vec4<f32>,       // light in steps (see ponko_toon): steps (0: smooth), softness, rim; w: 1 when corners snap to pixels
+    outline: array<vec4<f32>, 2>, // see outline.wgsl: [0] rgb, width in pixels; [1] fold in radians, distance, large pixels (1), 0
 };
 
 struct MaterialData {
@@ -643,7 +645,81 @@ fn fbm2(p: vec2<f32>) -> f32 {
     return sum / 0.96875;
 }
 
+// ---- Light in steps (`Lighting::toon`, `MaterialDesc::toon`) ----
+// This material's steps (0: smooth light), softness and rim: its own from
+// its uniform's spare bits, or the world's.
+fn ponko_toon() -> vec3<f32> {
+    let own = material.layer_info.z >> 16u;
+    let steps = own & 15u;
+    if steps == 0u { return frame.toon.xyz; }
+    if steps == 15u { return vec3<f32>(0.0); }
+    return vec3<f32>(f32(steps), f32((own >> 4u) & 15u) / 15.0, f32((own >> 8u) & 127u) / 127.0);
+}
+
+// From 0 to 1 within `soft` before 1, for a step's edge.
+fn ponko_toon_edge(x: f32, soft: f32) -> f32 {
+    return smoothstep(1.0 - clamp(soft, 0.02, 1.0), 1.0, x);
+}
+
+// `x`, 0 to 1, in steps that are wider where it is bright.
+fn ponko_toon_step(x: f32, toon: vec3<f32>) -> f32 {
+    let at = sqrt(clamp(x, 0.0, 1.0)) * toon.x;
+    let low = floor(at);
+    return min(low + ponko_toon_edge(at - low, toon.y), toon.x - 1.0) / (toon.x - 1.0);
+}
+
+// A shadow (0 dark, 1 lit) with an edge as sharp as the steps'.
+fn ponko_toon_shadow(lit: f32, toon: vec3<f32>) -> f32 {
+    let soft = clamp(toon.y, 0.02, 1.0) * 0.5;
+    return smoothstep(0.5 - soft, 0.5 + soft, lit);
+}
+
+// A lamp's light, which falls with the distance, in rings.
+fn ponko_toon_rings(light: f32, toon: vec3<f32>) -> f32 {
+    if light <= 1e-4 { return 0.0; }
+    let ring = 4.0 / toon.x;
+    let at = log2(light) / ring;
+    let low = floor(at);
+    return exp2((low + ponko_toon_edge(at - low, toon.y)) * ring);
+}
+
+// How much of its surroundings a surface mirrors in steps: nothing rough.
+fn ponko_toon_gloss(roughness: f32) -> f32 {
+    return 1.0 - smoothstep(0.3, 0.6, roughness);
+}
+
+fn ponko_toon_light(s: Surface, l: vec3<f32>, radiance: vec3<f32>, toon: vec3<f32>) -> vec3<f32> {
+    let lit = ponko_toon_step(dot(s.normal, l), toon);
+    var light = s.albedo * (1.0 - s.metallic) * lit / PI;
+    let gloss = ponko_toon_gloss(s.roughness);
+    if gloss > 0.0 && lit > 0.0 {
+        // The highlight: a round spot, larger on rougher things.
+        let h = (l + s.view) / max(length(l + s.view), 1e-6);
+        let away = acos(clamp(dot(s.normal, h), -1.0, 1.0));
+        let size = 0.05 + 0.45 * s.roughness;
+        let spot = 1.0 - smoothstep(size * (1.0 - 0.5 * clamp(toon.y, 0.05, 1.0)), size, away);
+        light += mix(vec3<f32>(0.3), s.albedo, s.metallic) * spot * gloss;
+    }
+    return light * radiance;
+}
+
+// The rim that lights a thing from behind, for the light around it. Not on
+// what faces up: seen from far, a whole field would be rim.
+fn ponko_toon_rim(s: Surface, sun: f32, toon: vec3<f32>) -> vec3<f32> {
+    if toon.x <= 0.0 || toon.z <= 0.0 { return vec3<f32>(0.0); }
+    let edge = 1.0 - max(dot(s.normal, s.view), 0.0);
+    let soft = 0.02 + 0.2 * toon.y;
+    let rim = smoothstep(0.68 - soft, 0.68 + soft, edge) * (1.0 - smoothstep(0.7, 0.95, s.normal.y));
+    if rim <= 0.0 { return vec3<f32>(0.0); }
+    let around = environment_sample(0.0, s.normal, 0.0, true) + frame.sun_color.rgb * sun * 0.3;
+    return around * mix(s.albedo, vec3<f32>(1.0), 0.35) * rim * toon.z * s.occlusion;
+}
+
 fn direct_light(s: Surface, l: vec3<f32>, radiance: vec3<f32>) -> vec3<f32> {
+    let toon = ponko_toon();
+    if toon.x > 0.0 {
+        return ponko_toon_light(s, l, radiance, toon);
+    }
     // Materials with layers (see material_layers.wgsl); a constant, so
     // the plain build has none of their code.
     if MATERIAL_LAYERS {
@@ -694,6 +770,7 @@ fn punctual_light(s: Surface) -> vec3<f32> {
     let cell = u32(found);
     let offset = cluster_word(cell * 2u);
     let count = cluster_word(cell * 2u + 1u);
+    let toon = ponko_toon();
     var sum = vec3<f32>(0.0);
     for (var i = 0u; i < count; i++) {
         let id = i32(cluster_word(offset + i));
@@ -723,7 +800,9 @@ fn punctual_light(s: Surface) -> vec3<f32> {
             let bias_normal = select(s.normal, -s.normal, backlight);
             let lit = punctual_shadow(i32(shadow_info.y), shadow_info.z, pr.xyz, s.world, bias_normal, cone.w <= -1.0);
             // Part of the shadow while it passes to or from another light.
-            attenuation *= mix(lit, 1.0, color.w);
+            var through = mix(lit, 1.0, color.w);
+            if toon.x > 0.0 { through = ponko_toon_shadow(through, toon); }
+            attenuation = select(attenuation, ponko_toon_rings(attenuation, toon), toon.x > 0.0) * through;
         }
         sum += direct_light(s, l, color.rgb * attenuation);
     }
@@ -850,6 +929,12 @@ fn environment_light(s: Surface, f0: vec3<f32>) -> vec3<f32> {
     if MATERIAL_LAYERS {
         ray = layered_reflection(s, ray);
     }
+    // In steps, the light from all around is nearly the same on every side.
+    let toon = ponko_toon();
+    var around = s.normal;
+    if toon.x > 0.0 {
+        around = normalize(s.normal * 0.35 + vec3<f32>(0.0, 0.65, 0.0));
+    }
     // The two smallest volumes around this pixel: a room inside a bigger one
     // comes first. Each takes its fade's share of what is left; the sky gets the rest.
     var first = 4u; var second = 4u; var size1 = 1.0e30; var size2 = 1.0e30;
@@ -870,11 +955,11 @@ fn environment_light(s: Surface, f0: vec3<f32>) -> vec3<f32> {
             let p = frame.probes[index];
             let share = remaining * probe_weight(p, s.world) * p.params.x;
             remaining *= 1.0 - probe_weight(p, s.world);
-            diffuse += environment_sample(p.center.w, s.normal, 0.0, true) * share;
+            diffuse += environment_sample(p.center.w, around, 0.0, true) * share;
             specular += environment_sample(p.center.w, probe_direction(p, s.world, ray), s.roughness, false) * share;
         }
     }
-    diffuse += environment_sample(0.0, s.normal, 0.0, true) * remaining;
+    diffuse += environment_sample(0.0, around, 0.0, true) * remaining;
     specular += environment_sample(0.0, ray, s.roughness, false) * remaining;
     // Bounced light replaces the ambient light where the probes cover this
     // point. Where it's darker (indoors), reflections of the sky darken too.
@@ -887,6 +972,9 @@ fn environment_light(s: Surface, f0: vec3<f32>) -> vec3<f32> {
     // What's on screen replaces the environment where the reflected ray hit
     // it, with filtered reflections on glossy surfaces.
     specular = mix(specular, screen_reflection.rgb, screen_reflection.a * (1.0 - smoothstep(0.35, 0.6, s.roughness)));
+    if toon.x > 0.0 {
+        specular *= ponko_toon_gloss(s.roughness);
+    }
     let nv = max(dot(s.normal, s.view), 0.0);
     let uv = (vec2<f32>(800.0, 0.0) + clamp(vec2<f32>(nv, s.roughness) * 128.0, vec2<f32>(0.5), vec2<f32>(127.5))) / vec2<f32>(1024.0, 1536.0);
     let brdf = textureSampleLevel(sky_texture, sky_sampler, uv, 0.0).rg;

@@ -124,8 +124,10 @@ pub mod post;
 #[doc(hidden)]
 pub mod precipitation;
 pub(crate) mod projected;
+mod style;
 mod wind;
 pub use projected::{Decal3D, ReceivesDecals};
+pub use style::{Outline, Retro, Toon};
 #[doc(hidden)]
 pub mod probe;
 pub use probe::{ProbeRefresh, ReflectionProbe3D, ReflectionRefresh3D};
@@ -680,6 +682,14 @@ pub struct MaterialDesc {
     /// roof, so leave it 0 on floors indoors. Costs a few instructions per
     /// pixel while the weather has wetness or snow, nothing otherwise.
     pub weathering: f32,
+    /// Light in steps on this material alone ([`Toon`]), or smooth light
+    /// with [`Toon::OFF`] in a world of steps. Default none: as
+    /// [`Lighting::toon`] says.
+    pub toon: Option<Toon>,
+    /// Whether [`Post::outline`] draws its lines round it. Default true.
+    /// Turn it off for what would be all lines: grass, foliage, hair, the sky's
+    /// dome. See-through materials have none.
+    pub outlined: bool,
 }
 
 /// How a material's texture coordinates are moved before its maps are
@@ -795,6 +805,8 @@ impl Default for MaterialDesc {
             orm_maps: OrmMaps::Both,
             alpha_cutoff: 0.5,
             weathering: 0.0,
+            toon: None,
+            outlined: true,
         }
     }
 }
@@ -890,6 +902,10 @@ impl MaterialDesc {
         /// Sets [`weathering`](Self::weathering): how much wetness and
         /// settled snow show on it, 0 to 1.
         weathering: f32 => with_weathering;
+        /// Sets [`toon`](Self::toon): light in steps on this material.
+        toon: Option<Toon> => with_toon;
+        /// Sets [`outlined`](Self::outlined): whether outlines are drawn round it.
+        outlined: bool => with_outlined;
     }
 }
 
@@ -1812,6 +1828,9 @@ pub struct Lighting {
     /// Light bounced off the world's surfaces (global illumination). Off
     /// by default; see [`GlobalIllumination`].
     pub gi: GlobalIllumination,
+    /// Light in a few even steps, as in a drawn film, on everything that
+    /// doesn't say otherwise ([`MaterialDesc::toon`]). Default none: smooth.
+    pub toon: Option<Toon>,
 }
 
 impl Default for Lighting {
@@ -1837,6 +1856,7 @@ impl Default for Lighting {
             light_shadow_resolution: LIGHT_SHADOW_SIZE,
             light_shadow_atlas: LIGHT_SHADOW_ATLAS_SIZE,
             gi: GlobalIllumination::default(),
+            toon: None,
         }
     }
 }
@@ -2535,6 +2555,9 @@ mod c_api_mirror {
             // C: version 8.
             alpha_cutoff: _,
             weathering: _,
+            // Not bound in C yet.
+            toon: _,
+            outlined: _,
             fog_limit: _,
             in_front: _,
         } = MaterialDesc::default();

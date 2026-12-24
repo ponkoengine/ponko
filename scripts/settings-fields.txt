@@ -19,6 +19,8 @@ Post.depth_of_field         dof_enabled             # DepthOfField's fields are 
 Post.auto_exposure_response auto_exposure_neutral_band # AutoExposureResponse's fields are the auto_exposure_* fields (version 6)
 Post.anisotropic_filtering  ponko_ctx_set_graphics_quality # a field of PonkoGraphicsQuality
 Post.cloud_quality          ponko_ctx_set_graphics_quality # same
+Post.outline                -                       # not bound yet: a level's look brings it (`style`)
+Post.retro                  -                       # same
 
 struct AmbientOcclusion AmbientOcclusion crates/ponko_render/src/three/post.rs PonkoPost
 AmbientOcclusion.enabled    ao_enabled              # prefixed in the flat C struct
@@ -92,6 +94,7 @@ Icon.parts                        -                      # not bound yet: C icon
 
 struct Lighting Lighting crates/ponko_render/src/three/mod.rs PonkoLighting,PonkoLightingEx
 Lighting.gi                       gi_enabled             # GlobalIllumination's fields are the gi_* fields
+Lighting.toon                     -                      # not bound yet: a level's look brings it (`style`)
 
 struct GlobalIllumination GlobalIllumination crates/ponko_render/src/three/gi.rs PonkoLighting
 GlobalIllumination.enabled          gi_enabled           # prefixed in the flat C struct
@@ -108,6 +111,8 @@ Sky.kit                           ponko_ctx_set_sky_kit  # PonkoSkyKit, a versio
 Sky.light_shaft_mode              ponko_ctx_set_light_shaft_mode  # PonkoSky has a fixed layout: calls of their own
 
 struct Material MaterialDesc crates/ponko_render/src/three/mod.rs PonkoMaterialDesc,PonkoMaterialDescEx
+Material.toon                 -                      # not bound yet: C materials follow the level's toon light
+Material.outlined             -                      # not bound yet: a material file says it (`outlined`)
 
 struct SweepOptions SweepOptions crates/ponko_render/src/three/sweep.rs PonkoSweepOptions
 

@@ -388,6 +388,8 @@ mod ray_query_prototype_render_test;
 #[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod ray_tracing_probe_render_test;
 #[cfg(all(test, feature = "window", feature = "gpu-tests"))]
+mod style_render_test;
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod texture_resize_render_test;
 
 #[cfg(feature = "3d")]
@@ -428,6 +430,8 @@ pub use crate::three::{
 };
 #[cfg(feature = "3d")]
 pub use crate::three::{MaterialLayers, Transmission};
+#[cfg(feature = "3d")]
+pub use crate::three::{Outline, Retro, Toon};
 #[cfg(all(feature = "mesh-simplify", not(target_arch = "wasm32")))]
 pub use crate::three::{SimplifiedMesh, SimplifyOptions};
 

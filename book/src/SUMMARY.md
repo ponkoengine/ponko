@@ -80,6 +80,7 @@
 - [Materials as files](materials.md)
 - [The project file](project.md)
 - [The look of a level](looks.md)
+- [Drawn and retro styles](styles.md)
 - [3D physics: bodies, terrain, characters and vehicles](physics3d.md)
 - [Block maps: levels to walk in, built of blocks](blocks.md)
 - [3D navigation meshes](navigation3d.md)

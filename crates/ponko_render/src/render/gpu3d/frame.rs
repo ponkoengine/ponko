@@ -112,6 +112,11 @@ pub(super) struct FrameUniform {
     pub(super) baked_probes: [f32; 4],
     /// rgb: the land past the end of the level, linear (`Sky::land_color`).
     pub(super) land: [f32; 4],
+    /// Light in steps (`Toon::of_world`): steps (0: smooth), softness, rim;
+    /// w: whether corners snap to whole pixels (`Retro::wobble`).
+    pub(super) toon: [f32; 4],
+    /// The outlines (`Outline::uniform`).
+    pub(super) outline: [[f32; 4]; 2],
 }
 
 /// `m` (world to clip) as seen from `origin` instead of zero: `m` times the
@@ -314,6 +319,8 @@ mod tests {
             weather_amounts,
             baked_probes,
             land,
+            toon,
+            outline,
         );
         let names: Vec<&str> = rust.iter().map(|(name, _)| *name).collect();
         assert_eq!(names, declared_fields(), "every field of FrameUniform is listed here");

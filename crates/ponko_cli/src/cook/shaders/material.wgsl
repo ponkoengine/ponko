@@ -529,6 +529,15 @@ fn entry_input(input: VertexIn, instance_index: u32) -> VertexIn {
     return v;
 }
 
+// A corner on the nearest whole pixel (`Retro::wobble`), as consoles without
+// fractions of a pixel drew it.
+fn ponko_pixel_corner(clip: vec4<f32>) -> vec4<f32> {
+    if frame.toon.w == 0.0 || clip.w <= 0.05 { return clip; }
+    let half = frame.screen.xy * 0.5;
+    let at = floor(clip.xy / clip.w * half + 0.5) / half;
+    return vec4<f32>(at * clip.w, clip.zw);
+}
+
 @vertex
 fn vs_main(input: VertexIn) -> VertexOut {
     return ponko_main_vertex(entry_input(input, input.instance_index));
@@ -540,7 +549,7 @@ fn ponko_main_vertex(in: VertexIn) -> VertexOut {
     let v = world_vertex(in);
     var out: VertexOut;
     out.decal_layers = instance_decal_layers(in);
-    out.clip = frame.view_proj * vec4<f32>(ponko_drawn_position(v), 1.0);
+    out.clip = ponko_pixel_corner(frame.view_proj * vec4<f32>(ponko_drawn_position(v), 1.0));
     out.world = v.position;
     out.normal = v.normal;
     // The multi-UV build interpolates the two input coordinate sets.
@@ -1016,6 +1025,13 @@ fn shade(s: Surface) -> vec3<f32> {
     if facing_sun || translucent || (MATERIAL_LAYERS && (transmission.diffuse > 0.0 || transmission.scatter > 0.0)) {
         sun = sunlight(s.world, select(-n, n, facing_sun)) * (1.0 - contact_shadow);
     }
+    let toon = ponko_toon();
+    if toon.x > 0.0 {
+        // What a shadow leaves of the sun (`Lighting::shadow_strength`) stays.
+        let shade_left = 1.0 - frame.sun_color.w;
+        let lit = (sun - shade_left) / max(1.0 - shade_left, 1e-3);
+        sun = select(0.0, mix(shade_left, 1.0, ponko_toon_shadow(lit, toon)), sun > 0.0);
+    }
     var direct = direct_light(s, frame.sun_dir.xyz, frame.sun_color.rgb * sun) + punctual_light(s);
     if translucent {
         direct += ponko_translucent_light(s, sun);
@@ -1031,7 +1047,7 @@ fn shade(s: Surface) -> vec3<f32> {
     let ambient = environment_light(s, f0);
 
     // Linear HDR light; the post pass maps it to the screen.
-    return direct + ambient + s.emissive;
+    return direct + ambient + s.emissive + ponko_toon_rim(s, sun, toon);
 }
 
 // Opaque: the prepass already cut the cut-outs.
@@ -1104,7 +1120,10 @@ fn opaque_color(in: VertexOut, front: bool, dp_x: vec3<f32>, dp_y: vec3<f32>) ->
         let filtered = reflection_at(s.screen, s.roughness, reflection_spread(s.screen, screen.a));
         screen_reflection = vec4<f32>(filtered.rgb / max(filtered.a, 0.00001), filtered.a);
     }
-    return vec4<f32>(fog(shade(s), s.world), 1.0);
+    // A little over 1 says that no outlines are drawn round it (see
+    // outline.wgsl); everything else takes it as covered whole.
+    let covered = select(1.0, 1.0625, (material.layer_info.z >> 31u) != 0u);
+    return vec4<f32>(fog(shade(s), s.world), covered);
 }
 
 // Transparent: blended over what's behind it (premultiplied alpha).
@@ -1321,7 +1340,7 @@ fn vs_velocity(in: VelocityIn) -> VelocityOut {
     // Drawn where `vs_main` draws it; the last frame's point is where it was
     // (what the history shows there), as `ponko_drawn_position` keeps it on screen.
     let drawn = ponko_drawn_position(now);
-    out.clip = frame.view_proj * vec4<f32>(drawn, 1.0);
+    out.clip = ponko_pixel_corner(frame.view_proj * vec4<f32>(drawn, 1.0));
     out.rigid = frame.reprojection * vec4<f32>(drawn, 1.0);
     out.before = frame.previous_view_proj * vec4<f32>(before.position, 1.0);
     return out;
@@ -1356,7 +1375,7 @@ fn ponko_still_velocity_vertex(in: VertexIn) -> VelocityOut {
     // Drawn where `vs_main` draws it; the last frame's point is where it was
     // (what the history shows there), as `ponko_drawn_position` keeps it on screen.
     let drawn = ponko_drawn_position(now);
-    out.clip = frame.view_proj * vec4<f32>(drawn, 1.0);
+    out.clip = ponko_pixel_corner(frame.view_proj * vec4<f32>(drawn, 1.0));
     out.rigid = frame.reprojection * vec4<f32>(drawn, 1.0);
     out.before = frame.previous_view_proj * vec4<f32>(before.position, 1.0);
     return out;

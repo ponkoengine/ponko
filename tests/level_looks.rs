@@ -5,7 +5,7 @@
 use ponko::assets::MemorySource;
 use ponko::look::{SkyKind, WeatherKind};
 use ponko::prelude::*;
-use ponko::render::PrecipitationKind;
+use ponko::render::{Outline, PrecipitationKind, Retro, Toon};
 use serde_json::{Value, json};
 
 /// A level with this look, or none.
@@ -109,6 +109,28 @@ fn a_level_brings_its_look_and_the_next_one_takes_it_away() {
         ctx.load_scene("plain.json").unwrap();
         assert_eq!(shown(ctx), before);
         assert!(ctx.world.get_resource::<LevelLook>().is_none());
+    });
+}
+
+#[test]
+fn a_level_brings_its_style_and_the_next_one_takes_it_away() {
+    let style = json!({ "style": {
+        "light_steps": 2, "rim": 0.5, "outline": 3, "outline_color": "#ff0000", "pixel_lines": 180, "dither": false
+    } });
+    let files = [("drawn.json", level(&style)), ("plain.json", level(&Value::Null))];
+    with_files(&files, |ctx| {
+        let before = shown(ctx);
+        ctx.load_scene("drawn.json").unwrap();
+        assert!(ctx.look_problems().is_empty(), "{:?}", ctx.look_problems());
+        let s = &ctx.scene3d;
+        assert_eq!(s.lighting.toon, Some(Toon::steps(2).with_rim(0.5)));
+        assert_eq!(s.post.outline, Some(Outline::new(Color::hex(0xFF0000), 3.0)));
+        assert_eq!(s.post.retro, Some(Retro::lines(180).with_dither(false)));
+        // For tools: what it leaves out is as it is shown.
+        let filled = ctx.fill_look(&LevelLook::default()).style;
+        assert_eq!((filled.light_steps, filled.pixel_lines), (Some(0), Some(0)));
+        ctx.load_scene("plain.json").unwrap();
+        assert_eq!(shown(ctx), before);
     });
 }
 

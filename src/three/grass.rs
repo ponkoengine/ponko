@@ -778,6 +778,8 @@ fn describe(ctx: &Ctx, look: &Grass, shader: Shader, trail: TextureArray) -> Mat
     let mut desc = MaterialDesc::default()
         .with_roughness(0.75)
         .with_double_sided(true)
+        // Lines round every blade would be nothing but lines.
+        .with_outlined(false)
         .with_shader(Some(shader))
         .with_custom(custom)
         .with_custom_arrays([Some(trail), None, None])

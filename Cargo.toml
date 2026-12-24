@@ -790,6 +790,10 @@ name = "skinning"
 required-features = ["3d"]
 
 [[example]]
+name = "styles"
+required-features = ["3d"]
+
+[[example]]
 name = "crowd"
 required-features = ["3d"]
 

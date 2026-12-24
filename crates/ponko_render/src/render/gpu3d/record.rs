@@ -1204,13 +1204,20 @@ impl Renderer3D {
                     let refraction = targets.refraction();
                     let copy = refraction.map_or(&targets.scene_texture, |r| &r.texture);
                     encoder.copy_texture_to_texture(lit.as_image_copy(), copy.as_image_copy(), lit.size());
-                    if let (Some(image), Some(maker)) = (refraction, &self.render_targets.mip_maker) {
-                        passes::mark("refraction mips");
-                        maker.record_named(encoder, &image.mips, time, "refraction mips");
-                    }
                     if let Some(copy) = &targets.depth_copy {
                         passes::mark("depth copy");
                         copy.record(encoder);
+                    }
+                    if self.outlines_on() {
+                        self.record_outlines(encoder, targets, time("outlines"));
+                        if self.reads_scene_copy() {
+                            passes::mark("outlined scene copy");
+                            encoder.copy_texture_to_texture(lit.as_image_copy(), copy.as_image_copy(), lit.size());
+                        }
+                    }
+                    if let (Some(image), Some(maker)) = (refraction, &self.render_targets.mip_maker) {
+                        passes::mark("refraction mips");
+                        maker.record_named(encoder, &image.mips, time, "refraction mips");
                     }
                     passes::mark("color");
                     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -1662,10 +1669,15 @@ impl Renderer3D {
     /// its depth.
     #[doc(hidden)]
     pub fn splits_transparent(&self) -> bool {
-        self.targets.as_ref().is_some_and(|t| t.refraction_active)
-            || self.needs_scene()
+        self.reads_scene_copy()
+            || self.outlines_on()
             || self.particles.soft()
             || (self.screen.reactive_on && !self.extra)
+    }
+
+    /// Whether a see-through surface shows what is behind it.
+    pub(super) fn reads_scene_copy(&self) -> bool {
+        self.targets.as_ref().is_some_and(|t| t.refraction_active) || self.needs_scene()
     }
 
     /// Whether any camera-visible run, batch level or crowd needs the opaque
