@@ -4212,7 +4212,11 @@ impl Game {
                 self.run_headless_frame(&mut ctx);
                 // As before a drawn frame, so a test finds them in the UI; one
                 // that is drawn does it itself.
-                if !self.draw_offscreen {
+                #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+                let drawn = self.draw_offscreen;
+                #[cfg(not(all(feature = "window", not(target_arch = "wasm32"))))]
+                let drawn = false;
+                if !drawn {
                     crate::interact::show_prompts(&mut ctx);
                     crate::ui::follow_world(&mut ctx, true);
                 }
