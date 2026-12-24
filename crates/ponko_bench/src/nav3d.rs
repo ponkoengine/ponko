@@ -136,7 +136,10 @@ fn ground(bumps: bool) -> NavSource {
             triangles.extend([[a, b, c], [c, b, d]]);
         }
     }
-    NavSource { triangles }
+    NavSource {
+        triangles,
+        ..Default::default()
+    }
 }
 
 /// One carved layer rebuild per run: a turned box moves between two places

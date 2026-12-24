@@ -1696,7 +1696,7 @@ pub(crate) fn schema_item(name: &str, shape: Option<&ValueSchema>, form: Option<
 
 /// The engine's components that only a Cargo feature brings, per feature.
 const FEATURE_COMPONENTS: [(&str, &[&str]); 4] = [
-    ("navmesh", &["NavAgent3D", "NavObstacle3D"]),
+    ("navmesh", &["NavAgent3D", "NavArea", "NavLink", "NavObstacle3D"]),
     ("physics", &["Character2D", "Collider", "RigidBody", "Velocity"]),
     (
         "physics3d",

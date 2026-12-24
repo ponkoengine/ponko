@@ -25,7 +25,8 @@ checks every dynamic export.
 ## Environment and build settings
 
 Use `PONKO_*` runtime settings (`PONKO_CONTROL`, `PONKO_BENCH`, `PONKO_TRACE`,
-...) and the `PONKO_LIBRARY_DIR` / `PONKO_INCLUDE_DIR` CMake cache variables.
+...) and the CMake package `ponko` (target `ponko::ponko`, function `ponko_bundle`,
+variable `PONKO_LIBRARY_DIR`).
 MCP launch passes its `env` overrides as given.
 
 ## Identifiers in files and outside the engine

@@ -304,11 +304,11 @@ static void ecs_query_cache(ponko::ctx& ctx) {
 // ANCHOR: resources
 struct Score { std::uint32_t points; };
 
-[[maybe_unused]] static void score_point(ponko::ctx& ctx) {
-    auto world = ctx.world();
-    Score score = world.try_resource<Score>().value_or(Score{0});
-    score.points += 1;
-    world.set_resource(score);
+static void set_up_score(ponko::ctx& ctx) { ctx.set_resource(Score{0}); }
+
+static void score_point(ponko::ctx& ctx) {
+    ctx.edit<Score>([](Score& s) { s.points += 1; });
+    if (ctx.resource<Score>().points == 10) ctx.quit();
 }
 // ANCHOR_END: resources
 
@@ -1117,7 +1117,7 @@ struct Target { int health; };
 static void hits(ponko::ctx& ctx) {
     auto world = ctx.world();
     for (const auto& [arrow, target] : ctx.touches<Arrow, Target>()) {
-        world.set(target, Target{world.get<Target>(target).health - 1});
+        world.edit<Target>(target, [](Target& t) { t.health -= 1; });
         world.despawn(arrow); // hits no second target
     }
 }
@@ -1286,7 +1286,7 @@ static void walk(ponko::ctx& ctx) {
 // ANCHOR: physics3d_queries
 /// What the walker is looking at, up to 50 m away (not itself).
 static std::optional<ponko::hit3d> look(ponko::ctx& ctx, ponko::vec3 eye, ponko::vec3 forward) {
-    const ponko::entity me = ctx.world().resource<Walker>().id;
+    const ponko::entity me = ctx.resource<Walker>().id;
     return ctx.cast_ray3d(eye, forward, 50, ponko::filter3d().exclude(me));
 }
 // ANCHOR_END: physics3d_queries
@@ -1295,7 +1295,7 @@ static std::optional<ponko::hit3d> look(ponko::ctx& ctx, ponko::vec3 eye, ponko:
 /// Where a 1 m crate pushed from `eye` along `forward` would stop (up to
 /// 20 m), moved out of anything it would sink into.
 static ponko::vec3 crate_stop(ponko::ctx& ctx, ponko::vec3 eye, ponko::vec3 forward, ponko::quat turn) {
-    const auto not_me = ponko::filter3d().exclude(ctx.world().resource<Walker>().id);
+    const auto not_me = ponko::filter3d().exclude(ctx.resource<Walker>().id);
     const ponko::vec3 size{1, 1, 1};
     auto hit = ctx.cast_box3d(eye, size, turn, forward, 20, not_me);
     const float travel = hit ? hit->distance : 20;
@@ -1389,7 +1389,7 @@ static bool water_snippets() {
         .water()
         .sim_system([&](ponko::ctx& ctx) {
             surface = splash(ctx);
-            depth = ctx.buoyancy_submerged(ctx.world().resource<Bay>().raft).value_or(-1);
+            depth = ctx.buoyancy_submerged(ctx.resource<Bay>().raft).value_or(-1);
         }, "test")
         .run_headless(200, build_bay);
     const float y = world.get<ponko::transform3d>(world.resource<Bay>().raft).position.y;
@@ -1521,7 +1521,7 @@ static bool vehicle3d_snippets() {
         .run_headless(100, [](ponko::ctx& ctx) {
             ctx.world().spawn(ponko::transform3d_at({0, -0.5f, 0}), ponko::fixed_body3d(),
                               ponko::box_collider({100, 1, 100}));
-            ctx.world().set_resource(Driven{spawn_car(ctx, {0, 1, 0})});
+            ctx.set_resource(Driven{spawn_car(ctx, {0, 1, 0})});
         });
     const auto car = world.get<ponko::vehicle3d>(world.resource<Driven>().car);
     bool grounded = true;
@@ -1582,7 +1582,7 @@ struct Tuning { float speed; float damage; };
 [[maybe_unused]] static void load_tuning(ponko::ctx& ctx) {
     ctx.world().reflect_resource<Tuning>({ponko::field("speed", &Tuning::speed), ponko::field("damage", &Tuning::damage)});
     ctx.load_json<Tuning>("tuning.json");   // {"speed": 30, "damage": 2}
-    // Systems read ctx.world().resource<Tuning>(): the file's current values.
+    // Systems read ctx.resource<Tuning>(): the file's current values.
 }
 // ANCHOR_END: data_files
 
@@ -2097,11 +2097,12 @@ struct Progress { std::uint32_t best = 0, wins = 0; };
 
 static void load_progress(ponko::ctx& ctx) {
     ctx.world().reflect_resource<Progress>({ponko::field("best", &Progress::best), ponko::field("wins", &Progress::wins)});
-    ctx.world().set_resource(Progress{});
-    try {
-        ctx.storage_read_json<Progress>("progress.json");   // false on a first run: the defaults stay
-    } catch (const ponko::error& e) {
-        std::fprintf(stderr, "progress.json is damaged (%s); starting over\n", e.what());
+    switch (ctx.storage_load<Progress>("progress.json")) {
+    case ponko::stored::missing: break;   // the first start: Progress{}
+    case ponko::stored::loaded: break;
+    case ponko::stored::recovered:        // damaged: kept as progress.json.bad
+        std::puts("Your progress could not be read. The game starts over.");
+        break;
     }
 }
 
@@ -2112,8 +2113,11 @@ static void progress_is_saved_as_json() {
     ponko::game("guide", 1, 1).data_dir("guide-storage-json").run_headless(0, [](ponko::ctx& ctx) {
         ctx.storage_delete("progress.json");
         load_progress(ctx);
-        ctx.world().set_resource(Progress{12, 3});
+        ctx.set_resource(Progress{12, 3});
         save_progress(ctx);
+        set_up_score(ctx);
+        score_point(ctx);
+        if (ctx.resource<Score>().points != 1) std::abort();
     });
     auto world = ponko::game("guide", 1, 1).data_dir("guide-storage-json").run_headless(0, load_progress);
     if (world.resource<Progress>().best != 12 || world.resource<Progress>().wins != 3) std::abort();
@@ -4256,6 +4260,31 @@ static void navigation_guide() {
             // A world-space box; move it or remove it to reopen polygons.
             ctx.set_nav_obstacle(ctx.world().spawn(), {0, 1, 8}, {2, 2, 2});
             // ANCHOR_END: nav_agent_spawn
+            // ANCHOR: nav_ground
+            constexpr std::uint8_t mud = 1, water = 2;
+            ponko::nav_sources field;
+            field.add_mesh(ponko::mesh_data::plane(30), ponko::transform3d_at({0, 0, 0}));
+            field.set_area(water); // what is added from here on is water
+            field.add_mesh(ponko::mesh_data::plane(4), ponko::transform3d_at({-9, 0.1f, -9}));
+            field.add_zone({0, 0, 5}, {8, 2, 4}, mud); // paints the ground inside the box
+            ctx.bake_navmesh(field);
+            ctx.navmesh_set_area_cost(mud, 4); // for everybody
+            // One agent's own rules:
+            ctx.set_nav_rules(agent, ponko::nav_rules().never(water));
+            // ANCHOR_END: nav_ground
+            // ANCHOR: nav_links
+            // Up and down between the yard and the roof, 3 m higher.
+            ctx.set_nav_link(ctx.world().spawn(),
+                             ponko::make_nav_link(PONKO_NAV_LINK_LADDER, {8.4f, 0, -2}, {8.6f, 3, -2}));
+            // Over the ditch, one way.
+            ctx.set_nav_link(ctx.world().spawn(),
+                             ponko::make_nav_link(PONKO_NAV_LINK_JUMP, {-1.1f, 0, 1}, {1.1f, 0, 1}));
+            // Later, for its animation:
+            if (auto on = ctx.nav_crossing_of(agent)) {
+                std::printf("%s, %.0f%%\n", on->kind == PONKO_NAV_LINK_LADDER ? "climbs" : "jumps", on->progress * 100);
+            }
+            // ANCHOR_END: nav_links
+            ctx.bake_navmesh(sources, settings);
             // ANCHOR: nav_order
             std::vector<ponko::entity> squad{agent}; // those the player chose
             auto order = ctx.order_move(squad, {8, 0, 0}); // std::nullopt: no ground there
@@ -5288,7 +5317,7 @@ static void start_playing(ponko::ctx& ctx) {
         const std::string text(reinterpret_cast<const char*>(data), len);
         return level_rules{std::stof(text.substr(text.find(':') + 1))};
     });
-    ctx.world().set_resource(rules);
+    ctx.set_resource(rules);
     // Loaded: these return at once, without reading the files again.
     auto crab = ctx.load_texture("crab.png");
     auto coin = ctx.load_sound("tutorial_2d/coin.wav");
@@ -5763,12 +5792,10 @@ struct score { int ticks; };
 
 static void add_states(ponko::game& game) {
     game.state(screen::title)
-        .on_enter(screen::playing, [](ponko::ctx& ctx) { ctx.world().set_resource(score{0}); })
+        .on_enter(screen::playing, [](ponko::ctx& ctx) { ctx.set_resource(score{0}); })
         // Runs only while playing, not under the pause menu.
         .add_in_state(ponko::phase::after_physics, screen::playing, [](ponko::ctx& ctx) {
-            auto s = ctx.world().resource<score>();
-            s.ticks += 1;
-            ctx.world().set_resource(s);
+            ctx.edit<score>([](score& s) { s.ticks += 1; });
         }, "play")
         // The menus ask for changes; they apply at the end of the tick.
         .sim_system([](ponko::ctx& ctx) {
