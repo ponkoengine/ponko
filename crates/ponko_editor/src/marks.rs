@@ -142,7 +142,8 @@ fn gather(points: impl Iterator<Item = (Id, Vec2)>) -> Vec<Mark> {
     marks
 }
 
-pub fn draw(view: &View) {
+/// While a map is painted its own would be in the way.
+pub fn draw(view: &View, paints: bool) {
     let t = view.theme;
     let painter = view.painter();
     let named = view.options.names && view.marks.len() <= NAMED;
@@ -157,6 +158,9 @@ pub fn draw(view: &View) {
         };
         if let [id] = mark.ids[..] {
             let Some(entity) = view.doc.entity(id) else { continue };
+            if paints && entity.get("TileMapFile").is_some() {
+                continue;
+            }
             let (icon, look) = entities::icon(entity);
             painter.circle(at, RADIUS, t.panel.gamma_multiply(0.85), Stroke::new(1.5, line));
             let color = if view.locked.contains(&id) {
