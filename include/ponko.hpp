@@ -4051,6 +4051,14 @@ public:
         const auto c = cell_at(p);
         return c && costs_[std::size_t((*c)[1]) * width_ + (*c)[0]] != wall;
     }
+    /// Where a unit at `from` that wants to be at `to` gets: there, or along the wall that is in the
+    /// way. One that stands on a wall (it was pushed there) goes where it wants, so it gets out again.
+    vec2 slide(vec2 from, vec2 to) const noexcept {
+        if (walkable(to) || !walkable(from)) return to;
+        if (walkable({to.x, from.y})) return {to.x, from.y};
+        if (walkable({from.x, to.y})) return {from.x, to.y};
+        return from;
+    }
     /// The world position of a cell's center.
     vec2 center_of(std::uint32_t x, std::uint32_t y) const noexcept {
         return origin_ + vec2{(float(x) + 0.5f) * cell_size_, (float(y) + 0.5f) * cell_size_};
@@ -6908,7 +6916,7 @@ public:
     flow_view() = default;
     /// Wraps a C view; flow_field::view makes these.
     explicit flow_view(const PonkoFlowView& v) : v_(v) {}
-    /// Unit direction toward the nearest goal, or zero (goal, wall, outside, unreachable).
+    /// Unit direction toward the nearest goal or out of a wall, or zero (there, as near as possible, outside).
     vec2 direction_at(vec2 p) const noexcept {
         if (!v_.cells) return {0, 0};
         const float cx = std::floor((p.x - v_.origin.x) / v_.cell_size), cy = std::floor((p.y - v_.origin.y) / v_.cell_size);
@@ -6929,16 +6937,25 @@ public:
     flow_field(const flow_field&) = delete;
     flow_field& operator=(const flow_field&) = delete;
     ///@}
-    /// Recomputes for these goals (world points); reuses its memory.
+    /// Recomputes for these goals (world points); reuses its memory. Every cell gets a way: a goal on a
+    /// wall or that walls close off means the nearest place to it, and walls lead out to open cells.
     void compute(const nav_grid& nav, const std::vector<vec2>& goals) {
         detail::check(ponko_flow_compute(raw_, nav.raw(), goals.data(), goals.size()));
     }
     /// Recomputes for a single goal (a world point).
     void compute(const nav_grid& nav, vec2 goal) { detail::check(ponko_flow_compute(raw_, nav.raw(), &goal, 1)); }
-    /// Unit direction toward the nearest goal at world point `p`, or zero (on a goal, a wall, outside,
-    /// unreachable).
+    /// compute() for the goal as it is: a wall, and a cell from which it can't be reached, has no direction
+    /// and no distance. For asking whether there is a way at all.
+    void compute_exact(const nav_grid& nav, vec2 goal) {
+        detail::check(ponko_flow_compute_exact(raw_, nav.raw(), &goal, 1));
+    }
+    /// How a unit at `p` stands to its goal: on its way, there, or as near as it can get.
+    PonkoFlowStatus status_at(vec2 p) const noexcept { return ponko_flow_status(raw_, p); }
+    /// Unit direction toward the nearest goal at world point `p` or out of a wall, or zero (there, as near as
+    /// possible, outside).
     vec2 direction_at(vec2 p) const noexcept { return ponko_flow_direction(raw_, p); }
-    /// Length of the shortest way to a goal in world units, or nothing if none can be reached.
+    /// Length of the shortest way to a goal, or the nearest place to it, in world units; nothing on a wall
+    /// and outside the grid.
     std::optional<float> distance_at(vec2 p) const {
         float d = 0;
         const auto status = ponko_flow_distance(raw_, p, &d);
