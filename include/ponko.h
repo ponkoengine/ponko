@@ -3284,6 +3284,30 @@ typedef struct PonkoDVec3 {
   double z;
 } PonkoDVec3;
 
+typedef struct PonkoClickable {
+  struct PonkoVec3 size;
+  bool pixels;
+} PonkoClickable;
+
+typedef struct PonkoDraggable {
+  struct PonkoVec3 normal;
+  float raise;
+} PonkoDraggable;
+
+typedef struct PonkoClick {
+  uint64_t entity;
+  uint32_t button;
+  struct PonkoVec2 screen;
+  struct PonkoVec3 point;
+} PonkoClick;
+
+typedef struct PonkoDrop {
+  uint64_t entity;
+  uint64_t onto;
+  struct PonkoVec3 start;
+  struct PonkoVec3 end;
+} PonkoDrop;
+
 typedef struct PonkoScenarioReport {
   uint32_t status;
   bool failed;
@@ -8847,6 +8871,50 @@ enum PonkoStatus ponko_ctx_keep_origin_near(struct PonkoCtx *ctx,
                                             struct PonkoVec3 focus,
                                             float radius,
                                             struct PonkoVec3 *out_shift);
+
+enum PonkoStatus ponko_ctx_set_clickable(struct PonkoCtx *ctx,
+                                         uint64_t entity,
+                                         const struct PonkoClickable *clickable);
+
+enum PonkoStatus ponko_ctx_set_draggable(struct PonkoCtx *ctx,
+                                         uint64_t entity,
+                                         const struct PonkoDraggable *draggable);
+
+enum PonkoStatus ponko_ctx_hovered(struct PonkoCtx *ctx,
+                                   uint64_t *out_hovered,
+                                   uint64_t *out_dragged);
+
+enum PonkoStatus ponko_ctx_clicks(struct PonkoCtx *ctx,
+                                  struct PonkoClick *out_clicks,
+                                  size_t capacity,
+                                  size_t *out_count);
+
+enum PonkoStatus ponko_ctx_drops(struct PonkoCtx *ctx,
+                                 struct PonkoDrop *out_drops,
+                                 size_t capacity,
+                                 size_t *out_count);
+
+enum PonkoStatus ponko_ctx_put_back(struct PonkoCtx *ctx,
+                                    const struct PonkoDrop *dropped,
+                                    float seconds);
+
+enum PonkoStatus ponko_ctx_selection_box(struct PonkoCtx *ctx,
+                                         uint32_t button,
+                                         struct PonkoRect *out_rect,
+                                         bool *out_done,
+                                         bool *out_found);
+
+enum PonkoStatus ponko_ctx_draw_selection_box(struct PonkoCtx *ctx,
+                                              struct PonkoRect rect,
+                                              struct PonkoColor color);
+
+enum PonkoStatus ponko_ctx_inside_box(struct PonkoCtx *ctx,
+                                      struct PonkoRect rect,
+                                      uint64_t *out_entities,
+                                      size_t capacity,
+                                      size_t *out_count);
+
+enum PonkoStatus ponko_ctx_set_cursor_over(struct PonkoCtx *ctx, uint32_t icon);
 
 struct PonkoInputScenario *ponko_input_scenario_new(void);
 

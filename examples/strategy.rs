@@ -57,9 +57,7 @@ fn build_map(ctx: &mut Ctx) {
             [shade / 4, shade / 2, shade / 7, 255]
         })
         .collect();
-    let layers = ctx
-        .gfx
-        .create_texture_array(32, 32, &[&grass], TextureKind::Color);
+    let layers = ctx.gfx.create_texture_array(32, 32, &[&grass], TextureKind::Color);
     let weights = ctx
         .gfx
         .create_texture_array(1, 1, &[&[255, 0, 0, 0]], TextureKind::Data);
@@ -111,7 +109,11 @@ fn choose(ctx: &mut Ctx) {
 /// The chosen units are bright.
 fn show_chosen(ctx: &mut Ctx) {
     ctx.world.query::<(&mut Model, &Unit)>().for_each(|(model, unit)| {
-        model.color = if unit.chosen { Color::WHITE } else { Color::hex(0x3B6FB5) };
+        model.color = if unit.chosen {
+            Color::WHITE
+        } else {
+            Color::hex(0x3B6FB5)
+        };
     });
 }
 

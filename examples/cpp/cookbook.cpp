@@ -1141,7 +1141,7 @@ struct Selected {};
 // (ctx.set_clickable). A click on empty ground selects none.
 static void click_to_select(ponko::ctx& ctx) {
     const std::vector<ponko::entity> clicked = ctx.clicked<Unit>();
-    const bool ground = ctx.mouse_pressed(PONKO_MOUSE_LEFT) && !ctx.hovered() && !ctx.ui().wants_pointer();
+    const bool ground = ctx.mouse_pressed(PONKO_MOUSE_LEFT) && !ctx.hovered() && !ctx.ui_retained().wants_pointer();
     if (clicked.empty() && !ground) return;
     std::vector<ponko::entity> old;
     ctx.world().each([&](ponko::entity e, const Selected&) { old.push_back(e); });

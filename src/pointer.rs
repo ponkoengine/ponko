@@ -570,7 +570,7 @@ struct Mask {
 impl Mask {
     fn of(image: &crate::assets::Image) -> Self {
         let mut bits = vec![0u64; (image.width as usize * image.height as usize).div_ceil(64)];
-        for (i, pixel) in image.rgba.chunks_exact(4).enumerate() {
+        for (i, pixel) in image.rgba.as_chunks::<4>().0.iter().enumerate() {
             if pixel[3] >= 26 {
                 bits[i / 64] |= 1 << (i % 64);
             }
@@ -793,7 +793,7 @@ impl Ctx {
         // Nothing to click and nothing going on: nothing to do.
         let things = self.world.query::<&Clickable>().count() > 0;
         let mut presses = std::mem::take(&mut self.pointer.presses);
-        if self.input.is_away() {
+        if self.input.is_away() || self.input.dropped_all() {
             for p in presses.drain(..) {
                 if let Some(h) = p.held {
                     self.let_go(&h, h.start);
