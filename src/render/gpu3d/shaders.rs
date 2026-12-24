@@ -1801,6 +1801,7 @@ pub(super) fn build_pipelines(
         custom: source.contains("fn vs_main_custom("),
         cache,
         off_frame: None,
+        name: name.into(),
     };
     ShaderPipelines {
         sides: Sides::ALL.map(|sides| builder.timed_build(ShaderVariant::new(sides, Instancing::Plain), counters)),
@@ -1853,6 +1854,8 @@ pub(super) struct SideBuilder {
     /// pipelines are then built on the calling thread, never on the frame
     /// pool, whose threads the frames need meanwhile.
     pub(super) off_frame: Option<Arc<OffFrame>>,
+    /// The shader's name, for who asks what a frame built.
+    pub(super) name: Arc<str>,
 }
 
 impl SideBuilder {
@@ -2118,6 +2121,7 @@ impl SideBuilder {
         let start = crate::perf::Instant::now();
         let pipelines = self.build(variant);
         counters.built(start.elapsed());
+        crate::slow_frames::shader_built(&self.name);
         pipelines
     }
 

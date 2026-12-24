@@ -111,6 +111,8 @@ pub struct Perf {
     pub(crate) headless: bool,
     /// Entities alive when the last system finished, for the report.
     pub(crate) entities: usize,
+    /// Which frames took far longer than usual, and why.
+    pub(crate) slow: crate::slow_frames::SlowFrames,
 }
 
 /// Outside profiling, GPU passes are timed on one frame in this many: the
@@ -218,7 +220,29 @@ impl Perf {
             gpu_timing: GpuTiming::Auto,
             headless: false,
             entities: 0,
+            slow: crate::slow_frames::SlowFrames::default(),
         }
+    }
+
+    /// The last 32 frames that took more than twice as long as the frames
+    /// before them, the newest last, each with what it was: a file loaded
+    /// in the middle of play, a system that did more than usual, a shader's
+    /// first use. Debug builds watch for them in every game with a window
+    /// and say them as they happen; a release build does with
+    /// [`Game::report_slow_frames`](crate::game::Game::report_slow_frames).
+    /// Headless runs and benchmarks have none.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// fn note_stutter(ctx: &mut Ctx) {
+    ///     if let Some(slow) = ctx.perf.slow_frames().last() {
+    ///         println!("{slow}");
+    ///     }
+    /// }
+    /// # Game::new("t", 1, 1).system(note_stutter).run_headless(1);
+    /// ```
+    pub fn slow_frames(&self) -> impl ExactSizeIterator<Item = &SlowFrame> + DoubleEndedIterator {
+        self.slow.kept().iter()
     }
 
     /// How long each system took, in the order they run (simulation systems
@@ -648,7 +672,20 @@ impl Perf {
         &mut self,
         sample: crate::profiler::FrameSample,
         gpu_frame: Option<(&[crate::profiler::PassSpan], u64)>,
+        ticks: u32,
     ) -> bool {
+        let frame = crate::slow_frames::Frame {
+            timings: &self.timings,
+            pipelines: self
+                .last_render_detail
+                .map_or((0, 0.0), |d| (d.pipelines_created, d.pipeline_ms)),
+            gpu_passes: &self.gpu_passes,
+            gpu_ms: self.last_render_detail.and_then(|d| Some(d.gpu_latest?.0)),
+            ticks,
+        };
+        if let Some(text) = self.slow.end_frame(&sample, &frame) {
+            eprintln!("ponko: {text}");
+        }
         self.profiler.frame_state_changes = self.last_render_detail.and_then(|d| d.state_changes);
         self.profiler.frame_see_through_changes = self.last_render_detail.and_then(|d| d.see_through_changes);
         self.profiler.frame_shadow_views = self.last_render_detail.map_or(0, |d| d.shadow_views_drawn);
@@ -691,6 +728,7 @@ impl Perf {
 // Detailed reports live beside the frame service.
 pub use crate::perf_report::*;
 pub use crate::profiler::{FrameStats, GpuPass};
+pub use crate::slow_frames::{SlowCause, SlowCauseKind, SlowFrame};
 #[doc(inline)]
 pub use ponko_base::perf::*;
 

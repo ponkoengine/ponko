@@ -214,6 +214,7 @@ impl Graphics {
     /// });
     /// ```
     pub fn try_load_compute(&mut self, path: &str) -> Result<Compute, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_compute", path);
         let found = match self
             .asset_sources
             .lookup(path, |origin| self.files3d.loaded_computes.get(origin).copied())?

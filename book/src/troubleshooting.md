@@ -133,6 +133,11 @@ another is being built, or while an editor's code checker works on it. How to
 turn that off, and how to empty the folder when it has grown: [One built
 engine for all projects](performance.md#one-built-engine-for-all-projects).
 
+**The game hangs for a moment now and then.** In a debug build it says why in
+the terminal: `slow frame 4812: 43 ms`, and the file, the system or the shader
+that took the time. See [When the game hangs for a
+moment](profiling.md#when-the-game-hangs-for-a-moment).
+
 **Rebuilds after a change are slow.** Most of a rebuild after a small change
 is compiling your crate and linking. The templates' `.cargo/config.toml` has
 faster linkers to switch on for Linux on ARM, older Rust and Windows

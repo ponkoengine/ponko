@@ -458,6 +458,8 @@ pub struct Game {
     fixed_hz_set: bool,
     seed: u64,
     vsync: bool,
+    /// Say which frames were slow, and why.
+    report_slow_frames: bool,
     /// From `hdr_output`: the window opens for HDR output with these.
     hdr_output: crate::render::HdrOutput,
     /// From `graphics_quality`.
@@ -951,6 +953,7 @@ fn run_one(s: &mut System, ctx: &mut Ctx, timing_index: usize) {
     let allocs_before = ctx.perf.state.on.then(crate::perf::thread_alloc_counts);
     let start = Instant::now();
     ctx.system_index = timing_index;
+    crate::slow_frames::in_system(Some((timing_index, s.name)));
     ctx.events.enter(s.id);
     // Change filters in this system report what happened since it last ran.
     ctx.world.set_changes_since(s.changes_seen.in_world(&ctx.world));
@@ -982,6 +985,7 @@ fn run_one(s: &mut System, ctx: &mut Ctx, timing_index: usize) {
         tick: ctx.world.advance_change_tick(),
     };
     ctx.world.set_changes_since(ponko_ecs::Tick::default());
+    crate::slow_frames::in_system(None);
     ctx.perf.timings[timing_index].last_ms += start.elapsed().as_secs_f32() * 1000.0;
     if let Some(before) = allocs_before {
         let made = crate::perf::thread_alloc_counts().count.saturating_sub(before.count);
@@ -1170,6 +1174,7 @@ impl Game {
             fixed_hz_set: false,
             seed: crate::random::DEFAULT_SEED,
             vsync: true,
+            report_slow_frames: cfg!(debug_assertions),
             hdr_output: crate::render::HdrOutput::default(),
             #[cfg(feature = "3d")]
             graphics_quality: None,
@@ -3543,6 +3548,22 @@ impl Game {
     /// ```
     pub fn max_sim_time_per_frame(mut self, time: Duration) -> Self {
         self.max_sim_time = time;
+        self
+    }
+
+    /// Whether the game says it when a frame took more than twice as long as
+    /// the ones before it, and what it was: "31 ms loading
+    /// "models/boss.glb" (load_mesh, called in `spawn_boss`)". On in debug
+    /// builds, off in release builds; turn it on there for a playtest. The
+    /// last ones are in [`Perf::slow_frames`](crate::perf::Perf::slow_frames).
+    /// Headless runs and benchmarks never say it.
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// Game::new("Playtest", 800, 600).report_slow_frames(true).run();
+    /// ```
+    pub fn report_slow_frames(mut self, on: bool) -> Self {
+        self.report_slow_frames = on;
         self
     }
 

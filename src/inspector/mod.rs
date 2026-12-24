@@ -118,7 +118,11 @@ pub(crate) struct Panels {
     /// The last edit that failed, shown until the next one.
     error: Option<String>,
     frame_ms: Vec<f32>,
+    /// Which frame each of them was, as [`Perf::slow_frames`] counts them.
+    frame_of: Vec<u64>,
     frame_at: usize,
+    /// The slow frame whose red bar was clicked.
+    slow_shown: Option<u64>,
     /// Non-empty archetypes that pass the filter, and the first row of each.
     rows: Vec<(usize, usize)>,
     reflected: HashSet<String>,
@@ -175,7 +179,7 @@ impl Panels {
             .show(ui, |ui| {
                 ScrollArea::vertical().id_salt("inspector-scroll").show(ui, |ui| {
                     self.sim_controls(ui, ctx);
-                    self.frame_graph(ui);
+                    self.frame_graph(ui, ctx);
                     if let Some(error) = &self.error {
                         ui.colored_label(Color32::LIGHT_RED, error);
                     }
@@ -223,7 +227,7 @@ impl Panels {
     /// this world.
     pub(crate) fn begin_frame(&mut self, ui: &Ui, ctx: &mut Ctx) {
         self.looking = ctx.time.is_paused();
-        self.record_frame(ctx.time.dt() * 1000.0);
+        self.record_frame(ctx.time.dt() * 1000.0, ctx.perf.slow.frame().saturating_sub(1));
         // A number dragged in the panels is one undo step until the button
         // goes up.
         if !ui.input(|i| i.pointer.any_down()) {
@@ -300,11 +304,14 @@ impl Panels {
         }
     }
 
-    fn record_frame(&mut self, ms: f32) {
+    /// The frame that ended, `frame`, took `ms`.
+    fn record_frame(&mut self, ms: f32, frame: u64) {
         if self.frame_ms.len() < HISTORY {
             self.frame_ms.push(ms);
+            self.frame_of.push(frame);
         } else {
             self.frame_ms[self.frame_at] = ms;
+            self.frame_of[self.frame_at] = frame;
         }
         self.frame_at = (self.frame_at + 1) % HISTORY;
     }
@@ -344,10 +351,11 @@ impl Panels {
         ));
     }
 
-    /// The last frames' times as bars; the line marks 60 fps.
-    fn frame_graph(&self, ui: &mut Ui) {
+    /// The last frames' times as bars; the line marks 60 fps. A click on a
+    /// red one says why that frame was slow.
+    fn frame_graph(&mut self, ui: &mut Ui, ctx: &Ctx) {
         let width = ui.available_width();
-        let (rect, response) = ui.allocate_exact_size(vec2(width, 40.0), Sense::hover());
+        let (rect, response) = ui.allocate_exact_size(vec2(width, 40.0), Sense::click());
         let painter = ui.painter();
         painter.rect_filled(rect, 2.0, Color32::from_black_alpha(80));
         let target = 1000.0 / 60.0;
@@ -363,14 +371,12 @@ impl Panels {
         let n = self.frame_ms.len();
         for i in 0..n {
             // Oldest on the left.
-            let ms = if n < HISTORY {
-                self.frame_ms[i]
-            } else {
-                self.frame_ms[(self.frame_at + i) % HISTORY]
-            };
+            let at = if n < HISTORY { i } else { (self.frame_at + i) % HISTORY };
+            let ms = self.frame_ms[at];
             let h = rect.height() * (ms / top).min(1.0);
             let x = rect.left() + i as f32 * bar;
-            let color = if ms > target * 1.5 {
+            let slow = ctx.perf.slow_frames().any(|slow| slow.frame == self.frame_of[at]);
+            let color = if slow || ms > target * 1.5 {
                 Color32::from_rgb(230, 90, 70)
             } else {
                 Color32::from_rgb(90, 180, 120)
@@ -385,7 +391,28 @@ impl Panels {
         painter.hline(rect.x_range(), y, Stroke::new(1.0, Color32::from_white_alpha(60)));
         if n > 0 {
             let last = self.frame_ms[(self.frame_at + HISTORY - 1) % HISTORY];
-            response.on_hover_text(format!("frame time; last {last:.2} ms, line at 60 fps"));
+            let response = response.on_hover_text(format!(
+                "frame time; last {last:.2} ms, line at 60 fps. Click a red bar to see why that frame was slow"
+            ));
+            if let Some(at) = response.interact_pointer_pos().filter(|_| response.clicked()) {
+                let i = ((at.x - rect.left()) / bar) as usize;
+                // A bar is two points wide: the slow frame nearest to the click.
+                self.slow_shown = (0..n)
+                    .map(|j| {
+                        (
+                            j.abs_diff(i),
+                            if n < HISTORY { j } else { (self.frame_at + j) % HISTORY },
+                        )
+                    })
+                    .filter(|(away, _)| *away <= 5)
+                    .filter(|(_, at)| ctx.perf.slow_frames().any(|slow| slow.frame == self.frame_of[*at]))
+                    .min_by_key(|(away, _)| *away)
+                    .map(|(_, at)| self.frame_of[at]);
+            }
+        }
+        let shown = ctx.perf.slow_frames().find(|slow| Some(slow.frame) == self.slow_shown);
+        if let Some(slow) = shown {
+            ui.label(RichText::new(slow.to_string()).small());
         }
     }
 
@@ -1458,7 +1485,7 @@ mod tests {
     fn frame_history_wraps_around() {
         let mut panels = Panels::default();
         for i in 0..HISTORY + 10 {
-            panels.record_frame(i as f32);
+            panels.record_frame(i as f32, i as u64);
         }
         assert_eq!(panels.frame_ms.len(), HISTORY);
         assert_eq!(panels.frame_at, 10);

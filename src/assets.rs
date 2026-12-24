@@ -2371,6 +2371,7 @@ impl Assets {
         name: &str,
         decode: impl FnOnce(&[u8]) -> Result<T, crate::error::Error>,
     ) -> Result<T, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_with", name);
         let found = self.asset_sources.find(name)?;
         let origin = found.origin.clone();
         let bytes = found.into_bytes().map_err(|e| e.with_path(name))?;
@@ -2436,6 +2437,7 @@ impl Assets {
         world: &mut World,
         path: &str,
     ) -> Result<(), crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_resource", path);
         self.load_data(
             world,
             path,
@@ -2490,6 +2492,7 @@ impl Assets {
     /// valid string table, or [`Json`](crate::error::ErrorKind::Json) for malformed
     /// JSON (see [`StringTable::from_json`](crate::locale::StringTable::from_json)).
     pub fn try_load_strings(&mut self, world: &mut World, path: &str) -> Result<(), crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_strings", path);
         self.load_data(
             world,
             path,

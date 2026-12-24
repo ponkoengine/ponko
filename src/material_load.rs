@@ -75,6 +75,7 @@ impl Ctx {
     /// # }
     /// ```
     pub fn load_sprite_material(&mut self, path: &str) -> Result<SpriteMaterial, Error> {
+        let _loading = crate::slow_frames::loading("load_sprite_material", path);
         self.gfx.file_sprite_material(path)
     }
 

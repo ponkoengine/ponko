@@ -682,6 +682,7 @@ impl Audio {
     /// });
     /// ```
     pub fn try_load_stream(&mut self, path: &str) -> Result<Sound, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_stream", path);
         use crate::assets::Lookup;
         let kind = crate::asset_cache::AssetKind::Stream;
         let found = match self.loaded.lookup(&self.asset_sources, path, kind)? {

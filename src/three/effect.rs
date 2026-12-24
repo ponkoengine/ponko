@@ -211,6 +211,7 @@ impl Graphics {
     /// });
     /// ```
     pub fn try_load_effect(&mut self, path: &str) -> Result<Effect, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_effect", path);
         let found = match self
             .asset_sources
             .lookup(path, |origin| self.files3d.loaded_effects.get(origin).copied())?

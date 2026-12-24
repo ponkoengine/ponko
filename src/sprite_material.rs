@@ -335,6 +335,7 @@ impl Graphics {
     /// });
     /// ```
     pub fn try_load_sprite_shader(&mut self, path: &str) -> Result<SpriteShader, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_sprite_shader", path);
         let found = match self
             .asset_sources
             .lookup(path, |origin| self.sprites.loaded_shaders.get(origin).copied())?

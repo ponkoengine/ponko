@@ -672,6 +672,13 @@ fn tools() -> Vec<Tool> {
             required: &[],
         },
         Tool {
+            name: "slow_frames",
+            description: "Why a running game hung for a moment: the last 32 frames that took more than twice as long as the frames before them, each with its cause in words and numbers (a file loaded in the middle of play, with the call and the system; a system that did more than usual; a shader's first use; the graphics card) and what to do. Start here when a game stutters. Debug builds with a window watch by themselves; a headless game has none.",
+            writes: false,
+            params: || json!({}),
+            required: &[],
+        },
+        Tool {
             name: "perf_hud",
             description: "Show or hide a windowed game's on-screen performance overlay (fps, frame-time percentiles, CPU and GPU ms, the slowest GPU passes), e.g. before a screenshot.",
             writes: false,
@@ -1240,6 +1247,7 @@ fn tool_methods(name: &str) -> Option<&'static [&'static str]> {
         "perf_report" => &["perf.get"],
         "shader_status" => &["shaders.status"],
         "record_trace" => &["perf.trace"],
+        "slow_frames" => &["perf.slow_frames"],
         "perf_hud" => &["perf.hud"],
         "why_no_contact" => &["physics.why_no_contact"],
         "debug_draw" => &["debug.draw"],
@@ -1535,6 +1543,7 @@ impl Server {
                 .call("perf.get", pass(&["meshes", "profiling", "history", "gpu_allocations"])),
             "shader_status" => self.instance(args)?.call("shaders.status", json!({})),
             "record_trace" => self.instance(args)?.call("perf.trace", pass(&["frames", "path"])),
+            "slow_frames" => self.instance(args)?.call("perf.slow_frames", json!({})),
             "perf_hud" => self.instance(args)?.call("perf.hud", pass(&["on"])),
             "why_no_contact" => self.instance(args)?.call("physics.why_no_contact", pass(&["a", "b"])),
             "debug_draw" => self

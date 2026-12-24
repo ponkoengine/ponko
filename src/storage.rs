@@ -828,6 +828,7 @@ impl crate::ctx::Ctx {
     /// a save is never missing something silently. The slot keeps what it
     /// had on any error.
     pub fn save_world(&mut self, slot: &str) -> Result<(), Error> {
+        let _loading = crate::slow_frames::loading("save_world", slot);
         self.note_beside_world();
         self.with_levels_noted(|ctx| ctx.storage.save_world(&ctx.world, slot))
     }
@@ -859,6 +860,7 @@ impl crate::ctx::Ctx {
     ///
     /// As [`save_world`](Self::save_world).
     pub fn save_slot(&mut self, slot: &str, note: impl Into<SaveNote>) -> Result<(), Error> {
+        let _loading = crate::slow_frames::loading("save_slot", slot);
         let usual = std::mem::replace(&mut self.storage.note, note.into());
         let saved = self.save_world(slot);
         self.storage.note = usual;
@@ -996,6 +998,7 @@ impl crate::ctx::Ctx {
     /// runs, [`ErrorKind::Invalid`] on a machine that isn't the server. The
     /// world is unchanged then.
     pub fn load_world(&mut self, slot: &str) -> Result<(), Error> {
+        let _loading = crate::slow_frames::loading("load_world", slot);
         let (file, other) = self.storage.slot_files(slot)?;
         let regions = regions::is_region_slot(&self.storage, slot);
         let (has_file, has_other) = (self.storage.exists(&file), self.storage.exists(&other));

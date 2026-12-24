@@ -56,6 +56,7 @@ impl Graphics {
     /// });
     /// ```
     pub fn try_load_sky_shader(&mut self, path: &str) -> Result<SkyShader, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_sky_shader", path);
         let found = match self
             .asset_sources
             .lookup(path, |origin| self.files3d.loaded_sky_shaders.get(origin).copied())?

@@ -103,6 +103,7 @@ impl Graphics {
     /// });
     /// ```
     pub fn try_load_mesh(&mut self, path: &str) -> Result<Mesh, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_mesh", path);
         self.load_mesh_from(path).map(|(mesh, _)| mesh)
     }
 
@@ -169,6 +170,7 @@ impl Graphics {
     /// });
     /// ```
     pub fn try_load_mesh_levels(&mut self, path: &str) -> Result<crate::render::MeshLevels, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_mesh_levels", path);
         if let Some(origin) = self.asset_sources.locate(path)
             && let Some(levels) = self.files3d.loaded_levels.get(&origin)
             && levels.levels.iter().all(|l| self.is_live(l.mesh))
@@ -318,6 +320,7 @@ impl Graphics {
     /// # }
     /// ```
     pub fn try_load_clip(&mut self, path: &str, name: &str) -> Result<AnimationClip, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_clip", path);
         let clips = self.try_load_clips(path)?;
         clips.iter().find(|c| c.name() == name).cloned().ok_or_else(|| {
             let names: Vec<_> = clips.iter().map(AnimationClip::name).collect();
@@ -360,6 +363,7 @@ impl Graphics {
     /// });
     /// ```
     pub fn try_load_clips(&mut self, path: &str) -> Result<Vec<AnimationClip>, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_clips", path);
         let (_, origin) = self.load_mesh_from(path)?;
         self.files3d
             .loaded_skeletons
@@ -414,6 +418,7 @@ impl Graphics {
     /// });
     /// ```
     pub fn try_load_skeleton(&mut self, path: &str) -> Result<Skeleton, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_skeleton", path);
         let (_, origin) = self.load_mesh_from(path)?;
         self.files3d.loaded_skeletons.get(&origin).cloned().ok_or_else(|| {
             crate::error::Error::new(
@@ -477,6 +482,7 @@ impl Graphics {
     /// });
     /// ```
     pub fn try_load_shader(&mut self, path: &str) -> Result<Shader, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_shader", path);
         let found = match self
             .asset_sources
             .lookup(path, |origin| self.files3d.loaded_shaders.get(origin).copied())?
@@ -557,6 +563,7 @@ impl Graphics {
     /// });
     /// ```
     pub fn try_load_lights(&mut self, path: &str) -> Result<Vec<crate::render::ModelLight>, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_lights", path);
         let (_, origin) = self.load_mesh_from(path)?;
         Ok(self
             .files3d
@@ -603,6 +610,7 @@ impl Graphics {
     /// });
     /// ```
     pub fn try_load_cameras(&mut self, path: &str) -> Result<Vec<crate::render::ModelCamera>, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_cameras", path);
         let (_, origin) = self.load_mesh_from(path)?;
         Ok(self
             .files3d
@@ -651,6 +659,7 @@ impl Graphics {
     /// Game::new("t", 1, 1).run_headless_with(0, |ctx| assert!(wall(ctx).is_err()));
     /// ```
     pub fn try_load_mesh_data(&self, path: &str) -> Result<MeshData, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_mesh_data", path);
         self.read_gltf(path).map(|(loaded, _)| loaded.data)
     }
 
