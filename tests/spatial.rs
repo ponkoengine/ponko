@@ -85,6 +85,19 @@ fn rect_matches_brute_force() {
 }
 
 #[test]
+fn a_radius_or_rectangle_of_any_size_finds_everything_in_it() {
+    let g = grid(10.0, &points(20, 100.0, 5));
+    for radius in [1e8, 1e18, f32::MAX, f32::INFINITY] {
+        assert_eq!(g.count_in_radius(vec2(3.0, -4.0), radius), 20, "{radius}");
+    }
+    for far in [Vec2::splat(1e9), Vec2::MAX, Vec2::INFINITY] {
+        let mut n = 0;
+        g.for_each_in_rect(-far, far, |_| n += 1);
+        assert_eq!(n, 20, "{far}");
+    }
+}
+
+#[test]
 fn nearest_matches_brute_force_and_respects_accept() {
     let pts = points(2000, 300.0, 3);
     let g = grid(20.0, &pts);
