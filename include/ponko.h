@@ -2713,6 +2713,9 @@ typedef struct PonkoCharacter3D {
   struct PonkoCollisionGroups groups;
   struct PonkoVec3 velocity;
   bool grounded;
+  bool on_ground;
+  uint64_t ground;
+  struct PonkoVec3 ground_velocity;
 } PonkoCharacter3D;
 
 typedef struct PonkoNavCrowdStats {

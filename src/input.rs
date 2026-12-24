@@ -612,6 +612,8 @@ pub struct Input {
     pub(super) keys: ButtonStates<{ Key::COUNT }>,
     pub(super) mouse: ButtonStates<{ MouseButton::COUNT }>,
     mouse_pos: Vec2,
+    /// The mouse is over the window.
+    pointer_inside: bool,
     moved: Since<Moved>,
     typed_text: Since<String>,
     /// Which kind of system reads now: what the queries answer with.
@@ -653,9 +655,14 @@ struct Moved {
     /// Where the pointer was when it started.
     from: Vec2,
     wheel: Vec2,
+    /// The wheel in steps to zoom by: less of a trackpad, which scrolls far.
+    steps: f32,
     /// Raw mouse movement (also while the cursor is locked).
     motion: Vec2,
 }
+
+/// How much of a step of the wheel a line scrolled by a trackpad is.
+const FINE_WHEEL: f32 = 0.25;
 
 /// While ticks are due and can't run (a lockstep peer waits for another),
 /// movement is kept for the next tick this long, in seconds. A longer wait
@@ -668,6 +675,7 @@ impl Input {
             keys: ButtonStates::new(),
             mouse: ButtonStates::new(),
             mouse_pos: Vec2::ZERO,
+            pointer_inside: false,
             moved: Default::default(),
             typed_text: Default::default(),
             reader: Reader::Frame,
@@ -728,6 +736,7 @@ impl Input {
             self.controllers.used(InputDevice::KeyboardMouse);
         }
         self.mouse_pos = pos;
+        self.pointer_inside |= mouse;
     }
 
     pub(crate) fn add_text(&mut self, text: &str) {
@@ -755,7 +764,32 @@ impl Input {
         if delta != Vec2::ZERO {
             self.controllers.used(InputDevice::KeyboardMouse);
         }
-        self.moved.both(|m| m.wheel += delta);
+        self.moved.both(|m| {
+            m.wheel += delta;
+            m.steps += delta.y;
+        });
+    }
+
+    /// A trackpad scrolled, or a wheel that counts in pixels.
+    pub(crate) fn add_fine_wheel(&mut self, delta: Vec2) {
+        self.add_mouse_wheel(delta);
+        self.moved.both(|m| m.steps -= delta.y * (1.0 - FINE_WHEEL));
+    }
+
+    /// How far the wheel or a trackpad turned, in steps to zoom by.
+    pub(crate) fn wheel_steps(&self) -> f32 {
+        self.moved.of(self.reader).steps
+    }
+
+    /// Whether the mouse is over the window: not before it first moved
+    /// there, nor for a finger.
+    pub(crate) fn pointer_in_window(&self) -> bool {
+        self.pointer_inside && !self.touch.pointer_is_touch && !self.capture.menu && !self.is_away()
+    }
+
+    /// The mouse left the window.
+    pub(crate) fn pointer_left(&mut self) {
+        self.pointer_inside = false;
     }
 
     pub(crate) fn add_mouse_motion(&mut self, delta: Vec2) {
