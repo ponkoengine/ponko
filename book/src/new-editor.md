@@ -342,6 +342,36 @@ is. A map in Tiled's older `.tmx` can be shown, and painted after a click on
 [Levels from Tiled and LDtk](tiles.md#levels-from-tiled-and-ldtk) says what
 the engine makes of a map.
 
+## Paths
+
+A guard's beat, a train's track, the lane of a tower defence game: **Add > Path**
+(or `C`) and click where it goes. `Enter`, a double click or `Esc` ends it, a
+click on the first point closes it. It works the same in 2D and in 3D, where the
+points lie on what is under the pointer.
+
+![A closed path around a lake, with arrows that show which way it goes](images/new-editor-path.jpg)
+
+While you draw:
+
+| | |
+|---|---|
+| Click | One more point, on the grid or on the corner of something |
+| Drag | Moves the point you just made; with **Handles** it bends the line there |
+| `Shift` | Straight across, up, or half between |
+| `1` `2` `3` | Straight lines, a smooth curve, or a curve with handles |
+| `O` | Closed, or open |
+| `Backspace` | Takes the last point back |
+
+Later, select the path and drag its points, or click its line for one more.
+`Delete` takes out the point you clicked last. With handles, drag their ends:
+both sides stay in line, and with `Alt` you bend one alone. `Alt` and a drag at a
+point without handles pulls some out of it. `Tab` draws on at the end.
+
+To send something along, select it and add the component **Path Follower**. It
+takes the path nearest to it; choose another one there, how fast it goes, whether
+it turns along, and what it does at the end. [Paths](paths.md) has the rest, for
+your own code too.
+
 ## Light and sky
 
 With nothing selected, the inspector shows the level itself. In 3D, pick a

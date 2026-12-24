@@ -29,7 +29,7 @@ are written in `STABILITY.md`; here they are again:
   `python3 scripts/maturity.py` fails when a chapter or a top-level module
   has no level, and regenerates the list and the module docs (`--write`).
 
-Chapters: 0 proven, 94 tested, 13 experimental.
+Chapters: 0 proven, 95 tested, 13 experimental.
 
 ## Chapters
 
@@ -55,6 +55,7 @@ Chapters: 0 proven, 94 tested, 13 experimental.
 | [The simulation clock](sim-clock.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) (fixed-step rules) | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
 | [Tweens: things on their way](tweens.md) | **tested** | none of the reference games; the 2D template uses it | — |
 | [Sequences: one thing after another](sequences.md) | **tested** | none yet | — |
+| [Paths: things that go along a line](paths.md) | **tested** | none yet | — |
 | [The entity hierarchy](hierarchy.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) (Ember Hop's prefabs with children) | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
 | [Attachments: things that follow things](attachments.md) | **tested** | none | a reference game that uses it |
 | [Handles: freeing what you made](handles.md) | **tested** | none | a reference game that uses it |
@@ -191,6 +192,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::options` | **experimental** | [Options page](options-page.md) |
 | `ponko::origin` | **tested** | its own rustdoc |
 | `ponko::particles` | **tested** | [Drawing](drawing.md) |
+| `ponko::path` | **tested** | [Paths: things that go along a line](paths.md) |
 | `ponko::perf` | **tested** | [Performance and profiling](profiling.md) |
 | `ponko::planet` | **tested** | its own rustdoc |
 | `ponko::pointer` | **tested** | [Click and drag things](pointer.md) |

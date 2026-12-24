@@ -229,6 +229,8 @@ pub struct Ctx {
     pub(crate) effects: crate::particles::Effects,
     /// Lists and prompts of what can be used (`interact`).
     pub(crate) interact: crate::interact::Interact,
+    /// Who goes along a path, kept for its room.
+    pub(crate) followers: Vec<ponko_ecs::Entity>,
     /// List for the entities whose `Lifetime` ends in a tick.
     pub(crate) spare_expired: Vec<ponko_ecs::Entity>,
     /// Steps that follow each other: cutscenes, boss phases, tutorials. See
@@ -509,6 +511,8 @@ impl Ctx {
         crate::reflect::WorldReflect::reflect::<crate::time::RealTime>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::tween::Tweens>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::moving_platform::MovingPlatform>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::path::Path>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::path::PathFollower>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::Hidden>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::Disabled>(&mut world);
         #[cfg(feature = "3d")]
@@ -647,6 +651,7 @@ impl Ctx {
             spare_touches: Default::default(),
             effects: Default::default(),
             interact: Default::default(),
+            followers: Vec::new(),
             spare_expired: Vec::new(),
             sequences: Default::default(),
             away: Default::default(),

@@ -51,7 +51,7 @@ type Row = (&'static str, fn(&Asked) -> Option<Vec<Form>>);
 
 /// Components whose marks don't say it all, and those that are as large
 /// whatever the scale of their entity is.
-pub const ROWS: [Row; 18] = [
+pub const ROWS: [Row; 19] = [
     ("Collider", |a| {
         let place = a.place()?;
         collider(a.value, place.frame, place.scale, false).filter(|_| !a.solid)
@@ -77,6 +77,7 @@ pub const ROWS: [Row; 18] = [
     ("Joint3D", joint),
     ("Vehicle3D", vehicle),
     ("MovingPlatform", platform),
+    ("Path", super::path::forms),
     // Where it is belongs to the move tool.
     ("AttachToJoint", |_| None),
 ];
