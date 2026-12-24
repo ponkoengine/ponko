@@ -1390,6 +1390,7 @@ impl Ui {
         // The room of its style, unless it says its own.
         if let Some(padding) = self.node(id).and_then(|n| self.styles.look(n.look).padding)
             && layout.style.padding == taffy::Rect::zero()
+            && !layout.fit.bare
         {
             layout.style.padding = super::theme_file::room(padding);
         }
