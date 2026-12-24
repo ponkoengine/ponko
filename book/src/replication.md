@@ -412,8 +412,12 @@ different (`Jo`, `Jo 2`). Every machine hears of everyone who comes and goes in
 the events `PlayerJoined` and `PlayerLeft`: a line in the chat.
 
 `ctx.net.kick(player, "You were away for ten minutes.")` on the server takes
-someone out; `ctx.net.status()` on their machine says why. If they come back,
-their `id` is the same, unless they started the game anew.
+someone out; `ctx.net.status()` on their machine says why.
+
+**A player's `id` is theirs as long as the server runs.** Who loses the
+connection, or whose game crashes, has the same one when they join again, under
+any name. So what your game keeps for each player (a score, a color, a team)
+belongs in a map on the server, by `id`, and is there again when they are.
 
 The server gets one more event, `SpawnPlayer`, for each player who needs a
 character:
@@ -443,7 +447,34 @@ depends on how they got them:
 |---|---|
 | made for them: `Replicated::owned_by(player)` | it goes, with everything attached to it |
 | handed to them: `set_owner(Some(player))` | it goes back to the player it was made for, or to the server. The car, the boat and the key of a level are never lost with a player |
-| either, and it stays: `.stays()`, `set_stays(true)` | it waits for them. A player who lost the connection, or left, and joins again has the same `id`, so it is theirs again. Who closed the program in between comes as a new player |
+| either, and it stays: `.stays()`, `set_stays(true)` | it waits, and is theirs again when they join again |
+
+So a character that waits for its player, also after a crash, takes one word:
+
+```rust
+use ponko::net::{Replicated, SpawnPlayer};
+# #[derive(Component)]
+# struct Crab;
+
+fn spawn_players(ctx: &mut Ctx) {
+    // Only for players who have no character: whoever comes back has theirs.
+    for new in ctx.events.read::<SpawnPlayer>() {
+        ctx.commands.spawn((Crab, Replicated::owned_by(new.player).stays()));
+    }
+}
+# let _ = spawn_players;
+```
+
+A player's character is the first thing made for them after `SpawnPlayer`, or
+the first one after their last character was despawned. Without `.stays()` it
+goes when they do, and they get a `SpawnPlayer` when they are back.
+
+The engine knows a player by a secret it keeps in the game's
+[storage](storage.md) (`ponko/player.key`); the server only ever sees a proof
+that is good for its own world. Two windows of the game on one computer are two
+players, and each is who it was when both are started again. In a browser a page
+that is loaded again is the same player, and two pages at once are two. A new
+computer, or a cleared browser, is a new player.
 
 What a character carries is [attached](attachments.md) to it, and would go with it. The server
 hears `PlayerLeft` while everything is still there, so a simulation system can
