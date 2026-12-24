@@ -1,4 +1,4 @@
-# {{project-name}}
+# {{title}}
 
 A quiet break-in seen through the player's eyes, made with
 [Ponko](https://ponko.dev/), from its first-person kit: two levels with gems

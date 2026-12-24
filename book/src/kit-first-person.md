@@ -24,7 +24,7 @@ thrown well lays a guard down for a while.
 | Torch on or off; guards see it far away | F | Y |
 | Pause | Escape or P | Start |
 
-The game saves when a level starts.
+The game saves when a level starts, and the hearts are full again.
 
 ## Where things are
 
@@ -36,7 +36,7 @@ The game saves when a level starts.
 | The hands: torch and bottle | `src/hands.rs` |
 | The guards | `src/guards.rs`, and the numbers in `assets/prefabs/guard.json` |
 | Where a guard goes | its round, a `Path` in the level |
-| Gems, keys, doors, the way out | `src/things.rs` |
+| Gems, keys, doors, the way out, hints | `src/things.rs` |
 | Levels | `assets/levels` |
 | Things to put into levels | `assets/prefabs` |
 | Menus, the hearts and the eye on the screen | `assets/ui`, `src/menus.rs` |

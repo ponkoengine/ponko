@@ -21,7 +21,7 @@
 | `src/steps.rs` | Footsteps: what each ground sounds like and how far it carries |
 | `src/hands.rs` | The torch and the bottle in the hands, taking and throwing |
 | `src/guards.rs` | The guards: their rounds, seeing, hearing, hunting |
-| `src/things.rs` | Gems, keys, doors and the way out |
+| `src/things.rs` | Gems, keys, doors, the way out, and the hints |
 | `src/level.rs` | Going to a level and back to a save |
 | `src/saves.rs` | The saved games and their list |
 | `src/menus.rs` | What the buttons do and what the HUD shows |

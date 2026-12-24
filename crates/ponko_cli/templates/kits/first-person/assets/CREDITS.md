@@ -1,8 +1,8 @@
 # Where the files are from
 
-Levels, prefabs, menus, the pictures of the HUD (`art`), `models/gem.glb` and
-the noises that end in `.wav` were made for this kit: use and change them as
-you like, without naming anybody.
+Levels, prefabs, menus, the pictures of the HUD (`art`), `models/gem.glb`,
+`models/ceiling.glb` and the noises that end in `.wav` were made for this kit:
+use and change them as you like, without naming anybody.
 
 The rest is CC0 (no conditions,
 <https://creativecommons.org/publicdomain/zero/1.0/>):
