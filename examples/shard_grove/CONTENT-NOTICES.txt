@@ -78,6 +78,8 @@ Settings
 --------
 shard_grove/project.json
     The game's project file, written for this example.
+shard_grove/ui/grove.theme.json
+    The look of the menus, written for this example.
 
 Fonts
 -----

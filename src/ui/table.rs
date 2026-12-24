@@ -22,6 +22,7 @@
 use super::UiRole;
 use super::build::{UiBuilder, UiLayout};
 use super::retained::{Drag, Ui, UiEvent, UiId, UiInput, UiWidget};
+use super::still::Sought;
 use crate::color::Color;
 use crate::text::TextAlign;
 use std::sync::Arc;
@@ -594,6 +595,9 @@ impl Ui {
     /// ```
     pub fn set_table_len(&mut self, table: UiId, len: usize) {
         let Some(body) = self.table_body(table) else { return };
+        if self.list_len(body) == Some(len) {
+            return;
+        }
         self.set_list_len(body, len);
         let Some(state) = self.table_state_mut(table) else {
             return;
@@ -929,19 +933,16 @@ impl Ui {
     /// (extended with Shift), and the events of the table's parts become
     /// the table's: a header's click sorts.
     pub(super) fn frame_tables(&mut self, input: &UiInput) {
-        for slot in 0..self.nodes.len() {
-            let table = match &self.nodes[slot] {
-                Some(n) if n.widget == UiWidget::Table => n.id,
-                _ => continue,
-            };
+        for i in 0..self.nodes.sought(Sought::Tables).len() {
+            let table = self.nodes.sought(Sought::Tables)[i];
             let Some(body) = self.table_body(table) else { continue };
             let now = self.selected(body);
+            if self.table_state(table).is_none_or(|s| s.cursor == now) {
+                continue;
+            }
             let Some(state) = self.table_state_mut(table) else {
                 continue;
             };
-            if state.cursor == now {
-                continue;
-            }
             state.cursor = now;
             match (now, state.anchor) {
                 (Some(i), Some(a)) if input.shift && state.options.multi_select => {
@@ -1014,14 +1015,11 @@ impl Ui {
     /// moved, so layout runs again.
     pub(super) fn sync_tables(&mut self) -> bool {
         let mut moved = false;
-        for slot in 0..self.nodes.len() {
-            match &self.nodes[slot] {
-                Some(n) if n.widget == UiWidget::Table => {
-                    let table = n.id;
-                    moved |= self.sync_table(table);
-                }
-                _ => {}
-            }
+        // Making a table's cells may add tables.
+        let mut i = 0;
+        while let Some(&table) = self.nodes.sought(Sought::Tables).get(i) {
+            moved |= self.sync_table(table);
+            i += 1;
         }
         moved
     }
@@ -1086,21 +1084,13 @@ impl Ui {
             let (button, column) = (state.headers[c], &state.columns[c]);
             let (room, align) = (column.room(), cell_align(column.align, rtl));
             moved |= self.restyle_data(button, |s| room.put(s));
-            if let Some(p) = self.paint_mut(button)
-                && p.align != align
-            {
-                p.align = align;
-            }
+            self.repaint(button, |p| p.align = align);
             let code = match sort {
                 Some((s, UiSortDirection::Ascending)) if s == c => 1.0,
                 Some((s, UiSortDirection::Descending)) if s == c => 2.0,
                 _ => 0.0,
             };
-            if let Some(n) = self.node_mut(button)
-                && n.value != code
-            {
-                n.value = code;
-            }
+            self.nodes.set(button, |n| &mut n.value, code);
         }
         // New row nodes from the list get their cells.
         let parts = self.extra(body).map_or(0, |e| e.parts.len());
@@ -1178,11 +1168,7 @@ impl Ui {
                         y: taffy::Overflow::Hidden,
                     };
                 });
-                if let Some(p) = self.paint_mut(cell)
-                    && p.align != align
-                {
-                    p.align = align;
-                }
+                self.repaint(cell, |p| p.align = align);
             }
             // The list tints the row last chosen; the others of a range
             // are tinted here.
@@ -1191,11 +1177,7 @@ impl Ui {
                 Some(i) if options.zebra && i % 2 == 1 => zebra,
                 _ => Color::TRANSPARENT,
             };
-            if let Some(p) = self.paint_mut(row)
-                && p.background != background
-            {
-                p.background = background;
-            }
+            self.repaint(row, |p| p.background = background);
         }
         moved
     }

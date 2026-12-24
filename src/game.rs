@@ -284,6 +284,16 @@ impl Systems {
     /// Despawns entities whose [`Lifetime`](crate::timers::Lifetime) is over.
     /// Stays at the end of [`Phase::SimLast`].
     pub const EXPIRE_LIFETIMES: SystemId = SystemId(17);
+    /// Moves on the [tweens](crate::tween). Stays at the end of
+    /// [`Phase::BeforePhysics`].
+    pub const PLAY_TWEENS: SystemId = SystemId(18);
+    /// The same for the tweens of entities with a
+    /// [`RealTime`](crate::time::RealTime). Stays at the end of
+    /// [`Phase::Animate`], before the animators.
+    pub const PLAY_REAL_TIME_TWEENS: SystemId = SystemId(19);
+    /// Moves on the [sequences](crate::sequence). Stays at the end of
+    /// [`Phase::BeforePhysics`], before the tweens.
+    pub const PLAY_SEQUENCES: SystemId = SystemId(20);
 }
 
 impl SystemId {
@@ -329,6 +339,9 @@ fn builtin_id(name: &str) -> Option<(SystemId, &'static str)> {
         (builtin!(draw_particles), Systems::DRAW_PARTICLES),
         (builtin!(update_particles), Systems::UPDATE_PARTICLES),
         (builtin!(expire_lifetimes), Systems::EXPIRE_LIFETIMES),
+        (builtin!(play_tweens), Systems::PLAY_TWEENS),
+        (builtin!(play_sequences), Systems::PLAY_SEQUENCES),
+        (builtin!(play_real_time_tweens), Systems::PLAY_REAL_TIME_TWEENS),
         (builtin!(update_skeletons2d), Systems::UPDATE_SKELETONS2D),
         (builtin!(update_camera_rigs), Systems::UPDATE_CAMERA_RIGS),
         (builtin!(spatial::rebuild_spatial_grid), Systems::REBUILD_SPATIAL_GRID),
@@ -435,6 +448,8 @@ pub struct Game {
     /// attachments, navigation agents.
     #[cfg(debug_assertions)]
     said_unmoved: (bool, bool),
+    #[cfg(debug_assertions)]
+    astray: crate::hierarchy::Astray,
     max_sim_time: Duration,
     /// `fixed_hz` was called: `physics3d` keeps that rate.
     fixed_hz_set: bool,
@@ -841,6 +856,7 @@ fn frame_timing(clock: &mut Clock, ctx: &mut Ctx, frame_dt: f64) -> FrameTiming 
 
 /// Before the systems of tick `tick`: platforms go on along their way.
 fn before_tick(ctx: &mut Ctx, tick: u64) {
+    ctx.wipe_before_tick();
     let dt = ctx.time.dt();
     let time = ctx.net.replication.level_time();
     let time = time.unwrap_or_else(|| tick as f64 * f64::from(dt));
@@ -1132,6 +1148,8 @@ impl Game {
             fixed_hz: DEFAULT_FIXED_HZ,
             #[cfg(debug_assertions)]
             said_unmoved: (false, false),
+            #[cfg(debug_assertions)]
+            astray: Default::default(),
             max_sim_time: crate::time::MAX_SIM_TIME_PER_FRAME,
             fixed_hz_set: false,
             seed: crate::random::DEFAULT_SEED,
@@ -1193,7 +1211,10 @@ impl Game {
             crash: crate::crash::CrashReports::default(),
             project: None,
         };
+        game.insert_system(Phase::BeforePhysics, System::last(crate::systems::play_sequences));
+        game.insert_system(Phase::BeforePhysics, System::last(crate::systems::play_tweens));
         game.insert_system(Phase::SimLast, System::last(crate::systems::expire_lifetimes));
+        game.insert_system(Phase::Animate, System::last(crate::systems::play_real_time_tweens));
         #[cfg(feature = "3d")]
         game.insert_system(Phase::Animate, System::last(crate::systems::update_animators));
         game.insert_system(Phase::Animate, System::last(crate::systems::update_skeletons2d));
@@ -3069,6 +3090,7 @@ impl Game {
         }
         ctx.assets.watcher.set_on(crate::hot_reload::enabled(self.hot_reload));
         ctx.level_classes = self.level_classes.clone();
+        ctx.wipes.timed = !headless || self.headless_frames;
         if let Some(limits) = self.image_limits {
             ctx.assets.set_image_limits(limits);
         }
@@ -3576,7 +3598,7 @@ impl Game {
         };
         if !self.said_unmoved.0
             && !runs(Systems::FOLLOW_ATTACHMENTS)
-            && let Some(e) = crate::hierarchy::left_behind(&ctx.world)
+            && let Some(e) = crate::hierarchy::left_behind(&ctx.world, &mut self.astray)
         {
             self.said_unmoved.0 = true;
             eprintln!(
@@ -4190,9 +4212,16 @@ impl Game {
             }
             if self.headless_frames {
                 self.run_headless_frame(&mut ctx);
-                // As before a drawn frame, so a test finds them in the UI.
-                crate::interact::show_prompts(&mut ctx);
-                crate::ui::follow_world(&mut ctx, true);
+                // As before a drawn frame, so a test finds them in the UI; one
+                // that is drawn does it itself.
+                #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+                let drawn = self.draw_offscreen;
+                #[cfg(not(all(feature = "window", not(target_arch = "wasm32"))))]
+                let drawn = false;
+                if !drawn {
+                    crate::interact::show_prompts(&mut ctx);
+                    crate::ui::follow_world(&mut ctx, true);
+                }
             } else {
                 self.begin_timings(&mut ctx);
                 ctx.set_in_sim(true);
@@ -4809,6 +4838,8 @@ mod tests {
             .remove(Systems::DRAW_TILEMAPS)
             .remove(Systems::DRAW_SPRITES)
             .remove(Systems::DRAW_PARTICLES)
+            .remove(Systems::PLAY_SEQUENCES)
+            .remove(Systems::PLAY_TWEENS)
             .remove(Systems::EXPIRE_LIFETIMES);
         assert!(game.sim_systems.is_empty());
         // Only positional audio (feature `3d`) is left in `Draw`.

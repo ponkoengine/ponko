@@ -736,7 +736,11 @@ fn normals_of<'a>(
 ) -> Option<Option<&'a GpuTexture>> {
     let (blend, _) = split_style(batch.material);
     // Meshes (2D skeletons' parts) are lit as flat: the clear color.
-    if matches!(blend, BlendMode::Additive | BlendMode::Multiply) || batch.clip.is_some() || batch.mesh {
+    if matches!(blend, BlendMode::Additive | BlendMode::Multiply)
+        || batch.clip.is_some()
+        || batch.mesh
+        || batch.mask != 0
+    {
         return None;
     }
     let map = normal_maps.get(&batch.texture);

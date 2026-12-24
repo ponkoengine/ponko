@@ -85,6 +85,7 @@ mod queries2d;
 mod queries3d;
 mod rtc;
 mod states;
+mod wipe;
 // After `physics3d`: it uses the collision mesh struct, which the header defines there.
 mod collision_files;
 mod players;
@@ -113,6 +114,7 @@ mod skeleton2d;
 mod skin;
 mod sounds_ended;
 mod sounds_started;
+mod sprite_mask;
 mod sprite_material;
 mod sprite_slice;
 mod steam;
@@ -133,7 +135,9 @@ mod instance_cells;
 mod crowd;
 // After `three`: it uses the mesh data and vector types it defines.
 mod far_cells;
+mod sequences;
 mod tiles;
+mod tweens;
 mod types;
 mod ui_access;
 mod ui_animation;
@@ -235,6 +239,7 @@ pub use sky_kit::*;
 pub use slice_loaders::*;
 pub use states::*;
 pub use video::*;
+pub use wipe::*;
 /// Counts the library's heap allocations while profiling is on (one atomic
 /// load per allocation otherwise), so a C or C++ game's reports show how many
 /// the engine makes. A Rust program that links this crate as a library and
@@ -325,10 +330,12 @@ pub use saves::*;
 pub use scenario::*;
 pub use scene::*;
 pub use scene_passes::*;
+pub use sequences::*;
 pub use shader_status::*;
 pub use skin::*;
 pub use sounds_ended::*;
 pub use sounds_started::*;
+pub use sprite_mask::*;
 pub use sprite_material::*;
 pub use sprite_slice::*;
 pub use steam::*;
@@ -348,6 +355,7 @@ pub use timers::*;
 pub use toasts::*;
 pub use touch::*;
 pub use touch_layout::*;
+pub use tweens::*;
 pub use types::*;
 pub use ui_access::*;
 pub use ui_focus_hud::*;
@@ -824,6 +832,10 @@ pub(crate) fn component(world: &World, id: u32) -> Result<(ComponentId, Kind), F
         // or 1) and PonkoParallax.
         Some(t) if t == TypeId::of::<ponko::d2::SpriteSlice>() => Kind::Plain,
         Some(t) if t == TypeId::of::<ponko::tilemap::Parallax>() => Kind::Plain,
+        // repr(C), layouts checked against PonkoSpriteMask and PonkoMaskedBy
+        // (`shown` and `outside` must be 0 or 1).
+        Some(t) if t == TypeId::of::<ponko::d2::SpriteMask>() => Kind::Plain,
+        Some(t) if t == TypeId::of::<ponko::d2::MaskedBy>() => Kind::Plain,
         Some(t) if t == TypeId::of::<Sprite>() => Kind::Mirror(&SPRITE),
         // repr(C), layout checked against PonkoTransform3D / PonkoModel;
         // any bits are a valid value (unknown meshes draw nothing).

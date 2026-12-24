@@ -4,6 +4,7 @@
 
 pub mod clock;
 pub mod color;
+pub mod ease;
 pub mod error;
 pub mod math;
 pub mod random;
@@ -15,6 +16,7 @@ pub mod suggest;
 #[doc(hidden)]
 pub mod prelude {
     pub use crate::color::Color;
+    pub use crate::ease::Ease;
     pub use crate::error::{Error, ErrorKind};
     pub use crate::math::*;
     pub use crate::random::{Random, Rng};

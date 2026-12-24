@@ -165,6 +165,8 @@ struct Shown {
     opacity: f32,
     /// Moved up by this, in window pixels.
     lift: f32,
+    /// Held at the edge: its arrow shows.
+    held: bool,
 }
 
 /// What `Ui::place` does with a node.
@@ -180,6 +182,8 @@ pub(super) enum Spot {
 struct Pinned {
     pin: UiWorldPin,
     shown: Option<Shown>,
+    /// `shown` in the frame before.
+    was: Option<Shown>,
     distance: f32,
     /// Where the entity was last, and whether in 3D.
     last: Option<(Vec3, bool)>,
@@ -292,6 +296,7 @@ impl Ui {
                 let pinned = Pinned {
                     pin,
                     shown: None,
+                    was: None,
                     distance: 0.0,
                     last: None,
                     gone: 0.0,
@@ -743,26 +748,33 @@ fn held_at_edge(at: Vec2, room: Rect) -> Option<(Vec2, Vec2)> {
 /// After the frame's systems and cameras, before the UI is drawn: makes and
 /// removes the tags of [`Ui::pin_each`], and says where every pinned node is.
 /// `layout`: nothing draws after this, so the UI is laid out here.
+///
+/// The UI is told of a change only when a tag shows elsewhere or otherwise
+/// than in the frame before, so tags over things at rest cost it nothing.
 pub(crate) fn follow_world(ctx: &mut Ctx, layout: bool) {
     if ctx.ui.pins.nodes.is_empty() && ctx.ui.pins.each.is_empty() {
         return;
     }
-    let mut each = std::mem::take(&mut ctx.ui.pins.each);
+    let mut each = std::mem::take(&mut ctx.ui.pins.quiet().each);
     for run in &mut each {
         run(&mut ctx.ui, &mut ctx.world);
     }
-    each.append(&mut ctx.ui.pins.each);
-    ctx.ui.pins.each = each;
+    each.append(&mut ctx.ui.pins.quiet().each);
+    ctx.ui.pins.quiet().each = each;
 
-    let mut nodes = std::mem::take(&mut ctx.ui.pins.nodes);
+    let mut nodes = std::mem::take(&mut ctx.ui.pins.quiet().nodes);
     nodes.retain(|&id, _| ctx.ui.node(id).is_some());
-    if nodes.values_mut().any(|p| std::mem::take(&mut p.fresh)) {
-        // Their sizes.
+    // Every one of them: they get their sizes together.
+    let mut fresh = false;
+    for p in nodes.values_mut() {
+        fresh |= std::mem::take(&mut p.fresh);
+    }
+    if fresh {
         ctx.ui.layout(ctx.window_size());
     }
     let dt = ctx.time.frame_dt();
     let (scale, safe) = (ctx.ui.scale(), ctx.ui.safe_area);
-    let mut arrows = std::mem::take(&mut ctx.ui.pins.arrows);
+    let mut arrows = std::mem::take(&mut ctx.ui.pins.quiet().arrows);
     arrows.retain(|&id, _| ctx.ui.node(id).is_some());
     let mut turned: Vec<(UiId, f32)> = Vec::new();
     let mut over: Vec<UiId> = Vec::new();
@@ -771,7 +783,7 @@ pub(crate) fn follow_world(ctx: &mut Ctx, layout: bool) {
 
     for (&id, p) in &mut nodes {
         let pin = p.pin;
-        p.shown = None;
+        p.was = p.shown.take();
         if let Some(arrow) = pin.arrow {
             arrows.insert(arrow, false);
         }
@@ -824,7 +836,7 @@ pub(crate) fn follow_world(ctx: &mut Ctx, layout: bool) {
             1.0
         };
         let size = ctx.ui.laid_out(id);
-        let mut at = seen.at;
+        let (mut at, mut on_edge) = (seen.at, false);
         if let Some(margin) = pin.at_edges {
             let mut room = seen.view;
             if let Some(safe) = safe {
@@ -835,7 +847,7 @@ pub(crate) fn follow_world(ctx: &mut Ctx, layout: bool) {
             room.min += Vec2::splat(margin * scale) + pin.anchor * size;
             room.max -= Vec2::splat(margin * scale) + (Vec2::ONE - pin.anchor) * size;
             if let Some((held, way)) = held_at_edge(at, room) {
-                at = held;
+                (at, on_edge) = (held, true);
                 if let Some(arrow) = pin.arrow {
                     arrows.insert(arrow, true);
                     turned.push((arrow, way.y.atan2(way.x)));
@@ -854,6 +866,7 @@ pub(crate) fn follow_world(ctx: &mut Ctx, layout: bool) {
             scale: near,
             opacity,
             lift: 0.0,
+            held: on_edge,
         });
     }
     for id in over {
@@ -871,7 +884,12 @@ pub(crate) fn follow_world(ctx: &mut Ctx, layout: bool) {
     let distance = |id: &UiId| nodes.get(id).map_or(0.0, |p| p.distance);
     order.sort_by(|a, b| distance(b).total_cmp(&distance(a)));
     keep_apart(&ctx.ui, &mut nodes, &order);
-    let pins = &mut ctx.ui.pins;
+    // The layout for the sizes didn't know where the pins are.
+    let moved = fresh || nodes.values().any(|p| p.shown != p.was);
+    if moved || ctx.ui.pins.children != children || ctx.ui.pins.order != order {
+        ctx.ui.pins.mark();
+    }
+    let pins = ctx.ui.pins.quiet();
     (pins.children, pins.order) = (children, order);
     (pins.nodes, pins.arrows) = (nodes, arrows);
     if layout {
@@ -925,5 +943,5 @@ fn look_for_walls(ctx: &mut Ctx, nodes: &mut HashMap<UiId, Pinned>) {
             p.walled = walled(ctx, at + p.pin.offset, p.pin.entity, p.pin.view, &mut hits);
         }
     }
-    ctx.ui.pins.turn = first + RAYS;
+    ctx.ui.pins.quiet().turn = first + RAYS;
 }

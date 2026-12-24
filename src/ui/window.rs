@@ -641,11 +641,14 @@ impl Ui {
     /// assert!(!ui.is_window_open(window) && !ui.is_shown(window));
     /// ```
     pub fn set_window_open(&mut self, window: UiId, open: bool) {
+        if self.window_data(window).is_none_or(|w| w.open == open) {
+            return;
+        }
         let Some(w) = self.window_data_mut(window) else { return };
-        let was = std::mem::replace(&mut w.open, open);
-        if open && !was {
+        w.open = open;
+        if open {
             self.raise_window(window);
-        } else if !open {
+        } else {
             self.window_hidden(window);
         }
         self.sync_windows();
@@ -791,7 +794,7 @@ impl Ui {
         keys.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut next = keys.iter();
         let windows = &self.windows.list;
-        if let Some(p) = self.nodes.get_mut(parent.slot()).and_then(Option::as_mut) {
+        if let Some(p) = self.nodes.get_mut(parent.slot()) {
             for child in &mut p.children {
                 if windows.iter().any(|w| w.id == *child)
                     && let Some(&(_, id)) = next.next()
@@ -880,7 +883,7 @@ impl Ui {
     /// This frame's window keys: the menu input switching a picked-up
     /// window between moving and resizing, and Shift for resizing.
     pub(super) fn window_keys(&mut self, input: &UiInput) {
-        self.windows.shift = input.shift;
+        self.windows.quiet().shift = input.shift;
         if input.menu
             && let Some(m) = self.windows.moving
             && self
@@ -897,7 +900,7 @@ impl Ui {
     /// and focuses the one now in front. From outside every window, both go
     /// to the front window.
     fn cycle_windows(&mut self, back: bool) {
-        let mut order = std::mem::take(&mut self.windows.scratch);
+        let mut order = std::mem::take(&mut self.windows.quiet().scratch);
         order.clear();
         // Back to front, as drawn.
         order.extend(self.visible.iter().copied().filter(|&id| {
@@ -918,7 +921,7 @@ impl Ui {
                 Some(below)
             }
         };
-        self.windows.scratch = order;
+        self.windows.quiet().scratch = order;
         if let Some(target) = target {
             self.focus_window(target);
         }
@@ -1296,7 +1299,7 @@ impl Ui {
         if self.windows.list.is_empty() {
             return;
         }
-        let mut pressed = std::mem::take(&mut self.windows.scratch);
+        let mut pressed = std::mem::take(&mut self.windows.quiet().scratch);
         pressed.clear();
         let windows = &self.windows.list;
         self.events.rewrite(|e| match e {
@@ -1325,7 +1328,7 @@ impl Ui {
             }
         }
         let acted = !pressed.is_empty();
-        self.windows.scratch = pressed;
+        self.windows.quiet().scratch = pressed;
         if acted {
             // What the buttons did shows (and is hit) from now on.
             let viewport = self.viewport;
@@ -1334,7 +1337,9 @@ impl Ui {
         if let Some(focus) = self.focus
             && let Some(window) = self.window_of(focus).map(|w| w.id)
         {
-            if let Some(w) = self.window_data_mut(window) {
+            if self.window_data(window).is_some_and(|w| w.last_focus != Some(focus))
+                && let Some(w) = self.window_data_mut(window)
+            {
                 w.last_focus = Some(focus);
             }
             if self.widgets.focus_by_keys {
@@ -1375,7 +1380,7 @@ impl Ui {
                     && self.parent(o.id) == parent
                     && (o.key > w.key || (o.key == w.key && self.window_rank(o) > self.window_rank(w)))
             });
-            self.windows.list[i].shown = shown;
+            self.windows.quiet().list[i].shown = shown;
             self.restyle_window(id, |s| window_style(s, shown, open));
             let display = if is_collapsed { Display::None } else { Display::Flex };
             self.restyle_window(content, |s| s.display = display);
@@ -1391,17 +1396,11 @@ impl Ui {
             } else {
                 (theme.hover, theme.control)
             };
-            if let Some(p) = self.paint_mut(id)
-                && (p.border != border || p.border_width < 1.0)
-            {
+            self.repaint(id, |p| {
                 p.border = border;
                 p.border_width = p.border_width.max(1.0);
-            }
-            if let Some(p) = self.paint_mut(bar_id)
-                && p.background != fill
-            {
-                p.background = fill;
-            }
+            });
+            self.repaint(bar_id, |p| p.background = fill);
             // The names assistive technology reads.
             let name = self.text(title).unwrap_or_default();
             if self.node(id).is_some_and(|n| n.access_name != name) {
@@ -1473,9 +1472,8 @@ impl Ui {
                 }),
                 None => view,
             };
-            let w = &mut self.windows.list[i];
-            if (w.area - area).abs().max_element() > 0.01 {
-                w.area = area;
+            if (self.windows.list[i].area - area).abs().max_element() > 0.01 {
+                self.windows.list[i].area = area;
                 changed = true;
             }
         }

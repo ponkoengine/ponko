@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <limits>
+#include <locale>
 #include <atomic>
 #include <climits>
 #include <cmath>
@@ -144,6 +145,21 @@ using sprite_slice = PonkoSpriteSlice;
 /// between the corners instead of stretching it.
 inline sprite_slice slice_of(vec2 size, float border = 0.0f, bool tiled = false) {
     return {size, border, border, border, border, tiled};
+}
+/// The built-in `SpriteMask` component (Rust `d2::SpriteMask`): the entity's sprite isn't drawn; what is masked_by it
+/// shows only inside (or outside) its picture. `cutoff` cuts at one alpha instead of keeping soft edges. Same layout as
+/// Rust, so it is a query column.
+using sprite_mask = PonkoSpriteMask;
+/// The built-in `MaskedBy` component (Rust `d2::MaskedBy`): shows an entity, and everything attached to it, only inside
+/// a sprite mask; see inside_mask and outside_mask. Same layout as Rust, so it is a query column.
+using masked_by = PonkoMaskedBy;
+/// Shown only inside `mask`, an entity with a sprite_mask.
+inline masked_by inside_mask(std::uint64_t mask) {
+    return {{static_cast<std::uint32_t>(mask), static_cast<std::uint32_t>(mask >> 32)}, false};
+}
+/// Shown everywhere but inside `mask`.
+inline masked_by outside_mask(std::uint64_t mask) {
+    return {{static_cast<std::uint32_t>(mask), static_cast<std::uint32_t>(mask >> 32)}, true};
 }
 /// The built-in `Parallax` component (Rust `tilemap::Parallax`): an entity's sprite follows only `factor` of the
 /// camera's movement ({1, 1}: moves with the world, {0, 0}: stays on the screen). Same layout as Rust, so it is a
@@ -791,6 +807,12 @@ inline constexpr system_id draw_particles{PONKO_SYSTEM_DRAW_PARTICLES};
 inline constexpr system_id update_skeletons2d{PONKO_SYSTEM_UPDATE_SKELETONS2D};
 /// Despawning what a ponko::lifetime ends; stays at the end of phase::sim_last.
 inline constexpr system_id expire_lifetimes{PONKO_SYSTEM_EXPIRE_LIFETIMES};
+/// Tweens (world::tween); stays at the end of phase::before_physics.
+inline constexpr system_id play_tweens{PONKO_SYSTEM_PLAY_TWEENS};
+/// Tweens of entities in real time; stays at the end of phase::animate.
+inline constexpr system_id play_real_time_tweens{PONKO_SYSTEM_PLAY_REAL_TIME_TWEENS};
+/// Sequences (`ctx::play_sequence`), at the end of before_physics, before the tweens.
+inline constexpr system_id play_sequences{PONKO_SYSTEM_PLAY_SEQUENCES};
 } // namespace systems
 /// Engine services an access declaration can name (see ponko::access).
 enum class service : uint32_t {
@@ -1071,6 +1093,34 @@ constexpr color white{1, 1, 1, 1}, black{0, 0, 0, 1}, gray{.5f, .5f, .5f, 1}, re
 inline attached attach_to(entity to, vec2 offset = {0, 0}, float rotation = 0) { return {entity_of(to), offset, rotation}; }
 /// Gone after `seconds`, by itself; its sprite fades out over the last `fade` of them.
 inline lifetime lifetime_seconds(float seconds, float fade = 0) { return {seconds, fade, 0}; }
+/// How the screen is covered and shown again around a change (Rust `ScreenWipe`): made by the functions in
+/// `ponko::wipe`; set `color` and `softness` as you like.
+using screen_wipe = PonkoScreenWipe;
+namespace wipe {
+/// The whole screen turns black in `seconds`, and clears in as many.
+inline screen_wipe fade(float seconds) { return ponko_screen_wipe(PONKO_WIPE_FADE, seconds); }
+/// A round hole closes and opens in the middle of the window.
+inline screen_wipe circle(float seconds) { return ponko_screen_wipe(PONKO_WIPE_CIRCLE, seconds); }
+/// A round hole closes around `center`.
+inline screen_wipe circle(float seconds, std::uint64_t center) {
+    auto w = circle(seconds);
+    w.has_center = true;
+    w.center = center;
+    return w;
+}
+/// An edge moves across the window in `direction`.
+inline screen_wipe side(vec2 direction, float seconds) {
+    auto w = ponko_screen_wipe(PONKO_WIPE_SIDE, seconds);
+    w.direction = direction;
+    return w;
+}
+/// In the order of a picture's brightness, its dark parts first.
+inline screen_wipe image(PonkoTexture picture, float seconds) {
+    auto w = ponko_screen_wipe(PONKO_WIPE_IMAGE, seconds);
+    w.image = picture;
+    return w;
+}
+} // namespace wipe
 /// A transform at `position`, no rotation, scale 1.
 inline transform2d transform_at(vec2 position, float rotation = 0, vec2 scale = {1, 1}) { return {position, rotation, scale}; }
 /// A sprite showing all of `t`, centered, white, z 0.
@@ -2189,8 +2239,197 @@ public:
     ///@}
 };
 
-class world_view;
+/// A number, a vector, a rotation or a color of a ponko::tween.
+struct tween_value {
+    tween_value(float v) : text(number(v)) {}
+    tween_value(vec2 v) : text(list({v.x, v.y})) {}
+    tween_value(vec3 v) : text(list({v.x, v.y, v.z})) {}
+    tween_value(quat v) : text(list({v.x, v.y, v.z, v.w})) {}
+    tween_value(color v) : text(list({v.r, v.g, v.b, v.a})) {}
+    /// As JSON.
+    std::string text;
+
+    static std::string number(float v) {
+        if (!std::isfinite(v)) return "0";
+        std::ostringstream out;
+        out.imbue(std::locale::classic());
+        out.precision(9);
+        out << v;
+        return out.str();
+    }
+
+private:
+    static std::string list(std::initializer_list<float> parts) {
+        std::string out = "[";
+        for (float v : parts) out += (out.size() > 1 ? "," : "") + number(v);
+        return out + "]";
+    }
+};
+
+/// Something in the world goes to a value over a time (Rust `Tween`), played with `world::tween`:
+/// `tween::scale(1.4f).seconds(0.08f).ease("back_out").then(tween::alpha(0)).then_despawn()`.
+/// Names of curves are Rust's `Ease` in small letters: "out" (the default), "in_out", "bounce_out", ...
+class tween {
+public:
+    /// Moves to a place; for what is attached to something, in its parent's space.
+    static tween move_to(tween_value place) { return {R"("position")", "to", place}; }
+    /// Moves by a way from where it is.
+    static tween move_by(tween_value way) { return {R"("position")", "by", way}; }
+    /// Turns to an angle in radians, or to a quaternion in 3D.
+    static tween rotate_to(tween_value rotation) { return {R"("rotation")", "to", rotation}; }
+    /// Turns by an angle in radians (in 3D about the up axis), or by an axis as long as the angle.
+    static tween rotate_by(tween_value turn) { return {R"("rotation")", "by", turn}; }
+    /// Scales to a number, or to a vector.
+    static tween scale(tween_value scale) { return {R"("scale")", "to", scale}; }
+    /// Tints a sprite, a model, a light, ... How see-through it is stays: that is `alpha`.
+    static tween tint(ponko::color color) { return {R"("color")", "to", color}; }
+    /// Fades to `alpha`, 0 to 1.
+    static tween alpha(float alpha) { return {R"("alpha")", "to", alpha}; }
+    /// A field of a component by its name in scene files: "PointLight.intensity".
+    static tween field(const std::string& path, tween_value to) { return {"{\"field\":\"" + path + "\"}", "to", to}; }
+    /// A value of the material the entity wears: "roughness", "emissive", ... (Rust `Tween::material`).
+    static tween material(const std::string& name, tween_value to) { return {"{\"material\":\"" + name + "\"}", "to", to}; }
+    /// Nothing, for `seconds`.
+    static tween wait(float seconds) { return tween(R"("wait")", "to", 0.0f).seconds(seconds); }
+
+    /// How long the part added last takes; a quarter of a second at first.
+    tween& seconds(float seconds) { steps_[last_].seconds = seconds < 0.0f ? 0.0f : seconds; return *this; }
+    /// How the part added last speeds up and slows down, by name.
+    tween& ease(const std::string& name) { steps_[last_].ease = "\"" + name + "\""; return *this; }
+    /// The same with the four numbers of a CSS-style bezier.
+    tween& ease(float x1, float y1, float x2, float y2) { steps_[last_].ease = tween_value(quat{x1, y1, x2, y2}).text; return *this; }
+    /// Where the part added last starts, instead of where the value is.
+    tween& from(tween_value from) { steps_[last_].from = from.text; return *this; }
+    /// `next` starts when everything so far has ended.
+    tween& then(const tween& next) { return at(length(), next); }
+    /// `other` starts together with the part added last.
+    tween& with(const tween& other) { return at(steps_[last_].at, other); }
+    /// `other` starts `seconds` after the start.
+    tween& at(float seconds, const tween& other) {
+        const std::size_t base = steps_.size();
+        for (step s : other.steps_) { s.at += seconds; steps_.push_back(std::move(s)); }
+        last_ = base + other.last_;
+        despawn_ = despawn_ || other.despawn_;
+        if (name_.empty()) name_ = other.name_;
+        return *this;
+    }
+    /// Starts again whenever it ends, until it is stopped.
+    tween& repeat() { return times(0); }
+    /// Plays `count` times; 0 is for ever.
+    tween& times(std::uint32_t count) { times_ = count; return *this; }
+    /// Plays forward and then backward, which counts as one time.
+    tween& there_and_back() { back_ = true; return *this; }
+    /// Despawns the entity at the end, with what is attached to it.
+    tween& then_despawn() { despawn_ = true; return *this; }
+    /// A name for `world::stop_tweens`.
+    tween& named(const std::string& name) { name_ = name; return *this; }
+    /// How long it plays one time, in seconds.
+    float length() const { float end = 0.0f; for (const step& s : steps_) end = (std::max)(end, s.at + s.seconds); return end; }
+    /// As a scene file holds it in `Tweens`.
+    std::string json() const {
+        std::string out = "{\"steps\":[";
+        for (const step& s : steps_) {
+            if (&s != &steps_.front()) out += ",";
+            out += "{\"change\":" + s.change + ",\"" + s.way + "\":" + s.goal + ",\"at\":" + tween_value::number(s.at) + ",\"seconds\":" + tween_value::number(s.seconds) + ",\"ease\":" + s.ease;
+            if (!s.from.empty()) out += ",\"from\":" + s.from;
+            out += "}";
+        }
+        out += "],\"times\":" + std::to_string(times_);
+        if (back_) out += ",\"there_and_back\":true";
+        if (despawn_) out += ",\"then_despawn\":true";
+        if (!name_.empty()) out += ",\"name\":\"" + name_ + "\"";
+        return out + "}";
+    }
+
+private:
+    struct step { std::string change, way, goal, from, ease = R"("out")"; float at = 0.0f, seconds = 0.25f; };
+    tween(std::string change, std::string way, const tween_value& goal) { steps_.push_back(step{std::move(change), std::move(way), goal.text, {}}); }
+    std::vector<step> steps_;
+    std::size_t last_ = 0;
+    std::uint32_t times_ = 1;
+    bool back_ = false, despawn_ = false;
+    std::string name_;
+};
+
 class ctx;
+/// Steps that follow each other over a time: a cutscene, the phases of a boss, a tutorial (Rust `Sequence`).
+/// Play it with `ctx.play_sequence("intro", steps)`. A step starts when the one before it is over.
+class sequence {
+public:
+    /// Runs `fn(ctx&)`. Also when the sequence is skipped.
+    template<class F> sequence& call(F fn) {
+        steps_.push_back({kind::call, {}, [fn = std::move(fn)](ponko::ctx& c) mutable { fn(c); return true; }, {}});
+        return *this;
+    }
+    /// Waits for `seconds`.
+    sequence& wait(float seconds) { return add("{\"wait\":" + tween_value::number(seconds) + "}"); }
+    /// Waits until `fn(ctx&)` returns true. It is asked once per tick, first in the tick after the step before it.
+    template<class F> sequence& until(F fn) { steps_.push_back({kind::until, {}, std::move(fn), {}}); return *this; }
+    /// Waits until the player presses the button of this action.
+    sequence& until_action(const std::string& action) { return add("{\"until_action\":" + quoted(action) + "}"); }
+    /// Plays a tween on an entity and waits until it ends; one that repeats for ever is only started.
+    sequence& tween(entity who, const ponko::tween& what) {
+        return add("{\"tween\":{\"who\":" + std::to_string(who) + ",\"tween\":" + what.json() + "}}");
+    }
+    /// Makes an entity walk to a place, `speed` units of the world per second, and waits until it is there. A
+    /// character walks on the ground, a nav agent finds its way, anything else goes straight.
+    sequence& walk_to(entity who, tween_value place, float speed) {
+        return add("{\"walk\":{\"who\":" + std::to_string(who) + ",\"to\":" + place.text + ",\"speed\":" + tween_value::number(speed) + "}}");
+    }
+    /// Plays a sound file and goes on at once.
+    sequence& sound(const std::string& file) { return add("{\"sound\":" + quoted(file) + "}"); }
+    /// Plays a sound file and waits until it is over: a spoken line.
+    sequence& voice(const std::string& file) { return add("{\"voice\":" + quoted(file) + "}"); }
+    /// Every step of `steps` starts at the same time; it goes on when the last one is over.
+    sequence& together(sequence steps) { steps_.push_back({kind::together, {}, {}, {std::move(steps)}}); return *this; }
+    /// The steps of another sequence, one after the other.
+    sequence& then(sequence other) { steps_.push_back({kind::then, {}, {}, {std::move(other)}}); return *this; }
+    /// Does `steps` `times` times; 0 is for ever.
+    sequence& repeat(std::uint32_t times, sequence steps) {
+        steps_.push_back({kind::repeat, std::to_string(times), {}, {std::move(steps)}});
+        return *this;
+    }
+    /// Does `steps` until `fn(ctx&)` returns true before a round.
+    template<class F> sequence& repeat_until(F fn, sequence steps) {
+        steps_.push_back({kind::repeat, "0", std::move(fn), {std::move(steps)}});
+        return *this;
+    }
+
+private:
+    friend class ctx;
+    using code = std::function<bool(ponko::ctx&)>;
+    enum class kind { data, call, until, together, then, repeat };
+    struct step { kind what; std::string text; code fn; std::vector<sequence> inner; };
+    sequence& add(std::string text) { steps_.push_back({kind::data, std::move(text), {}, {}}); return *this; }
+    static std::string quoted(const std::string& text) {
+        std::string out = "\"";
+        for (char c : text) { if (c == '"' || c == '\\') out += '\\'; out += c; }
+        return out + "\"";
+    }
+    /// The steps as a file holds them; the code goes to `codes`, by number.
+    std::string json(std::vector<code>& codes) const {
+        std::string out = "[";
+        for (const step& s : steps_) {
+            if (&s != &steps_.front()) out += ",";
+            const std::string number = std::to_string(codes.size());
+            if (s.fn) codes.push_back(s.fn);
+            switch (s.what) {
+            case kind::data: out += s.text; break;
+            case kind::call: out += "{\"host\":" + number + "}"; break;
+            case kind::until: out += "{\"until_host\":" + number + "}"; break;
+            case kind::together: out += "{\"together\":" + s.inner.front().json(codes) + "}"; break;
+            case kind::then: out += "{\"then\":" + s.inner.front().json(codes) + "}"; break;
+            case kind::repeat:
+                out += "{\"repeat\":{\"times\":" + s.text + (s.fn ? ",\"until_host\":" + number : std::string()) + ",\"steps\":" + s.inner.front().json(codes) + "}}";
+                break;
+            }
+        }
+        return out + "]";
+    }
+    std::vector<step> steps_;
+};
+
+class world_view;
 class hook_world;
 /// A query filter: only entities whose `T` changed since the calling system
 /// last ran. Use it as `world.each<ponko::changed<Health>>(fn)`, or in the
@@ -2546,6 +2785,8 @@ protected:
         if constexpr (std::is_same<T, transform2d>::value) status = ponko_transform_component(world, &id);
         else if constexpr (std::is_same<T, sprite>::value) status = ponko_sprite_component(world, &id);
         else if constexpr (std::is_same<T, sprite_slice>::value) status = ponko_sprite_slice_component(world, &id);
+        else if constexpr (std::is_same<T, sprite_mask>::value) status = ponko_sprite_mask_component(world, &id);
+        else if constexpr (std::is_same<T, masked_by>::value) status = ponko_masked_by_component(world, &id);
         else if constexpr (std::is_same<T, parallax>::value) status = ponko_parallax_component(world, &id);
         else if constexpr (std::is_same<T, sprite_blend>::value) status = ponko_blend_mode_component(world, &id);
         else if constexpr (std::is_same<T, sprite_material>::value) status = ponko_sprite_material_component(world, &id);
@@ -2872,6 +3113,13 @@ public:
     void set_real_time(entity e, bool on = true) { valid(); detail::check(ponko_world_set_real_time(raw_, e, on)); }
     /// Whether `e` goes on in real time (see set_real_time). Throws ponko::error (PONKO_NOT_FOUND) for a dead entity.
     bool real_time(entity e) const { valid(); bool result = false; detail::check(ponko_world_is_real_time(raw_, e, &result)); return result; }
+    /// Plays `t` on `e` (Rust `WorldTweens::tween`): what it changes it takes over from another tween, from where it
+    /// is. Throws ponko::error (PONKO_NOT_FOUND) for a dead entity, and if a name in it is unknown.
+    void tween(entity e, const ponko::tween& t) { valid(); const std::string json = t.json(); detail::check(ponko_world_tween(raw_, e, json.c_str())); }
+    /// Stops the tweens called `name` on `e` where they are; without a name all of them.
+    void stop_tweens(entity e, const std::string& name = {}) { valid(); detail::check(ponko_world_stop_tweens(raw_, e, name.empty() ? nullptr : name.c_str())); }
+    /// Whether a tween plays on `e`.
+    bool is_tweening(entity e) const { valid(); bool result = false; detail::check(ponko_world_is_tweening(raw_, e, &result)); return result; }
     /// Puts `e` (a 3D model or a 2D sprite) on render layers `layers` (Rust `RenderLayers`, bits): a camera draws
     /// it if its layers share one; a 3D model a camera leaves out still casts its shadow there.
     /// render_layers_default takes the component off. Throws if `e` is dead.
@@ -5220,6 +5468,8 @@ public:
     paint& image(ponko::texture t, float slice = 0.0f) { c_.has_texture = true; c_.texture = t; c_.slice = slice; return *this; }
     /// Its image repeats instead of being stretched: all of it, or with a slice what is between the corners.
     paint& tiled(bool on = true) { c_.tiled = on; return *this; }
+    /// Shows the node, and everything in it, only inside `picture`: a round portrait.
+    paint& mask(PonkoTexture picture) { c_.has_mask = true; c_.mask = picture; return *this; }
     /// The C paint.
     PonkoUiPaint raw() const { return c_; }
 };
@@ -5254,17 +5504,31 @@ inline theme_ex blank_theme_ex() { theme_ex t{}; t.struct_size = sizeof(theme_ex
 inline theme_ex dark_theme() { theme_ex t = blank_theme_ex(); detail::check(ponko_ui_theme_ex_dark(&t)); return t; }
 /// The light theme: light panels, white controls, dark text, a blue accent, round corners.
 inline theme_ex light_theme() { theme_ex t = blank_theme_ex(); detail::check(ponko_ui_theme_ex_light(&t)); return t; }
-/// An easing curve (Rust `Bezier`): a CSS-style cubic bezier from (0, 0) to
-/// (1, 1) through (`x1`, `y1`) and (`x2`, `y2`); `named_ease` gives the usual ones.
+/// An easing curve (Rust `Ease`): a CSS-style cubic bezier from (0, 0) to
+/// (1, 1) through (`x1`, `y1`) and (`x2`, `y2`), or a named one: `named_ease`.
 using ease = PonkoUiEase;
 /// The named easing curves.
 enum class ease_name : std::uint32_t {
-    linear = PONKO_UI_EASE_LINEAR,       ///< A straight line.
-    ease = PONKO_UI_EASE_EASE,           ///< CSS `ease`: quick start, slow settle.
-    ease_in = PONKO_UI_EASE_IN,          ///< Slow start: things leaving.
-    ease_out = PONKO_UI_EASE_OUT,        ///< Slow end: things arriving, most UI changes.
-    ease_in_out = PONKO_UI_EASE_IN_OUT,  ///< Slow at both ends.
-    back_out = PONKO_UI_EASE_BACK_OUT,   ///< Overshoots a little, then settles.
+    linear = PONKO_UI_EASE_LINEAR,  ///< The same speed all the way.
+    ease = PONKO_UI_EASE_EASE,  ///< CSS `ease`: a quick start that settles slowly.
+    ease_in = PONKO_UI_EASE_IN,  ///< CSS `ease-in`: slow start (things leaving).
+    ease_out = PONKO_UI_EASE_OUT,  ///< CSS `ease-out`: slow end (things arriving, most UI changes).
+    ease_in_out = PONKO_UI_EASE_IN_OUT,  ///< CSS `ease-in-out`: slow at both ends.
+    cubic_in = PONKO_UI_EASE_CUBIC_IN,  ///< Cubic: a stronger one, at the start.
+    cubic_out = PONKO_UI_EASE_CUBIC_OUT,  ///< Cubic: a stronger one, at the end.
+    cubic_in_out = PONKO_UI_EASE_CUBIC_IN_OUT,  ///< Cubic: a stronger one, at both ends.
+    expo_in = PONKO_UI_EASE_EXPO_IN,  ///< Expo: the strongest, at the start.
+    expo_out = PONKO_UI_EASE_EXPO_OUT,  ///< Expo: the strongest, at the end.
+    expo_in_out = PONKO_UI_EASE_EXPO_IN_OUT,  ///< Expo: the strongest, at both ends.
+    back_in = PONKO_UI_EASE_BACK_IN,  ///< Back: goes a little too far, at the start.
+    back_out = PONKO_UI_EASE_BACK_OUT,  ///< Back: goes a little too far, at the end.
+    back_in_out = PONKO_UI_EASE_BACK_IN_OUT,  ///< Back: goes a little too far, at both ends.
+    elastic_in = PONKO_UI_EASE_ELASTIC_IN,  ///< Elastic: on a spring, at the start.
+    elastic_out = PONKO_UI_EASE_ELASTIC_OUT,  ///< Elastic: on a spring, at the end.
+    elastic_in_out = PONKO_UI_EASE_ELASTIC_IN_OUT,  ///< Elastic: on a spring, at both ends.
+    bounce_in = PONKO_UI_EASE_BOUNCE_IN,  ///< Bounce: hops like a ball, at the start.
+    bounce_out = PONKO_UI_EASE_BOUNCE_OUT,  ///< Bounce: hops like a ball, at the end.
+    bounce_in_out = PONKO_UI_EASE_BOUNCE_IN_OUT,  ///< Bounce: hops like a ball, at both ends.
 };
 /// A named easing curve.
 inline ease named_ease(ease_name name) { return ponko_ui_ease(static_cast<std::uint32_t>(name)); }
@@ -12523,6 +12787,35 @@ public:
     }
     /// Asks to leave every state on the stack and enter `s`.
     template<class S> void set_state(S s) { detail::check(ponko_ctx_set_state(raw_, static_cast<std::uint32_t>(s))); }
+    /// Covers the screen with `wipe`, enters `s` while nothing can be seen, and shows the screen again once
+    /// it is ready (Rust `Ctx::set_state_with`): `ctx.set_state_with(screen::playing, ponko::wipe::fade(0.4f))`.
+    template<class S> void set_state_with(S s, const screen_wipe& wipe) {
+        detail::check(ponko_ctx_set_state_with(raw_, static_cast<std::uint32_t>(s), &wipe));
+    }
+    /// Covers the screen with `wipe`, calls `fn(ctx&)` once while nothing can be seen, and shows the screen
+    /// again (Rust `Ctx::wipe`): for a change that isn't a state. Called again before the screen is covered, the
+    /// new `fn` takes the place of the one before.
+    template<class F> void wipe(const screen_wipe& wipe, F fn) {
+        struct holder { F fn; std::shared_ptr<detail::identity> owner; };
+        auto h = std::make_unique<holder>(holder{std::move(fn), owner_});
+        auto call = [](PonkoCtx* raw, void* user) noexcept {
+            auto& self = *static_cast<holder*>(user);
+            if (self.owner->hook_error.set.load()) return;
+            try { ctx c(raw, self.owner); self.fn(c); c.run_after_system(); }
+            catch (...) { self.owner->hook_error.capture(); }
+        };
+        auto free = [](void* user) noexcept { delete static_cast<holder*>(user); };
+        detail::check(ponko_ctx_wipe(raw_, &wipe, call, h.get(), free));
+        h.release();
+    }
+    /// Whether a wipe closes or covers the screen: the game gets no input meanwhile.
+    bool wipe_covers() {
+        bool covers = false;
+        detail::check(ponko_ctx_wipe_covers(raw_, &covers));
+        return covers;
+    }
+    /// Opens the running wipe's circle around `e`, the player in the new level.
+    void center_wipe(entity e) { detail::check(ponko_ctx_center_wipe(raw_, e)); }
     /// Asks to enter `s` over the current state, which stays without being left.
     template<class S> void push_state(S s) { detail::check(ponko_ctx_push_state(raw_, static_cast<std::uint32_t>(s))); }
     /// Asks to leave the current state for the one it was pushed over.
@@ -12543,6 +12836,41 @@ public:
         detail::check(ponko_ctx_on_exit(raw_, static_cast<std::uint32_t>(s), call, h.get(), free));
         h.release();
     }
+
+    /// Plays `steps` from the start under `name`, instead of one of that name (Rust `ctx.sequences.play`).
+    void play_sequence(const std::string& name, const sequence& steps) {
+        struct holder { std::vector<sequence::code> codes; std::shared_ptr<detail::identity> owner; };
+        auto h = std::make_unique<holder>(holder{{}, owner_});
+        const std::string json = steps.json(h->codes);
+        auto call = [](PonkoCtx* raw, std::uint32_t step, void* user) noexcept -> bool {
+            auto& self = *static_cast<holder*>(user);
+            if (self.owner->hook_error.set.load() || step >= self.codes.size()) return false;
+            try { ctx c(raw, self.owner); const bool yes = self.codes[step](c); c.run_after_system(); return yes; }
+            catch (...) { self.owner->hook_error.capture(); return false; }
+        };
+        auto free = [](void* user) noexcept { delete static_cast<holder*>(user); };
+        detail::check(ponko_ctx_play_sequence(raw_, name.c_str(), json.c_str(), call, h.get(), free));
+        h.release();
+    }
+    /// Holds a sequence where it is, with what it is moving.
+    void pause_sequence(const std::string& name) { control_sequence(name, PONKO_SEQUENCE_PAUSE); }
+    /// Lets it go on.
+    void resume_sequence(const std::string& name) { control_sequence(name, PONKO_SEQUENCE_RESUME); }
+    /// Ends it here: what it is moving stays where it is.
+    void stop_sequence(const std::string& name) { control_sequence(name, PONKO_SEQUENCE_STOP); }
+    /// Does everything that is left at once: moves jump to their end, every `call` runs, waits are left out.
+    void skip_sequence(const std::string& name) { control_sequence(name, PONKO_SEQUENCE_SKIP); }
+    /// Whether one of that name plays, paused or not.
+    bool is_sequence_playing(const std::string& name) {
+        bool plays = false;
+        detail::check(ponko_ctx_is_sequence_playing(raw_, name.c_str(), &plays));
+        return plays;
+    }
+private:
+    void control_sequence(const std::string& name, PonkoSequenceControl control) {
+        detail::check(ponko_ctx_control_sequence(raw_, name.c_str(), static_cast<std::uint32_t>(control)));
+    }
+public:
 
     // Physics (game::physics), as of the last physics step. Changing physics is not allowed inside query
     // callbacks; the casts, overlaps, closest_point and penetrations are (not in each_par).

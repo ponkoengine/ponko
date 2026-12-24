@@ -62,6 +62,7 @@ mod ui_data;
 mod ui_dense;
 mod ui_draw;
 mod ui_list;
+mod ui_nodes;
 #[cfg(feature = "video")]
 mod video;
 
@@ -327,6 +328,7 @@ fn main() {
     ui_data::run(&mut b);
     ui_draw::run(&mut b);
     ui_dense::run(&mut b);
+    ui_nodes::run(&mut b);
     frame2d::run(&mut b);
     sparse_set::run(&mut b);
     sprites::run(&mut b);

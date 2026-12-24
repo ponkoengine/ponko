@@ -126,7 +126,7 @@ enum Layer {
 /// | load a file | [`load_texture`](Self::load_texture), [`load_font`](Self::load_font), and with `3d` `load_mesh`, `load_clip`, `load_shader` |
 /// | make an asset in code | [`create_texture`](Self::create_texture), and with `3d` `create_mesh`, `create_material` |
 /// | show many copies of one mesh | `create_instance_batch`, `create_crowd` (`3d`) |
-/// | set up the screen | [`set_vsync`](Self::set_vsync), [`set_hdr_output`](Self::set_hdr_output) |
+/// | set up the screen | [`set_vsync`](Self::set_vsync), [`set_frame_limit`](Self::set_frame_limit), [`set_hdr_output`](Self::set_hdr_output) |
 /// | see what it costs | [`video_memory`](Self::video_memory), [`sprite_count`](Self::sprite_count), and with `3d` `mesh_costs` |
 ///
 /// Every `load_*` has a `try_load_*` twin that returns the error instead of
@@ -225,6 +225,10 @@ pub struct Graphics {
     /// table, an old television, and the game's own effects. Off by default.
     pub post2d: crate::post2d::Post2D,
     pub(crate) effects2d: crate::post2d::EffectAssets,
+    /// What masks this frame's draws.
+    pub(crate) masks: crate::sprite_mask::MaskTable,
+    /// Room for `follow_masks`.
+    pub(crate) masked: Vec<ponko_ecs::Entity>,
     /// 2D lighting: the ambient light, normal maps and this frame's lights.
     pub(crate) lights2d: crate::light2d::Lighting2D,
     /// The latest compile of each of the game's shaders (`Graphics::shader_status`).
@@ -288,8 +292,10 @@ pub struct Graphics {
     /// Whether vsync gives way to tearing for a late frame
     /// (`set_adaptive_vsync`).
     pub(crate) adaptive_vsync: bool,
-    /// The present rate asked for (`set_present_rate`).
-    pub(crate) present_rate: Option<f32>,
+    /// Frames a second at most (`set_frame_limit`), and while the window
+    /// isn't in focus (`set_background_frame_limit`).
+    pub(crate) frame_limit: Option<f32>,
+    background_frame_limit: Option<f32>,
 }
 
 /// Which presentation modes the window's surface offers
@@ -1244,7 +1250,7 @@ impl Graphics {
     /// display with a variable refresh range (ProMotion, Adaptive-Sync),
     /// frames are presented paced instead
     /// (`presentDrawable:afterMinimumDuration:`), at the rate
-    /// [`set_present_rate`](Self::set_present_rate) asks for;
+    /// [`set_frame_limit`](Self::set_frame_limit) asks for;
     /// [`presented_intervals_ms`](Self::presented_intervals_ms) shows what
     /// the display did. Off by default.
     ///
@@ -1361,36 +1367,66 @@ impl Graphics {
         u32::from(self.anisotropy)
     }
 
-    /// The rate frames are presented at, at most, where the platform paces
-    /// presentation itself: macOS with adaptive vsync
+    /// Draws at most `rate` frames a second, the setting players look for
+    /// against fan noise and battery use; `None` (the default) doesn't limit.
+    /// It holds with vsync on and off. The simulation keeps its own rate, so
+    /// nothing in the game changes speed. The wait comes before the input is
+    /// read, so a limit adds no delay between a click and its picture.
+    ///
+    /// On macOS with adaptive vsync
     /// ([`set_adaptive_vsync`](Self::set_adaptive_vsync)) on a variable
-    /// refresh display in fullscreen, where each frame then stays on screen
-    /// at least `1 / rate` seconds, so frames that take a little less reach
-    /// the screen at an even pace instead of whenever each is done (the
-    /// display shows each frame at its own steps: a 120 Hz ProMotion panel
-    /// steps in 4.17 ms, so 240 divided by a whole number, such as 60, 48 or
-    /// 40, paces exactly, and other rates round down to the next of those).
-    /// `None` (the default) shows frames as they come. Elsewhere it does
-    /// nothing: hold the game's own frame rate there (a frame cap).
+    /// refresh display in fullscreen, each frame also stays on screen at
+    /// least `1 / rate` seconds, so frames that take a little less reach the
+    /// screen at an even pace (the display shows each at its own steps: a
+    /// 120 Hz ProMotion panel steps in 4.17 ms, so 240 divided by a whole
+    /// number, such as 60, 48 or 40, paces exactly). On the web the browser
+    /// calls for frames and those that come too early are left out, so a
+    /// rate the display's divides by is the most even one.
+    ///
+    /// A rate that isn't above 0 is no limit.
     ///
     /// ```
     /// # use ponko::prelude::*;
     /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
-    ///     ctx.gfx.set_present_rate(Some(48.0));
-    ///     assert_eq!(ctx.gfx.present_rate(), Some(48.0));
+    ///     ctx.gfx.set_frame_limit(Some(60.0));
+    ///     ctx.gfx.set_background_frame_limit(Some(15.0));
+    ///     assert_eq!(ctx.gfx.frame_limit(), Some(60.0));
     /// });
     /// ```
-    pub fn set_present_rate(&mut self, rate: Option<f32>) {
-        self.present_rate = rate;
+    pub fn set_frame_limit(&mut self, rate: Option<f32>) {
+        self.frame_limit = rate.filter(|hz| hz.is_finite() && *hz > 0.0);
         #[cfg(feature = "window")]
         if let Some(renderer) = &mut self.renderer {
-            renderer.set_present_rate(rate);
+            renderer.set_present_rate(self.frame_limit);
         }
     }
 
-    /// What [`set_present_rate`](Self::set_present_rate) set last.
-    pub fn present_rate(&self) -> Option<f32> {
-        self.present_rate
+    /// What [`set_frame_limit`](Self::set_frame_limit) set last.
+    pub fn frame_limit(&self) -> Option<f32> {
+        self.frame_limit
+    }
+
+    /// Draws at most `rate` frames a second while the window isn't in focus
+    /// (another program is in front); `None` (the default) leaves only
+    /// [`set_frame_limit`](Self::set_frame_limit). The lower of the two holds.
+    pub fn set_background_frame_limit(&mut self, rate: Option<f32>) {
+        self.background_frame_limit = rate.filter(|hz| hz.is_finite() && *hz > 0.0);
+    }
+
+    /// What [`set_background_frame_limit`](Self::set_background_frame_limit)
+    /// set last.
+    pub fn background_frame_limit(&self) -> Option<f32> {
+        self.background_frame_limit
+    }
+
+    /// The limit that holds now.
+    #[cfg(feature = "window")]
+    pub(crate) fn frame_limit_now(&self, in_focus: bool) -> Option<f32> {
+        let background = self.background_frame_limit.filter(|_| !in_focus);
+        match (self.frame_limit, background) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
     }
 
     /// Turns frame generation on or off: one generated frame is shown
@@ -1709,6 +1745,8 @@ impl Graphics {
             sprites: Default::default(),
             post2d: Default::default(),
             effects2d: Default::default(),
+            masks: Default::default(),
+            masked: Vec::new(),
             lights2d: Default::default(),
             shader_statuses: Vec::new(),
             screenshots: Vec::new(),
@@ -1753,7 +1791,8 @@ impl Graphics {
             anisotropy: crate::render::DEFAULT_ANISOTROPY,
             vsync: true,
             adaptive_vsync: false,
-            present_rate: None,
+            frame_limit: None,
+            background_frame_limit: None,
         }
     }
 

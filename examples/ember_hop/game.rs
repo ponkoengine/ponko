@@ -8,7 +8,7 @@
 //! 2. [`Rules`]: `rules` (sim system, after the physics step) is the whole
 //!    game. It reads only the actions, the world and the physics results, so
 //!    a test that presses the same keys gets the same game every run.
-//! 3. [`Presentation`]: the glows, the fade between levels and the text.
+//! 3. [`Presentation`]: the glows and the text.
 //!    None of it changes the game. The camera that follows the hero is the
 //!    engine's: a `FollowCamera` resource and a `CameraTarget` on the hero.
 //!    The title scene is fitted into the window, and the text placed in
@@ -77,8 +77,8 @@ pub const FLARE_COOLDOWN: f32 = 0.6;
 pub const STOMP_BOUNCE: f32 = 240.0;
 /// Seconds between losing a life and starting again at the last brazier.
 pub const DEATH_DELAY: f32 = 0.8;
-/// Seconds of the fade out (and of the fade in) between levels.
-pub const FADE: f32 = 0.45;
+/// Seconds the wipe between levels closes, and opens.
+pub const WIPE: f32 = 0.45;
 /// The hero's collider: 10 x 14 pixels, its bottom 8 pixels below the centre.
 pub const HERO_SIZE: Vec2 = vec2(10.0, 14.0);
 pub const HERO_OFFSET: Vec2 = vec2(0.0, 1.0);
@@ -197,9 +197,8 @@ pub struct Run {
 }
 
 /// Which screen the game is on: the game's state. Only `rules` changes it.
-/// The timed screens (`Dying`, `Transition`) read how long they have been
-/// on from the state ([`screen_seconds`]), so a value never changes while
-/// its screen lasts.
+/// `Dying` reads how long it has been on from the state
+/// ([`screen_seconds`]).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum Screen {
     /// The title scene: "new run", "continue".
@@ -210,11 +209,6 @@ pub enum Screen {
     /// The hero was lost; the run starts again at the last brazier after
     /// [`DEATH_DELAY`].
     Dying,
-    /// Fading out of a level and into the next one (`to`), or to the end
-    /// (`None`). The level is swapped halfway.
-    Transition {
-        to: Option<usize>,
-    },
     /// Every level done: the results, until any key or button.
     Finished,
 }
@@ -409,6 +403,8 @@ impl Plugin for Rules {
             })
             .add(Phase::BeforePhysics, hold_physics)
             .sim_system(rules)
+            // The way out is a post with a lantern and its embers on it.
+            .add(Phase::SimLast, systems::follow_attachments)
     }
     fn setup(&self, ctx: &mut Ctx) {
         ctx.world.reflect_resource::<Run>();
@@ -440,10 +436,7 @@ impl Plugin for Rules {
 /// hero's timers under the pause screen; the rules keep running, so they see
 /// the press that resumes.
 pub fn hold_physics(ctx: &mut Ctx) {
-    let moving = matches!(
-        screen(&ctx.world),
-        Screen::Playing | Screen::Dying | Screen::Transition { .. }
-    );
+    let moving = matches!(screen(&ctx.world), Screen::Playing | Screen::Dying);
     if moving {
         ctx.physics.resume();
     } else {
@@ -752,6 +745,8 @@ pub fn rules(ctx: &mut Ctx) {
             }
         }
         Screen::Playing if pause => ctx.push_state(Screen::Paused),
+        // The way out was reached: the level stands still behind the wipe.
+        Screen::Playing if ctx.wipe_covers() => {}
         Screen::Playing => {
             ctx.world.resource_mut::<Run>().time += dt;
             play(ctx, &hits);
@@ -762,23 +757,6 @@ pub fn rules(ctx: &mut Ctx) {
         Screen::Paused => {}
         Screen::Dying if screen_seconds(ctx) >= DEATH_DELAY => respawn(ctx),
         Screen::Dying => {}
-        Screen::Transition { to } => {
-            let t = screen_seconds(ctx);
-            // Halfway, the next level (or the end) replaces the old one.
-            if t >= FADE && t - dt < FADE {
-                match to {
-                    Some(level) => enter_level(ctx, level),
-                    None => finish_run(ctx),
-                }
-            }
-            if t >= 2.0 * FADE {
-                ctx.set_state(if to.is_some() {
-                    Screen::Playing
-                } else {
-                    Screen::Finished
-                });
-            }
-        }
         Screen::Finished => {
             // Any key or button, bound to an action or not.
             let any = ctx.input.pressed_this_frame().next().is_some();
@@ -979,13 +957,30 @@ fn pose_hero(ctx: &mut Ctx, hero: Entity) {
     }
 }
 
-/// The way out was reached: fade to the next level, or to the end.
+/// The way out was reached: a wipe closes around the hero and opens on the
+/// next level, or on the end.
 fn level_cleared(ctx: &mut Ctx) {
     let level = ctx.world.resource::<Run>().level;
     let next = (level + 1 < LEVELS.len()).then_some(level + 1);
     ctx.world.resource_mut::<Tally>().levels_cleared += 1;
     sfx(ctx, |s| s.clear);
-    ctx.set_state(Screen::Transition { to: next });
+    let hero = ctx.world.query::<(Entity, &Player)>().iter().map(|(e, _)| e).next();
+    let wipe = ScreenWipe::circle(WIPE).color(Color::hex(0x08050d));
+    let wipe = hero.map_or(wipe, |hero| wipe.centered_on(hero));
+    ctx.wipe(wipe, move |ctx| match next {
+        Some(level) => {
+            enter_level(ctx, level);
+            let hero = ctx.world.query::<(Entity, &Player)>().iter().map(|(e, _)| e).next();
+            if let Some(hero) = hero {
+                ctx.center_wipe(hero);
+            }
+            ctx.set_state(Screen::Playing); // entered again: that saves the run
+        }
+        None => {
+            finish_run(ctx);
+            ctx.set_state(Screen::Finished);
+        }
+    });
 }
 
 // ---- particles -------------------------------------------------------------------
@@ -1067,7 +1062,7 @@ fn ring(ember: Texture) -> ParticleSettings {
 
 // ---- layer 3: presentation ----------------------------------------------------------
 
-/// The glows, the fade and the text.
+/// The glows and the text.
 pub struct Presentation;
 
 impl Plugin for Presentation {
@@ -1090,17 +1085,16 @@ pub const TITLE_VIEW: Rect = Rect {
 };
 
 /// Whether the title scene is what the camera shows: on the title and end
-/// screens, and in the second half of the fade to the end.
+/// screens.
 pub fn title_shown(ctx: &Ctx) -> bool {
     match screen(&ctx.world) {
         Screen::Title | Screen::Finished => true,
-        Screen::Transition { to: None } => screen_seconds(ctx) >= FADE,
         _ => false,
     }
 }
 
-/// Frame system: the title scene's camera, additive glows, the fade between
-/// levels and the text.
+/// Frame system: the title scene's camera, additive glows, the dark of a lost
+/// life and the text.
 pub fn draw_overlay(ctx: &mut Ctx) {
     // The whole title scene, as large as fits the window (3 times in the
     // window the game starts with); a run's camera is the `FollowCamera`.
@@ -1138,10 +1132,8 @@ pub fn draw_overlay(ctx: &mut Ctx) {
                 .with_z(0.9),
         );
     }
-    // The fade between levels.
     let t = screen_seconds(ctx);
     let fade = match screen(&ctx.world) {
-        Screen::Transition { .. } => 1.0 - ((t - FADE).abs() / FADE).min(1.0),
         Screen::Dying => (t / DEATH_DELAY).min(1.0) * 0.6,
         _ => 0.0,
     };
@@ -1321,10 +1313,7 @@ pub fn hud_text(ctx: &mut Ctx) -> Vec<fit2d::Placed> {
             color,
         });
     };
-    if matches!(
-        screen,
-        Screen::Playing | Screen::Paused | Screen::Dying | Screen::Transition { .. }
-    ) {
+    if matches!(screen, Screen::Playing | Screen::Paused | Screen::Dying) {
         let run = ctx.world.resource::<Run>().clone();
         let level = ctx.world.resource::<CurrentLevel>().title.clone();
         let status = format!(

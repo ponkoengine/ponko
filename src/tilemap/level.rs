@@ -9,7 +9,7 @@ use ponko_ecs::{Component, Entity};
 use serde_json::Value;
 
 use super::placed::LevelCells;
-use super::{AnimatedTile, LdtkLevel, LdtkWorld, Parallax, TileAnimation, TileMap};
+use super::{AnimatedTile, LdtkLevel, LdtkWorld, Parallax, TileAnimation, TileMap, TileOrder};
 use crate::assets::{Assets, Origin};
 use crate::camera::Rect;
 use crate::color::Color;
@@ -190,6 +190,9 @@ pub struct PlacedTile {
     pub id: u32,
     /// [`TileMap::FLIP_X`] | [`TileMap::FLIP_Y`] | [`TileMap::FLIP_DIAGONAL`].
     pub flip: u8,
+    /// How far it is moved from its cell, in pixels: tiles of LDtk's
+    /// auto-layer rules with an offset.
+    pub offset: IVec2,
 }
 
 /// The tiles of a tile layer (and LDtk's IntGrid values).
@@ -387,6 +390,8 @@ pub struct Level {
     pub background: Option<Color>,
     /// Where parallax layers line up, in level pixels.
     pub parallax_origin: Vec2,
+    /// The order its tiles are drawn in (Tiled's "Tile Render Order").
+    pub tile_order: TileOrder,
     /// Custom properties of the map (Tiled) or level fields (LDtk).
     pub properties: Properties,
     /// The tilesets the layers use.
@@ -639,9 +644,13 @@ impl LevelLayer {
     }
 }
 
-/// On each [`TileMap`] of a spawned level: the tileset its tiles are from.
+/// On each [`TileMap`] of a spawned level: the tileset its tiles are from,
+/// and whether they are moved from their cells ([`PlacedTile::offset`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Component)]
-pub(super) struct TilesOf(pub u16);
+pub(super) struct TilesOf {
+    pub tileset: u16,
+    pub moved: bool,
+}
 
 // ---- JSON helpers shared by the readers ----------------------------------
 
@@ -821,6 +830,11 @@ impl Level {
         options.z + index as f32 - objects as f32
     }
 
+    /// Where the tiles of tileset `set` are drawn in the cells of `tiles`.
+    pub(super) fn tile_place(&self, set: u16, tiles: &TileLayer) -> Rect {
+        self.tilesets[usize::from(set)].image_rect(tiles.cell_size, tiles.tile_pivot)
+    }
+
     /// An empty map for the tiles of tileset `set` on `layer`.
     pub(super) fn tile_map(
         &self,
@@ -831,9 +845,10 @@ impl Level {
         parallax_origin: Vec2,
     ) -> TileMap {
         let mut map = TileMap::new(sheet, tiles.size.x, tiles.size.y);
-        let (set, cell) = (&self.tilesets[usize::from(set)], tiles.cell_size);
+        let cell = tiles.cell_size;
         map.tile_size = cell;
-        let image = set.image_rect(cell, tiles.tile_pivot);
+        let image = self.tile_place(set, tiles);
+        let set = &self.tilesets[usize::from(set)];
         // Turned tiles don't fill cells that aren't square.
         let fills = Rect {
             min: Vec2::ZERO,
@@ -842,6 +857,7 @@ impl Level {
         if image != fills || cell.x != cell.y {
             map.image_rect = Some(image);
         }
+        map.order = self.tile_order;
         map.parallax = layer.parallax;
         map.parallax_origin = parallax_origin;
         map.color = layer.color();
@@ -1069,6 +1085,12 @@ impl Level {
                         picked = vec![0; (w * h) as usize];
                     }
                     let name = self.tile_collides_as(t, options).or(layer_as);
+                    if t.offset != IVec2::ZERO {
+                        let min = layer.offset + t.cell.as_vec2() * tiles.cell_size + t.offset.as_vec2();
+                        let max = min + tiles.cell_size;
+                        out.push((Rect { min, max }, name, index));
+                        continue;
+                    }
                     picked[(t.cell.y * w + t.cell.x) as usize] = kind(name);
                 }
             }
@@ -1523,30 +1545,45 @@ impl Ctx {
             let origin = at + layer.offset;
             match &layer.kind {
                 LayerKind::Tiles(tiles) if layer.visible => {
-                    // One map per tileset, and another where tiles stack.
-                    let mut maps: Vec<(u16, TileMap)> = Vec::new();
+                    // One map per tileset and offset, and another where
+                    // tiles stack.
+                    let mut maps: Vec<((u16, IVec2), TileMap)> = Vec::new();
                     for t in &tiles.tiles {
                         if t.cell.x >= tiles.size.x || t.cell.y >= tiles.size.y {
                             continue;
                         }
                         let free = maps
                             .iter()
-                            .position(|(set, m)| *set == t.tileset && m.get(t.cell.x, t.cell.y).is_none());
+                            .position(|(of, m)| *of == (t.tileset, t.offset) && m.get(t.cell.x, t.cell.y).is_none());
                         let i = match free {
                             Some(i) => i,
                             None => {
                                 let s = sheet(self, t.tileset)?;
-                                maps.push((t.tileset, level.tile_map(layer, tiles, t.tileset, s, parallax_origin)));
+                                let mut map = level.tile_map(layer, tiles, t.tileset, s, parallax_origin);
+                                if t.offset != IVec2::ZERO {
+                                    let cell = Rect {
+                                        min: Vec2::ZERO,
+                                        max: tiles.cell_size,
+                                    };
+                                    let image = map.image_rect.get_or_insert(cell);
+                                    image.min += t.offset.as_vec2();
+                                    image.max += t.offset.as_vec2();
+                                }
+                                maps.push(((t.tileset, t.offset), map));
                                 maps.len() - 1
                             }
                         };
                         let frame = u16::try_from(t.id).ok().filter(|&f| f != TileMap::EMPTY);
                         maps[i].1.set_flipped(t.cell.x, t.cell.y, frame, t.flip);
                     }
-                    maps.sort_by(|(_, a), (_, b)| over(a).total_cmp(&over(b)));
-                    for (i, (set, mut map)) in maps.into_iter().enumerate() {
+                    let over = |(of, map): &((u16, IVec2), TileMap)| of.1.y as f32 + over(map);
+                    maps.sort_by(|a, b| over(a).total_cmp(&over(b)));
+                    for (i, ((set, offset), mut map)) in maps.into_iter().enumerate() {
                         map.z = stacked_z(z, i);
-                        let of = TilesOf(set);
+                        let of = TilesOf {
+                            tileset: set,
+                            moved: offset != IVec2::ZERO,
+                        };
                         spawned.push(
                             self.world
                                 .spawn((Transform2D::at(origin), map, info.clone(), of, NotSaved)),
@@ -1645,13 +1682,7 @@ impl Ctx {
                 };
                 self.spawn_prefab(&path, t)?
             };
-            self.raise_prefab(e, look.z);
-            if look.parallax.is_some() {
-                let layer = &obj.layer;
-                self.level_classes.say_once(format!(
-                    "object layer `{layer}` has parallax: the prefabs on it stay in the world, only its tiles follow it"
-                ));
-            }
+            self.raise_prefab(e, look, &obj.layer);
             self.world.insert(e, obj.clone());
             return Ok(Some(e));
         }
@@ -1716,8 +1747,11 @@ impl Ctx {
         Ok(Some(e))
     }
 
-    /// Puts what the prefab at `root` draws `z` further up.
-    fn raise_prefab(&mut self, root: Entity, z: f32) {
+    /// Puts what the prefab at `root` draws on the layer it was placed on:
+    /// that much further up, and following the camera as the layer does.
+    fn raise_prefab(&mut self, root: Entity, look: &ObjectLook, layer: &str) {
+        let z = look.z;
+        let mut left_behind = false;
         let mut members = vec![root];
         if let Some(parts) = self.world.get::<PrefabParts>(root) {
             members.extend(&parts.0);
@@ -1728,13 +1762,32 @@ impl Ctx {
             }
             if let Some(map) = self.world.get_mut::<TileMap>(e) {
                 map.z += z;
+                if let Some(parallax) = look.parallax
+                    && map.parallax == Vec2::ONE
+                {
+                    (map.parallax, map.parallax_origin) = (parallax.factor, parallax.origin);
+                }
+            }
+            if let Some(parallax) = look.parallax
+                && self.world.has::<Sprite>(e)
+                && !self.world.has::<Parallax>(e)
+            {
+                self.world.insert(e, parallax);
             }
             if let Some(emitter) = self.world.get_mut::<ParticleEmitter2D>(e) {
                 emitter.settings.z += z;
+                left_behind = true;
             }
             if let Some(skeleton) = self.world.get_mut::<Skeleton>(e) {
                 skeleton.z += z;
+                left_behind = true;
             }
+        }
+        if left_behind && look.parallax.is_some() {
+            self.level_classes.say_once(format!(
+                "object layer `{layer}` has parallax: particles and skeletons of the prefabs on it stay in the world, \
+                 only sprites and tiles follow it"
+            ));
         }
     }
 
@@ -1878,7 +1931,7 @@ impl Ctx {
                 let set = &level.tilesets[usize::from(t.tileset)];
                 let image = set.image_rect(tiles.cell_size, tiles.tile_pivot);
                 let size = set.tile_size.as_vec2().max(Vec2::ONE);
-                let cell = layer.offset + t.cell.as_vec2() * tiles.cell_size;
+                let cell = layer.offset + t.cell.as_vec2() * tiles.cell_size + t.offset.as_vec2();
                 let to = Affine2::from_translation(at + cell) * super::image_to_cell(size, image, t.flip);
                 let name = level.tile_collides_as(t, options).or(layer_as);
                 for piece in cut_tile(&mut self.level_classes, t.tileset, t.id).iter() {

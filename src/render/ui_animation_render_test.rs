@@ -133,7 +133,7 @@ fn animated_nodes_are_drawn_moved_scaled_and_faded_where_the_ui_says() {
     for tween in [UiTween::offset(Vec2::ZERO), UiTween::scale(1.0), UiTween::opacity(1.0)] {
         ctx.ui.animate(card_id, tween.seconds(0.0));
     }
-    let fade = UiScreenTransition::fade(1.0).with_ease(crate::skeleton2d::Bezier::LINEAR);
+    let fade = UiScreenTransition::fade(1.0).with_ease(crate::tween::Ease::LINEAR);
     ctx.ui.set_screen_transition(root, UiScreenTransition::NONE, fade);
     ctx.ui.frame(SIZE, &still);
     ctx.ui.pop_screen();

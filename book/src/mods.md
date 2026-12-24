@@ -120,7 +120,7 @@ mod, the file and the reason:
 
 ```text
 mod "frost-drips", file "ember_hop/prefabs/frost_drip.json": component "Frozen" isn't one this game has (not reflected)
-mod "frost-drips", file "ember_hop/prefabs/frost_drip.json": "Drip" doesn't fit: invalid type: string "fast", expected f32
+mod "frost-drips", file "ember_hop/prefabs/frost_drip.json": "Drip" doesn't fit: `speed`: invalid type: string "fast", expected f32
 mod "frost-drips", file "mod.json": requires mod "deep-caves", which isn't mounted
 mod "a", file "mod.json": mods must load after each other in a cycle: a -> c -> b -> a
 ```

@@ -316,7 +316,7 @@ pub(crate) struct Renderer {
     #[cfg(all(feature = "3d", target_os = "macos"))]
     paced_hold: f64,
     /// The rate the game asked frames to be presented at
-    /// (`Graphics::set_present_rate`).
+    /// (`Graphics::set_frame_limit`).
     present_rate: Option<f32>,
     /// A generated frame is to be the next screenshot (debugging).
     #[cfg(feature = "3d")]
@@ -1887,9 +1887,9 @@ impl Renderer {
         self.generation_gpu_ms
     }
 
-    /// Follows `Graphics::set_present_rate`.
+    /// Follows `Graphics::set_frame_limit`.
     pub(crate) fn set_present_rate(&mut self, rate: Option<f32>) {
-        self.present_rate = rate.filter(|hz| hz.is_finite() && *hz > 0.0);
+        self.present_rate = rate;
     }
 
     /// macOS: how long this frame stays on screen at least with adaptive
@@ -3872,6 +3872,7 @@ impl Renderer {
         lights: &crate::light2d::Lighting2D,
         cameras2d: &[crate::camera::views::Camera2DFrame],
         (post2d, seconds): (&crate::post2d::Post2D, f32),
+        masks: &crate::sprite_mask::MaskTable,
     ) -> FrameStatus {
         // Nothing can be drawn any more: the game is told and stops
         // (`Ctx::notice_gpu_loss`).
@@ -4205,6 +4206,8 @@ impl Renderer {
         } else {
             self.view_format
         };
+        self.sprite_pipelines
+            .prepare_masks(&self.device, &self.queue, &self.textures, masks);
         // Blend modes and sprite materials: their pipelines and bind groups.
         let layers_styled = offscreen.iter().any(|l| DrawList::batches_styled(l.finished().1));
         if DrawList::batches_styled(world_batches) || DrawList::batches_styled(ui_batches) || layers_styled {
@@ -5066,8 +5069,8 @@ impl Renderer {
         pass.set_pipeline(p.pipeline);
         pass.set_vertex_buffer(0, p.instances.slice(..));
         // The look the pass draws with now: plain sprites (0) until a batch
-        // with a blend mode or material, or a mesh, comes.
-        let mut look = (0, false);
+        // with a blend mode or material, a mask, or a mesh, comes.
+        let mut look = (0, false, 0);
         let [width, height] = p.viewport;
         for &(camera, batches, base) in p.layers {
             pass.set_bind_group(0, camera, &[]);
@@ -5093,7 +5096,7 @@ impl Renderer {
         (batches, base): (&[batch::Batch], u32),
         (area, camera, [ox, oy]): ([u32; 4], (u32, u32), [f32; 2]),
         looks: Option<(&super::sprite_pipelines::SpritePipelines, wgpu::TextureFormat)>,
-        look: &mut (u32, bool),
+        look: &mut (u32, bool, u32),
     ) {
         let [ax, ay, aw, ah] = area;
         let (right, bottom) = (ax + aw, ay + ah);
@@ -5118,13 +5121,20 @@ impl Renderer {
             let Some(texture) = p.textures.texture(batch.texture) else {
                 continue;
             };
-            if (batch.material, batch.mesh) != *look {
-                match looks.filter(|_| batch.material != 0 || batch.mesh) {
+            if (batch.material, batch.mesh, batch.mask) != *look {
+                match looks.filter(|_| batch.material != 0 || batch.mesh || batch.mask != 0) {
                     Some((looks, format)) => {
                         // Not made (a GPU error): skipped.
-                        let Some((pipeline, material)) = looks.get(batch.material, format, batch.mesh) else {
+                        let kind = (batch.mesh, batch.mask != 0);
+                        let Some((pipeline, material)) = looks.get(batch.material, format, kind) else {
                             continue;
                         };
+                        if batch.mask != 0 {
+                            let Some((masks, at)) = looks.mask(batch.mask) else {
+                                continue;
+                            };
+                            pass.set_bind_group(3, masks, &[at]);
+                        }
                         pass.set_pipeline(pipeline);
                         if let Some(material) = material {
                             pass.set_bind_group(2, material, &[]);
@@ -5134,7 +5144,7 @@ impl Renderer {
                     None if batch.mesh => continue,
                     None => pass.set_pipeline(p.pipeline),
                 }
-                *look = (batch.material, batch.mesh);
+                *look = (batch.material, batch.mesh, batch.mask);
             }
             pass.set_bind_group(1, &texture.bind_group, &[]);
             if batch.mesh {
@@ -5214,7 +5224,7 @@ impl Renderer {
                 open.set_pipeline(p.pipeline);
                 open.set_vertex_buffer(0, p.instances.slice(..));
                 open.set_bind_group(0, camera, &[]);
-                let mut look = (0, false);
+                let mut look = (0, false, 0);
                 let camera = (v.layers, batch::view_bit(i));
                 Self::sprite_batches(open, p, (world, base), (rect, camera, [0.0, 0.0]), looks, &mut look);
             }

@@ -137,7 +137,7 @@ The slider's value, 0 to 1, is the sound bus's volume. Setting a bus volume affe
 
 ## A panel that slides in
 
-Move a panel's layout from off the left edge to its place in 0.4 seconds, easing out. The same arithmetic as the tween recipe, applied to a UI layout.
+Move a panel's layout from off the left edge to its place in 0.4 seconds, easing out. [UI animation](../ui-animation.md) has the same without a system of your own.
 
 <div class="lang-pair">
 <div>

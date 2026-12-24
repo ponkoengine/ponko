@@ -34,6 +34,8 @@
     "settings.smaller": "Smaller UI",
     "settings.larger": "Larger UI",
     "settings.volume": "Volume",
+    "settings.frame_rate": "Frame rate",
+    "settings.no_limit": "No limit",
     "settings.language": "Language",
     "settings.hint": "Press a button, then the new key. Escape, Tab, East and the D-pad are reserved for the menus; Reset gives Pause its Escape back.",
     "settings.left_stick": "left stick",

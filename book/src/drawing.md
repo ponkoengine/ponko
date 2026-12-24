@@ -138,6 +138,50 @@ ctx.world.spawn((
 LDtk's "Nine-slice" and "Repeat" pictures become slices too, and
 [UI images](ui.md) have the same with `.texture(wood, 6.0).tiled()`.
 
+## Showing only part of a picture
+
+A flashlight's circle, a portrait in a frame, water that is seen only inside
+a pipe: give a sprite a `SpriteMask` and it is a mask. It isn't drawn itself,
+and what is `MaskedBy` it shows only inside its picture:
+
+<div class="lang-pair">
+<div>
+
+```rust
+# let (circle, night) = (ctx.gfx.load_texture("circle.png"), ctx.gfx.load_texture("night.png"));
+// Night everywhere but in a circle.
+let middle = ponko::d2::Transform::at(vec2(400.0, 300.0));
+let hole = ctx.world.spawn((middle, Sprite::new(circle), ponko::d2::SpriteMask::new()));
+ctx.world.spawn((middle, Sprite::new(night), ponko::d2::MaskedBy::outside(hole)));
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:sprite_masks}}
+```
+
+</div>
+</div>
+
+`MaskedBy::new(hole)` shows it inside instead. Move, turn, scale or animate
+the mask like any sprite. It masks sprites with any look, tilemaps, particles
+and skeletons, and everything attached to them, so a whole scene can be shown
+through one mask by its parent. A soft edge of the picture stays soft;
+`SpriteMask::new().hard(0.5)` cuts sharply where the picture is half
+see-through, and `.shown()` draws the mask's own sprite too.
+
+A mask can be `MaskedBy` another one: then both count, up to four in a row.
+An entity with a mask of its own on something masked shows where both let it.
+Masked sprites are lit in 2D, but without their normal map. A masked sprite
+costs one more texture read for each mask, and those with the same mask are
+drawn together; a game without masks pays nothing.
+
+In the UI, `.mask(picture)` on any node does the same with the picture laid
+over the node: a round portrait, a minimap in a frame. See
+[User interface](ui.md).
+
 ## Immediate drawing
 
 For UI, effects and quick prototypes, draw directly every frame:
@@ -336,8 +380,8 @@ ponko = { version = "0.2", features = ["aseprite-source"] }
 ```rust
 # fn sprites(ctx: &mut Ctx) -> Result<(), Error> {
 let atlas = ctx.gfx.try_load_aseprite("sprites/hero.aseprite", false)?;
-let walk = atlas.animation("Walk", None)?;
-# let _ = walk;
+let hero = SpriteClips::aseprite(&atlas, None);
+# let _ = hero;
 # Ok(())
 # }
 ```
