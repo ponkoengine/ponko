@@ -537,7 +537,7 @@ pub struct Game {
     /// `state::Shared<S>`), in registration order.
     states: Vec<(std::any::TypeId, Box<dyn std::any::Any>)>,
     /// Applies the change each of them waits for, in a pause.
-    state_changes: Vec<Box<dyn Fn(&mut Ctx)>>,
+    state_changes: Vec<SystemFn>,
     /// The plugins added, their debug toggles and control methods.
     ext: plugin::Extensions,
     console_registry: crate::console::Console,
@@ -3762,8 +3762,8 @@ impl Game {
 
     /// The changes of state that were asked for, between two ticks: a paused
     /// game has none that would apply them.
-    fn change_states(&self, ctx: &mut Ctx) {
-        for change in &self.state_changes {
+    fn change_states(&mut self, ctx: &mut Ctx) {
+        for change in &mut self.state_changes {
             change(ctx);
             ctx.apply_commands();
         }
