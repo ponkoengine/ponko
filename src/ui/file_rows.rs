@@ -156,6 +156,8 @@ impl Ui {
     ) {
         let known = |f: &Filled| f.screen == screen && f.name == name;
         let at = match self.files.fills.iter().position(known) {
+            // The game removed the list.
+            Some(at) if self.node(self.files.fills[at].list).is_none() => return,
             Some(at) => at,
             None => {
                 let Some((list, file)) = self.list_with_rows(screen, name) else {
