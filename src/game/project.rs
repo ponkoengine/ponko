@@ -199,6 +199,9 @@ fn layers(file: &ProjectFile, text: &str, problems: &mut Vec<String>) -> crate::
     layers
 }
 
+/// The file with all languages; without it each has one of its own.
+const ALL_TEXTS: &str = "lang/texts.csv";
+
 /// Before the game's setups: what they may want to use or change.
 pub(super) fn before_setups(ctx: &mut Ctx) {
     let Some(mut project) = ctx.project.take() else {
@@ -225,9 +228,17 @@ pub(super) fn before_setups(ctx: &mut Ctx) {
     if let Some(input) = &file.input {
         tell("input", ctx.load_actions(input));
     }
-    for language in file.languages.iter().flatten() {
-        let path = format!("lang/{language}.json");
-        tell("languages", ctx.assets.try_load_strings(&mut ctx.world, &path));
+    let languages = file.languages.as_deref().unwrap_or_default();
+    if !languages.is_empty() && ctx.assets.asset_sources.locate(ALL_TEXTS).is_some() {
+        tell(
+            "languages",
+            ctx.assets.load_languages(&mut ctx.world, ALL_TEXTS, languages),
+        );
+    } else {
+        for language in languages {
+            let path = format!("lang/{language}.json");
+            tell("languages", ctx.assets.try_load_strings(&mut ctx.world, &path));
+        }
     }
     if let Some(mixer) = &file.sound {
         tell("sound", ctx.audio.try_load_mixer(mixer));

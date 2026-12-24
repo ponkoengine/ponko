@@ -187,8 +187,7 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
             }),
             excluded: one(|f, h| {
                 let not_wall = PonkoQueryFilter2D {
-                    exclude: true,
-                    exclude_entity: scene.wall,
+                    exclude: PonkoExcluded::one(scene.wall),
                     sensors: false,
                 };
                 ponko_ctx_cast_ray2d_ex(ctx, v2(0.0, 0.0), right, 1000.0, &filter2d(not_wall, all_groups), f, h)

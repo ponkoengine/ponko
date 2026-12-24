@@ -248,6 +248,9 @@ pub fn ui(ui: &mut Ui, editor: &mut Editor, dock: &mut DockState<Tab>, open: &mu
         .show_inside(ui, &mut Tabs { editor, open });
 }
 
+/// What a page is laid out for at the least, in points.
+const LEAST_WIDTH: f32 = 200.0;
+
 struct Tabs<'a> {
     editor: &'a mut Editor,
     open: &'a mut Open,
@@ -329,6 +332,11 @@ impl TabViewer for Tabs<'_> {
         if ui.rect_contains_pointer(ui.max_rect()) && ui.input(|i| i.pointer.any_pressed()) {
             self.undo_is_for(tab);
         }
+        // What is narrower is cut off: rows that take what their buttons
+        // leave would get less than nothing, and egui panics then.
+        let mut room = ui.max_rect();
+        room.set_width(room.width().max(LEAST_WIDTH));
+        let ui = &mut ui.new_child(egui::UiBuilder::new().max_rect(room));
         match tab {
             Tab::Panel(id) => {
                 let Some(def) = panels::find(id) else {

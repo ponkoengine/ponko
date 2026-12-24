@@ -15,6 +15,8 @@ pub enum Lang {
     Code,
     /// The atlas of a skeleton: no quotes, a name has a line of its own.
     Lines,
+    /// A table: each cell may be a name.
+    Cells,
 }
 
 impl Lang {
@@ -26,6 +28,7 @@ impl Lang {
             "tmx" | "tsx" | "xml" => Self::Xml,
             "rs" | "wgsl" => Self::Code,
             "atlas" => Self::Lines,
+            "csv" | "tsv" => Self::Cells,
             _ => return None,
         })
     }
@@ -35,6 +38,7 @@ impl Lang {
         match self {
             Self::Xml => text.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;"),
             Self::Lines => text.to_string(),
+            Self::Cells => ponko::csv::cell(text).into_owned(),
             Self::Json | Self::Code => text.replace('\\', "\\\\").replace('"', "\\\""),
         }
     }
@@ -43,7 +47,7 @@ impl Lang {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Literal {
     pub text: String,
-    /// The bytes between the quotes.
+    /// The bytes between the quotes; of a cell with them.
     pub at: Range<usize>,
     /// Counted from 1.
     pub line: u32,
@@ -52,10 +56,36 @@ pub struct Literal {
 /// No name of a file is longer.
 const LONGEST: usize = 400;
 
+/// The cells of a table that are short enough to be names.
+fn cells(bytes: &[u8]) -> Vec<Literal> {
+    use ponko::csv;
+    let Ok(text) = std::str::from_utf8(bytes) else {
+        return Vec::new();
+    };
+    let rows = csv::rows(text, csv::separator(text)).unwrap_or_default();
+    let (mut line, mut before) = (1, 0);
+    let mut all = Vec::new();
+    for cell in rows.into_iter().flat_map(|row| row.cells) {
+        line += count_lines(&bytes[before..cell.at.start]);
+        before = cell.at.start;
+        if !cell.text.is_empty() && cell.text.len() <= LONGEST {
+            all.push(Literal {
+                text: cell.text,
+                at: cell.at,
+                line,
+            });
+        }
+    }
+    all
+}
+
 /// The quoted texts of a file that are short enough to be names.
 pub fn literals(bytes: &[u8], lang: Lang) -> Vec<Literal> {
     if lang == Lang::Lines {
         return lines(bytes);
+    }
+    if lang == Lang::Cells {
+        return cells(bytes);
     }
     let mut found = Vec::new();
     let mut line = 1;

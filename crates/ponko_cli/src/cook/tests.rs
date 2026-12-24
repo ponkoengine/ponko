@@ -1190,3 +1190,19 @@ fn the_kept_geometry_fixture_is_what_cook_makes_of_its_source() {
         now.len()
     );
 }
+
+#[test]
+fn a_table_with_a_name_twice_is_refused() {
+    let cook = |text: &str, rules: &str| {
+        let files = vec![("items.csv".to_string(), text.as_bytes().to_vec())];
+        cook_files(files, &Config::parse(rules).unwrap(), &settings(None)).map_err(|e| e.to_string())
+    };
+    let wrong = cook("id,price\nbow,1\nbow,2\n", "{}").unwrap_err();
+    assert!(
+        wrong.contains("items.csv: row 3, id: \"bow\" is the name of row 2 too"),
+        "{wrong}"
+    );
+    assert!(cook("id,price\nbow,1\nbow,2\n", r#"{"assets": {"items.csv": "keep"}}"#).is_ok());
+    // A level as a grid of numbers has no names.
+    assert!(cook("0,0,1\n0,0,1\n", "{}").is_ok());
+}

@@ -720,3 +720,30 @@ fn a_value_in_a_rich_text_is_shown_as_it_is() {
         "the game's own text"
     );
 }
+
+#[test]
+fn a_tooltip_and_what_a_screen_reader_says_have_values_of_the_game() {
+    let folder = Folder::new("said");
+    let slot = r#"{ "kind": "button", "name": "slot", "tooltip": "{item}, {count} of them",
+        "accessible_name": "{item}", "accessible_description": "Slot {slot}" }"#;
+    let path = folder.write("slot.json", slot);
+    let mut ui = Ui::default();
+    let screen = ui.open(&path, ScreenMode::Modeless);
+    let said = |ui: &Ui| {
+        let slot = ui.find("slot").unwrap();
+        let name = ui.accessible_name(slot).unwrap().to_string();
+        (
+            name,
+            [ui.tooltip(slot), ui.accessible_description(slot)].map(|t| t.unwrap_or_default().to_string()),
+        )
+    };
+    ui.set(screen, "item", "Turnip");
+    ui.set(screen, "count", 3);
+    ui.set(screen, "slot", 1);
+    assert_eq!(
+        said(&ui),
+        ("Turnip".into(), ["Turnip, 3 of them".into(), "Slot 1".into()])
+    );
+    ui.set(screen, "item", "Leek");
+    assert_eq!(said(&ui), ("Leek".into(), ["Leek, 3 of them".into(), "Slot 1".into()]));
+}

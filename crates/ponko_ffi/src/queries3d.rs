@@ -159,7 +159,7 @@ mod imp {
 
     fn filter_from_c(f: QueryFilterArgs) -> QueryFilter {
         QueryFilter {
-            exclude: f.exclude.then(|| Entity::from_bits(f.exclude_entity)),
+            exclude: f.exclude.to_engine(),
             layers: crate::collision_layers::seen_from_c(f.groups),
             sensors: f.sensors,
         }
@@ -171,6 +171,7 @@ mod imp {
             point: to_c(h.point),
             normal: to_c(h.normal),
             distance: h.distance,
+            triangle: h.triangle.unwrap_or(crate::PONKO_NO_TRIANGLE),
         }
     }
 

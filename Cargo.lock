@@ -2167,6 +2167,7 @@ version = "0.34.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "54af5066834d6c2d404eb26ea036a15b15d9ff80db510b9a73ff95ab07f30831"
 dependencies = [
+ "libm",
  "mint",
  "serde_core",
 ]
@@ -4140,6 +4141,7 @@ version = "0.2.0"
 dependencies = [
  "glam 0.34.2",
  "inventory",
+ "libm",
  "ponko_ecs",
  "serde",
  "serde_json",
@@ -4177,6 +4179,7 @@ dependencies = [
  "meshopt",
  "naga",
  "ponko_aseprite",
+ "ponko_base",
  "ponko_image_diff",
  "proc-macro2",
  "quote",

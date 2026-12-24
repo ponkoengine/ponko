@@ -324,6 +324,24 @@ fn jump(ctx: &mut Ctx, player: Entity) {
 - Tiles can be ledges too, from code and from Tiled and LDtk:
   [Solid tiles and ledges](tiles.md#solid-tiles-and-ledges).
 
+## What things are made of
+
+`ctx.surface(&hit)` says what a query hit, for its sound and its dust, and
+`character.ground` has the `surface` under its feet. An entity says it with
+`Surface::new("wood")`, for all that is attached to it too, and the solid tiles
+of a level with their class in Tiled. It is `""` if nobody said.
+
+```rust
+# use ponko::prelude::*;
+fn step(hero: &d2::Character) -> Option<&'static str> {
+    Some(match hero.ground?.surface.as_str() {
+        "grass" => "sounds/rustle.ogg",
+        _ => "sounds/step.ogg",
+    })
+}
+# let _ = step;
+```
+
 ## Collision layers
 
 What is a wall, what is a bullet, and which of them touch? Name the layers
@@ -470,7 +488,8 @@ The physics step adds gravity to `velocity.y` and moves it:
 - It rides platforms that move, and keeps their speed when it leaves them.
 - It stands on [one-way platforms](#one-way-platforms), and
   `ctx.physics.drop_through(hero)` lets it down.
-- `grounded`, `ground` (the entity it stands on) and `wall` (-1 left, 1
+- `grounded`, `ground` (the `entity` it stands on, its `normal` and its
+  [`surface`](#what-things-are-made-of)) and `wall` (-1 left, 1
   right) say what it touches. `landed` and `jumped` are true for one tick: the
   moment for a sound.
 - `jump` forgives the timing: it works a moment after running off a ledge
@@ -627,7 +646,9 @@ gives bodies a push:
   shape sinks into each collider it overlaps, and the way out.
 
 Every query takes a `d2::QueryFilter` (C++ `ponko::filter2d`):
-`.exclude(e)` looks through one entity (the one asking), `.layers(["wall"])`
+`.exclude(e)` looks through an entity (the one asking) and `.exclude_tree(e)`
+through all that is attached to it as well (the gun in their hand); each adds
+one, up to eight. `.layers(["wall"])`
 sees only what is on these [layers](#collision-layers), and `.with_sensors()`
 sees sensors too (they're skipped by default). Lists go into a `Vec` you keep,
 so queries don't allocate. The C and C++ `cast_ray`, `entities_at` and
@@ -725,8 +746,8 @@ The same start gives the same result, tick after tick, on one machine: the
 physics step runs inside the [simulation clock](sim-clock.md) with a fixed
 time step. For bit-identical results across different CPUs and operating
 systems (lockstep multiplayer, replays), use the `physics-determinism`
-feature instead, which turns on rapier's cross-platform determinism at a
-small speed cost.
+feature instead, which costs a little speed. [What it
+covers](determinism.md#between-a-mac-and-a-pc).
 
 Bodies cost only where they exist: entities without a `RigidBody` are never
 looked at, so the million-entity paths stay as fast as before. Compared with
