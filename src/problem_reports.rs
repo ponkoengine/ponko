@@ -5,9 +5,9 @@
 //!
 //! See [Problem reports](https://ponko.dev/guide/problem-reports.html) in the guide.
 //!
-//! **Maturity: experimental**, from the guide chapter `problem-reports.md`. Game: none. Tests:
-//! `tests/problem_reports.rs`. Platforms: macOS, headless (one run by hand). Graphics: not
-//! involved. Missing: a reference game that uses it, and runs in a browser and on the other systems.
+//! **Maturity: experimental**, from the guide chapter `problem-reports.md`. Game: `ember_hop` (F8). Tests:
+//! `tests/problem_reports.rs`. Platforms: macOS, headless and drawn without a window (one run by
+//! hand). Graphics: Metal. Missing: runs in a browser and on the other systems.
 //!
 //! The engine sends nothing. The player sees what is in the file and leaves
 //! out what they like; [`ProblemReports::send_button`] adds a button that
@@ -49,6 +49,7 @@ const PICTURE_FRAMES: u32 = 10;
 const WORDS: usize = 2000;
 const VERSION: u64 = 1;
 
+type Opened = Arc<dyn Fn(&mut Ctx) + std::marker::Send + Sync>;
 type Send = Arc<dyn Fn(&mut Ctx, &ProblemReport) + std::marker::Send + Sync>;
 
 /// How the player reports a problem: the setting of
@@ -67,6 +68,7 @@ pub struct ProblemReports {
     key: Option<Key>,
     game_version: Option<String>,
     send: Option<(String, Send)>,
+    opened: Option<Opened>,
 }
 
 impl std::fmt::Debug for ProblemReports {
@@ -75,6 +77,7 @@ impl std::fmt::Debug for ProblemReports {
             .field("key", &self.key)
             .field("game_version", &self.game_version)
             .field("send_button", &self.send.as_ref().map(|s| &s.0))
+            .field("when_opened", &self.opened.is_some())
             .finish()
     }
 }
@@ -131,6 +134,24 @@ impl ProblemReports {
         send: impl Fn(&mut Ctx, &ProblemReport) + std::marker::Send + Sync + 'static,
     ) -> Self {
         self.send = Some((label.into(), Arc::new(send)));
+        self
+    }
+
+    /// What the game does after a [`load_world`](Ctx::load_world) of its own,
+    /// such as making the level that its saves leave out: `ponko open-report`
+    /// needs it too, when the world of the report is there.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// use ponko::problem_reports::ProblemReports;
+    /// fn put_the_level_around_it(ctx: &mut Ctx) {
+    ///     // ctx.spawn_level(...), as after the game's own ctx.load_world(...)
+    /// #   let _ = ctx;
+    /// }
+    /// let reports = ProblemReports::on_key(Key::F8).when_opened(put_the_level_around_it);
+    /// ```
+    pub fn when_opened(mut self, then: impl Fn(&mut Ctx) + std::marker::Send + Sync + 'static) -> Self {
+        self.opened = Some(Arc::new(then));
         self
     }
 }
@@ -260,10 +281,10 @@ impl Ctx {
 /// Goes to the moment of the report `ponko open-report` names, before the
 /// first frame's systems.
 pub(crate) fn open_wanted(ctx: &mut Ctx) {
-    let Some(path) = ctx.problems.as_mut().and_then(|running| running.open.take()) else {
-        return;
-    };
-    match open(ctx, &path) {
+    let Some(running) = &mut ctx.problems else { return };
+    let Some(path) = running.open.take() else { return };
+    let opened = running.config.as_ref().and_then(|c| c.opened.clone());
+    match open(ctx, &path, opened.as_ref()) {
         Ok(about) => ponko_base::say!(Info, "{about}"),
         Err(e) => ponko_base::say!(Error, "can't open the report: {e}"),
     }
@@ -479,7 +500,7 @@ fn file_name(game: &str) -> String {
 }
 
 /// Goes to the moment of the report `path`, which may come from anyone.
-fn open(ctx: &mut Ctx, path: &Path) -> Result<String, Error> {
+fn open(ctx: &mut Ctx, path: &Path, opened: Option<&Opened>) -> Result<String, Error> {
     let files = zip::read(path)?;
     let json = |name: &str| -> Result<Option<Value>, Error> {
         let Some((_, bytes)) = files.iter().find(|f| f.0 == name) else {
@@ -516,6 +537,9 @@ fn open(ctx: &mut Ctx, path: &Path) -> Result<String, Error> {
                 }
             });
             ctx.go_to(&world)?;
+            if let Some(opened) = opened {
+                opened(ctx);
+            }
         }
         None => about.push_str(" (it has no world, so the game starts as always)"),
     }

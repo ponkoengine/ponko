@@ -6,6 +6,7 @@ use std::process::Command;
 use std::sync::{Arc, Mutex};
 
 use ponko::d2::Transform;
+use ponko::device::Device;
 use ponko::prelude::*;
 use ponko::problem_reports::{ENV_OPEN, FOLDER, ProblemReport, ProblemReports};
 use ponko::ui::UiAccessAction;
@@ -23,6 +24,8 @@ fn crab_quest(dir: &Path) -> Game {
 #[derive(Component, serde::Serialize, serde::Deserialize, Default)]
 struct Note(String);
 
+struct Opened;
+
 fn temp_dir(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("ponko-problem-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -32,6 +35,13 @@ fn temp_dir(name: &str) -> std::path::PathBuf {
 fn press(ctx: &mut Ctx, name: &str) {
     let node = ctx.ui.find(name).unwrap_or_else(|| panic!("{name} is shown"));
     ctx.ui.push_access_action(UiAccessAction::Activate(node));
+}
+
+/// Everything in the dialog has its room, is readable and can be reached.
+fn fits(ctx: &Ctx) {
+    let dialog = ctx.ui.top_screen().expect("a dialog is open");
+    let flaws = ctx.ui.check(dialog, &Device::STEAM_DECK.limits());
+    assert!(flaws.is_empty(), "{flaws:?}");
 }
 
 /// Plays until the report is made; `wants` switches parts of it.
@@ -55,10 +65,14 @@ fn report(dir: &Path, wants: fn(&mut Ctx)) -> ProblemReport {
                     assert!(ctx.time.is_paused(), "the question stops the game");
                     let words = ctx.ui.find("ponko.report.words").unwrap();
                     ctx.ui.set_text(words, "I fell through the floor");
+                    fits(ctx);
                     wants(ctx);
                 }
                 10 => press(ctx, "ponko.report.make"),
-                13 => press(ctx, "ponko.report.send"),
+                13 => {
+                    fits(ctx);
+                    press(ctx, "ponko.report.send");
+                }
                 16 => press(ctx, "ponko.report.back"),
                 19 => assert!(!ctx.time.is_paused(), "the game goes on"),
                 _ => {}
@@ -109,9 +123,17 @@ fn a_player_makes_a_file_and_the_game_goes_to_its_moment() {
 #[test]
 #[ignore = "started by the test above"]
 fn the_game_that_opens_a_report() {
-    let mut world = crab_quest(&temp_dir("open")).run_headless_with(1, |ctx| {
-        ctx.world.reflect::<Note>();
+    // What the game does after a load of its own.
+    let reports = ProblemReports::from_the_menu().when_opened(|ctx| {
+        assert_eq!(ctx.world.query::<&Note>().iter().count(), 1, "the world is there");
+        ctx.world.insert_resource(Opened);
     });
+    let mut world = crab_quest(&temp_dir("open"))
+        .problem_reports(reports)
+        .run_headless_with(1, |ctx| {
+            ctx.world.reflect::<Note>();
+        });
+    assert!(world.get_resource::<Opened>().is_some());
     let mut found = Vec::new();
     world
         .query::<(&Transform, &Note)>()

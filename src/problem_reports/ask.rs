@@ -8,6 +8,11 @@ use crate::text::TextAlign;
 use crate::texture::Texture;
 use crate::ui::{UiId, UiLayout};
 
+/// The dialogs' edge.
+const PADDING: f32 = 16.0;
+/// The title, the text field, two lines, four switches and the buttons.
+const ROWS: f32 = 34.0 + 40.0 + 2.0 * 24.0 + 4.0 * 26.0 + 40.0;
+
 /// "What went wrong?"
 pub(super) struct Question {
     root: UiId,
@@ -29,9 +34,9 @@ pub(super) enum Answer {
 }
 
 /// A dialog's root, at most `width` by `height`.
-fn dialog(ctx: &mut Ctx, width: f32, height: f32) -> UiId {
+fn dialog(ctx: &mut Ctx, width: f32, height: f32, gap: f32) -> UiId {
     let size = vec2(width, height).min(ctx.window_size() - vec2(16.0, 16.0));
-    let layout = UiLayout::centered(size.x, size.y).padding(20.0).gap(10.0);
+    let layout = UiLayout::centered(size.x, size.y).padding(PADDING).gap(gap);
     let background = ctx.ui.theme().panel;
     ctx.ui
         .root()
@@ -50,12 +55,18 @@ impl Question {
                 image.width() as f32 / image.height() as f32,
             ))
         });
-        let room = (ctx.window_size().y - 380.0).clamp(0.0, 220.0);
-        let root = dialog(ctx, 620.0, if shown.is_some() { 360.0 + room } else { 350.0 });
+        // What the picture gets: what the rows leave of the window.
+        let insets = ctx.window.safe_insets();
+        let high = ctx.window_size().y - insets.top - insets.bottom - 16.0;
+        let gap = if high < 400.0 { 4.0 } else { 10.0 };
+        let rows = 2.0 * PADDING + ROWS + 8.0 * gap;
+        let room = (high - rows - gap).clamp(0.0, 220.0);
+        let with_picture = shown.is_some() && room > 60.0;
+        let root = dialog(ctx, 620.0, if with_picture { rows + gap + room } else { rows }, gap);
         let ui = &mut ctx.ui;
         ui.title(root, "What went wrong?").layout(UiLayout::row(34.0));
         if let Some((texture, wide)) = shown
-            && room > 60.0
+            && with_picture
         {
             ui.image(root, texture).layout(UiLayout::fixed(room * wide, room));
         }
@@ -152,7 +163,7 @@ pub(super) struct Finished {
 
 impl Finished {
     pub(super) fn open(ctx: &mut Ctx, report: &ProblemReport, send: Option<&str>) -> Self {
-        let root = dialog(ctx, 620.0, 190.0);
+        let root = dialog(ctx, 620.0, 2.0 * PADDING + 34.0 + 28.0 + 40.0 + 2.0 * 10.0, 10.0);
         let (title, about) = if report.path.is_some() {
             ("The file is made", report.name.as_str())
         } else if cfg!(target_arch = "wasm32") {

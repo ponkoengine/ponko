@@ -1,9 +1,9 @@
 # Problem reports
 
-> **Maturity: [experimental](maturity.md).** Game: none. Tests:
-> `tests/problem_reports.rs`. Platforms: macOS, headless (one run by hand).
-> Graphics: not involved. Missing: a reference game that uses it, and runs in
-> a browser and on the other systems.
+> **Maturity: [experimental](maturity.md).** Game: `ember_hop` (F8). Tests:
+> `tests/problem_reports.rs`. Platforms: macOS, headless and drawn without a
+> window (one run by hand). Graphics: Metal. Missing: runs in a browser and on
+> the other systems.
 
 Most problems aren't crashes: "I fell through the floor", "the shop is
 empty". With problem reports a tester presses a key at that moment, writes a
@@ -80,7 +80,10 @@ ponko open-report crab-quest-report-2026-12-23_14-03-07.zip
 ```
 
 This builds the game, starts it with the world of the report, and prints what
-the player wrote. Your own saves stay as they are. Use the code of the
+the player wrote. Your own saves stay as they are. If your game does something
+after its own `ctx.load_world`, such as spawning the level its saves leave out,
+name that function in `ProblemReports::when_opened(…)` too: otherwise the player
+stands in an empty world here. Use the code of the
 version in the report if it differs much from yours: a world that doesn't fit
 the components says so and the game starts as always.
 
