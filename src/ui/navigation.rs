@@ -741,7 +741,7 @@ impl Ui {
         let stick = input.keys_held.right_stick;
         if stick.length() > SCROLL_DEAD_ZONE
             && let Some(area) = self.scrolling_area(self.focus)
-            && let Some(n) = self.nodes[area.slot()].as_mut()
+            && let Some(n) = self.nodes.get_mut(area.slot())
         {
             n.scroll += stick * SCROLL_SPEED * self.widgets.dt;
             n.scroll = n.scroll.clamp(Vec2::ZERO, n.max_scroll);

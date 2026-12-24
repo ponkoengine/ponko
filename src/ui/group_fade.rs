@@ -177,9 +177,9 @@ impl Ctx {
         if ui.fade_groups.is_empty() {
             return false;
         }
-        let mut groups = std::mem::take(&mut ui.fade_groups);
+        let mut groups = std::mem::take(&mut *ui.fade_groups.quiet());
         groups.retain(|&g| ui.node(g).is_some());
-        ui.fade_groups = groups;
+        *ui.fade_groups.quiet() = groups;
         let state = &mut self.ui_state.fade;
         state.layers.clear();
         state.list_of.clear();
@@ -241,7 +241,7 @@ impl Ctx {
             }
             let id = ui.visible[order];
             let of = state.layers[list - 1].opacity;
-            if let Some(n) = ui.node_mut(id) {
+            if let Some(n) = ui.node_quiet(id) {
                 state.saved.push((id, n.motion.xf.opacity));
                 n.motion.xf.opacity = (n.motion.xf.opacity / of).min(1.0);
             }
@@ -369,7 +369,7 @@ impl Ctx {
         }
         state.next_slot += state.layers.len();
         for &(id, opacity) in &state.saved {
-            if let Some(n) = ui.node_mut(id) {
+            if let Some(n) = ui.node_quiet(id) {
                 n.motion.xf.opacity = opacity;
             }
         }
