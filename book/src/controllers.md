@@ -224,60 +224,76 @@ again, and a new pad takes the lowest slot nobody is waiting for (a waiting
 slot is only given away when no other is free). So "pad 2 ran out of
 battery" doesn't reshuffle everyone.
 
-Players are separate from slots, so a game decides who plays with what:
+Players are separate from slots. `ctx.input.join(4)` lets up to four people in:
+Start on a controller, the space bar for the left half of the keyboard, Enter for
+the right half. Bind the actions once, as for one player, and ask for each
+player's share with `ctx.input.player(n)`:
 
 ```rust
 # use ponko::prelude::*;
-use ponko::input::{GamepadButton, InputDevice};
+# #[derive(Component)] struct PlayerIndex(usize);
+# #[derive(Component, Default)] struct Walker { wish: Vec2, jump: bool }
+fn setup(ctx: &mut Ctx) {
+    let mut map = ActionMap::default();
+    map.move2d("move");
+    map.button("jump", (Key::Space, Key::Enter, GamepadButton::South));
+    ctx.input.set_actions(map);
+}
 
-fn join_screen(ctx: &mut Ctx) {
-    // "Press Start to join": a pad no player holds.
-    if let (Some(pad), Some(player)) = (ctx.input.join_pressed(GamepadButton::Start), ctx.input.free_player()) {
-        ctx.input.assign_player(player, InputDevice::Gamepad(pad));
-    }
-    if ctx.input.key_pressed(Key::Enter) && ctx.input.player_of(InputDevice::KeyboardMouse).is_none() {
-        if let Some(player) = ctx.input.free_player() {
-            ctx.input.assign_player(player, InputDevice::KeyboardMouse);
-        }
-    }
-    for player in 0..ponko::input::MAX_PLAYERS {
-        if ctx.input.player_device(player).is_some() && !ctx.input.player_connected(player) {
-            // "Player {player + 1}: reconnect your controller"
-        }
+fn join(ctx: &mut Ctx) {
+    if let Some(player) = ctx.input.join(4) {
+        ctx.commands.spawn((d2::Transform::default(), PlayerIndex(player), Walker::default()));
     }
 }
-# Game::new("t", 1, 1).sim_system(join_screen).run_headless(1);
+
+fn walk(ctx: &mut Ctx) {
+    for (walker, player) in ctx.world.query::<(&mut Walker, &PlayerIndex)>().iter() {
+        let input = ctx.input.player(player.0);
+        walker.wish = input.action_axis2("move");
+        walker.jump = input.action_pressed("jump");
+    }
+}
+
+fn hint(ctx: &mut Ctx) {
+    // This player's own keys or buttons: "Space", "Enter", "A".
+    let jump = ctx.input.player(1).action_glyphs("jump");
+    ctx.gfx.draw_text(&format!("{jump} jumps"), vec2(20.0, 20.0), 20.0, Color::WHITE);
+}
+# Game::new("t", 1, 1).setup(setup).system(join).sim_system(walk).system(hint).run_headless(1);
 ```
 
-A player keeps a pad while it is unplugged and when it comes back.
-`ctx.input.action_glyphs_for("jump", device)` gives a player's own prompts.
+- `ctx.input.action_pressed("jump")` without a player is still anybody's.
+- A player without a device does nothing. One whose controller is unplugged lets
+  go of everything, `player(n).connected()` is false, and the controller is theirs
+  again when it comes back.
+- The press that joins doesn't also jump: a button already held then is down, not
+  pressed.
+- The left half of a keyboard has W, A, S, D, Q, E, F, space and the left Shift, the
+  right one the arrows, Enter, the right Shift and the right Control. Give an
+  action a key in each. A player on a half can't use the mouse.
+- `ctx.input.assign_player(n, InputDevice::KeyboardMouse)` gives someone all of the
+  keyboard and the mouse, and `unassign_player(n)` lets them go.
+- Fingers, joysticks and on-screen buttons belong to player 0.
+- `ctx.input.rumble_player(n, rumble)` shakes their controller only.
+
+One player may want other buttons. `map.for_player(1).button("jump", GamepadButton::East)`,
+or `ctx.input.set_player_action(1, "jump", action)` on a rebinding page, changes
+it for them alone, and it is saved with the rest.
+
+An inventory that belongs to one player: `ctx.ui.set_screen_player(screen, 1)`, and
+only their device moves the focus in it. The `split_screen` example has all of it.
+In C++: `ctx.player(1).action_pressed("jump")`.
 
 ### Which pad a binding reads
 
-The `pad` of a gamepad binding is a `GamepadSelector`:
+A gamepad binding reads every controller (`GamepadSelector::Any`), so in a game for
+one another controller works right away, and `player(n)` takes that player's.
+`Action::for_pad` is for the special cases: `pad.into()` reads one slot, and nothing
+once that device is gone, and `GamepadSelector::Player(n)` the controller of one
+player, also without `player(n)`. Don't bind a single-player game to slot 0: a
+second controller gets another slot, and who swaps to it has no input.
 
-| Game | `pad` | Reads |
-|---|---|---|
-| Single-player | `GamepadSelector::Any` | every connected pad, so another controller works right away |
-| Local multiplayer | `GamepadSelector::Player(n)` | the pad `assign_player` gave player `n` |
-| Its own rules | `pad.into()` | one slot, and nothing once that device is gone |
-
-Don't bind a single-player game to slot 0: a second controller gets another
-slot, and the player who swaps to it has no input. For per-player actions,
-write the bindings once and install a copy per player with `Action::for_pad`:
-
-```rust
-# use ponko::prelude::*;
-# fn setup(ctx: &mut Ctx) {
-let jump = Action::button(GamepadButton::South);
-ctx.input.set_action("jump.p1", jump.for_pad(GamepadSelector::Player(0)));
-ctx.input.set_action("jump.p2", jump.for_pad(GamepadSelector::Player(1)));
-# }
-# Game::new("t", 1, 1).run_headless_with(0, setup);
-```
-
-A button already held when a pad is assigned is down but not pressed, so the
-press that joins doesn't also jump. In C the `pad` of a `PonkoActionBinding`
+In C the `pad` of a `PonkoActionBinding`
 is a slot, `PONKO_PAD_ANY` or `PONKO_PAD_PLAYER + n`; in C++ pass
 `ponko::any_gamepad` or `ponko::player_gamepad(n)` to `action_binding::button`,
 `axis` and `stick`, or to `action::for_pad`.

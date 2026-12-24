@@ -910,6 +910,13 @@ struct State {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ActionMap {
     bindings: BTreeMap<String, Action>,
+    /// What single players bound otherwise ([`for_player`](Self::for_player)).
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "known_players"
+    )]
+    players: BTreeMap<usize, BTreeMap<String, Action>>,
     // Runtime state lives in `states`, one slot per name ever installed (an
     // `ActionId` is the slot). `order` is the slot of each binding, in
     // `bindings` order, so refreshing needs no name lookups.
@@ -919,11 +926,24 @@ pub struct ActionMap {
     states: Vec<State>,
     #[serde(skip)]
     order: Vec<u32>,
+    /// Each player's own state of every action, by slot; empty until they
+    /// hold a device.
+    #[serde(skip)]
+    own: [Vec<State>; MAX_PLAYERS],
+}
+
+/// A saved map's players, without numbers no player can have.
+fn known_players<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<BTreeMap<usize, BTreeMap<String, Action>>, D::Error> {
+    let mut players = BTreeMap::<usize, BTreeMap<String, Action>>::deserialize(d)?;
+    players.retain(|&player, _| player < MAX_PLAYERS);
+    Ok(players)
 }
 // Compare persistent configuration, not cached edges or context-local ids.
 impl PartialEq for ActionMap {
     fn eq(&self, other: &Self) -> bool {
-        self.bindings == other.bindings
+        self.bindings == other.bindings && self.players == other.players
     }
 }
 impl ActionMap {
@@ -983,7 +1003,40 @@ impl ActionMap {
         self.bindings.insert(name.clone(), action);
         self.sync();
         let slot = self.slots[&name] as usize;
-        self.states[slot] = State::default();
+        self.forget(slot);
+    }
+    /// Starts one action's state again, for everybody.
+    fn forget(&mut self, slot: usize) {
+        for states in std::iter::once(&mut self.states).chain(&mut self.own) {
+            if let Some(state) = states.get_mut(slot) {
+                *state = State::default();
+            }
+        }
+    }
+    /// The bindings of one player (from 0) on a shared screen, to change
+    /// some of them for that player only. Without this every player has the
+    /// same, each on [their own device](crate::input::Input::assign_player).
+    /// They are saved with the rest.
+    /// ```
+    /// # use ponko::prelude::*;
+    /// let mut map = ActionMap::default();
+    /// map.button("jump", (Key::Space, GamepadButton::South));
+    /// map.for_player(1).button("jump", GamepadButton::East);
+    /// ```
+    pub fn for_player(&mut self, player: usize) -> PlayerActions<'_> {
+        PlayerActions { map: self, player }
+    }
+    /// What `name` is bound to for one player: their own bindings, or
+    /// everybody's.
+    /// ```
+    /// # use ponko::prelude::*;
+    /// let mut map = ActionMap::default();
+    /// map.button("jump", Key::Space);
+    /// assert!(map.player_action(3, "jump").is_some());
+    /// ```
+    pub fn player_action(&self, player: usize, name: &str) -> Option<&Action> {
+        let own = self.players.get(&player).and_then(|own| own.get(name));
+        own.or_else(|| self.get(name))
     }
     /// Remove a binding.
     /// ```
@@ -993,8 +1046,12 @@ impl ActionMap {
     /// ```
     pub fn remove(&mut self, name: &str) {
         self.bindings.remove(name);
+        self.players.retain(|_, own| {
+            own.remove(name);
+            !own.is_empty()
+        });
         if let Some(&slot) = self.slots.get(name) {
-            self.states[slot as usize] = State::default();
+            self.forget(slot as usize);
         }
         self.sync();
     }
@@ -1110,220 +1167,446 @@ impl ActionMap {
     pub(crate) fn prepare_after(&mut self, old: &ActionMap) {
         self.slots = old.slots.clone();
         self.states = vec![State::default(); old.states.len()];
+        self.own = Default::default();
         self.sync();
     }
-    /// The bindings of the action in state slot `slot` (an `ActionId`).
-    pub(crate) fn binding_at(&self, slot: usize) -> Option<&Action> {
+    /// The bindings of the action in state slot `slot` (an `ActionId`), for
+    /// everybody or for one player.
+    pub(crate) fn binding_at(&self, slot: usize, player: Option<usize>) -> Option<&Action> {
         let i = self.order.iter().position(|&o| o as usize == slot)?;
-        self.bindings.values().nth(i)
+        let (name, action) = self.bindings.iter().nth(i)?;
+        let own = player.and_then(|p| self.players.get(&p)?.get(name));
+        Some(own.unwrap_or(action))
     }
     /// Clears one action's edges, so changing its bindings fires none.
     pub(crate) fn clear_edges(&mut self, name: &str) {
         if let Some(&slot) = self.slots.get(name) {
-            self.states[slot as usize].button.clear_edges();
+            for states in std::iter::once(&mut self.states).chain(&mut self.own) {
+                if let Some(state) = states.get_mut(slot as usize) {
+                    state.button.clear_edges();
+                }
+            }
         }
+    }
+    /// Everybody's states and each player's.
+    fn all_states(&mut self) -> impl Iterator<Item = &mut State> {
+        self.states.iter_mut().chain(self.own.iter_mut().flatten())
     }
     /// Frame systems have seen the edges.
     pub(crate) fn end_frame(&mut self) {
-        for s in &mut self.states {
+        for s in self.all_states() {
             s.button.end_frame();
         }
     }
     /// Simulation systems have seen the edges.
     pub(crate) fn end_tick(&mut self) {
-        for s in &mut self.states {
+        for s in self.all_states() {
             s.button.end_tick();
         }
     }
     /// The simulation is paused ([`Button::paused`]).
     pub(crate) fn paused(&mut self) {
-        for s in &mut self.states {
+        for s in self.all_states() {
             s.button.paused();
         }
     }
-    /// The UI used a press or release of the buttons `used` names.
-    pub(crate) fn taken(&mut self, used: impl Fn(&ButtonBinding) -> bool) {
-        for (action, &slot) in self.bindings.values().zip(&self.order) {
-            if let Action::Button(bindings) = action
-                && bindings.iter().any(&used)
-            {
+    /// The UI used a press or release of the buttons `used` names, on the
+    /// device of one player or on any.
+    pub(crate) fn taken(&mut self, players: &Players, used: impl Fn(&ButtonBinding, Option<InputDevice>) -> bool) {
+        for ((name, action), &slot) in self.bindings.iter().zip(&self.order) {
+            let own = |player: usize| self.players.get(&player).and_then(|own| own.get(name));
+            let uses = |action: &Action, device| action.buttons().iter().any(|b| used(b, device));
+            if uses(action, None) || (0..MAX_PLAYERS).any(|p| own(p).is_some_and(|a| uses(a, players[p]))) {
                 self.states[slot as usize].button.taken();
+            }
+            for (player, states) in self.own.iter_mut().enumerate() {
+                if let Some(state) = states.get_mut(slot as usize)
+                    && uses(own(player).unwrap_or(action), players[player])
+                {
+                    state.button.taken();
+                }
             }
         }
     }
+    /// The states `player` reads: everybody's for `None`.
     #[inline]
-    pub(crate) fn down(&self, action: impl ActionRef, reader: Reader) -> bool {
-        action
-            .slot(self)
-            .is_some_and(|i| self.states[i].button.down_for(reader))
+    fn states_of(&self, player: Option<usize>) -> &[State] {
+        match player {
+            None => &self.states,
+            Some(player) => self.own.get(player).map_or(&[], |states| states),
+        }
     }
     #[inline]
-    pub(crate) fn pressed(&self, action: impl ActionRef, reader: Reader) -> bool {
-        action
-            .slot(self)
-            .is_some_and(|i| self.states[i].button.edge(reader).pressed)
+    fn state(&self, action: impl ActionRef, player: Option<usize>) -> Option<&State> {
+        self.states_of(player).get(action.slot(self)?)
     }
     #[inline]
-    pub(crate) fn released(&self, action: impl ActionRef, reader: Reader) -> bool {
-        action
-            .slot(self)
-            .is_some_and(|i| self.states[i].button.edge(reader).released)
+    pub(crate) fn down(&self, action: impl ActionRef, player: Option<usize>, reader: Reader) -> bool {
+        self.state(action, player).is_some_and(|s| s.button.down_for(reader))
     }
     #[inline]
-    pub(crate) fn axis_value(&self, action: impl ActionRef) -> f32 {
-        action.slot(self).map_or(0.0, |i| self.states[i].axis)
+    pub(crate) fn pressed(&self, action: impl ActionRef, player: Option<usize>, reader: Reader) -> bool {
+        self.state(action, player)
+            .is_some_and(|s| s.button.edge(reader).pressed)
     }
     #[inline]
-    pub(crate) fn axis2_value(&self, action: impl ActionRef) -> Vec2 {
-        action.slot(self).map_or(Vec2::ZERO, |i| self.states[i].axis2)
+    pub(crate) fn released(&self, action: impl ActionRef, player: Option<usize>, reader: Reader) -> bool {
+        self.state(action, player)
+            .is_some_and(|s| s.button.edge(reader).released)
     }
-    /// Reads the devices. With `new_players`, a pad just changed hands: what
-    /// is held on it is held, not pressed.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn refresh(
-        &mut self,
-        keys: &ButtonStates<{ Key::COUNT }>,
-        mouse: &ButtonStates<{ MouseButton::COUNT }>,
-        pads: &[PadState; MAX_GAMEPADS],
-        touch: &TouchState,
-        joysticks: &Joysticks,
-        players: &Players,
-        new_players: bool,
-    ) {
-        let key = |k: Key| f32::from(keys.down[k as usize]);
-        let pads = |from: GamepadSelector| {
-            let numbered = pads.iter().zip(0..);
-            numbered.filter_map(move |(s, slot)| from.matches(Gamepad(slot), players).then_some(s))
-        };
-        let pad_button = |from, b: GamepadButton| f32::from(pads(from).any(|s| s.buttons.down[b as usize]));
-        let matching = |device: JoystickSelector| joysticks.connected().filter(move |(_, info)| device.matches(info));
-        for (action, &slot) in self.bindings.values().zip(&self.order) {
-            let s = &mut self.states[slot as usize];
-            match action {
-                Action::Button(bindings) => {
-                    let held = |reader| {
-                        bindings.iter().any(|b| match *b {
-                            ButtonBinding::Key(k) => keys.down_for(k as usize, reader),
-                            ButtonBinding::Mouse(b) => mouse.down_for(b as usize, reader),
-                            ButtonBinding::Gamepad { pad, button } => {
-                                pads(pad).any(|s| s.buttons.down_for(button as usize, reader))
-                            }
-                            ButtonBinding::Gesture(g) => touch.down(g, reader),
-                            ButtonBinding::Joystick { device, button } => matching(device)
-                                .any(|(state, _)| state.buttons.get(button).is_some_and(|button| button.down())),
-                            ButtonBinding::JoystickHat { device, hat, direction } => matching(device)
-                                .any(|(state, _)| state.hats.get(hat).is_some_and(|&value| direction.matches(value))),
-                        }) || touch.zones_for(slot).any(|z| z.held())
-                    };
-                    let down = held(Reader::Frame);
-                    if new_players && down {
-                        s.button.hold();
-                    } else {
-                        s.button.set_both(down, down && held(Reader::Tick));
-                    }
+    #[inline]
+    pub(crate) fn axis_value(&self, action: impl ActionRef, player: Option<usize>) -> f32 {
+        self.state(action, player).map_or(0.0, |s| s.axis)
+    }
+    #[inline]
+    pub(crate) fn axis2_value(&self, action: impl ActionRef, player: Option<usize>) -> Vec2 {
+        self.state(action, player).map_or(Vec2::ZERO, |s| s.axis2)
+    }
+    /// Reads the devices: every action for everybody, and for each player
+    /// that holds a device. With `new_players`, a device just changed hands:
+    /// what is held on it is held, not pressed.
+    pub(crate) fn refresh(&mut self, devices: &Devices<'_>, new_players: bool) {
+        for ((name, action), &slot) in self.bindings.iter().zip(&self.order) {
+            let mut reading = devices.read(action, slot, Who::Everybody);
+            for (&player, own) in &self.players {
+                if let (Some(action), Some(device)) = (own.get(name), devices.players[player]) {
+                    reading = reading.or(devices.read(action, slot, Who::Player(player, device, true)));
                 }
-                Action::Axis(bindings) => {
-                    s.axis = 0.0;
-                    for b in bindings {
-                        let v = match *b {
-                            AxisBinding::Keys { negative, positive } => key(positive) - key(negative),
-                            AxisBinding::Gamepad { pad, axis, deadzone } => pads(pad)
-                                .map(|s| deadzone_value(s.axes[axis as usize], deadzone))
-                                .fold(0.0_f32, |best, v| if v.abs() > best.abs() { v } else { best }),
-                            AxisBinding::Buttons {
-                                pad,
-                                negative,
-                                positive,
-                            } => pad_button(pad, positive) - pad_button(pad, negative),
-                            AxisBinding::Gesture { axis, scale } => finite(touch.axis(axis) * scale),
-                            AxisBinding::Joystick {
-                                device,
-                                axis,
-                                range,
-                                invert,
-                                deadzone,
-                                saturation,
-                            } => matching(device)
-                                .filter_map(|(state, info)| state.axes.get(axis).filter(|_| axis < info.axes))
-                                .map(|&raw| joystick_axis_value(raw, range, invert, deadzone, saturation))
-                                .fold(
-                                    0.0_f32,
-                                    |best, value| if value.abs() > best.abs() { value } else { best },
-                                ),
-                        };
-                        if v.abs() > s.axis.abs() {
-                            s.axis = v;
-                        }
-                    }
-                    // An on-screen stick across, a button as 1.
-                    for zone in touch.zones_for(slot) {
-                        let v = match zone.kind {
-                            ZoneKind::Stick => zone.value.x,
-                            ZoneKind::Button => f32::from(zone.held()),
-                        };
-                        if v.abs() > s.axis.abs() {
-                            s.axis = v;
-                        }
-                    }
-                }
-                Action::Axis2(bindings) => {
-                    s.axis2 = Vec2::ZERO;
-                    for b in bindings {
-                        let v = match *b {
-                            Axis2Binding::Keys { left, right, up, down } => {
-                                Vec2::new(key(right) - key(left), key(down) - key(up)).clamp_length_max(1.0)
-                            }
-                            Axis2Binding::Gamepad { pad, stick, deadzone } => {
-                                let (x, y) = match stick {
-                                    GamepadStick::Left => (GamepadAxis::LeftStickX, GamepadAxis::LeftStickY),
-                                    GamepadStick::Right => (GamepadAxis::RightStickX, GamepadAxis::RightStickY),
-                                };
-                                let v = pads(pad)
-                                    .map(|s| Vec2::new(s.axes[x as usize], s.axes[y as usize]))
-                                    .fold(Vec2::ZERO, |best, v| {
-                                        if v.length_squared() > best.length_squared() {
-                                            v
-                                        } else {
-                                            best
-                                        }
-                                    });
-                                let len = v.length();
-                                if len.is_finite() && len > 0.0 {
-                                    v / len * deadzone_value(len, deadzone)
-                                } else {
-                                    Vec2::ZERO
-                                }
-                            }
-                            Axis2Binding::Buttons {
-                                pad,
-                                left,
-                                right,
-                                up,
-                                down,
-                            } => {
-                                let x = pad_button(pad, right) - pad_button(pad, left);
-                                let y = pad_button(pad, down) - pad_button(pad, up);
-                                Vec2::new(x, y).clamp_length_max(1.0)
-                            }
-                            Axis2Binding::Drag { scale } => {
-                                let v = touch.drag_delta() * scale;
-                                if v.is_finite() { v } else { Vec2::ZERO }
-                            }
-                        };
-                        if v.length_squared() > s.axis2.length_squared() {
-                            s.axis2 = v;
-                        }
-                    }
-                    for zone in touch.zones_for(slot).filter(|z| z.kind == ZoneKind::Stick) {
-                        if zone.value.length_squared() > s.axis2.length_squared() {
-                            s.axis2 = zone.value;
-                        }
-                    }
-                }
+            }
+            self.states[slot as usize].read(reading, new_players);
+        }
+        for (player, states) in self.own.iter_mut().enumerate() {
+            let device = devices.players[player];
+            // Someone who left lets go of everything once.
+            if device.is_none() && states.is_empty() {
+                continue;
+            }
+            states.resize_with(self.states.len(), State::default);
+            let own = self.players.get(&player);
+            for ((name, action), &slot) in self.bindings.iter().zip(&self.order) {
+                let reading = match device {
+                    Some(device) => match own.and_then(|own| own.get(name)) {
+                        Some(action) => devices.read(action, slot, Who::Player(player, device, true)),
+                        None => devices.read(action, slot, Who::Player(player, device, false)),
+                    },
+                    None => Reading::nothing(action),
+                };
+                states[slot as usize].read(reading, new_players);
             }
         }
     }
 }
+
+/// What the devices say now.
+pub(crate) struct Devices<'a> {
+    pub(crate) keys: &'a ButtonStates<{ Key::COUNT }>,
+    pub(crate) mouse: &'a ButtonStates<{ MouseButton::COUNT }>,
+    pub(crate) pads: &'a [PadState; MAX_GAMEPADS],
+    pub(crate) touch: &'a TouchState,
+    pub(crate) joysticks: &'a Joysticks,
+    pub(crate) players: &'a Players,
+}
+
+/// Whose devices count for a reading.
+#[derive(Debug, Clone, Copy)]
+enum Who {
+    Everybody,
+    /// This player, who holds this device; `true` for a binding made for
+    /// them alone, which may use any key of a shared keyboard.
+    Player(usize, InputDevice, bool),
+}
+
+impl Who {
+    fn key(self, key: Key) -> bool {
+        match self {
+            Who::Everybody | Who::Player(_, InputDevice::KeyboardMouse, _) => true,
+            Who::Player(_, InputDevice::KeyboardHalf(half), own) => own || half.has(key),
+            Who::Player(..) => false,
+        }
+    }
+
+    fn mouse(self) -> bool {
+        matches!(self, Who::Everybody | Who::Player(_, InputDevice::KeyboardMouse, _))
+    }
+
+    fn pad(self, pad: Gamepad) -> bool {
+        match self {
+            Who::Everybody => true,
+            Who::Player(_, device, _) => device == InputDevice::Gamepad(pad),
+        }
+    }
+
+    /// Fingers and joysticks belong to nobody's device: the first player has them.
+    fn rest(self) -> bool {
+        matches!(self, Who::Everybody | Who::Player(0, ..))
+    }
+}
+
+/// What an action's sources say together.
+#[derive(Debug, Clone, Copy)]
+enum Reading {
+    /// Held, and held for ticks.
+    Button(bool, bool),
+    Axis(f32),
+    Axis2(Vec2),
+}
+
+impl Reading {
+    fn nothing(action: &Action) -> Self {
+        match action {
+            Action::Button(_) => Self::Button(false, false),
+            Action::Axis(_) => Self::Axis(0.0),
+            Action::Axis2(_) => Self::Axis2(Vec2::ZERO),
+        }
+    }
+
+    /// Both together, as two sources of one action.
+    fn or(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Button(a, b), Self::Button(c, d)) => Self::Button(a || c, b || d),
+            (Self::Axis(a), Self::Axis(b)) if b.abs() > a.abs() => other,
+            (Self::Axis2(a), Self::Axis2(b)) if b.length_squared() > a.length_squared() => other,
+            _ => self,
+        }
+    }
+}
+
+impl State {
+    fn read(&mut self, reading: Reading, new_players: bool) {
+        match reading {
+            Reading::Button(true, _) if new_players => self.button.hold(),
+            Reading::Button(down, in_ticks) => self.button.set_both(down, in_ticks),
+            Reading::Axis(v) => self.axis = v,
+            Reading::Axis2(v) => self.axis2 = v,
+        }
+    }
+}
+
+impl Devices<'_> {
+    /// `action`, whose state slot is `slot`, on the devices `who` has.
+    fn read(&self, action: &Action, slot: u32, who: Who) -> Reading {
+        let key = |k: Key| f32::from(who.key(k) && self.keys.down[k as usize]);
+        let pads = |from: GamepadSelector| {
+            let numbered = self.pads.iter().zip(0..);
+            numbered.filter_map(move |(s, slot)| {
+                (who.pad(Gamepad(slot)) && from.matches(Gamepad(slot), self.players)).then_some(s)
+            })
+        };
+        let pad_button = |from, b: GamepadButton| f32::from(pads(from).any(|s| s.buttons.down[b as usize]));
+        let matching = |device: JoystickSelector| {
+            let connected = self.joysticks.connected();
+            connected.filter(move |(_, info)| who.rest() && device.matches(info))
+        };
+        let zones = || self.touch.zones_for(slot).filter(|_| who.rest());
+        match action {
+            Action::Button(bindings) => {
+                let held = |reader| {
+                    bindings.iter().any(|b| match *b {
+                        ButtonBinding::Key(k) => who.key(k) && self.keys.down_for(k as usize, reader),
+                        ButtonBinding::Mouse(b) => who.mouse() && self.mouse.down_for(b as usize, reader),
+                        ButtonBinding::Gamepad { pad, button } => {
+                            pads(pad).any(|s| s.buttons.down_for(button as usize, reader))
+                        }
+                        ButtonBinding::Gesture(g) => who.rest() && self.touch.down(g, reader),
+                        ButtonBinding::Joystick { device, button } => matching(device)
+                            .any(|(state, _)| state.buttons.get(button).is_some_and(|button| button.down())),
+                        ButtonBinding::JoystickHat { device, hat, direction } => matching(device)
+                            .any(|(state, _)| state.hats.get(hat).is_some_and(|&value| direction.matches(value))),
+                    }) || zones().any(|z| z.held())
+                };
+                let down = held(Reader::Frame);
+                Reading::Button(down, down && held(Reader::Tick))
+            }
+            Action::Axis(bindings) => {
+                let mut most = 0.0_f32;
+                for b in bindings {
+                    let v = match *b {
+                        AxisBinding::Keys { negative, positive } => key(positive) - key(negative),
+                        AxisBinding::Gamepad { pad, axis, deadzone } => pads(pad)
+                            .map(|s| deadzone_value(s.axes[axis as usize], deadzone))
+                            .fold(0.0_f32, |best, v| if v.abs() > best.abs() { v } else { best }),
+                        AxisBinding::Buttons {
+                            pad,
+                            negative,
+                            positive,
+                        } => pad_button(pad, positive) - pad_button(pad, negative),
+                        AxisBinding::Gesture { .. } if !who.rest() => 0.0,
+                        AxisBinding::Gesture { axis, scale } => finite(self.touch.axis(axis) * scale),
+                        AxisBinding::Joystick {
+                            device,
+                            axis,
+                            range,
+                            invert,
+                            deadzone,
+                            saturation,
+                        } => matching(device)
+                            .filter_map(|(state, info)| state.axes.get(axis).filter(|_| axis < info.axes))
+                            .map(|&raw| joystick_axis_value(raw, range, invert, deadzone, saturation))
+                            .fold(
+                                0.0_f32,
+                                |best, value| if value.abs() > best.abs() { value } else { best },
+                            ),
+                    };
+                    if v.abs() > most.abs() {
+                        most = v;
+                    }
+                }
+                // An on-screen stick across, a button as 1.
+                for zone in zones() {
+                    let v = match zone.kind {
+                        ZoneKind::Stick => zone.value.x,
+                        ZoneKind::Button => f32::from(zone.held()),
+                    };
+                    if v.abs() > most.abs() {
+                        most = v;
+                    }
+                }
+                Reading::Axis(most)
+            }
+            Action::Axis2(bindings) => {
+                let mut most = Vec2::ZERO;
+                for b in bindings {
+                    let v = match *b {
+                        Axis2Binding::Keys { left, right, up, down } => {
+                            Vec2::new(key(right) - key(left), key(down) - key(up)).clamp_length_max(1.0)
+                        }
+                        Axis2Binding::Gamepad { pad, stick, deadzone } => {
+                            let (x, y) = match stick {
+                                GamepadStick::Left => (GamepadAxis::LeftStickX, GamepadAxis::LeftStickY),
+                                GamepadStick::Right => (GamepadAxis::RightStickX, GamepadAxis::RightStickY),
+                            };
+                            let v = pads(pad)
+                                .map(|s| Vec2::new(s.axes[x as usize], s.axes[y as usize]))
+                                .fold(Vec2::ZERO, |best, v| {
+                                    if v.length_squared() > best.length_squared() {
+                                        v
+                                    } else {
+                                        best
+                                    }
+                                });
+                            let len = v.length();
+                            if len.is_finite() && len > 0.0 {
+                                v / len * deadzone_value(len, deadzone)
+                            } else {
+                                Vec2::ZERO
+                            }
+                        }
+                        Axis2Binding::Buttons {
+                            pad,
+                            left,
+                            right,
+                            up,
+                            down,
+                        } => {
+                            let x = pad_button(pad, right) - pad_button(pad, left);
+                            let y = pad_button(pad, down) - pad_button(pad, up);
+                            Vec2::new(x, y).clamp_length_max(1.0)
+                        }
+                        Axis2Binding::Drag { .. } if !who.rest() => Vec2::ZERO,
+                        Axis2Binding::Drag { scale } => {
+                            let v = self.touch.drag_delta() * scale;
+                            if v.is_finite() { v } else { Vec2::ZERO }
+                        }
+                    };
+                    if v.length_squared() > most.length_squared() {
+                        most = v;
+                    }
+                }
+                for zone in zones().filter(|z| z.kind == ZoneKind::Stick) {
+                    if zone.value.length_squared() > most.length_squared() {
+                        most = zone.value;
+                    }
+                }
+                Reading::Axis2(most)
+            }
+        }
+    }
+}
+
+/// One player's own bindings in an [`ActionMap`], from
+/// [`ActionMap::for_player`]: what they don't change here stays as it is for
+/// everybody.
+///
+/// ```
+/// # use ponko::prelude::*;
+/// let mut map = ActionMap::default();
+/// map.button("jump", (Key::Space, GamepadButton::South));
+/// map.for_player(1).button("jump", GamepadButton::East);
+/// assert_eq!(map.player_action(1, "jump"), Some(&Action::button(GamepadButton::East)));
+/// assert_eq!(map.player_action(0, "jump"), map.get("jump"));
+/// ```
+#[derive(Debug)]
+pub struct PlayerActions<'a> {
+    map: &'a mut ActionMap,
+    player: usize,
+}
+
+impl PlayerActions<'_> {
+    /// [`ActionMap::button`] for this player.
+    /// ```
+    /// # use ponko::prelude::*;
+    /// ActionMap::default().for_player(1).button("jump", Key::Enter);
+    /// ```
+    pub fn button(&mut self, name: impl Into<String>, sources: impl Bindings<ButtonBinding>) {
+        self.set(name, Action::button(sources));
+    }
+
+    /// [`ActionMap::axis`] for this player.
+    /// ```
+    /// # use ponko::prelude::*;
+    /// ActionMap::default().for_player(1).axis("walk", [Key::J, Key::L]);
+    /// ```
+    pub fn axis(&mut self, name: impl Into<String>, sources: impl Bindings<AxisBinding>) {
+        self.set(name, Action::axis(sources));
+    }
+
+    /// [`ActionMap::axis2`] for this player.
+    /// ```
+    /// # use ponko::prelude::*;
+    /// ActionMap::default().for_player(1).axis2("move", [Key::J, Key::L, Key::I, Key::K]);
+    /// ```
+    pub fn axis2(&mut self, name: impl Into<String>, sources: impl Bindings<Axis2Binding>) {
+        self.set(name, Action::axis2(sources));
+    }
+
+    /// Replaces an action for this player. An action the map doesn't have
+    /// yet is there for the others too, bound to nothing.
+    /// ```
+    /// # use ponko::prelude::*;
+    /// ActionMap::default().for_player(1).set("jump", Action::button(Key::Enter));
+    /// ```
+    pub fn set(&mut self, name: impl Into<String>, action: Action) {
+        if self.player >= MAX_PLAYERS {
+            crate::input::warn_player(self.player);
+            return;
+        }
+        let name = name.into();
+        if !self.map.bindings.contains_key(&name) {
+            let nothing = match action {
+                Action::Button(_) => Action::Button(Vec::new()),
+                Action::Axis(_) => Action::Axis(Vec::new()),
+                Action::Axis2(_) => Action::Axis2(Vec::new()),
+            };
+            self.map.set(name.clone(), nothing);
+        }
+        self.map.players.entry(self.player).or_default().insert(name, action);
+    }
+
+    /// This player's `name` is everybody's again.
+    /// ```
+    /// # use ponko::prelude::*;
+    /// ActionMap::default().for_player(1).reset("jump");
+    /// ```
+    pub fn reset(&mut self, name: &str) {
+        if let Some(own) = self.map.players.get_mut(&self.player) {
+            own.remove(name);
+            if own.is_empty() {
+                self.map.players.remove(&self.player);
+            }
+        }
+    }
+}
+
 fn joystick_axis_value(raw: f32, range: JoystickAxisRange, invert: bool, deadzone: f32, saturation: f32) -> f32 {
     if !(0.0..saturation).contains(&deadzone) || saturation > 1.0 {
         return 0.0;

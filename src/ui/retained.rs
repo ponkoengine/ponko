@@ -924,6 +924,8 @@ pub struct Ui {
     /// generation (see [`SLOT_BITS`]).
     free_ids: Vec<UiId>,
     pub(super) screens: Vec<Screen>,
+    /// The screens that belong to one player.
+    pub(super) screen_players: Vec<(UiId, usize)>,
     /// The HUD roots ([`Ui::show_hud`]), drawn below every screen, bottom first.
     pub(super) huds: Vec<UiId>,
     /// Short messages, over every screen ([`Ui::toast`]).
@@ -1061,6 +1063,7 @@ impl Default for Ui {
             nodes: Vec::new(),
             free_ids: Vec::new(),
             screens: Vec::new(),
+            screen_players: Vec::new(),
             huds: Vec::new(),
             toasts: Default::default(),
             visible: Vec::new(),

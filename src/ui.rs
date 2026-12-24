@@ -187,6 +187,7 @@ mod navigation;
 pub(crate) mod panel3d;
 #[cfg(test)]
 mod pixel_snap_tests;
+mod player;
 mod retained;
 mod retained_draw;
 mod retained_ime;

@@ -5740,6 +5740,11 @@ public:
     void set_screen_transition(id root, const ui::screen_transition& enter, const ui::screen_transition& exit) {
         detail::check(ponko_ctx_ui_set_screen_transition(raw_, target_, root, &enter, &exit));
     }
+    /// Opens screen `root` for one player (from 0) of a shared screen: while it is on top only their device
+    /// moves the focus (Rust `Ui::set_screen_player`). std::nullopt makes it everybody's again.
+    void set_screen_player(id root, std::optional<std::uint32_t> player) {
+        detail::check(ponko_ctx_ui_set_screen_player(raw_, target_, root, player.value_or(UINT32_MAX)));
+    }
     /// The transitions screen `root` comes on and goes off with.
     std::pair<ui::screen_transition, ui::screen_transition> screen_transition(id root) const {
         ui::screen_transition enter{}, exit{};
@@ -6890,6 +6895,10 @@ struct input_device {
     std::uint32_t slot = 0;
     /// The keyboard and mouse.
     static input_device keyboard_mouse() noexcept { return {PONKO_DEVICE_KEYBOARD_MOUSE, 0}; }
+    /// Half of the keyboard, for two players on one: W, A, S, D, Q, E, F, space and the left Shift.
+    static input_device keyboard_left() noexcept { return {PONKO_DEVICE_KEYBOARD_HALF, 0}; }
+    /// The other half: the arrows, Enter, the right Shift and the right Control.
+    static input_device keyboard_right() noexcept { return {PONKO_DEVICE_KEYBOARD_HALF, 1}; }
     /// Gamepad `p`.
     static input_device of(gamepad p) noexcept { return {PONKO_DEVICE_GAMEPAD, p.slot}; }
     /// Whether it is a gamepad (then `gamepad_of()` is it).
@@ -7111,6 +7120,7 @@ class scenario_check {
     friend class input_scenario;
     enum class kind { action, resource, count, ui } kind_;
     std::string name_, pointer_, equals_;
+    std::uint32_t player_ = UINT32_MAX;
     int pressed_ = -1, down_ = -1, released_ = -1;
     std::uint64_t count_ = 0;
     int exists_ = -1, shown_ = -1, focused_ = -1;
@@ -7131,6 +7141,8 @@ public:
         c.count_ = n;
         return c;
     }
+    /// Checks the action for player `n` (from 0) of a shared screen, on their own device.
+    scenario_check& player(std::uint32_t n) { player_ = n; return *this; }
     /// Expects the action was (or wasn't) pressed on this tick.
     scenario_check& pressed(bool expected) { pressed_ = expected ? 1 : 0; return *this; }
     /// Expects the action is (or isn't) held.
@@ -7240,7 +7252,7 @@ public:
     input_scenario& expect(std::uint64_t tick, const scenario_check& c) {
         switch (c.kind_) {
         case scenario_check::kind::action:
-            return step(ponko_input_scenario_expect_action(raw_, tick, c.name_.c_str(), c.pressed_, c.down_, c.released_));
+            return step(ponko_input_scenario_expect_action(raw_, tick, c.name_.c_str(), c.player_, c.pressed_, c.down_, c.released_));
         case scenario_check::kind::resource:
             return step(ponko_input_scenario_expect_resource(raw_, tick, c.name_.c_str(), c.pointer_.c_str(), c.equals_.c_str()));
         case scenario_check::kind::count:
@@ -8678,6 +8690,10 @@ public:
     void set_action(const char* name, const action& a) {
         detail::check(ponko_ctx_set_action(raw_, name, a.kind, a.bindings.data(), a.bindings.size()));
     }
+    /// The same for one player (from 0) of a shared screen; the others keep their bindings.
+    void set_player_action(std::uint32_t player, const char* name, const action& a) {
+        detail::check(ponko_ctx_set_player_action(raw_, player, name, a.kind, a.bindings.data(), a.bindings.size()));
+    }
     /// Everything that went down this frame (keys, mouse buttons, gamepad buttons, and gamepad axes
     /// past `axis_threshold`, 0 for the default of PONKO_PRESS_THRESHOLD), in a fixed order: keys,
     /// mouse, gamepad buttons, axes, touch gestures. What a rebinding screen binds, instead of polling
@@ -9114,6 +9130,47 @@ public:
         std::uint32_t slot = 0; bool has = false; detail::check(ponko_ctx_join_pressed(raw_, b, &slot, &has));
         return has ? std::optional<gamepad>(gamepad{slot}) : std::nullopt;
     }
+    /// One player of a shared screen (ctx::player): the same actions, on their own device only.
+    class player_input {
+        friend class ctx;
+        ctx* ctx_;
+        std::uint32_t player_;
+        player_input(ctx* c, std::uint32_t player) : ctx_(c), player_(player) {}
+        PonkoPlayerAction read(const char* name) const {
+            PonkoPlayerAction a{}; detail::check(ponko_ctx_player_action(ctx_->raw_, player_, name, &a)); return a;
+        }
+    public:
+        /// Whether the player holds action `name`, pressed it, let it go (as ctx::action_down and the others).
+        ///@{
+        bool action_down(const char* name) const { return read(name).down; }
+        bool action_pressed(const char* name) const { return read(name).pressed; }
+        bool action_released(const char* name) const { return read(name).released; }
+        ///@}
+        /// The value of the player's axis or stick action (as ctx::action_axis and ctx::action_axis2).
+        ///@{
+        float action_axis(const char* name) const { return read(name).axis; }
+        vec2 action_axis2(const char* name) const { return read(name).axis2; }
+        ///@}
+        /// The player's own buttons or keys for action `name`, for prompts.
+        glyphs action_glyphs(const char* name) const {
+            glyphs g; std::size_t n = 0;
+            detail::check(ponko_ctx_player_action_glyphs(ctx_->raw_, player_, name, g.items.data(), g.items.size(), &n));
+            g.count = std::min<std::size_t>(n, g.items.size());
+            return g;
+        }
+        /// The device the player holds, if any.
+        std::optional<input_device> device() const { return ctx_->player_device(player_); }
+        /// Whether that device is there now.
+        bool connected() const { return ctx_->player_connected(player_); }
+        /// Shakes the player's controller, if they have one.
+        void rumble(ponko::rumble r) const {
+            auto d = device();
+            if (d && d->is_gamepad()) ctx_->rumble(d->gamepad_of(), r);
+        }
+    };
+    /// What player `n` (from 0) does, on the device assign_player gave them: bind the actions once, and
+    /// `ctx.player(1).action_pressed("jump")` is the second player's (Rust `Input::player`).
+    player_input player(std::uint32_t n) { return {this, n}; }
     /// The glyphs that show action `name`'s binding on the device used last.
     glyphs action_glyphs(const char* name) const { return glyphs_of(name, UINT32_MAX, 0); }
     /// The glyphs that show action `name`'s binding on device `d` (a player's own prompts).
