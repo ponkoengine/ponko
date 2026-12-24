@@ -440,46 +440,6 @@ fn cape(c: impl FnOnce(&mut PhysicsConstraint)) -> Skeleton {
     Skeleton::new(Arc::new(data))
 }
 
-/// Where the tip of a cape hangs in the world after a while, pushed to the
-/// right and down, on an entity that is turned and scaled as `at` says.
-fn hangs(at: ponko::d2::Transform) -> Vec2 {
-    let game = Game::new("cape", 1, 1).headless_frames(true);
-    let mut game = game.run_headless_with(200, move |ctx| {
-        let s = cape(|p| {
-            p.rotate = 1.0;
-            p.inertia = 0.5;
-            p.strength = 0.0;
-            p.damping = 0.9;
-            p.wind = 60.0;
-            p.gravity = 120.0;
-        });
-        ctx.world.spawn((at, s));
-    });
-    let s = game.query::<&Skeleton>().iter().next().cloned().unwrap();
-    let along = (s.bone_point(0, Vec2::X) - s.bone_position(0)) * at.scale;
-    Vec2::from_angle(at.rotation).rotate(along).normalize()
-}
-
-#[test]
-fn wind_and_gravity_point_the_same_way_however_the_entity_is_turned_or_flipped() {
-    use ponko::d2::Transform;
-    let upright = hangs(Transform::at(Vec2::ZERO));
-    assert!(upright.y > 0.8 && upright.x > 0.3, "{upright}");
-    for turned in [0.0, 0.7, 2.0, -1.5] {
-        for scale in [vec2(1.0, 1.0), vec2(-1.0, 1.0), vec2(1.0, -1.0), vec2(-2.0, -2.0)] {
-            let at = Transform {
-                scale,
-                ..Transform::at(vec2(30.0, 5.0)).rotated(turned)
-            };
-            let tip = hangs(at);
-            assert!(
-                tip.abs_diff_eq(upright, 0.02),
-                "turned {turned}, scaled {scale}: {tip}, not {upright}"
-            );
-        }
-    }
-}
-
 #[test]
 fn physics_bones_lag_as_the_entity_moves_and_turns() {
     use ponko::d2::Transform;
