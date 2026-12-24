@@ -433,7 +433,7 @@ fn renderer(ctx: &Ctx) -> &super::gpu::Renderer {
 fn the_game_settings_reach_the_renderer_before_and_after_3d_is_made() {
     let Some(mut ctx) = offscreen_game() else { return };
     // Set in setup, before anything 3D: they apply when it is made.
-    ctx.gfx.set_anisotropic_filtering(16);
+    ctx.scene3d.post.anisotropic_filtering = 16;
     ctx.scene3d.post.msaa = 1;
     ctx.follow_msaa();
     assert_eq!(renderer(&ctx).anisotropy_in_use(), None, "no 3D pass yet");
@@ -442,10 +442,10 @@ fn the_game_settings_reach_the_renderer_before_and_after_3d_is_made() {
     assert_eq!(renderer(&ctx).anisotropy_in_use(), Some(16));
     assert_eq!(renderer(&ctx).msaa_in_use(), 1);
     // While it runs: anisotropy follows; multisampling stays off.
-    ctx.gfx.set_anisotropic_filtering(2);
-    assert_eq!(renderer(&ctx).anisotropy_in_use(), Some(2));
+    ctx.scene3d.post.anisotropic_filtering = 3; // the level below: 2
     ctx.scene3d.post.msaa = 4;
     draw_cube(&mut ctx);
+    assert_eq!(renderer(&ctx).anisotropy_in_use(), Some(2));
     assert_eq!(renderer(&ctx).msaa_in_use(), 1, "not turned on while 3D is drawn");
     let fallback = renderer(&ctx)
         .capabilities()

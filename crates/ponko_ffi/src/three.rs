@@ -3025,6 +3025,16 @@ pub struct PonkoGraphicsQuality {
     pub ssr: f32,
     /// Global illumination (bounced light) on or off.
     pub gi: bool,
+    /// Reflections keep thin things whole without temporal antialiasing.
+    pub ssr_thin_objects: bool,
+    /// Samples per pixel (multisampling): 1 (off), 2, 4 or 8. Turning it on
+    /// or off applies before the first frame, else at the next start.
+    pub msaa: u32,
+    /// How sharp textures stay at a slant: 1 (off), 2, 4, 8 or 16.
+    pub anisotropic_filtering: u32,
+    /// How finely the sky kit's clouds are drawn where the kit leaves it
+    /// open: a `PonkoCloudQuality`.
+    pub cloud_quality: u32,
 }
 
 pub(crate) fn quality_to_c(s: &SceneSettings) -> PonkoGraphicsQuality {
@@ -3049,6 +3059,10 @@ pub(crate) fn quality_to_c(s: &SceneSettings) -> PonkoGraphicsQuality {
         shadow_filter: l.shadow_filter as u32,
         ssr: p.ssr,
         gi: l.gi.enabled,
+        ssr_thin_objects: p.ssr_thin_objects,
+        msaa: p.msaa,
+        anisotropic_filtering: p.anisotropic_filtering,
+        cloud_quality: crate::sky_kit::quality_to_c(p.cloud_quality),
     }
 }
 
@@ -3085,10 +3099,10 @@ fn shadow_filter_from_c(filter: u32) -> Result<ShadowFilter, crate::Failure> {
 pub const PONKO_SHADOW_FILTER_SHARP: u32 = 1;
 /// Four lookups (`ShadowFilter::Soft`).
 pub const PONKO_SHADOW_FILTER_SOFT: u32 = 2;
-/// Nine lookups a texel apart (`ShadowFilter::Softest`), the default.
+/// Nine lookups a texel apart (`ShadowFilter::Softest`).
 pub const PONKO_SHADOW_FILTER_SOFTEST: u32 = 3;
-/// Contact-hardening (`ShadowFilter::ContactHardening`): sharp where a
-/// shadow meets its caster, softer further from it.
+/// Contact-hardening (`ShadowFilter::ContactHardening`), the default: sharp
+/// where a shadow meets its caster, softer further from it.
 pub const PONKO_SHADOW_FILTER_CONTACT_HARDENING: u32 = 4;
 /// A 5x5 tent in nine lookups (`ShadowFilter::Tent5`): an edge 2.8 texels
 /// wide from 10 % to 90 %.
@@ -3138,6 +3152,12 @@ fn quality_from_c(q: &PonkoGraphicsQuality, settings: &mut SceneSettings) -> Res
     if !(0.0..=1.0).contains(&q.ssr) {
         return Err(invalid("ssr must be 0 to 1"));
     }
+    if !matches!(q.msaa, 1 | 2 | 4 | 8) || !matches!(q.anisotropic_filtering, 1 | 2 | 4 | 8 | 16) {
+        return Err(invalid(
+            "msaa must be 1, 2, 4 or 8 and anisotropic_filtering 1, 2, 4, 8 or 16",
+        ));
+    }
+    let cloud_quality = crate::sky_kit::quality_from_c(q.cloud_quality)?;
     let (l, p) = (&mut settings.lighting, &mut settings.post);
     p.render_scale = q.render_scale;
     p.sharpen = q.sharpen;
@@ -3158,43 +3178,34 @@ fn quality_from_c(q: &PonkoGraphicsQuality, settings: &mut SceneSettings) -> Res
     l.light_shadow_views = q.light_shadow_views;
     l.light_shadow_resolution = q.light_shadow_resolution;
     l.light_shadow_atlas = q.light_shadow_atlas;
-    // The base struct has no field for thin objects in reflections
-    // (`PonkoPostEx::ssr_thin_objects`): it follows the preset the rest of
-    // the struct is, so a preset set from C is that preset (Ultra turns
-    // it on, Low, Medium and High off), and stays as it was for a custom struct.
-    let kept = settings.post.ssr_thin_objects;
-    if settings.quality().is_none() {
-        settings.post.ssr_thin_objects = !kept;
-        if settings.quality().is_none() {
-            settings.post.ssr_thin_objects = kept;
-        }
-    }
+    p.ssr_thin_objects = q.ssr_thin_objects;
+    p.msaa = q.msaa;
+    p.anisotropic_filtering = q.anisotropic_filtering;
+    p.cloud_quality = cloud_quality;
     Ok(())
 }
 
-/// C's preset level for `quality`: 0 low, 1 medium, 2 high, 3 ultra; 4
-/// (custom) for a preset C doesn't know.
+/// C's preset level for `quality`: 0 minimal, 1 low, 2 medium, 3 high, 4
+/// ultra; 5 (custom) for a preset C doesn't know.
 fn level_to_c(quality: GraphicsQuality) -> u32 {
-    match quality {
-        GraphicsQuality::Low => 0,
-        GraphicsQuality::Medium => 1,
-        GraphicsQuality::High => 2,
-        GraphicsQuality::Ultra => 3,
-        _ => 4,
-    }
+    let level = GraphicsQuality::ALL.iter().position(|&q| q == quality);
+    level.map_or(CUSTOM_LEVEL, |at| at as u32)
 }
 
-/// Writes preset `level` into `out_quality`: 0 low, 1 medium, 2 high, 3
-/// ultra (Rust `GraphicsQuality::Low` and so on, applied with
+/// `quality_level::custom`.
+const CUSTOM_LEVEL: u32 = GraphicsQuality::ALL.len() as u32;
+
+/// Writes preset `level` into `out_quality`: 0 minimal, 1 low, 2 medium,
+/// 3 high, 4 ultra (Rust `GraphicsQuality::Low` and so on, applied with
 /// `SceneSettings::set_quality`). Any other level is
 /// `PONKO_INVALID_ARGUMENT`.
 /// # Safety
 /// `out_quality` writable.
 /// ```
 /// let mut q = std::mem::MaybeUninit::<ponko_ffi::PonkoGraphicsQuality>::uninit();
-/// assert_eq!(unsafe { ponko_ffi::ponko_graphics_quality_preset(0, q.as_mut_ptr()) } as u32, 0);
+/// assert_eq!(unsafe { ponko_ffi::ponko_graphics_quality_preset(1, q.as_mut_ptr()) } as u32, 0);
 /// assert_eq!(unsafe { q.assume_init() }.shadow_cascades, 2);
-/// assert_eq!(unsafe { ponko_ffi::ponko_graphics_quality_preset(4, q.as_mut_ptr()) } as u32, 1);
+/// assert_eq!(unsafe { ponko_ffi::ponko_graphics_quality_preset(5, q.as_mut_ptr()) } as u32, 1);
 /// ```
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_graphics_quality_preset(
@@ -3203,18 +3214,16 @@ pub unsafe extern "C" fn ponko_graphics_quality_preset(
 ) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
     boundary(|| unsafe {
-        let quality = match level {
-            0 => GraphicsQuality::Low,
-            1 => GraphicsQuality::Medium,
-            2 => GraphicsQuality::High,
-            3 => GraphicsQuality::Ultra,
-            _ => return Err(invalid("level must be 0 (low), 1 (medium), 2 (high) or 3 (ultra)")),
+        let Some(&quality) = GraphicsQuality::ALL.get(level as usize) else {
+            return Err(invalid(
+                "level must be 0 (minimal), 1 (low), 2 (medium), 3 (high) or 4 (ultra)",
+            ));
         };
         out(out_quality, scratch_quality(|s| s.set_quality(quality)))
     })
 }
 
-/// Which preset `quality` is: 0 low, 1 medium, 2 high, 3 ultra, or 4 when
+/// Which preset `quality` is: 0 minimal, 1 low, 2 medium, 3 high, 4 ultra, or 5 when
 /// it is none of them (Rust `SceneSettings::quality`, `None` for custom).
 /// `quality` must be valid (see `ponko_ctx_set_graphics_quality`).
 /// # Safety
@@ -3234,7 +3243,7 @@ pub unsafe extern "C" fn ponko_graphics_quality_level(
         };
         let mut settings = SceneSettings::default();
         quality_from_c(q, &mut settings)?;
-        out(out_level, settings.quality().map_or(4, level_to_c))
+        out(out_level, settings.quality().map_or(CUSTOM_LEVEL, level_to_c))
     })
 }
 
@@ -3265,10 +3274,8 @@ pub unsafe extern "C" fn ponko_ctx_graphics_quality(
 /// `ctx.scene3d.set_quality`): writes the matching post and lighting
 /// settings and pins render scale and sun shadow resolution against
 /// automatic quality; the next frame draws at the new resolution and
-/// shadow map sizes. Thin objects in reflections, which the struct has no
-/// field for (`PonkoPostEx::ssr_thin_objects`), follow the preset the struct
-/// is (on for high and ultra, off for low and medium) and are left as they are for a
-/// custom one. Fields outside their ranges (see
+/// shadow map sizes. From then on the engine doesn't choose the quality
+/// itself (`ponko_ctx_set_auto_graphics_quality`). Fields outside their ranges (see
 /// `PonkoGraphicsQuality`) are `PONKO_INVALID_ARGUMENT` and change nothing.
 /// # Safety
 /// `ctx` null or live; `quality` valid.
@@ -3289,6 +3296,26 @@ pub unsafe extern "C" fn ponko_ctx_set_graphics_quality(
             quality_from_c(q, &mut c.scene3d)?;
             c.scene3d.pin_render_scale(q.render_scale);
             c.scene3d.pin_shadow_resolution(q.shadow_resolution);
+            c.scene3d.end_auto_quality();
+            Ok(())
+        })
+    })
+}
+
+/// Lets the engine choose the graphics quality again, as every game starts
+/// (Rust `SceneSettings::set_auto_quality`): a preset the graphics card can
+/// be expected to draw, corrected once if the first frames take too long.
+/// # Safety
+/// `ctx` null or live.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_set_auto_graphics_quality(std::ptr::null_mut()) } as u32, 1);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_set_auto_graphics_quality(ctx: *mut PonkoCtx) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            c.scene3d.set_auto_quality();
             Ok(())
         })
     })

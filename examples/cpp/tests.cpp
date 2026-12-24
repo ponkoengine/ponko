@@ -807,7 +807,7 @@ static void three_d() {
         CHECK(ponko::gpu_tier_has(ponko::gpu_tier::baseline, ponko::gpu_feature::fsr_upscaling));
         CHECK(!ponko::gpu_tier_has(ponko::gpu_tier::desktop, ponko::gpu_feature::dlss_super_resolution));
         throws([&] { ponko::gpu_tier_has(ponko::gpu_tier::desktop, ponko::gpu_feature(18)); });
-        CHECK(ponko::graphics_quality_level(ponko::graphics_quality_for_tier(ponko::gpu_tier::baseline)) == ponko::quality_level::medium);
+        CHECK(ponko::graphics_quality_level(ponko::graphics_quality_for_tier(ponko::gpu_tier::baseline)) == ponko::quality_level::low);
         CHECK(ponko::graphics_quality_for_tier(ponko::gpu_tier::webgl2).anti_aliasing == uint32_t(ponko::anti_aliasing::fxaa));
         throws([&] { ponko::gpu_tier_has(ponko::gpu_tier(7), ponko::gpu_feature::compute); });
         ctx.set_graphics_quality(ponko::graphics_quality_preset(ponko::quality_level::high));

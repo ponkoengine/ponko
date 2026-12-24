@@ -305,8 +305,8 @@ fn post_of_ex(base: Post, ex: &PonkoPostEx) -> Result<Post, Failure> {
             "dof_focus_distance and dof_focus_range can't be negative, dof_blur is 0 to 0.05",
         ));
     }
-    if ex.msaa != 2 && ex.msaa != 4 {
-        return Err(invalid("msaa takes 2 or 4 samples"));
+    if !matches!(ex.msaa, 1 | 2 | 4 | 8) {
+        return Err(invalid("msaa takes 1, 2, 4 or 8 samples"));
     }
     let upscaler = upscaler_from_c(ex.upscaler)?;
     let finite = [

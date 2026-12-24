@@ -672,14 +672,15 @@ pub struct Post {
     /// reflects: it grows with roughness and with how far the reflected
     /// ray went, so a contact reflection stays sharp on a rough floor
     /// while a distant one blurs (depth-aware filtered mips, up to about 32
-    /// pixels). 0 (the default) is off. **WebGL2:** off whatever the value:
+    /// pixels). 1 is the default, 0 is off. It costs nothing while no material
+    /// is smooth enough to show them (all rougher than about 0.6, as a new
+    /// material is) and it doesn't rain. **WebGL2:** off whatever the value:
     /// it needs compute shaders.
     /// ```
     /// use ponko::prelude::*;
-    /// assert_eq!(ponko::render::Post::default().ssr, 0.0);
-    /// let mut wet_street = ponko::render::Post::default();
-    /// wet_street.ssr = 1.0;
-    /// assert_eq!(wet_street.ssr_max_distance, 30.0);
+    /// let mut post = ponko::render::Post::default();
+    /// assert_eq!((post.ssr, post.ssr_max_distance), (1.0, 30.0));
+    /// post.ssr = 0.0; // only the sky and the reflection probes
     /// ```
     pub ssr: f32,
     /// How far, in world units, a screen-space reflection looks along the
@@ -709,7 +710,7 @@ pub struct Post {
     /// ```
     pub ssr_thin_objects: bool,
     /// Screen-space reflections on transparent surfaces too: glossy water
-    /// and glass (roughness below about 0.7) reflect the opaque scene on
+    /// and glass (roughness below about 0.6) reflect the opaque scene on
     /// screen, as opaque surfaces do with [`ssr`](Self::ssr), instead of only
     /// the sky and reflection probes. Each such pixel marches its reflected
     /// ray across the depth behind it in its own fragment shader (24 steps,
@@ -729,12 +730,14 @@ pub struct Post {
     /// (post.ssr, post.ssr_transparent) = (1.0, true); // a pond reflecting the shore
     /// ```
     pub ssr_transparent: bool,
-    /// Post antialiasing. Default off to preserve existing scenes.
+    /// Antialiasing after the frame is drawn. Default none:
+    /// [`msaa`](Self::msaa) smooths the edges, and where there is none
+    /// although it is asked for (WebGL2) FXAA does.
     pub anti_aliasing: AntiAliasing,
     /// Samples per pixel of the 3D frame (multisampling), smoothing the
-    /// edges of what is drawn: 4 (the default) or 2, which costs about a
+    /// edges of what is drawn: 4 (the default), 8, 2, which costs about a
     /// third less GPU time on a large screen, with a little more
-    /// stair-stepping on thin edges. Not part of the quality presets.
+    /// stair-stepping on thin edges, or 1 (off). The quality presets set it.
     ///
     /// Set in a setup callback, it applies right after that callback, before
     /// the first frame. Set before any 3D asset is loaded (in its own, earlier
@@ -743,9 +746,13 @@ pub struct Post {
     /// pipelines are made again (meshes, materials and shaders stay) and
     /// temporal history restarts.
     ///
-    /// Only 2 and 4 are counts: any other value keeps the current one. GPUs
+    /// Off (1) or on again is only possible until something in 3D is made.
+    /// Later it waits for the next start: until then off draws with 2 samples
+    /// where the GPU has that, and on with FXAA.
+    ///
+    /// Any other value keeps the current count. GPUs
     /// that can't take 2 keep 4, and a browser's WebGL2 has no multisampling
-    /// at all, so turn on FXAA or SMAA there. A count that isn't used is
+    /// at all: it draws with FXAA then. A count that isn't used is
     /// said once on stderr and is the Multisampling fallback in
     /// [`GpuCapabilities`](crate::render::GpuCapabilities).
     ///
@@ -763,6 +770,21 @@ pub struct Post {
     ///     .run();
     /// ```
     pub msaa: u32,
+    /// How sharp 3D textures stay at a slant (a road toward the horizon):
+    /// the most samples each texture read takes there, 1 (off), 2, 4, 8 (the
+    /// default) or 16. Any other value takes the nearest of these below it.
+    /// It applies to every material's images, terrain's included, from the
+    /// next frame: the materials are bound to a new sampler, nothing is
+    /// loaded again. Higher levels cost more texture reads at slanted
+    /// surfaces only; 16 over 8 costs little on desktop GPUs. GPUs without
+    /// it (some WebGL2 and older mobile ones) filter plainly at any level.
+    /// The main camera's applies to every view.
+    pub anisotropic_filtering: u32,
+    /// How finely the sky kit's clouds are drawn, where the kit itself leaves
+    /// it open ([`SkyKit::quality`](super::SkyKit::quality) is
+    /// [`CloudQuality::Auto`](super::CloudQuality::Auto), its default).
+    /// Default [`CloudQuality::Medium`](super::CloudQuality::Medium).
+    pub cloud_quality: super::CloudQuality,
     /// How much [`AntiAliasing::Taa`] sharpens the result (it softens the
     /// image a little), 0 to 1. Default 0.25.
     pub taa_sharpness: f32,
@@ -868,12 +890,14 @@ impl Default for Post {
             ao_half_resolution: true,
             ao_temporal: false,
             contact_shadows: 0.0,
-            ssr: 0.0,
+            ssr: 1.0,
             ssr_max_distance: 30.0,
             ssr_thin_objects: false,
             ssr_transparent: false,
             anti_aliasing: AntiAliasing::None,
             msaa: 4,
+            anisotropic_filtering: 8,
+            cloud_quality: super::CloudQuality::Medium,
             taa_sharpness: 0.25,
             exposure: 0.0,
             auto_exposure: AutoExposure::default(),
@@ -927,6 +951,12 @@ impl Post {
     #[must_use]
     pub fn auto_exposure_target(&self, average: f32) -> f32 {
         self.auto_exposure.target_with(&self.auto_exposure_response, average)
+    }
+
+    /// [`anisotropic_filtering`](Self::anisotropic_filtering) as the GPU
+    /// takes it: 1, 2, 4, 8 or 16.
+    pub(crate) fn anisotropy_level(&self) -> u32 {
+        1 << (31 - self.anisotropic_filtering.clamp(1, 16).leading_zeros())
     }
 
     /// Whether the motion blur pass runs: a finite strength above zero.
@@ -1122,6 +1152,8 @@ impl Post {
             ssr_transparent: pick(t, a.ssr_transparent, b.ssr_transparent),
             anti_aliasing: pick(t, a.anti_aliasing, b.anti_aliasing),
             msaa: pick(t, a.msaa, b.msaa),
+            anisotropic_filtering: pick(t, a.anisotropic_filtering, b.anisotropic_filtering),
+            cloud_quality: pick(t, a.cloud_quality, b.cloud_quality),
             taa_sharpness: f(a.taa_sharpness, b.taa_sharpness),
             exposure: f(a.exposure, b.exposure),
             auto_exposure,
