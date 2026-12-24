@@ -408,6 +408,31 @@ pub fn fitting(
     (typed, fit.into_iter().map(|(_, word)| word).collect())
 }
 
+/// What the compiler says about a name that isn't there, in words, with the
+/// one that was meant if there is one like it.
+pub fn no_such_name(source: &str, message: &str, kind: ShaderKind) -> Option<String> {
+    let name = |rest: &str| Some(rest.strip_prefix('`')?.strip_suffix('`')?.to_string());
+    let values = ShaderValues::read(source).unwrap_or_default();
+    let inside: [&[Known]; 6] = [SURFACE, VERTEX, SPRITE, EFFECT, EFFECT2D, FRAME];
+    let (name, all): (_, Vec<Word>) = if let Some(rest) = message.strip_prefix("invalid field accessor ") {
+        (name(rest)?, inside.into_iter().flatten().map(Word::from).collect())
+    } else {
+        let name = name(message.strip_prefix("no definition in scope for identifier: ")?)?;
+        let known = engine(kind).into_iter().chain([LANGUAGE]).flatten().map(Word::from);
+        (name, own(source, &values).into_iter().chain(known).collect())
+    };
+    let all: Vec<&str> = all
+        .iter()
+        .map(|word| word.name.as_str())
+        .filter(|word| *word != name)
+        .collect();
+    let text = format!("there is no `{name}` here");
+    Some(match ponko::suggestions(&name, &all).first() {
+        Some(meant) => format!("{text}. Did you mean `{meant}`?"),
+        None => text,
+    })
+}
+
 /// What the word at byte `at` is, if that is known.
 pub fn at(source: &str, at: usize, kind: ShaderKind, values: &ShaderValues) -> Option<Word> {
     let range = word_at(source, at);
@@ -451,6 +476,19 @@ mod tests {
         assert_eq!(names("s.al"), ["albedo", "alpha"]);
         assert_eq!(names("    wi"), ["width"]);
         assert!(names("// value").is_empty());
+    }
+
+    #[test]
+    fn a_typo_is_told_with_what_was_meant() {
+        let say = |message: &str| no_such_name(CODE, message, ShaderKind::Material);
+        let text = say("no definition in scope for identifier: `widht`");
+        assert_eq!(text.as_deref(), Some("there is no `widht` here. Did you mean `width`?"));
+        let text = say("invalid field accessor `emisive`");
+        assert_eq!(
+            text.as_deref(),
+            Some("there is no `emisive` here. Did you mean `emissive`?")
+        );
+        assert_eq!(say("expected `;`, found `}`"), None);
     }
 
     #[test]

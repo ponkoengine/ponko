@@ -345,16 +345,21 @@ impl Page {
             } else {
                 (icons::PAUSE, "Stop the time")
             };
-            if kind.is_some() && widgets::icon_button(ui, icon, paused, help).clicked() {
+            if self.preview.moves() && widgets::icon_button(ui, icon, paused, help).clicked() {
                 self.preview.paused = !paused;
             }
             if matches!(kind, Some(ShaderKind::Material | ShaderKind::Effect)) {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let looks: Vec<&str> = LevelLook::ready().collect();
                     let name = |name: &str| spoken(name.trim_start_matches("look:"));
-                    let text = format!("{}  {}", name(looks[light]), icons::CARET_DOWN);
+                    // Its name only where there is room for it.
+                    let text = if ui.available_width() > 130.0 {
+                        format!("{}  {}", name(looks[light]), icons::CARET_DOWN)
+                    } else {
+                        format!("{} {}", icons::SUN, icons::CARET_DOWN)
+                    };
                     let button = ui.add(egui::Button::new(text).frame_when_inactive(false));
-                    let button = button.on_hover_text("The light it is shown in");
+                    let button = button.on_hover_text(format!("The light it is shown in: {}", name(looks[light])));
                     Popup::menu(&button).show(|ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
                         for (i, look) in looks.iter().enumerate() {
@@ -439,6 +444,7 @@ impl Page {
             code::corner(ui, rect, t.accent);
             label(ui, &format!("{}: {}", shown.name, shown.about), t.accent);
             let at = Rect::from_min_size(rect.right_bottom() - vec2(34.0, 34.0), Vec2::splat(26.0));
+            ui.painter().rect_filled(at, CornerRadius::same(space::ROUND), t.raised);
             let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(at));
             if widgets::icon_button(&mut inner, icons::X, false, "Show the shader itself again").clicked() {
                 self.showing = None;

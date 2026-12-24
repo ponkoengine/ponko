@@ -394,6 +394,9 @@ pub mod steam;
 pub mod storage;
 pub mod streaming;
 mod suggest;
+/// For the editor.
+#[doc(hidden)]
+pub use suggest::suggestions;
 pub mod system_view;
 pub mod systems;
 pub mod text;

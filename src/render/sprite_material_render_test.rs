@@ -382,14 +382,17 @@ fn blend_modes_and_materials_draw_with_webgl2_limits() {
 #[test]
 fn the_examples_dissolve_burns_away_where_its_noise_is_below_the_progress() {
     let Some(mut rig) = Rig::new(gpu()) else { return };
-    rig.shader(0, include_str!("../../assets/shaders/sprite_dissolve.wgsl"))
+    let source = include_str!("../../assets/shaders/sprite_dissolve.wgsl");
+    let values = crate::render::ShaderValues::read(source).unwrap();
+    let place = &crate::render::shader_values::SPRITE;
+    rig.shader(0, &crate::render::shader_values::expanded(source, place).unwrap())
         .unwrap();
     // Noise 0.5 in sRGB: about 0.21 sampled.
     let noise = rig.texture([128, 128, 128, 255]);
-    let edge = Vec4::new(1.0, 0.0, 0.0, 1.0);
+    let edge = Color::rgb(1.0, 0.0, 0.0);
     let material = style_key(BlendMode::Alpha, Some(SpriteMaterial { id: 0 }));
     let burned = |rig: &mut Rig, progress: f32| {
-        let params = [Vec4::new(progress, 0.0, 0.0, 0.0), edge, Vec4::ZERO, Vec4::ZERO];
+        let params = values.numbers(&[("burned", progress.into()), ("glow", edge.into())]);
         rig.looks
             .set_material(&rig.device, &rig.queue, 0, Some(0), &params, [Some(noise), None]);
         rig.draw(&[(material, Color::WHITE)])[0]

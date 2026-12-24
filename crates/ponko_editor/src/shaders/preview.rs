@@ -42,7 +42,7 @@ impl On {
     pub fn best(source: &str, kind: ShaderKind) -> Self {
         let code = super::without_comments(source);
         match kind {
-            ShaderKind::Sprite => Self::Picture("shape:star".into()),
+            ShaderKind::Sprite => Self::Picture("shape:circle".into()),
             ShaderKind::Effect | ShaderKind::Effect2D | ShaderKind::Sky => Self::Scene,
             _ if ["scene_position", "scene_distance", "scene_color"]
                 .iter()
@@ -51,6 +51,7 @@ impl On {
                 Self::Water
             }
             _ if code.contains("fn vertex") => Self::Cloth,
+            _ if code.contains("discard") => Self::Shape("shape:cube"),
             _ => Self::Shape("shape:sphere"),
         }
     }
@@ -69,7 +70,6 @@ pub fn blend(source: &str) -> &'static str {
     }
 }
 
-/// Whether it looks different a moment later.
 fn moves(source: &str) -> bool {
     let code = super::without_comments(source);
     code.contains("frame.time") || code.contains(".time") || code.contains("elapsed_time")
@@ -103,6 +103,7 @@ pub struct Preview {
 enum ScreenOf {
     Solid(ponko::d3::ScreenEffect),
     Flat(ponko::d2::ScreenEffect),
+    Sky,
 }
 
 /// The names of the files in memory for shader `name`.
@@ -113,6 +114,11 @@ fn file(name: &str, ending: &str) -> String {
 }
 
 impl Preview {
+    /// Whether it looks different a moment later.
+    pub fn moves(&self) -> bool {
+        self.shown.as_ref().is_some_and(|s| moves(&s.source))
+    }
+
     pub fn on(&self) -> On {
         let best = |s: &Shown| On::best(&s.source, s.kind);
         self.on
@@ -294,17 +300,13 @@ impl Preview {
             }
         }
         let over = self.over_all(name, new);
+        let still = self.paused || !self.moves();
         let table = match self.table.as_mut().ok_or("Nothing is there")? {
             Ok(table) => table,
             Err(why) => return Err(why.clone()),
         };
         over?;
-        let source = self.shown.as_ref().map_or("", |s| s.source.as_str());
-        let seconds = if self.paused || !moves(source) {
-            0.0
-        } else {
-            ui.input(|i| i.stable_dt).min(0.1)
-        };
+        let seconds = if still { 0.0 } else { ui.input(|i| i.stable_dt).min(0.1) };
         table.ui(ui, theme(ui).field, seconds)
     }
 
@@ -313,7 +315,8 @@ impl Preview {
         let (Some(shown), Some(Ok(table))) = (&self.shown, &mut self.table) else {
             return Ok(());
         };
-        if self.effect.is_some() && !new {
+        let over = matches!(shown.kind, ShaderKind::Effect | ShaderKind::Effect2D | ShaderKind::Sky);
+        if !over || self.effect.is_some() && !new {
             return Ok(());
         }
         let ctx = table.stage.engine();
@@ -365,9 +368,10 @@ impl Preview {
                 ctx.gfx.post2d.effects = vec![entry];
                 self.effect = Some(ScreenOf::Flat(entry));
             }
-            ShaderKind::Sky if self.effect.is_none() => {
+            ShaderKind::Sky => {
                 let sky = ctx.gfx.try_load_sky_shader(&path).map_err(why)?;
                 ctx.scene3d.sky.shader = Some(sky);
+                self.effect = Some(ScreenOf::Sky);
             }
             _ => {}
         }

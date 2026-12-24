@@ -602,7 +602,9 @@ impl Page {
         let mut cancel = false;
         ui.add_space(space::S);
         body(ui, |ui| {
-            for problem in &problems {
+            // Beside the value itself, with what to do about it.
+            let told = |problem: &str| !declared.is_empty() && problem.contains("the shader has no value");
+            for problem in problems.iter().filter(|problem| !told(problem)) {
                 note(ui, icons::WARNING, theme(ui).warn, problem);
             }
             change = wrong_places(ui, values).or(change.take());
@@ -610,7 +612,12 @@ impl Page {
             change = rows(ui, &mut env, &schema, values, &["based_on"]).or(change.take());
             asks.append(&mut env.asks);
         });
-        for (key, icon, title, names, open) in SECTIONS {
+        // What its shader lets it set is what it is about.
+        let first = SECTIONS
+            .iter()
+            .filter(|part| part.0 == "shader" && !declared.is_empty());
+        let rest = SECTIONS.iter().filter(|part| part.0 != "shader" || declared.is_empty());
+        for &(key, icon, title, names, open) in first.chain(rest) {
             let shows = names.iter().any(|name| values.counts(name));
             if sprite && key != "shader" || !shows && key != "images" {
                 continue;

@@ -144,7 +144,7 @@ fn answer(name: &str, to: Question) -> Answer {
             Flaw {
                 line: e.line.filter(|_| inside).unwrap_or(last).clamp(1, last),
                 column: e.column.filter(|_| inside).unwrap_or(1),
-                text: e.message,
+                text: super::words::no_such_name(&to.source, &e.message, known).unwrap_or(e.message),
                 more: more.join("\n"),
             }
         })

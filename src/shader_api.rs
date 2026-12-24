@@ -105,6 +105,19 @@ impl HasShaderValues for crate::three::Material {
     }
 }
 
+/// The material that a [`d3::ModelMaterial`](crate::d3::ModelMaterial) names,
+/// for all that have it.
+#[cfg(feature = "3d")]
+impl HasShaderValues for crate::three::ModelMaterial {
+    fn inputs(self, gfx: &Graphics) -> Option<(ShaderKey, Inputs)> {
+        self.0.inputs(gfx)
+    }
+
+    fn set_inputs(self, gfx: &mut Graphics, inputs: Inputs) {
+        self.0.set_inputs(gfx, inputs);
+    }
+}
+
 impl From<f32> for ParamValue {
     fn from(value: f32) -> Self {
         Self::Number(value)

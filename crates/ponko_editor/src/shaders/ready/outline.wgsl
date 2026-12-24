@@ -7,14 +7,14 @@ var<private> width: f32 = 0.35; // value 0 to 0.8
 /// How many steps the light has.
 var<private> steps: i32 = 3; // value 2 to 6
 /// How dark the side away from the sun is.
-var<private> shade: f32 = 0.45; // value 0 to 1
+var<private> darkness: f32 = 0.45; // value 0 to 1
 
 fn surface(value: Surface) -> Surface {
     var s = value;
     // Bright toward the sun, in steps.
     let bright = clamp(dot(s.normal, normalize(frame.sun_dir.xyz)) * 0.5 + 0.5, 0.0, 1.0);
     let stepped = ceil(bright * f32(steps)) / f32(steps);
-    let lit = s.albedo * mix(shade, 1.0, stepped);
+    let lit = s.albedo * mix(darkness, 1.0, stepped);
 
     // The line is where one looks along the surface.
     let facing = abs(dot(s.normal, s.view));
