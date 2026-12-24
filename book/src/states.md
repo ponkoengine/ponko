@@ -205,6 +205,21 @@ world's sounds wait, and [everything of the player's side goes on](sim-clock.md#
 The key that pauses is read in a frame system (`.system`), for no simulation system runs
 under the menu. In a network session the others play on, so the clock does too.
 
+A [saved world](storage.md#save-slots) holds the whole stack: saved from the pause menu, it
+comes back with the menu open and the clock paused. To load into the running game, set the
+state after it:
+
+```rust
+# use serde::{Deserialize, Serialize};
+# #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+# enum Screen { Title, Playing, Paused }
+fn load(ctx: &mut Ctx, slot: &str) -> Result<(), Error> {
+    ctx.load_world(slot)?;
+    ctx.set_state(Screen::Playing);
+    Ok(())
+}
+```
+
 ## A title, and Play in the editor
 
 **Play** in the [editor](new-editor.md#playing) starts the game with the level that is open
