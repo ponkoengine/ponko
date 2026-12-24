@@ -12,6 +12,6 @@
   "adapter": "Apple M4 Max",
   "backend": "Metal",
   "driver": "unknown",
-  "checksum": "271ea8cff76251fb",
-  "reason": "Widget references drawn at UI scale 1 on smaller sheets, control text centred and checked for contrast"
+  "checksum": "a60821a51ae9bd72",
+  "reason": "The UI's default look (round corners, see-through panels, slider and list bars) and the battle's simulation changed; the references had not followed"
 }
