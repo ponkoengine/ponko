@@ -61,7 +61,7 @@ use crate::render::batch::{SpriteInstance, uv_region};
 use crate::sheet::SpriteSheet;
 use crate::texture::{Texture, inside};
 use crate::time::RealTime;
-use ponko_ecs::Component;
+use ponko_ecs::{Component, Entity};
 
 /// The order a [`TileMap`] draws its tiles in ([`TileMap::order`]): the later
 /// ones cover the earlier ones. As Tiled's "Tile Render Order".
@@ -510,6 +510,9 @@ pub(crate) fn image_resized(world: &mut ponko_ecs::World, was: Texture, now: Tex
 /// this path for its name (`ponko::tilemap::draw_tilemaps`).
 pub(crate) fn draw_tilemaps(ctx: &mut Ctx) {
     ctx.follow_masks();
+    let list = &mut ctx.gfx.draw_list;
+    let levels = ctx.world.query_ref::<&LevelRoot>();
+    levels.for_each(|level| list.sort_y_now(&level.by_y));
     // Every camera gets the tiles it sees, at the place parallax gives
     // them for it.
     let mut index = 0;
@@ -529,10 +532,13 @@ fn draw_tilemaps_in(ctx: &mut Ctx, view: Rect) {
     let center = (view.min + view.max) * 0.5;
     let time = ctx.time.game_time();
     let (list, resized) = (&mut ctx.gfx.draw_list, &ctx.gfx.resized);
+    list.start_tags();
     ctx.world
-        .query::<(&Transform2D, &TileMap, Option<&crate::sprite_mask::Masked>)>()
+        .query::<(Entity, &Transform2D, &TileMap, Option<&crate::sprite_mask::Masked>)>()
         .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>()
-        .for_each(|(t, map, masked)| {
+        .for_each(|(e, t, map, masked)| {
+            list.tag(e);
+            let by_y = list.sorts_y(map.z);
             list.set_mask(masked.map_or(0, |m| m.chain));
             let origin = if map.parallax == Vec2::ONE {
                 t.position
@@ -577,6 +583,7 @@ fn draw_tilemaps_in(ctx: &mut Ctx, view: Rect) {
                         // The common case, kept exactly as cheap as before animations.
                         for y in ys {
                             let row = (y * map.size.x) as usize;
+                            let first = list.len();
                             for x in xs.clone() {
                                 let tile = map.tiles[row + x as usize];
                                 if tile == TileMap::EMPTY {
@@ -592,6 +599,10 @@ fn draw_tilemaps_in(ctx: &mut Ctx, view: Rect) {
                                         .with_uv(uv_region((frame.min / tex_size).into(), uv_size));
                                 list.push(tex.id, map.z, instance);
                             }
+                            // A row of tiles stands at the lower edge of its cells.
+                            if by_y {
+                                list.stand_at(first, list.len() - first, line(0, y + 1).y);
+                            }
                         }
                         continue;
                     }
@@ -599,6 +610,7 @@ fn draw_tilemaps_in(ctx: &mut Ctx, view: Rect) {
                     for y in ys {
                         let y = if up { from.y + to.y - 1 - y } else { y };
                         let row = (y * map.size.x) as usize;
+                        let first = list.len();
                         for x in xs.clone() {
                             let x = if left { from.x + to.x - 1 - x } else { x };
                             let i = row + x as usize;
@@ -625,10 +637,14 @@ fn draw_tilemaps_in(ctx: &mut Ctx, view: Rect) {
                             let instance = SpriteInstance::new(corner.into(), size.into(), [0.0, 0.0], rotation, color);
                             list.push(tex.id, map.z, instance.with_uv(uv));
                         }
+                        if by_y {
+                            list.stand_at(first, list.len() - first, line(0, y + 1).y);
+                        }
                     }
                 }
             });
         });
+    list.end_tags(|_| None);
 }
 
 /// The most tiles drawn for one repeating map: more than any screen needs

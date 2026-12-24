@@ -254,7 +254,8 @@ engine's tiles directly (`set`, `get`, `tiles()` for bulk writes), with no copy:
 - `tile_size` defaults to the sheet's frame size; set it to scale tiles.
 - `image_rect` draws tiles larger than their cell: a 16 × 32 tree on a
   16 × 16 grid, standing on its cell.
-- Maps are drawn before sprites, so sprites with the same `z` are on top.
+- Maps are drawn before sprites, so sprites with the same `z` are on top,
+  unless that `z` is [sorted by y](drawing.md#what-covers-what).
 
 `cargo run --release --example tiles`, or `MAP=4000` for 16 million tiles.
 
@@ -486,6 +487,19 @@ let options = LevelOptions::default()
   for tools or your own spawning: its tilesets, layers, objects and
   properties as plain data (`Level`).
 
+### Walking behind tall tiles
+
+Trees, houses and walls in a level seen from above cover who walks behind them
+if their layer has the boolean property `y_sort`, and so has the object layer
+next to it (or a Tiled group around both). Neighbouring layers with the property
+are drawn as one: each tile and object by where it stands, the lower one in
+front. Give your own sprites the `z` of the object layer, which is
+`LevelOptions::z` (0 by default), and they take part.
+
+A tree of several tiles is cut at its rows: the trunk stands where it is, its top
+one row further up. Use tiles taller than the grid for tall things, a collection
+of images in Tiled for example, or put the tops on a layer above everything.
+
 ### Solid tiles and ledges
 
 With the `physics` feature, a level spawns fixed colliders for:
@@ -632,8 +646,8 @@ draw is above the layers below, and their sprites and tiles follow the layer's
 parallax (particles and skeletons stay in the world, which is printed once).
 They are drawn on hidden layers too.
 
-A Tiled group passes `solid`, `one_way` and `collision_layer` on to the layers
-in it that don't say so themselves.
+A Tiled group passes `solid`, `one_way`, `collision_layer` and `y_sort` on to
+the layers in it that don't say so themselves.
 
 ### Tiles that change while the game runs
 

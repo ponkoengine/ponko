@@ -325,6 +325,12 @@ crates/ponko_ffi/src/class_objects.rs | impl Send for Make | crates/ponko_ffi/te
 crates/ponko_ffi/src/class_objects.rs | impl Sync for Make | crates/ponko_ffi/tests/class_objects.rs::a_level_class_from_c_dresses_its_objects_and_reads_their_properties | sanitizers
 crates/ponko_ffi/src/contacts3d.rs | impl Send for Hook | crates/ponko_ffi/tests/contacts3d.rs::the_c_hook_sees_pairs_and_can_drop_them_or_their_points | sanitizers
 crates/ponko_ffi/src/contacts3d.rs | impl Sync for Hook | crates/ponko_ffi/tests/contacts3d.rs::the_c_hook_sees_pairs_and_can_drop_them_or_their_points | sanitizers
+crates/ponko_ffi/src/wipe.rs | wipe_from_c | crates/ponko_ffi/tests/wipe.rs::the_work_runs_once_under_cover_and_the_screen_opens_again | sanitizers
+crates/ponko_ffi/src/pointer.rs | set | crates/ponko_ffi/tests/pointer.rs::a_card_is_clicked_and_dragged_onto_a_slot | sanitizers
+crates/ponko_ffi/src/sequences.rs | Host::call | crates/ponko_ffi/tests/sequences.rs::steps_in_c_run_in_order_and_their_data_is_freed_once | sanitizers
+crates/ponko_ffi/src/sequences.rs | Host::drop | crates/ponko_ffi/tests/sequences.rs::steps_in_c_run_in_order_and_their_data_is_freed_once | sanitizers
+crates/ponko_ffi/src/sequences.rs | impl Send for Host | crates/ponko_ffi/tests/sequences.rs::steps_in_c_run_in_order_and_their_data_is_freed_once | sanitizers
+crates/ponko_ffi/src/sequences.rs | impl Sync for Host | crates/ponko_ffi/tests/sequences.rs::steps_in_c_run_in_order_and_their_data_is_freed_once | sanitizers
 crates/ponko_ffi/src/save_migrations.rs | impl Send for Convert | crates/ponko_ffi/tests/save_migrations.rs::c_conversions_change_components_resources_entities_and_the_whole_save | sanitizers
 crates/ponko_ffi/src/component_hooks.rs | impl Send for CHook | crates/ponko_ffi/tests/component_hooks.rs::hooks_from_c_run_for_spawns_made_by_a_game_system | sanitizers
 crates/ponko_ffi/src/component_hooks.rs | impl Sync for CHook | crates/ponko_ffi/tests/component_hooks.rs::hooks_from_c_run_for_spawns_made_by_a_game_system | sanitizers

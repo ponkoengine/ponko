@@ -155,6 +155,11 @@ impl Input {
         c.wish == Some(true) && !c.menu && !c.away
     }
 
+    /// Whether the game asked for the mouse and something else has it now.
+    pub(super) fn capture_given_away(&self) -> bool {
+        self.capture.wish == Some(true) && !self.mouse_captured()
+    }
+
     /// Whether something on the screen has the mouse now.
     pub(crate) fn set_menu_open(&mut self, open: bool) {
         self.capture.menu = open;
@@ -175,7 +180,10 @@ impl Input {
     /// How long a frame and a tick take, in seconds, for what a held stick
     /// turns.
     pub(crate) fn set_steps(&mut self, frame: f32, tick: f32) {
-        self.steps = (frame, tick);
+        if self.steps != (frame, tick) {
+            self.steps = (frame, tick);
+            self.movement_actions();
+        }
     }
 
     /// What `player`'s devices, or everybody's, turn the view by now.
@@ -199,7 +207,9 @@ impl Input {
         if matches!(device, None | Some(Some(InputDevice::KeyboardMouse))) {
             // A game that never asked for the mouse looks with it all the same.
             if self.capture.wish.is_none() || self.mouse_captured() {
-                l.mouse += self.mouse_motion() * set.mouse * y(set.invert_mouse_y);
+                // Turned as the action says, if the mouse is one of its sources.
+                let own = self.actions.mouse_factor(LOOK_ACTION, player).unwrap_or(Vec2::ONE);
+                l.mouse += self.mouse_motion() * own * set.mouse * y(set.invert_mouse_y);
             }
         }
         if player.is_none_or(|p| p == 0) {
@@ -216,7 +226,7 @@ impl Input {
         };
         // The action has its own deadzone.
         let (stick, deadzone) = if matches!(self.actions.get(LOOK_ACTION), Some(crate::actions::Action::Axis2(_))) {
-            (self.actions.axis2_value(LOOK_ACTION, player), 0.0)
+            (self.actions.axis2_without_mouse(LOOK_ACTION, player), 0.0)
         } else {
             let farthest = pads()
                 .map(|(_, pad)| right_stick(pad))

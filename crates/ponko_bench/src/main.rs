@@ -1404,6 +1404,29 @@ fn flow_benches(b: &mut Bench) {
             },
         );
     }
+    // What the engine's own steps for attachments and navigation cost a game
+    // that has neither: 1,000 ticks over 100k entities, with and without them.
+    for with in [true, false] {
+        b.steady(
+            &format!("attach/none-in-100k-{}", if with { "with" } else { "removed" }),
+            20,
+            || (),
+            |_| {
+                use ponko::d2::Transform as Transform2D;
+                use ponko::prelude::{Game, Systems, vec2};
+                let mut game = Game::new("bench", 1, 1);
+                if !with {
+                    game = game.remove(Systems::FOLLOW_ATTACHMENTS).remove(Systems::STEP_NAVMESH3D);
+                }
+                let world = game.run_headless_with(1_000, |ctx| {
+                    for i in 0..100_000 {
+                        ctx.world.spawn((Transform2D::at(vec2(i as f32, 0.0)),));
+                    }
+                });
+                black_box(world);
+            },
+        );
+    }
     // ---- hierarchy: 100k transforms under one root ---------------------------
     // `deep`: a chain 100k long; `wide`: 100k children of one root. `moving`
     // moves the root before every update, so every transform is placed;

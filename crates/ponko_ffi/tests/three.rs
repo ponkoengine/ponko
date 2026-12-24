@@ -602,6 +602,11 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
         let mut read = std::mem::zeroed::<PonkoGraphicsQuality>();
         assert_eq!(ponko_ctx_graphics_quality(ctx, &mut read), PONKO_OK);
         assert_eq!(read, before);
+        // The engine's own choice starts from high again.
+        assert_eq!(ponko_ctx_set_auto_graphics_quality(ctx), PONKO_OK);
+        assert_eq!(ponko_ctx_graphics_quality(ctx, &mut read), PONKO_OK);
+        assert_eq!(ponko_graphics_quality_level(&read, &mut level), PONKO_OK);
+        assert_eq!(level, 3);
         assert_eq!(
             ponko_ctx_set_graphics_quality(ctx, std::ptr::null()),
             PONKO_INVALID_ARGUMENT
@@ -795,6 +800,47 @@ fn simple_shapes_have_the_measures_asked_for() {
             ponko_mesh_data_free(data);
         }
     }
+}
+
+unsafe extern "C" fn colored_shapes(ctx: *mut PonkoCtx, user: *mut c_void) {
+    unsafe {
+        let models = &mut *user.cast::<Vec<(PonkoStatus, u32)>>();
+        let orange = PonkoColor {
+            r: 1.0,
+            g: 0.5,
+            b: 0.1,
+            a: 1.0,
+        };
+        let (body, ball) = (ponko_mesh_data_capsule(1.8, 0.35), ponko_mesh_data_sphere(0.5, 16));
+        for data in [body, body, ball, null_mut()] {
+            let mut model = std::mem::zeroed::<PonkoModel>();
+            let status = ponko_ctx_shape(ctx, data, orange, &mut model);
+            models.push((status, model.mesh.id));
+        }
+        models.push((ponko_ctx_shape(ctx, body, orange, null_mut()), 0));
+        ponko_mesh_data_free(body);
+        ponko_mesh_data_free(ball);
+    }
+}
+
+#[test]
+fn a_colored_shape_asked_for_again_is_the_same_mesh_from_c() {
+    let mut models: Vec<(PonkoStatus, u32)> = Vec::new();
+    unsafe {
+        let g = ponko_game_new(c"shapes".as_ptr(), 64, 64);
+        let mut world = null_mut();
+        let user = (&raw mut models).cast();
+        assert_eq!(
+            ponko_game_run_headless(g, 1, Some(colored_shapes), user, &mut world),
+            PONKO_OK
+        );
+        ponko_world_free(world);
+    }
+    let status: Vec<_> = models.iter().map(|m| m.0).collect();
+    let bad = PONKO_INVALID_ARGUMENT;
+    assert_eq!(status, [PONKO_OK, PONKO_OK, PONKO_OK, bad, bad]);
+    assert_eq!(models[0].1, models[1].1);
+    assert_ne!(models[0].1, models[2].1);
 }
 
 #[test]

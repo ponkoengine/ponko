@@ -1,7 +1,7 @@
 # Handles: freeing what you made
 
 > **Maturity: [tested](maturity.md).** Game: none. Tests: `tests/handles.rs`,
-> `tests/handle_layout.rs`, `tests/handle_compat.rs`, `handle_render_test.rs`.
+> `tests/handle_layout.rs`, `handle_render_test.rs`.
 > Platforms: Linux, macOS and Windows, headless (the workspace tests in the
 > list of checks). Graphics: offscreen render tests, required on Windows
 > (DirectX 12 on the WARP software adapter) and run on Linux and macOS only

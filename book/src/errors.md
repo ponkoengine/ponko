@@ -2,8 +2,7 @@
 
 > **Maturity: [tested](maturity.md).** Game: none. Tests: `tests/errors.rs`,
 > `tests/error_messages.rs`, `tests/error_messages_files.rs`,
-> `tests/startup_errors.rs`, `tests/loader_convention.rs`,
-> `tests/panic_locations.rs`. Platforms: Linux, macOS and Windows, headless
+> `tests/startup_errors.rs`, `tests/panic_locations.rs`. Platforms: Linux, macOS and Windows, headless
 > (the workspace tests in the list of checks). Graphics: not involved.
 > Missing: a reference game that uses it.
 
