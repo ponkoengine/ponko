@@ -65,7 +65,7 @@ pub fn command_button(ui: &mut Ui, editor: &mut Editor, id: &str, on: bool) -> R
 
 /// A command's name and its shortcut.
 pub fn hint(ctx: &egui::Context, command: &Command) -> String {
-    match &command.keys {
+    match &command.shortcut() {
         Some(keys) => format!("{}   {}", command.name, commands::keys_text(ctx, keys)),
         None => command.name.to_string(),
     }
@@ -75,7 +75,7 @@ pub fn hint(ctx: &egui::Context, command: &Command) -> String {
 pub fn command_item(ui: &mut Ui, editor: &mut Editor, id: &str) {
     let Some(command) = commands::find(id) else { return };
     let enabled = (command.enabled)(editor);
-    if menu_item(ui, command.icon, command.name, command.keys.as_ref(), enabled).clicked() {
+    if menu_item(ui, command.icon, command.name, command.shortcut().as_ref(), enabled).clicked() {
         editor.request(Request::Command(command.id));
         ui.close();
     }

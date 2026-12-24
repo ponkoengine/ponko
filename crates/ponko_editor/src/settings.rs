@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use crate::dock::Tab;
 use crate::document::Id;
 use crate::folders::Item;
+use crate::keys::Keys;
 use crate::options::Options;
 use crate::theme::Mode;
 use crate::view::Camera;
@@ -36,6 +37,30 @@ pub struct Settings {
     /// The code editor: the name of one of `code.rs`, or a command with
     /// `{file}` and `{line}`. The first that is found, without one.
     pub code_editor: Option<String>,
+    pub keys: Keys,
+    pub mouse: Mouse,
+    /// How often unsaved work is put aside, in seconds; 0 for the usual.
+    pub keep_every: u32,
+}
+
+/// What the mouse does in the views.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Mouse {
+    /// Whether the middle button turns around things in 3D and doesn't
+    /// slide; as in the set of keys that was chosen, if nobody said.
+    pub middle_turns: Option<bool>,
+    /// How fast flying is; 0 for the usual, which is 1.
+    pub fly: f32,
+    /// Turned round: the wheel, and two fingers.
+    pub wheel_back: bool,
+    pub fingers_back: bool,
+}
+
+impl Mouse {
+    pub fn fly(&self) -> f32 {
+        if self.fly > 0.0 { self.fly } else { 1.0 }
+    }
 }
 
 /// What is remembered of one project.
@@ -159,6 +184,20 @@ impl Settings {
 
     pub fn save(&self) {
         write(folder().map(|f| f.join("settings.json")), self);
+    }
+
+    /// How often unsaved work is put aside, in seconds.
+    pub fn keep_every(&self) -> u32 {
+        if self.keep_every > 0 { self.keep_every } else { 15 }
+    }
+
+    /// The mouse with what the chosen set of keys says about it.
+    pub fn mouse(&self) -> Mouse {
+        let turns = self.mouse.middle_turns.unwrap_or(self.keys.like.middle_turns());
+        Mouse {
+            middle_turns: Some(turns),
+            ..self.mouse
+        }
     }
 
     /// Puts a project first in the list of recent ones.

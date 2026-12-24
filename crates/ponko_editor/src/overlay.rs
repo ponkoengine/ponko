@@ -6,7 +6,7 @@ use eframe::egui::{
 };
 use ponko::prelude::*;
 
-use crate::commands::{self, Command};
+use crate::commands;
 use crate::editor::{Editor, Request};
 use crate::level::Level;
 use crate::log::Level as Weight;
@@ -14,7 +14,7 @@ use crate::options::{Options, Shading};
 use crate::panels::hierarchy;
 use crate::theme::{self, size, space, theme};
 use crate::view::{Camera, Kind};
-use crate::{entities, icons, level_view, overrides, settings, stage, tools, widgets};
+use crate::{entities, icons, keys, level_view, overrides, settings, stage, tools, widgets};
 
 /// A group of buttons that floats over the view.
 fn island(ui: &mut Ui, at: Rect, right: bool, add: impl FnOnce(&mut Ui)) -> Rect {
@@ -68,8 +68,8 @@ pub fn ui(ui: &mut Ui, editor: &mut Editor, name: &str, response: &Response, rec
     let mut left = island(ui, row(inner.top()), false, |ui| {
         measured(ui, &mut wide[0], |ui| {
             for def in tools::all().into_iter().filter(|def| def.fits(kind)) {
-                let hint = format!("{}   {}", def.name, def.key.name());
-                if widgets::icon_button(ui, def.icon, now == def.id, &hint).clicked() {
+                let hint = format!("{}   {}", def.name, keys::text(ui.ctx(), &format!("tool.{}", def.id)));
+                if widgets::icon_button(ui, def.icon, now == def.id, hint.trim_end()).clicked() {
                     now = def.id;
                 }
             }
@@ -141,6 +141,9 @@ pub fn ui(ui: &mut Ui, editor: &mut Editor, name: &str, response: &Response, rec
     let free = Rect::from_min_max(egui::pos2(inner.left(), under), inner.max);
     questions(ui, editor, &mut level, free);
     status(ui, editor, &level, response, rect);
+    if editor.shows_keys {
+        keys_card(ui, editor, kind, free);
+    }
     editor.put_level(level);
 }
 
@@ -171,11 +174,65 @@ fn way(ui: &mut Ui, editor: &mut Editor, level: &Level, at: Rect) -> Rect {
         ui.add_space(space::XS);
         ui.label(step(overrides::title(&level.name), t.text));
         line(ui);
+        let hint = format!("Back from the prefab   {}", keys::text(ui.ctx(), "prefab.back"));
         let back = word_button(ui, &format!("{}  Back", icons::ARROW_LEFT), false);
-        if back.on_hover_text("Back from the prefab   Esc").clicked() {
+        if back.on_hover_text(hint.trim_end()).clicked() {
             editor.request(Request::Command("prefab.back"));
         }
     })
+}
+
+/// The keys of the tool in use, in a card under the tools.
+fn keys_card(ui: &mut Ui, editor: &mut Editor, kind: Kind, free: Rect) {
+    let t = theme(ui);
+    let Some(tool) = tools::all().into_iter().find(|def| def.id == editor.tool) else {
+        return;
+    };
+    let rows = keys::of_tool(ui.ctx(), tool.id, kind == Kind::Solid);
+    let size = egui::vec2(free.width().min(280.0), free.height() - space::S);
+    let place = Rect::from_min_size(free.min + egui::vec2(0.0, space::S), size);
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(place));
+    let frame = Frame::new()
+        .fill(t.panel.gamma_multiply(0.94))
+        .stroke(Stroke::new(1.0, t.line))
+        .corner_radius(CornerRadius::same(space::ROUND_LARGE - 1))
+        .inner_margin(Margin::symmetric(12, 8));
+    let shown = frame.show(&mut child, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(widgets::icon(tool.icon).color(t.accent));
+            ui.label(RichText::new(tool.name).font(theme::medium(size::BODY)).color(t.text));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = space::XS;
+                let hint = format!("Close   {}", keys::text(ui.ctx(), "help.keys"));
+                if widgets::icon_button(ui, icons::X, false, hint.trim_end()).clicked() {
+                    editor.shows_keys = false;
+                }
+                let hint = format!("All keys   {}", keys::text(ui.ctx(), "settings.open"));
+                if widgets::icon_button(ui, icons::KEYBOARD, false, hint.trim_end()).clicked() {
+                    editor.request(Request::Command("settings.open"));
+                }
+            });
+        });
+        let small = |text: &str, color| egui::Label::new(RichText::new(text).size(size::SMALL).color(color));
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 3.0;
+            for (keys, does) in &rows {
+                ui.horizontal(|ui| {
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(92.0, 15.0),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            ui.set_min_width(92.0);
+                            ui.add(small(keys, t.text));
+                        },
+                    );
+                    ui.add(small(does, t.text_dim).truncate());
+                });
+            }
+        });
+    });
+    // A click on it doesn't go through to the level.
+    ui.interact(shown.response.rect, child.scope_id().with("keys"), Sense::hover());
 }
 
 /// A line between two groups of buttons.
@@ -216,7 +273,7 @@ pub fn menu_button(ui: &mut Ui, text: &str, add: impl FnOnce(&mut Ui)) {
 fn switch(ui: &mut Ui, editor: &mut Editor, id: &str, on: bool) {
     let Some(command) = commands::find(id) else { return };
     let icon = if on { icons::CHECK } else { "" };
-    if widgets::menu_item(ui, icon, command.name, command.keys.as_ref(), true).clicked() {
+    if widgets::menu_item(ui, icon, command.name, command.shortcut().as_ref(), true).clicked() {
         editor.request(Request::Command(command.id));
     }
 }
@@ -309,8 +366,8 @@ fn choice(ui: &mut Ui, editor: &mut Editor, text: &str, id: &str, on: bool, name
         for (name, is) in names.into_iter().zip([false, true]) {
             let icon = if is == on { icons::CHECK } else { "" };
             // The shortcut goes to the other one.
-            let keys = command.keys.as_ref().filter(|_| is != on);
-            if widgets::menu_item(ui, icon, name, keys, true).clicked() && is != on {
+            let keys = command.shortcut().filter(|_| is != on);
+            if widgets::menu_item(ui, icon, name, keys.as_ref(), true).clicked() && is != on {
                 editor.request(Request::Command(command.id));
             }
         }
@@ -423,12 +480,16 @@ fn questions(ui: &mut Ui, editor: &mut Editor, level: &mut Level, free: Rect) {
         let title = theme::medium(size::TITLE);
         ui.painter()
             .text(at, Align2::CENTER_CENTER, "An empty level", title, t.text_dim);
-        let keys = commands::find("entity.add").and_then(|c: &Command| c.keys);
-        let keys = keys.map_or_else(String::new, |k| ui.ctx().format_shortcut(&k));
+        let keys = keys::text(ui.ctx(), "entity.add");
+        let text = if keys.is_empty() {
+            "Right click".into()
+        } else {
+            format!("Press {keys}")
+        };
         ui.painter().text(
             at + egui::vec2(0.0, 24.0),
             Align2::CENTER_CENTER,
-            format!("Press {keys} to add an entity, or drag a file here"),
+            format!("{text} to add an entity, or drag a file here"),
             theme::regular(size::BODY),
             t.text_faint,
         );

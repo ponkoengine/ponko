@@ -69,13 +69,21 @@ pub fn first_layout(size: egui::Vec2, solid: bool) -> DockState<Tab> {
     dock
 }
 
+/// Whether panel `id` is opened among the levels.
+fn in_middle(id: &str) -> bool {
+    panels::find(id).is_some_and(|p| p.place == Place::Middle)
+}
+
 /// Brings `tab` to the front, opening it in the middle if it isn't open.
 pub fn show(dock: &mut DockState<Tab>, tab: Tab) {
     if let Some(at) = dock.find_tab(&tab) {
         let _ = dock.set_active_tab(at);
         return;
     }
-    if let Tab::Panel(id) = &tab {
+    let middle = matches!(&tab, Tab::Panel(id) if in_middle(id));
+    if let Tab::Panel(id) = &tab
+        && !middle
+    {
         // Beside another panel of its place, if there is one.
         let place = panels::find(id).map(|p| p.place);
         let beside = panels::all()
@@ -88,7 +96,7 @@ pub fn show(dock: &mut DockState<Tab>, tab: Tab) {
             return;
         }
     } else {
-        if let Some((_, welcome)) = dock.iter_all_tabs_mut().find(|(_, open)| **open == Tab::Welcome) {
+        if !middle && let Some((_, welcome)) = dock.iter_all_tabs_mut().find(|(_, open)| **open == Tab::Welcome) {
             *welcome = tab;
             return;
         }
@@ -305,7 +313,7 @@ impl TabViewer for Tabs<'_> {
     fn is_closeable(&self, tab: &Tab) -> bool {
         // The first of each kind stays; one that was opened besides can go.
         match tab {
-            Tab::Panel(id) => panels::number(id).is_some(),
+            Tab::Panel(id) => panels::number(id).is_some() || in_middle(id),
             Tab::Level(_) | Tab::Asset(_) => true,
             Tab::Welcome => false,
         }

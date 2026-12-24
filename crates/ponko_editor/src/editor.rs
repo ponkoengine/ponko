@@ -122,6 +122,10 @@ pub struct Editor {
     pub placer: Placer,
     /// The frame in which the Files panel last had the keys.
     keys_at: Option<u64>,
+    /// The frame in which the settings last waited for a key.
+    pub captures: Option<u64>,
+    /// Whether the keys of the tool in use are shown in the view.
+    pub shows_keys: bool,
     /// Whether other programs are opened and sounds start by themselves:
     /// not while pictures are made.
     pub opens_programs: bool,
@@ -186,6 +190,8 @@ impl Editor {
             files: rearrange::Files::default(),
             placer: Placer::default(),
             keys_at: None,
+            captures: None,
+            shows_keys: false,
             opens_programs: true,
             leaving: None,
             question: None,
@@ -240,9 +246,18 @@ impl Editor {
         self.keys_at = Some(ctx.cumulative_frame_nr());
     }
 
+    /// Whether the next key that is pressed is to be somebody's shortcut.
+    pub fn asks_for_key(&self) -> bool {
+        let now = self.ctx.cumulative_frame_nr();
+        self.captures.is_some_and(|at| at + 1 >= now)
+    }
+
     /// Whether the keys are the Files panel's, not the level's.
     pub fn panel_has_keys(&self) -> bool {
         let now = self.ctx.cumulative_frame_nr();
+        if self.asks_for_key() {
+            return true;
+        }
         self.keys_at.is_some_and(|at| at + 1 >= now)
     }
 
@@ -628,7 +643,7 @@ impl Editor {
         }
         // Not in the middle of a drag, which it would hold up.
         let dragging = self.ctx.input(|i| i.pointer.any_down());
-        if self.kept.elapsed().as_secs_f64() > recovery::EVERY && !dragging {
+        if self.kept.elapsed().as_secs() >= u64::from(self.settings.keep_every()) && !dragging {
             self.kept = Instant::now();
             for level in &mut self.levels {
                 level.keep_for_recovery();
