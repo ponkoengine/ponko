@@ -202,6 +202,17 @@ impl Joint2D {
         self
     }
 
+    /// Where it holds the two bodies now, in the world: the ends of a rope to
+    /// draw. `None` until it holds, and when a body is gone.
+    #[must_use]
+    pub fn ends(&self, world: &World) -> Option<[Vec2; 2]> {
+        let end = |body: Entity, frame: Option<Transform2D>| {
+            let (at, frame) = (world.get::<Transform2D>(body)?, frame?);
+            Some(at.position + Vec2::from_angle(at.rotation).rotate(frame.position))
+        };
+        Some([end(self.body_a, self.frame_a)?, end(self.body_b, self.frame_b)?])
+    }
+
     /// The axis `limits`, `motor` and `spring` mean: the one that isn't locked.
     fn main_axis(&self) -> usize {
         if self.distance != JointMotion::Free {

@@ -5,8 +5,8 @@
 //! call here fails with an error naming it.
 #![cfg_attr(not(feature = "physics3d"), allow(unused_variables))]
 
+use crate::three::PonkoQuat;
 use crate::three::PonkoVec3;
-use crate::three::{PonkoQuat, PonkoTransform3D};
 use crate::types::PonkoEntity;
 use crate::{PonkoCtx, PonkoGame, PonkoStatus, PonkoWorld};
 

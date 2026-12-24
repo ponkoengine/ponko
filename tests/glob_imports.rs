@@ -189,7 +189,7 @@ fn joint_is_the_physics_joint_and_skeleton_joint_the_animation_one() {
         world.spawn((Transform::default(),)),
         world.spawn((Transform::default(),)),
     );
-    let hinge: Joint = Joint::revolute(a, b);
+    let hinge: Joint = Joint::hinge(a, b);
     world.spawn((hinge,));
     // 3D text takes the same alignment enum as the UI.
     let sign = Text {

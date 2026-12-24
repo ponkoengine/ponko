@@ -228,6 +228,17 @@ impl Joint3D {
         self
     }
 
+    /// Where it holds the two bodies now, in the world: the ends of a rope to
+    /// draw. `None` until it holds, and when a body is gone.
+    #[must_use]
+    pub fn ends(&self, world: &World) -> Option<[Vec3; 2]> {
+        let end = |body: Entity, frame: Option<Transform3D>| {
+            let (at, frame) = (world.get::<Transform3D>(body)?, frame?);
+            Some(at.position + at.rotation * frame.position)
+        };
+        Some([end(self.body_a, self.frame_a)?, end(self.body_b, self.frame_b)?])
+    }
+
     /// The axis `limits`, `motor` and `spring` mean: the first that isn't
     /// locked.
     fn main_axis(&self) -> usize {

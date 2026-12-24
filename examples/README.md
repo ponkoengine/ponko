@@ -75,6 +75,7 @@ Most examples also build for the web with [`web/build.sh`](../web/build.sh)
 | Example | What it shows | Features |
 |---|---|---|
 | [physics](physics.rs) | 2D bodies that fall, stack, bounce and slide | `physics` |
+| [joints2d](joints2d.rs) | A rope bridge, a flap door, a swing, a lift and a cart with motors in its wheels | `physics` |
 | [physics3d](physics3d.rs) | A first-person walk over hilly terrain, pushing crates | `physics3d` |
 | [vehicle](vehicle.rs) | A box car on raycast wheels | `physics3d` |
 | [water](water/) | A lake, a river and a sea, with crates floating on them | `physics3d` |

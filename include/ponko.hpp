@@ -1046,15 +1046,17 @@ using velocity3d = PonkoVelocity3D;
 /// The built-in `Character3D` component (Rust `Character3D`): a walking capsule whose transform3d is at its
 /// feet. Set `velocity`, read `grounded` after the step. Make one with character().
 using character3d = PonkoCharacter3D;
-/// The built-in `Joint3D` component (Rust `Joint3D`): joins two bodies. Axes and drives are indexed by
-/// joint_axis; make one with fixed_joint3d and friends.
+/// The built-in `Joint2D` component (Rust `d2::Joint`): holds two bodies together. Make one with hinge_joint2d
+/// and friends.
+using joint2d = PonkoJoint2D;
+/// The built-in `Joint3D` component (Rust `d3::Joint`): holds two bodies together. Make one with hinge_joint3d
+/// and friends.
 using joint3d = PonkoJoint3D;
-/// The built-in `ContactModifier3D` component (Rust `ContactModifier3D`): changes how a body's contacts
-/// behave (one-way, conveyor, hook). Make one with default_contact_modifier3d and friends.
-using contact_modifier3d = PonkoContactModifier3D;
-/// A motor on one axis of a joint (Rust `JointDrive3D`): a spring toward `target_position` (`stiffness`) and
-/// toward `target_velocity` (`damping`). See velocity_drive and spring_drive.
-using joint_drive3d = PonkoJointDrive3D;
+/// What one axis of a joint lets the bodies do (Rust `JointMotion`).
+using joint_motion = PonkoJointMotion;
+/// A motor on one axis of a joint (Rust `JointDrive`): a spring toward `target_position` (`stiffness`) and
+/// toward `target_velocity` (`damping`).
+using joint_drive = PonkoJointDrive;
 /// A convex hull, triangle mesh or heightfield for 3D colliders (Rust `CollisionMesh`), from
 /// ctx::heightfield_collider and friends. A handle owned by the physics world.
 using collision_mesh = PonkoCollisionMesh;
@@ -1301,34 +1303,86 @@ inline collider_focus focus_colliders(float radius, float keep_radius) { return 
 /// A walking capsule `height` tall and `radius` wide, its transform3d at
 /// its feet: set `velocity`, read `grounded`.
 inline character3d character(float height = 1.8f, float radius = 0.3f) { return ponko_character3d(height, radius); }
-/// Index of each joint3d axis in `axes` and `drives`: local X is the hinge, slider and twist axis.
+/// Index of each axis of a joint3d in `axes` and `drives`.
 namespace joint_axis {
 /// Linear axes first (meters), then angular axes (radians).
 constexpr std::size_t linear_x = 0, linear_y = 1, linear_z = 2, angular_x = 3, angular_y = 4, angular_z = 5;
 }
-/// Welds bodies `a` and `b` together.
+/// Index of each axis of a joint2d in `axes` and `drives`.
+namespace joint_axis2d {
+/// Along the joint's axis, across it (pixels), and turning (radians).
+constexpr std::size_t linear_x = 0, linear_y = 1, angular = 2;
+}
+/// Glues bodies `a` and `b` together, as they are when it starts to hold (Rust `d2::Joint::fixed`).
+inline joint2d fixed_joint2d(entity a, entity b) { return ponko_joint2d_fixed(a, b); }
+/// Turns around one point: the transform2d of the joint's own entity, or the middle of `b`.
+inline joint2d hinge_joint2d(entity a, entity b) { return ponko_joint2d_hinge(a, b); }
+/// Slides along the joint's `axis` without turning.
+inline joint2d slider_joint2d(entity a, entity b) { return ponko_joint2d_slider(a, b); }
+/// Keeps the middles of two bodies as far apart as they are, like a rod; with_limits sets the distance.
+inline joint2d distance_joint2d(entity a, entity b) { return ponko_joint2d_distance(a, b); }
+/// Keeps the middles of two bodies at most `length` apart, like a rope.
+inline joint2d rope_joint2d(entity a, entity b, float length) { return ponko_joint2d_rope(a, b, length); }
+/// Every axis free: set them yourself.
+inline joint2d generic_joint2d(entity a, entity b) { return ponko_joint2d_generic(a, b); }
+/// Glues bodies `a` and `b` together, as they are when it starts to hold (Rust `d3::Joint::fixed`).
 inline joint3d fixed_joint3d(entity a, entity b) { return ponko_joint3d_fixed(a, b); }
-/// A ball joint: the frames stay together, turning freely.
-inline joint3d spherical_joint3d(entity a, entity b) { return ponko_joint3d_spherical(a, b); }
-/// A hinge about the frames' X axis.
-inline joint3d revolute_joint3d(entity a, entity b) { return ponko_joint3d_revolute(a, b); }
-/// A slider along the frames' X axis.
-inline joint3d prismatic_joint3d(entity a, entity b) { return ponko_joint3d_prismatic(a, b); }
+/// Turns every way around one point: the transform3d of the joint's own entity, or the middle of `b`.
+inline joint3d ball_joint3d(entity a, entity b) { return ponko_joint3d_ball(a, b); }
+/// Turns around the joint's `axis`.
+inline joint3d hinge_joint3d(entity a, entity b) { return ponko_joint3d_hinge(a, b); }
+/// Slides along the joint's `axis` without turning.
+inline joint3d slider_joint3d(entity a, entity b) { return ponko_joint3d_slider(a, b); }
+/// Keeps the middles of two bodies as far apart as they are, like a rod; with_limits sets the distance.
+inline joint3d distance_joint3d(entity a, entity b) { return ponko_joint3d_distance(a, b); }
+/// Keeps the middles of two bodies at most `length` apart, like a rope.
+inline joint3d rope_joint3d(entity a, entity b, float length) { return ponko_joint3d_rope(a, b, length); }
 /// Every axis free: set them yourself.
 inline joint3d generic_joint3d(entity a, entity b) { return ponko_joint3d_generic(a, b); }
-/// Limits one axis of `j` to [min, max] (meters, or radians for turning axes).
-inline joint3d with_limits(joint3d j, std::size_t axis, float min, float max) {
-    j.axes[axis] = {PONKO_JOINT_LIMITED, min, max}; return j;
+namespace detail {
+// The axis limits, motors and springs mean: the first that isn't locked.
+template <class Joint> std::size_t main_axis(const Joint& j) {
+    if (j.distance.kind != PONKO_JOINT_FREE) return 0;
+    for (std::size_t i = 0; i < sizeof(j.axes) / sizeof(j.axes[0]); ++i) if (j.axes[i].kind != PONKO_JOINT_LOCKED) return i;
+    return 0;
 }
-/// Puts a motor on one axis of `j`.
-inline joint3d with_drive(joint3d j, std::size_t axis, joint_drive3d d) { d.enabled = true; j.drives[axis] = d; return j; }
+}
 /// A motor turning (or sliding) at `velocity`, with this much `damping` strength.
-inline joint_drive3d velocity_drive(float velocity, float damping) {
+inline joint_drive velocity_drive(float velocity, float damping) {
     return {true, 0, velocity, 0, damping, std::numeric_limits<float>::infinity()};
 }
 /// A spring toward `position`.
-inline joint_drive3d spring_drive(float position, float stiffness, float damping) {
+inline joint_drive spring_drive(float position, float stiffness, float damping) {
     return {true, position, 0, stiffness, damping, std::numeric_limits<float>::infinity()};
+}
+/// Limits one axis of a joint2d or joint3d to [min, max] (a distance, or radians for turning axes).
+template <class Joint> Joint with_limits(Joint j, std::size_t axis, float min, float max) {
+    j.axes[axis] = {PONKO_JOINT_LIMITED, min, max}; return j;
+}
+/// How far a joint goes, from the pose it starts to hold in: a hinge's angles, a slider's way, or the least and
+/// most distance of a rod or rope.
+template <class Joint> Joint with_limits(Joint j, float min, float max) {
+    (j.distance.kind == PONKO_JOINT_FREE ? j.axes[detail::main_axis(j)] : j.distance) = {PONKO_JOINT_LIMITED, min, max}; return j;
+}
+/// Puts a motor or spring on one axis of a joint2d or joint3d.
+template <class Joint> Joint with_drive(Joint j, std::size_t axis, joint_drive d) { d.enabled = true; j.drives[axis] = d; return j; }
+/// Turns a hinge or moves a slider at `speed`, with all the force it takes; 0 is a brake.
+template <class Joint> Joint with_motor(Joint j, float speed) { return with_drive(j, detail::main_axis(j), velocity_drive(speed, 100)); }
+/// Pulls a joint back to the pose it starts to hold in, or to its distance.
+template <class Joint> Joint with_spring(Joint j, float stiffness, float damping) {
+    return with_drive(j, detail::main_axis(j), spring_drive(0, stiffness, damping));
+}
+/// Where a slider slides.
+inline joint2d with_axis(joint2d j, vec2 axis) { j.axis = axis; return j; }
+/// What a hinge turns around, where a slider slides, what a ball joint twists around (X if you don't say).
+inline joint3d with_axis(joint3d j, vec3 axis) { j.axis = axis; return j; }
+/// Holds the bodies at these points, each in its own body's space.
+inline joint2d with_anchors(joint2d j, vec2 on_a, vec2 on_b) {
+    j.has_frame_a = j.has_frame_b = true; j.frame_a.position = on_a; j.frame_b.position = on_b; return j;
+}
+/// Holds the bodies at these points, each in its own body's space.
+inline joint3d with_anchors(joint3d j, vec3 on_a, vec3 on_b) {
+    j.has_frame_a = j.has_frame_b = true; j.frame_a.position = on_a; j.frame_b.position = on_b; return j;
 }
 /// Gives a 2D body this mass, whatever its collider's density.
 inline rigid_body with_mass(rigid_body b, float mass) { b.mass = mass; return b; }
@@ -3040,6 +3094,7 @@ protected:
         else if constexpr (std::is_same<T, character2d>::value) status = ponko_character2d_component(world, &id);
         else if constexpr (std::is_same<T, character3d>::value) status = ponko_character3d_component(world, &id);
         else if constexpr (std::is_same<T, joint3d>::value) status = ponko_joint3d_component(world, &id);
+        else if constexpr (std::is_same<T, joint2d>::value) status = ponko_joint2d_component(world, &id);
         else if constexpr (std::is_same<T, contact_modifier3d>::value) status = ponko_contact_modifier3d_component(world, &id);
         else if constexpr (std::is_same<T, vehicle3d>::value) status = ponko_vehicle3d_component(world, &id);
         else if constexpr (std::is_same<T, terrain_collider>::value) status = ponko_terrain_collider_component(world, &id);
@@ -3160,8 +3215,8 @@ protected:
         static_assert(!std::disjunction<std::is_same<detail::bare<Ts>, sprite>...>::value,
                       "sprite is not a query column: query transform2d (and your own components) instead");
         static_assert(!std::disjunction<std::is_same<detail::bare<Ts>, rigid_body>..., std::is_same<detail::bare<Ts>, collider>...,
-                                        std::is_same<detail::bare<Ts>, character2d>...>::value,
-                      "rigid_body, collider and character2d are not query columns: use get/set (velocity is fine)");
+                                        std::is_same<detail::bare<Ts>, character2d>..., std::is_same<detail::bare<Ts>, joint2d>...>::value,
+                      "rigid_body, collider, character2d and joint2d are not query columns: use get/set (velocity is fine)");
         static_assert(!std::disjunction<std::is_same<detail::bare<Ts>, rigid_body3d>..., std::is_same<detail::bare<Ts>, collider3d>...,
                                         std::is_same<detail::bare<Ts>, character3d>..., std::is_same<detail::bare<Ts>, joint3d>...,
                                         std::is_same<detail::bare<Ts>, contact_modifier3d>...>::value,
