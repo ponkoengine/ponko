@@ -21,10 +21,10 @@ optional and all off until you ask for them:
   text color, width or height goes to a value over time; several tweens
   placed in time make a timeline that can repeat.
 
-The easing curves are CSS-style cubic beziers (`ponko::skeleton2d::Bezier`): `Bezier::EASE_OUT` for things arriving (the default),
-`EASE_IN` for things leaving, `EASE_IN_OUT`, `EASE`, `LINEAR` and
-`BACK_OUT`, which overshoots a little and settles. They are the same curves
-the 2D skeleton clips use.
+The easing curves are the ones that [tweens in the world](tweens.md) use
+(`Ease`): `Ease::OUT` for things arriving (the default), `Ease::IN` for things
+leaving, `Ease::BACK_OUT`, which goes a little too far and settles, and
+[the rest](tweens.md#easing).
 
 ## Smooth states and a menu that slides in
 
@@ -89,7 +89,7 @@ or back and forth. Build it once and play it with `ui.play(node, &timeline)`
 as often as you like.
 
 ```rust
-use ponko::skeleton2d::Bezier;
+use ponko::tween::Ease;
 use ponko::ui::{UiEvent, UiLayout, UiRepeat, UiTimeline, UiTween};
 
 let root = ctx.ui.root().layout(UiLayout::fill()).id();
@@ -101,13 +101,13 @@ ctx.ui.push_modeless(root);
 // because its first tween has a start value.
 let pop_in = UiTimeline::new()
     .at(0.3, UiTween::opacity(1.0).from(0.0).seconds(0.15))
-    .with(UiTween::scale(1.2).from(0.5).seconds(0.15).with_ease(Bezier::BACK_OUT))
+    .with(UiTween::scale(1.2).from(0.5).seconds(0.15).ease(Ease::BACK_OUT))
     .then(UiTween::scale(1.0).seconds(0.1));
 ctx.ui.play(badge, &pop_in);
 
 // A gentle pulse until stopped.
 let pulse = UiTimeline::new()
-    .then(UiTween::scale(1.05).seconds(0.6).with_ease(Bezier::EASE_IN_OUT))
+    .then(UiTween::scale(1.05).seconds(0.6).ease(Ease::IN_OUT))
     .repeat(UiRepeat::PingPong);
 ctx.ui.play(badge, &pulse); // takes over the scale; the fade goes on
 

@@ -16,17 +16,17 @@
 //! it. Width and height are layout and move the nodes around them.
 
 use super::retained::{Node, Ui, UiEvent, UiId};
-use crate::{camera::Rect, color::Color, skeleton2d::Bezier};
+use crate::{camera::Rect, color::Color, tween::Ease};
 use glam::Vec2;
 
 /// How long a change takes and how it eases: the theme's
 /// [`transition`](super::UiTheme::transition) for state changes, and the
-/// timing of screen transitions and tweens. The easing is a CSS-style cubic
-/// bezier ([`Bezier`], with `EASE`, `EASE_OUT`, `BACK_OUT`, ...).
+/// timing of screen transitions and tweens. The easing is an [`Ease`]
+/// (`OUT`, `IN_OUT`, `BACK_OUT`, ...), as for tweens of the world.
 /// ```
-/// use ponko::skeleton2d::Bezier;
+/// use ponko::tween::Ease;
 /// use ponko::ui::UiTransition;
-/// let quick = UiTransition::new(0.2).with_ease(Bezier::EASE_IN_OUT);
+/// let quick = UiTransition::new(0.2).with_ease(Ease::IN_OUT);
 /// assert_eq!(quick.progress(0.0), 0.0);
 /// assert!((quick.progress(0.1) - 0.5).abs() < 1e-4);
 /// assert_eq!(quick.progress(0.2), 1.0);
@@ -37,7 +37,7 @@ pub struct UiTransition {
     /// How long it takes; zero (or less) is at once.
     pub seconds: f32,
     /// How the value goes from start to end over that time.
-    pub ease: Bezier,
+    pub ease: Ease,
 }
 
 impl Default for UiTransition {
@@ -51,30 +51,30 @@ impl UiTransition {
     /// No transition: changes show at once.
     pub const NONE: Self = Self {
         seconds: 0.0,
-        ease: Bezier::LINEAR,
+        ease: Ease::LINEAR,
     };
 
-    /// Takes `seconds`, eased out ([`Bezier::EASE_OUT`]): fast at first,
+    /// Takes `seconds`, eased out ([`Ease::OUT`]): fast at first,
     /// settling at the end.
     /// ```
     /// let t = ponko::ui::UiTransition::new(0.15);
-    /// assert_eq!(t.ease, ponko::skeleton2d::Bezier::EASE_OUT);
+    /// assert_eq!(t.ease, ponko::tween::Ease::OUT);
     /// ```
     pub const fn new(seconds: f32) -> Self {
         Self {
             seconds,
-            ease: Bezier::EASE_OUT,
+            ease: Ease::OUT,
         }
     }
 
     /// The same timing with another easing.
     /// ```
-    /// use ponko::skeleton2d::Bezier;
+    /// use ponko::tween::Ease;
     /// use ponko::ui::UiTransition;
-    /// assert_eq!(UiTransition::new(0.3).with_ease(Bezier::EASE).ease, Bezier::EASE);
+    /// assert_eq!(UiTransition::new(0.3).with_ease(Ease::EASE).ease, Ease::EASE);
     /// ```
     #[must_use]
-    pub const fn with_ease(mut self, ease: Bezier) -> Self {
+    pub const fn with_ease(mut self, ease: Ease) -> Self {
         self.ease = ease;
         self
     }
@@ -103,7 +103,7 @@ impl UiTransition {
         if self.is_instant() || elapsed >= self.seconds {
             1.0
         } else if elapsed > 0.0 {
-            self.ease.ease(elapsed / self.seconds)
+            self.ease.at(elapsed / self.seconds)
         } else {
             0.0
         }
@@ -222,13 +222,13 @@ impl UiScreenTransition {
 
     /// The same, with another easing.
     /// ```
-    /// use ponko::skeleton2d::Bezier;
+    /// use ponko::tween::Ease;
     /// use ponko::ui::UiScreenTransition;
-    /// let t = UiScreenTransition::fade(0.2).with_ease(Bezier::EASE_IN);
-    /// assert_eq!(t.transition.ease, Bezier::EASE_IN);
+    /// let t = UiScreenTransition::fade(0.2).with_ease(Ease::IN);
+    /// assert_eq!(t.transition.ease, Ease::IN);
     /// ```
     #[must_use]
-    pub const fn with_ease(mut self, ease: Bezier) -> Self {
+    pub const fn with_ease(mut self, ease: Ease) -> Self {
         self.transition.ease = ease;
         self
     }
@@ -324,9 +324,9 @@ impl UiValue {
 /// timing is a quarter second, eased out.
 /// ```
 /// use ponko::prelude::*;
-/// use ponko::skeleton2d::Bezier;
+/// use ponko::tween::Ease;
 /// use ponko::ui::UiTween;
-/// let rise = UiTween::offset(Vec2::ZERO).from(vec2(0.0, 24.0)).seconds(0.3).with_ease(Bezier::BACK_OUT);
+/// let rise = UiTween::offset(Vec2::ZERO).from(vec2(0.0, 24.0)).seconds(0.3).ease(Ease::BACK_OUT);
 /// assert_eq!(rise.transition().seconds, 0.3);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -438,12 +438,12 @@ impl UiTween {
 
     /// Eases with `ease`.
     /// ```
-    /// use ponko::skeleton2d::Bezier;
+    /// use ponko::tween::Ease;
     /// use ponko::ui::UiTween;
-    /// assert_eq!(UiTween::scale(2.0).with_ease(Bezier::EASE).transition().ease, Bezier::EASE);
+    /// assert_eq!(UiTween::scale(2.0).ease(Ease::EASE).transition().ease, Ease::EASE);
     /// ```
     #[must_use]
-    pub fn with_ease(mut self, ease: Bezier) -> Self {
+    pub fn ease(mut self, ease: Ease) -> Self {
         self.transition.ease = ease;
         self
     }
@@ -1556,7 +1556,7 @@ mod tests {
         let root = ctx.ui.root().id();
         ctx.ui.push_modeless(root);
         ctx.ui
-            .animate(root, UiTween::opacity(0.0).seconds(0.5).with_ease(Bezier::LINEAR));
+            .animate(root, UiTween::opacity(0.0).seconds(0.5).ease(Ease::LINEAR));
         ctx.time.pause();
         let mut clock = crate::time::Clock::new(60);
         for _ in 0..15 {

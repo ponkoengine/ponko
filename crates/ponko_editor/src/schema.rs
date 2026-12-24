@@ -392,6 +392,7 @@ mod tests {
             "SpriteAnimator",
             "SpriteMaterial",
             "Transform2D",
+            "Tweens",
             "Usable",
             "Uses",
         ];
