@@ -75,6 +75,10 @@ so they never go into a wall. A bottle that is thrown becomes a body again.
 What `Usable` stands on shows its text when the player looks at it, and the
 button sends a `Used`: doors, bottles and the gate read it.
 
+You hear the guards too. Their steps are sounds with a place, so the engine
+[muffles them behind a wall](audio.md#rooms-doors-and-walls) and lets them
+through an open door.
+
 Every noise calls `guards::hear` with a place and how far it carries; a guard
 within that distance goes to look. A guard sees what is before it with
 `cast_ray`, half as far when the torch is out. It walks on a
