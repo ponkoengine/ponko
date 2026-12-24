@@ -55,7 +55,7 @@ noise calls `guards::hear` with how far it carries.
    gems of the level are taken, and `Exit.to` names the next level. Without
    one the game is won.
 3. Build it from floors, walls and doors 4 m wide. What a floor sounds like is
-   in the `Ground` of its prefab: stone, wood (loud) or earth (quiet).
+   in the `Surface` of its prefab: stone, wood (loud) or earth (quiet).
 4. Name it in the gate of the level before, or in `FIRST_LEVEL`.
 
 ## How to add a menu entry

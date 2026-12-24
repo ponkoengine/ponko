@@ -48,6 +48,8 @@ pub struct Guard {
     place: Vec3,
     /// Seconds since it saw the player.
     unseen: f32,
+    /// Metres since its last step.
+    stepped: f32,
 }
 
 impl Default for Guard {
@@ -63,11 +65,13 @@ impl Default for Guard {
             walked: 0.0,
             place: Vec3::ZERO,
             unseen: 0.0,
+            stepped: 0.0,
         }
     }
 }
 
 const REACH: f32 = 1.8;
+const STEP: f32 = 0.9;
 const DOWN_SECONDS: f32 = 9.0;
 
 pub struct Guards;
@@ -142,6 +146,7 @@ fn think(ctx: &mut Ctx) {
     let mut strikes = Vec::new();
     let mut sees_now = Vec::new();
     let mut at_doors = Vec::new();
+    let mut steps = Vec::new();
     let physics = &ctx.physics3d;
     for (e, t, agent, anim, guard) in ctx
         .world
@@ -220,6 +225,11 @@ fn think(ctx: &mut Ctx) {
         let speed = velocity.length();
         anim.play(if speed > 0.2 { "walk" } else { "idle" });
         anim.match_speed("walk", speed, 1.7);
+        guard.stepped += speed * dt;
+        if guard.stepped > STEP {
+            guard.stepped = 0.0;
+            steps.push(t.position);
+        }
         if speed > 0.2 {
             at_doors.push((t.position, t.position + velocity.normalize() * 0.8));
         }
@@ -229,6 +239,10 @@ fn think(ctx: &mut Ctx) {
         things::open_for_guard(ctx, from, at);
     }
     let sounds = *ctx.world.resource::<Sounds>();
+    // Listen at a door: walls muffle them, and an open door doesn't.
+    for at in steps {
+        ctx.audio.play_at(sounds.stone[0], at, AudioSettings::default());
+    }
     for (guard, at) in sees_now {
         effects::mark(ctx, guard, "!");
         ctx.audio.play_at(sounds.alarm, at, AudioSettings::default());

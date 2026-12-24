@@ -32,7 +32,7 @@ The game saves when a level starts, and the hearts are full again.
 |---|---|
 | How the player walks, jumps and throws, and how far it is heard | `assets/player.json` for the numbers, `src/player.rs` for the rules |
 | Keys and buttons | `assets/input.json`; in the editor, File > Controls |
-| What a floor sounds like | the `Ground` in the floor's prefab; `src/steps.rs` |
+| What a floor sounds like | the [`Surface`](physics3d.md#what-things-are-made-of) in the floor's prefab; `src/steps.rs` |
 | The hands: torch and bottle | `src/hands.rs` |
 | The guards | `src/guards.rs`, and the numbers in `assets/prefabs/guard.json` |
 | Where a guard goes | its round, a `Path` in the level |

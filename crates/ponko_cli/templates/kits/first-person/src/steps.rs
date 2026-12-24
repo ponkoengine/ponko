@@ -1,41 +1,12 @@
 //! Footsteps: each ground sounds in its own way and carries another
-//! distance. What a floor is made of is in its prefab.
+//! distance. What a floor is made of is the `Surface` in its prefab.
 
 use ponko::d3::*;
 use ponko::prelude::*;
-use serde::{Deserialize, Serialize};
 
 use crate::effects::Sounds;
 use crate::player::Numbers;
 use crate::{Player, Screen, guards};
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, Describe)]
-pub enum Material {
-    #[default]
-    Stone,
-    /// Old boards: everybody hears it.
-    Wood,
-    /// Swallows nearly every sound.
-    Earth,
-}
-
-impl Material {
-    /// How far a step carries, against one on stone.
-    fn carries(self) -> f32 {
-        match self {
-            Self::Stone => 1.0,
-            Self::Wood => 1.7,
-            Self::Earth => 0.35,
-        }
-    }
-}
-
-/// On a floor.
-#[derive(Component, Clone, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Ground {
-    pub of: Material,
-}
 
 /// How far the player has walked since the last step, and which foot is next.
 #[derive(Default)]
@@ -79,12 +50,15 @@ fn steps(ctx: &mut Ctx) {
     walked.left = !walked.left;
     let foot = usize::from(walked.left);
 
-    let ground = ground.and_then(|e| ctx.world.get::<Ground>(e)).cloned().unwrap_or_default();
     let sounds = ctx.world.resource::<Sounds>();
-    let sound = match ground.of {
-        Material::Stone => sounds.stone[foot],
-        Material::Wood => sounds.wood[foot],
-        Material::Earth => sounds.earth[foot],
+    // Which sound, and how far it carries against a step on stone. A ground
+    // of your own is a line more.
+    let (sound, carries) = match ground.map_or("", |g| g.surface.as_str()) {
+        // Old boards: everybody hears them.
+        "wood" => (sounds.wood[foot], 1.7),
+        // Swallows nearly every sound.
+        "earth" => (sounds.earth[foot], 0.35),
+        _ => (sounds.stone[foot], 1.0),
     };
     let (heard, volume) = match (lands, crouches) {
         (true, _) => (numbers.step_heard * 1.4, 1.0),
@@ -92,5 +66,5 @@ fn steps(ctx: &mut Ctx) {
         (false, false) => (numbers.step_heard, 0.7),
     };
     ctx.audio.play_ex(sound, SoundParams::default().with_volume(volume));
-    guards::hear(ctx, at, heard * ground.of.carries());
+    guards::hear(ctx, at, heard * carries);
 }

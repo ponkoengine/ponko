@@ -4,7 +4,7 @@
   "entities": [
     { "entity": 0, "components": {
       "Transform3D": {"position": [0.0, 0.0, 0.0]},
-      "Ground": {"of": "Earth"},
+      "Surface": {"name": "earth"},
       "Model": {"mesh": "models/floor_dirt_large.glb"},
       "RigidBody3D": {"kind": "Fixed"},
       "Collider3D": {"shape": {"Cuboid": {"size": [4, 0.2, 4]}}, "offset": [0, -0.05, 0]}
