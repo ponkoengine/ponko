@@ -58,6 +58,10 @@ agents and your own code write them like any other file.
   log says which one, and pink squares, a pink cube or silence stand in for
   it. Its name is kept, so saving loses nothing, and the file takes its
   place as soon as it is there.
+- The files a scene, a prefab or a save names are the game's own: a name that
+  leads out of `assets/` counts as missing. Your code may open any file
+  (`ctx.load_scene("/home/mara/level.json")`), and that one may name the files
+  beside it.
 
 ## Saving
 
