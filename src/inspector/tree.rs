@@ -54,6 +54,7 @@ fn label(ctx: &Ctx, e: Entity) -> String {
                             | "Attached3D"
                             | "PrefabParts"
                             | "PrefabInstance"
+                            | "FromLevel"
                             | "Children"
                             | "EntityName"
                             | "Hidden"
