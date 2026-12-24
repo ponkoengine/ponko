@@ -879,10 +879,12 @@ impl Ui {
         self.focus.is_none() && self.windows.moving.is_none() && self.desk_on_top()
     }
 
-    /// `id` is a button on the desk on top, outside its windows, such as one
-    /// of a tool bar.
+    /// `id` is a button or checkbox on the desk on top, outside its windows,
+    /// such as one of a tool bar.
     pub(super) fn tool_button(&self, id: UiId) -> bool {
-        self.widget(id) == Some(UiWidget::Button) && self.desk_on_top() && self.window_of(id).is_none()
+        matches!(self.widget(id), Some(UiWidget::Button | UiWidget::Toggle))
+            && self.desk_on_top()
+            && self.window_of(id).is_none()
     }
 
     // ---- input ------------------------------------------------------------------
