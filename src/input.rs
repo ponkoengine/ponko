@@ -909,6 +909,19 @@ impl Input {
         self.typed_text.both(|typed| typed.push_str(text));
     }
 
+    /// Types `text`, as [`feed`](Self::feed) presses keys: for a program
+    /// around the game, and for tests.
+    /// ```
+    /// use ponko::prelude::*;
+    /// Game::new("t", 320, 240).run_headless_with(0, |ctx| {
+    ///     ctx.input.feed_text("Ada");
+    ///     assert_eq!(ctx.input.typed_text(), "Ada");
+    /// });
+    /// ```
+    pub fn feed_text(&mut self, text: &str) {
+        self.add_text(text);
+    }
+
     /// Committed Unicode typed this frame, also readable when UI has focus.
     /// Cleared with other input after frame systems. Text committed from an
     /// IME composition arrives here too; the composition before that is
