@@ -120,6 +120,7 @@ Material.texture_transform  -  # not bound yet: a file's texture transform plays
 Material.alpha_cutoff       -  # not bound yet: C cutout materials cut at a file's alphaCutoff, or 0.5
 Material.fog_limit          -  # not bound yet: C materials take the fog in full
 Material.weathering        -  # not bound yet: C materials take no snow or wetness
+Material.in_front           -  # not bound yet: C materials are hidden by what is before them
 
 struct SweepOptions SweepOptions src/three/sweep.rs PonkoSweepOptions
 
