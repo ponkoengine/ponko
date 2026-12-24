@@ -8,6 +8,9 @@ use eframe::egui::{self, Align2, CornerRadius, Rect, RichText, ScrollArea, Sense
 use ponko::terrain::{TerrainLayer, TerrainMap, TerrainRule};
 
 use super::field::Tile;
+use super::form::Heights;
+use super::fresh::{self, Asking, For, Fresh};
+use super::new;
 use super::{Mode, TERRAIN, store};
 use crate::editor::Editor;
 use crate::fields::number::{self, Number};
@@ -42,6 +45,8 @@ const LIVE: usize = 700;
 struct TerrainPanel {
     open: BTreeMap<String, bool>,
     kept: Kept,
+    fresh: Fresh,
+    asking: Option<Asking>,
     /// Numbers of the terrain are dragged.
     pulls: bool,
     /// A layer while its numbers are dragged.
@@ -72,16 +77,18 @@ impl Panel for TerrainPanel {
             return;
         }
         let Some(tile) = target(editor) else {
-            let text = "A terrain is ground to raise, smooth and paint on. A new one is flat.";
-            widgets::empty(ui, icons::MOUNTAINS, "No ground here yet", text, |ui| {
-                if widgets::main_button(ui, icons::PLUS, "New Terrain").clicked()
-                    && let Err(why) = super::new::put(editor, &super::new::Plan::default())
-                {
-                    editor.toast(Weight::Error, why);
+            self.answer(editor, None);
+            ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                ui.add_space(space::S);
+                sections::hint(ui, "No ground here yet. How should it begin?");
+                if self.fresh.ui(ui, editor, &mut self.kept) {
+                    self.asking = Asking::new(ui.ctx(), For::New);
                 }
             });
             return;
         };
+        self.answer(editor, Some(&tile));
         let Ok(layers) = store::with(&tile.file, |map| map.layers().to_vec()) else {
             return;
         };
@@ -103,12 +110,13 @@ impl Panel for TerrainPanel {
             self.brush(ui, editor);
             self.layers(ui, editor, &tile, &layers);
             self.ground(ui, editor, &tile);
+            self.more(ui, editor);
         });
     }
 }
 
 /// A row with a name before a field.
-fn row<R>(ui: &mut Ui, name: &str, hint: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
+pub fn row<R>(ui: &mut Ui, name: &str, hint: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
     ui.horizontal(|ui| {
         let t = theme(ui);
         ui.spacing_mut().item_spacing.x = 6.0;
@@ -128,14 +136,14 @@ fn row<R>(ui: &mut Ui, name: &str, hint: &str, add: impl FnOnce(&mut Ui) -> R) -
 }
 
 /// What a number can be, and what its slider goes over.
-struct Span<'s> {
-    unit: &'s str,
-    slides: Option<(f64, f64)>,
-    ends: [f64; 2],
+pub struct Span<'s> {
+    pub unit: &'s str,
+    pub slides: Option<(f64, f64)>,
+    pub ends: [f64; 2],
 }
 
 /// A number field as in the inspector; whether `value` changed.
-fn number(ui: &mut Ui, env: &mut Env, value: &mut f32, wide: f32, span: Span) -> bool {
+pub fn number(ui: &mut Ui, env: &mut Env, value: &mut f32, wide: f32, span: Span) -> bool {
     let number = Number {
         range: span.slides,
         unit: span.unit.into(),
@@ -165,6 +173,48 @@ fn part(ui: &mut Ui, env: &mut Env, name: &str, hint: &str, value: &mut f32) {
 }
 
 impl TerrainPanel {
+    /// Takes the picture that was chosen in the system's window.
+    fn answer(&mut self, editor: &mut Editor, tile: Option<&Tile>) {
+        let Some((what, file)) = self.asking.as_ref().and_then(Asking::answer) else {
+            return;
+        };
+        self.asking = None;
+        let done = match (what, tile) {
+            (For::New, _) => self.fresh.take(&file),
+            (For::Stamp, _) => fresh::take_stamp(&file),
+            (For::Ground, Some(tile)) => Heights::read(&file).map(|picture| {
+                apply(editor, tile, "Take Heights from a Picture", None, |map| {
+                    let all = map.all_weights();
+                    let before = map.rules_over(all);
+                    let limits = map.limits();
+                    let (low, span) = (*limits.start(), limits.end() - limits.start());
+                    new::shape(map, |at| low + picture.at(at) * span);
+                    map.follow_rules(all, &before);
+                    Ok(())
+                });
+            }),
+            (For::Ground, None) => Ok(()),
+        };
+        if let Err(why) = done {
+            editor.toast(Weight::Error, why);
+        }
+    }
+
+    /// The form for more ground.
+    fn more(&mut self, ui: &mut Ui, editor: &mut Editor) {
+        let head = sections::Part {
+            key: "terrain.new",
+            icon: icons::PLUS,
+            title: "New Ground",
+            about: "",
+            reset: None,
+            open: false,
+        };
+        if sections::head(ui, &mut self.open, &head).open && self.fresh.ui(ui, editor, &mut self.kept) {
+            self.asking = Asking::new(ui.ctx(), For::New);
+        }
+    }
+
     fn brush(&mut self, ui: &mut Ui, editor: &mut Editor) {
         let about = super::with(|land| {
             let name = Mode::ALL.iter().find(|(mode, ..)| *mode == land.mode);
@@ -182,8 +232,12 @@ impl TerrainPanel {
             return;
         }
         let mut env = Env::new(None, None, &mut editor.thumbnails, &mut self.kept);
+        let mut asks = false;
         sections::body(ui, |ui| {
             super::with(|land| {
+                if land.mode == Mode::Stamp {
+                    asks = fresh::stamps(ui, land);
+                }
                 let (name, hint, value, most) = if land.mode == Mode::Ramp {
                     ("Width", "How wide the ramp is", &mut land.width, 30.0)
                 } else {
@@ -199,12 +253,26 @@ impl TerrainPanel {
                     };
                     number(ui, &mut env, value, wide, span);
                 });
+                if land.mode == Mode::Stamp {
+                    row(ui, "Height", "How high the highest of it gets", |ui| {
+                        let span = Span {
+                            unit: "m",
+                            slides: Some((0.5, 60.0)),
+                            ends: [0.1, 1000.0],
+                        };
+                        let wide = ui.available_width();
+                        number(ui, &mut env, &mut land.height, wide, span);
+                    });
+                }
                 let brush = &mut land.brush;
-                if land.mode != Mode::Ramp {
+                if !matches!(land.mode, Mode::Ramp | Mode::Stamp | Mode::Holes) {
                     part(ui, &mut env, "Strength", "How fast it works", &mut brush.strength);
                 }
-                let hint = "How much of it fades out to the side";
-                part(ui, &mut env, "Edge", hint, &mut brush.edge);
+                let fades = land.mode != Mode::Stamp || land.press == super::form::Press::Picture;
+                if fades && land.mode != Mode::Holes {
+                    let hint = "How much of it fades out to the side";
+                    part(ui, &mut env, "Edge", hint, &mut brush.edge);
+                }
                 if matches!(land.mode, Mode::Raise | Mode::Paint) {
                     let hint = "How uneven it works. Without it hills are as round as domes";
                     part(ui, &mut env, "Natural", hint, &mut brush.natural);
@@ -215,17 +283,23 @@ impl TerrainPanel {
                 Mode::Raise => "Hold Shift to lower. The longer you hold, the higher it gets.",
                 Mode::Flatten => "To the height where you begin. A right click takes another.",
                 Mode::Smooth => "Takes the edges off. Also with the command key and any other tool.",
+                Mode::Rough => "Makes it uneven, as weather does. Hold Shift to smooth.",
+                Mode::Stamp => "Press and drag to its place. The wheel turns it, Shift presses it into the ground.",
+                Mode::Holes => "The ground is gone there, and one falls through: into a cave. Shift closes it.",
                 Mode::Ramp => "Drag from the bottom to the top. The wheel sets how wide it is.",
                 Mode::Paint => "Paints the chosen layer. With Shift it follows the rules again.",
             });
             sections::hint(ui, text);
         });
+        if asks {
+            self.asking = Asking::new(ui.ctx(), For::Stamp);
+        }
     }
 
     fn layers(&mut self, ui: &mut Ui, editor: &mut Editor, tile: &Tile, layers: &[TerrainLayer]) {
         let about = match layers.len() {
             0 => String::new(),
-            n => n.to_string(),
+            n => format!("{n} of {}", TerrainMap::MAX_LAYERS),
         };
         let head = sections::Part {
             key: "terrain.layers",
@@ -266,6 +340,12 @@ impl TerrainPanel {
             let full = layers.len() >= TerrainMap::MAX_LAYERS;
             let hint = if full {
                 format!("A terrain has at most {} layers", TerrainMap::MAX_LAYERS)
+            } else if layers.len() == 4 {
+                // Four fit into the colors of one picture of weights.
+                let more = tile.side * tile.side * 4 / 1_000_000;
+                format!(
+                    "Add a layer. More than 4 take {more} MB more on the graphics card, and a little longer to draw"
+                )
             } else {
                 "Add a layer over the others".into()
             };
@@ -451,6 +531,23 @@ impl TerrainPanel {
                 "{0} × {0} heights, one every {every} m. The ground keeps its shape when these change; what is over them is cut off.",
                 tile.points
             );
+            sections::hint(ui, &text);
+            ui.add_space(space::XS);
+            ui.horizontal(|ui| {
+                ui.add_space(8.0);
+                let hint =
+                    "A PNG with 16 bits or a RAW file from another program: black is the lowest, white the highest";
+                if widgets::button(ui, icons::IMAGE, "Heights from a Picture…")
+                    .on_hover_text(hint)
+                    .clicked()
+                {
+                    self.asking = Asking::new(ui.ctx(), For::Ground);
+                }
+            });
+            let files = store::with(&tile.file, |map| map.file_names(&tile.name)).unwrap_or_default();
+            let picture = files.first().map_or("", String::as_str);
+            let text =
+                format!("Other programs can open its heights too: {picture}. What they save there comes in here.");
             sections::hint(ui, &text);
         });
     }

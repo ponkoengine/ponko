@@ -127,7 +127,7 @@ impl Tile {
     /// Where the ray meets it, in lengths of the ray's direction.
     fn meets(&self, ray: &Ray) -> Option<f32> {
         let from = ray.from - self.corner;
-        store::with(&self.file, |map| map.cast_ray(from, ray.dir, f32::MAX))
+        store::with(&self.file, |map| map.cast_ray_over_holes(from, ray.dir, f32::MAX))
             .ok()
             .flatten()
     }
@@ -201,7 +201,8 @@ impl Field {
     pub fn height(&self, at: Vec3) -> Option<f32> {
         self.tiles.iter().find_map(|tile| {
             let by = at - tile.corner;
-            let height = store::with(&tile.file, |map| map.height_at(by.x, by.z));
+            // Over a hole too: the ring goes on there.
+            let height = store::with(&tile.file, |map| map.closed_height_at(by.x, by.z));
             Some(height.ok()?? + tile.corner.y)
         })
     }
