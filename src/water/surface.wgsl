@@ -89,15 +89,18 @@ fn water_hidden_ripples(footprint: f32) -> f32 {
 }
 
 // The crests of a table's waves are straight lines, all as high: near by
-// that is the surface's shape, but where a pixel is as large as a part of a
-// wave it would look like corduroy. There the crests bend a little and lie
-// lower in patches, as under a real wind: how far off to read the waves at
-// `p` (x, z), and how much of their slope to keep.
-fn water_patches(p: vec2<f32>, footprint: f32) -> vec3<f32> {
+// that is the surface's shape, but from far, with many of them in view, it
+// would look like corduroy. There the crests bend a little and lie lower in
+// patches, as under a real wind: how far off to read the waves at `p` (x, z),
+// and how much of their slope to keep, where the eye is `away` metres off
+// (not by the size of a pixel: a small picture shows the same waves).
+fn water_patches(p: vec2<f32>, away: f32, view: vec3<f32>) -> vec3<f32> {
     if WATER_LONGEST_WAVE <= 0.0 {
         return vec3<f32>(0.0, 0.0, 1.0);
     }
-    let far = smoothstep(0.008, 0.03, footprint / WATER_LONGEST_WAVE);
+    // Seen from high up the waves lie less close together.
+    let waves = away * 0.25 / max(abs(view.y), 0.25) / WATER_LONGEST_WAVE;
+    let far = smoothstep(1.9, 7.0, waves);
     if far <= 0.0 {
         return vec3<f32>(0.0, 0.0, 1.0);
     }
@@ -183,10 +186,15 @@ fn water_sky(dir: vec3<f32>) -> vec3<f32> {
     return frame.sky.rgb;
 }
 
-// Whether a world point from the scene's depth is a real surface (the sky
-// is at infinity there).
+// Whether a world point from the scene's depth is a real surface. The sky is
+// at infinity there, or on the camera's far plane: taken for ground, it
+// would lie as high as the water along the horizon and wash foam onto it.
 fn water_solid(p: vec3<f32>) -> bool {
-    return all(abs(p) < vec3<f32>(1e7));
+    if !all(abs(p) < vec3<f32>(1e7)) {
+        return false;
+    }
+    let clip = frame.view_proj * vec4<f32>(p, 1.0);
+    return clip.z > clip.w * 1e-6;
 }
 
 // Where world point `p` is on screen, in pixels (negative x: behind the
@@ -292,14 +300,14 @@ fn surface(s: Surface) -> Surface {
     // Where the surface is on the ground (camera-relative rendering draws
     // from `ponko_render_origin()`): the patterns are fixed there.
     let ground = s.world.xz + ponko_render_origin().xz;
-    let patches = water_patches(ground + WATER_DETAIL_OFFSET, footprint);
+    let view = s.view;
+    let own = distance(s.world, frame.camera.xyz);
+    let patches = water_patches(ground + WATER_DETAIL_OFFSET, own, view);
     var wave = water_wave_seen(s.uv1 + patches.xy, water_time(), footprint);
     wave.normal = normalize(vec3<f32>(wave.normal.x * patches.z, wave.normal.y, wave.normal.z * patches.z));
     let flow = water_flow(ground);
     let slope = WATER_WIND_RIPPLE_STRENGTH * water_detail(ground + WATER_DETAIL_OFFSET, flow, t, footprint) + water_contact_slope(ground);
     let n = normalize(wave.normal + vec3<f32>(-slope.x, 0.0, -slope.y) * wave.normal.y);
-    let view = s.view;
-    let own = distance(s.world, frame.camera.xyz);
     let absorb = material.custom[0].rgb;
     let scatter = material.custom[1].rgb * water_ambient();
     var color = vec3<f32>(0.0);
