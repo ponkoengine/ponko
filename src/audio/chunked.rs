@@ -207,6 +207,7 @@ impl ChunkedData {
         self
     }
     /// Plays only these seconds of the file, as if it were all there is.
+    #[cfg(target_arch = "wasm32")]
     #[must_use]
     pub fn part(mut self, part: Option<(f64, f64)>) -> Self {
         self.part = part;

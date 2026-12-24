@@ -145,6 +145,7 @@ mod tests {
         ctx.world.insert_resource(CollisionLayers::new(["bullet", "enemy"]));
         #[cfg(feature = "physics")]
         {
+            use crate::reflect::WorldReflect as _;
             ctx.world.reflect::<crate::d2::Collider>();
             let schema = crate::reflect::component_schema(&ctx.world, "Collider");
             let names = super::super::choices(&schema["properties"]["layer"]);

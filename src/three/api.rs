@@ -61,7 +61,9 @@ pub(crate) struct MaterialUniform {
     /// [`super::MapKind`]), which of the two slots are bound (bits 0 and 1),
     /// and alpha coverage for the transparent transmission pass.
     pub layer_info: [u32; 4],
-    /// Clear coat (amount, roughness, normal map strength, unused), sheen
+    /// Clear coat (amount, roughness, normal map strength), how often the
+    /// images repeat in a metre (read with or without layers; 0: they lie by
+    /// the mesh's coordinates; negative: measured from the model), sheen
     /// (linear RGB, roughness), specular (linear RGB color, strength),
     /// optics (index of refraction, anisotropy, its rotation's cosine and
     /// sine), iridescence (amount, index of refraction, thinnest and
@@ -217,6 +219,12 @@ impl GpuMaterialDesc {
         gpu.set_uvs(desc, live);
         // `mesh.wgsl`'s `fog`: what the fog always leaves of the surface.
         gpu.uniform.uv_transform[0][3] = 1.0 - desc.fog_limit.clamp(0.0, 1.0);
+        // `mesh_main.wgsl`'s `ponko_tiled`: repeats in a metre, negative when
+        // measured from the model.
+        if desc.tile_size.is_finite() && desc.tile_size > 0.0 {
+            let per_metre = 1.0 / desc.tile_size;
+            gpu.uniform.layers[0][3] = if desc.tile_follows_model { -per_metre } else { per_metre };
+        }
         // `mesh_main.wgsl`'s `ponko_weathered`: how much weather shows.
         gpu.uniform.uv_transform[1][3] = if desc.weathering.is_finite() {
             desc.weathering.clamp(0.0, 1.0)
