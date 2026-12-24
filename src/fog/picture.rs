@@ -65,7 +65,7 @@ impl Default for FogLook {
 /// It is over the whole world, in every camera (a minimap's too), under the
 /// UI. It is this machine's alone: in lockstep and in a replicated game each
 /// player has their own.
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FogPicture {
     /// Whether there is fog on the screen. Default true. Without it everything
     /// is seen: for a replay, or a player who is out.
@@ -73,6 +73,12 @@ pub struct FogPicture {
     /// How it looks.
     pub look: FogLook,
     teams: u32,
+}
+
+/// What the engine keeps to draw the fog, whatever the game does with its
+/// [`FogPicture`]: a resource.
+#[derive(Debug, Default)]
+struct Kept {
     drawn: Option<Box<Drawn>>,
     away: Vec<(Entity, Place)>,
 }
@@ -91,8 +97,6 @@ impl FogPicture {
             on: true,
             look: FogLook::default(),
             teams: team.bit(),
-            drawn: None,
-            away: Vec::new(),
         }
     }
 
@@ -152,7 +156,7 @@ fn hides_itself(world: &World, fog: &FogOfWar, teams: u32, e: Entity) -> bool {
 
 /// Where `e` is on the map; one that is away, where it really is.
 fn place(world: &World, fog: &FogOfWar, e: Entity) -> Option<Vec2> {
-    let away = world.get_resource::<FogPicture>().map_or(&[][..], |p| &p.away);
+    let away = world.get_resource::<Kept>().map_or(&[][..], |k| &k.away);
     let really = away.iter().find(|(other, _)| *other == e).map(|(_, place)| *place);
     #[cfg(feature = "3d")]
     if fog.on_ground {
@@ -179,15 +183,48 @@ pub(crate) fn hides(world: &World, e: Entity) -> bool {
         .any(|e| hides_itself(world, fog, teams, e))
 }
 
-/// Takes what isn't seen out of the picture until [`bring_back`]: moved far
-/// away, for every way there is to draw, light, click or hear something.
-pub(crate) fn put_away(world: &mut World) {
-    bring_back(world);
+impl Ctx {
+    /// Whether the fog of war on this screen hides `e`, or what it hangs off:
+    /// it is [`HiddenInFog`] or [`RememberedInFog`], and the team on the
+    /// screen doesn't see it. For what a game draws itself, such as a bar over
+    /// an enemy.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// fn name(ctx: &mut Ctx, enemy: Entity, at: Vec2) {
+    ///     if !ctx.hidden_in_fog(enemy) {
+    ///         ctx.gfx.text("Thief", at, 16.0, Color::WHITE);
+    ///     }
+    /// }
+    /// ```
+    #[must_use]
+    pub fn hidden_in_fog(&self, e: Entity) -> bool {
+        hides(&self.world, e)
+    }
+}
+
+/// Runs `run`, a part of the engine that draws, clicks or hears, while nothing
+/// the fog hides is there. The game's own code never runs meanwhile.
+pub(crate) fn without_hidden<T>(ctx: &mut Ctx, run: impl FnOnce(&mut Ctx) -> T) -> T {
+    if ctx
+        .world
+        .get_resource::<Kept>()
+        .is_some_and(|kept| !kept.away.is_empty())
+    {
+        // Within another: they are away already.
+        return run(ctx);
+    }
+    put_away(&mut ctx.world);
+    let done = run(ctx);
+    bring_back(&mut ctx.world);
+    done
+}
+
+/// Takes what isn't seen away until [`bring_back`]: moved far off, for every
+/// way there is to draw, light, click or hear something.
+fn put_away(world: &mut World) {
     if watching(world).is_none() {
         return;
-    }
-    if world.get_resource::<FogPicture>().is_none() {
-        world.insert_resource(FogPicture::default());
     }
     let mut hidden: Vec<Entity> = world
         .query::<Entity>()
@@ -200,7 +237,9 @@ pub(crate) fn put_away(world: &mut World) {
     if let Some((fog, teams)) = watching(world) {
         hidden.retain(|&e| hides_itself(world, fog, teams, e));
     }
-    let mut away = std::mem::take(&mut world.resource_mut::<FogPicture>().away);
+    let mut away = world
+        .get_resource_mut::<Kept>()
+        .map_or_else(Vec::new, |kept| std::mem::take(&mut kept.away));
     for root in hidden {
         let own = away.len();
         let mut note = |world: &World, e: Entity| {
@@ -230,30 +269,18 @@ pub(crate) fn put_away(world: &mut World) {
             }
         }
     }
-    world.resource_mut::<FogPicture>().away = away;
-}
-
-/// What `find` finds while nothing the fog hides is there.
-pub(crate) fn without_hidden<T>(ctx: &mut Ctx, find: impl FnOnce(&mut Ctx) -> T) -> T {
-    let away = |world: &World| world.get_resource::<FogPicture>().is_some_and(|p| !p.away.is_empty());
-    if away(&ctx.world) {
-        return find(ctx);
+    match world.get_resource_mut::<Kept>() {
+        Some(kept) => kept.away = away,
+        None => world.insert_resource(Kept { away, drawn: None }),
     }
-    put_away(&mut ctx.world);
-    let found = find(ctx);
-    bring_back(&mut ctx.world);
-    found
 }
 
 /// Puts back what [`put_away`] moved, where nothing has moved it since.
-pub(crate) fn bring_back(world: &mut World) {
-    let Some(picture) = world.get_resource_mut::<FogPicture>() else {
+fn bring_back(world: &mut World) {
+    let Some(kept) = world.get_resource_mut::<Kept>().filter(|kept| !kept.away.is_empty()) else {
         return;
     };
-    if picture.away.is_empty() {
-        return;
-    }
-    let mut away = std::mem::take(&mut picture.away);
+    let mut away = std::mem::take(&mut kept.away);
     // Last first: one that was noted twice ends where its first note says.
     for (e, place) in away.drain(..).rev() {
         match place {
@@ -274,7 +301,7 @@ pub(crate) fn bring_back(world: &mut World) {
             }
         }
     }
-    world.resource_mut::<FogPicture>().away = away;
+    world.resource_mut::<Kept>().away = away;
 }
 
 /// The fog on the GPU.
@@ -525,17 +552,15 @@ pub(crate) fn show(ctx: &mut Ctx) -> bool {
         return false;
     }
     let dt = ctx.time.frame_dt();
-    if ctx.world.get_resource::<FogPicture>().is_none() {
-        ctx.world.insert_resource(FogPicture::default());
-    }
-    let mut picture = std::mem::take(ctx.world.resource_mut::<FogPicture>());
+    let picture = ctx.world.get_resource::<FogPicture>().copied().unwrap_or_default();
+    let mut kept = ctx.world.remove_resource::<Kept>().unwrap_or_default();
     let fog = ctx.world.resource::<FogOfWar>();
-    if picture.drawn.as_ref().is_some_and(|d| !d.fits(fog))
-        && let Some(old) = picture.drawn.take()
+    if kept.drawn.as_ref().is_some_and(|d| !d.fits(fog))
+        && let Some(old) = kept.drawn.take()
     {
         old.free(&mut ctx.gfx);
     }
-    let drawn = picture
+    let drawn = kept
         .drawn
         .get_or_insert_with(|| Box::new(Drawn::new(&mut ctx.gfx, fog)));
     drawn.follow(fog, picture.teams, picture.look.fade, dt);
@@ -564,13 +589,13 @@ pub(crate) fn show(ctx: &mut Ctx) -> bool {
             }
         }
     }
-    *ctx.world.resource_mut::<FogPicture>() = picture;
+    ctx.world.insert_resource(kept);
     true
 }
 
 /// After the frame: takes the fog out of the game's lists again.
 pub(crate) fn shown(ctx: &mut Ctx) {
-    let Some(drawn) = ctx.world.get_resource::<FogPicture>().and_then(|p| p.drawn.as_deref()) else {
+    let Some(drawn) = ctx.world.get_resource::<Kept>().and_then(|k| k.drawn.as_deref()) else {
         return;
     };
     match drawn.effect {

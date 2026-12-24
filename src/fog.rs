@@ -41,7 +41,7 @@ use std::collections::HashMap;
 
 pub use memory::Remembered;
 pub use picture::{FogLook, FogPicture};
-pub(crate) use picture::{bring_back, hides, put_away, show, shown, without_hidden};
+pub(crate) use picture::{hides, show, shown, without_hidden};
 
 use crate::ctx::Ctx;
 use crate::ecs::Transform2D;

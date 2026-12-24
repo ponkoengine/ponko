@@ -145,11 +145,11 @@ pub fn update_particles(ctx: &mut Ctx) {
     let passed = ctx.time.passed();
     crate::particles::move_effects(ctx);
     // What the fog of war hides leaves no smoke in it.
-    crate::fog::put_away(&mut ctx.world);
-    ctx.update_particles2d(passed);
-    #[cfg(feature = "3d")]
-    ctx.update_particles();
-    crate::fog::bring_back(&mut ctx.world);
+    crate::fog::without_hidden(ctx, |ctx| {
+        ctx.update_particles2d(passed);
+        #[cfg(feature = "3d")]
+        ctx.update_particles();
+    });
 }
 
 /// Updates the camera rigs kept as resources
@@ -186,7 +186,7 @@ pub fn update_camera_rigs(ctx: &mut Ctx) {
 /// [`draw_sprites`] ([`Systems::DRAW_PARTICLES`](crate::game::Systems::DRAW_PARTICLES)),
 /// and leaves out what no camera sees, as that does.
 pub fn draw_particles(ctx: &mut Ctx) {
-    ctx.draw_particles2d();
+    crate::fog::without_hidden(ctx, Ctx::draw_particles2d);
 }
 
 /// Moves every sound with a place in the 2D world
@@ -194,7 +194,7 @@ pub fn draw_particles(ctx: &mut Ctx) {
 /// game runs it at the end of [`Phase::Draw`](crate::game::Phase::Draw), after
 /// the drawing systems.
 pub fn update_audio2d(ctx: &mut Ctx) {
-    crate::audio::update_audio2d(ctx);
+    crate::fog::without_hidden(ctx, crate::audio::update_audio2d);
 }
 
 /// Moves every positional sound ([`AudioSource3D`](crate::d3::AudioSource))
@@ -204,7 +204,7 @@ pub fn update_audio2d(ctx: &mut Ctx) {
 /// follows where everything ended up this frame.
 #[cfg(feature = "3d")]
 pub fn update_audio3d(ctx: &mut Ctx) {
-    crate::audio::update_audio3d(ctx);
+    crate::fog::without_hidden(ctx, crate::audio::update_audio3d);
 }
 
 /// Built-in system added by [`Game::spatial_grid`](crate::game::Game::spatial_grid):
@@ -249,7 +249,7 @@ pub fn advance_sprites(ctx: &mut Ctx, dt: f32) {
 /// Game::new("No maps here", 800, 600).remove(Systems::DRAW_TILEMAPS).run();
 /// ```
 pub fn draw_tilemaps(ctx: &mut Ctx) {
-    crate::tilemap::draw_tilemaps(ctx);
+    crate::fog::without_hidden(ctx, crate::tilemap::draw_tilemaps);
 }
 
 /// Moves every entity with [`Attached`](crate::attach::Attached) (and, with the `3d` feature,

@@ -4025,12 +4025,9 @@ impl Game {
         let n_sim = self.sim_systems.len();
         let n_frame = self.systems.len();
         let n_late = self.late_systems.len();
-        crate::fog::bring_back(&mut ctx.world);
         self.exec.run_list(&mut self.systems, 1, ctx, n_sim, None);
         self.exec
             .run_list(&mut self.late_systems, 2, ctx, n_sim + n_frame, None);
-        // Until the frame is drawn (`Ctx::render_frame`).
-        crate::fog::put_away(&mut ctx.world);
         self.exec
             .run_list(&mut self.draw_systems, 3, ctx, n_sim + n_frame + n_late, None);
         // Input the last system fed reaches the UI in this frame too.
@@ -4060,7 +4057,6 @@ impl Game {
     fn run_sim_tick(&mut self, ctx: &mut Ctx) {
         crate::crash::carried_on(ctx);
         self.ensure_schedule();
-        crate::fog::bring_back(&mut ctx.world);
         crate::smooth::begin_tick(&mut ctx.world);
         let tick = ctx.time.sim_tick();
         self.install_input_scenario(ctx);
@@ -4240,12 +4236,9 @@ impl Game {
         let n_sim = self.sim_systems.len();
         let n_frame = self.systems.len();
         let n_late = self.late_systems.len();
-        crate::fog::bring_back(&mut ctx.world);
         self.exec.run_list(&mut self.systems, 1, ctx, n_sim, None);
         self.exec
             .run_list(&mut self.late_systems, 2, ctx, n_sim + n_frame, None);
-        // Until the frame is drawn (`Ctx::render_frame`).
-        crate::fog::put_away(&mut ctx.world);
         self.exec
             .run_list(&mut self.draw_systems, 3, ctx, n_sim + n_frame + n_late, None);
         // Input the last system fed reaches the UI in this frame too.
@@ -4861,7 +4854,6 @@ impl Game {
             }
         }
         // The world as the last tick left it, at every rate.
-        crate::fog::bring_back(&mut ctx.world);
         crate::smooth::take_back(&mut ctx.world);
         ctx.before_leaving();
         let report = warmup.map(|_| ctx.perf.report());

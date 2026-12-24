@@ -128,7 +128,8 @@ release build is faster.)
   sees it. Skinned models aren't remembered.
 
 The entities themselves stay where they are, so the simulation knows of nothing
-hidden: only the picture, the pointer and the ears do. When something isn't on
+hidden: only the picture, the pointer and the ears do. What you draw yourself
+over an enemy, such as a bar, asks `ctx.hidden_in_fog(enemy)` first. When something isn't on
 the screen and you wonder why, `ctx.why_not_visible(entity)` says that it is in
 the fog.
 

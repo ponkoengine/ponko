@@ -219,16 +219,18 @@ fn a_building_stays_as_it_was_seen_and_is_drawn_so() {
     struct Building;
     #[derive(Component)]
     struct Enemy;
-    /// Where there are sprites to draw: what the fog hides is far away then.
+    /// Where there are sprites to draw.
     fn drawn(ctx: &mut Ctx) -> Vec<f32> {
-        let mut sprites = ctx.world.query::<(&d2::Transform, &Sprite)>();
-        let mut at: Vec<f32> = sprites
-            .iter()
-            .map(|(t, _)| t.position.x)
-            .filter(|x| *x < 1000.0)
-            .collect();
-        at.sort_by(f32::total_cmp);
-        at
+        let mut sprites = ctx.world.query::<(Entity, &d2::Transform)>().filter::<With<Sprite>>();
+        let mut at: Vec<(Entity, f32)> = sprites.iter().map(|(e, t)| (e, t.position.x)).collect();
+        drop(sprites);
+        assert!(
+            at.iter().all(|(_, x)| *x < 1000.0),
+            "a game's system sees everything where it is"
+        );
+        at.retain(|(e, _)| !ctx.hidden_in_fog(*e));
+        at.sort_by(|a, b| a.1.total_cmp(&b.1));
+        at.into_iter().map(|(_, x)| x).collect()
     }
     Game::new("memory", 400, 100)
         .headless_frames(true)

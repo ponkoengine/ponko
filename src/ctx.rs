@@ -760,13 +760,11 @@ impl Ctx {
 
     /// Engine side: draw everything queued this frame, then reset the queue.
     pub(crate) fn render_frame(&mut self) -> FrameStatus {
-        // What the fog of war hides is away until the picture is made.
         let fog = crate::fog::show(self);
-        let status = self.render_seen_frame();
+        let status = crate::fog::without_hidden(self, Self::render_seen_frame);
         if fog {
             crate::fog::shown(self);
         }
-        crate::fog::bring_back(&mut self.world);
         status
     }
 
