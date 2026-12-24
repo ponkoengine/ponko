@@ -258,13 +258,17 @@ fn a_cooked_models_nodes_keep_their_tree_transforms_and_extras() {
 #[test]
 fn a_navmesh_baked_from_a_cooked_level_matches_the_source() {
     use ponko::d3::{GltfScene, NavMesh};
-    use ponko::nav::NavBakeSettings;
+    use ponko::nav::{NavBakeSettings, NavSource};
     game().run_headless_with(0, |ctx| {
         ctx.assets.add_source(sources());
         let settings = NavBakeSettings::default();
         let bake = |path: &str| {
             let scene = GltfScene::load(ctx, path).unwrap();
-            NavMesh::bake(&scene.nav_sources(), settings).unwrap()
+            // A clip of the file moves its ground, so `nav_sources` leaves
+            // it out: take the triangles themselves.
+            let meshes = scene.nodes.iter().filter_map(|n| Some((n.mesh.as_ref()?, n.world)));
+            let sources: Vec<_> = meshes.map(|(m, world)| NavSource::from_mesh(m, world)).collect();
+            NavMesh::bake(&sources, settings).unwrap()
         };
         let (source, cooked) = (bake("source/grid.glb"), bake("cooked/grid.glb"));
         let (from, to) = (Vec3::new(0.6, 0.0, 0.6), Vec3::new(3.4, 0.0, 3.4));
