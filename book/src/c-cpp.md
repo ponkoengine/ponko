@@ -763,6 +763,7 @@ bound nor listed here:
 | `Ctx::set_window_mode` | [Player settings](player-settings.md) | Not bound yet: `ponko_ctx_window_set_mode_ex` sets it for the window; saving the choice is up to the game |
 | `Ctx::save_world_by_region` | [Saves and settings](storage.md#saving-by-region) | Not bound yet: `ponko_ctx_save_world` writes the whole world each time |
 | `Ctx::reload_material` | [Materials in files](materials.md) | Not bound yet: a changed file is read again by itself in a debug build |
+| `Game::problem_reports`, `Ctx::report_problem` | [Problem reports](problem-reports.md) | Not bound yet: `ponko_crash_report` writes a [crash report](crash-reports.md) with a message of yours |
 | `Ctx::load_collision_mesh_with` | [3D physics](physics3d.md) | Not bound yet: scale the vertices and build it with `ponko_collision_mesh_data_trimesh` or `ponko_collision_mesh_data_convex_hull` |
 | `Ctx::asset_inventory` | [Handles](handles.md#finding-a-leak) | Not bound yet: the control endpoint's `perf.get` gives the same counts under `assets` |
 | `Game::run_server` | [Dedicated servers](servers.md) | Not bound yet: `ponko_game_run_headless` runs a number of ticks as fast as it can |
