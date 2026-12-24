@@ -1178,7 +1178,7 @@ impl Plugin for Presentation {
 pub fn chase_camera() -> ThirdPersonCamera {
     let mut chase = ThirdPersonCamera::default();
     chase.height = 1.4;
-    chase.distance = 7.3;
+    chase.distance = 6.0; // inside the walls when the warden starts at one
     chase.pitch = -0.28; // looking down a little
     chase.follow_smoothing = 0.07;
     chase.behind = Some(Behind::default());
