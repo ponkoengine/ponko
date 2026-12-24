@@ -19,7 +19,6 @@
 //! [`SkeletonGraph`](crate::skeleton2d::SkeletonGraph) share them.
 
 #![deny(missing_docs)]
-pub(crate) mod graph;
 #[cfg(feature = "3d")]
 pub use crate::three::{
     AnimatedProperty, AnimationClip, AnimationGraph, AnimationLayer, AnimationState, AnimationTrack, Animator,
@@ -31,3 +30,4 @@ pub use crate::three::{
 pub use graph::{
     AnimationCondition, AnimationEvent, AnimationGraphError, AnimationParameter, AnimationTransition, ParamId, StateId,
 };
+pub(crate) use ponko_anim::graph;

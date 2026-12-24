@@ -432,8 +432,8 @@ impl PixelPerfect2D {
     }
 
     /// Where in a window of `window` pixels exactly the
-    /// [`resolution`](Self::resolution) shows, at the whole scale, centered:
-    /// draw bars around it (in screen space) to show nothing more.
+    /// [`resolution`](Self::resolution) shows, at the whole scale, centered.
+    /// [`Game::with_bars`](crate::Game::with_bars) shows nothing more.
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -446,6 +446,18 @@ impl PixelPerfect2D {
         let size = self.resolution * self.scale(window);
         let min = ((window - size) / 2.0).floor();
         Rect { min, max: min + size }
+    }
+
+    /// [`screen_rect`](Self::screen_rect) in a window of `window` logical
+    /// pixels with `density` physical ones in each, and inside it: on whole
+    /// physical pixels.
+    pub(crate) fn picture(&self, window: Vec2, density: f32) -> Rect {
+        let physical = (window * density + 0.01).floor();
+        let r = self.screen_rect(physical);
+        Rect {
+            min: r.min.max(Vec2::ZERO) / density,
+            max: r.max.min(physical) / density,
+        }
     }
 }
 

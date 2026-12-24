@@ -69,6 +69,11 @@ pub struct PonkoLevelOptionsEx {
     pub one_way: *const *const c_char,
     /// How many one-way names.
     pub one_way_count: usize,
+    /// What blocks 2D light by name, as `PonkoLevelOptions::solid` (Rust
+    /// `LevelOptions::shadows`).
+    pub shadows: *const *const c_char,
+    /// How many names that block light.
+    pub shadows_count: usize,
     /// Skip the objects a world save holds (those spawned as prefabs): for
     /// spawning the level again after loading a save.
     pub without_saved_objects: bool,
@@ -282,6 +287,8 @@ pub unsafe extern "C" fn ponko_ctx_spawn_level_ex(
                         level: std::ptr::null(),
                         one_way: null,
                         one_way_count: 0,
+                        shadows: null,
+                        shadows_count: 0,
                         without_saved_objects: false,
                         at_world_position: false,
                         classes: null,
@@ -298,6 +305,9 @@ pub unsafe extern "C" fn ponko_ctx_spawn_level_ex(
                 level = self::options(o.level)?;
                 for name in strings(o.one_way, o.one_way_count)? {
                     level = level.one_way(name);
+                }
+                for name in strings(o.shadows, o.shadows_count)? {
+                    level = level.shadows(name);
                 }
                 if o.without_saved_objects {
                     level = level.without_saved_objects();

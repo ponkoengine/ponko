@@ -4090,7 +4090,7 @@ static void lights2d(ponko::ctx& ctx) {
     lantern.outer_angle = 0.4f;
     ctx.world().spawn(ponko::transform_at({60, 60}), lantern);
     // The walls (tile 1) of the map cast shadows; so does a crate.
-    ctx.set_tilemap_occluder(room, {WALL});
+    ctx.set_tile_shadows(room, {WALL});
     const auto box = ctx.world().spawn(ponko::transform_at({220, 150}), ponko::sprite_of(crate));
     ctx.set_occluder2d_rect(box, {16, 16});
     // Bumpy tiles: light shades their bevels.
@@ -6014,6 +6014,10 @@ static void camera_rigs_guide() {
         ponko::game retro("Crab Quest", 1280, 720);
         retro.pixel_art(320, 180); // the world is 320 x 180 art pixels, whatever the window
         // ANCHOR_END: pixel_art
+        // ANCHOR: pixel_art_bars
+        ponko::game rooms("Crab Quest", 1280, 720);
+        rooms.pixel_art(320, 180).with_bars(ponko::colors::black); // never more than the picture
+        // ANCHOR_END: pixel_art_bars
         // ANCHOR: pixel_perfect
         ponko::pixel_perfect pixels(320, 180);
         pixels.apply(ctx); // after the camera is placed: a whole zoom, whole pixels

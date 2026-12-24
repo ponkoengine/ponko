@@ -16,7 +16,10 @@ use crate::gfx::Graphics;
 use crate::handle::Handle as _;
 use crate::hierarchy::Hidden;
 use crate::texture::Texture;
-use crate::tilemap::TileMap;
+
+mod tile_shadows;
+pub use tile_shadows::TileShadows;
+pub(crate) use tile_shadows::around_cells;
 
 /// Lights and occluders of hidden entities do nothing.
 type Shown = Without<Hidden>;
@@ -189,8 +192,8 @@ impl Default for DirectionalLight2D {
 ///
 /// The shape itself stays lit: only its edges facing away from a light
 /// cast, so a wall is lit on the near side and throws its shadow on the
-/// far side. Tile maps make one from their solid tiles with
-/// [`TileMap::occluder`].
+/// far side. The walls of a tile map take a
+/// [`TileShadows`](crate::d2::TileShadows) instead.
 ///
 /// ```
 /// # use ponko::prelude::*;
@@ -204,7 +207,7 @@ impl Default for DirectionalLight2D {
 /// ```
 ///
 /// Saved and reflected as `{"edges": [[[x, y], [x, y]], ...]}`.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, Component)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize, Component)]
 #[serde(from = "OccluderEdges")]
 pub struct Occluder2D {
     /// Edges in the entity's local space, each `[from, to]` with the
@@ -313,6 +316,12 @@ impl Occluder2D {
         Self::from_edges(vec![[a, b], [b, a]])
     }
 
+    /// The same along several points.
+    pub(crate) fn path(points: &[Vec2]) -> Self {
+        let sides = points.windows(2).flat_map(|p| [[p[0], p[1]], [p[1], p[0]]]);
+        Self::from_edges(sides.collect())
+    }
+
     /// The shape's edges in the entity's local space, each `[from, to]` with
     /// the outside on its left on screen (the outward normal is
     /// `(d.y, -d.x)` for `d = to - from`). An edge casts a shadow from a
@@ -331,41 +340,26 @@ impl Occluder2D {
     }
 
     fn from_edges(edges: Vec<[Vec2; 2]>) -> Self {
-        let reach = edges.iter().flatten().map(|p| p.length()).fold(0.0, f32::max);
+        let reach = Self::reach_of(&edges);
         Self { edges, reach }
+    }
+
+    fn reach_of(edges: &[[Vec2; 2]]) -> f32 {
+        edges.iter().flatten().map(|p| p.length()).fold(0.0, f32::max)
     }
 }
 
-impl TileMap {
-    /// An [`Occluder`](crate::d2::Occluder) outlining the tiles `solid` picks (by tile value):
-    /// one edge along every side where a solid tile meets an empty one or
-    /// the map's border, merged into long runs. Put it on the map's entity,
-    /// so lights with shadows cast them from the walls; the walls
-    /// themselves stay lit. Like [`solid_rects`](Self::solid_rects), it is
-    /// relative to the map's top-left corner and doesn't follow
-    /// [`parallax`](Self::parallax). Make it again after changing the
-    /// walls.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx, map: ponko::tilemap::TileMap) {
-    /// const WALL: u16 = 3;
-    /// let shadows = map.occluder(|tile| tile == WALL);
-    /// ctx.world.spawn((ponko::d2::Transform::at(vec2(0.0, 0.0)), map, shadows));
-    /// # }
-    /// ```
-    #[must_use]
-    pub fn occluder(&self, solid: impl Fn(u16) -> bool) -> Occluder2D {
-        let (w, h) = (self.size.x as i64, self.size.y as i64);
-        let is = |x: i64, y: i64| {
-            x >= 0 && y >= 0 && x < w && y < h && {
-                let t = self.tiles[(y * w + x) as usize];
-                t != TileMap::EMPTY && solid(t)
-            }
-        };
-        let ts = self.tile_size;
-        let at = |x: i64, y: i64| Vec2::new(x as f32 * ts.x, y as f32 * ts.y);
-        let mut edges = Vec::new();
+impl Occluder2D {
+    /// Makes it the outline of the cells of a grid `size` big that `picked`
+    /// picks by their number, row by row: one edge along every side where a
+    /// picked one meets another or the grid's border, merged into long runs.
+    /// `cell` is the size of one.
+    fn outline_cells(&mut self, size: glam::UVec2, cell: Vec2, picked: impl Fn(usize) -> bool) {
+        let (w, h) = (i64::from(size.x), i64::from(size.y));
+        let is = |x: i64, y: i64| x >= 0 && y >= 0 && x < w && y < h && picked((y * w + x) as usize);
+        let edges = &mut self.edges;
+        edges.clear();
+        let at = |x: i64, y: i64| Vec2::new(x as f32, y as f32) * cell;
         // Horizontal sides: tops run left to right, bottoms right to left
         // (outside on the left of each edge).
         for y in 0..=h {
@@ -413,7 +407,7 @@ impl TileMap {
                 }
             }
         }
-        Occluder2D::from_edges(edges)
+        self.reach = Self::reach_of(edges);
     }
 }
 
@@ -682,6 +676,7 @@ impl LightFrame2D {
             );
         });
         if !self.shadowed.is_empty() {
+            tile_shadows::follow(world);
             self.collect_edges(world);
             self.build_shadows();
         }
@@ -693,39 +688,45 @@ impl LightFrame2D {
         let directional = self.shadowed.iter().any(|l| l.place[2] == 0.0);
         let (shadowed, views) = (&self.shadowed, &self.views);
         let edges = &mut self.edges;
+        let mut gather = |t: &Transform2D, o: &Occluder2D| {
+            let scale = t.scale;
+            let reach = o.reach * scale.abs().max_element();
+            let near = |l: &LightInstance| {
+                let at = Vec2::new(l.place[0], l.place[1]);
+                l.place[2] == 0.0 || at.distance(t.position) <= l.place[2] + reach
+            };
+            // Directional shadows reach the view from anywhere; others
+            // only from occluders within a shadowed light's reach.
+            let wanted = if directional {
+                shadowed.iter().any(near) || views.iter().any(|&v| circle_in(grow(v, ENDLESS), t.position, reach))
+            } else {
+                shadowed.iter().any(near)
+            };
+            if !wanted {
+                return;
+            }
+            let (sin, cos) = t.rotation.sin_cos();
+            let place = |p: Vec2| {
+                let p = p * scale;
+                t.position + Vec2::new(p.x * cos - p.y * sin, p.x * sin + p.y * cos)
+            };
+            // A mirror (one negative scale) turns the outside to the
+            // right: swap the ends back.
+            let mirrored = scale.x * scale.y < 0.0;
+            edges.extend(o.edges.iter().map(|&[a, b]| {
+                let (a, b) = (place(a), place(b));
+                if mirrored { [b, a] } else { [a, b] }
+            }));
+        };
         world
             .query::<(&Transform2D, &Occluder2D)>()
             .filter::<Shown>()
-            .for_each(|(t, o)| {
-                let scale = t.scale;
-                let reach = o.reach * scale.abs().max_element();
-                let near = |l: &LightInstance| {
-                    let at = Vec2::new(l.place[0], l.place[1]);
-                    l.place[2] == 0.0 || at.distance(t.position) <= l.place[2] + reach
-                };
-                // Directional shadows reach the view from anywhere; others
-                // only from occluders within a shadowed light's reach.
-                let wanted = if directional {
-                    shadowed.iter().any(near) || views.iter().any(|&v| circle_in(grow(v, ENDLESS), t.position, reach))
-                } else {
-                    shadowed.iter().any(near)
-                };
-                if !wanted {
-                    return;
-                }
-                let (sin, cos) = t.rotation.sin_cos();
-                let place = |p: Vec2| {
-                    let p = p * scale;
-                    t.position + Vec2::new(p.x * cos - p.y * sin, p.x * sin + p.y * cos)
-                };
-                // A mirror (one negative scale) turns the outside to the
-                // right: swap the ends back.
-                let mirrored = scale.x * scale.y < 0.0;
-                edges.extend(o.edges.iter().map(|&[a, b]| {
-                    let (a, b) = (place(a), place(b));
-                    if mirrored { [b, a] } else { [a, b] }
-                }));
-            });
+            .for_each(|(t, o)| gather(t, o));
+        // Maps are neither turned nor scaled.
+        world
+            .query::<(&Transform2D, &TileShadows)>()
+            .filter::<Shown>()
+            .for_each(|(t, tiles)| gather(&Transform2D::at(t.position), &tiles.around));
     }
 
     /// Each shadowed light's volumes, from the edges facing away from it.
@@ -999,12 +1000,9 @@ mod tests {
 
     #[test]
     fn a_tile_room_outlines_its_walls_once_facing_out() {
-        let tex = Texture::new(1, 16, 16);
-        let mut map = TileMap::new(crate::sheet::SpriteSheet::new(tex, 16, 16), 4, 3);
-        // A 2 x 1 block at (1, 1): six cells of map, one block of walls.
-        map.set(1, 1, Some(0));
-        map.set(2, 1, Some(0));
-        let o = map.occluder(|_| true);
+        // A 2 x 1 block at (1, 1) of 4 x 3 cells: one block of walls.
+        let (size, cell) = (glam::uvec2(4, 3), Vec2::splat(16.0));
+        let o = around_cells(size, cell, |i| i == 5 || i == 6);
         assert_eq!(o.edges().len(), 4, "{:?}", o.edges());
         // Every edge's outward normal points away from the block's center.
         let center = Vec2::new(32.0, 24.0);
@@ -1014,7 +1012,7 @@ mod tests {
         }
         let perimeter: f32 = o.edges().iter().map(|[a, b]| a.distance(*b)).sum();
         assert_eq!(perimeter, 2.0 * (32.0 + 16.0));
-        assert!(map.occluder(|_| false).edges().is_empty());
+        assert!(around_cells(size, cell, |_| false).edges().is_empty());
     }
 
     #[test]

@@ -155,7 +155,7 @@ impl Mood {
 }
 
 /// The light as it is without the view's own wishes.
-pub type Usual = (ponko::render::Lighting, ponko::render::Sky, ponko::render::Post);
+pub type Usual = (ponko::render::Lighting, ponko::render::Sky, ponko::d3::Post);
 
 /// `said` with `value` for the setting at `part` and `name` (an empty part
 /// is the look itself), or without it if that is what `base` has.

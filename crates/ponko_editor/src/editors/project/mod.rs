@@ -731,6 +731,10 @@ fn field(ui: &mut Ui, part: &str, key: &str, label: &str, on: &mut On) -> Option
     if !one(ui, &way, label, &schema, base, &mut value, on) {
         return None;
     }
+    // A picture of nothing would only be an error to start from.
+    if (part, key) == ("window", "pixel_art") && value == json!([0, 0]) {
+        value = json!([320, 180]);
+    }
     Some(Change {
         label: format!("Change {label}"),
         joins: joins(&way),

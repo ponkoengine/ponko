@@ -49,6 +49,9 @@ impl Game {
         if let Some(size) = file.window.pixel_art {
             game = game.pixel_art(size.x, size.y);
         }
+        if let Some(color) = file.window.bars {
+            game = game.with_bars(color);
+        }
         if let Some(fit) = file.window.fit {
             game = game.window_fit(fit);
         }
@@ -140,6 +143,7 @@ impl Game {
                 "window.pixel_art",
                 json!(self.pixel_art.map(|p| p.resolution.to_array())),
             ),
+            ("window.bars", json!(self.bars)),
             ("window.fit", json!(self.window_fit)),
             ("window.resizable", json!(self.resizable)),
             ("window.fullscreen", json!(self.fullscreen)),
@@ -460,11 +464,13 @@ impl Ctx {
             of.sound = None;
             of.game = None;
             of.quality = Default::default();
-            // These two are chosen when the textures are loaded.
+            // These are chosen when the textures are loaded; with bars the
+            // picture grows with the window.
+            let bars = of.window.bars.map(|_| crate::window::WindowFit::Scale);
             let sort = (of.window.pixel_art.is_some(), of.window.fit);
             of.window = Default::default();
             of.window.pixel_art = sort.0.then_some(glam::UVec2::ONE);
-            of.window.fit = sort.1;
+            of.window.fit = if sort.0 { sort.1 } else { bars.or(sort.1) };
             of.z_layers = None;
             of.physics.layers = None;
             of.physics.apart = None;
@@ -505,6 +511,9 @@ impl Ctx {
             && !code("window.pixel_art")
         {
             self.camera.change_drawn_for(art.as_vec2());
+        }
+        if old.bars != new.bars && !code("window.bars") {
+            self.camera.bars = new.bars;
         }
         if old.resizable != new.resizable && !code("window.resizable") {
             done.push(self.window.set_resizable(new.resizable.unwrap_or(true)));

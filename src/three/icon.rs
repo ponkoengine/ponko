@@ -302,7 +302,7 @@ impl Graphics {
     /// The mesh is framed to fill the icon, seen from [`Icon::from`]
     /// through a camera of [`Icon::fov_y`], lit by the scene's sun and sky
     /// light (no shadows, no other lights) and tone mapped as the main
-    /// view is ([`Post::tonemap`](crate::render::Post::tonemap)), on
+    /// view is ([`Post::tonemap`](crate::d3::Post::tonemap)), on
     /// [`Icon::background`]. Nothing of the game's world is in it, and
     /// nothing is added to the world: the model is drawn from a world of
     /// its own.

@@ -72,9 +72,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::color::Color;
 use crate::ctx::Ctx;
+use crate::d3::{Effect, ScreenEffect};
 use crate::render::{
-    Blend, Compute, ComputePass, Effect, Material, MaterialDesc, Mesh, MeshData, Model, RenderTarget, ScreenEffect,
-    Shader, TargetCamera,
+    Blend, Compute, ComputePass, Material, MaterialDesc, Mesh, MeshData, Model, RenderTarget, Shader, TargetCamera,
 };
 use crate::three::{TextureArray, TextureKind, Transform3D};
 
