@@ -80,7 +80,10 @@ What that holds:
 - **No amplification.** The challenge (41 or 34 bytes) is smaller than the
   hello that caused it (64 or 50 bytes), and a shorter hello gets no challenge;
   a reflector gains nothing, which is stricter than QUIC's threefold
-  allowance. Challenges (and refusals of another protocol version) have
+  allowance. A message host also answers the heartbeat of a connection it
+  doesn't have (it gave the client up, or was started again) with a goodbye,
+  which is smaller than the heartbeat and repeats its nonces, so it ends
+  nothing for anyone but the client that has them. All these answers have
   a [budget](#the-challenge-budget), so the host can't be made to flood
   one victim either.
 - **Always on, nothing to set up.** The check is part of UDP hosting, and
@@ -90,8 +93,9 @@ What that holds:
 
 #### The challenge budget
 
-A host answers strangers (challenges, and refusals of another protocol
-version) from two budgets, and sends an answer only when both have it:
+A host answers strangers (challenges, refusals of another protocol
+version, and the goodbye to a client it has given up) from two budgets, and
+sends an answer only when both have it:
 
 - **One per network: 16 answers a second.** A network is an IPv4 /24 or
   an IPv6 /56 (an IPv4-mapped IPv6 address counts as IPv4), about what

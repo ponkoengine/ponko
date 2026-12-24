@@ -54,7 +54,7 @@ const _: () = assert!(
 /// Cookie keys change this often; the current and the previous key are
 /// kept, so a cookie is good for 5 to 10 s.
 const COOKIE_PERIOD: u64 = 5;
-/// At most this many challenges and version refusals a second, all
+/// At most this many challenges, version refusals and goodbyes a second, all
 /// strangers together, so that a host can't be made to flood one victim.
 const STRANGER_ANSWERS_PER_SECOND: u32 = 256;
 /// At most this many of them a second to one network (an IPv4 /24 or an
@@ -110,6 +110,13 @@ const MAX_BACKLOG: usize = 64 * MAX_MESSAGE_BYTES;
 const ON_THE_WAY: usize = 256 * 1024;
 const TOO_FAR_BEHIND: &str = "too far behind: too much waits to be sent to this peer";
 const LEFT: &str = "disconnected locally";
+/// Why a link that went silent is gone, here and in the goodbye a host sends
+/// a client it gave up while the client goes on ([`NetMessages::receive`]).
+const TIMED_OUT: &str = "peer timed out";
+const _: () = assert!(
+    TIMED_OUT.len() <= super::quality::HEARTBEAT_BYTES,
+    "the goodbye is never larger than the heartbeat it answers"
+);
 /// The most characters of a reason a goodbye carries.
 const MAX_REASON: usize = 200;
 const TOO_MANY_UNREAD: &str = "too many unread messages from this peer";
@@ -1458,7 +1465,7 @@ impl NetMessages {
     /// it ends is marked disconnected, for the caller to remove.
     fn serve(&mut self, peer: PeerId, link: &mut Link) {
         if self.now.saturating_sub(link.last_seen) >= self.timeout {
-            self.lost(peer, "peer timed out".into());
+            self.lost(peer, TIMED_OUT.into());
             link.renet.disconnect();
             return;
         }
@@ -1768,7 +1775,16 @@ impl NetMessages {
             self.events.push_back(MessageEvent::Connected(peer));
             return;
         }
-        let Some(peer) = self.peer_at(addr) else { return };
+        let Some(peer) = self.peer_at(addr) else {
+            // A client this host gave up while the client stood still (or
+            // from before the host started again) goes on as if it were
+            // connected: it hears now that it isn't.
+            if kind == HEARTBEAT && sn != 0 && data.len() >= HEADER + TIMED_OUT.len() && self.may_answer_stranger(addr)
+            {
+                let _ = self.send_raw(addr, BYE, cn, sn, TIMED_OUT.as_bytes());
+            }
+            return;
+        };
         let Some(link) = self.links.get_mut(&peer).filter(|l| l.client_nonce == cn) else {
             return;
         };
@@ -1816,8 +1832,8 @@ impl NetMessages {
                 if said.is_empty() {
                     self.lost(peer, "peer disconnected".into());
                 } else {
+                    self.host_said_why = !self.hosting && said != TIMED_OUT;
                     self.lost(peer, said);
-                    self.host_said_why = !self.hosting;
                 }
             }
             _ => {}
