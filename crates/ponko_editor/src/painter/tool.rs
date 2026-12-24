@@ -356,6 +356,7 @@ impl Paint {
 
     /// Paints with the tiles in hand at each of `way`, as one step with the
     /// rest of the stroke.
+    #[allow(clippy::too_many_arguments)]
     fn stroke(&self, view: &mut View, p: &mut Painter, at: &At, layer: u32, way: Vec<IVec2>, from: IVec2, erase: bool) {
         let size = if p.dice || erase { IVec2::ONE } else { p.stamp.size };
         let corner = from - size / 2;
@@ -524,7 +525,18 @@ impl Paint {
     }
 
     fn keys(&mut self, view: &mut View, p: &mut Painter, at: &At, paints: bool) {
-        let mut pressed = Vec::new();
+        let asked = std::mem::take(&mut p.asked).into_iter().map(|key| {
+            let plain = key == Key::Delete;
+            (
+                key,
+                if plain {
+                    egui::Modifiers::NONE
+                } else {
+                    egui::Modifiers::COMMAND
+                },
+            )
+        });
+        let mut pressed: Vec<_> = asked.collect();
         view.ui.input_mut(|i| {
             i.events.retain(|event| match event {
                 Event::Key {

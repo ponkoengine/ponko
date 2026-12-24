@@ -151,8 +151,11 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
         horizontal_arrows: true,
         vertical_arrows: true,
         escape: true,
-        ..EventFilter::default()
     };
+    let tab = own.tab && !ui.ctx().text_edit_focused() && editor.level_is_active(&level.name);
+    if tab && ui.input(|i| i.key_pressed(Key::Tab)) {
+        response.request_focus();
+    }
     ui.memory_mut(|memory| memory.set_focus_lock_filter(response.id, own));
     level.seen = ui.ctx().cumulative_frame_nr();
     let size = vec2(rect.width(), rect.height());
@@ -296,7 +299,7 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
         }
     }
     missing(&view);
-    marks::draw(&view);
+    marks::draw(&view, paints);
     let picks = crate::fields::picking(view.ui.ctx());
     let listed = if let Some(what) = &picks {
         pick_for_field(&mut view, what);

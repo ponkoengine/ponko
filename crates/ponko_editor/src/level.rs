@@ -604,9 +604,10 @@ impl Level {
         }
     }
 
-    /// Selects what an undo or redo touched, and shows it.
+    /// Selects what an undo or redo touched, and shows it. One that only
+    /// changed tiles leaves the selection.
     pub fn select_touched(&mut self, touched: Option<Vec<Id>>) {
-        if let Some(touched) = touched {
+        if let Some(touched) = touched.filter(|touched| !touched.is_empty()) {
             self.selection
                 .set(touched.into_iter().filter(|&id| self.doc.entity(id).is_some()));
             if !self.selection.is_empty() {

@@ -205,13 +205,6 @@ impl Set {
         let found = list.into_iter().flatten().find(|tile| tile["id"] == id);
         found.unwrap_or(&Value::Null)
     }
-
-    /// Of every tile that something is said of.
-    pub fn abouts(&self) -> impl Iterator<Item = (u32, &Value)> {
-        let list = self.json["tiles"].as_array().into_iter().flatten();
-        list.filter_map(|tile| Some((tile["id"].as_u64()? as u32, tile)))
-    }
-
     /// The step that has `with` change its JSON.
     pub fn change(&self, with: impl FnOnce(&mut Value)) -> Option<Change> {
         if !self.is_ours() {

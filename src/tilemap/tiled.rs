@@ -226,7 +226,7 @@ pub fn tiled_json(name: &str, text: &str) -> Result<Value, Error> {
     } else if lower.ends_with(".tsx") {
         (tileset_json(&parse_xml(text, name, "tileset")?), "tileset")
     } else {
-        return Ok(serde_json::from_str(text).map_err(|e| Error::from(e).context(name))?);
+        return serde_json::from_str(text).map_err(|e| Error::from(e).context(name));
     };
     with_numbers(&mut value, "");
     value["type"] = kind.into();

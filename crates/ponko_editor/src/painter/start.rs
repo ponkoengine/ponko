@@ -147,7 +147,8 @@ pub fn add_tiles(editor: &mut Editor, target: &Target, name: &str) {
         if let (Some(change), Some(level)) = (change, editor.level_mut()) {
             level.doc.edit("Add Tiles", |tx| tx.map(change));
         }
-        if let Some(set) = Set::alone(&tiles) {
+        if let Some(set) = maps::sets(&maps::get(&target.file)?, &target.file).last() {
+            super::with(|p| p.take(crate::maps::cells::Stamp::one(set.first)));
             keep_sharp(editor, name, set.tile());
         }
         Ok(())

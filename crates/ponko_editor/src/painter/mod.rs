@@ -12,6 +12,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use eframe::egui::Key;
 use ponko::prelude::*;
 
 use crate::document::{Document, Id};
@@ -80,6 +81,8 @@ pub struct Painter {
     last: Option<IVec2>,
     /// The cell under the pointer.
     pub over: Option<IVec2>,
+    /// What was chosen in a menu that is about the tiles now.
+    asked: Vec<Key>,
     /// Said for a while, and until when.
     note: Option<(String, f64)>,
     /// Whether the tool was in use a frame ago.
@@ -94,6 +97,15 @@ thread_local! {
 /// Lets `with` have what the tool and the panel share.
 pub fn with<R>(with: impl FnOnce(&mut Painter) -> R) -> R {
     PAINTER.with_borrow_mut(with)
+}
+
+/// Whether the command with `key` is for the tiles, as they are painted.
+pub fn takes(editor: &Editor, key: Key) -> bool {
+    let tiles = editor.tool == TILES;
+    if tiles {
+        with(|p| p.asked.push(key));
+    }
+    tiles
 }
 
 /// A map that is painted.

@@ -197,7 +197,7 @@ impl Tile {
         row(ui, "Class", |ui| {
             let mut text = class(about);
             let edit = TextEdit::singleline(&mut text)
-                .hint_text("water, ladder, …")
+                .hint_text(RichText::new("water, ladder, …").color(theme(ui).text_faint))
                 .desired_width(f32::INFINITY);
             let response = ui.add(edit).on_hover_text("What the game asks a tile for");
             if response.changed() {
@@ -334,10 +334,12 @@ impl Tile {
             ui.spacing_mut().item_spacing.x = 4.0;
             ui.add_space(8.0);
             let name = TextEdit::singleline(&mut self.name)
-                .hint_text("damage")
+                .hint_text("Property")
                 .desired_width(84.0);
             ui.add(name);
-            let value = TextEdit::singleline(&mut self.value).hint_text("5").desired_width(70.0);
+            let value = TextEdit::singleline(&mut self.value)
+                .hint_text("Value")
+                .desired_width(70.0);
             let value = ui.add(value);
             let entered = value.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
             let ready = !self.name.trim().is_empty();
