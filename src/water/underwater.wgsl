@@ -3,8 +3,9 @@
 // the camera may be under the surface; pixels whose ray starts above it
 // are left alone. The material's values:
 // custom[0]: absorption per metre (rgb), the rest level
-// custom[1]: the water's own colour (linear rgb), caustics strength
-// custom[2].x: the time the waves are drawn at
+// color: the water's own colour
+// custom[1]: the time the waves are drawn at, 0, where the caustics are read
+// custom[2] and [3]: the waves' phases, or where a spectrum's field is read
 
 // Bright, wandering lines of focused sunlight on what lies under water.
 fn water_caustics(xz: vec2<f32>, t: f32) -> f32 {
@@ -29,7 +30,7 @@ fn effect(p: Pixel) -> vec3<f32> {
     // The waves are fixed to the ground (camera-relative rendering draws
     // from `ponko_render_origin()`).
     let ground = ponko_render_origin().xz;
-    let surface_here = level + water_height(start.xz + ground, material.custom[2].x);
+    let surface_here = level + water_height(start.xz + ground, material.custom[1].x);
     if start.y >= surface_here {
         return p.color;
     }
@@ -42,13 +43,13 @@ fn effect(p: Pixel) -> vec3<f32> {
     // Daylight dims with depth on its way down.
     let depth = max(level - camera.y, 0.0);
     let light = (frame.sky.rgb + frame.sun_color.rgb * max(frame.sun_dir.y, 0.0) * 0.3) * exp(-absorb * depth);
-    let haze = material.custom[1].rgb * light;
+    let haze = material.color.rgb * light;
     // The view wobbles a little.
     let wobble = vec2<f32>(sin(p.screen.y * 0.045 + t * 2.1), cos(p.screen.x * 0.05 + t * 1.7)) * frame.screen.y * 0.003;
     var seen = scene_color(p.screen + wobble);
     if !p.sky && p.world.y < surface_here {
         let under = level - p.world.y;
-        seen *= 1.0 + water_caustics(p.world.xz + ground + WATER_DETAIL_OFFSET, t) * material.custom[1].w * exp(-under * 0.3) * max(frame.sun_dir.y, 0.0);
+        seen *= 1.0 + water_caustics(p.world.xz + ground + water_detail_offset(), t) * exp(-under * 0.3) * max(frame.sun_dir.y, 0.0);
     }
     return seen * through + haze * (1.0 - through);
 }

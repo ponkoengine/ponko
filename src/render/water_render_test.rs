@@ -478,9 +478,6 @@ fn glow(color: Color) -> MaterialDesc {
 /// range where half floats are finest (x and z over 16 m, height over
 /// 4 m, plus one so the water is never zero).
 const PROBE_SURFACE: &str = "
-fn water_time() -> f32 {
-    return frame.time.x;
-}
 fn surface(s: Surface) -> Surface {
     var out = s;
     out.unlit = true;
@@ -506,14 +503,22 @@ fn the_drawn_waves_are_where_the_cpu_height_query_says() {
         ..WaterDesc::sea(0.0, vec2(1.0, 0.35), 1.0).with_quality(WaterQuality::High)
     };
     let source = format!(
-        "{}{}{PROBE_SURFACE}",
+        "// ponko: material inputs\n{}{}{}{PROBE_SURFACE}",
         shaders::wave_library(&desc.waves),
+        shaders::WAVES_TIME,
         shaders::VERTEX
     );
     let shader = rig.shader("water probe", &source);
+    let t = 7.3;
+    // The water's own values, with the waves' phases, at `t`.
+    let mut inputs = surface_material(&desc, WaterGlint::default(), shader, None, None, None)
+        .custom_inputs
+        .expect("the water has material inputs");
+    (inputs.values[2].x, inputs.values[2].y) = (t, t);
     let probe = literal!(MaterialDesc {
         shader: Some(shader),
         double_sided: true,
+        custom_inputs: Some(inputs),
         ..Default::default()
     });
     let mesh = rig.mesh(&water_mesh(&desc), probe);
@@ -528,7 +533,6 @@ fn the_drawn_waves_are_where_the_cpu_height_query_says() {
         .passes
         .target_cameras
         .push(TargetCamera::new(camera, target));
-    let t = 7.3;
     rig.time = t;
     rig.frame();
     let drawn: Vec<(Vec2, f32)> = rig
@@ -1191,14 +1195,12 @@ fn water_at(rig: &mut Rig, at: Vec3, sea: bool, waves_shifted: Option<glam::DVec
     rig.water(desc);
 }
 
-/// Hands what the water made again after following an origin shift (its
-/// surface shader and material) to the GPU, as `Graphics` does.
+/// Hands the surface material of water that followed an origin shift to the
+/// GPU, as `Graphics` does.
 fn mirror_followed_water(rig: &mut Rig) {
     let e = rig.ctx.world.query::<(Entity, &Water)>().iter().next().unwrap().0;
     let water = rig.ctx.world.get::<Water>(e).unwrap();
     let (desc, parts) = (water.desc().clone(), water.parts());
-    let source = shaders::surface(&desc, parts.reflection.is_some(), parts.ripples.is_some());
-    rig.gpu_shader(parts.shader.id, "water surface", &source);
     let surface = surface_material(
         &desc,
         WaterGlint::default(),

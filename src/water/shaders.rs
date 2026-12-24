@@ -1,7 +1,9 @@
 //! The water kit's WGSL: the surface material, the underwater screen
 //! effect and the ripple simulation. Each water body's shaders are made
 //! from its own [`Waves`](super::Waves) table (written out as literals, so
-//! every backend sees plain arithmetic) and its quality's switches.
+//! every backend sees plain arithmetic) and its quality's switches. What a
+//! world origin shift changes (the waves' phases, where patterns are read)
+//! is in the materials' values instead: a shift compiles nothing.
 
 use std::fmt::Write;
 
@@ -28,7 +30,8 @@ const SPECTRUM_WAVES: &str = include_str!("spectrum_waves.wgsl");
 /// rest point in `uv1` for the surface's normal.
 pub(crate) const VERTEX: &str = include_str!("vertex.wgsl");
 const SURFACE: &str = include_str!("surface.wgsl");
-/// When the vertex hook and the surface read the waves.
+/// When and where the vertex hook and the surface read the waves (see
+/// [`super::waves_place`]).
 pub(crate) const WAVES_TIME: &str = "
 // The time the waves are drawn at, on the simulation's clock (the last
 // frame's when `vertex` runs for it).
@@ -38,29 +41,39 @@ fn water_time() -> f32 {
     }
     return custom_extra[2].x;
 }
+
+fn water_detail_offset() -> vec2<f32> {
+    return custom_extra[2].zw;
+}
+
+// The phases of waves 0 to 3 and 4 to 7; of a spectrum, where its field is
+// read (xy of the first).
+fn water_phases(i: i32) -> vec4<f32> {
+    return custom_extra[3 + i];
+}
+";
+/// The same for the underwater effect, which has no material inputs.
+const UNDERWATER_PLACE: &str = "
+fn water_detail_offset() -> vec2<f32> {
+    return material.custom[1].zw;
+}
+
+fn water_phases(i: i32) -> vec4<f32> {
+    return material.custom[2 + i];
+}
 ";
 const UNDERWATER: &str = include_str!("underwater.wgsl");
 
 /// The wave functions both the surface and the underwater effect use:
 /// `water_displace`, `water_wave`, `water_rest_point` and `water_height`,
 /// each the CPU's [`Waves`] function of the same name, unrolled over the
-/// table.
+/// table. They read each wave's phase from `water_phases`.
 pub(crate) fn wave_library(waves: &Waves) -> String {
-    // Where the small patterns are read, moved by world origin shifts.
-    let detail = waves.detail_offset();
-    let detail = format!(
-        "const WATER_DETAIL_OFFSET = vec2<f32>({}, {});\n",
-        lit(detail.x),
-        lit(detail.y)
-    );
     if let Some(s) = waves.spectrum_settings() {
-        let o = waves.spectrum_offset();
         return format!(
-            "// The waves (from a spectrum's field).\nconst WATER_TILE: f32 = {};\nconst WATER_CELLS: i32 = {};\nconst WATER_FIELD_OFFSET = vec2<f32>({}, {});\n{detail}{SPECTRUM_WAVES}",
+            "// The waves (from a spectrum's field).\nconst WATER_TILE: f32 = {};\nconst WATER_CELLS: i32 = {};\n{SPECTRUM_WAVES}",
             lit(s.tile.max(1.0)),
-            s.cells(),
-            lit(o.x),
-            lit(o.y)
+            s.cells()
         );
     }
     // Every coefficient is worked out here and written as one literal
@@ -70,13 +83,14 @@ pub(crate) fn wave_library(waves: &Waves) -> String {
     let mut sample = String::new();
     let mut seen = String::new();
     let mut hidden = String::new();
-    for w in waves.terms() {
+    for (i, w) in waves.terms().iter().enumerate() {
         let theta = format!(
-            "{} * p.x + {} * p.y - {} * t + {}",
+            "{} * p.x + {} * p.y - {} * t + water_phases({}).{}",
             l(w.k * w.dir.x),
             l(w.k * w.dir.y),
             l(w.omega),
-            l(w.phase)
+            i / 4,
+            ["x", "y", "z", "w"][i % 4]
         );
         let (sx, sz, a) = (l(w.dir.x * w.sway), l(w.dir.y * w.sway), l(w.amplitude));
         let _ = write!(
@@ -118,7 +132,7 @@ pub(crate) fn wave_library(waves: &Waves) -> String {
     }
     format!(
         "// The waves (generated from the game's wave table).
-{detail}struct WaterWave {{
+struct WaterWave {{
     height: f32,      // above the rest level
     normal: vec3<f32>,
     squeeze: f32,     // 1 on flat water, towards 0 on sharp crests
@@ -192,11 +206,10 @@ pub(crate) fn surface(desc: &WaterDesc, planar: bool, ripples: bool) -> String {
     } else {
         0
     };
-    let corner = desc.center - desc.size * 0.5;
     let size = desc.size.max(glam::Vec2::splat(1e-3));
     let mut out = String::new();
     // The first line opts in to the material inputs: the glint's values
-    // are `custom_extra[0]` and `[1]`, the waves' times `[2]`.
+    // are `custom_extra[0]` and `[1]`, the waves' times and place the rest.
     let _ = writeln!(out, "// ponko: material inputs");
     let _ = writeln!(out, "// A water surface made by the water kit.");
     let _ = writeln!(out, "const WATER_OCTAVES: i32 = {};", spec.octaves);
@@ -217,9 +230,7 @@ pub(crate) fn surface(desc: &WaterDesc, planar: bool, ripples: bool) -> String {
     let _ = writeln!(out, "const WATER_LONGEST_WAVE: f32 = {};", lit(longest));
     let _ = writeln!(
         out,
-        "const WATER_FLOW_AREA = vec4<f32>({}, {}, {}, {});",
-        lit(corner.x),
-        lit(corner.y),
+        "const WATER_FLOW_SIZE = vec2<f32>({}, {});",
         lit(size.x),
         lit(size.y)
     );
@@ -234,6 +245,7 @@ pub(crate) fn surface(desc: &WaterDesc, planar: bool, ripples: bool) -> String {
 pub(crate) fn underwater(desc: &WaterDesc) -> String {
     let mut out = String::from("// The underwater view made by the water kit.\n");
     out.push_str(&wave_library(&desc.waves));
+    out.push_str(UNDERWATER_PLACE);
     out.push_str(UNDERWATER);
     out
 }

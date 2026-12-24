@@ -1518,7 +1518,7 @@ impl Drawn {
     fn follow(&mut self, ctx: &mut Ctx, desc: &WaterDesc, glint: WaterGlint) -> bool {
         let origin = ctx.gfx.world_origin().position();
         if origin != self.origin {
-            self.follow_origin(&mut ctx.gfx, &mut ctx.scene3d, origin - self.origin);
+            self.follow_origin(&mut ctx.gfx, origin - self.origin);
             self.origin = origin;
         }
         if !self.desc.same_shape(desc) {
@@ -1693,39 +1693,19 @@ impl Drawn {
     /// Follows a world origin shift by `delta` (see
     /// [`ponko::origin`](crate::origin)): the area, the level and the ripple
     /// field move by `-delta`, and the waves keep
-    /// showing what they showed at each place (the shaders are made again
-    /// with the waves' new phases, see `Waves::shift_origin`). The ripple
-    /// simulation's field stays where it is on the ground, with its waves.
-    fn follow_origin(
-        &mut self,
-        gfx: &mut crate::gfx::Graphics,
-        scene: &mut crate::render::SceneSettings,
-        delta: DVec3,
-    ) {
+    /// showing what they showed at each place (their new phases are values of
+    /// the materials, see `Waves::shift_origin`: no shader is made again). The
+    /// ripple simulation's field stays where it is on the ground, with its
+    /// waves.
+    fn follow_origin(&mut self, gfx: &mut crate::gfx::Graphics, delta: DVec3) {
         self.desc.shift_origin(delta);
         let d = delta.as_vec3();
         self.ripple_center -= Vec2::new(d.x, d.z);
-        let source = shaders::surface(
-            &self.desc,
-            self.parts.reflection.is_some(),
-            self.parts.ripples.is_some(),
-        );
-        if let Ok(shader) = kept::take(gfx, "water surface", &source) {
-            kept::give_back(gfx, self.parts.shader);
-            self.parts.shader = shader;
-            self.surface.shader = Some(shader);
-        }
+        set_place(&mut self.surface, &self.desc);
         self.surface.custom[3] -= Vec4::new(d.x, d.z, 0.0, 0.0);
         gfx.update_material(self.parts.material, self.surface);
-        if let Some((old, material)) = self.parts.underwater {
+        if let Some((_, material)) = self.parts.underwater {
             gfx.update_material(material, self.underwater_desc());
-            if let Ok(effect) = kept::take(gfx, "water underwater", &shaders::underwater(&self.desc)) {
-                for e in scene.passes.effects.iter_mut().filter(|e| e.effect == old) {
-                    e.effect = effect;
-                }
-                kept::give_back(gfx, old);
-                self.parts.underwater = Some((effect, material));
-            }
         }
     }
 
@@ -1733,7 +1713,7 @@ impl Drawn {
     fn underwater_desc(&self) -> MaterialDesc {
         let mut under = underwater_material(&self.desc);
         under.texture = self.parts.spectrum.map(|s| s.field.texture());
-        under.custom[2].x = self.waves_drawn.map_or(0.0, |[now, _]| now);
+        under.custom[1].x = self.waves_drawn.map_or(0.0, |[now, _]| now);
         under
     }
 
@@ -1748,7 +1728,8 @@ impl Drawn {
             return;
         }
         if let Some(inputs) = &mut self.surface.custom_inputs {
-            inputs.values[2] = Vec4::new(times[0], times[1], 0.0, 0.0);
+            let place = inputs.values[2];
+            inputs.values[2] = Vec4::new(times[0], times[1], place.z, place.w);
         }
         gfx.update_material(self.parts.material, self.surface);
         if let Some((_, material)) = self.parts.underwater {
@@ -2543,7 +2524,38 @@ pub(crate) fn surface_material(
         ..Default::default()
     });
     set_look(&mut out, desc, glint);
+    set_place(&mut out, desc);
     out
+}
+
+/// Where the shaders read `waves`: the phases of up to 8 waves of a table, or
+/// in the first two the offset of a spectrum's field; then the offset of the
+/// small patterns.
+fn waves_place(waves: &Waves) -> ([Vec4; 2], Vec2) {
+    let mut phases = [0.0; MAX_WAVES];
+    if waves.is_spectrum() {
+        phases[..2].copy_from_slice(&waves.spectrum_offset().to_array());
+    }
+    for (phase, wave) in phases.iter_mut().zip(waves.terms()) {
+        *phase = wave.phase;
+    }
+    (
+        [Vec4::from_slice(&phases[..4]), Vec4::from_slice(&phases[4..])],
+        waves.detail_offset(),
+    )
+}
+
+/// Writes what follows the world's origin into the surface's material
+/// values: where its waves and patterns are read, and the flow map's corner.
+fn set_place(m: &mut MaterialDesc, desc: &WaterDesc) {
+    let ([first, second], detail) = waves_place(&desc.waves);
+    let corner = desc.center - desc.size * 0.5;
+    let inputs = m.custom_inputs.get_or_insert_default();
+    let times = inputs.values[2];
+    inputs.values[2] = Vec4::new(times.x, times.y, detail.x, detail.y);
+    inputs.values[3] = first;
+    inputs.values[4] = second;
+    inputs.values[5] = corner.extend(0.0).extend(0.0);
 }
 
 /// Writes the surface's look that can change on running water into its
@@ -2554,23 +2566,25 @@ fn set_look(m: &mut MaterialDesc, desc: &WaterDesc, glint: WaterGlint) {
     m.custom[1] = Vec4::new(r, g, b, desc.foam.max(0.0));
     m.custom[2].w = desc.shore_foam.max(1e-3);
     let [high, low] = glint.inputs();
-    // Kept: the times the waves are drawn at (`Water::set_waves_drawn`).
+    // Kept: when and where the waves are drawn (`Water::set_waves_drawn`,
+    // `set_place`).
     let mut values = m.custom_inputs.map_or([Vec4::ZERO; 12], |inputs| inputs.values);
     values[0] = high;
     values[1] = low;
     m.custom_inputs = Some(crate::render::MaterialInputs::default().with_values(values));
 }
 
-/// The underwater effect's values: absorption and level, colour (and the
-/// waves' time, which `Water::underwater_desc` adds).
+/// The underwater effect's values: absorption and level, colour, and where
+/// the waves are read (`Water::underwater_desc` adds their time).
 pub(crate) fn underwater_material(desc: &WaterDesc) -> MaterialDesc {
-    let [r, g, b, _] = crate::three::linear(desc.scatter);
+    let ([first, second], detail) = waves_place(&desc.waves);
     literal!(MaterialDesc {
+        color: desc.scatter,
         custom: [
             desc.absorption.max(Vec3::ZERO).extend(desc.level),
-            Vec4::new(r, g, b, 1.0),
-            Vec4::ZERO,
-            Vec4::ZERO,
+            Vec4::new(0.0, 0.0, detail.x, detail.y),
+            first,
+            second,
         ],
         ..Default::default()
     })
@@ -2758,7 +2772,7 @@ mod tests {
             assert_eq!(now.custom_inputs.unwrap().values[..2], glint.inputs());
             let under_now = sent(ctx, under);
             assert_eq!(under_now.custom[0].truncate(), Vec3::new(0.1, 0.2, 0.3));
-            assert_eq!(under_now.custom[1].truncate(), Vec3::new(r, g, b));
+            assert_eq!(under_now.color, dusk);
             // Nothing else changed: the same shader, handles and counts.
             assert_eq!(now.shader, before.0.shader);
             assert_eq!(ctx.world.get::<Water>(e).unwrap().parts(), before.3);
@@ -2785,13 +2799,20 @@ mod tests {
             water.set_color(Color::rgb(0.4, 0.0, 0.0), Vec3::ONE);
             water.set_glint(glint);
             update_water(ctx);
+            let parts = ctx.world.get::<Water>(e).unwrap().parts();
+            let before = sent(ctx, parts.material);
             crate::origin::shift(ctx, Vec3::new(500.0, 0.0, 0.0));
             update_water(ctx);
             let water = ctx.world.get::<Water>(e).unwrap();
+            assert_eq!(water.parts(), parts, "no shader was made again");
             assert_eq!(water.origin.x, 500.0, "the water followed the shift");
             let now = sent(ctx, water.material().unwrap());
             assert_eq!(now.custom[0].truncate(), Vec3::ONE);
-            assert_eq!(now.custom_inputs.unwrap().values[..2], glint.inputs());
+            let [before, now] = [before, now].map(|m| m.custom_inputs.unwrap().values);
+            assert_eq!(now[..2], glint.inputs());
+            assert_eq!(now[2].z, before[2].z + 500.0, "the small patterns moved along");
+            assert_ne!(now[3], before[3], "and the waves' phases");
+            assert_eq!(now[5].x, -510.0, "the area's corner");
         });
     }
 }
