@@ -88,7 +88,8 @@ pub struct Usable {
     pub hold: f32,
     /// How high above its position the prompt stands, in world units; `None`
     /// (the default) is just above its collider, or a usual height without
-    /// one.
+    /// one. In first person somebody without a collider is also as high as
+    /// this: looking at the face is enough.
     pub height: Option<f32>,
     /// Offered through walls as well: a switch behind glass.
     pub through_walls: bool,
@@ -307,6 +308,8 @@ pub struct Used {
 struct Thing {
     at: Vec3,
     reach: f32,
+    /// How high it is, if it says so: [`Usable::height`].
+    height: f32,
     through_walls: bool,
 }
 
@@ -349,6 +352,7 @@ impl Things {
                     let thing = Thing {
                         at,
                         reach: usable.reach(usual),
+                        height: usable.height.unwrap_or(0.0),
                         through_walls: usable.through_walls,
                     };
                     (e, on_grid, thing)
@@ -363,6 +367,9 @@ struct Candidate {
     entity: Entity,
     score: f32,
     thing: Thing,
+    /// The part of it that is looked at, if it is known how high it is.
+    #[cfg_attr(not(feature = "physics3d"), allow(dead_code))]
+    aim: Option<Vec3>,
 }
 
 /// Lists that are reused, and the prompts on the screen.
@@ -444,7 +451,7 @@ fn choose_for(ctx: &mut Ctx, state: &mut Interact, user: Entity) {
     let (last, holding) = (uses.target, uses.held > 0.0 && down);
 
     let target = stance.and_then(|stance| {
-        candidates(state, user, &stance, last);
+        candidates(ctx, state, user, &stance, last);
         // While the button is held nothing else is meant.
         let kept = |c: &&Candidate| !holding || Some(c.entity) == last;
         let near = std::mem::take(&mut state.near);
@@ -531,7 +538,7 @@ fn stance_of(ctx: &mut Ctx, user: Entity) -> Option<Stance> {
 }
 
 /// Fills `state.near` with what is within reach, the best first.
-fn candidates(state: &mut Interact, user: Entity, stance: &Stance, last: Option<Entity>) {
+fn candidates(ctx: &Ctx, state: &mut Interact, user: Entity, stance: &Stance, last: Option<Entity>) {
     let near = &mut state.near;
     near.clear();
     #[cfg(feature = "3d")]
@@ -548,7 +555,8 @@ fn candidates(state: &mut Interact, user: Entity, stance: &Stance, last: Option<
         if entry.entity == user || distance.is_nan() || distance > thing.reach {
             return;
         }
-        let mut way = thing.at - stance.eye;
+        let aim = aim_at(ctx, entry.entity, &thing, stance);
+        let mut way = aim.unwrap_or(thing.at) - stance.eye;
         if stance.deep && !stance.view {
             // A model looks level, whatever the height of the thing.
             way.y = 0.0;
@@ -571,9 +579,37 @@ fn candidates(state: &mut Interact, user: Entity, stance: &Stance, last: Option<
             entity: entry.entity,
             score,
             thing,
+            aim,
         });
     });
     near.sort_unstable_by(|a, b| a.score.total_cmp(&b.score).then(a.entity.cmp(&b.entity)));
+}
+
+/// The place on a line up the middle of `e` that is nearest to where the user
+/// looks: who looks somebody in the face means them, though they stand at
+/// their feet. `None` if nothing says how high it is.
+fn aim_at(ctx: &Ctx, e: Entity, thing: &Thing, stance: &Stance) -> Option<Vec3> {
+    if !stance.view || !stance.deep {
+        return None;
+    }
+    #[cfg_attr(not(feature = "physics3d"), allow(unused_mut))]
+    let (mut foot, mut top) = (thing.at, thing.at.y + thing.height);
+    #[cfg(feature = "physics3d")]
+    if let Some((min, max)) = ctx.physics3d.box_of(e) {
+        foot = ((min + max) * 0.5).with_y(min.y);
+        top = max.y;
+    }
+    let _ = (ctx, e);
+    if top <= foot.y {
+        return None;
+    }
+    let level = |v: Vec3| Vec2::new(v.x, v.z).length();
+    // How high the look is where the thing stands; straight up or down it
+    // goes past every height.
+    let rise = stance.look.y / level(stance.look).max(1e-6);
+    let y = stance.eye.y + rise * level(foot - stance.eye);
+    // Not `clamp`, which panics on a height that isn't a number.
+    Some(foot.with_y(y.max(foot.y).min(top)))
 }
 
 /// The middle of `e`'s collider, or of a body of usual size at `at`.
@@ -598,18 +634,21 @@ fn sees(ctx: &Ctx, state: &mut Interact, user: Entity, stance: &Stance, to: &Can
     const SHORT: f32 = 0.95;
     #[cfg(feature = "physics3d")]
     if stance.deep {
-        let line = middle_of(ctx, to.entity, to.thing.at) - stance.eye;
         let hits = &mut state.hits3d;
-        ctx.physics3d
-            .cast_ray_all(stance.eye, line, line.length() * SHORT, Default::default(), hits);
-        // Up to its own collider; a line that starts inside something
-        // (feet in the ground) isn't stopped by it.
-        return hits
-            .iter()
-            .filter(|h| h.normal != Vec3::ZERO && !crate::hierarchy::hangs_off(&ctx.world, h.entity, user))
-            .map(|h| h.entity)
-            .next()
-            .is_none_or(|first| crate::hierarchy::hangs_off(&ctx.world, first, to.entity));
+        let middle = middle_of(ctx, to.entity, to.thing.at);
+        // Half hidden is still seen: a head over a counter.
+        return [Some(middle), to.aim].into_iter().flatten().any(|part| {
+            let line = part - stance.eye;
+            ctx.physics3d
+                .cast_ray_all(stance.eye, line, line.length() * SHORT, Default::default(), hits);
+            // Up to its own collider; a line that starts inside something
+            // (feet in the ground) isn't stopped by it.
+            hits.iter()
+                .filter(|h| h.normal != Vec3::ZERO && !crate::hierarchy::hangs_off(&ctx.world, h.entity, user))
+                .map(|h| h.entity)
+                .next()
+                .is_none_or(|first| crate::hierarchy::hangs_off(&ctx.world, first, to.entity))
+        });
     }
     #[cfg(feature = "physics")]
     if !stance.deep {
