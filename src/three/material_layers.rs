@@ -54,7 +54,6 @@ use crate::texture::Texture;
 /// `shader` can't have them, and on a layered material `custom_textures`
 /// are not read (the layer maps take their slots).
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct MaterialLayers {
     /// How much clear coat: a thin, colorless, glossy layer over the base
     /// (car paint, varnish). 0 (the default) is none, 1 full.

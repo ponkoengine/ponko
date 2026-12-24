@@ -312,7 +312,7 @@ fn every_sound_that_ends_is_told_once_and_whether_it_was_cut_off() {
     #[derive(Default)]
     struct Told(Vec<(Playing, bool, u64)>);
     let world = Game::new("audio", 1, 1)
-        .sim_system(|ctx| {
+        .sim_system(|ctx: &mut Ctx| {
             let tick = ctx.time.sim_tick();
             for over in ctx.events.read::<SoundEnded>() {
                 assert_eq!(ctx.audio.state(over.playing), SoundState::Ended);

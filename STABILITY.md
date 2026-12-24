@@ -20,10 +20,11 @@ What a game keeps through its *own* changes is the game's: a save written
 before a component was renamed or split is carried over by the game's
 migration steps (the guide's [Saves and settings](book/src/storage.md)).
 
-Enums and structs that grow are `#[non_exhaustive]` (`ErrorKind`, `Key`,
-`MouseButton`, `GamepadButton`, `LockstepState`, `BodyKind`, the render
-descriptors and settings, ...): matches need a `_` arm and such structs are
-built through their constructors or `Default`.
+Enums that grow are `#[non_exhaustive]` (`ErrorKind`, `Key`, `MouseButton`,
+`GamepadButton`, `LockstepState`, `BodyKind`, ...), and so are structs that the
+engine fills in, such as reports: matches need a `_` arm. Settings are written
+with `..default()` (`ThirdPersonCamera { distance: 4.0, ..default() }`), so
+they can grow, too.
 
 ## Maturity levels
 

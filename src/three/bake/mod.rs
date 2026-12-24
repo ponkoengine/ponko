@@ -48,7 +48,6 @@ use trace::{Lamp, Rng, SkyLight, Surface, TraceScene};
 /// New fields may be added in any release: build one with [`Default`] and
 /// the `with_*` methods.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct LightBakeSettings {
     /// Lightmap texels per world unit along a surface: 4 is a texel every
     /// 25 cm in a world of meters. Each model's lightmap gets as many as

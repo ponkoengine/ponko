@@ -617,10 +617,7 @@ ctx.input.set_force_feedback(wheel, kerb);
 </div>
 </div>
 
-These types, `JoystickInfo`, `GamepadInfo`, `Rumble` and `MotorLevels` are
-`#[non_exhaustive]`, so they can gain fields (an envelope, a phase, a
-battery level) in a minor release: build them with these calls, not struct
-literals. A gamepad's `Rumble` is a request and `MotorLevels` its read-back
+A gamepad's `Rumble` is a request and `MotorLevels` its read-back
 (what each motor runs at); a joystick's `Vibration` is a shake with a rate,
 part of its force feedback.
 Disconnect and reconnect clears the game's force feedback request.

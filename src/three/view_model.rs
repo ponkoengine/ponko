@@ -69,7 +69,6 @@ pub const VIEW_MODEL_LAYER: u32 = 31;
 /// });
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct ViewModel {
     /// How tall its view is, in radians. Default 55°.
     pub fov_y: f32,

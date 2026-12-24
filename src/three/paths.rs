@@ -54,7 +54,6 @@ const GRAVITY: f32 = 9.81;
 /// assert!(road.length() > 100.0);
 /// ```
 #[derive(Clone, Debug, PartialEq)]
-#[non_exhaustive]
 pub struct InstancePath {
     /// The points it goes through, in order. At least one; points equal to
     /// the one before are skipped.
@@ -204,7 +203,6 @@ impl PathEnd {
 /// # let _ = bird;
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
-#[non_exhaustive]
 pub struct PathMotion {
     /// The path it follows: an index into the batch's paths.
     pub path: u32,

@@ -156,7 +156,6 @@ pub struct SpriteMaterial {
 /// consecutive ones with the same material (and texture and blend mode) are
 /// one draw call, each change of material starts another.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct SpriteMaterialDesc {
     /// The shader. `None` (default): the built-in look, texture × tint.
     pub shader: Option<SpriteShader>,

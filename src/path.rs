@@ -54,7 +54,6 @@ impl PathPlace for Vec3 {
 
 /// A place on a [`Path`]: what [`Path::at`] and [`Path::nearest`] give.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-#[non_exhaustive]
 pub struct PathSpot {
     /// Where it is. In 2D, `z` is 0: `spot.position.truncate()`.
     pub position: Vec3,
@@ -486,7 +485,6 @@ pub enum PathEnd {
 /// Reflected as `PathFollower`, so levels, prefabs and saves can have it.
 #[derive(Clone, Copy, Debug, PartialEq, Component, Serialize, Deserialize)]
 #[serde(default)]
-#[non_exhaustive]
 pub struct PathFollower {
     /// The entity with the [`Path`].
     pub path: Entity,

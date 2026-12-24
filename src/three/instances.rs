@@ -79,7 +79,6 @@ pub struct InstanceCell {
 /// and each shadow-casting light), so turning it off for small props saves
 /// shadow draws.
 #[derive(Clone, Copy, Debug)]
-#[non_exhaustive]
 pub struct InstanceBatchOptions {
     /// Width of each spatial cell in world units. Must be finite and positive.
     pub cell_size: f32,

@@ -26,7 +26,6 @@ use crate::stand_in::Missing;
 /// assert!(!rock.convex);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct CollisionMeshOptions {
     /// Scales the file's corners before the shape is made, as a model's
     /// [`Transform`](crate::d3::Transform) scale would scale its look

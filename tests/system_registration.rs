@@ -57,7 +57,7 @@ fn the_shortcuts_are_add_in_their_phase() {
     let game = Game::new("shortcuts", 1, 1)
         .sim_system(sim)
         .system(frame)
-        .sim_system(|ctx| ctx.world.clear());
+        .sim_system(|ctx: &mut Ctx| ctx.world.clear());
     let report = game.access_report();
     let phase = |name: &str| report.systems.iter().find(|s| s.name.ends_with(name)).unwrap().phase;
     assert_eq!(phase("::sim"), Phase::AfterPhysics);

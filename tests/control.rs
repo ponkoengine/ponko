@@ -396,7 +396,7 @@ fn subscribers_get_reflected_events_with_their_ticks() {
     let game = thread::spawn(move || {
         Game::new("events-test", 1, 1)
             .control_endpoint(true)
-            .sim_system(|ctx| {
+            .sim_system(|ctx: &mut Ctx| {
                 let tick = ctx.time.sim_tick();
                 ctx.events.send(Ping { tick });
             })

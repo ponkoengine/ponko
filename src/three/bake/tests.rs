@@ -921,7 +921,7 @@ fn bakes_run_on_the_frame_pool_inside_their_scope() {
     // The scope the web's threaded build checks for (`threads.mjs`): it opens
     // inside the frame pool's runner, where the bake's parallel loops start.
     let (_, report) = crate::game::Game::new("bake", 1, 1)
-        .sim_system(|_ctx| {
+        .sim_system(|_ctx: &mut Ctx| {
             let mut scene = gray_sky(0.4, 4.0);
             room(true, &mut scene, 1.0);
             let s = settings().with_texels_per_unit(1.0).with_samples(2);

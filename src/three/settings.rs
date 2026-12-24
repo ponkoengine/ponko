@@ -283,7 +283,6 @@ impl SceneSettings {
 /// target. On WebGL2, compatible texture compute passes run as fragment
 /// passes. Buffer compute passes need storage buffers and are skipped there.
 #[derive(Debug, Clone, Default, PartialEq)]
-#[non_exhaustive]
 pub struct RenderPasses {
     /// Compute passes run before anything is drawn: each updates a render
     /// target texel by texel, or a [`GpuBuffer`](crate::render::GpuBuffer).

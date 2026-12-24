@@ -20,7 +20,7 @@ fn fixed_phases_run_in_order_and_frame_phases_stay_out_of_headless() {
         game = game.add(phase, move |_: &mut Ctx| log.borrow_mut().push(phase));
     }
     let log2 = log.clone();
-    game = game.sim_system(move |_| log2.borrow_mut().push(Phase::AfterPhysics));
+    game = game.sim_system(move |_: &mut Ctx| log2.borrow_mut().push(Phase::AfterPhysics));
     game.run_headless(2);
     let tick = [
         Phase::Input,

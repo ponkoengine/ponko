@@ -31,7 +31,6 @@ pub enum AudioRolloff {
 /// let settings = ponko::d3::AudioSettings::default().with_max_distance(80.0).with_doppler(0.0);
 /// ```
 #[derive(Clone, Copy, Debug)]
-#[non_exhaustive]
 pub struct AudioSettings3D {
     /// Volume, pitch/playback speed and looping.
     pub sound: SoundParams,
@@ -748,7 +747,7 @@ mod tests {
     #[test]
     fn audio_headless_sources_start_update_and_cleanup_without_device() {
         crate::game::Game::new("audio test", 1, 1)
-            .system(|ctx| {
+            .system(|ctx: &mut Ctx| {
                 update_audio3d(ctx);
                 assert!(ctx.world.query::<&AudioSource3D>().iter().all(|s| s.playing.is_some()));
             })

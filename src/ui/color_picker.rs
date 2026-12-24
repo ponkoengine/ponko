@@ -81,7 +81,6 @@ const W_RECENT: usize = 16;
 /// assert_eq!(options.palette.len(), 3);
 /// ```
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub struct UiColorPickerOptions {
     /// An opacity strip and field; without it every colour is opaque.
     /// Default off.

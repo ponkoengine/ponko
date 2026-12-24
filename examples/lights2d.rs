@@ -55,7 +55,7 @@ struct Wander {
 fn main() {
     Game::new("Ponko: 2D lights", 800, 600)
         .fixed_hz(60)
-        .sim_system(|ctx| ctx.world.resource_mut::<Ticks>().0 += 1)
+        .sim_system(|ctx: &mut Ctx| ctx.world.resource_mut::<Ticks>().0 += 1)
         .setup(setup)
         .system(wander)
         .system(controls)

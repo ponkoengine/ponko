@@ -9,7 +9,6 @@ use std::collections::BTreeMap;
 /// [`ActionMap::shared_bindings`], since a key may do one thing in each group. They
 /// don't switch anything on or off by themselves.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[non_exhaustive]
 pub struct ActionGroup {
     /// What it is called.
     pub name: String,

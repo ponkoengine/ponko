@@ -296,7 +296,7 @@ impl<S: States> State<S> {
     /// let (playing, paused) = (1u8, 2u8);
     /// let world = Game::new("ticks", 1, 1)
     ///     .state(playing)
-    ///     .sim_system(move |ctx| match ctx.time.sim_tick() {
+    ///     .sim_system(move |ctx: &mut Ctx| match ctx.time.sim_tick() {
     ///         3 => ctx.push_state(paused),
     ///         5 => ctx.pop_state::<u8>(),
     ///         _ => {}
@@ -569,7 +569,7 @@ fn apply_change<S: States>(ctx: &mut Ctx, transitions: &Shared<S>) {
 ///     .on_enter(Screen::Title, |ctx: &mut Ctx| {
 ///         ctx.world.spawn((Logo, DespawnOnExit(Screen::Title)));
 ///     })
-///     .sim_system(|ctx| if ctx.time.sim_tick() == 3 { ctx.set_state(Screen::Playing) })
+///     .sim_system(|ctx: &mut Ctx| if ctx.time.sim_tick() == 3 { ctx.set_state(Screen::Playing) })
 ///     .run_headless(5);
 /// assert_eq!(world.query::<&Logo>().iter().count(), 0);
 /// ```
@@ -876,7 +876,7 @@ impl Condition {
     /// let world = Game::new("not", 1, 1)
     ///     .state(0u8)
     ///     .add(Phase::AfterPhysics, (|ctx: &mut Ctx| *ctx.world.resource_mut::<u32>() += 1).run_if(in_state(0u8).not()))
-    ///     .sim_system(|ctx| ctx.set_state(1u8))
+    ///     .sim_system(|ctx: &mut Ctx| ctx.set_state(1u8))
     ///     .run_headless_with(3, |ctx| ctx.world.insert_resource(0u32));
     /// assert_eq!(*world.resource::<u32>(), 2, "not in state 0 from the second tick");
     /// ```
@@ -902,7 +902,7 @@ impl Condition {
     ///     .state(title)
     ///     .add(Phase::AfterPhysics, (|ctx: &mut Ctx| *ctx.world.resource_mut::<u32>() += 1)
     ///         .run_if(in_state(playing).or(in_state(results))))
-    ///     .sim_system(move |ctx| match ctx.time.sim_tick() {
+    ///     .sim_system(move |ctx: &mut Ctx| match ctx.time.sim_tick() {
     ///         0 => ctx.set_state(playing),
     ///         1 => ctx.set_state(results),
     ///         _ => ctx.set_state(title),
@@ -1020,7 +1020,7 @@ fn read_state<S: States>(access: SystemAccess) -> SystemAccess {
 ///     .add(Phase::AfterPhysics, (|ctx: &mut Ctx| {
 ///         *ctx.world.resource_mut::<u32>() += 1;
 ///     }).run_if(in_state(true)))
-///     .sim_system(|ctx| ctx.set_state(true))
+///     .sim_system(|ctx: &mut Ctx| ctx.set_state(true))
 ///     .run_headless_with(3, |ctx| ctx.world.insert_resource(0u32));
 /// assert_eq!(*world.resource::<u32>(), 2);
 /// ```
@@ -1043,7 +1043,7 @@ pub fn in_state<S: States>(state: S) -> Condition {
 ///     .add(Phase::AfterPhysics, (|ctx: &mut Ctx| {
 ///         ctx.world.resource_mut::<Vec<u64>>().push(ctx.time.sim_tick());
 ///     }).run_if(in_stack(1u8)))
-///     .sim_system(|ctx| { if ctx.time.sim_tick() == 0 { ctx.push_state(2u8); } })
+///     .sim_system(|ctx: &mut Ctx| { if ctx.time.sim_tick() == 0 { ctx.push_state(2u8); } })
 ///     .run_headless_with(3, |ctx| ctx.world.insert_resource(Vec::<u64>::new()));
 /// assert_eq!(world.resource::<Vec<u64>>(), &[0, 1, 2]);
 /// assert_eq!(world.resource::<State<u8>>().get(), &2);
@@ -1066,7 +1066,7 @@ impl Ctx {
     /// use ponko::prelude::*;
     /// Game::new("read", 1, 1)
     ///     .state(7u8)
-    ///     .sim_system(|ctx| assert_eq!(ctx.state::<u8>(), &7))
+    ///     .sim_system(|ctx: &mut Ctx| assert_eq!(ctx.state::<u8>(), &7))
     ///     .run_headless(1);
     /// ```
     ///
@@ -1130,7 +1130,7 @@ impl Ctx {
     ///     ctx.on_exit(Screen::Playing, move |ctx| ctx.audio.stop(rain));
     /// }
     /// # Game::new("t", 1, 1).state(Screen::Playing).on_enter(Screen::Playing, start_rain)
-    /// #     .sim_system(|ctx| if ctx.time.sim_tick() == 1 { ctx.set_state(Screen::Title) })
+    /// #     .sim_system(|ctx: &mut Ctx| if ctx.time.sim_tick() == 1 { ctx.set_state(Screen::Title) })
     /// #     .run_headless(3);
     /// ```
     ///
@@ -1163,7 +1163,7 @@ impl Ctx {
     /// use ponko::state::State;
     /// let world = Game::new("set", 1, 1)
     ///     .state(1u8)
-    ///     .sim_system(|ctx| {
+    ///     .sim_system(|ctx: &mut Ctx| {
     ///         assert_eq!(ctx.state::<u8>(), &1, "the change waits for the end of the tick");
     ///         ctx.set_state(2u8);
     ///     })
@@ -1186,7 +1186,7 @@ impl Ctx {
     /// use ponko::state::State;
     /// let world = Game::new("push", 1, 1)
     ///     .state(1u8)
-    ///     .sim_system(|ctx| ctx.push_state(2u8))
+    ///     .sim_system(|ctx: &mut Ctx| ctx.push_state(2u8))
     ///     .run_headless(1);
     /// let state = world.resource::<State<u8>>();
     /// assert_eq!((state.get(), state.below()), (&2, &[1][..]));
@@ -1208,7 +1208,7 @@ impl Ctx {
     /// let (playing, paused) = (1u8, 2u8);
     /// let world = Game::new("pause", 1, 1)
     ///     .state(playing)
-    ///     .sim_system(move |ctx| match ctx.time.sim_tick() {
+    ///     .sim_system(move |ctx: &mut Ctx| match ctx.time.sim_tick() {
     ///         0 => ctx.push_state(paused),
     ///         1 => ctx.pop_state::<u8>(),
     ///         _ => {}

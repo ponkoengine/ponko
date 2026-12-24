@@ -10,7 +10,6 @@ use crate::texture::Texture;
 /// for paper or foliage. Both are off by default. See
 /// [`MaterialLayers`](super::MaterialLayers) for texture limits.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct Transmission {
     /// Share of dielectric light transmitted through the surface (0 to 1).
     pub factor: f32,

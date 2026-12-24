@@ -74,7 +74,6 @@ const IN_VIEW: f32 = 0.5;
 /// ```
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Component)]
 #[serde(default)]
-#[non_exhaustive]
 pub struct Usable {
     /// What the prompt says: "Open". Also a key of the string tables
     /// ([`Strings`](crate::locale::Strings)).

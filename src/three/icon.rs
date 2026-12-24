@@ -29,7 +29,6 @@ use crate::gfx::Graphics;
 /// assert_eq!(icon.background, Color::rgb(0.1, 0.1, 0.15));
 /// ```
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub struct Icon {
     /// Width and height in pixels. Default 128.
     pub size: u32,

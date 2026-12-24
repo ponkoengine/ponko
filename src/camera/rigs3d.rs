@@ -255,7 +255,6 @@ looks!(ThirdPersonCamera);
 /// });
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct OrbitCamera {
     /// The point it circles and looks at.
     pub target: Vec3,
@@ -498,7 +497,6 @@ impl OrbitCamera {
 /// });
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct FirstPersonCamera {
     /// Turn about +Y, in radians: 0 looks along -Z, positive turns left.
     pub yaw: f32,
@@ -647,7 +645,6 @@ impl FirstPersonCamera {
 /// rig.behind = Some(Behind::default());
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct Behind {
     /// Half-life of the turn, in seconds. Default 0.6; a vehicle's 0.25.
     pub half_life: f32,
@@ -792,7 +789,6 @@ fn yaw_of(v: Vec3) -> f32 {
 /// });
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct ThirdPersonCamera {
     /// Turn about +Y, in radians: 0 looks along -Z (the camera behind a
     /// character facing -Z), positive turns left.

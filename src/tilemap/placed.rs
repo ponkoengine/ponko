@@ -45,7 +45,6 @@ use crate::reflect::NotSaved;
 /// ```
 #[derive(Clone, Debug, Default, PartialEq, Component, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-#[non_exhaustive]
 pub struct TileMapFile {
     /// The map, an asset name.
     #[field(asset = "tilemap")]

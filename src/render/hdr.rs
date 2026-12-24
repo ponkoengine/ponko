@@ -44,7 +44,6 @@ pub(crate) const SCRGB_NITS: f32 = 80.0;
 /// assert!(hdr.enabled);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct HdrOutput {
     /// Output in HDR where the display system offers it. Default false.
     pub enabled: bool,

@@ -15,7 +15,7 @@ fn first_error_preserves_details_and_stops_callbacks_and_systems() {
         .setup(move |_| first.lock().unwrap().push(1))
         .try_setup(|_| Err::<(), _>(failure()))
         .setup(move |_| never.lock().unwrap().push(2))
-        .sim_system(move |_| systems.lock().unwrap().push(3))
+        .sim_system(move |_: &mut Ctx| systems.lock().unwrap().push(3))
         .try_run_headless(5);
     assert_eq!(result.err(), Some(failure()));
     assert_eq!(*log.lock().unwrap(), vec![1]);

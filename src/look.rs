@@ -415,7 +415,6 @@ pub enum PictureCurve {
 /// quality settings.
 #[derive(ponko_macros::Describe, Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-#[non_exhaustive]
 pub struct LevelLook {
     /// The look this one starts from: a look file, or one of
     /// [those that are ready](Self::ready), such as `look:evening`.

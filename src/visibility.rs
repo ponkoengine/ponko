@@ -84,7 +84,6 @@ pub struct Unseen {
 /// The answer of [`Ctx::why_not_visible`]. As text it is "visible", or the
 /// reasons, one a line.
 #[derive(Debug, Clone, PartialEq, Default)]
-#[non_exhaustive]
 pub struct Visibility {
     /// Everything that keeps it off the screen, the first to change first;
     /// none if it is on it.
