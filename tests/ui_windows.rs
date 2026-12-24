@@ -5,7 +5,7 @@
 //! `UiInput` fields a gamepad fills), and the pointer and keys a desk leaves
 //! to the game.
 use ponko::prelude::*;
-use ponko::ui::{Ui, UiEvent, UiId, UiInput, UiRole, UiWidget, UiWindowLayout, UiWindowOptions};
+use ponko::ui::{Ui, UiEvent, UiId, UiInput, UiLayout, UiPin, UiRole, UiWidget, UiWindowLayout, UiWindowOptions};
 
 const VIEW: Vec2 = Vec2::new(800.0, 600.0);
 
@@ -550,6 +550,28 @@ fn a_desk_lets_the_game_have_the_pointer_and_keys_outside_windows() {
     click(&mut ui, vec2(600.0, 500.0));
     assert!(ui.focus().is_none() && !ui.wants_keyboard());
     let _ = window;
+}
+
+#[test]
+fn a_click_on_a_button_beside_the_windows_leaves_the_game_its_keys() {
+    let (mut ui, _, ok) = one_window(options(40.0, 30.0, 300.0, 200.0));
+    let desk = ui.top_screen().unwrap();
+    let row = ui
+        .panel(desk)
+        .layout(UiLayout::fixed(200.0, 40.0).pin(UiPin::BottomRight))
+        .id();
+    let tool = ui.button(row, "Road").id();
+    idle(&mut ui);
+    let at = ui.rect(tool).unwrap().center();
+    let clicked = |events: &[UiEvent]| events.iter().any(|e| matches!(e, UiEvent::Clicked(id) if *id == tool));
+    assert!(clicked(&click(&mut ui, at)));
+    assert!(ui.focus().is_none() && !ui.wants_keyboard());
+    // It takes them back from a window as well.
+    let inside = ui.rect(ok).unwrap().center();
+    click(&mut ui, inside);
+    assert!(ui.wants_keyboard());
+    assert!(clicked(&click(&mut ui, at)));
+    assert!(!ui.wants_keyboard());
 }
 
 #[test]

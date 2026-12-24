@@ -377,7 +377,8 @@ impl Ui {
     /// false), the arrows don't move the focus, and cancel (Escape) is left
     /// to the game instead of closing the desk. Tab, a click in a window or
     /// F6 gives a window the focus; clicking outside the windows takes it
-    /// back.
+    /// back, on a button there too: a tool bar on the desk leaves the game
+    /// its keys.
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::ui::{Ui, UiInput, UiWindowOptions};
@@ -876,6 +877,12 @@ impl Ui {
     /// keyboard is the game's.
     pub(super) fn desk_idle(&self) -> bool {
         self.focus.is_none() && self.windows.moving.is_none() && self.desk_on_top()
+    }
+
+    /// `id` is a button on the desk on top, outside its windows, such as one
+    /// of a tool bar.
+    pub(super) fn tool_button(&self, id: UiId) -> bool {
+        self.widget(id) == Some(UiWidget::Button) && self.desk_on_top() && self.window_of(id).is_none()
     }
 
     // ---- input ------------------------------------------------------------------
