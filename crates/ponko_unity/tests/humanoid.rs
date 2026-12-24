@@ -536,7 +536,11 @@ fn import_character(
     configure(&mut importer);
     let scene = importer.scene(&hierarchy).unwrap();
     let report = importer.finish().unwrap();
-    let path = scene["entities"][0]["components"]["Model"]["mesh"].as_str().unwrap();
+    // Not the first: the character's own object has its name and place.
+    let mut entities = scene["entities"].as_array().unwrap().iter();
+    let path = entities
+        .find_map(|e| e["components"]["Model"]["mesh"].as_str())
+        .unwrap();
     let bytes = std::fs::read(out.join(path)).unwrap();
     std::fs::remove_dir_all(dir).unwrap();
     (bytes, report.skipped.keys().cloned().collect())

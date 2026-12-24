@@ -366,9 +366,9 @@ let bar = Color::RED.lerp(Color::GREEN, 0.25);
 # Ok::<(), ponko::error::Error>(())
 ```
 
-`hex_rgba`, `lerp`, parsing and writing hex text are Rust only: a `PonkoColor`
-in C and C++ is four floats, and the games that use it mix, parse and write
-colors themselves.
+C++ has the same: `ponko::hex(0xFF8800)`, `hex_rgba(0xFF880080)`,
+`lerp(a, b, t)`, `with_alpha(c, 0.5f)`, `parse_color("#ff8800")` (a
+`ponko::result`) and `ponko::to_string(c)`. In C a `PonkoColor` is four floats.
 
 ## Coordinate spaces
 

@@ -482,6 +482,10 @@ impl KindAccess for RawInterpolated {
             }
         }
     }
+    #[cfg(any(feature = "physics", feature = "physics3d"))]
+    fn is_interpolated(&self) -> bool {
+        true
+    }
     fn unbuffer(&self, world: &mut World, e: Entity) {
         let id = self.raw.id;
         let empty = match world.get_mut::<RawNetBuffers>(e) {

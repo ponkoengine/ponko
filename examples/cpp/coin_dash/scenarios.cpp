@@ -126,9 +126,9 @@ void session(const std::filesystem::path& file, const std::filesystem::path& dat
     // The win was saved; the abandoned rounds were not counted.
     const Progress kept = world.resource<Progress>();
     ponko::game reader("coin dash keys", 1, 1);
-    reader.data_dir(data.string().c_str()).run_headless(0, [&](ponko::ctx& c) {
-        const auto [saved, status] = Progress::load(c);
-        CHECK(status == LoadStatus::loaded);
+    reader.data_dir(data.string().c_str()).plugin(Rules{}).run_headless(0, [&](ponko::ctx& c) {
+        const auto saved = c.resource<Progress>();
+        CHECK(c.resource<SaveFile>().load == ponko::stored::loaded);
         CHECK(saved.rounds_played == 1 && saved.rounds_won == 1 && saved.best_coins == COINS);
         CHECK(saved.has_best_time && saved.best_time == kept.best_time && saved.rounds_played == kept.rounds_played);
     });
@@ -164,7 +164,7 @@ void win(const std::filesystem::path& data) {
     CHECK(std::filesystem::exists(data / PROGRESS_FILE));
     ponko::game next("coin dash win", 1, 1);
     next.data_dir(data.string().c_str()).plugin(Rules{}).run_headless(0, [&](ponko::ctx& c) {
-        CHECK(res<SaveFile>(c).load == LoadStatus::loaded && res<Progress>(c).rounds_won == 1);
+        CHECK(c.resource<SaveFile>().load == ponko::stored::loaded && c.resource<Progress>().rounds_won == 1);
     });
     std::filesystem::remove_all(data);
 }
@@ -178,9 +178,9 @@ void damaged_files(const std::filesystem::path& data) {
     std::ofstream(data / SETTINGS_FILE) << "not json";
     ponko::game g("coin dash damaged", std::uint32_t(ARENA.x), std::uint32_t(ARENA.y));
     g.data_dir(data.string().c_str()).plugin(CoinDash{}).run_headless(0, [](ponko::ctx& c) {
-        CHECK(res<SaveFile>(c).load == LoadStatus::recovered);
-        CHECK(res<SettingsFile>(c).load == LoadStatus::recovered);
-        CHECK(res<Progress>(c).rounds_played == 0 && res<Settings>(c).ui_scale == 1.0f);
+        CHECK(c.resource<SaveFile>().load == ponko::stored::recovered);
+        CHECK(c.resource<SettingsFile>().load == ponko::stored::recovered);
+        CHECK(c.resource<Progress>().rounds_played == 0 && c.resource<Settings>().ui_scale == 1.0f);
         const auto lines = screen_lines(c);
         bool told = false;
         for (const auto& l : lines) told |= l.text == "Saved progress was unreadable and was reset";
