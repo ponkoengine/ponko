@@ -13,6 +13,7 @@ use serde_json::Value;
 
 use crate::document::Id;
 use crate::folders::Item;
+use crate::game_view::GameView;
 use crate::import::{Import, Target};
 use crate::layers::Layers;
 use crate::level::Level;
@@ -111,6 +112,8 @@ pub struct Editor {
     active: Option<String>,
     pub runner: Runner,
     pub running: crate::running::Running,
+    /// The running game in this window.
+    pub game: GameView,
     pub log: Log,
     pub thumbnails: Thumbnails,
     pub toasts: Vec<Toast>,
@@ -206,6 +209,7 @@ impl Editor {
             active: None,
             runner: Runner::new(ctx),
             running: crate::running::Running::default(),
+            game: GameView::new(ctx),
             log: Log::default(),
             thumbnails: Thumbnails::default(),
             toasts: Vec::new(),
@@ -653,7 +657,9 @@ impl Editor {
     }
 
     fn close_project(&mut self) {
+        self.stop_playing();
         self.runner.close();
+        self.game.forget();
         self.sheets.seal();
         self.go_on_with_sheets();
         self.sheets = Sheets::default();
@@ -722,6 +728,7 @@ impl Editor {
             self.take_played(event);
         }
         self.update_running();
+        self.update_game();
         // Not in the middle of a drag, which it would hold up.
         let dragging = self.ctx.input(|i| i.pointer.any_down());
         if self.kept.elapsed().as_secs() >= u64::from(self.settings.keep_every()) && !dragging {

@@ -328,6 +328,17 @@ impl Input {
         }
     }
 
+    /// Where text is typed, if any is: for a game that has no window of its own.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn wished_ime(&mut self) -> Option<crate::camera::Rect> {
+        let ime = &mut self.ime;
+        // Drops the composition: the host sees the text field go once.
+        if std::mem::take(&mut ime.reset) {
+            return None;
+        }
+        ime.allowed.then(|| ime.area.unwrap_or_default())
+    }
+
     /// After the frame, in a browser: winit's web backend has no IME, so the
     /// engine composes in a hidden text box of its own at the caret.
     #[cfg(target_arch = "wasm32")]

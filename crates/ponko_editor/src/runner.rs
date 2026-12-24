@@ -37,6 +37,8 @@ pub struct Plan {
     pub link: Option<String>,
     /// The arguments of each player's game.
     pub players: Vec<String>,
+    /// Where each of them is shown; windows of their own if it is empty.
+    pub shown: Vec<String>,
 }
 
 /// A running game, as it last told us.
@@ -523,7 +525,9 @@ impl Runner {
             if let Some(edits) = &plan.edits {
                 command.env("PONKO_EDITS", edits);
             }
-            if plan.players.len() > 1 {
+            if let Some(by) = plan.shown.get(player) {
+                command.env(crate::game_view::BY, by);
+            } else if plan.players.len() > 1 {
                 command.env("PONKO_WINDOW_PLACE", format!("{}/{}", player + 1, plan.players.len()));
             }
             // Each has its own settings and saved games.

@@ -142,7 +142,8 @@ pub struct Running {
     mine: Option<(String, String, Instant)>,
     /// The next click in the game picks.
     pub picking: bool,
-    picks: u64,
+    /// How often something was picked in each player's game.
+    picks: HashMap<usize, u64>,
     pub changes: Vec<Change>,
     pub left: Option<Left>,
     pub watches: Vec<Watch>,
@@ -562,8 +563,7 @@ impl Editor {
         if let Some(again) = self.running.take(answer, held) {
             self.runner.call(player, "component.set", again);
         }
-        if picks != self.running.picks {
-            self.running.picks = picks;
+        if self.running.picks.insert(player, picks).unwrap_or(0) != picks {
             self.running.picking = false;
             if picked.is_some() {
                 self.running.look_at(picked);

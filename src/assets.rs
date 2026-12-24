@@ -175,6 +175,20 @@ pub trait AssetSource: 'static {
         let _ = name;
         None
     }
+
+    /// The names of all its assets, for
+    /// [`Assets::files_under`](crate::assets::Assets::files_under). The
+    /// default, none, is for sources that can't tell what they have (a
+    /// server asked by name).
+    ///
+    /// ```
+    /// use ponko::assets::{AssetSource, MemorySource};
+    /// let source = MemorySource::new("embedded").with("a.txt", "hello");
+    /// assert_eq!(source.names(), ["a.txt"]);
+    /// ```
+    fn names(&self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// An [`AssetSource`] holding its files in memory: assets embedded with
@@ -254,6 +268,10 @@ impl AssetSource for MemorySource {
 
     fn size(&self, name: &str) -> Option<u64> {
         self.files.get(name).map(|b| b.len() as u64)
+    }
+
+    fn names(&self) -> Vec<String> {
+        self.files.keys().cloned().collect()
     }
 
     fn read(&self, name: &str) -> Result<Vec<u8>, crate::error::Error> {
@@ -564,6 +582,19 @@ impl Sources {
         search(name, self.list.iter().map(Slot::get), self.packs(), &|| self.ids())
     }
 
+    /// The names that start with `prefix` in every place an asset is looked
+    /// for, sorted, each once.
+    pub(crate) fn files_under(&self, prefix: &str) -> Vec<String> {
+        let prefix = &*composed(prefix);
+        let mut names = loose_files_under(prefix);
+        names.extend(self.list.iter().flat_map(|s| s.get().names()));
+        names.extend(self.packs().iter().flat_map(|p| p.names().map(str::to_string)));
+        names.retain(|n| n.starts_with(prefix));
+        names.sort_unstable();
+        names.dedup();
+        names
+    }
+
     /// The ids of the added sources, quoted, for messages.
     fn ids(&self) -> Vec<String> {
         self.list.iter().map(|s| format!("\"{}\"", s.get().id())).collect()
@@ -850,6 +881,11 @@ impl SharedSources {
         self.0.borrow().locate(name)
     }
 
+    /// As [`Sources::files_under`].
+    pub(crate) fn files_under(&self, prefix: &str) -> Vec<String> {
+        self.0.borrow().files_under(prefix)
+    }
+
     /// As [`Sources::has`].
     pub(crate) fn has(&self, id: &str) -> bool {
         self.0.borrow().has(id)
@@ -1010,6 +1046,50 @@ fn find_file(name: &str) -> Result<PathBuf, Option<String>> {
         }
     }
     Err(wrong)
+}
+
+/// The files under every asset folder whose names may start with `prefix`:
+/// those of the folder it names, and of the folders in it. Files that begin
+/// with a dot are the system's.
+#[cfg(not(target_arch = "wasm32"))]
+fn loose_files_under(prefix: &str) -> Vec<String> {
+    /// Deeper than any game's folders: a link to a folder above ends here.
+    const DEEPEST: usize = 32;
+    let folder = prefix.rsplit_once('/').map_or("", |(folder, _)| folder);
+    let mut names = Vec::new();
+    // Only what lies in assets/, as in a pack.
+    if Path::new(folder).is_absolute() || folder.split('/').any(|part| part == "..") {
+        return names;
+    }
+    for root in labelled_asset_roots() {
+        let mut folders = vec![(root.path.join(folder), folder.to_string(), 0)];
+        while let Some((path, name, depth)) = folders.pop() {
+            for entry in std::fs::read_dir(&path).into_iter().flatten().flatten() {
+                let file = entry.file_name();
+                let Some(file) = file.to_str().filter(|f| !f.starts_with('.')) else {
+                    continue;
+                };
+                let full = if name.is_empty() {
+                    composed(file).into_owned()
+                } else {
+                    format!("{name}/{}", composed(file))
+                };
+                let path = entry.path();
+                if !path.is_dir() {
+                    names.push(full);
+                } else if depth < DEEPEST {
+                    folders.push((path, full, depth + 1));
+                }
+            }
+        }
+    }
+    names
+}
+
+/// Web builds: the names of the fetched files.
+#[cfg(target_arch = "wasm32")]
+fn loose_files_under(prefix: &str) -> Vec<String> {
+    web_files::with(|files| files.keys().filter(|name| name.starts_with(prefix)).cloned().collect())
 }
 
 /// The file `name` under `root` whose accents are written another way, on a
@@ -2238,6 +2318,47 @@ impl Assets {
     /// ```
     pub fn has_source(&self, id: &str) -> bool {
         self.asset_sources.has(id)
+    }
+
+    /// The names of the assets that start with `prefix`, sorted, each once:
+    /// all files of a folder and the folders in it (`"data/vehicles/"`), so
+    /// that adding a vehicle is adding a file. It looks where the loads
+    /// look: in the sources a game added, the mounted mods, `assets/` and
+    /// the pack of a packaged game. No file is read, but the folder is, on
+    /// each call: ask in setup.
+    ///
+    /// ```
+    /// use ponko::assets::MemorySource;
+    /// # use ponko::prelude::*;
+    /// #[derive(serde::Deserialize)]
+    /// struct Vehicle { name: String, speed: f32 }
+    ///
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+    ///     ctx.assets.add_source(
+    ///         MemorySource::new("built-in")
+    ///             .with("data/vehicles/bus.json", r#"{"name": "Bus", "speed": 17}"#)
+    ///             .with("data/vehicles/truck.json", r#"{"name": "Truck", "speed": 14}"#),
+    ///     );
+    ///     let mut all = Vec::new();
+    ///     for file in ctx.assets.files_under("data/vehicles/") {
+    ///         let vehicle: Vehicle = ctx
+    ///             .assets
+    ///             .load_with(&file, |bytes| {
+    ///                 serde_json::from_slice(bytes).map_err(|e| Error::new(ErrorKind::Json, e.to_string()))
+    ///             })
+    ///             .unwrap();
+    ///         all.push(vehicle);
+    ///     }
+    ///     assert_eq!(all[0].name, "Bus");
+    ///     assert_eq!(all[1].speed, 14.0);
+    /// });
+    /// ```
+    ///
+    /// In a browser the files are those of the page's pack and of
+    /// `assets/index.json`. A source that can't list its files
+    /// ([`AssetSource::names`]) is left out.
+    pub fn files_under(&self, prefix: &str) -> Vec<String> {
+        self.asset_sources.files_under(prefix)
     }
 
     /// Reads asset `name` (from the added sources, then `assets/`) and

@@ -488,7 +488,8 @@ through to the world), and it doesn't make `wants_pointer()` or
 `wants_keyboard()` true, so the game keeps its keys. Screens open and close
 above it as usual. `ui.hide_hud(root)` takes it down (its nodes stay) and
 `ui.is_hud(root)` tells whether it is up; assistive technology reads it,
-inert, under the screens. Anything the player clicks belongs on a screen.
+inert, under the screens. Anything the player clicks belongs on a screen, or
+on a desk when the game goes on beside it, such as a tool bar.
 Floating windows that sit beside the game, the player moving them about
 while still playing, go on a desk (`ui.desk()`, see [Floating
 windows](ui-widgets.md#floating-windows)): a screen whose bare background
@@ -1452,7 +1453,7 @@ Say more after `pin_to`:
 | lead to a goal off the screen | `.at_edges(24.0)`: it stays on the screen, 24 inside its edge |
 | point at it from there | `ui.set_pin_arrow(tag, arrow)`: `arrow`, drawn pointing right, turns to it and shows only at the edge |
 | hide it behind walls (3D physics) | `.behind_walls(BehindWalls::Hide)`, or `Fade` |
-| change how far away it shows (3D) | `.max_distance(100.0)` |
+| change how far away it shows (3D): 40 units unless said, too near for a camera high above a map | `.max_distance(2000.0)` |
 | make it smaller far away (3D) | `.scale_with_distance()` |
 | keep names from covering each other | `.keep_apart()` |
 | show a damage number | `.for_seconds(0.8)`: it fades and goes, also when the enemy is gone first |

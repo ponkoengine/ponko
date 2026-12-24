@@ -195,6 +195,7 @@ fn gpu() -> &'static Result<Gpu, String> {
             device,
             queue,
             Arc::new(egui::mutex::RwLock::new(renderer)),
+            format,
         ))
     })
 }

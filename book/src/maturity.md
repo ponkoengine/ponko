@@ -29,7 +29,7 @@ are written in `STABILITY.md`; here they are again:
   `python3 scripts/maturity.py` fails when a chapter or a top-level module
   has no level, and regenerates the list and the module docs (`--write`).
 
-Chapters: 0 proven, 94 tested, 10 experimental.
+Chapters: 0 proven, 94 tested, 11 experimental.
 
 ## Chapters
 
@@ -99,6 +99,7 @@ Chapters: 0 proven, 94 tested, 10 experimental.
 | [From Blender to the game](blender.md) | **tested** | Shard Grove's glTF level and characters, headless only | Shard Grove's package played on each OS |
 | [Importing from Unity](unity.md) | **tested** | none | a game built from an imported project |
 | [Saves and settings](storage.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) (their saves and progress files, from the package) | browser storage is not part of a recorded browser run. Also missing: a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
+| [Player settings](player-settings.md) | **experimental** | none | a recorded run in a window and in a browser. Rust only |
 | [Reflection: components as JSON](reflection.md) | **tested** | none | a reference game that uses it |
 | [Randomness, determinism and saving](determinism.md) | **tested** | Ember Hop's autopilot gives the same result on Linux, macOS and Windows with `physics-determinism` | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
 | [Spatial queries](spatial.md) | **tested** | none (the Legions showcase uses it) | a reference game that uses it |
@@ -196,7 +197,9 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::schedule` | **tested** | [Parallel systems](parallel-systems.md) |
 | `ponko::sequence` | **tested** | [Sequences: one thing after another](sequences.md) |
 | `ponko::server` | **tested** | [Dedicated servers](servers.md) |
+| `ponko::settings` | **experimental** | [Player settings](player-settings.md) |
 | `ponko::sheet` | **tested** | [Sprite sheets, animation, tilemaps](tiles.md) |
+| `ponko::shown` | **experimental** | its own rustdoc |
 | `ponko::skeleton2d` | **tested** | [2D skeletons: bones, skinned sprites and blending](skeleton2d.md) |
 | `ponko::smooth` | **experimental** | its own rustdoc |
 | `ponko::spatial` | **tested** | [Spatial queries](spatial.md) |

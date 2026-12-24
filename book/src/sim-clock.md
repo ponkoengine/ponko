@@ -300,7 +300,10 @@ Game::new("Colony", 1280, 720)
 
 Inside `plan_routes`, `ctx.time.dt()` is 10 ticks' worth of time, so rates stay
 right. Systems with the same interval are spread over different ticks, so
-their cost doesn't pile up on one frame.
+their cost doesn't pile up on one frame. The first one of an interval runs on
+the very first tick already, not after a whole interval: a monthly bill
+written this way comes on day one as well, unless the system returns while
+`ctx.time.sim_tick()` is 0.
 
 **Entities taking turns:** each tick, only 1/n of the entities do the
 expensive part.

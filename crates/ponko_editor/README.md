@@ -75,6 +75,8 @@ The rest of this page is for people who work on it.
 | `physics.rs` | What a component needs in the game: the engine's feature, the call that turns physics on |
 | `manifest.rs` | Changes single lines of the project's `Cargo.toml` and sources |
 | `playing.rs` | Play: its options, buttons and status, and what becomes of the runner's reports |
+| `game_view.rs`, `game_view.wgsl`, `panels/game.rs` | The Game tab: the pictures of the running game, its size, sound and what covers it when it crashed |
+| `router.rs` | Who gets the keyboard, mouse and controllers: the game or the editor |
 | `runner.rs` | The build and the running games, each with a thread of its own |
 | `cargo.rs`, `problems.rs` | Running cargo; what the compiler and a panic say, with the place in the code |
 | `remote.rs` | The connection to a running game |
@@ -265,6 +267,7 @@ first. The game gets:
 | `PONKO_INSTANCES_DIR` | Where the endpoint writes its address and token |
 | `PONKO_PLAY_KEYS=1` | F7, F8 and F10 work while the game has the keyboard, and Alt with a click picks |
 | `PONKO_END_WITH_STDIN=1` | The game ends with the editor, which holds the other end of its standard input |
+| `PONKO_SHOWN_BY` | The game has no window: it sends its pictures to the Game tab |
 | `PONKO_WINDOW_PLACE`, `PONKO_DATA_DIR`, `PONKO_NET_LINK` | For several players: windows side by side, saves of their own, a bad connection |
 
 `runner.rs` has a thread for the build and one for each game; the editor takes
@@ -274,6 +277,14 @@ guide](https://ponko.dev/guide/control.html) lists the requests). It is
 another process: when it crashes, the Log panel shows the panic with the line
 in the project, and nothing it does changes the level. One that doesn't end
 when it is asked is ended after two seconds.
+
+A game in the Game tab talks to `ponko::shown`: it draws into one of four
+pictures (textures both programs have on macOS, else a file in memory), and
+draws the next one once the editor began a frame, so that it is never more than
+a frame old. The system's events go to `Router` before egui sees them
+(`First` in `main.rs`), and what the game takes never gets to the interface.
+`bench:game` (below) says how long both take; with the step
+`env:PONKO_SHOWN_COPY=1` before Play, for the way that isn't macOS's.
 
 While the Running page is shown, the game's thread asks `live.look` ten times a
 second, only for the rows in sight, the entity in the inspector and the watched
@@ -296,7 +307,7 @@ PONKO_CONFIG_DIR=target/shots cargo run -p ponko_editor -- my-game \
 ```
 
 The steps are listed at the top of `shot.rs`; `bench:pan` says how long a
-frame takes, and `idle` whether a still window sleeps. Look at it in both themes
+frame takes, `bench:game` how fast and how late the pictures of the running game are, and `idle` whether a still window sleeps. Look at it in both themes
 (`theme:light`) and at 1280x800 before you call something done.
 
 What makes it look like one program: colours, spacing and type sizes come

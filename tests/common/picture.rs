@@ -41,7 +41,10 @@ impl Picture {
 }
 
 pub fn picture(game: &Embedded, device: &wgpu::Device, queue: &wgpu::Queue) -> Picture {
-    let texture = game.texture().expect("a frame was drawn");
+    read(game.texture().expect("a frame was drawn"), device, queue)
+}
+
+pub fn read(texture: &wgpu::Texture, device: &wgpu::Device, queue: &wgpu::Queue) -> Picture {
     let size = uvec2(texture.width(), texture.height());
     let row = (size.x * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
