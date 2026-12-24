@@ -1323,6 +1323,16 @@ typedef enum PonkoUiScreenMode {
   PONKO_UI_SCREEN_MODE_MODAL,
 } PonkoUiScreenMode;
 
+typedef enum PonkoUiCellKind {
+  PONKO_UI_CELL_NONE,
+  PONKO_UI_CELL_TEXT,
+  PONKO_UI_CELL_WHOLE,
+  PONKO_UI_CELL_NUMBER,
+  PONKO_UI_CELL_FLAG,
+  PONKO_UI_CELL_COLOR,
+  PONKO_UI_CELL_TEXTURE,
+} PonkoUiCellKind;
+
 typedef enum PonkoUiLengthKind {
   PONKO_UI_LENGTH_AUTO,
   PONKO_UI_LENGTH_POINTS,
@@ -2613,6 +2623,15 @@ typedef struct PonkoLobbyState {
   uint32_t max_relay_bytes;
 } PonkoLobbyState;
 
+typedef struct PonkoTextEdges {
+  struct PonkoColor outline_color;
+  float outline_width;
+  struct PonkoColor shadow_color;
+  struct PonkoVec2 shadow_offset;
+  float shadow_blur;
+  bool halo;
+} PonkoTextEdges;
+
 typedef struct PonkoTextParams {
   uint32_t struct_size;
   uint32_t version;
@@ -2620,6 +2639,7 @@ typedef struct PonkoTextParams {
   float size;
   struct PonkoColor color;
   float z;
+  struct PonkoTextEdges edges;
 } PonkoTextParams;
 
 typedef struct PonkoUiStyle {
@@ -3831,6 +3851,15 @@ typedef struct PonkoUiDrawn {
   struct PonkoColor fill;
 } PonkoUiDrawn;
 
+typedef struct PonkoUiCell {
+  uint32_t kind;
+  const char *text;
+  int64_t whole;
+  double number;
+  struct PonkoColor color;
+  struct PonkoTexture texture;
+} PonkoUiCell;
+
 typedef struct PonkoUiNavigation {
   uint32_t struct_size;
   uint32_t version;
@@ -3946,6 +3975,7 @@ typedef struct PonkoUiPaint {
   struct PonkoTexture texture;
   float slice;
   float radius[4];
+  struct PonkoTextEdges edges;
 } PonkoUiPaint;
 
 typedef struct PonkoUiInput {
@@ -3982,6 +4012,7 @@ typedef struct PonkoUiTheme {
   float text_size;
   float title_size;
   float border_width;
+  struct PonkoTextEdges edges;
 } PonkoUiTheme;
 
 typedef struct PonkoUiEventEx {
@@ -10508,6 +10539,22 @@ enum PonkoStatus ponko_ctx_ui_set_style(struct PonkoCtx *ctx,
                                         uint64_t target,
                                         uint64_t node,
                                         const char *style);
+
+enum PonkoStatus ponko_ctx_ui_fill(struct PonkoCtx *ctx,
+                                   uint64_t target,
+                                   uint64_t screen,
+                                   const char *name,
+                                   const char *const *columns,
+                                   size_t column_count,
+                                   const struct PonkoUiCell *cells,
+                                   const uint64_t *keys,
+                                   size_t row_count);
+
+enum PonkoStatus ponko_ctx_ui_action_row(struct PonkoCtx *ctx,
+                                         uint64_t target,
+                                         uint64_t screen,
+                                         const char *name,
+                                         int64_t *out_row);
 
 enum PonkoStatus ponko_ctx_ui_set_focus(struct PonkoCtx *ctx, uint64_t target, uint64_t id);
 

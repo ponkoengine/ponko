@@ -6,11 +6,14 @@
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use glam::{Vec2, vec2};
 use serde_json::Value;
 
-use super::file::{FileNode, Kind, Length, NODE_KEYS, ReadFile, Takes, UiFile, bound_name, length};
+use super::file::{FileNode, Kind, Length, NODE_KEYS, ReadFile, Takes, bound_name, length};
+use super::file_parts::fill_slot;
+use super::file_rows::Filled;
 use super::layout::{UiAlign, UiPin, UiSpread};
 use super::retained::*;
 use super::theme_file::{Base, NONE, Which, corners};
@@ -113,7 +116,32 @@ macro_rules! whole_var {
 whole_var!(i8, i16, i32, i64, u8, u16, u32, u64, usize, isize);
 
 impl UiVar<'_> {
-    fn kept(self) -> UiVar<'static> {
+    /// The same, without its words being copied.
+    pub(super) fn lent(&self) -> UiVar<'_> {
+        match self {
+            Self::Text(t) => UiVar::Text(Cow::Borrowed(t)),
+            Self::Whole(n) => UiVar::Whole(*n),
+            Self::Number(n) => UiVar::Number(*n),
+            Self::Flag(on) => UiVar::Flag(*on),
+            Self::Color(c) => UiVar::Color(*c),
+            Self::Texture(t) => UiVar::Texture(*t),
+        }
+    }
+
+    /// What a file gives one of its parts.
+    fn given(json: &Value) -> UiVar<'static> {
+        match json {
+            Value::Bool(on) => UiVar::Flag(*on),
+            Value::Number(n) => match n.as_i64() {
+                Some(n) => UiVar::Whole(n),
+                None => UiVar::Number(n.as_f64().unwrap_or(0.0)),
+            },
+            Value::String(text) => UiVar::Text(Cow::Owned(text.clone())),
+            _ => UiVar::Text(Cow::Borrowed("")),
+        }
+    }
+
+    pub(super) fn kept(self) -> UiVar<'static> {
         match self {
             Self::Text(t) => UiVar::Text(Cow::Owned(t.into_owned())),
             Self::Whole(n) => UiVar::Whole(n),
@@ -188,6 +216,14 @@ struct Opened {
     /// Its nodes, the root first; empty while the file couldn't be read.
     built: Vec<Built>,
     values: Vec<Held>,
+    /// The values its file gives its parts; the game's go before them.
+    given: Vec<Held>,
+    /// The files of its parts.
+    uses: Vec<String>,
+    /// It is a row of this list: its actions are `list/action`.
+    row: Option<String>,
+    /// Another copy of it says what is wrong.
+    quiet: bool,
     /// Names the game set or asked for that aren't in the file, told once.
     told: Vec<String>,
     /// Of those that were set: not told yet.
@@ -197,6 +233,24 @@ struct Opened {
     /// Frames it has been up, and has been closed again.
     up: u32,
     gone: u32,
+}
+
+/// What a file that isn't a whole screen by itself stands in: a button alone,
+/// or the row of a list.
+fn in_a_box(mut node: FileNode, row: bool, alone: bool) -> FileNode {
+    let kind = if alone { Kind::Panel } else { Kind::Column };
+    let mut outer = FileNode::new(kind, "root".into());
+    if row {
+        outer.layout.insert("width".into(), "fill".into());
+        outer.layout.insert("height".into(), "fill".into());
+        outer.layout.insert("gap".into(), 0.into());
+        let says = |key: &str| node.layout.contains_key(key);
+        if !says("height") && !says("grow") && !says("aspect") {
+            node.layout.insert("grow".into(), 1.into());
+        }
+    }
+    outer.children.push(node);
+    outer
 }
 
 /// A picture or font a node waits for.
@@ -211,9 +265,19 @@ pub(super) struct UiFiles {
     /// Whose files are read ([`UiFilesHome`]).
     pub home: Option<u32>,
     open: Vec<Opened>,
+    /// The files that are parts of others, as they were read.
+    pub parts: HashMap<String, Result<Arc<ReadFile>, String>>,
+    /// The last of each of them that could be read.
+    pub right: HashMap<String, Arc<ReadFile>>,
+    /// The lists the game filled.
+    pub fills: Vec<Filled>,
+    /// The pictures that values name by their file.
+    pictures: HashMap<String, Texture>,
     problems: HashMap<String, Vec<String>>,
     wanted: Vec<Wanted>,
     scratch: String,
+    /// The name of the value that is being shown.
+    name: String,
 }
 
 thread_local! {
@@ -243,8 +307,11 @@ impl UiFilesHome {
         if ui.files.home != Some(self.0) {
             ui.files.home = Some(self.0);
             // What it opened before is watched from now on.
+            ui.files.parts.clear();
             for file in &ui.files.open {
-                let _ = ui.files.read(&file.path);
+                for path in std::iter::once(&file.path).chain(&file.uses) {
+                    let _ = ui.files.read(path);
+                }
             }
         }
     }
@@ -265,6 +332,28 @@ impl UiFiles {
                 eprintln!("ponko: {path}: {problem}");
             }
             self.problems.insert(path.to_string(), problems);
+        }
+    }
+
+    /// The picture of a node: that of its file, or of a value.
+    fn picture(&self, file: &Opened, b: &Built) -> Option<Texture> {
+        let Some(name) = b.node.text("texture").and_then(bound_name) else {
+            return b.texture;
+        };
+        match &file.value(name)?.var {
+            UiVar::Texture(t) => Some(*t),
+            // One that isn't there is squares, which the node has.
+            UiVar::Text(path) => self.pictures.get(path.as_ref()).copied().or(b.texture),
+            _ => None,
+        }
+    }
+
+    /// One more thing that is wrong in file `path`.
+    fn add_problem(&mut self, path: &str, what: String) {
+        let problems = self.problems.entry(path.to_string()).or_default();
+        if !problems.contains(&what) {
+            eprintln!("ponko: {path}: {what}");
+            problems.push(what);
         }
     }
 
@@ -360,7 +449,7 @@ impl Ui {
     /// [`add_child`](Self::add_child) does.
     pub fn add_file(&mut self, parent: UiId, path: &str) -> UiId {
         let root = self.add_child(parent, UiWidget::Panel, UiLayout::auto());
-        self.fill_with_file(root, path);
+        self.fill_with_file(root, path, None);
         root
     }
 
@@ -379,34 +468,52 @@ impl Ui {
     /// ```
     pub fn load(&mut self, path: &str) -> UiId {
         let root = self.add(UiWidget::Panel, UiLayout::auto());
-        self.fill_with_file(root, path);
+        self.fill_with_file(root, path, None);
         root
     }
 
-    fn fill_with_file(&mut self, root: UiId, path: &str) {
+    /// Makes the nodes of file `path` in row `row` of the list named `list`.
+    pub(super) fn row_from_file(&mut self, row: UiId, path: &str, list: &str, quiet: bool) -> UiId {
+        let root = self.add_child(row, UiWidget::Panel, UiLayout::auto());
+        self.fill_with_file(root, path, Some((list, quiet)));
+        root
+    }
+
+    /// `row`: the list it is a row of, and whether another row says what is
+    /// wrong.
+    fn fill_with_file(&mut self, root: UiId, path: &str, row: Option<(&str, bool)>) {
         self.files.open.push(Opened {
             path: path.to_string(),
             root,
             theme: 0,
             built: Vec::new(),
             values: Vec::new(),
+            given: Vec::new(),
+            uses: Vec::new(),
+            row: row.map(|r| r.0.to_string()),
+            quiet: row.is_some_and(|r| r.1),
             told: Vec::new(),
             untold: Vec::new(),
             goes: false,
             up: 0,
             gone: 0,
         });
-        let read = self.read_file(path);
+        let read = match row {
+            // Every row is a copy of the same.
+            Some(_) => self.files.part(path, &mut Vec::new()),
+            None => self.read_file(path),
+        };
         let index = self.files.open.len() - 1;
         self.show_file(index, &read);
     }
 
     /// Reads file `path` and says what is wrong in it.
-    fn read_file(&mut self, path: &str) -> Result<ReadFile, String> {
-        let read = self.files.read(path).map_err(|e| e.to_string()).and_then(|text| {
-            let file = UiFile::parse(&text).map_err(|e| e.message().to_string())?;
-            Ok(ReadFile::of(&text, file.json()))
-        });
+    fn read_file(&mut self, path: &str) -> Result<Arc<ReadFile>, String> {
+        if self.files.home.is_none() {
+            // Nobody says when one changes.
+            self.files.parts.clear();
+        }
+        let read = self.files.whole(path, &mut Vec::new()).map(Arc::new);
         let problems = match &read {
             Ok(file) => file.problems.clone(),
             Err(e) => vec![e.clone()],
@@ -467,7 +574,7 @@ impl Ui {
     #[must_use]
     pub fn file_screen(&self, path: &str) -> Option<UiId> {
         let open = self.files.open.iter().rev();
-        open.filter(|f| f.path == path)
+        open.filter(|f| f.path == path && f.row.is_none())
             .map(|f| f.root)
             .find(|&root| self.node(root).is_some())
     }
@@ -517,6 +624,20 @@ impl Ui {
         self.show_value(at, slot);
     }
 
+    /// Takes back a value of a row, which now shows an item without it.
+    pub(super) fn unset(&mut self, screen: UiId, name: &str) {
+        let Some(at) = self.files.open.iter().position(|f| f.root == screen) else {
+            return;
+        };
+        let file = &mut self.files.open[at];
+        if let Some(slot) = file.values.iter().position(|v| v.name == name) {
+            let held = &mut file.values[slot];
+            (held.var, held.arg) = (UiVar::Text(Cow::Borrowed("")), UNSET.clone());
+            self.show_value(at, slot);
+            self.files.open[at].values.remove(slot);
+        }
+    }
+
     /// The node named `name` in a screen from a file. `None` if there is
     /// none, which is told once with the names there are.
     /// ```no_run
@@ -533,7 +654,9 @@ impl Ui {
         }
         if !file.told.iter().any(|t| t == name) {
             file.told.push(name.to_string());
-            let names: Vec<&str> = file.built.iter().filter_map(|b| b.node.text("name")).collect();
+            // One in a part with no name has none for code.
+            let names = file.built.iter().filter_map(|b| b.node.text("name"));
+            let names: Vec<&str> = names.filter(|n| !n.starts_with('#')).collect();
             eprintln!(
                 "ponko: {}: no node is named \"{name}\"{}",
                 file.path,
@@ -546,7 +669,7 @@ impl Ui {
     /// A node of a shown file by its name alone, for tools: the topmost.
     pub(super) fn find_in_files(&self, name: &str) -> Option<UiId> {
         let mut found = None;
-        for file in &self.files.open {
+        for file in self.files.open.iter().filter(|f| f.row.is_none()) {
             if let Some(b) = file.named(name)
                 && (found.is_none() || self.is_shown(b.id))
             {
@@ -560,7 +683,7 @@ impl Ui {
 
     /// Makes opened file `at` what `read` says. One that can't be read leaves
     /// the old nodes, or says so where the screen would be.
-    fn show_file(&mut self, at: usize, read: &Result<ReadFile, String>) {
+    fn show_file(&mut self, at: usize, read: &Result<Arc<ReadFile>, String>) {
         let (root, parent) = (self.files.open[at].root, self.parent(self.files.open[at].root));
         let read = match read {
             Ok(read) => read,
@@ -576,6 +699,30 @@ impl Ui {
         let theme = read.theme.as_ref().map(beside);
         self.files.open[at].theme = self.theme_of_file(theme.as_deref());
         self.styles.unsure = true;
+        // The values that parts are given now, and which of them are new.
+        let given = |(name, json): &(String, Value)| {
+            let var = UiVar::given(json);
+            Held {
+                name: name.clone(),
+                arg: var.arg(),
+                var,
+            }
+        };
+        let given: Vec<Held> = read.given.iter().map(given).collect();
+        let file = &mut self.files.open[at];
+        file.uses.clone_from(&read.uses);
+        let was = std::mem::replace(&mut file.given, given);
+        let same = |a: &Held, list: &[Held]| list.iter().any(|b| a.name == b.name && a.var == b.var);
+        let mut other: Vec<String> = Vec::new();
+        for (list, there) in [(&was, &file.given), (&file.given, &was)] {
+            let new = list.iter().filter(|held| !same(held, there));
+            other.extend(new.map(|held| held.name.clone()));
+        }
+        let mut tree = read.root.clone();
+        fill_slot(&mut tree, &mut Some(Vec::new()));
+        if self.files.open[at].row.is_some() || !tree.kind.can_be_screen() {
+            tree = in_a_box(tree, self.files.open[at].row.is_some(), parent.is_none());
+        }
         let mut old = std::mem::take(&mut self.files.open[at].built);
         if old.is_empty() {
             // The words that stood for it.
@@ -590,7 +737,7 @@ impl Ui {
             old: &mut old,
             new: Vec::new(),
         };
-        self.make_node(&mut making, &read.root, None, was);
+        self.make_node(&mut making, &tree, None, was);
         let Making { used, new, .. } = making;
         self.files.open[at].built = new;
         for (gone, used) in old.iter().zip(used) {
@@ -607,7 +754,11 @@ impl Ui {
                 n.initial_focus = first;
             }
         }
-        let plain = read.root.kind != Kind::Panel && !read.root.keys.contains_key("background");
+        for name in other {
+            self.show_name(at, &name);
+        }
+        self.check_given(at);
+        let plain = tree.kind != Kind::Panel && !tree.keys.contains_key("background");
         let safe = read.safe_area.unwrap_or(plain && parent.is_none());
         self.set_inside_safe_area(root, safe);
         let file = &mut self.files.open[at];
@@ -617,6 +768,7 @@ impl Ui {
             .filter(|name| !file.shows(name) && !file.told.contains(name))
             .collect();
         self.locale.dirty = true;
+        self.refill(root);
     }
 
     /// Stands for a file that can't be read, so that a menu isn't just
@@ -674,6 +826,7 @@ impl Ui {
                 let font = old.font.filter(|_| same("font") && !old.missing);
                 let as_was = old.node.keys == alone.keys
                     && old.node.layout == alone.layout
+                    && (&old.node.prefix, &old.node.args) == (&alone.prefix, &alone.args)
                     && old.node.kind == alone.kind
                     && old.filled != children.is_empty();
                 (texture, font, as_was && !old.missing)
@@ -742,7 +895,7 @@ impl Ui {
 
     /// Puts the children a file has in its order; those that code added stay
     /// behind them.
-    fn order_children(&mut self, parent: UiId, wanted: &[UiId]) {
+    pub(super) fn order_children(&mut self, parent: UiId, wanted: &[UiId]) {
         let Some(n) = self.node(parent) else { return };
         if n.children.starts_with(wanted) {
             return;
@@ -760,7 +913,8 @@ impl Ui {
     /// A new node under `parent`, and where its children go.
     fn new_node(&mut self, parent: UiId, node: &FileNode) -> (UiId, UiId) {
         let id = match node.kind {
-            Kind::Panel | Kind::Row | Kind::Column | Kind::Grid => self.panel(parent).id(),
+            // Parts and slots are gone by now.
+            Kind::Panel | Kind::Row | Kind::Column | Kind::Grid | Kind::Part | Kind::Slot => self.panel(parent).id(),
             Kind::Label => self.label(parent, "").id(),
             Kind::Title => self.title(parent, "").id(),
             Kind::Button => self.button(parent, "").id(),
@@ -839,6 +993,7 @@ impl Ui {
                 });
             }
         }
+        self.want_picture(at, index);
         if let Some(n) = self.node_mut(id) {
             n.name.clear();
             n.name.push_str(node.text("name").unwrap_or_default());
@@ -847,7 +1002,13 @@ impl Ui {
             n.closes_screen = node.flag("closes_screen").unwrap_or(false);
             n.turn = node.number("turn").unwrap_or(0.0).to_radians();
         }
-        self.set_action(id, node.text("action").unwrap_or_default());
+        match (&self.files.open[at].row, node.text("action")) {
+            (Some(list), Some(action)) => {
+                let action = format!("{list}/{action}");
+                self.set_action(id, &action);
+            }
+            (_, action) => self.set_action(id, action.unwrap_or_default()),
+        }
         if node.keys.contains_key("draggable") || before.is_some() {
             self.set_draggable(id, node.flag("draggable").unwrap_or(false));
         }
@@ -908,18 +1069,13 @@ impl Ui {
             match bound_name(text) {
                 Some(name) => match &file.value(name)?.var {
                     UiVar::Color(c) => Some(*c),
+                    UiVar::Text(word) => self.styles.themes[usize::from(theme)].color(word),
                     _ => None,
                 },
                 None => self.styles.themes[usize::from(theme)].color(text),
             }
         };
-        let texture = match node.text("texture").and_then(bound_name) {
-            Some(name) => match file.value(name).map(|v| &v.var) {
-                Some(UiVar::Texture(t)) => Some(*t),
-                _ => None,
-            },
-            None => b.texture,
-        };
+        let texture = self.files.picture(file, b);
         if node.keys.contains_key("texture") {
             p.texture = texture;
             p.slice = node.number("slice").unwrap_or(0.0);
@@ -1015,7 +1171,7 @@ impl Ui {
         }
         if let Some(key) = b.node.text("text_key") {
             let key = key.to_string();
-            let args: Vec<(String, Arg)> = file.values.iter().map(|v| (v.name.clone(), v.arg.clone())).collect();
+            let args = self.table_values(file, &b.node);
             let args: Vec<(&str, Arg)> = args.iter().map(|(n, a)| (n.as_str(), a.clone())).collect();
             if let Some(n) = self.node_mut(id) {
                 n.key = None;
@@ -1135,15 +1291,7 @@ impl Ui {
             self.set_layout(id, layout);
             return;
         }
-        let picture = (kind == Kind::Image)
-            .then(|| match b.node.text("texture").and_then(bound_name) {
-                Some(name) => match file.value(name).map(|v| &v.var) {
-                    Some(UiVar::Texture(t)) => Some(*t),
-                    _ => None,
-                },
-                None => b.texture,
-            })
-            .flatten();
+        let picture = (kind == Kind::Image).then(|| self.files.picture(file, b)).flatten();
         let root = index == 0;
         let detached = root && self.parent(id).is_none();
         let mut layout = self.file_layout(b, root, detached, picture.map(|p| p.size()));
@@ -1322,26 +1470,182 @@ impl Ui {
         l
     }
 
+    // ---- parts and rows ---------------------------------------------------
+
+    /// Asks for the picture whose file a value names.
+    fn want_picture(&mut self, at: usize, index: usize) {
+        let file = &self.files.open[at];
+        let b = &file.built[index];
+        let value = b
+            .node
+            .text("texture")
+            .and_then(bound_name)
+            .and_then(|name| file.value(name));
+        if let Some(UiVar::Text(path)) = value.map(|v| &v.var)
+            && !path.is_empty()
+            && !self.files.pictures.contains_key(path.as_ref())
+        {
+            let (node, path) = (b.id, path.to_string());
+            self.files.wanted.push(Wanted {
+                node,
+                path,
+                font: false,
+            });
+        }
+    }
+
+    /// The values for a text of the string tables, by the names they have
+    /// where it was written.
+    fn table_values(&self, file: &Opened, node: &FileNode) -> Vec<(String, Arg)> {
+        let mut args: Vec<(String, Arg)> = Vec::with_capacity(node.args.len() + file.values.len());
+        for (name, source) in &node.args {
+            let arg = match bound_name(source) {
+                Some(name) => file.value(name).map_or(UNSET, |v| &v.arg).clone(),
+                None => {
+                    let mut text = String::new();
+                    let value = |name: &str| Some(file.value(name).map_or(UNSET, |v| &v.arg));
+                    self.locale.numbers.fill(source, value, &mut text);
+                    Arg::Text(text)
+                }
+            };
+            args.push((name.clone(), arg));
+        }
+        for held in file.values.iter().chain(&file.given) {
+            if let Some(short) = held.name.strip_prefix(node.prefix.as_str())
+                && !args.iter().any(|a| a.0 == short)
+            {
+                args.push((short.to_string(), held.arg.clone()));
+            }
+        }
+        args
+    }
+
+    /// Tells what a file gives its parts that isn't what they take.
+    fn check_given(&mut self, at: usize) {
+        let file = &self.files.open[at];
+        if file.quiet || file.given.is_empty() {
+            return;
+        }
+        let mut wrong = Vec::new();
+        for held in &file.given {
+            wrong.extend(file.built.iter().find_map(|b| b.wrong_kind(held)));
+        }
+        let path = file.path.clone();
+        for what in wrong {
+            let what = what.replace("the game set", "it is given");
+            self.files.add_problem(&path, what);
+        }
+    }
+
+    /// The node `name` of a screen, without a word if there is none.
+    pub(super) fn named_in(&self, screen: UiId, name: &str) -> Option<UiId> {
+        let file = self.files.open.iter().find(|f| f.root == screen)?;
+        Some(file.named(name)?.id)
+    }
+
+    /// The file that draws the rows of list `name`.
+    pub(super) fn row_file(&self, screen: UiId, name: &str) -> Option<String> {
+        let file = self.files.open.iter().find(|f| f.root == screen)?;
+        let b = file.named(name).filter(|b| b.node.kind == Kind::List)?;
+        Some(b.node.text("row")?.to_string())
+    }
+
+    /// What list `name` says without rows, and whether that is a key of the
+    /// string tables.
+    pub(super) fn empty_text(&self, screen: UiId, name: &str) -> Option<(String, bool)> {
+        let file = self.files.open.iter().find(|f| f.root == screen)?;
+        let node = &file.named(name)?.node;
+        let key = node.text("empty_key").map(|key| (key.to_string(), true));
+        key.or_else(|| Some((node.text("empty")?.to_string(), false)))
+    }
+
+    /// Says something about a screen's file, once.
+    pub(super) fn tell_once(&mut self, screen: UiId, what: String) {
+        if let Some(file) = self.files.open.iter_mut().find(|f| f.root == screen)
+            && !file.told.contains(&what)
+        {
+            eprintln!("ponko: {}: {what}", file.path);
+            file.told.push(what);
+        }
+    }
+
+    /// The kinds of the nodes that file `root` made.
+    pub(super) fn kinds_in(&self, root: UiId) -> impl Iterator<Item = Kind> + '_ {
+        let file = self.files.open.iter().find(|f| f.root == root);
+        file.into_iter().flat_map(|f| &f.built).map(|b| b.node.kind)
+    }
+
+    /// The place of node `id` among those that file `root` made.
+    pub(super) fn place_in_file(&self, root: UiId, id: UiId) -> Option<usize> {
+        let file = self.files.open.iter().find(|f| f.root == root)?;
+        file.built.iter().position(|b| b.id == id)
+    }
+
+    /// What can be used among the nodes that file `root` made: their places.
+    pub(super) fn controls_in(&self, root: UiId) -> Vec<(usize, UiId)> {
+        let file = self.files.open.iter().find(|f| f.root == root);
+        let built = file.into_iter().flat_map(|f| f.built.iter().enumerate());
+        built
+            .filter(|(_, b)| b.node.kind.acts() && self.interactive(b.id))
+            .map(|(i, b)| (i, b.id))
+            .collect()
+    }
+
+    /// Row `root` shows another item: what the player did to the one before
+    /// is not about this one.
+    pub(super) fn forget_player(&mut self, root: UiId) {
+        let Some(at) = self.files.open.iter().position(|f| f.root == root) else {
+            return;
+        };
+        for index in 0..self.files.open[at].built.len() {
+            let b = &self.files.open[at].built[index];
+            let (id, kind) = (b.id, b.node.kind);
+            let says_value = b.node.keys.contains_key("value");
+            match kind {
+                Kind::Toggle | Kind::Slider if !says_value => self.set_value(id, 0.0),
+                Kind::TextInput => self.dress_text(at, index, None),
+                Kind::Scroll => self.set_scroll(id, Vec2::ZERO),
+                _ => {}
+            }
+            if kind.acts() {
+                self.dress_state(at, index, None);
+            }
+            self.restart_state(id);
+        }
+    }
+
     // ---- values -----------------------------------------------------------
 
     /// Shows value `slot` of opened file `at` where the file says its name.
     fn show_value(&mut self, at: usize, slot: usize) {
+        let mut name = std::mem::take(&mut self.files.name);
+        name.clear();
+        name.push_str(&self.files.open[at].values[slot].name);
+        self.show_name(at, &name);
+        self.files.name = name;
+    }
+
+    /// Shows the value `name` as it is now.
+    fn show_name(&mut self, at: usize, name: &str) {
         for index in 0..self.files.open[at].built.len() {
             let file = &self.files.open[at];
-            let (b, held) = (&file.built[index], &file.values[slot]);
-            let name = held.name.as_str();
+            let b = &file.built[index];
             if b.node.keys.contains_key("text_key") {
                 let (id, kind) = (b.id, b.node.kind);
-                if let Some(id) = self.text_node(id, kind) {
-                    let (name, arg) = (held.name.clone(), held.arg.clone());
-                    self.set_text_arg(id, &name, &arg);
+                if b.node.args.iter().any(|(_, source)| mentions(source, name)) {
+                    self.dress_text(at, index, None);
+                } else if let Some(short) = name.strip_prefix(b.node.prefix.as_str())
+                    && let Some(id) = self.text_node(id, kind)
+                {
+                    let arg = file.value(name).map_or(UNSET, |v| &v.arg).clone();
+                    self.set_text_arg(id, short, &arg);
                 }
             } else if b.node.text("text").is_some_and(|t| mentions(t, name)) {
                 self.dress_text(at, index, None);
             }
             let file = &self.files.open[at];
             let b = &file.built[index];
-            let says = |key: &str| b.node.text(key).and_then(bound_name) == Some(file.values[slot].name.as_str());
+            let says = |key: &str| b.node.text(key).and_then(bound_name) == Some(name);
             if !b
                 .node
                 .keys
@@ -1362,20 +1666,20 @@ impl Ui {
             ];
             let (look, place) = (look.iter().any(|k| says(k)), says("shown") || says("texture"));
             let (enabled, value, selected) = (says("enabled"), says("value"), says("selected"));
-            let wrong = b.wrong_kind(&file.values[slot]);
+            let wrong = file
+                .value(name)
+                .filter(|_| !file.quiet)
+                .and_then(|held| b.wrong_kind(held));
+            if says("texture") {
+                self.files.open[at].built[index].texture = None;
+                self.want_picture(at, index);
+            }
+            let file = &self.files.open[at];
+            let b = &file.built[index];
             if enabled && let Some(on) = file.flag(&b.node, "enabled") {
-                let (id, root, just_open) = (b.id, file.root, file.up <= 1);
+                let id = b.id;
                 self.set_enabled(id, on);
-                // The screen opened on it, before it was told that it can
-                // be used.
-                if on
-                    && just_open
-                    && self.focus.is_none()
-                    && self.top_screen() == Some(root)
-                    && self.node(id).is_some_and(|n| n.initial_focus)
-                {
-                    self.set_focus(id);
-                }
+                self.focus_late(at, index);
             }
             if value {
                 self.dress_value(at, index);
@@ -1388,6 +1692,7 @@ impl Ui {
             }
             if place {
                 self.dress_place(at, index);
+                self.focus_late(at, index);
             }
             if let Some(what) = wrong {
                 let file = &mut self.files.open[at];
@@ -1396,6 +1701,20 @@ impl Ui {
                     file.told.push(what);
                 }
             }
+        }
+    }
+
+    /// The screen just opened on this node, before it was told that it is
+    /// there or can be used: now it has the focus.
+    fn focus_late(&mut self, at: usize, index: usize) {
+        let file = &self.files.open[at];
+        let id = file.built[index].id;
+        if file.up <= 1
+            && self.focus.is_none()
+            && self.top_screen() == Some(file.root)
+            && self.node(id).is_some_and(|n| n.initial_focus)
+        {
+            self.set_focus(id);
         }
     }
 
@@ -1420,8 +1739,12 @@ impl Ui {
                 continue;
             }
             for name in std::mem::take(&mut file.untold) {
-                let mut keys = file.built.iter().filter_map(|b| b.node.text("text_key"));
-                if !keys.any(|key| strings.uses(key, &name)) {
+                let used = file.built.iter().any(|b| {
+                    let short = name.strip_prefix(b.node.prefix.as_str());
+                    let key = b.node.text("text_key");
+                    key.is_some_and(|key| short.is_some_and(|name| strings.uses(key, name)))
+                });
+                if !used {
                     file.unused(name);
                 }
             }
@@ -1468,6 +1791,7 @@ impl Ui {
     /// no place is told.
     pub(super) fn files_frame(&mut self) {
         self.check_styles();
+        self.drop_fills();
         let mut at = 0;
         while at < self.files.open.len() {
             let root = self.files.open[at].root;
@@ -1483,11 +1807,21 @@ impl Ui {
                 if file.up == SET_BY {
                     file.never_set();
                 }
+                let set = file.up == 2;
                 let tables = file.built.iter().any(|b| b.node.keys.contains_key("text_key"));
                 if !file.untold.is_empty() && (!tables || file.up >= SET_BY) {
                     for name in std::mem::take(&mut file.untold) {
                         file.unused(name);
                     }
+                }
+                // What it opens on isn't there, "Continue" without a save:
+                // the first that is.
+                if set
+                    && self.focus.is_none()
+                    && self.top_screen() == Some(root)
+                    && (self.files.open[at].built.iter()).any(|b| self.is_initial_focus(b.id))
+                {
+                    self.tab_focus(false);
                 }
             } else if file.goes && file.up > 0 {
                 file.gone += 1;
@@ -1547,11 +1881,17 @@ impl Ui {
     /// Picture `now` got another size: what is as large as it follows.
     pub(crate) fn picture_resized(&mut self, now: Texture) {
         self.style_picture_resized(now);
+        for picture in self.files.pictures.values_mut().filter(|t| t.id == now.id) {
+            *picture = now;
+        }
         for at in 0..self.files.open.len() {
             for index in 0..self.files.open[at].built.len() {
                 let b = &mut self.files.open[at].built[index];
                 if b.texture.is_some_and(|t| t.id == now.id) {
                     b.texture = Some(now);
+                }
+                let file = &self.files.open[at];
+                if self.files.picture(file, &file.built[index]) == Some(now) {
                     self.dress_look(at, index);
                     self.dress_place(at, index);
                 }
@@ -1564,16 +1904,47 @@ impl Ui {
         if let Some(done) = self.reload_theme(path) {
             return done;
         }
-        if !self.files.open.iter().any(|f| f.path == path) {
-            return Ok(());
-        }
-        let read = self.read_file(path);
-        for at in 0..self.files.open.len() {
-            if self.files.open[at].path == path {
-                self.show_file(at, &read);
+        self.files.forget_part(path);
+        // The screens made from it, and those it is a part of.
+        let mut again: Vec<(String, bool)> = Vec::new();
+        for file in &self.files.open {
+            let known = (file.path.clone(), file.row.is_some());
+            if (file.path == path || file.uses.iter().any(|u| u == path)) && !again.contains(&known) {
+                again.push(known);
             }
         }
-        read.map(|_| ())
+        let mut done = Ok(());
+        let part = !again.iter().any(|a| a.0 == path && !a.1);
+        for (name, row) in again {
+            let read = match row {
+                true => self.files.part(&name, &mut Vec::new()),
+                false => self.read_file(&name),
+            };
+            let mut at = 0;
+            while at < self.files.open.len() {
+                let file = &self.files.open[at];
+                if file.path == name && file.row.is_some() == row {
+                    self.show_file(at, &read);
+                }
+                at += 1;
+            }
+            if name == path
+                && let Err(why) = &read
+            {
+                done = Err(why.clone());
+            }
+        }
+        // As a part it may have stayed what it was.
+        if part
+            && let Err(why) = self
+                .files
+                .read(path)
+                .map_err(|e| e.to_string())
+                .and_then(|t| can_be_read(&t))
+        {
+            done = Err(why);
+        }
+        done
     }
 
     /// Gives a node the picture or font it waited for. `why` says what went
@@ -1583,6 +1954,9 @@ impl Ui {
             let index = file.built.iter().position(|b| b.id == wanted.node)?;
             Some((at, index))
         });
+        if let Some(texture) = texture.filter(|_| why.is_none()) {
+            self.files.pictures.insert(wanted.path.clone(), texture);
+        }
         let Some((at, index)) = place else { return };
         let file = &mut self.files.open[at];
         let b = &mut file.built[index];
@@ -1595,11 +1969,8 @@ impl Ui {
         if let Some(why) = why {
             b.missing = true;
             let what = format!("{}: {why}", b.node.place);
-            let problems = self.files.problems.entry(file.path.clone()).or_default();
-            if !problems.contains(&what) {
-                eprintln!("ponko: {}: {what}", file.path);
-                problems.push(what);
-            }
+            let path = file.path.clone();
+            self.files.add_problem(&path, what);
         }
         self.dress_look(at, index);
         self.dress_place(at, index);
@@ -1707,7 +2078,7 @@ impl Making<'_> {
 
 impl Opened {
     fn value(&self, name: &str) -> Option<&Held> {
-        self.values.iter().find(|v| v.name == name)
+        self.values.iter().chain(&self.given).find(|v| v.name == name)
     }
 
     fn named(&self, name: &str) -> Option<&Built> {
@@ -1742,7 +2113,7 @@ impl Opened {
 
     /// Tells that code set `name` and nothing shows it.
     fn unused(&mut self, name: String) {
-        if self.told.contains(&name) {
+        if self.quiet || self.told.contains(&name) {
             return;
         }
         let mut names = Vec::new();
@@ -1764,6 +2135,9 @@ impl Opened {
 
     /// Tells which values the file shows that code never set.
     fn never_set(&mut self) {
+        if self.quiet {
+            return;
+        }
         let mut names: Vec<String> = Vec::new();
         for b in &self.built {
             b.node.values(&mut |n| {
@@ -1791,14 +2165,18 @@ impl Built {
                 continue;
             }
             let (fits, takes) = match key.as_str() {
-                "texture" => (matches!(held.var, UiVar::Texture(_)), "a picture"),
+                "texture" => (
+                    matches!(held.var, UiVar::Texture(_) | UiVar::Text(_)),
+                    "a picture, or the name of its file",
+                ),
                 "shown" | "enabled" => (!matches!(held.var, UiVar::Color(_) | UiVar::Texture(_)), "yes or no"),
                 "value" if matches!(self.node.kind, Kind::ColorPicker | Kind::ColorButton) => {
                     (matches!(held.var, UiVar::Color(_)), "a colour")
                 }
                 "value" | "selected" => (held.var.number().is_some(), "a number"),
                 "text" | "name" => continue,
-                _ => (matches!(held.var, UiVar::Color(_)), "a colour"),
+                // A word for one is looked up in the theme.
+                _ => (matches!(held.var, UiVar::Color(_) | UiVar::Text(_)), "a colour"),
             };
             if !fits {
                 return Some(format!(
@@ -1822,7 +2200,7 @@ impl FileNode {
             && matches!(other.kind, Kind::Panel | Kind::Row | Kind::Column | Kind::Grid);
         (one || self.kind == other.kind)
             && match self.kind {
-                Kind::List => same(&["columns", "row_height"]),
+                Kind::List => same(&["columns", "row_height", "row"]),
                 Kind::Table => same(&["headers", "row_height"]),
                 Kind::Chart => same(&["chart"]),
                 Kind::Split => self.layout.get("flow") == other.layout.get("flow"),
@@ -1867,6 +2245,13 @@ impl FileNode {
     }
 }
 
+/// Whether `text` is a UI file, whatever is wrong in it otherwise.
+fn can_be_read(text: &str) -> Result<(), String> {
+    super::UiFile::parse(text)
+        .map_err(|e| e.message().to_string())
+        .map(|_| ())
+}
+
 /// A file named in UI file `base`: from the assets folder, as in code, or,
 /// starting with a dot, from the file's own.
 pub(super) fn file_beside(base: &str, name: &str) -> String {
@@ -1899,7 +2284,7 @@ pub(super) fn numbers(value: &Value) -> Vec<f32> {
 }
 
 /// One number for both, or two.
-fn pair(value: &Value) -> [f32; 2] {
+pub(super) fn pair(value: &Value) -> [f32; 2] {
     match numbers(value)[..] {
         [x, y] => [x, y],
         _ => [value.as_f64().unwrap_or(0.0) as f32; 2],

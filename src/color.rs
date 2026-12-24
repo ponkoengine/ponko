@@ -351,6 +351,31 @@ impl Default for Color {
     }
 }
 
+impl Color {
+    /// WCAG relative luminance.
+    pub(crate) fn lightness(self) -> f32 {
+        let linear = |c: f32| {
+            if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * linear(self.r) + 0.7152 * linear(self.g) + 0.0722 * linear(self.b)
+    }
+}
+
+/// Black or white, whichever stands out more from `color`: text on it, or an
+/// edge around text in it.
+pub(crate) fn contrast_of(color: Color) -> Color {
+    // Where the contrast with black and with white is the same.
+    if color.lightness() > 0.18 {
+        Color::BLACK
+    } else {
+        Color::WHITE
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
