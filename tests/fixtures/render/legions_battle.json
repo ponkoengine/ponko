@@ -12,6 +12,6 @@
   "adapter": "Apple M4 Max",
   "backend": "Metal",
   "driver": "unknown",
-  "checksum": "b20e3de09317b340",
-  "reason": "New reference: the legions showcase battle (#52)."
+  "checksum": "a0453cb1eb341acd",
+  "reason": "The UI's default look (round corners, see-through panels, slider and list bars) and the battle's simulation changed; the references had not followed"
 }
