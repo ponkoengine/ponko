@@ -237,6 +237,8 @@ pub struct Graphics {
     /// 2D lighting: the ambient light, normal maps and this frame's lights.
     pub(crate) lights2d: crate::light2d::Lighting2D,
     pub(crate) backdrops: BackdropView,
+    /// The values the game's shaders declare.
+    pub(crate) declared: crate::shader_api::Declared,
     /// The latest compile of each of the game's shaders (`Graphics::shader_status`).
     pub(crate) shader_statuses: Vec<crate::render::ShaderStatus>,
     pub(crate) screenshots: Vec<ScreenshotRequest>,
@@ -1796,6 +1798,7 @@ impl Graphics {
             masked: Vec::new(),
             lights2d: Default::default(),
             backdrops: Default::default(),
+            declared: Default::default(),
             shader_statuses: Vec::new(),
             screenshots: Vec::new(),
             #[cfg(feature = "3d")]

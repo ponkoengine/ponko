@@ -33,6 +33,12 @@ mod material_inputs;
 mod names;
 #[path = "shaders/rules.rs"]
 mod rules;
+/// The values a shader declares (a copy of `src/render/shader_values.rs`).
+#[path = "shaders/values.rs"]
+#[allow(dead_code, reason = "the cook only checks them")]
+mod values;
+// What `values` calls the rules' tokens by, as in the engine.
+use rules as shader_rules;
 // `names` reaches naga through its parent, as in the engine.
 use ::naga;
 
@@ -165,6 +171,8 @@ pub fn compose(kind: ShaderKind, user: &str) -> (String, usize) {
             after = after.replacen(DEFAULT_DRAWN_POSITION, "", 1);
         }
     }
+    let names = values::image_names(user);
+    let [before, user, after] = [before, user.to_string(), after].map(|part| values::renamed(part, &names));
     let start = before.len();
     (format!("{before}{user}\n{after}"), start)
 }
@@ -194,6 +202,19 @@ pub fn validate(name: &str, source: &str, kind: Option<ShaderKind>) -> Result<Sh
         let place = at_line(name, source, 0, range.start).unwrap_or_else(|| name.to_string());
         return Err(format!("{place}: {message}"));
     }
+    let place = match kind {
+        ShaderKind::Material => Some(&values::MESH),
+        ShaderKind::Sprite => Some(&values::SPRITE),
+        ShaderKind::Effect => Some(&values::EFFECT),
+        _ => None,
+    };
+    let expanded = place.map(|place| values::expanded(source, place)).transpose();
+    let source = &*expanded
+        .map_err(|(range, message)| {
+            let place = at_line(name, source, 0, range.start).unwrap_or_else(|| name.to_string());
+            format!("{place}: {message}")
+        })?
+        .unwrap_or(source.into());
     let (composed, start) = compose(kind, source);
     let place = |at: Option<usize>| match at.and_then(|at| at_line(name, source, start, at)) {
         Some(place) => place,
@@ -290,6 +311,15 @@ mod tests {
         ] {
             assert_eq!(validate(file, &repo_shader(file), None), Ok(kind), "{file}");
         }
+    }
+
+    #[test]
+    fn declared_values_cook_and_wrong_ones_say_their_line() {
+        let source = "// fine\nvar<private> width: f32 = 0.3; // value 0 to 1\nvar foam: texture_2d<f32>; // value\n\
+                      fn surface(value: Surface) -> Surface { var s = value; s.albedo *= sample(foam, s.uv).rgb * width; return s; }";
+        assert_eq!(validate("v.wgsl", source, None), Ok(ShaderKind::Material));
+        let err = validate("v.wgsl", &source.replace("0 to 1", "1 to 0"), None).unwrap_err();
+        assert!(err.starts_with("v.wgsl:2:1: "), "{err}");
     }
 
     #[test]

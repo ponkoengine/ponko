@@ -4,7 +4,7 @@
 //! is [based on](MaterialFile::based_on). What draws it is made in
 //! `three::material_file` (models) and `sprite_material` (sprites).
 
-use glam::{Vec2, Vec4};
+use glam::{Vec2, Vec3, Vec4};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -179,11 +179,13 @@ pub struct MaterialFile {
     #[field(asset = "shader")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shader: Option<String>,
-    /// The values the shader reads as `material.custom[0]` to `[3]` (for a
-    /// sprite, `params[0]` to `[3]`), in this order.
+    /// The values the shader declares, by name: what isn't here is as the
+    /// shader has it. A shader that declares none reads them in this order,
+    /// as `material.custom[0]` to `[3]` (for a sprite, `params[0]` to `[3]`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub params: Vec<MaterialParam>,
-    /// The images the shader reads: at most two.
+    /// The images the shader reads, in the order it declares them: at most
+    /// two. An empty name is none (white).
     #[field(asset = "image")]
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub shader_textures: Vec<String>,
@@ -208,21 +210,27 @@ pub enum MaterialBlend {
 #[derive(ponko_macros::Describe, Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MaterialParam {
-    /// What it is called in an editor.
+    /// What the shader calls it.
     pub name: String,
-    /// The value: one to four numbers, or a colour.
+    /// The value: one to four numbers, `true` or `false`, or a colour.
     pub value: ParamValue,
 }
 
 /// What a [`MaterialParam`] holds. A shader reads it as a `vec4f`, with 0 in
 /// the numbers it doesn't have.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum ParamValue {
     /// One number.
     Number(f32),
-    /// Two to four numbers.
-    Numbers(Vec<f32>),
+    /// On or off.
+    Switch(bool),
+    /// Two numbers.
+    Two(Vec2),
+    /// Three numbers.
+    Three(Vec3),
+    /// Four numbers.
+    Four(Vec4),
     /// A colour, as `#rrggbb` or `#rrggbbaa`.
     Color(#[serde(with = "hex_color")] Color),
 }
@@ -239,13 +247,10 @@ impl ParamValue {
     pub fn vec4(&self) -> Vec4 {
         match self {
             Self::Number(x) => Vec4::new(*x, 0.0, 0.0, 0.0),
-            Self::Numbers(list) => {
-                let mut out = Vec4::ZERO;
-                for (i, x) in list.iter().take(4).enumerate() {
-                    out[i] = *x;
-                }
-                out
-            }
+            Self::Switch(on) => Vec4::new(f32::from(u8::from(*on)), 0.0, 0.0, 0.0),
+            Self::Two(v) => v.extend(0.0).extend(0.0),
+            Self::Three(v) => v.extend(0.0),
+            Self::Four(v) => *v,
             Self::Color(c) => Vec4::new(c.r, c.g, c.b, c.a),
         }
     }

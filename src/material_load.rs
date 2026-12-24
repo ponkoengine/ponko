@@ -169,7 +169,8 @@ impl Graphics {
                 Err(e) => look.missing("shader", name, &e),
             }
         }
-        self.shader_inputs(&read.file, &mut desc.params, &mut desc.textures, &mut look);
+        let shader = desc.shader.map(crate::render::DeclaresValues::key);
+        self.shader_inputs(&read.file, shader, &mut desc.params, &mut desc.textures, &mut look);
         let made = self.keep_sprite_material(path, desc, look);
         self.material_files.stand_ins.retain(|m| *m != made);
         made
@@ -238,17 +239,30 @@ impl Graphics {
     pub(crate) fn shader_inputs(
         &mut self,
         file: &MaterialFile,
+        shader: Option<crate::shader_api::ShaderKey>,
         params: &mut [glam::Vec4; 4],
         textures: &mut [Option<Texture>; 2],
         look: &mut Look,
     ) {
-        for (to, param) in params.iter_mut().zip(&file.params) {
-            *to = param.value.vec4();
+        match shader.map(|key| self.declared_by(key)).filter(|v| !v.is_empty()) {
+            Some(values) => {
+                for param in &file.params {
+                    if let Err(e) = values.put(params, &param.name, &param.value) {
+                        look.problems.push(format!("\"params\": {e}"));
+                    }
+                }
+            }
+            None => {
+                for (to, param) in params.iter_mut().zip(&file.params) {
+                    *to = param.value.vec4();
+                }
+                look.at_most("params", file.params.len(), params.len());
+            }
         }
         for (to, name) in textures.iter_mut().zip(&file.shader_textures) {
-            *to = self.material_image("shader_textures", Some(name), COLOR, look);
+            let name = Some(name.as_str()).filter(|name| !name.is_empty());
+            *to = self.material_image("shader_textures", name, COLOR, look);
         }
-        look.at_most("params", file.params.len(), params.len());
         look.at_most("shader_textures", file.shader_textures.len(), textures.len());
     }
 

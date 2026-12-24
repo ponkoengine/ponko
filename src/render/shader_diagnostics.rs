@@ -356,7 +356,8 @@ fn build(
     let line_start = composed[..at].rfind('\n').map_or(0, |i| i + 1);
     let line_end = composed[at..].find('\n').map_or(composed.len(), |i| at + i);
     let column = composed[line_start..at].chars().count() as u32 + 1;
-    diagnostic.source_line = Some(composed[line_start..line_end].trim_end().to_string());
+    let (written, column) = super::shader_values::as_written(composed[line_start..line_end].trim_end(), column);
+    diagnostic.source_line = Some(written);
     match game_range(composed) {
         Some(game) if game.contains(&at) || (at == game.end && !game.is_empty()) => {
             let line = composed[game.start..line_start].matches('\n').count() as u32 + 1;
@@ -395,6 +396,20 @@ mod cook_rules {
 
     /// `ponko cook` words validation errors as the engine does: its copy
     /// (`crates/ponko_cli/src/cook/shaders/names.rs`) is `shader_diagnostics/names.rs`.
+    #[test]
+    fn the_cooks_shader_values_are_the_engines() {
+        const VALUES: &str = include_str!("shader_values.rs");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("crates/ponko_cli/src/cook/shaders/values.rs");
+        if std::env::var_os("PONKO_UPDATE_COOK_SHADERS").is_some() {
+            std::fs::write(&path, VALUES).unwrap();
+        }
+        assert!(
+            std::fs::read_to_string(&path).unwrap_or_default().replace("\r\n", "\n") == VALUES.replace("\r\n", "\n"),
+            "the cook's shader values differ from the engine's; write them again with \
+             PONKO_UPDATE_COOK_SHADERS=1 cargo test --lib the_cooks_shader_values_are_the_engines"
+        );
+    }
+
     #[test]
     fn the_cooks_error_names_are_the_engines() {
         let engine = include_str!("shader_diagnostics/names.rs");

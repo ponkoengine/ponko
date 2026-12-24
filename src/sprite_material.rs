@@ -274,6 +274,16 @@ pub(crate) struct SpriteAssets {
     pub(crate) materials_live: ponko_base::slots::LiveSet,
 }
 
+impl SpriteAssets {
+    /// The materials there are.
+    pub(crate) fn all_materials(&self) -> Vec<SpriteMaterial> {
+        let ids = 0..self.materials.len() as u32;
+        ids.filter(|&id| self.materials_live.contains(id))
+            .map(|id| SpriteMaterial { id })
+            .collect()
+    }
+}
+
 /// The game's WGSL between the engine's code: what is compiled.
 #[must_use]
 pub(crate) fn compose_sprite_shader(user: &str) -> String {
@@ -284,7 +294,7 @@ pub(crate) fn compose_sprite_shader(user: &str) -> String {
     out.push_str(user);
     out.push_str("\n// ---- the engine's entry points\n");
     out.push_str(include_str!("render/sprite_entries.wgsl"));
-    out
+    crate::render::with_image_names(out)
 }
 
 /// The variant name in sprite shaders' diagnostics.
@@ -429,16 +439,19 @@ impl Graphics {
         source: &str,
         replace: Option<u32>,
     ) -> Result<(), Box<crate::render::ShaderDiagnostic>> {
-        let composed = compose_sprite_shader(source);
+        let kind = crate::render::ShaderKind::Sprite;
+        let read = crate::shader_api::read_shader(name, kind, source)?;
         #[cfg(feature = "window")]
-        crate::render::diagnose(name, crate::render::ShaderKind::Sprite, SPRITE_VARIANT, &composed)?;
+        crate::render::diagnose(name, kind, SPRITE_VARIANT, &compose_sprite_shader(&read.source))?;
+        let composed = compose_sprite_shader(&self.guarded_shader(read.source, kind));
         let id = replace.unwrap_or(self.sprites.shaders);
         if let Some(renderer) = self.renderer.as_mut()
             && !self.headless
         {
             renderer.set_sprite_shader(id, name, &composed)?;
         }
-        let _ = (name, composed, id);
+        let _ = composed;
+        self.declare((kind, id), read.values);
         Ok(())
     }
 
@@ -447,6 +460,7 @@ impl Graphics {
         if !self.sprites.shaders_live.remove(id) {
             return;
         }
+        self.undeclare((crate::render::ShaderKind::Sprite, id));
         self.sprites.loaded_shaders.retain(|_, s| s.id != id);
         self.watcher
             .forget(|a| matches!(a, crate::hot_reload::Asset::SpriteShader(s) if *s == id));

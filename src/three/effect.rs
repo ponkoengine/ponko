@@ -303,24 +303,28 @@ impl Graphics {
         id: u32,
         replace: bool,
     ) -> Result<(), Box<super::ShaderDiagnostic>> {
+        let kind = super::ShaderKind::Effect;
+        let read = crate::shader_api::read_shader(name, kind, source)?;
         #[cfg(feature = "window")]
         crate::render::diagnose(
             name,
-            super::ShaderKind::Effect,
+            kind,
             crate::render::EFFECT_VARIANT,
-            &crate::render::compose_effect(source),
+            &crate::render::compose_effect(&read.source),
         )?;
+        let source = self.guarded_shader(read.source, kind);
         if let Some(renderer) = self.renderer.as_mut()
             && !self.headless
         {
             let slot = id & INDEX_MASK;
             if replace {
-                renderer.replace_effect(slot, name, source)?;
+                renderer.replace_effect(slot, name, &source)?;
             } else {
-                renderer.create_effect(slot, name, source)?;
+                renderer.create_effect(slot, name, &source)?;
             }
         }
-        let _ = (name, source, id, replace);
+        let _ = (source, replace);
+        self.declare((kind, id), read.values);
         Ok(())
     }
 
@@ -341,6 +345,7 @@ impl Graphics {
         }
         self.assets3d.effect_ids.release(id);
         self.forget_shader_name(super::ShaderKind::Effect, id);
+        self.undeclare((super::ShaderKind::Effect, id));
         self.asset_ledger.freed(crate::inventory::AssetClass::Effect, id);
         self.files3d.loaded_effects.retain(|_, e| e.id != id);
         self.watcher

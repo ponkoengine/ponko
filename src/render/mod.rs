@@ -111,8 +111,11 @@ pub(crate) mod shader_code;
 #[cfg(feature = "window")]
 mod shader_diagnostics;
 #[cfg(feature = "window")]
+mod shader_edit;
+#[cfg_attr(not(feature = "window"), allow(dead_code))]
 mod shader_rules;
 mod shader_status;
+pub(crate) mod shader_values;
 #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
 mod shared_gpu;
 #[cfg(all(feature = "window", feature = "3d"))]
@@ -212,6 +215,21 @@ pub(crate) fn defines_function(source: &str, name: &str) -> bool {
         .windows(3)
         .any(|t| t[0].0 == "fn" && t[1].0 == name && t[2].0 == "(")
 }
+#[cfg(feature = "window")]
+#[doc(hidden)]
+pub use shader_edit::ShownValue;
+#[cfg(feature = "window")]
+pub(crate) use shader_edit::{all_errors, guarded, shown};
+pub use crate::shader_api::{DeclaresValues, HasShaderValues};
+pub(crate) use shader_values::Place as ValuePlace;
+
+/// A whole shader, with the images that its game part declares called what
+/// they are there.
+pub(crate) fn with_image_names(composed: String) -> String {
+    let names = shader_values::image_names(&composed);
+    shader_values::renamed(composed, &names)
+}
+pub use shader_values::{ShaderImage, ShaderValue, ShaderValues, ValueKind};
 pub use shader_status::{ShaderDiagnostic, ShaderKind, ShaderOutcome, ShaderStatus};
 
 /// Frame generation's counts (`Graphics::frame_generation_stats`).
