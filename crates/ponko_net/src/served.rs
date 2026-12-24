@@ -1739,21 +1739,24 @@ impl Server {
             let r = &self.remotes[i];
             let (acked, sent) = (r.acked, r.sent);
             let mut wrote = false;
-            if sent < built {
+            // Resends don't wait for a flush without a new tick: a server
+            // that builds a tick in every frame has none.
+            if acked < sent && r.retx_at.is_some_and(|t| now >= t) {
+                let end = self.send_ticks(i, acked, built, FLUSH_PACKETS, now);
+                let r = &mut self.remotes[i];
+                r.sent = sent.max(end);
+                r.retx_at = Some(now + r.rto);
+                // Nothing came back: wait longer before the next resend,
+                // so a stalled client costs little.
+                r.rto = (r.rto * 2).min(MAX_RTO);
+                wrote = true;
+            } else if sent < built {
                 let end = self.send_ticks(i, sent, built, FLUSH_PACKETS, now);
                 let r = &mut self.remotes[i];
                 r.sent = end;
                 if r.retx_at.is_none() {
                     r.retx_at = Some(now + r.rto);
                 }
-                wrote = true;
-            } else if acked < sent && self.remotes[i].retx_at.is_some_and(|t| now >= t) {
-                self.send_ticks(i, acked, sent, FLUSH_PACKETS, now);
-                let r = &mut self.remotes[i];
-                r.retx_at = Some(now + r.rto);
-                // Nothing came back: wait longer before the next resend,
-                // so a stalled client costs little.
-                r.rto = (r.rto * 2).min(MAX_RTO);
                 wrote = true;
             }
             // The large tick it lacks goes in parts beside the others (the

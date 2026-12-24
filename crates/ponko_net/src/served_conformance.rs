@@ -11,6 +11,7 @@
 //! | With resyncs, the client takes the server's state again, keeps its slot and is in step from the capture on, under loss; the server compares with it again | `a_diverged_client_resyncs_and_keeps_its_slot_under_loss` |
 //! | After the resyncs allowed, the next desync drops the client with a reason; the others see it leave | `a_client_desyncing_past_its_resyncs_is_dropped_with_the_reason` |
 //! | A joiner whose loaded state differs from the server's is refused like in a classic session, and its slot goes vacant | `a_joiner_whose_loaded_state_differs_is_refused` |
+//! | A server that has a new tick whenever it sends (60 frames a second at 60 ticks) still sends lost ticks again: clients and joiners go on | `a_server_with_a_tick_in_every_frame_sends_lost_ones_again` |
 //! | Joiners and a resync that come close together share one capture | `joiners_and_a_resync_close_together_share_one_capture` |
 //! | Without `Lockstep::game_state_only`, a joiner whose world holds entities of its own view is refused, and the error names the components and points to the setting | `a_joiner_with_its_own_view_is_refused_and_told_why` |
 //! | With it, joiners keep their own view entities, get the server's game state and stay in step; nothing of their view reaches the server | `with_game_state_only_joiners_keep_their_own_view_and_stay_in_step` |
@@ -462,6 +463,27 @@ fn a_diverged_client_resyncs_and_keeps_its_slot_under_loss() {
     v.s.run_peer_to(1, target);
     assert_eq!(v.s.nets[1].resync_count(), 2, "found again after {again}");
     assert_eq!(v.s.states(), [LockstepState::Running; 4]);
+}
+
+#[test]
+fn a_server_with_a_tick_in_every_frame_sends_lost_ones_again() {
+    let mut v = served(4, 2, 0, None, &[]);
+    v.s.script(|n| n.loss_per_mille = 100);
+    v.s.run_to(4);
+    let frames = |v: &mut Served, n: usize| {
+        for _ in 0..n {
+            v.s.now += Duration::from_millis(17).saturating_sub(STEP);
+            v.s.step(1);
+        }
+    };
+    frames(&mut v, 200);
+    let joiner = v.join();
+    frames(&mut v, 300);
+    let at = v.s.ticks[0];
+    for i in [1, 2, joiner] {
+        assert!(v.s.ticks[i] + 60 > at, "endpoint {i} hangs at {:?}", v.s.ticks);
+        v.assert_in_step_from(i, v.s.first[i]);
+    }
 }
 
 #[test]
