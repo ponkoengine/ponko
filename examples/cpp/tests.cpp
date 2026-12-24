@@ -1459,7 +1459,8 @@ static void rng_matches_rust() {
     CHECK((deck == std::vector<int>{4, 7, 5, 1, 3, 0, 2, 6}));
     CHECK((h.pick_many(deck, 3) == std::vector<int>{5, 6, 7}));
     CHECK(*h.pick(deck) == 7);
-    CHECK(*h.weighted(std::vector<std::pair<int, float>>{{10, 6.0f}, {20, 3.0f}, {30, 1.0f}}) == 10);
+    const std::vector<std::pair<int, float>> loot{{10, 6.0f}, {20, 3.0f}, {30, 1.0f}};
+    CHECK(*h.weighted(loot) == 10);
     CHECK(h.int_between(1, 6) == 1);
     std::vector<float> numbers;
     const auto add = [&](std::initializer_list<float> more) { numbers.insert(numbers.end(), more); };
@@ -1484,8 +1485,10 @@ static void rng_matches_rust() {
         std::memcpy(&bits, &numbers[i], 4);
         CHECK(bits == pinned[i]);
     }
-    CHECK(h.pick(std::vector<int>{}) == nullptr);
-    CHECK(h.weighted(std::vector<std::pair<int, float>>{{1, 0.0f}, {2, NAN}, {3, -1.0f}}) == nullptr);
+    const std::vector<int> none;
+    CHECK(h.pick(none) == nullptr);
+    const std::vector<std::pair<int, float>> nothing{{1, 0.0f}, {2, NAN}, {3, -1.0f}};
+    CHECK(h.weighted(nothing) == nullptr);
 }
 
 static void attachments() {

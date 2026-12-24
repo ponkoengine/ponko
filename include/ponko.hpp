@@ -1533,6 +1533,7 @@ public:
         for (std::size_t i = items.size(); i > 1; --i) std::swap(items[i - 1], items[below(std::uint32_t(i))]);
     }
     /// One of `items`, each equally likely; null if there are none. It points into `items`.
+    template <class T> const T* pick(const std::vector<T>&&) = delete; // it would point into a list that is gone
     template <class T> const T* pick(const std::vector<T>& items) {
         const std::uint32_t at = below(std::uint32_t(items.size()));
         return items.empty() ? nullptr : &items[at];
@@ -1546,6 +1547,7 @@ public:
     }
     /// One of `items` by its weight: what weighs 6 comes six times as often as what weighs 1. Weights that are 0,
     /// negative or no number never come; null if nothing is left. It points into `items`.
+    template <class T> const T* weighted(const std::vector<std::pair<T, float>>&&) = delete;
     template <class T> const T* weighted(const std::vector<std::pair<T, float>>& items) {
         const auto weight = [](float w) { return std::isfinite(w) && w > 0 ? double(w) : 0.0; };
         double total = 0;

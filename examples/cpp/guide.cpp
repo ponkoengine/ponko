@@ -1668,7 +1668,8 @@ enum class Loot { Gold, Gem, Sword };
 [[maybe_unused]] static void random_helpers(ponko::ctx& ctx, ponko::entity e, std::vector<int>& deck, ponko::vec3 aim) {
     // ANCHOR: random_helpers
     ponko::rng rng = ctx.random().of(e);
-    const Loot* loot = rng.weighted(std::vector<std::pair<Loot, float>>{{Loot::Gold, 60}, {Loot::Gem, 9}, {Loot::Sword, 1}});
+    const std::vector<std::pair<Loot, float>> table{{Loot::Gold, 60.0f}, {Loot::Gem, 9.0f}, {Loot::Sword, 1.0f}};
+    const Loot* loot = rng.weighted(table); // points into the table
     rng.shuffle(deck);
     std::array<ponko::vec3, 8> pellets;
     for (ponko::vec3& p : pellets) p = rng.in_cone(aim, 0.08f);
