@@ -613,6 +613,45 @@ fn standard_materials_keep_their_rendering_mode() {
     assert_eq!(m["alphaMode"], Json::Null, "URP's own setting counts");
 }
 
+/// A clone without `git lfs pull` holds small text files in place of the
+/// textures: the material comes over without them.
+#[test]
+fn a_texture_that_cannot_be_read_leaves_its_material_without_it() {
+    let (fixture, _) = fixture("lfs");
+    let assets = fixture.dir.join("Assets");
+    std::fs::write(
+        assets.join("Bark.png"),
+        "version https://git-lfs.github.com/spec/v1\noid sha256:0\nsize 9\n",
+    )
+    .unwrap();
+    std::fs::write(assets.join("Gloss.png"), "not a picture").unwrap();
+    let project = Project::open(&fixture.dir).unwrap();
+    let out = fixture.dir.join("out");
+    let hierarchy = Hierarchy::load(&project, "tree0000").unwrap();
+    let mut importer = Importer::new(&project, &out, "trees");
+    let scene = importer.scene(&hierarchy).unwrap();
+    let report = importer.finish().unwrap();
+    let mesh = scene["entities"][1]["components"]["LodGroup"]["levels"][0]["renderers"][0]["mesh"]
+        .as_str()
+        .unwrap();
+    let glb = glb_json(&std::fs::read(out.join(mesh.strip_prefix("trees/").unwrap())).unwrap());
+    assert!(glb["images"].as_array().is_none_or(Vec::is_empty), "{}", glb["images"]);
+    let m = &glb["materials"][0];
+    assert_eq!(m["name"], "Bark");
+    assert!(m["pbrMetallicRoughness"]["baseColorTexture"].is_null());
+    assert_eq!(m["alphaMode"], "MASK", "the rest of the material is there");
+    let why: Vec<_> = report.skipped.keys().filter(|k| k.contains("texture")).collect();
+    assert_eq!(why.len(), 2, "each named once: {why:?}");
+    assert!(
+        why[0].starts_with("a texture that can't be read: Assets/Bark.png: ") && why[0].contains("git lfs pull"),
+        "{why:?}"
+    );
+    assert!(
+        why[1].starts_with("a texture that can't be read: Assets/Gloss.png: "),
+        "{why:?}"
+    );
+}
+
 #[test]
 fn shared_meshes_and_materials_are_written_once() {
     let (fixture, project) = fixture("shared");
