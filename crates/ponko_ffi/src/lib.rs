@@ -186,6 +186,7 @@ mod collision_ex;
 mod collision_layers;
 mod descriptors;
 mod descriptors_render;
+mod effect_files;
 mod prediction;
 mod retarget;
 // Camera rigs and screen/world conversion (gl#30); versioned descriptors.
@@ -276,6 +277,7 @@ pub use ctx::*;
 pub use descriptors::*;
 pub use descriptors_render::*;
 pub use diagnostics::*;
+pub use effect_files::*;
 pub use far_cells::*;
 pub use filters::*;
 pub use flow::*;

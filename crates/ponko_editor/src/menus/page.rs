@@ -564,7 +564,7 @@ impl Page {
         let Some(preview) = self.frames[active].ready() else {
             return;
         };
-        editor.menus.busy |= (late || self.frames.iter().filter_map(Frame::ready).any(Preview::is_busy)) && !tried;
+        editor.page_loads |= (late || self.frames.iter().filter_map(Frame::ready).any(Preview::is_busy)) && !tried;
         let size = self.frames[active].screen.size;
         let state = state(editor, &self.name);
         state.placed.clone_from(&preview.placed);

@@ -3117,6 +3117,11 @@ static void effects() {
             ctx.particle_then_despawn(looping);
             throws([&] { ctx.play_effect(ponko::particle_settings().lifetime(0, 1), {0, 0, 0}); });
             throws([&] { ctx.particle_stop(torch); });
+            // From files; one that isn't there throws when it is loaded and plays nothing.
+            throws([&] { ctx.load_effect_file("effects/missing.json"); });
+            CHECK(!ctx.world().alive(ctx.play_effect("effects/missing.json", ponko::vec2{1, 2})));
+            CHECK(!ctx.world().alive(ctx.play_effect("effects/missing.json", ponko::vec3{1, 2, 3})));
+            CHECK(!ctx.world().alive(ctx.play_effect_on(torch, "effects/missing.json", ponko::vec3{1, 2, 3})));
         });
     CHECK(alive_early == 2);
     CHECK(!world.alive(on_torch) && !world.alive(looping));

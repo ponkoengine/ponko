@@ -111,6 +111,14 @@ struct Pending {
     at: usize,
 }
 
+/// An entity of the server, for the next one.
+pub(crate) struct Kept {
+    pub(crate) id: u32,
+    pub(crate) meta: Meta,
+    pub(crate) present: u64,
+    pub(crate) words: Vec<u32>,
+}
+
 #[derive(Default)]
 pub(crate) struct Client {
     /// This client's peer id, from the server's hello.
@@ -245,6 +253,28 @@ impl Client {
             };
             world.insert(e, self.slots[row].replica(id as u32));
         }
+    }
+
+    /// Everything that is here, as the server said it last.
+    pub(crate) fn kept(&self, stride: usize) -> Vec<Kept> {
+        let mut all = Vec::new();
+        for (id, slot) in self.entries() {
+            if slot.entity.is_none() && !self.awaiting.contains(&id) {
+                continue;
+            }
+            if let Some(row) = self.row(id)
+                && let Some(at) = slot.seq.and_then(|seq| self.baseline(row, seq))
+            {
+                let from = (row * HISTORY + at) * stride;
+                all.push(Kept {
+                    id,
+                    meta: slot.meta,
+                    present: slot.present,
+                    words: self.hist_words[from..from + stride].to_vec(),
+                });
+            }
+        }
+        all
     }
 
     /// Every id that had a record, with its slot, in the order of the ids.

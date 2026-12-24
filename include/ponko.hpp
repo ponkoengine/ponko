@@ -11258,6 +11258,34 @@ public:
     entity play_effect_on(entity to, const particle_settings2d& settings, vec2 offset = {0, 0}) {
         return play_effect2d(settings, offset, std::nullopt, &to);
     }
+    /// Reads the particle effect `assets/<path>` ahead, so that the first time it plays doesn't wait for its images.
+    /// Throws ponko::error for a file that is missing, broken or without an emitter.
+    void load_effect_file(const std::string& path) { detail::check(ponko_ctx_load_effect_file(raw_, path.c_str())); }
+    /// Plays the effect file `assets/<path>`, made in the editor, once at `at`; `facing` is where its +Y points. For
+    /// a file that can't be played nothing happens, and the console says once why.
+    entity play_effect(const std::string& path, vec3 at, std::optional<vec3> facing = std::nullopt) {
+        entity e = 0;
+        detail::check(ponko_ctx_play_effect_file3d(raw_, path.c_str(), at, facing ? &*facing : nullptr, nullptr, &e));
+        return e;
+    }
+    /// The same for a 2D effect, where `facing` is where "up" points.
+    entity play_effect(const std::string& path, vec2 at, std::optional<vec2> facing = std::nullopt) {
+        entity e = 0;
+        detail::check(ponko_ctx_play_effect_file2d(raw_, path.c_str(), at, facing ? &*facing : nullptr, nullptr, &e));
+        return e;
+    }
+    /// Plays an effect file once that follows `to`, `offset` from it in its space.
+    entity play_effect_on(entity to, const std::string& path, vec3 offset) {
+        entity e = 0;
+        detail::check(ponko_ctx_play_effect_file3d(raw_, path.c_str(), offset, nullptr, &to, &e));
+        return e;
+    }
+    /// The same for a 2D effect.
+    entity play_effect_on(entity to, const std::string& path, vec2 offset) {
+        entity e = 0;
+        detail::check(ponko_ctx_play_effect_file2d(raw_, path.c_str(), offset, nullptr, &to, &e));
+        return e;
+    }
     /// Ends the emission of `e`'s emitter; the living particles finish.
     void particle_stop(entity e) { detail::check(ponko_ctx_particle_stop(raw_, e)); }
     /// Ends the emission of `e`'s 2D emitter; the living particles finish.
