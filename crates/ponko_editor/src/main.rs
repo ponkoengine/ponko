@@ -163,6 +163,11 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
 }
 
 fn main() -> ExitCode {
+    // For a game whose code changes while it runs, this program stands in
+    // for the compiler.
+    if let Some(done) = ponko_cli::hot::stands_in() {
+        return done;
+    }
     let options = match parse(std::env::args().skip(1)) {
         Ok(options) => options,
         Err(text) => {
