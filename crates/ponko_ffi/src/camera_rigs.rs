@@ -1623,6 +1623,7 @@ unsafe fn filter_3d(filter: *const PonkoQueryFilterEx) -> Result<PonkoQueryFilte
         exclude: crate::PonkoExcluded::default(),
         groups: ponko_collision_groups_all(),
         sensors: false,
+        shots: false,
     };
     // SAFETY: a local with its header set.
     let status = unsafe { ponko_query_filter_ex_defaults(&mut defaults) };
@@ -1649,6 +1650,7 @@ unsafe fn physics_update(
         exclude: f.exclude.to_engine(),
         layers: crate::collision_layers::seen_from_c(f.groups),
         sensors: f.sensors,
+        shots: f.shots,
     };
     // SAFETY: forwarded caller contract.
     unsafe {
