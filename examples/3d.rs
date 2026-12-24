@@ -9,10 +9,9 @@
 //!   3 second warmup, prints the averages as JSON and quits (the same
 //!   measurement as the Unity version of this scene).
 //! - `RENDER_SCALE=0.5` draws the 3D view at that share of the window's
-//!   size; `UPSCALER=bilinear|temporal|metalfx-spatial|metalfx-temporal|fsr|dlss`
-//!   picks how it is brought up to the window (`temporal` turns TAA on;
-//!   the MetalFX ones are macOS only; `dlss` needs the `dlss` feature and
-//!   an RTX GPU, else FSR stands in). U cycles the upscalers.
+//!   size; `UPSCALER=temporal|bilinear` picks how it is brought up to the
+//!   window: rebuilt over several frames (the default) or stretched. U
+//!   switches between them.
 //! - `FRAME_GENERATION=1` shows a generated frame between each two drawn
 //!   ones where the GPU can (MetalFX on macOS 26 or later, else AMD's FSR
 //!   frame generation); with `BENCH_SECONDS` the JSON also says how many
@@ -21,7 +20,7 @@
 #[cfg(feature = "3d")]
 use ponko::d3::*;
 use ponko::prelude::*;
-use ponko::render::{AntiAliasing, GpuFeature, MaterialDesc, MeshData, ModelMaterial, Upscaler};
+use ponko::render::{MaterialDesc, MeshData, ModelMaterial, Upscaler};
 
 /// Turns around its own Y axis.
 #[derive(Component)]
@@ -53,15 +52,12 @@ fn orbit(ctx: &mut Ctx) {
         ctx.quit();
     }
     if ctx.input.key_pressed(Key::U) {
-        let next = match ctx.scene3d.post.upscaler {
-            Upscaler::Bilinear => Upscaler::Temporal,
-            Upscaler::Temporal => Upscaler::MetalFxSpatial,
-            Upscaler::MetalFxSpatial => Upscaler::MetalFxTemporal,
-            Upscaler::MetalFxTemporal => Upscaler::Fsr,
-            Upscaler::Fsr => Upscaler::Dlss,
-            _ => Upscaler::Bilinear,
+        let post = &mut ctx.scene3d.post;
+        post.upscaler = match post.upscaler {
+            Upscaler::Temporal => Upscaler::Bilinear,
+            _ => Upscaler::Temporal,
         };
-        use_upscaler(ctx, next);
+        println!("upscaler {:?} at render scale {}", post.upscaler, post.render_scale);
     }
     let drag = if ctx.input.mouse_down(MouseButton::Left) {
         ctx.input.mouse_delta()
@@ -154,46 +150,6 @@ fn bench(ctx: &mut Ctx) {
     }
 }
 
-/// `upscaler` from now on (TAA with the temporal one, which builds on it),
-/// printed with whether it can run here.
-fn use_upscaler(ctx: &mut Ctx, upscaler: Upscaler) {
-    let post = &mut ctx.scene3d.post;
-    post.upscaler = upscaler;
-    post.anti_aliasing = if upscaler == Upscaler::Temporal {
-        AntiAliasing::Taa
-    } else {
-        AntiAliasing::default()
-    };
-    let available = match upscaler {
-        Upscaler::MetalFxSpatial => ctx
-            .gfx
-            .gpu_capabilities()
-            .is_some_and(|c| c.available(GpuFeature::MetalFxSpatialUpscaling)),
-        Upscaler::MetalFxTemporal => ctx
-            .gfx
-            .gpu_capabilities()
-            .is_some_and(|c| c.available(GpuFeature::MetalFxTemporalUpscaling)),
-        Upscaler::Fsr => ctx
-            .gfx
-            .gpu_capabilities()
-            .is_some_and(|c| c.available(GpuFeature::FsrUpscaling)),
-        Upscaler::Dlss => ctx
-            .gfx
-            .gpu_capabilities()
-            .is_some_and(|c| c.available(GpuFeature::DlssSuperResolution)),
-        _ => true,
-    };
-    println!(
-        "upscaler {upscaler:?} at render scale {} ({})",
-        ctx.scene3d.post.render_scale,
-        if available {
-            "runs here"
-        } else {
-            "not available here: stretched"
-        }
-    );
-}
-
 /// `PIPELINE_CACHE=<folder>`: the pipeline cache is opened there before the
 /// scene is made and saved once the first frame is drawn, so the next
 /// launch builds its pipelines from it (Vulkan: the driver's cache;
@@ -229,16 +185,8 @@ fn main() {
         if std::env::var_os("FRAME_GENERATION").is_some() {
             ctx.gfx.set_frame_generation(true);
         }
-        if let Ok(name) = std::env::var("UPSCALER") {
-            let upscaler = match name.as_str() {
-                "temporal" => Upscaler::Temporal,
-                "metalfx-spatial" => Upscaler::MetalFxSpatial,
-                "metalfx-temporal" => Upscaler::MetalFxTemporal,
-                "fsr" => Upscaler::Fsr,
-                "dlss" => Upscaler::Dlss,
-                _ => Upscaler::Bilinear,
-            };
-            use_upscaler(ctx, upscaler);
+        if std::env::var("UPSCALER").is_ok_and(|name| name == "bilinear") {
+            ctx.scene3d.post.upscaler = Upscaler::Bilinear;
         }
         if let Some(seconds) = bench_seconds {
             ctx.world.insert_resource(Bench {

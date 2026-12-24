@@ -265,19 +265,14 @@ static void setup(PonkoCtx* ctx, void* user) {
         CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_BASELINE, PONKO_GPU_FEATURE_DECALS, &on) == PONKO_OK && !on);
         CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_DESKTOP, PONKO_GPU_FEATURE_GLOBAL_ILLUMINATION, &on) == PONKO_OK && on);
         CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_DESKTOP, PONKO_GPU_FEATURE_METALFX_SPATIAL_UPSCALING, &on) == PONKO_OK && !on);
-        CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_DESKTOP, PONKO_GPU_FEATURE_METALFX_TEMPORAL_UPSCALING, &on) == PONKO_OK && !on);
         CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_DESKTOP, PONKO_GPU_FEATURE_FRAME_GENERATION, &on) == PONKO_OK && on);
-        CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_WEBGL2, PONKO_GPU_FEATURE_FSR_UPSCALING, &on) == PONKO_OK && !on);
-        CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_BASELINE, PONKO_GPU_FEATURE_FSR_UPSCALING, &on) == PONKO_OK && on);
-        CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_DESKTOP, PONKO_GPU_FEATURE_DLSS_SUPER_RESOLUTION, &on) == PONKO_OK && !on);
-        CHECK(ponko_ctx_gpu_feature(ctx, PONKO_GPU_FEATURE_METALFX_SPATIAL_UPSCALING, &on) == PONKO_NOT_FOUND);
-        CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_DESKTOP, 18, &on) == PONKO_INVALID_ARGUMENT);
+        CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_DESKTOP, 14, &on) == PONKO_INVALID_ARGUMENT);
         CHECK(ponko_gpu_tier_report(PONKO_GPU_TIER_DESKTOP, NULL, 0, &len) == PONKO_OK);
         {
             char report[16384];
             CHECK(len < sizeof report);
             CHECK(ponko_gpu_tier_report(PONKO_GPU_TIER_DESKTOP, report, sizeof report, &len) == PONKO_OK);
-            CHECK(strstr(report, "\"fsr_upscaling\"") != NULL);
+            CHECK(strstr(report, "\"frame_generation\"") != NULL);
         }
         CHECK(ponko_graphics_quality_for_tier(PONKO_GPU_TIER_WEBGL2, &web) == PONKO_OK);
         CHECK(web.anti_aliasing == 1 && !web.ambient_occlusion && web.ssr == 0 && !web.gi && web.shadow_cascades == 2);
@@ -3444,16 +3439,16 @@ static void render_descriptors_setup(PonkoCtx* ctx, void* user) {
     post.ssr_thin_objects = false;
     CHECK(ponko_ctx_set_post_ex(ctx, &post) == PONKO_OK);
     /* Version 3: the upscaler. An unknown one is refused; a version 2 caller leaves it as it is. */
-    CHECK(back.upscaler == PONKO_UPSCALER_BILINEAR);
+    CHECK(back.upscaler == PONKO_UPSCALER_TEMPORAL);
     post.upscaler = 9;
     CHECK(ponko_ctx_set_post_ex(ctx, &post) == PONKO_INVALID_ARGUMENT);
-    post.upscaler = PONKO_UPSCALER_TEMPORAL;
+    post.upscaler = PONKO_UPSCALER_BILINEAR;
     CHECK(ponko_ctx_set_post_ex(ctx, &post) == PONKO_OK);
     PonkoPostEx v2 = {.struct_size = sizeof v2, .version = 2};
     CHECK(ponko_ctx_post_ex(ctx, &v2) == PONKO_OK && v2.upscaler == 0); /* not written */
     CHECK(ponko_ctx_set_post_ex(ctx, &v2) == PONKO_OK);
-    CHECK(ponko_ctx_post_ex(ctx, &back) == PONKO_OK && back.upscaler == PONKO_UPSCALER_TEMPORAL);
-    post.upscaler = PONKO_UPSCALER_BILINEAR;
+    CHECK(ponko_ctx_post_ex(ctx, &back) == PONKO_OK && back.upscaler == PONKO_UPSCALER_BILINEAR);
+    post.upscaler = PONKO_UPSCALER_TEMPORAL;
     CHECK(ponko_ctx_set_post_ex(ctx, &post) == PONKO_OK);
     /* Version 4: auto exposure, off by default. Out-of-range settings are refused; a version 3 caller
        leaves it as it is. */

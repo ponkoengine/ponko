@@ -353,20 +353,21 @@ impl Renderer3D {
                     .as_ref()
                     .is_some_and(|s| s.coarse_depth().is_some() != self.screen.ssr_thin)
                 || t.taa.is_some() != (self.screen.taa_on && !self.screen.upscale_on)
-                || t.upscaler.as_ref().map(|u| u.size)
-                    != (self.screen.upscale_on && !self.screen.platform_temporal).then_some(window)
+                || t.upscaler.as_ref().map(|u| u.size) != self.screen.upscale_on.then_some(window)
                 || t.velocity.is_some() != self.screen.velocity_on
-                || t.reactive.is_some() != self.screen.reactive_on
                 || t.depth_copy.is_some() != self.depth_copy.is_some()
                 || t.shafts.as_ref().map(|s| s.scale) != self.screen.shafts
                 || t.post.stale(&self.post, upscaled)
         })
     }
 
-    /// Points the reactive mask (when it is on) at this frame's scene copy
-    /// and lit frame, which the refraction copy may have just changed.
+    /// Points the reactive mask at this frame's scene copy and lit frame,
+    /// which the refraction copy may have just changed.
     pub(super) fn prepare_reactive_mask(&mut self, device: &wgpu::Device) {
         let taa = self.screen.taa_on;
+        if !self.masks_reactive() {
+            return;
+        }
         let Some(targets) = &mut self.targets else { return };
         let opaque = targets
             .refraction()
@@ -512,11 +513,6 @@ impl Renderer3D {
             .screen
             .velocity_on
             .then(|| taa::VelocityTargets::new(device, size, self.samples));
-        let reactive = self
-            .reactive_pass
-            .as_ref()
-            .filter(|_| self.screen.reactive_on)
-            .map(|p| p.mask(device, size));
         let taa = self
             .screen
             .taa
@@ -569,21 +565,35 @@ impl Renderer3D {
             )
         });
         let post = self.post.targets(device, size, upscaled, &hdr, &scene_view);
+        let reactive = self
+            .reactive_pass
+            .as_ref()
+            .filter(|_| self.screen.upscale_on)
+            .map(|p| p.mask(device, size));
         // The temporal upscaler reads the tone mapped frame the scaling
         // pass would have stretched.
         let upscaler = self
             .screen
             .taa
             .as_ref()
-            .filter(|_| self.screen.upscale_on && !self.screen.platform_temporal)
+            .filter(|_| self.screen.upscale_on)
             .zip(post.upscaled())
-            .map(|(t, input)| {
+            .zip(reactive.as_ref())
+            .map(|((t, input), mask)| {
+                // The picture so far, where the window's size is the same.
+                let kept = self
+                    .targets
+                    .as_ref()
+                    .and_then(|t| t.upscaler.as_ref())
+                    .filter(|u| u.size == window)
+                    .map(|u| u.histories());
                 t.upscale_targets(
                     device,
-                    window,
+                    (window, kept),
                     input,
                     velocity.as_ref().unwrap().velocity(),
                     &depth_read,
+                    &mask.view,
                 )
             });
         Targets {
@@ -634,8 +644,8 @@ pub struct Targets {
     pub taa: Option<crate::render::taa::TaaTargets>,
     #[doc(hidden)]
     pub velocity: Option<crate::render::taa::VelocityTargets>,
-    /// With a temporal platform upscaler: how much see-through surfaces
-    /// changed each pixel (`reactive.rs`).
+    /// With the temporal upscaler: how much see-through surfaces changed
+    /// each pixel (`reactive.rs`).
     pub(super) reactive: Option<super::reactive::ReactiveMask>,
     /// With the temporal upscaler: its window-sized histories (instead of
     /// `taa`).

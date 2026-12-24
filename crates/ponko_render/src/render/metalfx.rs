@@ -1,21 +1,14 @@
-//! Apple's MetalFX upscalers (`Upscaler::MetalFxSpatial`,
-//! `Upscaler::MetalFxTemporal`): the 3D frame, tone mapped at the render
-//! size, scaled to the window's size by the system's scaler instead of the
-//! engine's own stretch or temporal upscaler.
+//! Apple's MetalFX frame interpolation (`Window::frame_generation`): a
+//! picture between two drawn ones, made by the system from both, their
+//! motion and their depth.
 //!
 //! MetalFX works on Metal objects, so it records into a command buffer of
 //! its own (wgpu doesn't allow raw commands in an encoder that records wgpu
-//! ones), submitted between the 3D passes and the UI that goes on top. Its
-//! output is a texture the engine makes for it; one small pass copies that
-//! into the frame's output, where the UI is then drawn at full resolution.
+//! ones). A small pass before it writes each pixel's motion and depth in the
+//! form MetalFX takes (see [`MOTION_SHADER`]), from the frame's depth, its
+//! camera matrices and the moved models' own motion vectors.
 //!
-//! The temporal scaler also reads each pixel's motion and depth: a small
-//! pass before it writes both in the form MetalFX takes (see
-//! [`MOTION_SHADER`]), from the frame's depth, its camera matrices and the
-//! moved models' own motion vectors.
-//!
-//! Only macOS has it: everywhere else [`PlatformUpscale`] never runs, and
-//! the frame is stretched as with `Upscaler::Bilinear`.
+//! Only macOS has it: everywhere else [`PlatformFrameGen`] never runs.
 
 #[cfg(target_os = "macos")]
 mod macos;
@@ -24,27 +17,19 @@ mod macos;
 pub use macos::{INTERPOLATION_OUTPUT_USAGE, make_metal_texture, pixel_format};
 #[cfg(target_os = "macos")]
 #[doc(hidden)]
-pub use macos::{PlatformUpscale, interpolation_support, spatial_support, temporal_support};
+pub use macos::{PlatformFrameGen, interpolation_support};
 
 /// Stand-in where MetalFX doesn't exist: nothing is ever made or recorded.
 #[cfg(not(target_os = "macos"))]
 #[derive(Default)]
 #[doc(hidden)]
-pub struct PlatformUpscale;
+pub struct PlatformFrameGen;
 
 #[cfg(not(target_os = "macos"))]
-impl PlatformUpscale {
-    /// Never on: the frame is stretched as with `Upscaler::Bilinear`.
+impl PlatformFrameGen {
+    /// Never on.
     #[doc(hidden)]
-    pub fn prepare(
-        &mut self,
-        _: &wgpu::Device,
-        _: &wgpu::Queue,
-        _: Option<FrameInput<'_>>,
-        _: Option<MotionInput<'_>>,
-    ) -> bool {
-        false
-    }
+    pub fn prepare(&mut self, _: &wgpu::Device, _: &wgpu::Queue, _: Option<MotionInput<'_>>) {}
 
     /// Never on.
     #[doc(hidden)]
@@ -64,26 +49,11 @@ impl PlatformUpscale {
 
     /// Nothing to record.
     #[doc(hidden)]
-    pub fn record(&self, _: &wgpu::Device, _: &wgpu::TextureView, _: &mut Vec<wgpu::CommandBuffer>) {}
+    pub fn record(&self, _: &wgpu::Device, _: &mut Vec<wgpu::CommandBuffer>) {}
 
     /// Nothing held.
     #[doc(hidden)]
     pub fn tally_memory(&self, _: &mut crate::render::memory::MemoryTally) {}
-}
-
-/// Why the spatial scaler can't run here (`Err`), or `Ok`.
-#[cfg(not(target_os = "macos"))]
-#[doc(hidden)]
-pub fn spatial_support(_: &wgpu::Device) -> Result<(), &'static str> {
-    Err("MetalFX exists only on macOS")
-}
-
-/// Why the temporal scaler can't run here (`Err`), or the render scales
-/// it supports.
-#[cfg(not(target_os = "macos"))]
-#[doc(hidden)]
-pub fn temporal_support(_: &wgpu::Device) -> Result<(f32, f32), &'static str> {
-    Err("MetalFX exists only on macOS")
 }
 
 /// Why frame interpolation can't run here (`Err`), or `Ok`.
@@ -93,24 +63,7 @@ pub fn interpolation_support(_: &wgpu::Device) -> Result<(), &'static str> {
     Err("MetalFX frame interpolation exists only on macOS")
 }
 
-/// What the scaler reads and writes this frame.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-#[doc(hidden)]
-pub struct FrameInput<'a> {
-    /// The tone mapped frame at the render size.
-    pub input: &'a wgpu::Texture,
-    /// The window's size: the output's.
-    pub window: (u32, u32),
-    /// The format of the frame's output (the window's, or HDR output's
-    /// frame image).
-    pub output_format: wgpu::TextureFormat,
-    /// The temporal scaler (it reads this frame's [`MotionInput`]) or the
-    /// spatial one.
-    pub temporal: bool,
-}
-
-/// What the motion pass reads, for the temporal scaler and frame
-/// interpolation: the frame's depth and moved models' motion, and the
+/// What the motion pass reads: the frame's depth and moved models' motion, and the
 /// cameras the motion of the rest comes from.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[doc(hidden)]
@@ -129,10 +82,6 @@ pub struct MotionInput<'a> {
     pub jitter: [f32; 2],
     /// Drop the history (first frame, a camera cut, a teleport, a resize).
     pub reset: bool,
-    /// How much see-through surfaces changed each pixel, 0 to 1 (the
-    /// renderer's reactive mask, one 8-bit channel at the render size),
-    /// where the renderer makes one.
-    pub reactive: Option<&'a wgpu::Texture>,
 }
 
 /// The camera a frame was drawn with, as frame interpolation reads it.
@@ -164,26 +113,7 @@ pub struct InterpolateInput<'a> {
     pub reset: bool,
 }
 
-/// The pass copying the scaler's output into the frame's output, pixel for
-/// pixel (`textureLoad`, so no filtering and no format restrictions).
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-const COPY_SHADER: &str = r"
-@group(0) @binding(0) var source: texture_2d<f32>;
-
-@vertex
-fn vs_full(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
-    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
-    return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
-}
-
-@fragment
-fn fs_copy(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
-    return vec4<f32>(textureLoad(source, vec2<i32>(at.xy), 0).rgb, 1.0);
-}
-";
-
-/// The motion and depth the temporal scaler (and frame interpolation)
-/// read, one value per render pixel: where the pixel was in the last frame,
+/// The motion and depth frame interpolation reads, one value per render pixel: where the pixel was in the last frame,
 /// as `earlier - now` in UV (+y down; MetalFX's `motionVectorScale` is the
 /// render size, which makes that pixels), and the depth of its first
 /// sample. The camera's motion is worked out from the depth (homogeneous,
@@ -274,8 +204,7 @@ mod tests {
     }
 
     #[test]
-    fn the_copy_and_motion_shaders_parse_and_validate() {
-        validate(super::COPY_SHADER);
+    fn the_motion_shader_parses_and_validates() {
         validate(super::MOTION_SHADER);
     }
 

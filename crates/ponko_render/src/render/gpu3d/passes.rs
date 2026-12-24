@@ -132,7 +132,7 @@ pub enum Resource {
     VelocityColor,
     /// Motion vectors, resolved.
     Velocity,
-    /// How much each pixel changed under see-through surfaces: a temporal
+    /// How much each pixel changed under see-through surfaces: the temporal
     /// upscaler trusts its history less there (see `reactive.rs`).
     ReactiveMask,
     /// The light shafts' own pass's image (`LightShaftMode::Half` and
@@ -584,26 +584,20 @@ features! {
     /// Camera motion blur: it swaps the frame between the lit frame and
     /// the effects' scratch once more, as depth of field does.
     MOTION_BLUR = 55, "motion blur";
-    /// A platform upscaler scales the frame (`Upscaler::MetalFxSpatial`, or
-    /// `MetalFxTemporal`, which also reads the motion vectors and depth):
-    /// it records into a command buffer of its own, submitted right after
-    /// the frame's, which reads the tone mapped frame and writes the
-    /// output; the post pass marks the step for it.
-    PLATFORM_UPSCALE = 56, "platform upscale";
-    /// A temporal platform upscaler reads a reactive mask: the transparent
-    /// pass runs (with its scene copy, the opaque frame) and a step after
-    /// it compares the frame with that copy.
-    REACTIVE_MASK = 57, "reactive mask";
     /// The light shafts are marched in a pass of their own after the depth
     /// prepass (`LightShaftMode::Half` and `Quarter`), whose image every
     /// lit surface reads.
-    LIGHT_SHAFTS = 58, "light shafts";
+    LIGHT_SHAFTS = 56, "light shafts";
     /// Lines round everything solid (`Post::outline`), drawn over the
     /// opaque frame from its depth: the transparent pass runs for them.
-    OUTLINES = 59, "outlines";
-    /// Transparent surfaces read the scene: they get a copy of it with the
-    /// outlines on it.
-    OUTLINED_COPY = 60, "outlined scene copy";
+    OUTLINES = 57, "outlines";
+    /// Transparent surfaces read the scene, or the reactive mask is made
+    /// from it: they get a copy of it with the outlines on it.
+    OUTLINED_COPY = 58, "outlined scene copy";
+    /// The temporal upscaler reads a reactive mask: the frame draws
+    /// something see-through, in the transparent pass, and a step after it
+    /// compares the frame with the scene copy.
+    REACTIVE_MASK = 59, "reactive mask";
 }
 
 impl Features {
@@ -622,6 +616,8 @@ impl Features {
         (Features::TARGET_CAMERA_EFFECTS_ODD, Features::TARGET_CAMERA_EFFECTS),
         (Features::TARGET_MIPS, Features::VIEWS),
         (Features::REFRACTION_MIPS, Features::SPLIT),
+        (Features::REACTIVE_MASK, Features::SPLIT),
+        (Features::REACTIVE_MASK, Features::TEMPORAL_UPSCALE),
         (Features::VIEW_MODEL_SEE_THROUGH, Features::SPLIT),
         (Features::TARGET_CUTOUTS, Features::MSAA),
         (Features::CUTOUTS, Features::MSAA),
@@ -637,11 +633,8 @@ impl Features {
         (Features::TEMPORAL_UPSCALE, Features::UPSCALE),
         (Features::TEMPORAL_UPSCALE, Features::VELOCITY),
         (Features::MOTION_KEPT, Features::VELOCITY),
-        (Features::PLATFORM_UPSCALE, Features::UPSCALE),
-        (Features::REACTIVE_MASK, Features::SPLIT),
         (Features::OUTLINES, Features::SPLIT),
         (Features::OUTLINED_COPY, Features::OUTLINES),
-        (Features::REACTIVE_MASK, Features::PLATFORM_UPSCALE),
     ];
 
     /// No frame has both.
@@ -652,7 +645,6 @@ impl Features {
         (Features::TEMPORAL_UPSCALE, Features::TAA),
         (Features::TEMPORAL_UPSCALE, Features::FXAA),
         (Features::TEMPORAL_UPSCALE, Features::SMAA),
-        (Features::TEMPORAL_UPSCALE, Features::PLATFORM_UPSCALE),
         // The held items draw their motion over the motion pass's image.
         (Features::MOTION_KEPT, Features::VIEW_MODEL_MOTION),
     ];
@@ -1776,20 +1768,9 @@ pub(crate) const FRAME_PASSES: [Pass; 8] = [
                 "upscale",
                 When {
                     all: F::UPSCALE,
-                    none: F::TEMPORAL_UPSCALE.with(F::PLATFORM_UPSCALE),
+                    none: F::TEMPORAL_UPSCALE,
                 },
                 &[u(Upscaled, A::Sample), u(Output, A::Color)],
-            ),
-            step(
-                "platform upscale",
-                on(F::PLATFORM_UPSCALE),
-                &[
-                    u(Upscaled, A::Sample),
-                    u(Velocity, A::Sample).on(F::VELOCITY),
-                    u(SceneDepth, A::SampleMs).on(F::VELOCITY),
-                    u(ReactiveMask, A::Sample).on(F::REACTIVE_MASK),
-                    u(Output, A::Color),
-                ],
             ),
             step(
                 "temporal upscale",
@@ -1799,6 +1780,7 @@ pub(crate) const FRAME_PASSES: [Pass; 8] = [
                     u(UpscaleHistory, A::SamplePrevious),
                     u(Velocity, A::Sample),
                     u(SceneDepth, A::SampleMs),
+                    u(ReactiveMask, A::Sample).on(F::REACTIVE_MASK),
                     u(UpscaleHistory, A::Color),
                     u(Output, A::Color),
                 ],

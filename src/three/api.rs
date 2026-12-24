@@ -3476,9 +3476,12 @@ impl Ctx {
         let collect = COLLECT.begin();
         // Frame generation reads the moved models' motion too (to place them
         // half way between two frames).
-        let motion = self.scene3d.post.anti_aliasing == super::AntiAliasing::Taa
-            || (self.scene3d.post.ao_temporal && self.scene3d.post.ambient_occlusion.enabled)
-            || self.gfx.frame_generation();
+        let cap = self
+            .gfx
+            .renderer
+            .as_ref()
+            .map_or(1.0, crate::render::Renderer::window_render_scale_cap);
+        let motion = self.scene3d.post.reads_motion(cap) || self.gfx.frame_generation();
         // Held items in front of the camera as it is now, after every system.
         let view_model = self.scene3d.view_model;
         super::held_item::place_held_items(&mut self.world, &self.scene3d.camera, view_model.as_ref());
@@ -3559,6 +3562,7 @@ impl Ctx {
                 &mut self.gfx.frame3d,
                 &self.scene3d,
                 &skins,
+                cap,
             );
         } else {
             self.gfx.frame3d.window_views.clear();
@@ -3659,13 +3663,14 @@ fn precipitation_seen_by(
 /// Collects what each window view (`SceneSettings::views`) draws, each
 /// into a frame of its own: its camera's models (on its layers), lights
 /// and particles. The shadow maps, poses, probes and screen effects are
-/// the main frame's.
+/// the main frame's. `cap`: the largest render scale the window allows.
 pub(crate) fn collect_window_views(
     world: &mut ponko_ecs::World,
     assets: &super::Assets3D,
     main: &mut super::Frame3D,
     settings: &super::SceneSettings,
     skins: &super::SkinFrame,
+    cap: f32,
 ) {
     let mut frames = std::mem::take(&mut main.window_views);
     frames.resize_with(settings.views.len(), Default::default);
@@ -3677,8 +3682,7 @@ pub(crate) fn collect_window_views(
         frame.size_limit = main.size_limit;
         frame.lod = settings.lod;
         frame.lod_dt = main.lod_dt;
-        frame.motion.enabled =
-            post.anti_aliasing == super::AntiAliasing::Taa || (post.ao_temporal && post.ambient_occlusion.enabled);
+        frame.motion.enabled = post.reads_motion(cap);
         frame.occlusion = None;
         // The main frame's local light shadows (planned for every camera).
         frame.lights.share_shadows(&main.lights);

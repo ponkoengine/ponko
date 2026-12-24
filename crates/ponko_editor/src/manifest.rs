@@ -28,7 +28,6 @@ pub fn engine_features(manifest: &str) -> Option<BTreeSet<String>> {
         ("physics3d", "3d"),
         ("physics-determinism", "physics"),
         ("navmesh", "3d"),
-        ("dlss", "3d"),
     ] {
         if features.contains(feature) {
             features.insert(brings.to_string());

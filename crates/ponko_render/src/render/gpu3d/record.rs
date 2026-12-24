@@ -615,23 +615,11 @@ impl Renderer3D {
         }
         *self.parts.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = parts;
         let mut buffers: FrameBuffers = slots.into_iter().flatten().collect();
-        // The platform upscaler's command buffers go right after the
-        // frame's: they scale its tone mapped image into `view`.
-        if (self.platform_upscale_on || self.platform_upscale.motion_on()) && !self.extra {
-            let mut scaled = Vec::new();
-            self.platform_upscale.record(device, view, &mut scaled);
-            buffers.extend(scaled);
-        }
-        // FSR's passes, likewise after the frame's.
-        if self.fsr_on && !self.extra {
-            let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("fsr") });
-            self.fsr.record(&mut encoder, view);
-            buffers.push(encoder.finish());
-        }
-        // DLSS's, likewise.
-        #[cfg(feature = "dlss")]
-        if self.dlss_on && !self.extra {
-            self.dlss.record(device, view, &mut buffers);
+        // The motion and depth MetalFX's frame interpolator reads.
+        if self.platform_frame_gen.motion_on() && !self.extra {
+            let mut motion = Vec::new();
+            self.platform_frame_gen.record(device, &mut motion);
+            buffers.extend(motion);
         }
         buffers
     }
@@ -1143,7 +1131,7 @@ impl Renderer3D {
                                         || self.stencil.any()
                                         || self.screen.taa_on
                                         // The motion pass reads it after the frame.
-                                        || self.platform_upscale.motion_on()
+                                        || self.platform_frame_gen.motion_on()
                                         // AMD's frame generator reads it after the frame.
                                         || self.frame_generation
                                         || !self.effects.frame.is_empty()
@@ -1210,7 +1198,7 @@ impl Renderer3D {
                     }
                     if self.outlines_on() {
                         self.record_outlines(encoder, targets, time("outlines"));
-                        if self.reads_scene_copy() {
+                        if self.copies_outlines() {
                             passes::mark("outlined scene copy");
                             encoder.copy_texture_to_texture(lit.as_image_copy(), copy.as_image_copy(), lit.size());
                         }
@@ -1267,11 +1255,7 @@ impl Renderer3D {
                     if held_own_pass {
                         self.record_view_model_see_through(encoder, targets, time, textures);
                     }
-                    if let Some(mask) = targets
-                        .reactive
-                        .as_ref()
-                        .filter(|_| (self.platform_upscale_on || self.fsr_on || self.dlss_on) && !self.extra)
-                    {
+                    if let Some(mask) = targets.reactive.as_ref().filter(|_| self.masks_reactive()) {
                         passes::mark("reactive mask");
                         mask.record(encoder, time("reactive mask"));
                     }
@@ -1666,13 +1650,23 @@ impl Renderer3D {
     /// Whether see-through surfaces and particles get a pass of their own
     /// after the opaque one, which binds the scene's color and depth: when
     /// a transparent surface reads the scene behind it, or a soft particle
-    /// its depth.
+    /// its depth. With the temporal upscaler always, for its reactive mask.
     #[doc(hidden)]
     pub fn splits_transparent(&self) -> bool {
-        self.reads_scene_copy()
-            || self.outlines_on()
-            || self.particles.soft()
-            || (self.screen.reactive_on && !self.extra)
+        self.reads_scene_copy() || self.outlines_on() || self.particles.soft() || self.masks_reactive()
+    }
+
+    /// Whether this frame makes the temporal upscaler's reactive mask: it
+    /// draws something see-through (`reactive.rs`).
+    pub(super) fn masks_reactive(&self) -> bool {
+        self.screen.upscale_on && !self.lists.see_through.is_empty()
+    }
+
+    /// Whether the scene copy is made again with the outlines on it: for
+    /// see-through surfaces that show it, and so that the reactive mask
+    /// doesn't take the lines for one.
+    pub(super) fn copies_outlines(&self) -> bool {
+        self.reads_scene_copy() || self.masks_reactive()
     }
 
     /// Whether a see-through surface shows what is behind it.

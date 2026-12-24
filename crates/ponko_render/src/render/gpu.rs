@@ -240,9 +240,6 @@ pub struct Renderer {
     upload_timer: Option<super::upload_timer::UploadTimer>,
     /// What this GPU can do and the fallbacks used (fixed once opened).
     capabilities: super::GpuCapabilities,
-    /// The render scales MetalFX's temporal scaler takes on this GPU
-    /// (fixed once opened).
-    metalfx_temporal_render_scale: Option<super::RenderScaleRange>,
     /// Draw frames the window can't take into `hidden_target` instead of
     /// skipping them (benchmarks).
     draw_hidden: bool,
@@ -816,12 +813,6 @@ impl Renderer {
         &self.capabilities
     }
 
-    /// The render scales MetalFX's temporal scaler takes on this GPU;
-    /// `None` where it can't run.
-    pub fn metalfx_temporal_render_scale(&self) -> Option<super::RenderScaleRange> {
-        self.metalfx_temporal_render_scale
-    }
-
     /// Read the last collected GPU quality sample before scene preparation.
     #[cfg(feature = "3d")]
     #[doc(hidden)]
@@ -951,58 +942,25 @@ impl Renderer {
             // A test takes one of the places GPU tests share (render_test_support).
             #[cfg(all(any(test, feature = "test-support"), feature = "window", feature = "3d"))]
             crate::render::render_test_support::take_gpu_place();
-            // Feature `dlss`: Vulkan, with the instance and device
-            // extensions NVIDIA's NGX asks for, where Vulkan is among the
-            // backends asked for (see `dlss.rs`); else as usual.
-            #[cfg(all(feature = "dlss", windows))]
-            let mut with_ngx = None;
-            #[cfg(all(feature = "dlss", windows))]
-            if let Some(instance) = crate::render::dlss::vulkan_instance()
-                && let Ok(surface) = instance.create_surface(window.clone())
-                && let Ok(adapter) = instance
+            let mut descriptor = wgpu::InstanceDescriptor::new_with_display_handle_from_env(Box::new(display));
+            // Direct3D 12: DXC wherever one is found (see `dx12_compiler`).
+            descriptor.backend_options = super::dx12_compiler::backend_options();
+            let instance = wgpu::Instance::new(descriptor);
+            let surface = startup::result(instance.create_surface(window.clone()), startup::Step::Surface)?;
+            let adapter = startup::result(
+                instance
                     .request_adapter(&wgpu::RequestAdapterOptions {
                         power_preference: wgpu::PowerPreference::HighPerformance,
                         compatible_surface: Some(&surface),
                         ..Default::default()
                     })
-                    .await
-            {
-                with_ngx = Some((instance, surface, adapter));
-            }
-            #[cfg(not(all(feature = "dlss", windows)))]
-            let with_ngx: Option<(wgpu::Instance, wgpu::Surface<'static>, wgpu::Adapter)> = None;
-            let (instance, surface, adapter) = match with_ngx {
-                Some(opened) => opened,
-                None => {
-                    let mut descriptor = wgpu::InstanceDescriptor::new_with_display_handle_from_env(Box::new(display));
-                    // Direct3D 12: DXC wherever one is found (see `dx12_compiler`).
-                    descriptor.backend_options = super::dx12_compiler::backend_options();
-                    let instance = wgpu::Instance::new(descriptor);
-                    let surface = startup::result(instance.create_surface(window.clone()), startup::Step::Surface)?;
-                    let adapter = startup::result(
-                        instance
-                            .request_adapter(&wgpu::RequestAdapterOptions {
-                                power_preference: wgpu::PowerPreference::HighPerformance,
-                                compatible_surface: Some(&surface),
-                                ..Default::default()
-                            })
-                            .await,
-                        startup::Step::Adapter,
-                    )?;
-                    (instance, surface, adapter)
-                }
-            };
-            #[cfg(all(feature = "dlss", windows))]
-            let with_ngx = crate::render::dlss::request_vulkan_device(&adapter, &device_descriptor(&adapter));
-            #[cfg(not(all(feature = "dlss", windows)))]
-            let with_ngx: Option<Result<(wgpu::Device, wgpu::Queue), wgpu::RequestDeviceError>> = None;
-            let (device, queue) = match with_ngx {
-                Some(opened) => startup::result(opened, startup::Step::Device)?,
-                None => startup::result(
-                    adapter.request_device(&device_descriptor(&adapter)).await,
-                    startup::Step::Device,
-                )?,
-            };
+                    .await,
+                startup::Step::Adapter,
+            )?;
+            let (device, queue) = startup::result(
+                adapter.request_device(&device_descriptor(&adapter)).await,
+                startup::Step::Device,
+            )?;
             (instance, surface, adapter, device, queue)
         };
         #[cfg(windows)]
@@ -1484,7 +1442,6 @@ impl Renderer {
         image_view_formats: &'static [wgpu::TextureFormat],
         #[cfg(feature = "3d")] settings: Render3DSettings,
     ) -> Self {
-        let metalfx_temporal_render_scale = super::capabilities::metalfx_temporal_render_scale(&device);
         let compile_hold = (device.adapter_info().backend == wgpu::Backend::BrowserWebGpu).then(Default::default);
         // The sRGB view where the window's format is sRGB or it may be
         // viewed as sRGB; else its own format.
@@ -1656,7 +1613,6 @@ impl Renderer {
             dx12_shaders: None,
             gpu_timing_pinned: false,
             upload_timer,
-            metalfx_temporal_render_scale,
             capabilities,
             draw_hidden: false,
             only_hidden: false,
@@ -2834,6 +2790,14 @@ impl Renderer {
     #[doc(hidden)]
     pub fn follow_window_render_scale(&mut self, cap: impl FnOnce(UVec2) -> f32) {
         self.window_render_scale_cap = cap(UVec2::new(self.config.width, self.config.height));
+    }
+
+    /// The largest render scale the window allows (1 without a native pixel
+    /// cap).
+    #[cfg(feature = "3d")]
+    #[doc(hidden)]
+    pub fn window_render_scale_cap(&self) -> f32 {
+        self.window_render_scale_cap
     }
 
     #[cfg(feature = "3d")]

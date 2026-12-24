@@ -110,9 +110,9 @@ pub mod pipeline_cache;
 #[doc(hidden)]
 pub mod post;
 mod prepare;
-mod reactive;
 #[doc(hidden)]
-pub mod record;
+pub mod reactive;
+mod record;
 #[doc(hidden)]
 pub mod resources;
 #[cfg(any(test, feature = "test-support"))]
@@ -585,11 +585,9 @@ pub struct Renderer3D {
     /// Window-wide display factor, shared by split-screen views.
     #[doc(hidden)]
     pub window_render_scale_cap: f32,
-    /// The platform upscaler (`Upscaler::MetalFxSpatial`, see
-    /// `metalfx.rs`): the main frame's only, made when first on.
-    platform_upscale: crate::render::metalfx::PlatformUpscale,
-    /// Whether it scales this frame (instead of the post chain's stretch).
-    platform_upscale_on: bool,
+    /// MetalFX's frame interpolator (see `metalfx.rs`): the main frame's
+    /// only, made when first on.
+    platform_frame_gen: crate::render::metalfx::PlatformFrameGen,
     /// Whether the window generates frames between drawn ones (set by the
     /// window renderer before `prepare`): the frame then has motion vectors
     /// and the motion pass writes the motion and depth the generator reads.
@@ -603,19 +601,9 @@ pub struct Renderer3D {
     generation_cameras: (Mat4, Mat4, Mat4, (f32, f32)),
     /// AMD FSR frame generation (`fsr_fg.rs`), where MetalFX's isn't.
     fsr_frame_gen: crate::render::fsr_fg::FsrFrameGen,
-    /// The reactive mask's pipeline (`reactive.rs`), made when a temporal
-    /// platform upscaler first runs.
+    /// The reactive mask's pipeline (`reactive.rs`), made when the temporal
+    /// upscaler first runs.
     reactive_pass: Option<reactive::ReactivePass>,
-    /// AMD FSR 3.1 (`Upscaler::Fsr`, see `fsr.rs`): made when first on.
-    fsr: crate::render::fsr::Fsr,
-    /// Whether FSR upscales this frame (as the platform upscaler would).
-    fsr_on: bool,
-    /// NVIDIA DLSS (`Upscaler::Dlss`, feature `dlss`, see `dlss.rs`): NGX
-    /// started when first asked for.
-    #[cfg(feature = "dlss")]
-    dlss: crate::render::dlss::Dlss,
-    /// Whether DLSS upscales this frame.
-    dlss_on: bool,
     /// The frame's small buffer writes, gathered and uploaded by `prepare`
     /// (see `traffic::WriteBatch`); `draw` records their copies into place
     /// first (or the next `prepare` does, if the frame wasn't drawn).
@@ -1360,14 +1348,8 @@ impl Renderer3D {
             view_model: None,
             extra: false,
             window_render_scale_cap: 1.0,
-            platform_upscale: Default::default(),
+            platform_frame_gen: Default::default(),
             reactive_pass: None,
-            fsr: Default::default(),
-            fsr_on: false,
-            #[cfg(feature = "dlss")]
-            dlss: Default::default(),
-            dlss_on: false,
-            platform_upscale_on: false,
             frame_generation: false,
             generation_camera: Default::default(),
             generation_reset: true,
@@ -2027,10 +2009,7 @@ impl Renderer3D {
     pub fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
         use crate::render::memory::MemoryClass as C;
         self.shadows.tally_memory(t);
-        self.platform_upscale.tally_memory(t);
-        self.fsr.tally_memory(t);
-        #[cfg(feature = "dlss")]
-        self.dlss.tally_memory(t);
+        self.platform_frame_gen.tally_memory(t);
         self.fsr_frame_gen.tally_memory(t);
         if let Some(gi) = &self.gi {
             gi.tally_memory(t);
@@ -2683,33 +2662,6 @@ impl Renderer3D {
         self.targets.as_ref().is_some_and(|t| t.post.scales_output())
     }
 
-    /// Whether FSR (`Upscaler::Fsr`) scales this frame (test hook).
-    #[cfg(any(test, feature = "test-support"))]
-    #[doc(hidden)]
-    pub fn upscales_with_fsr(&self) -> bool {
-        self.fsr_on
-    }
-
-    /// Whether DLSS can upscale on `device` (`Upscaler::Dlss`; FSR stands in
-    /// where it can't).
-    pub(super) fn dlss_usable(&mut self, device: &wgpu::Device) -> bool {
-        #[cfg(feature = "dlss")]
-        return self.dlss.usable(device);
-        #[cfg(not(feature = "dlss"))]
-        {
-            let _ = device;
-            false
-        }
-    }
-
-    /// Whether the engine's own temporal upscaler (not the platform's)
-    /// scales this frame (test hook).
-    #[cfg(any(test, feature = "test-support"))]
-    #[doc(hidden)]
-    pub fn upscales_temporally_with_the_engine(&self) -> bool {
-        self.screen.upscale_on && !self.screen.platform_temporal
-    }
-
     /// Asks for (or stops) the motion and depth frame generation reads,
     /// from the next `prepare` on.
     #[doc(hidden)]
@@ -2765,7 +2717,7 @@ impl Renderer3D {
             delta_time,
             reset: self.generation_reset,
         };
-        self.platform_upscale.interpolate(device, &input)
+        self.platform_frame_gen.interpolate(device, &input)
     }
 
     /// Frame generation's GPU time per generated frame (ms) since the last
@@ -2775,7 +2727,7 @@ impl Renderer3D {
         if fsr.1 > 0 {
             return fsr;
         }
-        self.platform_upscale.take_interpolation_gpu()
+        self.platform_frame_gen.take_interpolation_gpu()
     }
 
     /// After the frame generator's commands were submitted (its GPU time is
@@ -2783,14 +2735,6 @@ impl Renderer3D {
     #[doc(hidden)]
     pub fn generation_submitted(&self) {
         self.fsr_frame_gen.submitted();
-    }
-
-    /// Whether the platform upscaler (`Upscaler::MetalFxSpatial`) scales
-    /// this frame (test hook).
-    #[cfg(any(test, feature = "test-support"))]
-    #[doc(hidden)]
-    pub fn upscales_on_the_platform(&self) -> bool {
-        self.platform_upscale_on
     }
 
     /// Whether the temporal upscaler scales this frame, with its histories

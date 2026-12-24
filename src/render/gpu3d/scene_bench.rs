@@ -1556,8 +1556,7 @@ impl SceneBench {
     /// the shadow maps see.
     fn collect(&mut self) -> SkyLight {
         let ctx = &mut self.ctx;
-        let motion = ctx.scene3d.post.anti_aliasing == crate::render::AntiAliasing::Taa
-            || (ctx.scene3d.post.ao_temporal && ctx.scene3d.post.ambient_occlusion.enabled);
+        let motion = ctx.scene3d.post.reads_motion(1.0);
         let mut skins = std::mem::take(&mut ctx.gfx.frame3d.skins);
         skins.motion = motion;
         crate::three::joints::pose_skeletons(&mut ctx.world, &mut skins, &ctx.gfx.assets3d);
@@ -1585,7 +1584,14 @@ impl SceneBench {
             &ctx.scene3d.lighting,
         );
         if !ctx.scene3d.views.is_empty() {
-            crate::three::api::collect_window_views(&mut ctx.world, &ctx.gfx.assets3d, frame, &ctx.scene3d, &skins);
+            crate::three::api::collect_window_views(
+                &mut ctx.world,
+                &ctx.gfx.assets3d,
+                frame,
+                &ctx.scene3d,
+                &skins,
+                1.0,
+            );
         }
         let frame = &mut ctx.gfx.frame3d;
         frame.skins = skins;

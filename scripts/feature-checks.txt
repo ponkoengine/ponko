@@ -16,7 +16,6 @@ ponko_bench/rapier-parallel test Only turns on rapier2d's own feature for the sc
 ponko_bench/rapier-simd8 test As ponko_bench/rapier-parallel
 ponko_render/compressed-textures clippy As ponko/compressed-textures, which turns it on: its clippy line builds both crates
 ponko_render/compressed-textures test As ponko/compressed-textures: the files it reads are loaded by the engine's tests
-ponko_render/dlss clippy As ponko/dlss, which turns it on
 ponko_render/gpu-tests clippy As ponko/gpu-tests, which turns it on
 ponko_render/mesh-simplify clippy As ponko/mesh-simplify, which turns it on
 ponko_render/mesh-simplify test As ponko/mesh-simplify: tests/mesh_simplify.rs simplifies the meshes

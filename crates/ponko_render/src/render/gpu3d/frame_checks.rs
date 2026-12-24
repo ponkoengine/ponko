@@ -313,7 +313,7 @@ impl Renderer3D {
             Features::REFRACTION_MIPS.only_if(targets.refraction().is_some()),
             Features::SPLIT.only_if(has(|p| matches!(p, Part::Transparent))),
             Features::OUTLINES.only_if(self.outlines_on()),
-            Features::OUTLINED_COPY.only_if(self.outlines_on() && self.reads_scene_copy()),
+            Features::OUTLINED_COPY.only_if(self.outlines_on() && self.copies_outlines()),
             Features::VIEW_MODEL_SEE_THROUGH.only_if(self.view_model_see_through_pass()),
             Features::DEPTH_COPY.only_if(targets.depth_copy.is_some()),
             Features::TAA.only_if(self.screen.taa_on && self.screen.taa.is_some() && targets.taa.is_some()),
@@ -323,18 +323,7 @@ impl Renderer3D {
                     && targets.upscaler.is_some()
                     && targets.post.upscaled().is_some(),
             ),
-            Features::PLATFORM_UPSCALE.only_if(
-                (self.platform_upscale_on || self.fsr_on || self.dlss_on)
-                    && !self.extra
-                    && targets.post.upscaled().is_some(),
-            ),
-            Features::REACTIVE_MASK.only_if(
-                (self.platform_upscale_on || self.fsr_on || self.dlss_on)
-                    && !self.extra
-                    && targets.post.upscaled().is_some()
-                    && targets.reactive.is_some()
-                    && has(|p| matches!(p, Part::Transparent)),
-            ),
+            Features::REACTIVE_MASK.only_if(self.masks_reactive() && targets.reactive.is_some()),
             Features::TARGET_EFFECTS.only_if(!self.effects.target_frame.is_empty()),
             Features::EFFECTS.only_if(effects >= 1),
             Features::EFFECTS_BACK.only_if(effects >= 2),
@@ -370,7 +359,6 @@ impl Renderer3D {
                 targets.refraction().map_or(&targets.scene_texture, |r| &r.texture),
             )),
             targets.refraction().map(|r| (Resource::RefractionMips, &r.texture)),
-            targets.reactive.as_ref().map(|r| (Resource::ReactiveMask, &r.texture)),
             Some(view(Resource::EffectScratch, &targets.scene_view)),
             Some(view(Resource::BloomMips, targets.post.bloom_image())),
             self.post
@@ -381,6 +369,7 @@ impl Renderer3D {
                 .map(|m| view(Resource::ExposureState, m.images().1)),
             Some((Resource::SkyTexture, &self.sky_texture)),
             targets.taa.as_ref().map(|t| (Resource::TaaInput, &t.input)),
+            targets.reactive.as_ref().map(|r| (Resource::ReactiveMask, &r.texture)),
             targets
                 .velocity
                 .as_ref()

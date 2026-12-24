@@ -41,10 +41,8 @@ struct FrameView {
     /// Whether ambient occlusion is on, and the contact shadows' length (0: off).
     ao_on: bool,
     contact: f32,
-    /// The camera's near and far planes, and the seconds since the last
-    /// frame (for FSR).
+    /// The camera's near and far planes.
     planes: (f32, f32),
-    delta_time: f32,
 }
 
 impl Renderer3D {
@@ -117,22 +115,6 @@ impl Renderer3D {
             lut,
             size: window,
         } = input;
-        // DLSS where it can't run: FSR upscales instead.
-        let fsr_post;
-        let fsr_scene;
-        let scene = if scene.post.upscaler == crate::render::Upscaler::Dlss && !self.dlss_usable(device) {
-            fsr_post = crate::d3::Post {
-                upscaler: crate::render::Upscaler::Fsr,
-                ..*scene.post
-            };
-            fsr_scene = Scene3D {
-                post: &fsr_post,
-                ..*scene
-            };
-            &fsr_scene
-        } else {
-            scene
-        };
         // Large pixels: nothing that blends them with their neighbours or
         // with the last frame.
         let retro_post;
@@ -210,7 +192,7 @@ impl Renderer3D {
             crate::profile_scope!("render/prepare/targets");
             self.prepare_targets(device, &view, rebuild);
         }
-        self.prepare_platform_upscale(device, queue, scene.post, &view, previous_view_proj);
+        self.prepare_frame_generation(device, queue, &view, previous_view_proj, rebuild);
         self.settle_stencil_pass(device);
         self.advance_history(queue, scene, &view, previous_view_proj);
         {
@@ -464,146 +446,36 @@ impl Renderer3D {
         self.prepare_reactive_mask(device);
     }
 
-    /// Step 10b: the platform upscaler (`Upscaler::MetalFxSpatial` or
-    /// `MetalFxTemporal`), made or kept for this frame's sizes when it is
-    /// asked for and the frame is drawn below the window's size; otherwise
-    /// (or where it can't run) the post chain stretches the frame. The
-    /// temporal one also reads the frame's depth and motion, and drops its
-    /// history whenever TAA's would be (no camera of the last frame).
-    fn prepare_platform_upscale(
+    /// Step 10b: what frame generation reads of this frame (the cameras,
+    /// whether it follows the last frame) and, for MetalFX's interpolator,
+    /// the motion and depth images made from it.
+    fn prepare_frame_generation(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        post: &crate::d3::Post,
         view: &FrameView,
         previous: Mat4,
+        rebuilt: bool,
     ) {
-        let spatial =
-            post.upscaler == crate::render::Upscaler::MetalFxSpatial && view.upscaled && !self.screen.upscale_on;
-        let platform_temporal = self.screen.platform_temporal && self.screen.upscale_on;
-        let fsr = platform_temporal && post.upscaler == crate::render::Upscaler::Fsr;
-        let dlss = platform_temporal && post.upscaler == crate::render::Upscaler::Dlss;
-        let temporal = platform_temporal && !fsr && !dlss;
-        self.prepare_dlss(device, queue, view, previous, dlss);
-        if !self.prepare_fsr(device, queue, view, previous, fsr) && fsr {
-            // FSR couldn't run: the engine's temporal upscaler takes over
-            // from the next frame.
-            self.screen.platform_temporal_range = Some((crate::render::Upscaler::Fsr, None));
-        }
-        let reset = self.history.previous.is_none();
+        let reset = self.history.previous.is_none() || rebuilt;
         self.generation_reset = reset;
         self.generation_cameras = (view.view_proj, view.unjittered, previous, view.planes);
-        let Some(targets) = self.targets.as_ref().filter(|_| !self.extra) else {
-            self.platform_upscale_on = self.platform_upscale.prepare(device, queue, None, None);
-            return;
-        };
-        // The motion and depth the temporal scaler and frame generation read.
-        let motion = targets
-            .velocity
+        let motion = self
+            .targets
             .as_ref()
-            .filter(|_| temporal || self.frame_generation)
-            .map(|velocity| crate::render::metalfx::MotionInput {
-                depth: &targets.depth_read,
-                velocity: velocity.velocity(),
-                jittered: view.view_proj,
-                current: view.unjittered,
-                previous,
-                jitter: view.jitter,
-                reset,
-                reactive: targets.reactive.as_ref().filter(|_| temporal).map(|r| &r.texture),
-            });
-        let input = targets
-            .post
-            .upscaled()
-            .filter(|_| spatial || temporal)
-            .map(|v| v.texture().clone());
-        let frame = input.as_ref().map(|input| crate::render::metalfx::FrameInput {
-            input,
-            window: view.window,
-            output_format: self.post.output_format(),
-            temporal,
-        });
-        let asked_temporal = temporal;
-        self.platform_upscale_on = self.platform_upscale.prepare(device, queue, frame, motion);
-        if asked_temporal && !self.platform_upscale_on {
-            // MetalFX couldn't start (reason printed): the engine's temporal
-            // upscaler takes over from the next frame.
-            self.screen.platform_temporal_range = Some((crate::render::Upscaler::MetalFxTemporal, None));
-        }
-    }
-
-    /// DLSS's frame (`Upscaler::Dlss`, see `dlss.rs`), when it is `wanted`:
-    /// the same inputs as FSR. Where DLSS refuses the frame it gives up,
-    /// and FSR upscales from the next frame on (see `prepare_frame`).
-    fn prepare_dlss(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        view: &FrameView,
-        previous: Mat4,
-        wanted: bool,
-    ) {
-        #[cfg(feature = "dlss")]
-        {
-            let targets = self.targets.as_ref().filter(|_| wanted && !self.extra);
-            let input = targets.and_then(|t| {
-                Some(crate::render::dlss::DlssInput {
-                    color: t.post.upscaled()?.texture(),
+            .filter(|_| self.frame_generation && !self.extra)
+            .and_then(|t| {
+                Some(crate::render::metalfx::MotionInput {
                     depth: &t.depth_read,
                     velocity: t.velocity.as_ref()?.velocity(),
-                    window: view.window,
-                    output_format: self.post.output_format(),
                     jittered: view.view_proj,
                     current: view.unjittered,
                     previous,
                     jitter: view.jitter,
-                    delta_time: view.delta_time,
-                    reset: self.history.previous.is_none(),
+                    reset,
                 })
             });
-            self.dlss_on = self.dlss.prepare(device, queue, input.as_ref());
-        }
-        #[cfg(not(feature = "dlss"))]
-        {
-            let _ = (device, queue, view, previous, wanted);
-            self.dlss_on = false;
-        }
-    }
-
-    /// FSR's frame (`Upscaler::Fsr`, see `fsr.rs`), when it is `wanted`:
-    /// the same inputs as the platform's temporal upscaler. Returns whether
-    /// it upscales this frame.
-    fn prepare_fsr(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        view: &FrameView,
-        previous: Mat4,
-        wanted: bool,
-    ) -> bool {
-        let targets = self.targets.as_ref().filter(|_| wanted && !self.extra);
-        let input = targets.and_then(|t| {
-            let color = t.post.upscaled()?.texture();
-            let velocity = t.velocity.as_ref()?.velocity();
-            Some(crate::render::fsr::FsrInput {
-                color,
-                depth: &t.depth_read,
-                velocity,
-                reactive: t.reactive.as_ref().map(|r| &r.view),
-                window: view.window,
-                output_format: self.post.output_format(),
-                jittered: view.view_proj,
-                current: view.unjittered,
-                previous,
-                jitter: view.jitter,
-                jitter_phases: crate::render::taa::jitter_phases(view.size.0 as f32 / view.window.0.max(1) as f32),
-                planes: view.planes,
-                delta_time: view.delta_time,
-                reset: self.history.previous.is_none(),
-            })
-        });
-        self.fsr_on = self.fsr.prepare(device, queue, input.as_ref());
-        self.fsr_on
+        self.platform_frame_gen.prepare(device, queue, motion);
     }
 
     /// Step 11: what occlusion culling takes from this frame: the count of
@@ -701,70 +573,27 @@ impl Renderer3D {
         }
         self.post
             .prepare_depth_of_field(device, &self.scene_layout, self.samples, self.float_depth);
-        // The platform's temporal upscaler (MetalFX) where it runs at this
-        // scale: it brings TAA's jitter and motion with it and replaces the
-        // chain's antialiasing. Where it can't, the engine's temporal
-        // upscaler stands in.
+        // The temporal upscaler, where the device can run it, brings TAA's
+        // jitter and motion with it and is the frame's antialiasing. Where
+        // it can't, the frame is stretched after the asked antialiasing.
         let smaller = size.0 < window.0 || size.1 < window.1;
-        use crate::render::Upscaler;
-        let platform_asked = matches!(
-            post.upscaler,
-            Upscaler::MetalFxTemporal | Upscaler::Fsr | Upscaler::Dlss
-        ) && smaller
-            && !self.extra;
-        let range = if platform_asked {
-            if self
-                .screen
-                .platform_temporal_range
-                .is_none_or(|(u, _)| u != post.upscaler)
-            {
-                // Output-to-input factors the upscaler takes.
-                let range = match post.upscaler {
-                    Upscaler::Fsr | Upscaler::Dlss => crate::render::fsr::support(device).ok().map(|()| {
-                        let (low, high) = crate::render::fsr::RENDER_SCALE_RANGE;
-                        (1.0 / high, 1.0 / low)
-                    }),
-                    _ => crate::render::metalfx::temporal_support(device).ok(),
-                };
-                self.screen.platform_temporal_range = Some((post.upscaler, range));
-            }
-            self.screen.platform_temporal_range.and_then(|(_, r)| r)
-        } else {
-            None
-        };
-        let scale = window.0 as f32 / size.0.max(1) as f32;
-        let in_range = if matches!(post.upscaler, Upscaler::Fsr | Upscaler::Dlss) {
-            // FSR's own check, which counts a third of the window rounded
-            // down as in range (DLSS's quality modes span the same factors;
-            // it checks the exact sizes NGX takes itself).
-            range.is_some() && crate::render::fsr::takes(window.0, size.0)
-        } else {
-            range.is_some_and(|(low, high)| (low - 1e-3..=high + 1e-3).contains(&scale))
-        };
-        self.screen.platform_temporal = self.screen.taa_supported && in_range;
-        let temporal_asked = post.upscaler == crate::render::Upscaler::Temporal || platform_asked;
-        self.screen.taa_on =
-            (post.anti_aliasing == crate::render::AntiAliasing::Taa || platform_asked) && self.screen.taa_supported;
-        if platform_asked && self.screen.taa_on {
+        self.screen.upscale_on =
+            post.upscaler == crate::render::Upscaler::Temporal && smaller && self.screen.taa_supported;
+        if self.screen.upscale_on {
             self.post.leave_antialiasing_to_the_upscaler();
         }
+        self.screen.taa_on = self.screen.upscale_on
+            || (post.anti_aliasing == crate::render::AntiAliasing::Taa && self.screen.taa_supported);
         if self.screen.taa_on && self.screen.taa.is_none() {
             self.screen.taa = Some(Taa::new(device, self.samples));
         }
-        // The temporal upscaler stands in for the resolve when the scene is
-        // drawn smaller than the window.
-        self.screen.upscale_on = self.screen.taa_on && temporal_asked && smaller;
-        // The temporal upscaler that replaces the engine's (MetalFX, FSR)
-        // reads a reactive mask.
-        self.screen.reactive_on = self.screen.platform_temporal && self.screen.upscale_on && !self.extra;
-        if self.screen.reactive_on && self.reactive_pass.is_none() {
-            self.reactive_pass = Some(super::reactive::ReactivePass::new(device));
-        }
         if self.screen.upscale_on
-            && !self.screen.platform_temporal
             && let Some(taa) = &mut self.screen.taa
         {
             taa.prepare_upscale(device, self.post.output_format());
+            if self.reactive_pass.is_none() {
+                self.reactive_pass = Some(super::reactive::ReactivePass::new(device));
+            }
         }
         // The camera the frame is drawn with: jittered by a sub-pixel amount
         // with TAA (depth, GTAO and particles all use it), and the one that
@@ -878,7 +707,6 @@ impl Renderer3D {
             ao_on,
             contact,
             planes,
-            delta_time: frame.lod_dt.unwrap_or(scene.time.1),
         }
     }
 
@@ -1004,9 +832,22 @@ impl Renderer3D {
         // Temporal history: one decision for every effect that reuses the
         // last frame (see `HistoryReset`), made before any of them prepares.
         let rebuild = self.targets_stale(size, post, ao_on, (upscaled, window));
-        let reset = self.history.decide(frame.motion.reset, rebuild, unjittered);
+        // The temporal upscaler's history has the window's size: a new render
+        // scale (dynamic resolution changes it every few frames) draws into
+        // smaller or larger images and goes on from the same picture.
+        let picture_kept = self.screen.upscale_on
+            && self
+                .targets
+                .as_ref()
+                .and_then(|t| t.upscaler.as_ref())
+                .is_some_and(|u| u.size == window);
+        let reset = self
+            .history
+            .decide(frame.motion.reset, rebuild && !picture_kept, unjittered);
         if reset.any() {
             self.forget_history();
+        } else if rebuild {
+            self.forget_render_sized_history();
         }
         // Camera motion is measured from the last frame's camera; after a
         // reset there is none (the last frame is no past of this one).
@@ -1036,6 +877,12 @@ impl Renderer3D {
     #[doc(hidden)]
     pub fn forget_history(&mut self) {
         self.history.previous = None;
+        self.forget_render_sized_history();
+    }
+
+    /// Drops what was kept in images of the render size: temporal AO's
+    /// history and SSR's last image.
+    fn forget_render_sized_history(&mut self) {
         if let Some(ao) = &mut self.screen.ao {
             ao.reset();
         }
@@ -2238,6 +2085,7 @@ impl Renderer3D {
             // No camera of the last frame: the first frame with TAA, or
             // the history was just forgotten.
             let reset = self.history.previous.is_none();
+            let (moved, reactive) = (self.motion_draws(), self.masks_reactive());
             if let Some(taa) = &mut self.screen.taa {
                 taa.prepare(
                     queue,
@@ -2251,6 +2099,8 @@ impl Renderer3D {
                         jitter,
                         sharpness: post.taa_sharpness,
                         reset,
+                        moved,
+                        reactive,
                     },
                 );
             }

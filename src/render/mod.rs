@@ -36,9 +36,7 @@ pub use crate::shader_api::{DeclaresValues, HasShaderValues};
 pub use crate::sprite_material::{BlendMode, SpriteMaterial, SpriteMaterialDesc, SpriteShader};
 #[cfg(feature = "3d")]
 pub use crate::three::{QualityAutotune, QualityAutotuneReason, QualityAutotuneStatus, QualityChange};
-pub use capabilities::{
-    GpuAdapter, GpuBatchLimits, GpuCapabilities, GpuFeature, GpuFeatureStatus, GpuLimits, GpuTier, RenderScaleRange,
-};
+pub use capabilities::{GpuAdapter, GpuBatchLimits, GpuCapabilities, GpuFeature, GpuFeatureStatus, GpuLimits, GpuTier};
 /// Unstable benchmark drivers for `ponko_bench` (feature `bench-internals`).
 #[doc(hidden)]
 #[cfg(all(

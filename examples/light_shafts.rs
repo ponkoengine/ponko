@@ -11,8 +11,8 @@
 //!   resolution, 3: at quarter resolution, 0: no shafts.
 //! - T: temporal antialiasing on and off. Escape: quit.
 //! - `SHAFTS=material|half|quarter|off` starts with that; `TAA=0` without
-//!   temporal antialiasing; `UPSCALER=metalfx-temporal|metalfx-spatial|fsr`
-//!   with `RENDER_SCALE=0.5` draws at that share and upscales;
+//!   temporal antialiasing; `RENDER_SCALE=0.5` draws at that share and
+//!   upscales (`UPSCALER=bilinear`: by a stretch);
 //!   `FULLSCREEN=1` at the display's own resolution; `SHOT=path.png` saves
 //!   frame 120 and quits.
 //! - As a benchmark (`book/src/performance.md`, "Benchmark runs"):
@@ -126,14 +126,8 @@ fn main() {
             if let Some(scale) = std::env::var("RENDER_SCALE").ok().and_then(|s| s.parse().ok()) {
                 ctx.scene3d.pin_render_scale(scale);
             }
-            if let Ok(name) = std::env::var("UPSCALER") {
-                ctx.scene3d.post.upscaler = match name.as_str() {
-                    "metalfx-temporal" => Upscaler::MetalFxTemporal,
-                    "metalfx-spatial" => Upscaler::MetalFxSpatial,
-                    "fsr" => Upscaler::Fsr,
-                    "temporal" => Upscaler::Temporal,
-                    _ => Upscaler::Bilinear,
-                };
+            if std::env::var("UPSCALER").is_ok_and(|name| name == "bilinear") {
+                ctx.scene3d.post.upscaler = Upscaler::Bilinear;
             }
 
             let ground = ctx.gfx.create_material(MaterialDesc::color(Color::hex(0x3F4A2E)));

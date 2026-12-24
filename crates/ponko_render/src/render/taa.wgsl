@@ -24,10 +24,12 @@ struct Taa {
     input_size: vec4<f32>,  // width, height, then their inverses
     output_size: vec4<f32>,
     // x: sharpening, y: how much of the new frame is blended in while still,
-    // z: 1 to ignore the history (first frame, camera cut), w: unused
+    // z: 1 to ignore the history (first frame, camera cut), w: 1 where a
+    // model moved this frame (else the motion image holds only zeros)
     params: vec4<f32>,
     // The temporal upscaler's: xy the frame's jitter in input pixels, z one
-    // over the weight a frame's samples give an output pixel on average.
+    // over the weight a frame's samples give an output pixel on average, w 1
+    // where the frame made a reactive mask.
     upscale: vec4<f32>,
 };
 
@@ -37,6 +39,7 @@ struct Taa {
 @group(0) @binding(3) var depth: texture_depth_multisampled_2d;
 @group(0) @binding(4) var linear_clamp: sampler;
 @group(0) @binding(5) var<uniform> taa: Taa;
+@group(0) @binding(6) var reactive: texture_2d<f32>;
 
 struct Full {
     @builtin(position) at: vec4<f32>,
@@ -122,7 +125,7 @@ struct Earlier {
     usable: bool,
 };
 
-fn earlier_of(uv: vec2<f32>, home: vec2<i32>, nearest: vec2<i32>, nearest_depth: f32, moved_near: bool) -> Earlier {
+fn earlier_of(uv: vec2<f32>, home: vec2<i32>, nearest: vec2<i32>, nearest_depth: f32, moved_near: bool, along: bool) -> Earlier {
     var motion = vec2<f32>(0.0);
     let point = (vec2<f32>(nearest) + 0.5) * taa.input_size.zw;
     let ndc = vec2<f32>(point.x * 2.0 - 1.0, 1.0 - point.y * 2.0);
@@ -145,9 +148,15 @@ fn earlier_of(uv: vec2<f32>, home: vec2<i32>, nearest: vec2<i32>, nearest_depth:
     // pixel next to one a moved model wrote its motion into
     // (`moved_near`): the depth is read at one sample a pixel, which can
     // miss a model that covers only part of the pixel next door.
+    // The upscaler (`along`) lets the pixels right beside the model move
+    // with it instead: starting over every frame they'd have the input's
+    // resolution, and the model's outline its stair steps. What the history
+    // has there is the outline of the last frames, which the colors around
+    // the pixel keep from leaving a trail.
     let own_motion = textureLoad(velocity, home, 0).xy;
-    let beside_motion = any(object_motion != vec2<f32>(0.0)) || moved_near;
-    usable = usable && !(all(own_motion == vec2<f32>(0.0)) && beside_motion);
+    let model_beside = any(object_motion != vec2<f32>(0.0));
+    let still = all(own_motion == vec2<f32>(0.0));
+    usable = usable && (!(still && (model_beside || moved_near)) || (along && model_beside));
     let earlier = uv + motion;
     usable = usable && taa.params.z < 0.5 && all(earlier > vec2<f32>(0.0)) && all(earlier < vec2<f32>(1.0));
     return Earlier(motion, usable);
@@ -208,7 +217,7 @@ fn fs_resolve(in: Full) -> Resolved {
     let sigma = sqrt(max(m2 - m1 * m1, vec3<f32>(0.0)));
 
     // Where this pixel was last frame.
-    let found = earlier_of(in.uv, home, nearest, nearest_depth, moved_near);
+    let found = earlier_of(in.uv, home, nearest, nearest_depth, moved_near, false);
     let motion = found.motion;
     let usable = found.usable;
     let earlier = in.uv + motion;
@@ -256,6 +265,69 @@ fn fs_resolve(in: Full) -> Resolved {
     return out;
 }
 
+// What the 3x3 input pixels around an output pixel add up to.
+struct Around {
+    // The samples weighted by how near they landed (sharp), and smoothly.
+    near_sum: vec4<f32>,
+    near_w: f32,
+    soft_sum: vec4<f32>,
+    soft_w: f32,
+    // Their spread in YCoCg, and the coverage's.
+    m1: vec3<f32>,
+    m2: vec3<f32>,
+    lo: vec3<f32>,
+    hi: vec3<f32>,
+    alpha_lo: f32,
+    alpha_hi: f32,
+    // The nearest surface.
+    nearest: vec2<i32>,
+    nearest_depth: f32,
+};
+
+// Whether a moved model wrote its motion into one of the 3x3 input pixels
+// around `home`: four taps, each the mean of four pixels.
+fn moved_around(home: vec2<i32>) -> bool {
+    let corner = vec2<f32>(home) * taa.input_size.zw;
+    let one = taa.input_size.zw;
+    let a = abs(textureSampleLevel(velocity, linear_clamp, corner, 0.0).xy);
+    let b = abs(textureSampleLevel(velocity, linear_clamp, corner + vec2<f32>(one.x, 0.0), 0.0).xy);
+    let c = abs(textureSampleLevel(velocity, linear_clamp, corner + vec2<f32>(0.0, one.y), 0.0).xy);
+    let d = abs(textureSampleLevel(velocity, linear_clamp, corner + one, 0.0).xy);
+    return any(a + b + c + d > vec2<f32>(0.0));
+}
+
+// Adds the input pixel `offset` from `home`.
+fn add_sample(a: ptr<function, Around>, home: vec2<i32>, offset: vec2<i32>, at_in: vec2<f32>, to_out: vec2<f32>) {
+    let at = clamp(home + offset, vec2<i32>(0), vec2<i32>(taa.input_size.xy) - 1);
+    let c = safe(textureLoad(current, at, 0));
+    let compressed = compress(c.rgb);
+    let y = to_ycocg(compressed);
+    (*a).m1 += y;
+    (*a).m2 += y * y;
+    (*a).lo = min((*a).lo, y);
+    (*a).hi = max((*a).hi, y);
+    (*a).alpha_lo = min((*a).alpha_lo, c.a);
+    (*a).alpha_hi = max((*a).alpha_hi, c.a);
+    // Where this sample landed, from the output pixel's center. Input pixel
+    // k shows the scene at k + 0.5 - jitter (unjittered).
+    let d = vec2<f32>(home + offset) + 0.5 - taa.upscale.xy - at_in;
+    let d_out = d * to_out;
+    let w = exp(-2.29 * dot(d_out, d_out));
+    (*a).near_sum += vec4<f32>(compressed, c.a) * w;
+    (*a).near_w += w;
+    let w_soft = exp(-2.29 * dot(d, d));
+    (*a).soft_sum += vec4<f32>(compressed, c.a) * w_soft;
+    (*a).soft_w += w_soft;
+    // One sample a pixel: the 3x3 input pixels already reach over several
+    // output pixels, and the depth loads are most of the pass's memory
+    // traffic (four samples each would be 36 an output pixel).
+    let depth_here = textureLoad(depth, at, 0);
+    if depth_here > (*a).nearest_depth {
+        (*a).nearest_depth = depth_here;
+        (*a).nearest = at;
+    }
+}
+
 // The temporal upscaler (`Upscaler::Temporal`): the input is the tone mapped
 // frame at the render size, drawn with a jitter of `taa.upscale.xy` input
 // pixels; the history is as big as the window. Each output pixel takes this
@@ -274,94 +346,78 @@ fn fs_upscale(in: Full) -> Resolved {
     // This output pixel's center in input pixels, and the input pixel under it.
     let at_in = in.uv * in_size;
     let home = clamp(vec2<i32>(floor(at_in)), vec2<i32>(0), last);
-    // Input pixel k shows the scene at k + 0.5 - jitter (unjittered).
     let jitter = taa.upscale.xy;
     let to_out = taa.output_size.xy * taa.input_size.zw;
-    var near_sum = vec4<f32>(0.0);
-    var near_w = 0.0;
-    var soft_sum = vec4<f32>(0.0);
-    var soft_w = 0.0;
-    var m1 = vec3<f32>(0.0);
-    var m2 = vec3<f32>(0.0);
-    var lo = vec3<f32>(1e9);
-    var hi = vec3<f32>(-1e9);
-    var rgb_lo = vec3<f32>(1e9);
-    var rgb_hi = vec3<f32>(-1e9);
-    var alpha_lo = 1.0;
-    var alpha_hi = 0.0;
-    var nearest = home;
-    var nearest_depth = -1.0;
-    var moved_near = false;
-    for (var n = 0; n < 9; n++) {
-        let offset = vec2<i32>(n % 3 - 1, n / 3 - 1);
-        let at = clamp(home + offset, vec2<i32>(0), last);
-        let c = safe(textureLoad(current, at, 0));
-        let compressed = compress(c.rgb);
-        let y = to_ycocg(compressed);
-        m1 += y;
-        m2 += y * y;
-        lo = min(lo, y);
-        hi = max(hi, y);
-        rgb_lo = min(rgb_lo, compressed);
-        rgb_hi = max(rgb_hi, compressed);
-        alpha_lo = min(alpha_lo, c.a);
-        alpha_hi = max(alpha_hi, c.a);
-        // Where this sample landed, from the output pixel's center.
-        let d = vec2<f32>(home + offset) + 0.5 - jitter - at_in;
-        let d_out = d * to_out;
-        let w = exp(-2.29 * dot(d_out, d_out));
-        near_sum += vec4<f32>(compressed, c.a) * w;
-        near_w += w;
-        let w_soft = exp(-2.29 * dot(d, d));
-        soft_sum += vec4<f32>(compressed, c.a) * w_soft;
-        soft_w += w_soft;
-        // One sample a pixel: the 3x3 input pixels already reach over
-        // several output pixels, and the depth loads are most of the
-        // pass's cost (four samples each would be 36 an output pixel).
-        let depth_here = textureLoad(depth, at, 0);
-        if depth_here > nearest_depth {
-            nearest_depth = depth_here;
-            nearest = at;
-        }
-        moved_near = moved_near || any(textureLoad(velocity, at, 0).xy != vec2<f32>(0.0));
-    }
-    m1 /= 9.0;
-    m2 /= 9.0;
-    let sigma = sqrt(max(m2 - m1 * m1, vec3<f32>(0.0)));
+    var a: Around;
+    a.lo = vec3<f32>(1e9);
+    a.hi = vec3<f32>(-1e9);
+    a.alpha_lo = 1.0;
+    a.nearest = home;
+    a.nearest_depth = -1.0;
+    // Written out: a loop here costs a fifth more (its steps are guarded on
+    // some backends).
+    add_sample(&a, home, vec2<i32>(-1, -1), at_in, to_out);
+    add_sample(&a, home, vec2<i32>(0, -1), at_in, to_out);
+    add_sample(&a, home, vec2<i32>(1, -1), at_in, to_out);
+    add_sample(&a, home, vec2<i32>(-1, 0), at_in, to_out);
+    add_sample(&a, home, vec2<i32>(0, 0), at_in, to_out);
+    add_sample(&a, home, vec2<i32>(1, 0), at_in, to_out);
+    add_sample(&a, home, vec2<i32>(-1, 1), at_in, to_out);
+    add_sample(&a, home, vec2<i32>(0, 1), at_in, to_out);
+    add_sample(&a, home, vec2<i32>(1, 1), at_in, to_out);
+    let m1 = a.m1 / 9.0;
+    let sigma = sqrt(max(a.m2 / 9.0 - m1 * m1, vec3<f32>(0.0)));
     // The nearest samples (sharp) and a smooth upsample (no history).
-    let near = near_sum / max(near_w, 1e-12);
-    let soft = soft_sum / max(soft_w, 1e-12);
+    let near = a.near_sum / max(a.near_w, 1e-12);
+    let soft = a.soft_sum / max(a.soft_w, 1e-12);
     let now = vec4<f32>(uncompress(near.rgb), near.a);
 
-    let found = earlier_of(in.uv, home, nearest, nearest_depth, moved_near);
+    let moved = taa.params.w > 0.5 && moved_around(home);
+    let found = earlier_of(in.uv, home, a.nearest, a.nearest_depth, moved, true);
     var result = vec4<f32>(uncompress(soft.rgb), soft.a);
     if found.usable {
         let old = safe(history_at(in.uv + found.motion));
         let extent = max(sigma * 1.25, vec3<f32>(1e-4));
-        let box_lo = max(m1 - extent, lo);
-        let box_hi = min(m1 + extent, hi);
+        let box_lo = max(m1 - extent, a.lo);
+        let box_hi = min(m1 + extent, a.hi);
         let center = (box_lo + box_hi) * 0.5;
         let reach = max((box_hi - box_lo) * 0.5, vec3<f32>(1e-4));
         let y_old = clip_to_box(to_ycocg(compress(old.rgb)), center, reach);
         let old_rgb = uncompress(from_ycocg(y_old));
-        let old_alpha = clamp(old.a, alpha_lo, alpha_hi);
+        let old_alpha = clamp(old.a, a.alpha_lo, a.alpha_hi);
         let speed = length(found.motion * taa.output_size.xy);
         let fresh = mix(taa.params.y, 0.35, saturate(speed / 6.0));
         // This frame counts as much as its samples weigh on this pixel
         // against what they weigh on average.
-        let blend = saturate(fresh * near_w * taa.upscale.z);
+        let blend = saturate(fresh * a.near_w * taa.upscale.z);
         let w_now = blend / (1.0 + luma(now.rgb));
         let w_old = (1.0 - blend) / (1.0 + luma(old_rgb));
         result = vec4<f32>(
             (now.rgb * w_now + old_rgb * w_old) / max(w_now + w_old, 1e-6),
             mix(old_alpha, now.a, blend),
         );
+        // See-through things (sparks, smoke, glass) move without a motion
+        // of their own: the history is of what is behind them, and a thin
+        // spark would be blended away. Where one was drawn (the reactive
+        // mask) and the history shows something else, the smooth upsample of
+        // this frame stands in. Where both agree (a still pane, the middle
+        // of a cloud) the history stays, with its finer detail.
+        if taa.upscale.w > 0.5 {
+            let marks = textureGather(0, reactive, linear_clamp, (at_in + jitter) * taa.input_size.zw);
+            let marked = max(max(marks.x, marks.y), max(marks.z, marks.w));
+            let off = abs(compress(old_rgb) - soft.rgb);
+            let change = marked * smoothstep(0.02, 0.08, max(off.r, max(off.g, off.b)));
+            result = mix(result, vec4<f32>(uncompress(soft.rgb), soft.a), change);
+        }
     }
 
     // Sharpen what the input's resolution could not show (the difference
     // from the smooth upsample), kept within the colors around the pixel.
     let blurred = compress(result.rgb);
-    let sharp = clamp(blurred + taa.params.x * (blurred - soft.rgb), rgb_lo, rgb_hi);
+    let sharp = max(
+        from_ycocg(clamp(to_ycocg(blurred + taa.params.x * (blurred - soft.rgb)), a.lo, a.hi)),
+        vec3<f32>(0.0),
+    );
     var out: Resolved;
     out.history = result;
     out.color = vec4<f32>(select(uncompress(sharp), result.rgb, taa.params.x <= 0.0), result.a);

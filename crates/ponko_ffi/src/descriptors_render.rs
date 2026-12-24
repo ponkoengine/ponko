@@ -70,7 +70,7 @@ pub const PONKO_POST_EX_VERSION: u32 = 7;
 /// assert_eq!(unsafe { ponko_post_ex_defaults(&mut p) }, PonkoStatus::PONKO_OK);
 /// assert_eq!((p.dof_enabled, p.dof_focus_distance, p.msaa), (false, 10.0, 4));
 /// assert!(!p.ssr_thin_objects);
-/// assert_eq!(p.upscaler, PonkoUpscaler::PONKO_UPSCALER_BILINEAR as u32);
+/// assert_eq!(p.upscaler, PonkoUpscaler::PONKO_UPSCALER_TEMPORAL as u32);
 /// assert!(!p.auto_exposure);
 /// assert_eq!((p.auto_exposure_min, p.auto_exposure_max), (-4.0, 4.0));
 /// assert!(!p.ssr_transparent);
@@ -119,18 +119,11 @@ pub struct PonkoPostEx {
     /// `post.ssr` is above 0.
     pub ssr_thin_objects: bool,
     /// Version 3. How a `post.render_scale` below 1 is brought up to the
-    /// window's size, a `PonkoUpscaler` (Rust `Post::upscaler`): stretched
-    /// (`PONKO_UPSCALER_BILINEAR`, the default) or rebuilt over frames from
-    /// the jittered frame and its motion (`PONKO_UPSCALER_TEMPORAL`, which
-    /// needs `post.anti_aliasing` 3, TAA; otherwise it stretches), or
-    /// scaled by Apple's MetalFX spatial scaler
-    /// (`PONKO_UPSCALER_METALFX_SPATIAL`, macOS on a supported GPU;
-    /// elsewhere it stretches) or temporal scaler
-    /// (`PONKO_UPSCALER_METALFX_TEMPORAL`, which antialiases too; elsewhere
-    /// the engine's temporal upscaler), or AMD FSR 3.1
-    /// (`PONKO_UPSCALER_FSR`, any GPU with compute shaders, antialiasing
-    /// too; elsewhere the engine's temporal upscaler). Another value fails with
-    /// `PONKO_INVALID_ARGUMENT`.
+    /// window's size, a `PonkoUpscaler` (Rust `Post::upscaler`): rebuilt
+    /// over frames from the jittered frame and its motion
+    /// (`PONKO_UPSCALER_TEMPORAL`, the default; `post.anti_aliasing` doesn't
+    /// run while it does) or stretched (`PONKO_UPSCALER_BILINEAR`). Another
+    /// value fails with `PONKO_INVALID_ARGUMENT`.
     pub upscaler: u32,
     /// Version 4. Auto exposure (Rust `Post::auto_exposure`): the
     /// picture's exposure follows its brightness, as eyes adapt, on top of
@@ -197,33 +190,22 @@ assert_header!(PonkoPostEx);
 /// How a 3D frame drawn below the window's size is brought up to it (the
 /// `upscaler` of `PonkoPostEx`, Rust `Upscaler`). Passed as a `uint32_t`.
 /// ```
-/// assert_eq!(ponko_ffi::PonkoUpscaler::PONKO_UPSCALER_TEMPORAL as u32, 1);
+/// assert_eq!(ponko_ffi::PonkoUpscaler::PONKO_UPSCALER_TEMPORAL as u32, 0);
 /// ```
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[allow(non_camel_case_types)]
 pub enum PonkoUpscaler {
+    /// Rebuilt over several frames from the jittered frame and its motion;
+    /// stretched on WebGL2.
+    PONKO_UPSCALER_TEMPORAL = 0,
     /// One pass stretches the finished frame, sharpened by `post.sharpen`.
-    PONKO_UPSCALER_BILINEAR = 0,
-    /// Temporal upscaling on TAA's history and motion vectors.
-    PONKO_UPSCALER_TEMPORAL = 1,
-    /// Apple's MetalFX spatial scaler (macOS; elsewhere a stretch).
-    PONKO_UPSCALER_METALFX_SPATIAL = 2,
-    /// Apple's MetalFX temporal scaler (macOS; elsewhere the temporal upscaler).
-    PONKO_UPSCALER_METALFX_TEMPORAL = 3,
-    /// AMD FSR 3.1's temporal upscaler (compute shaders; elsewhere the temporal upscaler).
-    PONKO_UPSCALER_FSR = 4,
-    /// NVIDIA DLSS (experimental, feature `dlss`, Vulkan on an RTX GPU; elsewhere FSR).
-    PONKO_UPSCALER_DLSS = 5,
+    PONKO_UPSCALER_BILINEAR = 1,
 }
 
 fn upscaler_to_c(u: Upscaler) -> u32 {
     (match u {
         Upscaler::Temporal => PonkoUpscaler::PONKO_UPSCALER_TEMPORAL,
-        Upscaler::MetalFxSpatial => PonkoUpscaler::PONKO_UPSCALER_METALFX_SPATIAL,
-        Upscaler::MetalFxTemporal => PonkoUpscaler::PONKO_UPSCALER_METALFX_TEMPORAL,
-        Upscaler::Fsr => PonkoUpscaler::PONKO_UPSCALER_FSR,
-        Upscaler::Dlss => PonkoUpscaler::PONKO_UPSCALER_DLSS,
         _ => PonkoUpscaler::PONKO_UPSCALER_BILINEAR,
     }) as u32
 }
@@ -232,10 +214,6 @@ fn upscaler_from_c(u: u32) -> Result<Upscaler, Failure> {
     match u {
         u if u == PonkoUpscaler::PONKO_UPSCALER_BILINEAR as u32 => Ok(Upscaler::Bilinear),
         u if u == PonkoUpscaler::PONKO_UPSCALER_TEMPORAL as u32 => Ok(Upscaler::Temporal),
-        u if u == PonkoUpscaler::PONKO_UPSCALER_METALFX_SPATIAL as u32 => Ok(Upscaler::MetalFxSpatial),
-        u if u == PonkoUpscaler::PONKO_UPSCALER_METALFX_TEMPORAL as u32 => Ok(Upscaler::MetalFxTemporal),
-        u if u == PonkoUpscaler::PONKO_UPSCALER_FSR as u32 => Ok(Upscaler::Fsr),
-        u if u == PonkoUpscaler::PONKO_UPSCALER_DLSS as u32 => Ok(Upscaler::Dlss),
         _ => Err(invalid("upscaler is not a PonkoUpscaler")),
     }
 }

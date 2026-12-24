@@ -161,13 +161,12 @@ that need a person (#484), the scoreboard on more GPUs (#501), the 3D
 reference game's baselines (#454) and the newcomer test (#505).
 
 **Already on `main`, additive.** Everything merged since `v0.2.0-rc.1` that
-0.2.0 did not take, among it: MetalFX spatial and temporal upscaling and
-frame interpolation, the FSR 3.1 upscaler, experimental DLSS detection,
-adaptive vsync and present modes, pipeline warm-up with a disk cache, compact
-mesh vertices, kept shadow maps, per-material fog limits, italic text, window
-placement, large terrain with one rule for the world origin (#899), texture
-compute passes as fragment passes on WebGL2 (#698), light shafts in their own
-pass (#736), mesh sweeps (#744) and per-instance emissive (#743).
+0.2.0 did not take, among it: frame generation, adaptive vsync and present
+modes, pipeline warm-up with a disk cache, compact mesh vertices, kept shadow
+maps, per-material fog limits, italic text, window placement, large terrain
+with one rule for the world origin (#899), texture compute passes as fragment
+passes on WebGL2 (#698), light shafts in their own pass (#736), mesh sweeps
+(#744) and per-instance emissive (#743).
 
 **Already on `main`, breaking.** 0.3.0 is the first release that may break
 0.2 code:

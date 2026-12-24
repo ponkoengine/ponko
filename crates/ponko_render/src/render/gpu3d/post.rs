@@ -667,8 +667,8 @@ impl PostChain {
         };
     }
 
-    /// The platform's temporal upscaler antialiases this frame: the chain
-    /// runs no antialiasing pass of its own (as with TAA).
+    /// The temporal upscaler antialiases this frame: the chain runs no
+    /// antialiasing pass of its own (as with TAA).
     pub(super) fn leave_antialiasing_to_the_upscaler(&mut self) {
         self.aa = AntiAliasing::Taa;
     }
@@ -1112,7 +1112,6 @@ impl PostChain {
         textures: &dyn TextureTable,
         time: &PassTimer<'_, 't>,
         temporal: Option<(&crate::render::taa::Taa, &crate::render::taa::UpscaleTargets, usize)>,
-        platform: bool,
     ) {
         let (post, bloom_prefilter) = if in_hdr {
             (&images.post, &images.bloom_prefilter)
@@ -1238,11 +1237,6 @@ impl PostChain {
         if let (Some((taa, histories, read)), Some(_)) = (temporal, &images.upscale_group) {
             passes::mark("temporal upscale");
             taa.draw_upscale(encoder, histories, read, view, time("temporal upscale"));
-        } else if platform && images.upscale_group.is_some() {
-            // The platform upscaler's own command buffer, submitted right
-            // after this frame's, scales the frame into `view` (see
-            // `metalfx.rs`).
-            passes::mark("platform upscale");
         } else if let Some(group) = &images.upscale_group {
             passes::mark("upscale");
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -1455,12 +1449,11 @@ impl Renderer3D {
             .screen
             .taa
             .as_ref()
-            .filter(|_| self.screen.upscale_on && !self.screen.platform_temporal)
+            .filter(|_| self.screen.upscale_on)
             .zip(targets.upscaler.as_ref())
             .map(|(taa, histories)| (taa, histories, self.history.taa_frame_read));
-        let platform = (self.platform_upscale_on || self.fsr_on || self.dlss_on) && !self.extra;
         self.post
-            .record(encoder, &targets.post, in_hdr, view, textures, time, temporal, platform);
+            .record(encoder, &targets.post, in_hdr, view, textures, time, temporal);
     }
 }
 

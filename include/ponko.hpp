@@ -734,11 +734,7 @@ enum class gpu_feature : uint32_t {
     timestamps = 0, compute = 1, storage_buffers = 2, compute_culling = 3, gpu_skinning = 4,
     occlusion_culling = 5, temporal_antialiasing = 6, ambient_occlusion = 7, contact_shadows = 8,
     screen_space_reflections = 9, global_illumination = 10, decals = 11, multisampling = 12,
-    metalfx_spatial_upscaling = 13,
-    metalfx_temporal_upscaling = 14,
-    frame_generation = 15,
-    fsr_upscaling = 16,
-    dlss_super_resolution = 17
+    frame_generation = 13
 };
 /// How HDR light maps to the screen (`post::tonemap`).
 enum class tonemap : uint32_t { aces = 0, agx = 1, neutral = 2, none = 3 };
@@ -2156,19 +2152,10 @@ using hdr_status = PonkoHdrStatus;
 /// How a 3D frame drawn below the window's size (`render_scale` under 1) is brought up to it (the
 /// `upscaler` of post_ex, Rust `Upscaler`).
 enum class upscaler : std::uint32_t {
+    /// Rebuilt over several frames from the jittered frame and its motion (the default); stretched on WebGL2.
+    temporal = PONKO_UPSCALER_TEMPORAL,
     /// One pass stretches the finished frame, sharpened by `sharpen`.
     bilinear = PONKO_UPSCALER_BILINEAR,
-    /// Temporal upscaling on TAA's history and motion vectors: needs anti_aliasing::taa.
-    temporal = PONKO_UPSCALER_TEMPORAL,
-    /// Apple's MetalFX spatial scaler: macOS on a supported GPU; elsewhere a stretch.
-    metalfx_spatial = PONKO_UPSCALER_METALFX_SPATIAL,
-    /// Apple's MetalFX temporal scaler: macOS on a supported GPU; elsewhere the temporal upscaler.
-    metalfx_temporal = PONKO_UPSCALER_METALFX_TEMPORAL,
-    /// AMD FSR 3.1's temporal upscaler: any GPU with compute shaders; elsewhere the temporal upscaler.
-    fsr = PONKO_UPSCALER_FSR,
-    /// NVIDIA DLSS (experimental, built with the `dlss` feature): Vulkan on an NVIDIA RTX GPU;
-    /// elsewhere FSR.
-    dlss = PONKO_UPSCALER_DLSS,
 };
 /// Whether a camera draws `ctx.debug`'s 3D lines and labels (the `debug_draw` of camera3d_ex and
 /// target_camera_ex, Rust `Camera::debug_draw`); set it with `static_cast<std::uint32_t>(...)`.

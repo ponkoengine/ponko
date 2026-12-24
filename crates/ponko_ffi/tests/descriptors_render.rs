@@ -208,16 +208,16 @@ fn the_upscaler_reaches_the_engine_in_version_3_and_older_callers_keep_it() {
         assert_eq!(ponko_ctx_post_ex(ctx, &mut p), PONKO_OK);
         assert_eq!(
             p.upscaler,
-            PonkoUpscaler::PONKO_UPSCALER_BILINEAR as u32,
-            "the stretch by default"
+            PonkoUpscaler::PONKO_UPSCALER_TEMPORAL as u32,
+            "rebuilt over frames by default"
         );
         p.post.render_scale = 0.67;
         p.post.anti_aliasing = 3;
-        p.upscaler = PonkoUpscaler::PONKO_UPSCALER_TEMPORAL as u32;
+        p.upscaler = PonkoUpscaler::PONKO_UPSCALER_BILINEAR as u32;
         assert_eq!(ponko_ctx_set_post_ex(ctx, &p), PONKO_OK, "{}", last_error());
         let mut back: PonkoPostEx = header(PONKO_POST_EX_VERSION);
         assert_eq!(ponko_ctx_post_ex(ctx, &mut back), PONKO_OK);
-        assert_eq!(back.upscaler, PonkoUpscaler::PONKO_UPSCALER_TEMPORAL as u32);
+        assert_eq!(back.upscaler, PonkoUpscaler::PONKO_UPSCALER_BILINEAR as u32);
 
         let mut wrong = back;
         wrong.upscaler = 7;
@@ -235,7 +235,7 @@ fn the_upscaler_reaches_the_engine_in_version_3_and_older_callers_keep_it() {
         assert_eq!(ponko_ctx_post_ex(ctx, &mut back), PONKO_OK);
         assert_eq!(
             back.upscaler,
-            PonkoUpscaler::PONKO_UPSCALER_TEMPORAL as u32,
+            PonkoUpscaler::PONKO_UPSCALER_BILINEAR as u32,
             "nor read: it keeps its value"
         );
     });
