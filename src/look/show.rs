@@ -134,6 +134,10 @@ shown! { c, v;
     #[cfg(feature = "3d")]
     sun_shadows: f32 { c.scene3d.lighting.shadow_strength } { c.scene3d.lighting.shadow_strength = v }
     #[cfg(feature = "3d")]
+    sun_softness: f32 { c.scene3d.lighting.shadow_sun_size_degrees } { c.scene3d.lighting.shadow_sun_size_degrees = v }
+    #[cfg(feature = "3d")]
+    sky_tint: f32 { c.scene3d.lighting.ambient_saturation } { c.scene3d.lighting.ambient_saturation = v }
+    #[cfg(feature = "3d")]
     sky_light: f32 { c.scene3d.lighting.ambient_intensity } { c.scene3d.lighting.ambient_intensity = v }
     #[cfg(feature = "3d")]
     atmosphere: bool { c.scene3d.sky.atmosphere } { c.scene3d.sky.atmosphere = v }
@@ -539,6 +543,7 @@ impl Shown {
             color: Some(self.sun_color),
             strength: Some(self.sun_strength),
             shadows: Some(self.sun_shadows),
+            softness_degrees: Some(self.sun_softness),
         };
         let clouds = self.clouds.or(CloudsShown::of(Some(&SkyKit::default())));
         let sky = &look.sky;
@@ -549,6 +554,7 @@ impl Shown {
                 (true, Some(_)) => SkyKind::Clouds,
             }),
             light: Some(self.sky_light),
+            light_tint: Some(self.sky_tint),
             haze: Some(self.haze),
             sun_size_degrees: Some(self.sun_size_degrees),
             stars: Some(self.stars),
@@ -628,8 +634,10 @@ impl Shown {
         set(&mut self.sun_color, sun.color);
         set(&mut self.sun_strength, sun.strength);
         set(&mut self.sun_shadows, sun.shadows);
+        set(&mut self.sun_softness, sun.softness_degrees);
 
         set(&mut self.sky_light, sky.light);
+        set(&mut self.sky_tint, sky.light_tint);
         set(&mut self.haze, sky.haze);
         set(&mut self.sun_size_degrees, sky.sun_size_degrees);
         set(&mut self.stars, sky.stars);
@@ -712,8 +720,9 @@ fn sun_direction(height: f32, turn: f32) -> Vec3 {
 }
 
 impl Ctx {
-    /// Shows `look` now, without loading a level: a storm that comes up, the
-    /// evening. The light, the fog and the colours go there in `seconds`; 0
+    /// Shows `look` now, without loading a level: the evening
+    /// ([`Look::Evening`](crate::look::Look)), or a [`LevelLook`] of your
+    /// own, such as a storm that comes up. The light, the fog and the colours go there in `seconds`; 0
     /// is at once. The camera stays where it is.
     ///
     /// It takes the place of the level's own look, and is saved with the
@@ -722,11 +731,11 @@ impl Ctx {
     /// ```no_run
     /// # use ponko::prelude::*;
     /// # fn f(ctx: &mut Ctx) {
-    /// ctx.show_look(LevelLook::based_on("look:evening"), 20.0);
+    /// ctx.show_look(Look::Evening, 20.0);
     /// # }
     /// ```
-    pub fn show_look(&mut self, look: LevelLook, seconds: f32) {
-        self.world.insert_resource(look);
+    pub fn show_look(&mut self, look: impl Into<LevelLook>, seconds: f32) {
+        self.world.insert_resource::<LevelLook>(look.into());
         self.change_look(seconds, Show::Look);
     }
 
@@ -740,7 +749,7 @@ impl Ctx {
     /// # use ponko::prelude::*;
     /// # fn f(ctx: &mut Ctx) {
     /// let evening = ctx.fill_look(&LevelLook::based_on("look:evening"));
-    /// assert_eq!(evening.sun.height, Some(8.0));
+    /// assert_eq!(evening.sun.height, Some(7.0));
     /// # }
     /// ```
     #[must_use]

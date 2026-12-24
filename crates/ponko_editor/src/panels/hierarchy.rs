@@ -21,7 +21,7 @@ use crate::level::{Framing, Level};
 use crate::palette::Palette;
 use crate::theme::{self, Theme, size, space, theme};
 use crate::view::Kind;
-use crate::{commands, entities, icons, level_view, order, overrides, similar, stage, widgets};
+use crate::{entities, icons, level_view, order, overrides, similar, stage, widgets};
 
 inventory::submit! {
     PanelDef {
@@ -1292,7 +1292,7 @@ fn add_menu(ui: &mut Ui, editor: &mut Editor, place: Option<stage::Place>) {
     }
     ui.separator();
     widgets::command_item(ui, editor, "entity.folder");
-    let keys = commands::find("entity.add").and_then(|command| command.keys);
+    let keys = crate::keys::of("entity.add");
     if widgets::menu_item(ui, icons::MAGNIFYING_GLASS, "Find by Name…", keys.as_ref(), true).clicked() {
         editor.palette = Some(Palette::entities().at(place));
         ui.close();

@@ -32,11 +32,29 @@ seconds, and offered when you open them again.
 
 | | 2D | 3D |
 |---|---|---|
-| Mouse | Drag with the middle or right button, or hold Space and drag, to move; the wheel zooms at the pointer | Drag with the right button to look around, and fly with W A S D, Q and E meanwhile; Alt and the left button to go around; the middle button to slide; the wheel to go closer |
+| Mouse | Drag with the middle or right button, or hold Space and drag, to move; the wheel zooms at the pointer | Drag with the right button to look around, and fly with W A S D, Q and E meanwhile; Alt and the left button to go around; the middle button to slide, with Shift to go around; the wheel to go closer |
 | Trackpad | Two fingers to move, pinch to zoom | Two fingers to go around, with Shift to slide, pinch to go closer |
 
 **F** shows the selection, **Shift+F** follows it, **Home** shows everything.
 A click on an axis of the cross in the corner looks along it.
+
+## Settings and keys
+
+**Command+,** (Ctrl+,) opens the settings: they are yours, for all your games.
+
+- **Keys** lists every key the editor reacts to. Find one by what it does, or
+  press **By key** and then the key itself. A click on a key has the next one
+  you press take its place. If two things have the same key, both say so, and
+  **Only here** takes it from the other.
+- **Keys like** has sets that move the view and the tools as Godot, Unity or
+  Blender do. Keys you changed yourself stay as you made them.
+- **Code** is the program that errors and components open in.
+- **Mouse and trackpad** has the speed of flying, scrolling the other way
+  round, and whether the middle button slides or turns the view in 3D.
+- **General** has the theme, the size of everything, and how often unsaved
+  work is put aside.
+
+**?** in a level shows the keys of the tool in use.
 
 ## Selecting
 
@@ -252,6 +270,25 @@ on it takes that back.
 In 2D it is the background, the light, where the camera starts, and the edges
 it never shows past. [Light and sky of a level](looks.md) has what is written
 in the file.
+
+## Materials
+
+A [material](materials.md) says what a surface looks like. Open one from the
+**Files** panel: the picture shows it on a ball, a box or a model of your game,
+and the settings beside it change it there and in the level at once. It is
+saved by itself, and **Undo** takes a change back.
+
+- **From images**: select those of a downloaded set, or one of them, and choose
+  **Make a Material** in their menu. Each image goes where its name says: color,
+  bumps, roughness. Images dropped on the picture do the same.
+- **From a model**: **Make Materials of It** in its menu writes the ones the
+  model came with as files. **Entity > Make Its Own Materials** also puts them on
+  the selected thing. The model's file stays as it is.
+- **New Material Based on It** makes a variant, such as wet stone: it is like the
+  other one but for what you change, which has a dot.
+
+Drag a material onto something in the view to put it there; with **Shift**, onto
+all its parts.
 
 ## Looking into the running game
 

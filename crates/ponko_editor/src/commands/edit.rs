@@ -16,6 +16,8 @@ inventory::submit! {
     Command::new("edit.undo", "Undo", icons::ARROW_COUNTER_CLOCKWISE, |editor| {
         if rearrange::is_last(editor, false) {
             rearrange::undo(editor, false);
+        } else if let Some(sheet) = editor.sheets.front() {
+            sheet.undo();
         } else if let Some(level) = editor.level_mut() {
             let touched = level.doc.undo();
             level.select_touched(touched);
@@ -24,7 +26,9 @@ inventory::submit! {
     .menu(Menu::Edit, 0)
     .keys(Modifiers::COMMAND, Key::Z)
     .when(|editor| {
-        rearrange::is_last(editor, false) || editor.level().is_some_and(|l| l.doc.undo_label().is_some())
+        let level = || editor.level().is_some_and(|l| l.doc.undo_label().is_some());
+        let sheet = editor.sheets.in_front().map(|s| s.undo_label().is_some());
+        rearrange::is_last(editor, false) || sheet.unwrap_or_else(level)
     })
 }
 
@@ -32,6 +36,8 @@ inventory::submit! {
     Command::new("edit.redo", "Redo", icons::ARROW_CLOCKWISE, |editor| {
         if rearrange::is_last(editor, true) {
             rearrange::undo(editor, true);
+        } else if let Some(sheet) = editor.sheets.front() {
+            sheet.redo();
         } else if let Some(level) = editor.level_mut() {
             let touched = level.doc.redo();
             level.select_touched(touched);
@@ -40,7 +46,9 @@ inventory::submit! {
     .menu(Menu::Edit, 1)
     .keys(COMMAND_SHIFT, Key::Z)
     .when(|editor| {
-        rearrange::is_last(editor, true) || editor.level().is_some_and(|l| l.doc.redo_label().is_some())
+        let level = || editor.level().is_some_and(|l| l.doc.redo_label().is_some());
+        let sheet = editor.sheets.in_front().map(|s| s.redo_label().is_some());
+        rearrange::is_last(editor, true) || sheet.unwrap_or_else(level)
     })
 }
 

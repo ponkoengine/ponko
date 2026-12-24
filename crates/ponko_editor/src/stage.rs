@@ -708,6 +708,15 @@ impl Stage {
         all.filter_map(|id| self.spots.get(&id))
     }
 
+    /// Reads material `name` again, for all that have it. One that is
+    /// broken for a moment stays as it was.
+    pub fn material_changed(&mut self, name: &str) {
+        if let Err(why) = self.game.ctx().reload_material(name) {
+            eprintln!("{name}: {why}");
+        }
+        self.frames = self.frames.max(2);
+    }
+
     /// File `name` of the project changed: looks at the prefabs that have
     /// it in them again.
     pub fn file_changed(&mut self, doc: &mut Document, name: &str) {
