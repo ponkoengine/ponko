@@ -73,7 +73,7 @@ EXAMPLES = {
     "audio3d": {"keys": [], "picture": False},
     "audio_mixer": {"keys": ["D", "U", "M", "U", "M"]},
     "bake_lighting": {"keys": []},
-    "battle": {"keys": ["A", "D", "Num2", "Num1", "R"], "pause": "Space"},
+    "battle": {"keys": ["A", "D", "Tab", "Tab", "R"], "pause": "Space"},
     "boids": {"keys": ["Num2", "Num1"], "pause": "Space"},
     "bunnymark": {"keys": []},
     "bunnymark_ecs": {"keys": []},

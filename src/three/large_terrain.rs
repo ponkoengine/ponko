@@ -7,7 +7,6 @@ use std::sync::Arc;
 use glam::{DVec3, Vec2, Vec3};
 use ponko_ecs::Entity;
 
-use super::mesh::edge_gap;
 use super::{Heightfield, Material, Mesh, MeshData, Model, ground_entity};
 use crate::ctx::Ctx;
 use crate::d3::Transform as Transform3D;
@@ -523,7 +522,7 @@ const KEEP_CHILDREN_ABOVE: f32 = 0.5;
 /// first) and frees those it no longer needs. A tile's four children are
 /// drawn only once all four are loaded, so the ground never has a hole or
 /// an overlap. Skirts hang down from every tile's edges, as deep as the
-/// gap to a coarser neighbour can be, so there are no cracks between
+/// gap to a coarser neighbour can be there, so there are no cracks between
 /// levels.
 ///
 /// [`with_colors`](Self::with_colors) gives every tile, at every level, a
@@ -2164,13 +2163,11 @@ fn build_from(fine: &[f32], m: usize, shape: &TileShape) -> Built {
         }
     }
     if skirts && !mesh.indices.is_empty() {
-        // Deep enough to cover the gap to a coarser neighbour (whose edge
-        // runs straight between every 2nd, 4th, ... of these edge heights)
-        // and to a finer one (its edge strays at most about twice this
-        // tile's error).
-        let depth = 1.5 * edge_gap(&heights, n, cells).max(2.0 * error) + 0.5 * s;
+        // Deep enough to cover the gap to a coarser neighbour, and to a
+        // finer one (its edge strays at most about twice this tile's error).
+        let depth = |k: usize| 1.5 * gap_at(&heights, n, k, s).max(2.0 * error) + 0.5 * s;
         let reaches = |i: usize, j: usize| within(i.saturating_sub(1), limit.x) && within(j.saturating_sub(1), limit.y);
-        add_skirts(&mut mesh, n, &|i, j| open(i, j) && reaches(i, j), depth);
+        add_skirts(&mut mesh, n, &|i, j| open(i, j) && reaches(i, j), &depth);
     }
     Built {
         mesh,
@@ -2182,21 +2179,65 @@ fn build_from(fine: &[f32], m: usize, shape: &TileShape) -> Built {
     }
 }
 
-/// A wall `depth` down from each edge of the `n × n` grid at the start of
-/// `mesh`, facing out (as [`MeshData::heightfield`] makes them).
-fn add_skirts(mesh: &mut MeshData, n: usize, open: &dyn Fn(usize, usize) -> bool, depth: f32) {
+/// The `k`-th point of the way around an `n × n` grid's edge.
+fn around(n: usize, k: usize) -> (usize, usize) {
     let last = n - 1;
+    let along = k % last;
+    match k / last {
+        0 => (along, 0),
+        1 => (last, along),
+        2 => (last - along, last),
+        _ => (0, last - along),
+    }
+}
+
+/// How far from the `k`-th height around the edge a coarser tile beside it
+/// can lie: its edge runs straight between every 2nd, 4th, ... of these
+/// heights. A neighbour more than three levels coarser is far away or nearly
+/// flat, so the wide steps count for little (`s`, the spacing): they would
+/// hang walls down into the caves under a hill.
+fn gap_at(heights: &[f32], n: usize, k: usize, s: f32) -> f32 {
+    let last = n - 1;
+    let (side, i) = (k / last * last, k % last);
+    let height = |i: usize| {
+        let (x, z) = around(n, (side + i) % (4 * last));
+        heights[z * n + x]
+    };
+    let mut gap = 0.0f32;
+    let mut step = 2;
+    while step <= last {
+        // Counted from the tile's corner, also on the sides walked back.
+        let back = side >= 2 * last;
+        let from = if back {
+            (last - i) / step * step
+        } else {
+            i / step * step
+        };
+        let to = (from + step).min(last);
+        let (from, to) = if back { (last - to, last - from) } else { (from, to) };
+        if from < i && i < to {
+            let t = (i - from) as f32 / (to - from) as f32;
+            let line = height(from) + (height(to) - height(from)) * t;
+            let off = (height(i) - line).abs();
+            if off > gap {
+                gap = if step <= 8 { off } else { off.min(gap.max(s)) };
+            }
+        }
+        step *= 2;
+    }
+    gap
+}
+
+/// A wall down from each edge of the `n × n` grid at the start of `mesh`,
+/// `depth` at each point [`around`] it, facing out (as
+/// [`MeshData::heightfield`] makes them).
+fn add_skirts(mesh: &mut MeshData, n: usize, open: &dyn Fn(usize, usize) -> bool, depth: &dyn Fn(usize) -> f32) {
     let index = |i: usize, j: usize| (j * n + i) as u32;
-    let edge: Vec<(usize, usize)> = (0..last)
-        .map(|i| (i, 0))
-        .chain((0..last).map(|j| (last, j)))
-        .chain((0..last).map(|i| (last - i, last)))
-        .chain((0..last).map(|j| (0, last - j)))
-        .collect();
+    let edge: Vec<(usize, usize)> = (0..4 * (n - 1)).map(|k| around(n, k)).collect();
     let first = mesh.positions.len() as u32;
-    for &(i, j) in &edge {
+    for (k, &(i, j)) in edge.iter().enumerate() {
         let top = index(i, j) as usize;
-        mesh.positions.push(mesh.positions[top] - Vec3::Y * depth);
+        mesh.positions.push(mesh.positions[top] - Vec3::Y * depth(k));
         mesh.normals.push(mesh.normals[top]);
         mesh.uvs.push(mesh.uvs[top]);
     }
@@ -2284,11 +2325,36 @@ mod tests {
         let r = region(0, 2.0, 4 + 3);
         let fine = filled(&r, |x, z| if x == 4.0 && z == 0.0 { 4.0 } else { 0.0 });
         let built = build_from(&fine, r.count, &shape(true));
-        assert_eq!(edge_gap(&built.heights, 5, 4), 4.0);
-        let lowest = built.mesh.positions.iter().map(|p| p.y).fold(f32::INFINITY, f32::min);
-        assert!(lowest <= -4.0, "the skirt hangs below the gap ({lowest})");
+        let gaps: Vec<f32> = (0..16).map(|k| gap_at(&built.heights, 5, k, 2.0)).collect();
+        assert_eq!(gaps[2], 4.0);
+        assert!(
+            gaps.iter().enumerate().all(|(k, gap)| k == 2 || *gap == 0.0),
+            "{gaps:?}"
+        );
+        let walls = &built.mesh.positions[25..];
+        assert!(walls[2].y < 0.0, "the skirt hangs below the gap ({})", walls[2].y);
+        assert!(walls.iter().all(|p| p.y >= -4.0), "and no deeper than it has to");
         let bare = build_from(&fine, r.count, &shape(false));
         assert!(bare.mesh.positions.iter().all(|p| p.y >= 0.0), "no skirt");
+    }
+
+    #[test]
+    fn no_walls_hang_into_the_caves_under_a_hill() {
+        // 32 squares over a round hill, 1 apart.
+        let r = region(0, 1.0, 32 + 3);
+        let hill = |x: f32, z: f32| 40.0 - ((x - 16.0).powi(2) + (z - 16.0).powi(2)) / 60.0;
+        let fine = filled(&r, hill);
+        let shape = TileShape {
+            resolution: 33,
+            size: 32.0,
+            limit: Vec2::splat(32.0),
+            ..shape(true)
+        };
+        let built = build_from(&fine, r.count, &shape);
+        for p in &built.mesh.positions[33 * 33..] {
+            let deep = hill(p.x, p.z) - p.y;
+            assert!((0.5..=2.1).contains(&deep), "{deep} at {p}");
+        }
     }
 
     #[test]
