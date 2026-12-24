@@ -380,13 +380,65 @@ In C, `ponko_action_map_count`, `ponko_action_map_name` and
 C++ has `action_map::size`, `names` and `get` (a `std::optional<action>`),
 and `ctx::set_action`.
 
-`ActionMap::to_json` / `action_map::to_json` save bindings only, with the same
-serde JSON format in both languages. Write that string to your settings file
-using normal file I/O. Read it back with `ActionMap::from_json` /
-`action_map::from_json`, then install the result. Invalid JSON fails before
-changing active bindings. Rust returns `Result<_, ponko::error::Error>` with `ErrorKind::Json` and
-action-map context plus the decoder location; C++ throws the usual engine
-exception. Button state is never saved.
+### Saving a player's bindings
+
+Save what the player changed, and lay it over the game's defaults at the next
+start:
+
+<div class="lang-pair">
+<div>
+
+```rust
+# use ponko::prelude::*;
+fn defaults() -> ActionMap {
+    let mut map = ActionMap::default();
+    map.move2d("move");
+    map.button("jump", (Key::Space, GamepadButton::South));
+    map.button("dash", Key::K); // new in this update: everyone has it
+    map
+}
+
+fn load_bindings(ctx: &mut Ctx) {
+    let mut map = defaults();
+    if let Ok(saved) = ctx.storage.read_json::<ActionMap>("bindings.json") {
+        map.apply_saved(&saved); // gives back the names the game no longer has
+    }
+    ctx.input.set_actions(map);
+}
+
+fn save_bindings(ctx: &mut Ctx) -> Result<(), Error> {
+    let changes = ctx.input.actions().changes_from(&defaults());
+    ctx.storage.write_json("bindings.json", &changes)
+}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:saved_bindings}}
+```
+
+</div>
+</div>
+
+An action the save doesn't have keeps its default, so an action added in an
+update works for everybody. One the player unbound (`map.button("taunt", ())`)
+stays unbound. One the game no longer has, or that is of another kind now, is
+left out. Installing a loaded map alone instead of laying it over the defaults
+would leave every new action without a key.
+
+`map.actions_using(Key::K)` names the actions a key belongs to, also as part of
+a movement action: ask it before a rebinding page gives the key away.
+`map.shared_bindings()` lists every key, button and stick that several actions
+use, for instance a new default on the key a player chose for something else.
+C++ has `actions_using`; C `ponko_action_map_apply_saved`,
+`ponko_action_map_keep_changes` and `ponko_action_map_using`.
+
+`to_json` and `from_json` are the same data as text, in both languages. Invalid
+JSON fails before anything is changed: Rust returns an `Error` of
+`ErrorKind::Json` with the place in the file, C++ throws. Button state is never
+saved.
 
 The C API uses an owned `PonkoActionMap`: create/free, set/remove,
 load/save JSON, then `ponko_ctx_set_actions`. `ponko_action_map_set` takes
@@ -418,6 +470,9 @@ if *waiting_for_jump {
     // The first key, mouse button or gamepad button that went down this frame.
     let pressed = ctx.input.pressed_this_frame().find_map(|p| p.button().cloned());
     if let Some(binding) = pressed {
+        for other in ctx.input.actions().actions_using(binding.clone()) {
+            println!("{other} has it too"); // or refuse, or swap
+        }
         // On whichever pad the player uses, not only the one it was pressed on.
         ctx.input.set_action("jump", Action::button(binding).for_pad(GamepadSelector::Any));
         *waiting_for_jump = false;
