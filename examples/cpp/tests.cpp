@@ -2123,6 +2123,26 @@ static void streamed_worlds() {
         CHECK(terrain.height_at(-904, 112) == h);
         terrain.clear(ctx);
         CHECK(terrain.stats().loaded == 0);
+        // The next level's ground takes the place of one that is still building: its function isn't
+        // called once the new one is there.
+        auto alive = std::make_shared<std::atomic<bool>>(true);
+        std::atomic<int> late{0};
+        ponko::large_terrain next(desc, ctx.default_material(), [alive, &late](const ponko::terrain_region&, float* out, std::size_t count) {
+            const std::shared_ptr<std::atomic<bool>> mine = alive;
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            if (!*mine) late++;
+            std::fill(out, out + count, 0.0f);
+        });
+        next.update(ctx, {100, 80, 100});
+        next = ponko::large_terrain(desc, ctx.default_material(), [](const ponko::terrain_region&, float* out, std::size_t count) { std::fill(out, out + count, 5.0f); });
+        *alive = false;
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        CHECK(late == 0);
+        for (int i = 0; i < 60000 && !next.is_settled(); i++) {
+            next.update(ctx, {100, 80, 100});
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        CHECK(next.height_at(96, 112) == 5.0f);
     });
     throws([] {
         auto desc = ponko::large_terrain_of({0, 0}, 1000, 4);
@@ -4422,6 +4442,8 @@ static void levels_and_tilemaps() {
         filled[1 * 4 + 1] = filled[1 * 4 + 2] = true;
         ponko::tilemap_autotile(ctx, map, rule, filled);
         CHECK(tiles.get(1, 1) == std::uint16_t(2) && tiles.get(2, 1) == std::uint16_t(8) && !tiles.get(0, 0));
+        throws([&] { ponko::tilemap_autotile(ctx, map, rule, std::vector<bool>(11, true)); });
+        CHECK(!tiles.get(0, 0));
         ponko::tilemap_paint_autotile(ctx, map, rule, 1, 0, true);
         CHECK(tiles.get(1, 0) == std::uint16_t(4) && tiles.get(1, 1) == std::uint16_t(3));
         ponko::tilemap_set_flipped(ctx, map, 3, 2, 5, PONKO_TILE_FLIP_X | PONKO_TILE_FLIP_DIAGONAL);

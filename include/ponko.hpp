@@ -14445,6 +14445,16 @@ public:
     /// together (levels outside 1 to 24, a resolution that isn't one more than a power of two, ...).
     large_terrain(const large_terrain_desc& desc, material m, fill_fn fill)
         : fill_(std::make_unique<fill_fn>(std::move(fill))), raw_(make(desc, m, fill_.get()), ponko_large_terrain_free) {}
+    /// Takes the other's terrain over.
+    large_terrain(large_terrain&&) noexcept = default;
+    /// Frees the terrain it was, after waiting for the tiles still being built. Its entities stay in the
+    /// world: clear() them first.
+    large_terrain& operator=(large_terrain&& other) noexcept {
+        // The old terrain goes before its function, which its tiles call until then.
+        raw_ = std::move(other.raw_);
+        fill_ = std::move(other.fill_);
+        return *this;
+    }
     /// Picks the tiles to draw for an eye at `eye` (the camera's position, usually), uploads finished
     /// tiles, asks for those it lacks and frees those it no longer needs. Call it once a frame.
     void update(ctx& c, vec3 eye) { detail::check(ponko_large_terrain_update(raw_.get(), c.raw(), eye)); }
@@ -15586,12 +15596,12 @@ struct autotile_rule {
 };
 /// Applies the rule over the whole map: each cell `filled` marks (width ×
 /// height, row by row) gets the frame for its filled neighbours; other cells
-/// are left alone.
+/// are left alone. Throws and changes nothing if `filled` has another length.
 inline void tilemap_autotile(ctx& c, entity map, const autotile_rule& rule, const std::vector<bool>& filled) {
     std::unique_ptr<bool[]> cells(new bool[filled.size()]);
     std::copy(filled.begin(), filled.end(), cells.get());
     detail::check(ponko_tilemap_autotile(ponko_ctx_world(c.raw()), map, rule.neighbours, rule.frames.data(), rule.frames.size(),
-                                         rule.outside_filled, cells.get()));
+                                         rule.outside_filled, cells.get(), filled.size()));
 }
 /// Fills or clears one cell and fixes it and its neighbours to the rule.
 inline void tilemap_paint_autotile(ctx& c, entity map, const autotile_rule& rule, std::uint32_t x, std::uint32_t y, bool on) {
