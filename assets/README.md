@@ -35,6 +35,7 @@ crate; `branding/` does not.
 | `materials/*` | A stone material and a wet variant of it, for the chapter about material files | Written for the engine (#1381); the three images made by a script |
 | `cards/cards.png`, `cards/table.json` | Eight playing cards in one picture and the menu file of their table, for the `ui_cards` example | Made for the engine (#1533); the picture drawn by a script |
 | `terrain/bump.json`, `terrain/bump-heights.png` | A 3 × 3 terrain file with one bump in the middle, for the terrain-file tests of the C and C++ API | Written for the engine (#227); the 16-bit height image made by a script |
+| `terrain/meadow.json`, `terrain/meadow-*.png`, `terrain/grass.png`, `terrain/earth.png`, `terrain/daisy.png` | A 128 m terrain with a path, its two ground pictures and a flower, for the `meadow` example and the grass tests | Made for the engine (#1349); every picture drawn by a script |
 | `shaders/*.wgsl` | Custom material shaders for the 3D examples | Written for the engine (#54) |
 | `fonts/NotoSansArabic-Subset.ttf`, `fonts/NotoSansDevanagari-Subset.ttf`, `fonts/NotoSansJP-Subset.otf` | Arabic, Devanagari and Japanese fonts for the text-shaping tests and reference images, cut down with fontTools to the characters those tests draw (a few KB each) | Subsets of Noto Sans Arabic 2.013, Noto Sans Devanagari 2.007 and Noto Sans JP 2.004 by the Noto Project Authors and Adobe, under the SIL Open Font License 1.1 (not the repository's license); copyright lines and the license text in `fonts/OFL.txt` (#409) |
 

@@ -60,6 +60,7 @@ Most examples also build for the web with [`web/build.sh`](../web/build.sh)
 | [precipitation](precipitation/) | Rain and snow round the camera, kept out from under a roof, wetting and whitening the ground | `3d` |
 | [reflection_refresh](reflection_refresh.rs) | Reflection probes that refresh themselves as the sun moves | `3d` |
 | [terrain](terrain/) | Heightfield terrain with blended ground and a lake | `3d` |
+| [meadow](meadow.rs) | Grass and flowers with one component: wind, a path that stays free, a trail behind who walks through, a natural and a drawn look | `3d` |
 | [streaming](streaming.rs) | An endless landscape streamed in around the camera | `3d` |
 | [large_terrain](large_terrain.rs) | A 256 km procedural world drawn by one streamed terrain quadtree | `3d` |
 | [planet](planet.rs) | A procedural planet spun from orbit that hands over to a flat map up close | `3d` |

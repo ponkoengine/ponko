@@ -143,7 +143,7 @@ fn surface(s_in: Surface) -> Surface {
     } else {
         tip = 0.7;
     }
-    let weather = ponko_weather();
+    let weather = ponko_weather_at(s.world);
     s.albedo *= 1.0 - 0.25 * weather.y;
     s.roughness = mix(s.roughness, s.roughness * 0.6, weather.y);
     s.albedo = mix(s.albedo, vec3<f32>(0.82, 0.86, 0.92), weather.z * smoothstep(0.25, 0.9, t) * 0.85);

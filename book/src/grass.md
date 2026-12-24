@@ -1,0 +1,140 @@
+# Grass and flowers
+
+> **Maturity: [tested](maturity.md).** Game: none. Tests: `tests/grass.rs`,
+> `grass_render_test.rs`. Platforms: Linux, macOS and Windows, headless (the
+> workspace tests in the list of checks). Graphics: offscreen render tests, run
+> only where a GPU is found. Missing: a reference game that uses it, and the
+> same in C and C++.
+
+![A meadow with daisies and a path, in the evening](images/grass.jpg)
+
+One component makes grass grow on a terrain (the `3d` feature). It sways in
+the wind, bends round whoever walks through it, and thins out with distance
+until only the color of the ground is left, so nobody sees where it ends:
+
+```rust
+# use ponko::prelude::*;
+# use ponko::terrain::{Grass, PushesGrass, TerrainFile};
+# fn f(ctx: &mut Ctx, player: Entity) -> Result<(), ponko::error::Error> {
+let ground = TerrainFile::spawn(ctx, "terrain/meadow.json", vec3(-64.0, 0.0, -64.0))?;
+ctx.world.insert(ground, Grass::default().on_layer("grass"));
+ctx.world.insert(player, PushesGrass::default());
+# Ok(()) }
+```
+
+`on_layer("grass")` lets it grow only where the terrain shows its layer with
+the picture `grass.png`. A path painted on the terrain with another layer stays
+free, also when the game or the [editor](new-editor.md) paints it later. Without
+a layer grass grows everywhere that isn't too steep.
+
+In a level file it is a component like any other, and in the editor you add it
+to the terrain with **Add component**:
+
+```json
+{ "Transform3D": { "position": [-64, 0, -64] },
+  "TerrainFile": { "path": "terrain/meadow.json" },
+  "Grass": { "layer": "grass", "height": 0.4 } }
+```
+
+On an entity that isn't a terrain it covers a flat `patch` round it: a lawn on
+a floor made of boxes.
+
+## How it looks
+
+| Field | What it does |
+|---|---|
+| `width`, `height` | The size of a blade in metres |
+| `root`, `tip` | Its color below and above |
+| `match_ground` | How much of the ground's color it takes near the camera. From 0.1 on it ends in that color far away; 0 keeps its own to the end, which shows |
+| `variation` | How different the blades are in length and color |
+| `density` | How many there are: 1 is a full meadow |
+| `distance` | How far away it is drawn |
+| `max_slope` | Steeper ground stays bare |
+| `sway` | How far the wind bends it |
+| `picture` | A picture with a transparent background instead of a blade: flowers, ferns |
+| `shadows` | Whether it casts shadows (off; it always takes them) |
+
+An entity has one kind of grass. For flowers in it, or a second kind, hang
+another entity off the terrain. This is how the `meadow` example makes a
+natural and a drawn look:
+
+```rust
+# use ponko::prelude::*;
+# use ponko::terrain::Grass;
+{{#include ../../examples/meadow.rs:grass}}
+```
+
+![The same meadow with large, bright blades](images/grass-drawn.jpg)
+
+Run it with `cargo run --release --example meadow --features 3d`: 1 and 2 switch
+the look, T the time of day, G the wind, and W A S D walk.
+
+## Wind
+
+The wind belongs to the level: `wind` and `gusts` under `weather` in its
+[look](looks.md), which is Light and Sky in the editor. There is a light
+breeze if the level says nothing. A game changes it while it runs:
+
+```rust
+# use ponko::prelude::*;
+# fn f(ctx: &mut Ctx) {
+ctx.scene3d.wind = ponko::render::Wind::new(vec2(13.0, 5.0)).with_gusts(0.9); // a storm
+# }
+```
+
+Rain and snow of a level fall with the same wind.
+
+## Who bends it
+
+`PushesGrass` on an entity presses the grass flat within its `radius` as it
+moves, and the grass stands up again in about nine seconds. Its `reach` says how
+high above the ground the entity's middle may be: who jumps higher leaves no
+trail. Any number of entities can have it. Only what is within some 15 metres of
+the main camera bends.
+
+## What it costs
+
+The player's [graphics quality](3d.md#graphics-quality) decides how many blades stand on
+a square metre. GPU time that grass and flowers add to the `meadow` example, in a
+picture of 1280 × 720 pixels on an Apple M4 Max:
+
+COSTS
+
+Draw calls hardly rise: everything of one kind takes one for each of three
+distances. The cells round the camera are filled as it moves, a few per frame.
+If it is too much, lower `density` or `distance` before anything else.
+
+## Ground of your own
+
+A `GrassField` is the same grass for ground that isn't a terrain file, such as a
+[large terrain](3d.md#large-terrain) or a planet's flat map. It asks a function what the ground
+is like:
+
+```rust
+# use ponko::prelude::*;
+use ponko::terrain::{Grass, GrassField, GrassPoint};
+
+struct Meadow(GrassField);
+
+fn grow(ctx: &mut Ctx) {
+    let Some(mut meadow) = ctx.world.remove_resource::<Meadow>() else { return };
+    meadow.0.update(ctx, |at| {
+        let height = (at.x * 0.05).sin() * 3.0;
+        // None is no ground: here everything under water.
+        (height > 0.0).then(|| GrassPoint::at(height).with_color(Color::hex(0x4B6B2A)))
+    });
+    ctx.world.insert_resource(meadow);
+}
+# fn main() {}
+```
+
+Call `update` once a frame after the camera has moved, `refresh` for ground that
+changed and `clear` when it goes. How much grows at a place (`with_density`) is
+up to you, so a density painted by hand works too.
+
+## What it doesn't do
+
+- Grass grows through a floor laid on the terrain. Paint another layer under
+  houses and roads.
+- Collisions and hiding in it are the game's: it is only seen.
+- Other plants, cloth and particles don't take the wind by themselves yet.
