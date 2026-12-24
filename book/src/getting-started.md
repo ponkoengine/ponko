@@ -48,7 +48,9 @@ change on the same machine. If the build or the window fails, see
 | `--headless` | none (`default-features = false`): no window, GPU or sound | a thousand walkers bouncing around a square, and a summary |
 
 A whole small game to change into your own, with a title, saving and levels, is
-a [starter kit](kits.md): `ponko new my_game --kit platformer`.
+a [starter kit](kits.md): `ponko new my_game --kit platformer`. For a city
+builder, a transport company or a park, [A game of building](builder-games.md)
+shows which parts of the engine go together.
 
 Each project has:
 

@@ -1101,6 +1101,7 @@ impl ShaderPipelines {
     }
 
     /// Builds what [`prepass_normals`](Self::prepass_normals) gives a frame.
+    #[cfg(not(target_arch = "wasm32"))]
     fn build_normals(&self, variant: ShaderVariant, cutout: bool) {
         let role = if cutout {
             PipelineRole::PrepassCutout

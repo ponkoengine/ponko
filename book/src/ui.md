@@ -109,6 +109,19 @@ paint, and end with `.id()` when you need the id again. `ui.root()` makes a
 detached panel to push as a screen. The builders are shorthand for `add_child`
 plus the setters, which keep working.
 
+An image takes no clicks. For a map the player clicks on, put the image in a
+button, and work out the place from the mouse:
+
+```rust
+# use ponko::prelude::*;
+/// The place on the map under a click, from 0 to 1 both ways.
+fn clicked_place(ctx: &mut Ctx, map: UiId) -> Option<Vec2> {
+    let rect = ctx.ui.clicked(map).then(|| ctx.ui.rect(map))??;
+    Some((ctx.input.mouse_pos() - rect.min) / rect.size())
+}
+# let _ = clicked_place;
+```
+
 `UiLayout` has the words for where things go, so no screen needs its own
 layout helpers:
 
@@ -494,6 +507,11 @@ above it as usual. `ui.hide_hud(root)` takes it down (its nodes stay) and
 `ui.is_hud(root)` tells whether it is up; assistive technology reads it,
 inert, under the screens. Anything the player clicks belongs on a screen, or
 on a desk when the game goes on beside it, such as a tool bar.
+
+A panel that fills the screen to hold others takes the clicks meant for the
+world under it, on a desk too. `.pointer_events(false)` on it lets them
+through; the buttons in it still work.
+
 Floating windows that sit beside the game, the player moving them about
 while still playing, go on a desk (`ui.desk()`, see [Floating
 windows](ui-widgets.md#floating-windows)): a screen whose bare background

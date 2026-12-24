@@ -277,7 +277,7 @@ pub struct FrameGenerationStats {
     pub generation_gpu_ms: f32,
 }
 
-/// What drawing the last frame cost, from [`Perf::render_stats`](crate::perf::Perf::render_stats).
+/// What drawing the last frame cost, from `Perf::render_stats`.
 ///
 /// Compare `cpu_ms` and `gpu_ms` with the frame time to see what limits the
 /// frame rate: if `gpu_ms` is close to the frame time, the GPU is the
@@ -335,10 +335,7 @@ pub struct RenderStats {
     /// costs several milliseconds inside its frame. The engine builds what
     /// the loaded content needs in the background, so this is 0 once a scene
     /// has loaded; on the web, which has no thread for that, call
-    #[cfg_attr(
-        feature = "3d",
-        doc = " [`Graphics::warm_render_pipelines`](crate::gfx::Graphics::warm_render_pipelines)"
-    )]
+    #[cfg_attr(feature = "3d", doc = " `Graphics::warm_render_pipelines`")]
     #[cfg_attr(not(feature = "3d"), doc = " `Graphics::warm_render_pipelines`")]
     /// while loading to build them up front. Always 0 without the `3d` feature.
     pub pipelines_built: usize,

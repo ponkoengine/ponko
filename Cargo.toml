@@ -650,6 +650,10 @@ name = "terrain"
 required-features = ["3d"]
 
 [[example]]
+name = "builder"
+required-features = ["3d"]
+
+[[example]]
 name = "water"
 required-features = ["physics3d"]
 

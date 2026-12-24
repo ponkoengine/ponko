@@ -2956,6 +2956,7 @@ mod tests {
                 },
                 &|_| false,
                 GpuFormats::ALL,
+                &Arc::default(),
             )
             .unwrap();
             let orm = loaded.materials[0].orm_map.unwrap();
