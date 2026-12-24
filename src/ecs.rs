@@ -139,6 +139,9 @@ impl Sprite {
 
 /// Built-in system: draws every entity that has a [`d2::Transform`](crate::d2::Transform) and a
 /// [`Sprite`]. [`Game`](crate::game::Game) runs it every frame by default.
+/// Sprites that neither [`ctx.camera`](crate::ctx::Ctx::camera) nor one of
+/// [`ctx.views2d`](crate::ctx::Ctx::views2d) sees, as they are placed when it
+/// runs, cost next to nothing: they are left out before anything is sorted.
 ///
 /// Replace it with your own renderer like this:
 ///
