@@ -13,7 +13,7 @@
 //!
 //! The guide's page "A game of building" goes through this file.
 
-use std::f32::consts::PI;
+use std::f32::consts::{PI, TAU};
 
 use ponko::d3::{MapCamera, Transform};
 use ponko::prelude::*;
@@ -306,7 +306,7 @@ fn drive(ctx: &mut Ctx) {
 
 /// Once a month: what buses and roads cost.
 fn month_end(ctx: &mut Ctx) {
-    if ctx.time.sim_tick() == 0 || ctx.time.sim_tick() % TICKS_A_MONTH != 0 {
+    if ctx.time.sim_tick() == 0 || !ctx.time.sim_tick().is_multiple_of(TICKS_A_MONTH) {
         return;
     }
     let metres: f32 = ctx
@@ -431,7 +431,7 @@ fn plant(roads: &RoadNetwork, cell: usize) -> (Vec<Mat4>, Vec<Color>) {
     let (mut places, mut colors) = (Vec::new(), Vec::new());
     for _ in 0..260 {
         let at = corner + vec2(rng.range(0.0, CELL), rng.range(0.0, CELL));
-        let (size, turn, shade) = (rng.range(0.8, 1.5), rng.range(0.0, 6.28), rng.range(0.75, 1.1));
+        let (size, turn, shade) = (rng.range(0.8, 1.5), rng.range(0.0, TAU), rng.range(0.75, 1.1));
         let ground = roads.shape(at, valley(at));
         let town = TOWNS
             .iter()
@@ -478,7 +478,7 @@ fn show_map(ctx: &mut Ctx) {
     // ANCHOR_END: terrain
     .with_colors(128, move |region: &TerrainRegion, out: &mut [u8]| {
         let (n, roads, noise) = (region.count(), paint.roads(), Noise::new(9));
-        for (k, pixel) in out.chunks_exact_mut(4).enumerate() {
+        for (k, pixel) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let at = region.point(k % n, k / n);
             let patch = noise.at(at / 30.0) * 0.6 + noise.at(at / 7.0) * 0.4;
             let grass = Color::rgb(0.37 + 0.09 * patch, 0.48 + 0.06 * patch, 0.21 + 0.04 * patch);
