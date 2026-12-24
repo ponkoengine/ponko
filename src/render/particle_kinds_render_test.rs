@@ -62,7 +62,10 @@ fn size([l, t, r, b]: [u32; 4]) -> (u32, u32) {
 }
 
 fn red(at: Vec3) -> ParticleSpawn<Vec3> {
-    ParticleSpawn::at(at).with_lifetime(100.0).with_size(0.4).with_color(Color::RED)
+    ParticleSpawn::at(at)
+        .with_lifetime(100.0)
+        .with_size(0.4)
+        .with_color(Color::RED)
 }
 
 #[test]
@@ -93,7 +96,9 @@ fn a_mesh_particle_is_drawn_as_its_mesh() {
     // Three times as high as wide: no quad of a particle is.
     let mesh = rig.mesh(&MeshData::cuboid(vec3(0.5, 1.5, 0.5)), desc);
     let settings = ParticleSettings3D::default().with_mesh(Some(mesh));
-    let stands = ParticleSpawn::at(vec3(0.0, 0.0, -5.0)).with_lifetime(100.0).with_size(1.0);
+    let stands = ParticleSpawn::at(vec3(0.0, 0.0, -5.0))
+        .with_lifetime(100.0)
+        .with_size(1.0);
     let bars = picture(&mut rig, settings, stands, 0.0);
     let (wide, high) = size(lit(&bars, 0).expect("the mesh is seen"));
     assert!(wide > 4 && high > 4, "{wide} x {high}");
@@ -128,7 +133,10 @@ fn a_single_particle_has_its_own_place_size_and_color() {
     let small = picture(&mut rig, ParticleSettings3D::default(), green(1.0, 0.3), 0.0);
     let big = picture(&mut rig, ParticleSettings3D::default(), green(-1.0, 0.6), 0.0);
     let (a, b) = (lit(&small, 1).expect("it is seen"), lit(&big, 1).expect("it is seen"));
-    assert!(a[0] > small.width / 2 && b[2] < big.width / 2, "right and left: {a:?} {b:?}");
+    assert!(
+        a[0] > small.width / 2 && b[2] < big.width / 2,
+        "right and left: {a:?} {b:?}"
+    );
     assert!(size(b).0 > size(a).0 * 3 / 2, "twice as big: {a:?} {b:?}");
     assert_eq!(lit(&small, 0), None, "nothing red");
 }

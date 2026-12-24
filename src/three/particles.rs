@@ -1776,7 +1776,7 @@ mod tests {
 
     #[test]
     fn turbulence_field_is_smooth_bounded_and_looks_like_noise() {
-        let field = Field::new(ParticleTurbulence3D::new(1.0, 1.0), 0.0, 3);
+        let field = Field::new(1.0, Vec3::ZERO, 0.0, 3);
         let mut sum = Vec3::ZERO;
         let mut sum_sq = Vec3::ZERO;
         let mut n = 0.0;
@@ -1808,9 +1808,7 @@ mod tests {
 
     #[test]
     fn turbulence_field_scrolls_along_its_scroll_and_depends_on_the_seed() {
-        let at = |scroll: Vec3, seconds: f64, seed: u64| {
-            Field::new(ParticleTurbulence3D::new(1.0, 0.8).with_scroll(scroll), seconds, seed)
-        };
+        let at = |scroll: Vec3, seconds: f64, seed: u64| Field::new(0.8, scroll, seconds, seed);
         let scroll = Vec3::new(1.5, -0.5, 0.25);
         let p = Vec3::new(2.3, -1.7, 0.4);
         // The pattern rides the scroll: what was at `p` is at `p + scroll * t` later.
