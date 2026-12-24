@@ -2123,7 +2123,10 @@ pub(crate) struct DrawnPoses<T>(pub(crate) Vec<Drawn<T>>);
 impl<T: Blended> DrawnPoses<T> {
     /// A save has the pose of the last step: in a frame, moving bodies are
     /// held where they're drawn.
-    const fn saved_as(component: &'static str) -> Stepped {
+    const fn saved_as(component: &'static str) -> Stepped
+    where
+        T: serde::Serialize,
+    {
         Stepped {
             component,
             at: |world| {
@@ -2141,7 +2144,7 @@ impl<T: Blended> DrawnPoses<T> {
     }
 
     /// Where the last tick put the entities that `world` holds at a blend.
-    fn stepped(world: &World) -> HashMap<Entity, T> {
+    pub(crate) fn stepped(world: &World) -> HashMap<Entity, T> {
         let mut out = HashMap::new();
         for d in world.get_resource::<Self>().iter().flat_map(|d| d.0.iter().rev()) {
             if let Some(t) = world.get::<T>(d.entity) {

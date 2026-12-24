@@ -1762,6 +1762,7 @@ pub(super) fn camera_of(node: &gltf::Node, world: Mat4) -> Option<ModelCamera> {
 #[cfg(test)]
 mod tests {
     use super::super::gltf::{Loaded, load};
+    use super::super::model_light::UNLIMITED_RANGE_CUTOFF;
     use super::*;
     use serde_json::json;
 

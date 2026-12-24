@@ -127,7 +127,7 @@ fn attach(world: &mut World, scratch: &mut Scratch) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::anim::SkeletonJoint;
+    use crate::anim::{AnimatedProperty, SkeletonJoint};
     use crate::three::{MeshData, MeshSkin, Model};
     use glam::{Quat, vec3};
     use std::sync::Arc;

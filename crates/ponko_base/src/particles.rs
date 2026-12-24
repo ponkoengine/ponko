@@ -1,6 +1,7 @@
 //! What 2D and 3D particle emitters share: curves over a particle's life, and
 //! the counting, aging and moving of particles.
 
+use crate::error::OrPanic as _;
 use std::ops::{Add, AddAssign, Mul};
 use std::sync::Arc;
 
@@ -94,7 +95,7 @@ impl ParticleGradient {
     ///
     /// ```
     /// # use ponko_base as ponko;
-    /// use ponko::prelude::*;
+    /// use ponko::color::Color;
     /// use ponko::particles::ParticleGradient;
     /// let g = ParticleGradient::new(vec![(0.0, Color::WHITE)]);
     /// assert_eq!(g.sample(1.0), Color::WHITE);
@@ -117,7 +118,7 @@ impl ParticleGradient {
     /// Evaluates RGBA at normalized age, clamping beyond the keys.
     /// ```
     /// # use ponko_base as ponko;
-    /// use ponko::prelude::*;
+    /// use ponko::color::Color;
     /// use ponko::particles::ParticleGradient;
     /// assert_eq!(ParticleGradient::default().sample(0.0), Color::WHITE);
     /// ```

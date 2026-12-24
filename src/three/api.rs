@@ -7,9 +7,9 @@ use std::ops::Range;
 
 use glam::Vec3;
 
+use super::gpu_material::{GpuMaterialDesc, LAYERED_MULTI_UV_SHADER, MULTI_UV_SHADER};
 use super::{
-    AnimationClip, Blend, Material, MaterialDesc, Mesh, MeshData, MeshMorph, MeshSkin, Shader, SharedImage, Skeleton,
-    gltf, linear,
+    AnimationClip, Material, MaterialDesc, Mesh, MeshData, MeshMorph, MeshSkin, Shader, SharedImage, Skeleton, gltf,
 };
 use crate::gfx::Graphics;
 

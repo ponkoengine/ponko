@@ -929,7 +929,10 @@ mod tests {
         };
         assert!(!device.features().contains(wgpu::Features::TIMESTAMP_QUERY));
         assert!(GpuTimer::new(&device, &queue).is_none());
-        assert_eq!(GpuTimer::why_none(&device), super::report::GpuUntimed::NoTimestamps);
+        assert_eq!(
+            GpuTimer::why_none(&device),
+            super::super::report::GpuUntimed::NoTimestamps
+        );
     }
 
     /// A timer says why it has no usable time: not ready before the first
@@ -939,7 +942,7 @@ mod tests {
     #[cfg(feature = "3d")]
     #[test]
     fn a_timer_says_why_the_latest_frame_has_no_gpu_time() {
-        use super::report::GpuUntimed;
+        use super::super::report::GpuUntimed;
         let Some((device, queue)) = device(wgpu::Features::TIMESTAMP_QUERY) else {
             return;
         };
@@ -1287,7 +1290,10 @@ mod tests {
             );
             // And say why: the budget, not a lack of timestamps.
             for d in devices.iter().filter(|d| d.3.is_none()) {
-                assert_eq!(GpuTimer::why_none(&d.0), super::report::GpuUntimed::QuerySetBudget);
+                assert_eq!(
+                    GpuTimer::why_none(&d.0),
+                    super::super::report::GpuUntimed::QuerySetBudget
+                );
             }
         } else {
             assert_eq!(made, DEVICES * 2, "no limit is known on this backend");

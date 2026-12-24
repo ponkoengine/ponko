@@ -230,7 +230,7 @@ pub struct Graphics {
     pub post2d: crate::post2d::Post2D,
     pub(crate) effects2d: crate::post2d::EffectAssets,
     /// What masks this frame's draws.
-    pub(crate) masks: crate::sprite_mask::MaskTable,
+    pub(crate) masks: crate::render::masks::MaskTable,
     /// Room for `follow_masks`.
     pub(crate) masked: Vec<ponko_ecs::Entity>,
     /// 2D lighting: the ambient light, normal maps and this frame's lights.

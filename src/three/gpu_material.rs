@@ -46,7 +46,7 @@ pub(crate) struct MaterialUniform {
 /// matrix is entry zero, so ordinary uniforms keep their original layout.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct MaterialUvUniform {
+pub(crate) struct MaterialUvUniform {
     additional: [[[f32; 4]; 2]; 3],
     /// Two words of two-bit transform indices, then a bit per map for UV1.
     indices: [u32; 4],
@@ -70,7 +70,7 @@ pub(crate) type MaterialTextures = [Option<u32>; 6];
 /// Everything the GPU needs to make or change a material.
 pub(crate) struct GpuMaterialDesc {
     pub uniform: MaterialUniform,
-    uv: Option<MaterialUvUniform>,
+    pub uv: Option<MaterialUvUniform>,
     pub textures: MaterialTextures,
     /// Texture arrays for custom shaders, by id (`None`: a white one).
     pub arrays: [Option<u32>; 3],

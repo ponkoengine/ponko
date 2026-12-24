@@ -389,7 +389,7 @@ impl Skeleton {
 
     /// Joint `joint`'s matrix as [`update`](Self::update) would work it out,
     /// without posing the rest of a skeleton that isn't posed yet.
-    fn drawn_matrix(&self, joint: usize) -> Option<Mat4> {
+    pub(super) fn drawn_matrix(&self, joint: usize) -> Option<Mat4> {
         if !self.pose.is_pending() {
             return self.matrices.get(joint).copied();
         }
@@ -510,7 +510,7 @@ impl AttachToJoint {
 
     /// The place of the joint this hangs from, in the space of the skeleton's
     /// entity and without the scale of the file's units.
-    fn holder(&self, skeleton: &Skeleton, joint: Mat4) -> Mat4 {
+    pub(super) fn holder(&self, skeleton: &Skeleton, joint: Mat4) -> Mat4 {
         let (now, rotation, position) = joint.to_scale_rotation_translation();
         let stretch = if self.joint_stretch {
             let rest = skeleton.rest_scale(self.joint);
@@ -1474,13 +1474,13 @@ mod tests {
         s.pose[0].rotation = Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
         let mesh = super::super::Mesh { id: 0 };
         let at = Transform3D::at(vec3(10.0, 0.0, 0.0));
-        let body = world.spawn((at, Model::new(mesh), s));
+        world.spawn((at, Model::new(mesh), s));
         // The same joint names, made separately: bound by name.
         let mut other = arm();
         other.pose[1].position.y = 3.0;
         let other = world.spawn((Transform3D::default(), other));
         world.spawn((Model::new(mesh), SkinOf(other)));
-        world.query::<&mut Skeleton>().for_each(|(s,)| s.update());
+        world.query::<&mut Skeleton>().for_each(|s| s.update());
         let mut frame = SkinFrame::default();
         frame.collect(&mut world, &assets);
         assert_eq!(frame.draws.len(), 2);

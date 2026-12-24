@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::ctx::Ctx;
 use crate::ecs::{Sprite, Transform2D};
 use crate::hierarchy::WorldHierarchy as _;
-use crate::render::masks::{Chain, MaskShape, MaskTable};
+use crate::render::masks::{Chain, MOST, MaskShape};
 use crate::sprite_slice::SpriteSlice;
 use crate::texture::Texture;
 
@@ -220,13 +220,15 @@ impl Ctx {
 /// The part of [`Texture`] `t` a UI node's mask shows: all of it, over
 /// `rect`, turned about its middle.
 pub(crate) fn ui_mask(t: Texture, rect: crate::camera::Rect, turn: f32) -> (u32, MaskShape) {
-    let drawn = SpriteInstance::new(rect.center().into(), rect.size().into(), [0.5, 0.5], turn, [255; 4]);
+    let drawn =
+        crate::render::batch::SpriteInstance::new(rect.center().into(), rect.size().into(), [0.5, 0.5], turn, [255; 4]);
     (t.id, MaskShape::of(&drawn, 0.0, false))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::render::batch::SpriteInstance;
     use glam::{Vec2, vec2};
 
     #[test]

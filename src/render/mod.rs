@@ -22,6 +22,8 @@
 #[cfg(feature = "window")]
 mod acquire;
 pub(crate) mod batch;
+// Only the rule for sizes is used without the feature.
+#[cfg_attr(not(feature = "compressed-textures"), allow(dead_code))]
 pub(crate) mod block_format;
 #[cfg(all(feature = "window", feature = "compressed-textures"))]
 pub(crate) mod blocks;
@@ -498,7 +500,7 @@ pub(crate) struct RenderDetail {
     /// first came back.
     pub gpu_latest: Option<(f32, u64)>,
     /// Why the latest frame has no usable GPU time, if it has none.
-    pub gpu_untimed: Option<super::report::GpuUntimed>,
+    pub gpu_untimed: Option<report::GpuUntimed>,
     /// Shadow maps the frame drew: sun cascades and point and spot light
     /// views whose maps couldn't be kept from an earlier frame. A still
     /// scene draws none.

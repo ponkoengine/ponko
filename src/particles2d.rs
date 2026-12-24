@@ -8,7 +8,6 @@ use crate::error::OrPanic as _;
 use glam::Vec2;
 use ponko_ecs::Component;
 
-use crate::color::Color;
 use crate::ecs::Transform2D;
 use crate::random::Rng;
 use crate::sprite_material::{BlendMode, SpriteMaterial};
@@ -668,6 +667,7 @@ impl crate::ctx::Ctx {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::color::Color;
 
     fn emitter() -> ParticleEmitter2D {
         ParticleEmitter2D::new(ParticleSettings2D {

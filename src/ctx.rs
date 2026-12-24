@@ -1,7 +1,7 @@
 //! [`Ctx`]: everything game code talks to each frame.
 #![deny(missing_docs)]
 
-use glam::{Mat4, Vec2};
+use glam::Vec2;
 use ponko_ecs::{Commands, Entity, World};
 
 use crate::assets;

@@ -10,8 +10,6 @@ use glam::{Vec2, Vec3};
 use crate::color::Color;
 use crate::render::Lighting;
 
-use super::Sky;
-
 /// A ready-made sky: the physical atmosphere, clouds with wind, a moon
 /// with phases and a star field, set as [`Sky::kit`] (`ctx.scene3d.sky.kit`).
 ///
@@ -566,6 +564,7 @@ impl SkyKit {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::Sky;
 
     #[test]
     fn a_full_moon_rises_as_the_sun_sets_and_a_new_moon_stays_with_the_sun() {

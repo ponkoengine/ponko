@@ -8,7 +8,7 @@ use crate::color::Color;
 /// The light a file's punctual light gives at a distance where ponko's
 /// lights stop when the file says no range: its range is where its
 /// intensity over distance squared falls to this.
-const UNLIMITED_RANGE_CUTOFF: f32 = 0.01;
+pub(super) const UNLIMITED_RANGE_CUTOFF: f32 = 0.01;
 
 /// Where a local light of `intensity` with no range in its file stops.
 pub(super) fn unlimited_range(intensity: f32) -> f32 {

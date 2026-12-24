@@ -390,6 +390,7 @@ fn lay_out(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::texture::Texture;
     use glam::Quat;
 
     fn quads(t: &Text3D, at: &Transform3D) -> Vec<TextVertex> {

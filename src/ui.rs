@@ -220,7 +220,6 @@ pub use build::{UiBuilder, UiLayout, UiTheme};
 pub use chart::{UiChartKind, UiChartOptions};
 pub use check::{UiFlaw, UiFlawKind, UiLimits};
 pub use color_picker::{UiColorPickerOptions, UiColorPickerParts};
-pub(crate) use file::FORMAT as FILE_FORMAT;
 pub use file::{UiFile, UiFileNames};
 pub use file_rows::UiRow;
 pub use file_tools::{UiFileNode, UiPose, patched_text};

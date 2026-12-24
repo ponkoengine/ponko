@@ -5,7 +5,6 @@
 
 use glam::Vec2;
 
-use super::Rect;
 use crate::color::Color;
 
 /// One more 2D camera, drawing the world into its part of the window: an
@@ -116,6 +115,7 @@ impl View2D {
 
 #[cfg(test)]
 mod tests {
+    use super::super::Viewport;
     use super::*;
 
     #[test]

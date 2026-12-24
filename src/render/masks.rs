@@ -12,8 +12,8 @@ pub(crate) const MOST: usize = 4;
 pub(crate) struct MaskShape {
     /// Two rows that turn a place in the world into one in the picture, 0 to
     /// 1 from its top-left corner, with `shift` added.
-    turn: [f32; 4],
-    shift: [f32; 2],
+    pub turn: [f32; 4],
+    pub shift: [f32; 2],
     cutoff: f32,
     /// 1: shown outside.
     outside: f32,
