@@ -17,7 +17,7 @@ enum As {
 
 /// Black, a red wall over the left half, and the pane behind it over the
 /// whole middle: what is seen of the pane (behind the wall, in the open),
-/// and the draw calls. A blue see-through pane stands before both when
+/// and how many see-through draws the frame recorded. A blue see-through pane stands before both when
 /// `glass`.
 fn seen(material: MaterialDesc, pane: As, glass: bool) -> Option<([[u8; 3]; 2], u32)> {
     let mut ctx = offscreen_ctx(SIZE)?;
@@ -26,7 +26,7 @@ fn seen(material: MaterialDesc, pane: As, glass: bool) -> Option<([[u8; 3]; 2], 
     ctx.scene3d.post.bloom = 0.0;
     ctx.gfx.clear_color = Color::BLACK;
     let unlit = |color| MaterialDesc::color(color).with_unlit(true);
-    let mut put = |ctx: &mut Ctx, desc: MaterialDesc, size: Vec3, at: Vec3| {
+    let put = |ctx: &mut Ctx, desc: MaterialDesc, size: Vec3, at: Vec3| {
         let material = ctx.gfx.create_material(desc);
         let mesh = ctx.gfx.create_mesh(&MeshData::cuboid(size), material);
         ctx.world.spawn((crate::d3::Transform::at(at), Model::new(mesh)));
@@ -77,31 +77,38 @@ fn seen(material: MaterialDesc, pane: As, glass: bool) -> Option<([[u8; 3]; 2], 
         height: shot.height(),
         rgba: shot.into_raw(),
     });
-    Some((seen, ctx.perf.render_stats().draw_calls))
+    let recorded = ctx.perf.last_render_detail.and_then(|d| d.see_through_changes);
+    let [.., draws] = recorded.expect("a frame was drawn");
+    Some((seen, draws))
 }
 
 #[test]
 fn a_material_in_front_shows_through_walls() {
     let green = MaterialDesc::color(Color::rgb(0.0, 1.0, 0.0)).with_unlit(true);
-    // The control: a wall hides what is behind it.
-    let Some(([hidden, open], plain_draws)) = seen(green, As::Model, false) else {
-        return;
-    };
-    assert!(hidden[0] > 200 && hidden[1] < 20, "the wall: {hidden:?}");
-    assert!(open[1] > 200 && open[0] < 20, "the pane: {open:?}");
     for pane in [As::Model, As::Batch] {
-        let ([hidden, open], draws) = seen(green.with_in_front(InFront::Always), pane, false).unwrap();
+        // The control: a wall hides what is behind it.
+        let plain = green.with_blend(Blend::Transparent);
+        let Some(([hidden, open], plain_draws)) = seen(plain, pane, false) else {
+            return;
+        };
+        assert!(hidden[0] > 200 && hidden[1] < 20, "the wall: {hidden:?}");
+        assert!(open[1] > 200 && open[0] < 20, "the pane: {open:?}");
+
+        let always = green.with_in_front(InFront::Always);
+        let ([hidden, open], draws) = seen(always, pane, false).expect("there was a GPU above");
         assert!(hidden[1] > 200 && hidden[0] < 20, "over the wall: {hidden:?}");
         assert!(open[1] > 200, "and in the open: {open:?}");
-        assert_eq!(draws, plain_draws, "one draw, as without it");
+        assert_eq!((draws, plain_draws), (1, 1), "one draw, as any see-through pane");
 
         // Less of it where the wall is: both show there.
-        let ([hidden, open], _) = seen(green.with_in_front(InFront::Faint(0.35)), pane, false).unwrap();
+        let faint = green.with_in_front(InFront::Faint(0.35));
+        let ([hidden, open], draws) = seen(faint, pane, false).expect("there was a GPU above");
         assert!(
             (60..220).contains(&hidden[1]) && hidden[0] > 120,
             "a third over the wall: {hidden:?}"
         );
         assert!(open[1] > 200 && open[0] < 20, "whole in the open: {open:?}");
+        assert_eq!(draws, 2, "one more, for what is hidden");
     }
 }
 

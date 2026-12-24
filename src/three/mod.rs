@@ -2471,6 +2471,7 @@ mod c_api_mirror {
             orm_maps: _,     // glTF import bookkeeping, not an authored setting.
             alpha_cutoff: _, // glTF only in C.
             weathering: _,   // Not bound in C yet.
+            in_front: _,     // Not bound in C yet.
         } = MaterialDesc::default();
         // C: `PonkoMaterialLayers`, with a `has_*` before each map.
         let MaterialLayers {
