@@ -42,8 +42,9 @@ fn draw(ctx: &mut Ctx) {
         ctx.gfx
             .draw_rect(Rect::new(at.x - 12.0, at.y - 20.0, bar, 3.0), Color::hex(0x7BD389));
         if let Some(action) = action {
-            ctx.gfx
-                .draw_text(action.name(), at + vec2(14.0, -6.0), 14.0, Color::WHITE);
+            // Text is placed in window pixels, everything else here in the world.
+            let beside = ctx.camera.world_to_screen(at + vec2(14.0, -6.0));
+            ctx.gfx.draw_text(action.name(), beside, 14.0, Color::WHITE);
         }
     }
     let intruder = ctx
