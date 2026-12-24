@@ -1001,6 +1001,8 @@ pub struct Ui {
     /// The part of the viewport roots inside the safe area are laid out
     /// in ([`Ui::set_safe_area`]); `None`: the whole viewport.
     pub(super) safe_area: Option<Rect>,
+    /// What the player uses, for the rules of files.
+    pub(super) devices: super::file_when::Devices,
     /// The part of the viewport a pixel-art game with bars shows its picture
     /// in: every root is laid out inside. `None`: the whole viewport.
     pub(super) picture: Option<Rect>,
@@ -1126,6 +1128,7 @@ impl Default for Ui {
             pixels: 1.0,
             viewport: Vec2::ZERO,
             safe_area: None,
+            devices: super::file_when::Devices::default(),
             picture: None,
             pointer: Vec2::ZERO,
             touch_screen: false,
@@ -1219,9 +1222,17 @@ impl Ui {
             }
         };
         let fit = (!layout.fit.is_none()).then(|| layout.clone());
+        let turned = self.locale.numbers.rtl && !layout.fit.sides;
         let layout = self
             .tree
-            .new_leaf_with_context(layout.style, id.slot())
+            .new_leaf_with_context(
+                if turned {
+                    super::layout::turned(layout.style)
+                } else {
+                    layout.style
+                },
+                id.slot(),
+            )
             .expect("valid UI layout");
         let look = self.styles.quiet().find(super::theme_file::Which {
             theme: self.adding,
@@ -1398,7 +1409,7 @@ impl Ui {
             return Some((**layout).clone());
         }
         let style = self.tree.style(n.layout).ok()?;
-        Some(UiLayout::unstable_custom(style.clone()))
+        Some(UiLayout::unstable_custom(Self::as_given(style)))
     }
     /// Replace visual style.
     /// ```
@@ -1846,6 +1857,8 @@ impl Ui {
             n.inside_safe_area = on;
             let layout = n.layout;
             let _ = self.tree.mark_dirty(layout);
+            self.refit(id);
+            self.refit_children(id);
         }
     }
     /// Whether root `id` is laid out inside the safe area
@@ -1903,8 +1916,18 @@ impl Ui {
     /// The part of the viewport root `root` is laid out in: the safe area
     /// (inside the viewport) for a root inside it, else the viewport.
     fn root_area(&self, root: UiId, viewport: Vec2) -> Rect {
-        let safe = self.safe_area.filter(|_| self.inside_safe_area(root));
+        let safe = self
+            .safe_area
+            .filter(|_| self.inside_safe_area(root) && !self.bleeds(root));
         area_of(self.picture, safe, viewport)
+    }
+    /// The part of the window that the game's picture covers.
+    pub(super) fn window_area(&self) -> Vec2 {
+        self.area(None).size()
+    }
+    /// The part of the window that the picture covers and `safe` leaves.
+    pub(super) fn area(&self, safe: Option<Rect>) -> Rect {
+        area_of(self.picture, safe, self.viewport)
     }
     /// Whether `id` may take the focus now, before layout gives it a size.
     pub(super) fn can_focus(&self, id: UiId) -> bool {
@@ -2438,6 +2461,7 @@ impl Ui {
     /// ```
     pub fn layout(&mut self, viewport: Vec2) {
         self.viewport = viewport.max(Vec2::ZERO);
+        self.apply_rules();
         self.lay_out_changes(Self::layout_changes);
     }
     /// What [`layout`](Self::layout) does when something changed.
@@ -2471,8 +2495,12 @@ impl Ui {
         }
         // Charts fit their data to where they were laid out.
         self.sync_charts();
-        if self.focus.is_some_and(|id| !self.focusable(id)) {
+        let lost = self.focus.is_some_and(|id| !self.focusable(id));
+        if lost {
             self.focus = None;
+        }
+        if let Some(near) = self.focus_after_rules(lost) {
+            self.focus = Some(near);
         }
         self.scroll_text_fields();
     }
@@ -2480,6 +2508,7 @@ impl Ui {
     /// one (`retained_layout`), then each node's rectangle and clip.
     fn compute_layout(&mut self, viewport: Vec2) {
         self.parse_rich();
+        self.sync_edges();
         // Taffy lays out again only what changed: a style or a child (it
         // sees those), a node's text measure (marked here), or everything
         // for another window size, scale or font set.
@@ -2586,7 +2615,9 @@ impl Ui {
                 continue;
             }
             // As `root_area`, which borrows all of `self`.
-            let inside = nodes[root.slot()].as_ref().is_some_and(|n| n.inside_safe_area);
+            let inside = nodes[root.slot()]
+                .as_ref()
+                .is_some_and(|n| n.inside_safe_area && !n.fit.as_deref().is_some_and(|l| l.fit.bleed));
             let area = area_of(self.picture, self.safe_area.filter(|_| inside), viewport).size();
             let _ = self.tree.compute_layout_with_measure(
                 layout,
@@ -2742,7 +2773,7 @@ impl Ui {
         };
         let layout = self.node(root).and_then(|n| self.tree.layout(n.layout).ok());
         if let Some(own) = layout
-            && let Some(at) = self.pinned_at(root, own, whole)
+            && let Some(at) = self.pinned_at(root, own, whole, whole.size)
         {
             // `place` adds where the layout library put it.
             return area.min + (at - vec2(own.location.x, own.location.y)) * self.scale;
@@ -2861,7 +2892,7 @@ impl Ui {
                     min,
                     size: size / scale - min - vec2(padding.right + border.right, padding.bottom + border.bottom),
                 };
-                if let Some(at) = self.pinned_at(child, own, room) {
+                if let Some(at) = self.pinned_at(child, own, room, size / scale) {
                     from += (at - vec2(own.location.x, own.location.y)) * scale;
                 }
             }
@@ -2898,6 +2929,8 @@ impl Ui {
         if !again {
             self.closed.clear();
             self.consumed = false;
+            self.viewport = viewport.max(Vec2::ZERO);
+            self.apply_rules();
             self.files_frame();
         }
         if again {

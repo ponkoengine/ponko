@@ -8,7 +8,7 @@ use eframe::egui::{
 use serde_json::{Value, json};
 
 use super::tree::{self, Path};
-use super::{Adding, Load, change, context_menu, kinds, state};
+use super::{Adding, Load, change, context_menu, kinds, rules, state};
 use crate::editor::Editor;
 use crate::panels::files::DraggedFile;
 use crate::panels::hierarchy::beside_pointer;
@@ -269,6 +269,20 @@ fn draw(ui: &mut Ui, list: Id, editor: &mut Editor, name: &str, json: &Value, ro
         ui.interact(at, response.id.with("trouble"), Sense::hover())
             .on_hover_text(why);
         right -= 20.0;
+    }
+    if let Some(id) = node["name"].as_str() {
+        // While a rule is chosen, what it changes; else what any does.
+        let by = rules::that_change(json, id, None);
+        let chosen = state(editor, name).rule;
+        if chosen.map_or(!by.is_empty(), |at| by.contains(&at)) {
+            let titles: Vec<String> = by.iter().map(|at| rules::title(&json["when"][*at])).collect();
+            let at = Rect::from_center_size(pos2(right - 7.0, y), Vec2::splat(18.0));
+            let color = if chosen.is_some() { t.guide } else { t.guide.gamma_multiply(0.6) };
+            ui.painter().circle_filled(at.center(), 3.0, color);
+            ui.interact(at, response.id.with("ruled"), Sense::hover())
+                .on_hover_text(format!("Something of it is different when: {}", titles.join("; ")));
+            right -= 20.0;
+        }
     }
     if tree::pin(node).is_some() {
         sign(right - 7.0, icons::PUSH_PIN, size::BODY, t.text_faint);

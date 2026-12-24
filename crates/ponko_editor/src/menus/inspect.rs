@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use super::ink::{self, Colored, Ink};
 use super::styles::{self, look};
 use super::tree::{self, Flow, Path};
-use super::{canvas, change, kinds, names, preview, state};
+use super::{canvas, change, kinds, names, preview, rules, state};
 use crate::document::words;
 use crate::editor::{Editor, Request};
 use crate::editors::said::segments;
@@ -153,7 +153,7 @@ const READ: [&str; 5] = ["text", "placeholder", "tooltip", "empty", "accessible_
 const ELSEWHERE: [&str; 5] = ["kind", "name", "layout", "children", "set"];
 
 /// What a key is called where its own name says too little.
-fn label(key: &str) -> String {
+pub(super) fn label(key: &str) -> String {
     let name = match key {
         "layout.width" => "Width",
         "layout.height" => "Height",
@@ -174,6 +174,8 @@ fn label(key: &str) -> String {
         "layout.max_width" => "Never Wider",
         "layout.min_height" => "Never Lower",
         "layout.max_height" => "Never Higher",
+        "layout.bleed" => "To the Edges",
+        "layout.mirror" => "Mirrored",
         "text_key" => "By Its Name",
         "placeholder" => "While Empty",
         "placeholder_key" => "The Same by Name",
@@ -242,6 +244,33 @@ struct Panel<'p, 'e> {
     goes: Option<Option<String>>,
     /// What is to become of its look.
     look: Option<ForLook>,
+    /// The file as it is without a rule, the rule that is chosen, and the
+    /// value of one whose dot was clicked.
+    base: &'p Value,
+    rule: Option<usize>,
+    ruled: Option<(usize, String)>,
+}
+
+impl Panel<'_, '_> {
+    /// A dot beside the line that began at `top` if a rule changes `key`.
+    fn dot(&mut self, ui: &Ui, top: f32, key: &str) {
+        let Some(name) = self.node["name"].as_str() else { return };
+        let by = rules::that_change(self.base, name, Some(key));
+        let own = self.rule.filter(|at| by.contains(at));
+        if self.rule.is_some() && own.is_none() {
+            return;
+        }
+        let Some(&at) = own.as_ref().or(by.first()) else { return };
+        let titles: Vec<String> = by.iter().map(|at| rules::title(&self.base["when"][*at])).collect();
+        let hint = if own.is_some() {
+            "Changed by this rule. Click to have it as always".to_string()
+        } else {
+            format!("It has another value when: {}. Click to see it", titles.join("; "))
+        };
+        if rules::dot(ui, top, ui.max_rect().left(), key, &hint) {
+            self.ruled = Some((at, key.to_string()));
+        }
+    }
 }
 
 /// What can be done with the look of a node.
@@ -315,6 +344,8 @@ fn node_settings(ui: &mut Ui, editor: &mut Editor, name: &str, json: &Value, pat
         .as_ref()
         .and_then(|project| styles::theme_for(project, name));
     let theme_json = theme_file.as_ref().map(|file| super::json(editor, file));
+    let rule = state(editor, name).rule;
+    let base = editor.sheet(name).map(|sheet| sheet.value().clone()).unwrap_or_default();
     let properties = &schema["properties"];
     let mut kept = std::mem::take(&mut editor.workspace.fields);
     let mut panel = Panel {
@@ -332,6 +363,9 @@ fn node_settings(ui: &mut Ui, editor: &mut Editor, name: &str, json: &Value, pat
         edit: None,
         goes: None,
         look: None,
+        base: &base,
+        rule,
+        ruled: None,
     };
     // The box of a whole screen is as large as the window.
     let whole = path.is_empty() && kind != "panel";
@@ -355,10 +389,18 @@ fn node_settings(ui: &mut Ui, editor: &mut Editor, name: &str, json: &Value, pat
     others(ui, &mut panel);
     let (mut edit, asks, cancel) = (panel.edit.take(), std::mem::take(&mut panel.env.asks), panel.env.cancel);
     let (goes, look) = (panel.goes.take(), panel.look.take());
+    let ruled = panel.ruled.take();
     drop(panel);
     editor.workspace.fields = kept;
     if let Some(translated) = answer(editor, name, node, asks) {
         edit = Some(translated);
+    }
+    if let (Some((at, key)), Some(id)) = (ruled, node["name"].as_str()) {
+        if rule.is_some() {
+            rules::take_back(editor, name, at, id, &key);
+        } else {
+            state(editor, name).rule = Some(at);
+        }
     }
     if let (Some(style), Some(file)) = (goes, &theme_file) {
         styles::go_to(editor, file, style.as_deref());
@@ -631,6 +673,7 @@ fn place(ui: &mut Ui, panel: &mut Panel, path: &Path, parent: Option<&Value>, ow
             let now = usize::from(pin.is_some());
             let help =
                 "In the flow it follows the thing before it. Pinned, it keeps to a side or corner of its box.   P";
+            panel.dot(ui, ui.cursor().top(), "layout.pin");
             let picked = row(ui, "Stands", pin.is_some(), help, |ui| {
                 segments(ui, &["In the Flow", "Pinned"], Some(now))
             });
@@ -653,6 +696,7 @@ fn place(ui: &mut Ui, panel: &mut Panel, path: &Path, parent: Option<&Value>, ow
             let old = [0, 1].map(|i| layout["offset"][i].as_f64().unwrap_or(0.0));
             let mut new = old;
             let help = "How far from there, to the right and down. Less than nothing is to the left and up.";
+            panel.dot(ui, ui.cursor().top(), "layout.offset");
             row(ui, "Distance", old != [0.0; 2], help, |ui| {
                 ui.spacing_mut().item_spacing.x = space::S;
                 let wide = (ui.available_width() - space::S) / 2.0;
@@ -692,6 +736,8 @@ fn place(ui: &mut Ui, panel: &mut Panel, path: &Path, parent: Option<&Value>, ow
             "aspect",
             "grow",
             "margin",
+            "bleed",
+            "mirror",
         ];
         let rare = rare.map(|key| format!("layout.{key}"));
         more(ui, panel, "place", &rare.iter().map(String::as_str).collect::<Vec<_>>());
@@ -776,6 +822,7 @@ fn row_high(ui: &mut Ui, name: &str, help: &str, high: f32, add: impl FnOnce(&mu
 
 /// A width or height: as its content wants, all there is, or a number.
 fn length(ui: &mut Ui, panel: &mut Panel, key: &str, now: Option<f32>) {
+    panel.dot(ui, ui.cursor().top(), key);
     let value = tree::get(panel.node, key).cloned().unwrap_or_default();
     let which = match &value {
         Value::Null => 0,
@@ -833,6 +880,7 @@ fn length(ui: &mut Ui, panel: &mut Panel, key: &str, now: Option<f32>) {
 
 /// Where things are across the flow, or along it, as pictures.
 fn align(ui: &mut Ui, panel: &mut Panel, key: &str, sideways: bool, usual_align: &str) {
+    panel.dot(ui, ui.cursor().top(), key);
     let along = key == "layout.spread";
     // Across a column is from left to right.
     let level = sideways != along;
@@ -901,6 +949,7 @@ fn inside(ui: &mut Ui, panel: &mut Panel, own: Option<Rect>) {
             Flow::Grid => 2,
         };
         let help = "How the things in it follow each other";
+        panel.dot(ui, ui.cursor().top(), "layout.flow");
         let picked = row(ui, "Goes", false, help, |ui| {
             segments(ui, &["Across", "Down", "Grid"], Some(now))
         });
@@ -1040,6 +1089,7 @@ fn key_row(ui: &mut Ui, panel: &mut Panel, key: &str) {
     if schema_for(panel, key).is_null() {
         return;
     }
+    panel.dot(ui, ui.cursor().top(), key);
     let value = tree::get(panel.node, key).cloned().unwrap_or_default();
     let bound = value
         .as_str()

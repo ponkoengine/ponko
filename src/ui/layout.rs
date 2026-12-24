@@ -5,7 +5,7 @@
 
 use glam::{Vec2, vec2};
 use taffy::prelude::{auto, fr, length, percent, span};
-use taffy::{AlignContent, AlignItems, AlignSelf, Display, FlexDirection, FlexWrap, Position, Size, Style};
+use taffy::{AlignContent, AlignItems, AlignSelf, Direction, Display, FlexDirection, FlexWrap, Position, Size, Style};
 
 use super::{Ui, UiId, UiLayout};
 
@@ -135,6 +135,20 @@ pub(super) struct Fit {
     pub offset: Vec2,
     /// Across and down: as large as the parent lets it.
     pub fill: [bool; 2],
+    /// It goes to the edges of the window.
+    pub bleed: bool,
+    /// Left stays left, whatever the language.
+    pub sides: bool,
+}
+
+/// What the edges of the window take from a node that bleeds, in UI units:
+/// left, top, right and bottom.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(super) struct Edges {
+    /// From there on nothing covers what is in it: a notch, rounded corners.
+    pub covered: [f32; 4],
+    /// How far its parent is from them.
+    pub beyond: [f32; 4],
 }
 
 impl Fit {
@@ -199,6 +213,64 @@ impl Fit {
         }
         s
     }
+
+    /// `s`, of a node that bleeds, with what the window's edges cover: its
+    /// box reaches them, what is in it stays clear of them.
+    fn to_edges(self, mut s: Style, edges: Edges) -> Style {
+        let at = self.pin.unwrap_or(UiPin::TopLeft).fraction();
+        let [left, top, right, bottom] = edges.covered;
+        let sides = |fills: bool, at: f32, near: f32, far: f32| match at {
+            _ if fills => [near, far],
+            0.0 => [near, 0.0],
+            1.0 => [0.0, far],
+            _ => [0.0, 0.0],
+        };
+        let whole = |size: taffy::Dimension| size == percent(1.0);
+        let fills = [
+            self.fill[0] || whole(s.size.width),
+            self.fill[1] || whole(s.size.height),
+        ];
+        let [left, right] = sides(fills[0], at.x, left, right);
+        let [top, bottom] = sides(fills[1], at.y, top, bottom);
+        let more = |side: &mut taffy::LengthPercentage, by: f32| {
+            if side.into_raw().tag() == taffy::CompactLength::LENGTH_TAG {
+                *side = length(side.into_raw().value() + by);
+            }
+        };
+        more(&mut s.padding.left, left);
+        more(&mut s.padding.right, right);
+        more(&mut s.padding.top, top);
+        more(&mut s.padding.bottom, bottom);
+        // A bar of 60 has 60 that can be used.
+        for (size, by) in [(&mut s.size.width, left + right), (&mut s.size.height, top + bottom)] {
+            if size.tag() == taffy::CompactLength::LENGTH_TAG {
+                *size = length(size.value() + by);
+            }
+        }
+        let [left, top, right, bottom] = edges.beyond;
+        if self.pin.is_some() && self.fill[0] {
+            (s.inset.left, s.inset.right) = (length(-left), length(-right));
+        }
+        if self.pin.is_some() && self.fill[1] {
+            (s.inset.top, s.inset.bottom) = (length(-top), length(-bottom));
+        }
+        s
+    }
+}
+
+/// `s` for a language written from right to left, or back again: rows and
+/// grids start at the right, and what is said of the left is of the right.
+pub(super) fn turned(mut s: Style) -> Style {
+    s.direction = match s.direction {
+        Direction::Rtl => Direction::Ltr,
+        _ => Direction::Rtl,
+    };
+    std::mem::swap(&mut s.padding.left, &mut s.padding.right);
+    // One placed by numbers has its margins from there.
+    if s.inset.left.is_auto() && s.inset.right.is_auto() {
+        std::mem::swap(&mut s.margin.left, &mut s.margin.right);
+    }
+    s
 }
 
 impl UiLayout {
@@ -239,6 +311,50 @@ impl UiLayout {
         self.fit.pin.get_or_insert(UiPin::TopLeft);
         self.fit.offset = vec2(x, y);
         self
+    }
+
+    /// Whether a pinned node, or a screen's root, goes to the edges of the
+    /// window: a picture behind a menu, the bar at the bottom of a phone.
+    /// Pinned things otherwise stay inside the parent's padding, and in a
+    /// screen that is [inside the safe area](Ui::set_inside_safe_area) clear
+    /// of a phone's notch and corners. What is in the node stays clear of
+    /// them: its box grows by what they cover.
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::ui::{Ui, UiLayout, UiPin};
+    /// let mut ui = Ui::default();
+    /// ui.set_safe_area(Some(Rect::new(0.0, 40.0, 400.0, 740.0)));
+    /// let hud = ui.root().layout(UiLayout::fill()).inside_safe_area().id();
+    /// let bar = UiLayout::auto().pin(UiPin::Bottom).fill_width().height(60.0).bleed(true);
+    /// let bar = ui.panel(hud).layout(bar).id();
+    /// ui.show_hud(hud);
+    /// ui.layout(vec2(400.0, 800.0));
+    /// assert_eq!(ui.rect(bar).unwrap(), Rect::new(0.0, 680.0, 400.0, 800.0));
+    /// ```
+    pub fn bleed(mut self, on: bool) -> Self {
+        self.fit.bleed = on;
+        self
+    }
+
+    /// Whether the node is mirrored in a language that is written from right
+    /// to left ([`Ui::localize`]), as it is without a word: its row or grid
+    /// starts at the right, one pinned to the left is pinned to the right,
+    /// and its left padding and margin are its right ones. `false` for what
+    /// has a left and a right of its own: a map, the keys of a keyboard. The
+    /// nodes in it say it for themselves.
+    /// ```
+    /// let arrows = ponko::ui::UiLayout::auto().horizontal().mirrored(false);
+    /// # let _ = arrows;
+    /// ```
+    pub fn mirrored(mut self, on: bool) -> Self {
+        self.fit.sides = !on;
+        self
+    }
+
+    /// Whether it is as large as its parent both ways.
+    pub(super) fn fills(&self) -> bool {
+        let Size { width, height } = self.style.size;
+        (self.fit.fill[0] || width == percent(1.0)) && (self.fit.fill[1] || height == percent(1.0))
     }
 
     /// As wide as the parent lets it: in a row, the room its neighbours
@@ -541,12 +657,18 @@ impl Ui {
     pub(super) fn fit_layout(&mut self, id: UiId, layout: UiLayout) {
         let Some(n) = self.node(id) else { return };
         let (node, parent) = (n.layout, n.parent.and_then(|p| self.node(p)).map(|p| p.layout));
-        let style = if layout.fit.is_none() {
+        let mut style = if layout.fit.is_none() {
             layout.style.clone()
         } else {
             let parent = parent.and_then(|p| self.tree.style(p).ok());
             layout.fit.resolve(layout.style.clone(), parent)
         };
+        if layout.fit.bleed {
+            style = layout.fit.to_edges(style, self.edges(id));
+        }
+        if !layout.fit.sides && self.mirrors(id, &style) {
+            style = turned(style);
+        }
         let fit = (!layout.fit.is_none()).then(|| Box::new(layout));
         let moved = n.fit != fit;
         // The same layout again leaves the node's layout standing.
@@ -582,15 +704,117 @@ impl Ui {
 
     /// Where a pinned child of `size` goes in a parent whose room is
     /// `room`, both in UI units.
-    pub(super) fn pinned_at(&self, id: UiId, own: &taffy::Layout, room: super::retained::Room) -> Option<Vec2> {
+    /// `whole` is the parent with its padding.
+    pub(super) fn pinned_at(
+        &self,
+        id: UiId,
+        own: &taffy::Layout,
+        room: super::retained::Room,
+        whole: Vec2,
+    ) -> Option<Vec2> {
         let fit = self.node(id)?.fit.as_deref()?.fit;
-        let at = fit.pin?.fraction();
+        let (mut at, mut offset) = (fit.pin?.fraction(), fit.offset);
+        if self.locale.numbers.rtl && !fit.sides {
+            (at.x, offset.x) = (1.0 - at.x, -offset.x);
+        }
         let margin = own.margin;
+        let room = if fit.bleed && self.parent(id).is_some() {
+            let [left, top, right, bottom] = self.edges(id).beyond;
+            super::retained::Room {
+                min: vec2(-left, -top),
+                size: whole + vec2(left + right, top + bottom),
+            }
+        } else {
+            room
+        };
         let size = vec2(
             own.size.width + margin.left + margin.right,
             own.size.height + margin.top + margin.bottom,
         );
-        Some(room.min + (room.size - size) * at + vec2(margin.left, margin.top) + fit.offset)
+        Some(room.min + (room.size - size) * at + vec2(margin.left, margin.top) + offset)
+    }
+
+    /// Whether node `id` with this style is turned for the language there is.
+    fn mirrors(&self, id: UiId, s: &Style) -> bool {
+        // One that scrolls across starts where its scrolling does.
+        let across = |n: &super::retained::Node| {
+            n.widget == super::UiWidget::Scroll && s.flex_direction == FlexDirection::Row && s.display == Display::Flex
+        };
+        self.locale.numbers.rtl && !self.node(id).is_some_and(across)
+    }
+
+    /// The layout that node `id` was given, of its `style`.
+    pub(super) fn as_given(style: &Style) -> Style {
+        match style.direction {
+            Direction::Rtl => turned(style.clone()),
+            _ => style.clone(),
+        }
+    }
+
+    /// Lays every node out for the language there is now, if left and right
+    /// changed places.
+    pub(super) fn mirror_all(&mut self) {
+        // What is in a node goes by the padding it has then.
+        for _ in 0..2 {
+            for slot in 0..self.nodes.len() {
+                if let Some(id) = self.nodes[slot].as_ref().map(|n| n.id)
+                    && let Some(layout) = self.node_layout(id)
+                {
+                    self.fit_layout(id, layout);
+                }
+            }
+        }
+    }
+
+    /// What the window's edges cover, in UI units: left, top, right, bottom.
+    fn covered(&self) -> [f32; 4] {
+        let [whole, clear] = [None, self.safe_area].map(|safe| self.area(safe));
+        let (near, far) = (clear.min - whole.min, whole.max - clear.max);
+        [near.x, near.y, far.x, far.y].map(|side| side / self.scale)
+    }
+
+    /// Whether root `id` reaches the edges of the window.
+    pub(super) fn bleeds(&self, id: UiId) -> bool {
+        self.node(id)
+            .is_some_and(|n| n.fit.as_deref().is_some_and(|l| l.fit.bleed))
+    }
+
+    /// What the window's edges are for node `id`, which bleeds: a screen's
+    /// root, or in one that is as large as the window.
+    fn edges(&self, id: UiId) -> Edges {
+        let root = self.parent(id).unwrap_or(id);
+        let whole = |n: &super::retained::Node| {
+            let fills = n.fit.as_deref().map(UiLayout::fills);
+            let style = |s: &Style| s.size == Size::percent(1.0);
+            fills.unwrap_or_else(|| self.tree.style(n.layout).is_ok_and(style))
+        };
+        let inside = |n: &&super::retained::Node| n.inside_safe_area && n.parent.is_none() && (root == id || whole(n));
+        if self.node(root).filter(inside).is_none() {
+            return Edges::default();
+        }
+        let covered = self.covered();
+        let beyond = if self.bleeds(root) { [0.0; 4] } else { covered };
+        Edges { covered, beyond }
+    }
+
+    /// Lays out what bleeds again when the window's edges changed.
+    pub(super) fn sync_edges(&mut self) {
+        let now = self.covered();
+        if self.layout_cache.edges == now {
+            return;
+        }
+        self.layout_cache.edges = now;
+        // What is in a node goes by the padding it has then.
+        for _ in 0..2 {
+            for slot in 0..self.nodes.len() {
+                if let Some(id) = self.nodes[slot].as_ref().map(|n| n.id)
+                    && self.bleeds(id)
+                {
+                    self.refit(id);
+                    self.refit_children(id);
+                }
+            }
+        }
     }
 }
 

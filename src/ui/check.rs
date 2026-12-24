@@ -158,7 +158,9 @@ impl Ui {
                         UiFlawKind::Outside,
                         format!("sticks {} out of the window", points(over)),
                     );
-                } else if let Some(over) = self.safe_area.and_then(|safe| beyond(n.rect, safe)) {
+                } else if !self.bleeds(id)
+                    && let Some(over) = self.safe_area.and_then(|safe| beyond(n.rect, safe))
+                {
                     let what = format!("is {} where the device may cover it", points(over));
                     found(UiFlawKind::Covered, what);
                 }

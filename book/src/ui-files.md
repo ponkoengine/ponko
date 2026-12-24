@@ -295,13 +295,14 @@ again by `name`, those without one by their place.
 The first node, `root`, is a `panel` in the middle of the window, or a `row`,
 `column` or `grid` that fills it and lets the game show through. A file that is
 used as a part can start with any other kind, such as a `button`; opened alone,
-it stands in a panel. What fills the
-window keeps clear of a phone's notch; `"safe_area": false` at the top of the
-file turns that off.
+it stands in a panel. It
+[keeps clear of a phone's notch](ui-layout.md#notches-and-the-edges-of-the-screen).
 
 ## Where it is, and how large
 
-Everything about places is in `layout`, in units that follow the UI's scale:
+Everything about places is in `layout`, in units that follow the UI's scale.
+[One menu for every screen](ui-layout.md) explains flow and pins, and how a menu
+changes when the window is narrow:
 
 | Key | |
 |---|---|
@@ -312,6 +313,7 @@ Everything about places is in `layout`, in units that follow the UI's scale:
 | `align`, `align_self` | Where children are across the flow: `start`, `center`, `end`, `stretch`. |
 | `spread` | Where they are along it when there is room: `start`, `center`, `end`, `between`. |
 | `flow`, `columns`, `row_height`, `span`, `wrap` | `row`, `column` or `grid`; how many columns, or the shares of their widths `[2, 1]`; how high a grid's rows are; how many columns a child covers; whether a full row goes on in the next. |
+| `bleed`, `mirror` | Whether it [reaches the edges of the window](ui-layout.md#notches-and-the-edges-of-the-screen); `false` keeps left and right in a language [from right to left](ui-layout.md#from-right-to-left). |
 
 ## What it looks like
 
