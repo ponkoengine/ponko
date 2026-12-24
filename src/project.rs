@@ -222,6 +222,12 @@ pub struct ProjectFile {
     /// The picture quality the game starts with.
     #[serde(skip_serializing_if = "unsaid")]
     pub quality: ProjectQuality,
+    /// Names for ranges of `z` in 2D, such as `{"Background": -200,
+    /// "Things": 0}`: a sprite is in the layer whose number is nearest to its
+    /// `z`. The editor lists what is in front of what under them; the game
+    /// draws by `z` alone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub z_layers: Option<std::collections::BTreeMap<String, f32>>,
     /// What `ponko package` puts in the download.
     #[serde(skip_serializing_if = "unsaid")]
     pub package: ProjectPackage,
@@ -239,7 +245,7 @@ fn unsaid<T: Default + PartialEq>(part: &T) -> bool {
 /// The keys that hold others.
 const PARTS: [&str; 4] = ["window", "physics", "quality", "package"];
 /// The order in the file.
-const ORDER: [&str; 11] = [
+const ORDER: [&str; 12] = [
     "title",
     "id",
     "icon",
@@ -250,6 +256,7 @@ const ORDER: [&str; 11] = [
     "languages",
     "sound",
     "quality",
+    "z_layers",
     "package",
 ];
 

@@ -77,6 +77,7 @@ fn main() {
                     ctx.world.spawn((Transform::at(vec3(x, 0.5, z)), Model::new(block)));
                 }
             }
+            ctx.scene3d.sky.land_color = Color::hex(0x4E6B33); // the grass goes on to the horizon
             let grass = ctx
                 .gfx
                 .create_material(MaterialDesc::color(Color::hex(0x4E6B33)).with_roughness(0.95));

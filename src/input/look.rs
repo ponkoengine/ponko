@@ -89,7 +89,7 @@ pub(crate) struct Capture {
     wish: Option<bool>,
     /// Something on the screen is to be used with the mouse: a menu, the
     /// console, the inspector.
-    menu: bool,
+    pub(super) menu: bool,
     /// The window doesn't have the focus.
     away: bool,
     /// The browser has given the mouse back; a click catches it again.
@@ -155,6 +155,11 @@ impl Input {
     /// Whether something on the screen has the mouse now.
     pub(crate) fn set_menu_open(&mut self, open: bool) {
         self.capture.menu = open;
+    }
+
+    /// Whether the window is in the background.
+    pub(crate) fn is_away(&self) -> bool {
+        self.capture.away
     }
 
     /// The window got the focus or lost it.

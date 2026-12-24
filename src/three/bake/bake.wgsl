@@ -27,7 +27,9 @@ struct Params {
     sun_light: vec4<f32>,
     sky: vec4<f32>,
     ground: vec4<f32>,
-    // w: 1 with an equator color.
+    // w: 1 with an equator color, 2 when the sky is a table in `scene`
+    // (`SkyTable` in sky.rs) and `sky` holds where it starts, its columns
+    // and its rows, as bits.
     equator: vec4<f32>,
     bias: f32,
     bounces: u32,
@@ -188,7 +190,33 @@ fn walk(o: vec3<f32>, d: vec3<f32>, t_far: f32, any: bool) -> Hit {
     return best;
 }
 
+// `SkyTable::light`.
+fn sky_table(d: vec3<f32>) -> vec3<f32> {
+    let start = bitcast<u32>(p.sky.x);
+    let columns = bitcast<u32>(p.sky.y);
+    let rows = bitcast<u32>(p.sky.z);
+    var around = 0.0;
+    if abs(d.x) + abs(d.z) > 1e-6 {
+        around = atan2(d.z, d.x) / (2.0 * PI);
+    }
+    let x = (around - floor(around)) * f32(columns) - 0.5;
+    let y = clamp((1.0 - d.y) * 0.5 * f32(rows) - 0.5, 0.0, f32(rows - 1u));
+    let left = u32(floor(x) + f32(columns)) % columns;
+    let right = (left + 1u) % columns;
+    let row = start + u32(y) * columns;
+    let next = start + min(u32(y) + 1u, rows - 1u) * columns;
+    let across = x - floor(x);
+    return mix(
+        mix(scene[row + left].xyz, scene[row + right].xyz, across),
+        mix(scene[next + left].xyz, scene[next + right].xyz, across),
+        fract(y),
+    );
+}
+
 fn sky_light(d: vec3<f32>) -> vec3<f32> {
+    if p.equator.w > 1.5 {
+        return sky_table(d);
+    }
     if p.equator.w > 0.5 {
         if d.y >= 0.0 {
             return mix(p.equator.xyz, p.sky.xyz, d.y);
