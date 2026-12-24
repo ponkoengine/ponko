@@ -18,9 +18,9 @@
 //! `Playing` → `Result` → `Playing` again (or back to `Title`), and
 //! `Title` ⇄ `Settings`. Only `rules` asks for a new screen; entering
 //! `Playing` starts a round and entering `Title` clears the field. The best time and
-//! most coins are kept in a small [`Progress`] file, and the player's choices
-//! (UI scale, volume, rebound controls, language) in a [`settings::Settings`]
-//! file; both survive a missing or damaged file.
+//! most coins are kept in a small [`Progress`] file, and the engine keeps the
+//! player's choices (volume, language, text size, controls) in files of its
+//! own; both survive a missing or damaged file.
 //!
 //! The arena is fitted into the window's safe area (letterboxed), and the
 //! text is placed in it, every frame: a phone upright or turned, with a
@@ -29,8 +29,8 @@
 //!
 //! Every text the player reads comes from the string tables in
 //! `assets/coin_dash/lang` (English and Arabic, see [`LANGUAGES`]), through
-//! the engine's `ponko::locale`: the settings screen's labels hold keys and
-//! follow the language by themselves, and `hud` reads [`Strings`] as it draws.
+//! the engine's `ponko::locale`: the settings screen looks its words up there
+//! by itself, and `hud` reads [`Strings`] as it draws.
 
 // The test file includes this module but needs only part of it.
 #![allow(dead_code)]
@@ -44,6 +44,7 @@ pub mod smoke;
 #[path = "../common/fit2d.rs"]
 pub mod fit2d;
 
+use ponko::audio::AudioEffects;
 #[allow(unused_imports)]
 use ponko::d2::{Sprite, Transform};
 use ponko::locale::{Arg, Strings};
@@ -52,7 +53,6 @@ use ponko::state::State;
 use ponko::storage::Storage;
 use ponko::ui::{ScreenMode, UiSounds, UiTransition};
 use serde::{Deserialize, Serialize};
-use settings::Settings;
 
 /// Size of the playfield, in world units (the window starts the same size;
 /// another window shows it whole, as large as fits).
@@ -95,12 +95,9 @@ pub struct Sounds {
     select: Sound,
 }
 
-/// The music while it plays: its volume follows the settings.
-#[derive(Clone, Copy)]
-pub struct Music(Playing);
-
-/// The music's share of the volume setting.
-const MUSIC_VOLUME: f32 = 0.4;
+/// How loud the sounds, the menus and the music are to each other. The player's
+/// own volumes go on top of it.
+const MIX: [(&str, f32); 3] = [("sfx", 0.8), ("menu", 0.8), ("music", 0.32)];
 
 /// Which screen the game is on: the game's state, so tests and tools can
 /// read it ([`screen`]).
@@ -108,7 +105,7 @@ const MUSIC_VOLUME: f32 = 0.4;
 pub enum Screen {
     /// The menu shown at startup: best results, "press Enter".
     Title,
-    /// UI scale, volume and controls, drawn by the retained UI in `settings`.
+    /// The engine's options page, opened by `settings`.
     Settings,
     /// A round is running.
     Playing,
@@ -136,13 +133,9 @@ pub struct Round {
     pub new_best: bool,
 }
 
-/// An event: the player is done with the settings screen (its Back button or
-/// the Escape key).
-pub struct CloseSettings;
-
 // ANCHOR: controls
 actions! {
-    /// The action names from [`bindings`], resolved once at startup. Queries by
+    /// The action names from [`settings::bindings`], resolved once at startup. Queries by
     /// `ActionId` are an array index, and a name that `bindings` doesn't define
     /// is logged once when resolved instead of silently reading false forever.
     pub struct Act {
@@ -161,7 +154,7 @@ actions! {
 pub const SEED: u64 = 2024;
 
 /// The string tables, English (the reference) first. Arabic needs the
-/// engine's `text-shaping` feature to be shown, see `settings::languages`.
+/// engine's `text-shaping` feature: the settings don't offer it without.
 pub const LANGUAGES: [&str; 2] = ["coin_dash/lang/en.json", "coin_dash/lang/ar.json"];
 
 /// The game's string tables, loaded by [`SettingsScreen`]'s setup.
@@ -207,29 +200,34 @@ pub struct PlayerInput;
 
 impl Plugin for PlayerInput {
     fn build(&self, game: Game) -> Game {
-        game.add(Phase::Frame, show_touch_controls)
+        game.add(Phase::Frame, show_hints)
     }
     fn setup(&self, ctx: &mut Ctx) {
-        // The default controls; the ids stay valid when the settings (or a
-        // rebinding) replace them.
-        ctx.input.set_actions(bindings());
+        // The controls as they come. The player's own are laid over them, and
+        // the ids stay valid.
+        ctx.input.set_actions(settings::bindings());
         ctx.world.insert_resource(Act::resolve(ctx));
         ctx.world.insert_resource(Hints::default());
+        show_hints(ctx);
         ctx.input.set_touch_controls(touch_controls());
     }
 }
 
 /// Which hints the screens show: taps and the on-screen buttons while the
-/// on-screen controls are up, else keys. Kept by `show_touch_controls`.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+/// on-screen controls are up, else the player's keys. Kept by [`show_hints`].
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Hints {
     pub touch: bool,
+    pub confirm: String,
+    pub settings: String,
+    pub pause: String,
+    pub back: String,
 }
 
 // ANCHOR: touch
 /// The on-screen controls, shown on touch screens only: a stick to move,
 /// pause in the corner while a round is on, settings on the title. A tap
-/// anywhere else confirms (see [`settings::bindings_for`]).
+/// anywhere else confirms (see [`settings::bindings`]).
 pub fn touch_controls() -> ponko::ui::touch::TouchControls {
     ponko::ui::touch::TouchControls::new()
         .stick("move")
@@ -238,29 +236,26 @@ pub fn touch_controls() -> ponko::ui::touch::TouchControls {
 }
 // ANCHOR_END: touch
 
-/// The player's choices (UI scale, volume, controls): loaded at startup,
-/// changed on the settings screen.
+// ANCHOR: settings
+/// The player's choices, which the engine keeps and has a screen for. The game
+/// has none of its own: `()`.
 pub struct SettingsScreen;
 
 impl Plugin for SettingsScreen {
     fn build(&self, game: Game) -> Game {
-        game.add(Phase::Frame, settings::settings_ui)
+        game.player_settings::<()>().on_enter(Screen::Settings, settings::open)
     }
     fn setup(&self, ctx: &mut Ctx) {
         for table in LANGUAGES {
             ctx.assets.load_strings(&mut ctx.world, table);
         }
-        let (loaded, load) = Settings::load(&mut ctx.storage);
-        ctx.input.set_actions(settings::bindings_for(&loaded.controls));
-        ctx.ui.set_scale(loaded.ui_scale);
-        settings::apply_language(&mut ctx.world, &loaded);
-        ctx.world.insert_resource(loaded);
-        ctx.world.insert_resource(settings::SettingsFile {
-            load,
-            save_failed: false,
-        });
+        for (bus, volume) in MIX {
+            let bus = ctx.audio.bus(bus);
+            ctx.audio.set_bus_volume(bus, volume);
+        }
     }
 }
+// ANCHOR_END: settings
 
 /// Layer 2: the rules, on the fixed tick, the screens and the resources
 /// they own. The game starts on the title screen with the progress loaded
@@ -322,48 +317,35 @@ impl Plugin for Drawing {
             ..UiSounds::on_bus(ctx.audio.bus("menu"))
         });
         ctx.world.insert_resource(sounds);
-        let volume = ctx.world.resource::<Settings>().volume;
-        menu_volume(ctx, volume);
         // Music is long: streamed from the file rather than decoded whole.
         let music = ctx.audio.load_stream("coin_dash/music/dash.ogg");
-        let params = SoundParams::default()
-            .with_volume(ctx.world.resource::<Settings>().volume * MUSIC_VOLUME)
-            .with_looping(true);
-        let playing = ctx.audio.play_ex(music, params);
-        ctx.world.insert_resource(Music(playing));
+        let (bus, looping) = (ctx.audio.bus("music"), SoundParams::default().with_looping(true));
+        ctx.audio.play_on(music, looping, bus, AudioEffects::default());
     }
 }
 // ANCHOR_END: plugins
 
-/// How loud the menus are.
-pub fn menu_volume(ctx: &mut Ctx, volume: f32) {
-    let bus = ctx.audio.bus("menu");
-    ctx.audio.set_bus_volume(bus, volume);
-}
-
-/// Plays one of the sound effects at the saved volume. Silent without audio.
+/// Plays one of the sound effects. Silent without audio.
 fn sfx(ctx: &mut Ctx, pick: fn(&Sounds) -> Sound) {
     let sound = pick(ctx.world.resource::<Sounds>());
-    let volume = ctx.world.resource::<Settings>().volume;
-    if volume > 0.0 {
-        ctx.audio.play_ex(sound, SoundParams::default().with_volume(volume));
-    }
-}
-
-/// Keyboard and gamepad, bound to the same names: the default controls, see
-/// [`settings::bindings_for`] for the ones a player rebound.
-pub fn bindings() -> ActionMap {
-    settings::bindings_for(&settings::Controls::default())
+    ctx.audio.play(sound);
 }
 
 /// Frame system: shows the on-screen buttons that do something on this
-/// screen.
-pub fn show_touch_controls(ctx: &mut Ctx) {
+/// screen, and finds out what the hints have to say.
+pub fn show_hints(ctx: &mut Ctx) {
     let on = screen(&ctx.world);
     let act = *ctx.world.resource::<Act>();
     ctx.input.set_touch_control_shown(act.pause, on == Screen::Playing);
     ctx.input.set_touch_control_shown(act.settings, on == Screen::Title);
-    ctx.world.resource_mut::<Hints>().touch = ctx.input.touch_controls_shown();
+    let hints = Hints {
+        touch: ctx.input.touch_controls_shown(),
+        confirm: settings::key_name(ctx, "confirm"),
+        settings: settings::key_name(ctx, "settings"),
+        pause: settings::key_name(ctx, "pause"),
+        back: settings::key_name(ctx, "back"),
+    };
+    ctx.world.insert_resource(hints);
 }
 
 /// The screen the game is on.
@@ -410,9 +392,8 @@ pub fn new_round(ctx: &mut Ctx) {
 /// | Settings | | | | | |
 ///
 /// The pause menu has a button for each of its three. "Resume", and Escape,
-/// close it and with it the state. The settings screen is the retained UI's:
-/// only [`CloseSettings`] (its Back button or Escape) leaves it, see
-/// `settings::settings_ui`.
+/// close it and with it the state. The settings screen is the engine's: the
+/// game goes on when the player has closed it.
 // ANCHOR: rules
 pub fn rules(ctx: &mut Ctx) {
     // A press is true in exactly one tick, however many frames are drawn.
@@ -422,7 +403,6 @@ pub fn rules(ctx: &mut Ctx) {
     let pause = ctx.input.action_pressed(act.pause);
     let back = ctx.input.action_pressed(act.back);
     let settings = ctx.input.action_pressed(act.settings);
-    let close_settings = !ctx.events.read::<CloseSettings>().is_empty();
     let menu = ctx.ui.file_screen(PAUSE_MENU);
     let mut chosen = |action| menu.is_some_and(|menu| ctx.ui.action(menu, action));
     let (menu_restart, menu_title) = (chosen("restart"), chosen("title"));
@@ -439,11 +419,8 @@ pub fn rules(ctx: &mut Ctx) {
                 ctx.quit();
             }
         }
-        Screen::Settings => {
-            if close_settings {
-                settings::leave_settings(ctx);
-            }
-        }
+        Screen::Settings if ctx.options_open() => {}
+        Screen::Settings => ctx.set_state(Screen::Title),
         Screen::Playing if pause => ctx.push_state(Screen::Paused),
         Screen::Playing if restart => ctx.set_state(Screen::Playing),
         Screen::Playing => play(ctx, ctx.input.action_axis2(act.movement)),
@@ -559,7 +536,6 @@ pub struct SaveFile {
 /// storage) is a first run (`Fresh`, the default value); a file that can't be
 /// read, doesn't parse or fails `valid` is recovered from (`Recovered`, the
 /// default value), and its bytes are copied to `<name>.bad` for inspection.
-/// Shared by the progress and the settings files.
 fn load_json<T: Default + serde::de::DeserializeOwned>(
     storage: &mut Storage,
     name: &str,
@@ -658,11 +634,9 @@ pub fn screen_lines(world: &World) -> Vec<Line> {
     let red = Color::hex(0xff595e);
     let progress = world.resource::<Progress>();
     let save = world.resource::<SaveFile>();
-    let settings = world.resource::<Settings>();
     let tr = strings(world);
-    let key = |control| Arg::from(settings.controls.key_name(control));
-    let touch = world.get_resource::<Hints>().is_some_and(|h| h.touch);
-    use settings::Control as C;
+    let hints = world.resource::<Hints>();
+    let touch = hints.touch;
     let best = if progress.rounds_played == 0 {
         tr.get("title.no_rounds").into_owned()
     } else {
@@ -697,9 +671,6 @@ pub fn screen_lines(world: &World) -> Vec<Line> {
             if save.load == LoadStatus::Recovered {
                 lines.push(line(tr.get("title.progress_reset"), 20.0, red));
             }
-            if world.resource::<settings::SettingsFile>().load == LoadStatus::Recovered {
-                lines.push(line(tr.get("title.settings_reset"), 20.0, red));
-            }
             // A browser tab can't be closed by the game, so the web build has
             // no quit; nor has a phone, whose system closes apps.
             let keys = if touch {
@@ -710,9 +681,9 @@ pub fn screen_lines(world: &World) -> Vec<Line> {
                 "title.keys_quit"
             };
             let args = [
-                ("confirm", key(C::Confirm)),
-                ("settings", key(C::Settings)),
-                ("pause", key(C::Pause)),
+                ("confirm", Arg::from(&hints.confirm)),
+                ("settings", Arg::from(&hints.settings)),
+                ("pause", Arg::from(&hints.pause)),
             ];
             lines.push(line(tr.format(keys, &args), 20.0, Color::WHITE));
             lines
@@ -750,7 +721,8 @@ pub fn screen_lines(world: &World) -> Vec<Line> {
             let keys = if touch {
                 tr.get("result.touch").into_owned()
             } else {
-                tr.format("result.keys", &[("confirm", key(C::Confirm)), ("back", key(C::Back))])
+                let args = [("confirm", Arg::from(&hints.confirm)), ("back", Arg::from(&hints.back))];
+                tr.format("result.keys", &args)
             };
             lines.push(line(keys, 20.0, Color::WHITE));
             lines
@@ -823,14 +795,14 @@ pub fn hud(ctx: &mut Ctx) {
     }
 }
 
-/// The text `hud` draws this frame, where it draws it, at the player's UI
-/// scale, with the current language's font (the built-in one for
+/// The text `hud` draws this frame, where it draws it, at the player's text
+/// size, with the current language's font (the built-in one for
 /// English): the status line in the top corner of the safe area (clear of
 /// the on-screen pause button), the screen's lines centred in it, each
 /// made smaller only where it wouldn't fit.
 pub fn hud_text(ctx: &mut Ctx) -> Vec<fit2d::Placed> {
     let shown = menu_fade(ctx);
-    let scale = ctx.world.resource::<Settings>().ui_scale;
+    let scale = ctx.ui.scale();
     let font = strings(&ctx.world).font().unwrap_or(Font::DEFAULT);
     let room = ctx.window.safe_area();
     let mut placed = Vec::new();

@@ -25,6 +25,7 @@
       "Escape=screen:Paused",
       "Q=screen:Title",
       "O=screen:Settings",
+      "ArrowLeft=screen:Settings",
       "Escape=screen:Title"
     ],
     "afterReload": ["settings_at_start:Loaded", "storage:persistent"],

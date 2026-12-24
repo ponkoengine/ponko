@@ -522,6 +522,29 @@ impl Settings {
 
 /// Keeping them.
 impl Settings {
+    /// The game's own settings to look at through a function that changes them.
+    #[track_caller]
+    pub(crate) fn look_at<T: 'static>(&mut self) -> &mut T {
+        let unsaved = self.unsaved;
+        self.get_mut::<T>();
+        self.unsaved = unsaved;
+        let own = self.own.as_mut();
+        own.and_then(|own| own.any_mut().downcast_mut())
+            .expect("get_mut just found it")
+    }
+
+    /// Every volume as the game has it.
+    pub fn reset_volumes(&mut self) {
+        self.player.volume.clear();
+        self.touched();
+    }
+
+    /// Looking around as the game has it.
+    pub fn reset_look(&mut self) {
+        self.player.look = None;
+        self.touched();
+    }
+
     /// Whether the settings are kept from one start to the next: the game has
     /// [`player_settings`](crate::game::Game::player_settings) and a place for
     /// its files.

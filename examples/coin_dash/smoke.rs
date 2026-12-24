@@ -86,6 +86,15 @@ fn screen_name(screen: Screen) -> String {
     }
 }
 
+/// Whether a run before this one left settings.
+fn saved_settings(ctx: &Ctx) -> &'static str {
+    if ctx.storage.exists("settings.json") {
+        "Loaded"
+    } else {
+        "Fresh"
+    }
+}
+
 /// Startup for the walk-through, after the game's own (the plugins' setups
 /// run first): the bookkeeping. The report goes to `report_path` when it ends
 /// (`None`: only into the resource).
@@ -98,7 +107,7 @@ pub fn setup_smoke(ctx: &mut Ctx, report_path: Option<PathBuf>, mode: &str) {
         mode: mode.to_string(),
         progress_at_start: format!("{:?}", ctx.world.resource::<SaveFile>().load),
         storage_dir: ctx.storage.dir().map(|d| d.display().to_string()),
-        settings_at_start: format!("{:?}", ctx.world.resource::<settings::SettingsFile>().load),
+        settings_at_start: saved_settings(ctx).to_string(),
         asset: COIN_ASSET.to_string(),
         asset_size: size,
         ..Report::default()
@@ -157,7 +166,9 @@ pub fn autoplay(ctx: &mut Ctx) {
             next = Step::CloseSettings;
         }
         Step::CloseSettings if screen == Screen::Settings && waited => {
-            ctx.events.send(CloseSettings); // as the Back button does
+            // What a player does there: the music quieter, then "Done".
+            ctx.settings.set_volume("music", 0.5);
+            ctx.close_options();
             next = Step::Start;
         }
         Step::Start if screen == Screen::Title && waited => {
@@ -291,16 +302,18 @@ pub fn publish_web_state(ctx: &mut Ctx) {
     struct Counts {
         frames: u64,
         clicks: u32,
+        settings: Option<&'static str>,
     }
     let mut counts = ctx.world.remove_resource::<Counts>().unwrap_or_default();
     counts.frames += 1;
     if ctx.input.mouse_pressed(MouseButton::Left) {
         counts.clicks += 1;
     }
+    let settings = *counts.settings.get_or_insert(saved_settings(ctx));
     let coin = ctx.world.resource::<Art>().coin;
     let size = ctx.window_size();
     let state = format!(
-        r#"{{"ticks":{},"frames":{},"asset":[{},{}],"clicks":{},"size":[{},{}],"screen":"{}","settings_at_start":"{:?}","storage":"{}","saving":{}}}"#,
+        r#"{{"ticks":{},"frames":{},"asset":[{},{}],"clicks":{},"size":[{},{}],"screen":"{}","settings_at_start":"{}","storage":"{}","saving":{}}}"#,
         ctx.time.sim_tick(),
         counts.frames,
         coin.width(),
@@ -309,7 +322,7 @@ pub fn publish_web_state(ctx: &mut Ctx) {
         size.x,
         size.y,
         screen_name(screen(&ctx.world)),
-        ctx.world.resource::<settings::SettingsFile>().load,
+        settings,
         if ctx.storage.is_persistent() {
             "persistent"
         } else {

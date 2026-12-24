@@ -49,6 +49,9 @@ ctx.settings.get_mut::<MySettings>().screen_shake = false;
 # Game::new("t", 1, 1).player_settings::<MySettings>().run_headless_with(1, change);
 ```
 
+The page where the player makes these choices is ready too: see [Options
+page](options-page.md).
+
 ## What there is
 
 | Setting | What it does |
