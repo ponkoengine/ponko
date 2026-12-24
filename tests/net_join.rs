@@ -42,7 +42,8 @@ struct Seen {
     joining: bool,
 }
 
-/// One input byte per player per tick; one in four spawns a unit.
+/// One input byte per player per tick; one in four spawns a unit, every
+/// second of them through the commands, whose ids must agree too.
 fn play_along(ctx: &mut Ctx) {
     let byte = (ctx.time.sim_tick() as usize * 7 + ctx.net.lockstep.player() * 13) as u8;
     ctx.net.lockstep.set_input(&byte);
@@ -53,11 +54,16 @@ fn walk(ctx: &mut Ctx) {
         if let Some(b) = ctx.net.lockstep.input::<u8>(p)
             && b % 4 == 0
         {
-            ctx.world.spawn((Unit {
+            let unit = Unit {
                 owner: p as u32,
                 x: f32::from(b),
                 age: 0,
-            },));
+            };
+            if b % 8 == 0 {
+                ctx.commands.spawn((unit,));
+            } else {
+                ctx.world.spawn((unit,));
+            }
         }
     }
     let random = ctx.random();
