@@ -12763,6 +12763,12 @@ public:
     template<class S> void push_state(S s) { detail::check(ponko_ctx_push_state(raw_, static_cast<std::uint32_t>(s))); }
     /// Asks to leave the current state for the one it was pushed over.
     void pop_state() { detail::check(ponko_ctx_pop_state(raw_)); }
+    /// Why the game paused by itself (game::pause_when_away), until it goes on.
+    PonkoPlayerAway paused_because() {
+        std::uint32_t why = PONKO_PLAYER_AWAY_NONE;
+        detail::check(ponko_ctx_paused_because(raw_, &why, nullptr));
+        return static_cast<PonkoPlayerAway>(why);
+    }
     /// Runs `fn(ctx&)` once, the next time the game leaves `s` (Rust `Ctx::on_exit`): for what belongs to
     /// the state and isn't an entity, such as the rain it started or its asset group. Entities go by
     /// themselves with world::despawn_on_exit.
@@ -14412,6 +14418,15 @@ public:
     /// Runs `fn` each time the game leaves `s`, before it changes.
     template<class S, class F> game& on_exit(S s, F fn) {
         return check(ponko_game_on_exit(raw_, static_cast<std::uint32_t>(s), trampoline, keep(std::move(fn))));
+    }
+    /// Pauses the game by itself when the player is away (Rust `Game::pause_when_away`): the window loses the
+    /// focus, the controller they play with is unplugged, the Steam overlay opens, the phone rings. It goes on
+    /// when the player presses something. `flags`: PONKO_AWAY_*; `ctx::paused_because` says why.
+    game& pause_when_away(std::uint32_t flags = 0) { return check(ponko_game_pause_when_away(raw_, nullptr, nullptr, flags)); }
+    /// The same with the game's own pause screen, pushed over `playing`. Call state() first.
+    template<class S> game& pause_when_away(S playing, S paused, std::uint32_t flags = 0) {
+        const auto from = static_cast<std::uint32_t>(playing), to = static_cast<std::uint32_t>(paused);
+        return check(ponko_game_pause_when_away(raw_, &from, &to, flags));
     }
     /// Pauses the `buses` named (made if missing) while state `s` is on the stack (Rust
     /// `Game::pause_audio_in`): a pause menu pushed over play pauses the world's sound. Call state() first.

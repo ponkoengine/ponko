@@ -1294,6 +1294,11 @@ impl Game {
         self
     }
 
+    /// Adds one that stays at the end of its phase, after those added later.
+    pub(crate) fn add_last(&mut self, phase: Phase, system: impl FnMut(&mut Ctx) + 'static) {
+        self.insert_system(phase, System::last(system));
+    }
+
     /// Adds a system to `phase` and returns its id, for
     /// [`remove`](Self::remove) and [`order`](Self::order), instead of the
     /// game: [`add`](Self::add) for when the id is needed. It is the one

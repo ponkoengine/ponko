@@ -28,6 +28,8 @@ pub fn game() -> Game {
     Game::from_project(ponko::project!())
         .sim_system(spin)
         .system(controls)
+        // Another window, a controller without battery, a phone call.
+        .pause_when_away(PauseWhenAway::default())
         .setup(setup)
 }
 
@@ -59,6 +61,10 @@ pub fn spin(ctx: &mut Ctx) {
 /// Frame system: Space (or Start) pauses the simulation, Escape quits, but
 /// not in a browser, where it leaves fullscreen.
 fn controls(ctx: &mut Ctx) {
+    if ctx.paused_because().is_some() {
+        ctx.gfx
+            .draw_text("Paused: press any key", vec2(16.0, 16.0), 28.0, Color::WHITE);
+    }
     if ctx.input.action_pressed("pause") {
         if ctx.time.is_paused() {
             ctx.time.resume();

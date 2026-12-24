@@ -142,6 +142,7 @@ mod asset_cache;
 pub mod assets;
 pub mod attach;
 pub mod audio;
+mod away;
 pub mod camera;
 mod camera2d;
 #[cfg(any(feature = "physics", feature = "physics3d"))]

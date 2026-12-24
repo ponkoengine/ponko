@@ -258,6 +258,51 @@ root and returns its id, and `ponko_ctx_ui_set_closes_screen` marks the
 button. The cookbook's [pause menu](cookbook/menus.md#a-pause-menu) is
 built this way.
 
+## When the player is away
+
+The player switches to another window, the controller's battery is empty, the Steam
+overlay opens, the phone rings: the game should pause by itself. One line does it, on
+every platform:
+
+```rust
+# use serde::{Deserialize, Serialize};
+# #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+# enum Screen { Title, Playing, Paused }
+Game::new("Crab Quest", 1280, 720)
+    .state(Screen::Title)
+    .pause_when_away(PauseWhenAway::default().state(Screen::Playing, Screen::Paused));
+```
+
+That opens the game's own pause screen, and only from `Playing`: a menu stays a menu,
+and a game the player paused stays paused. Without `.state(..)` it pauses the
+simulation, and goes on when the player is back and presses any key.
+
+| | |
+|---|---|
+| `.ignore_focus()` | goes on playing without the focus; the other reasons still count |
+| `.hold_music()` | holds the music too |
+| `.go_on_by_itself()` | goes on when the player is back, without a key |
+| `.also_online()` | pauses in a network session too, where it otherwise doesn't |
+
+Only the controller that was used last, or that belongs to a player, counts: a second
+one on the shelf doesn't matter. The pause screen can say what happened:
+
+```rust
+# fn f(ctx: &mut Ctx) {
+if let Some(PlayerAway::Controller(_)) = ctx.paused_because() {
+    ctx.gfx.draw_text("Controller disconnected", vec2(40.0, 40.0), 24.0, Color::WHITE);
+}
+# }
+```
+
+`PlayerAway` is also an event, sent when it happens.
+
+It does nothing in headless runs, scenarios and benchmarks, and while a tool drives
+the game. To keep the game running beside your code editor, start it with
+`PONKO_KEEP_RUNNING=1`. For the Steam overlay the game calls `update()` once a frame,
+as in [Steam](steam.md#the-overlay). In C++ it is `game::pause_when_away` and
+`ctx::paused_because`.
+
 ## Timed states
 
 A death animation, a fade between levels, a splash screen: states that
