@@ -5308,6 +5308,11 @@ enum class focus_direction : std::uint32_t {
 /// whether a composition went on this frame.
 using composition = PonkoUiComposition;
 
+/// How a node stays over an entity (Rust `UiWorldPin`): `ui::over(e, offset)`, set what you need, `tree::pin_to`.
+using world_pin = PonkoUiWorldPin;
+/// Over `e`, `offset` from its position.
+inline world_pin over(entity e, vec3 offset) { return ponko_ui_world_pin(e, offset); }
+
 /// Whether a node's changes are announced while something else has focus.
 enum class live : std::uint32_t { off = 0, polite = 1, assertive = 2 };
 /// What a node is to assistive technology.
@@ -5898,6 +5903,14 @@ public:
     void show_hud(id root) { detail::check(ponko_ctx_ui_show_hud(raw_, target_, root)); }
     /// Takes a HUD off the screen; its nodes stay.
     void hide_hud(id root) { detail::check(ponko_ctx_ui_hide_hud(raw_, target_, root)); }
+    /// The parent for nodes pinned to things in the world (Rust `Ui::world_layer`): under the HUD and every screen, and it takes no clicks. Only in the screen's tree.
+    id world_layer() { id n = none; detail::check(ponko_ctx_ui_world_layer(raw_, &n)); return n; }
+    /// Keeps `node`, a child of `world_layer()`, over `e`, `offset` from its position (y up in 3D, down in 2D): a name, a health bar. It is removed with the entity.
+    void pin_to(id node, entity e, vec3 offset) { pin_to(node, ponko_ui_world_pin(e, offset)); }
+    /// The same in 2D.
+    void pin_to(id node, entity e, vec2 offset) { pin_to(node, e, vec3{offset.x, offset.y, 0}); }
+    /// The same with every option (`ui::over(e, offset)`, then set what you need).
+    void pin_to(id node, const world_pin& pin) { detail::check(ponko_ctx_ui_pin_to(raw_, node, &pin)); }
     /// Whether `node` is a HUD's root.
     bool is_hud(id node) const { bool b = false; detail::check(ponko_ctx_ui_is_hud(raw_, target_, node, &b)); return b; }
     /// The topmost node under `point` (window points), as of the last layout.
@@ -7953,6 +7966,27 @@ struct net_status_info {
     /// Why it failed: a sentence for the player.
     std::string why;
 };
+
+/// The ready-made looks, for ctx.show_look(ponko::look::evening) (Rust `Look`): sun, sky, fog and picture
+/// with values that fit each other.
+namespace look {
+/// A clear day with a high sun.
+inline constexpr const char* sunny_day = R"({"based_on": "look:sunny_day"})";
+/// A low sun in thin mist.
+inline constexpr const char* morning = R"({"based_on": "look:morning"})";
+/// Warm light just above the horizon and long shadows.
+inline constexpr const char* evening = R"({"based_on": "look:evening"})";
+/// Dark blue under stars, light enough to play in.
+inline constexpr const char* night = R"({"based_on": "look:night"})";
+/// Clouds everywhere and soft grey light.
+inline constexpr const char* overcast = R"({"based_on": "look:overcast"})";
+/// No sun, for rooms that lamps light.
+inline constexpr const char* indoors = R"({"based_on": "look:indoors"})";
+/// Even light in front of a plain grey wall.
+inline constexpr const char* studio = R"({"based_on": "look:studio"})";
+/// Every color exactly as it was chosen.
+inline constexpr const char* flat = R"({"based_on": "look:flat"})";
+} // namespace look
 
 /// What ctx::load_scene does with the look of a level (its `LevelLook`: light, sky, fog, weather, picture).
 struct look_change {

@@ -4438,6 +4438,17 @@ static void panel_guide(ponko::ctx& ctx) {
     ctx.clear_ui_pointer_ray();
 }
 
+static void pin_snippet() {
+    ponko::game("Pins", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
+        auto player = ctx.world().spawn(ponko::transform3d_at({0, 0, 0}));
+        // ANCHOR: pin_to
+        auto ui = ctx.ui_retained();
+        auto name = ui.add_label(ui.world_layer(), "Mia");
+        ui.pin_to(name, player, ponko::vec3{0, 2.1f, 0});
+        // ANCHOR_END: pin_to
+    });
+}
+
 // ANCHOR: text3d
 static void world_text_snippet() {
     ponko::game("World text", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
@@ -6270,6 +6281,7 @@ int main() {
         draw_crab(ctx);
         if (ctx.asset_state(ponko::residency_kind::texture, "crab.png") != ponko::asset_state::resident) std::abort();
     });
+    pin_snippet();
     world_text_snippet();
     localized_text_snippet();
     action_map_snippet();

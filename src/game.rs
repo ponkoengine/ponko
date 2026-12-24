@@ -2852,9 +2852,10 @@ impl Game {
     /// - The main 2D camera shows every art pixel as a whole number of the
     ///   display's pixels, the most that fit, so all are the same size, on
     ///   scaled displays and in browsers too. A world unit is an art pixel.
-    /// - It is drawn from whole art pixels, so nothing shimmers while it
-    ///   follows the player ([`d2::FollowCamera`](crate::d2::FollowCamera)
-    ///   included). `ctx.camera.position` keeps where the game put it.
+    /// - It is drawn from whole pixels of the display, so the art stays even
+    ///   while it moves, and the player it follows
+    ///   ([`d2::FollowCamera`](crate::d2::FollowCamera)) stands still on the
+    ///   screen. `ctx.camera.position` keeps where the game put it.
     ///
     /// A window that isn't an exact multiple shows a little more of the
     /// world around the edges. The engine keeps `ctx.camera.zoom` right when
@@ -2872,7 +2873,9 @@ impl Game {
     ///     });
     /// ```
     pub fn pixel_art(mut self, width: u32, height: u32) -> Self {
-        self.pixel_art = Some(crate::d2::PixelPerfect::new(width as f32, height as f32));
+        let mut pixels = crate::d2::PixelPerfect::new(width as f32, height as f32);
+        pixels.snap = false;
+        self.pixel_art = Some(pixels);
         self.default_filter = crate::texture::TextureFilter::Nearest;
         self
     }
@@ -4174,6 +4177,7 @@ impl Game {
                 self.run_headless_frame(&mut ctx);
                 // As before a drawn frame, so a test finds them in the UI.
                 crate::interact::show_prompts(&mut ctx);
+                crate::ui::follow_world(&mut ctx, true);
             } else {
                 self.begin_timings(&mut ctx);
                 ctx.set_in_sim(true);

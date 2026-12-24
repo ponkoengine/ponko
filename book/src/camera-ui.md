@@ -41,7 +41,7 @@ pixels per world unit). Its methods do the usual jobs:
 | follow something | `ctx.camera.look_at(hero)` every frame, or a [rig](#camera-rigs) |
 | zoom toward the mouse | `ctx.camera.zoom_at(ctx.input.mouse_pos(), 1.1)` |
 | know what the mouse points at | `ctx.mouse_world()` |
-| put a label on a unit | `ctx.camera.world_to_screen(unit)` |
+| keep a name over a unit | [`pin_to`](ui.md#names-and-bars-over-things) |
 | skip work for things off screen | `ctx.camera.visible_rect().contains(p)` |
 
 For looking around a big world, add the ready-made system:
@@ -251,8 +251,9 @@ Game::new("Crab Quest", 1280, 720)
   the largest whole number of the display's pixels that fits, never 2.5 of them,
   also on a display scaled by 1.5 and in a browser. A window that isn't an exact
   multiple shows a little more of the world around the edges.
-- **Nothing shimmers.** The world is drawn from whole art pixels while the camera
-  moves smoothly; `ctx.camera.position` keeps where you put it. This works with a
+- **Nothing shimmers or shakes.** The world is drawn from whole pixels of the
+  display while the camera moves smoothly, so the player it follows stands still
+  on the screen; `ctx.camera.position` keeps where you put it. This works with a
   `FollowCamera` and with a camera of your own.
 - **UI and text** are drawn at the display's own density and stay smooth.
 

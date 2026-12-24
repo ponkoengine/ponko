@@ -627,7 +627,7 @@ impl Ui {
         modal: bool,
     ) {
         let Some(n) = self.node(id) else { return };
-        if self.tree.style(n.layout).is_ok_and(|s| s.display == Display::None) {
+        if self.tree.style(n.layout).is_ok_and(|s| s.display == Display::None) || !self.tells_pin(id) {
             return;
         }
         let disabled = disabled || !n.enabled;

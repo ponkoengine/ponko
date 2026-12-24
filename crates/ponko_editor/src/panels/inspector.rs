@@ -16,7 +16,7 @@ use serde_json::{Map, Value};
 use super::level_look::LightAndSky;
 use super::sections::{body, note};
 use super::size_row::{self, SizeRow};
-use super::{Panel, PanelDef, Place};
+use super::{Panel, PanelDef, Place, live};
 use crate::about::{icon, title};
 use crate::changes::{Answer, Changes};
 use crate::components::{self, Edit};
@@ -239,6 +239,9 @@ struct DraggedSection(String);
 
 impl Panel for Inspector {
     fn ui(&mut self, ui: &mut Ui, editor: &mut Editor) {
+        if live::inspect(ui, editor) {
+            return;
+        }
         // While another level is in front, that one is shown.
         let front = editor.level().map(|l| l.name.clone());
         let Some(name) = front else {
@@ -1186,7 +1189,7 @@ impl Inspector {
     }
 }
 
-fn search_words(search: &str) -> Vec<String> {
+pub(super) fn search_words(search: &str) -> Vec<String> {
     search.split_whitespace().map(str::to_lowercase).collect()
 }
 
@@ -1197,14 +1200,14 @@ fn nothing_found(ui: &mut Ui, search: &str) {
     });
 }
 
-fn line_under(ui: &Ui) {
+pub(super) fn line_under(ui: &Ui) {
     let t = theme(ui);
     ui.painter()
         .hline(ui.max_rect().x_range(), ui.cursor().top(), Stroke::new(1.0, t.line));
 }
 
 /// The name of a part that can't be folded.
-fn heading(ui: &mut Ui, icon: &str, text: &str) {
+pub(super) fn heading(ui: &mut Ui, icon: &str, text: &str) {
     let t = theme(ui);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 26.0), Sense::hover());
     ui.painter().rect_filled(rect, CornerRadius::ZERO, t.raised);
@@ -1386,7 +1389,8 @@ fn answer(editor: &mut Editor, level: &mut Level, asks: Vec<Ask>) -> Option<Id> 
             }
             Ask::Code(name) => editor.open_type(&name),
             Ask::Say(text) => editor.toast(Weight::Info, text),
-            Ask::Copy | Ask::Give(..) => {} // The panel does these.
+            // The panel does the first two; only the running game's has the last.
+            Ask::Copy | Ask::Give(..) | Ask::Watch(..) => {}
         }
     }
     gone_to
@@ -1557,7 +1561,7 @@ impl Section {
 
 /// Where a component comes in the list: where the entity is, what it
 /// shows, the game's own, the rest.
-fn rank(catalog: &Catalog, name: &str) -> usize {
+pub(super) fn rank(catalog: &Catalog, name: &str) -> usize {
     match name {
         "Transform2D" | "Transform3D" => 0,
         "Sprite" | "Model" => 1,
@@ -1568,36 +1572,10 @@ fn rank(catalog: &Catalog, name: &str) -> usize {
 
 // Fields -------------------------------------------------------------------
 
-/// Shows the fields of a component; whether one changed.
+/// Shows the fields of a section; whether one changed.
 fn fields_of(ui: &mut Ui, section: &mut Section, env: &mut Env) -> bool {
-    let t = theme(ui);
-    let schema = &section.schema;
-    let value = &mut section.value;
-    let mut field = Field::new(&section.name, schema, section.base.as_ref(), env);
-    let fields = schema["properties"].as_object();
-    let nothing = schema["type"] == "null"
-        || fields.is_some_and(Map::is_empty)
-        || (value.is_null() && fields.is_none() && schema["type"].is_null() && schema["anyOf"].is_null());
-    // One with names of its own making.
-    let empty = fields.is_none() && value.as_object().is_some_and(Map::is_empty) && schema["anyOf"].is_null();
-    if nothing || empty {
-        ui.horizontal(|ui| {
-            ui.add_space(14.0);
-            let text = if empty {
-                "Nothing in it. The game's code fills it."
-            } else {
-                "Nothing to set: having it is enough."
-            };
-            ui.label(RichText::new(text).size(size::SMALL).color(t.text_faint));
-        });
-        return false;
-    }
-    if (fields.is_some() && !crate::schema::is_color(schema)) || value.is_object() && schema["anyOf"].is_null() {
-        return fields::rows(ui, &mut field, value);
-    }
-    // A component that is a single value: a number, a choice.
-    field.label = Some("Value".into());
-    fields::show(ui, &mut field, value)
+    let mut field = Field::new(&section.name, &section.schema, section.base.as_ref(), env);
+    fields::component(ui, &mut field, &mut section.value)
 }
 
 /// The schema and the value at `path`, if both are there.

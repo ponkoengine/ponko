@@ -73,7 +73,8 @@ pub(super) struct ListState {
     /// The first item shown and how many are.
     pub first: usize,
     pub shown: usize,
-    /// One cell's size, in UI units, as the rows were last placed.
+    /// One cell's share of the width and its height in UI units, as the rows
+    /// were last placed.
     pub cell: Vec2,
     /// How many of its first rows its own height came from then.
     pub natural: usize,
@@ -296,12 +297,14 @@ fn placed(at: Vec2, size: Vec2) -> Style {
 /// and nothing else gives it a height.
 const NATURAL_ROWS: usize = 8;
 
-/// A list row `size` big in its list's flow, moved `down` from its place
-/// there. Unless it `counts`, it takes no room in the flow, so the list's
+/// A list row in its list's flow, `cell.x` of the list's width and `cell.y`
+/// high, moved `down` from its place there. A share, not a length: an
+/// automatic width comes from what is in the rows, never from how wide the
+/// list was. Unless it `counts`, it takes no room in the flow, so the list's
 /// automatic height doesn't come from it. Rows stay in the flow: an
 /// absolutely placed node is laid out again by every Taffy pass, an in-flow
 /// one only when it changes.
-fn row_style(down: f32, size: Vec2, counts: bool) -> Style {
+fn row_style(down: f32, cell: Vec2, counts: bool) -> Style {
     Style {
         position: Position::Relative,
         inset: taffy::Rect {
@@ -311,14 +314,14 @@ fn row_style(down: f32, size: Vec2, counts: bool) -> Style {
             bottom: auto(),
         },
         size: Size {
-            width: length(size.x),
-            height: length(size.y),
+            width: percent(cell.x),
+            height: length(cell.y),
         },
         margin: taffy::Rect {
             left: length(0.0),
             right: length(0.0),
             top: length(0.0),
-            bottom: length(if counts { 0.0 } else { -size.y }),
+            bottom: length(if counts { 0.0 } else { -cell.y }),
         },
         flex_shrink: 0.0,
         flex_direction: FlexDirection::Column,
@@ -2310,7 +2313,10 @@ impl Ui {
         };
         let want = (rows_on_screen * columns).min(len);
         let bar = if max_scroll > 0.0 { 12.0 } else { 0.0 };
-        let cell = vec2(((view.x - bar) / columns as f32).max(0.0), row_height);
+        // A hair less than its part, or rounding puts the last one of a row
+        // in the next.
+        let share = if columns > 1 { 0.99999 / columns as f32 } else { 1.0 };
+        let cell = vec2(share, row_height);
         let first = ((scroll / row_height).floor().max(0.0) as usize * columns).min(len.saturating_sub(want));
         let (old_first, old_shown, old_cell) = (e.list.first, e.list.shown, e.list.cell);
         let old_natural = e.list.natural;
@@ -2333,6 +2339,7 @@ impl Ui {
             s.align_content = AlignContent::START;
             s.gap = Size::length(0.0);
             s.padding = taffy::Rect::length(0.0);
+            s.padding.right = length(bar);
         });
         if (first, want, cell, natural) == (old_first, old_shown, old_cell, old_natural) && have >= want {
             return flow;
@@ -2393,7 +2400,7 @@ impl Ui {
         if (first, want) != (old_first, old_shown) || old_shown == usize::MAX {
             e.list.rows_changed = true;
         }
-        moved || flow || cell != old_cell
+        moved || flow
     }
 }
 

@@ -715,6 +715,37 @@ pub fn give(
     Ok(())
 }
 
+/// Puts `values`, each a component, a path in it and what is there, into
+/// prefab `file`: into its `part`, or its root. It is a step of `level`,
+/// which may have nothing of that prefab.
+///
+/// # Errors
+/// Says what can't be kept, and why. Then nothing is changed.
+pub fn keep(
+    level: &mut Level,
+    catalog: &Catalog,
+    file: &str,
+    part: Option<&str>,
+    values: &[(String, String, Value)],
+    label: String,
+) -> Result<(), String> {
+    let mut files = Files::of(level);
+    let targets = files.targets(file, part)?;
+    let target = targets.first().ok_or("the prefab is empty.")?;
+    let given = files.given(file)?;
+    let given = match part {
+        Some(part) => given.parts.get(part).cloned().unwrap_or_default(),
+        None => given.root,
+    };
+    for (component, path, value) in values {
+        let now = catalog.filled(component, given.get(component).unwrap_or(&Value::Null));
+        let what = What::Field(component.clone(), path.clone(), Value::Null, value.clone());
+        files.apply(target, &what, &now)?;
+    }
+    level.doc.edit(label, |tx| files.write(tx));
+    Ok(())
+}
+
 /// Puts `child` of instance `id`, with all under it, into the prefab `file`.
 fn adopt(files: &mut Files, catalog: &Catalog, file: &str, doc: &Document, id: Id, child: Id) -> Result<(), String> {
     files.touch(file)?;

@@ -100,11 +100,13 @@ impl Camera2D {
             .map_or(1.0, |pixels| pixels.zoom_at_density(self.window, self.density))
     }
 
-    /// Where the world is drawn from: the art pixel nearest to `position`,
-    /// so nothing shimmers while the camera moves by less than one.
+    /// Where the world is drawn from: for pixel art the display's pixel
+    /// nearest to `position`, so all art pixels stay the same size. Not the
+    /// nearest art pixel: the camera would move in jumps of one, and what it
+    /// follows would shake against it.
     fn drawn_position(&self) -> Vec2 {
         self.pixel_art
-            .map_or(self.position, |p| p.snap_point(self.position, self.zoom))
+            .map_or(self.position, |p| p.snap_point(self.position, self.zoom * self.density))
     }
 
     /// Physical pixels per logical pixel of the window.

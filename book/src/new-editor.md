@@ -301,6 +301,39 @@ saved by itself, and **Undo** takes a change back.
 Drag a material onto something in the view to put it there; with **Shift**, onto
 all its parts.
 
+## Looking into the running game
+
+While a game started with **Play** runs, the hierarchy has two pages: **Level**
+and **Running**. Running lists what is in the game now, first what the level
+has, then what the game made, equal things together (`Bullet × 300`). The
+inspector shows the values of what you click there. As long as the two show the
+game and not the level, they have an orange frame.
+
+![The running game in the hierarchy and the inspector](images/new-editor-running.jpg)
+
+- **Pick** something in the game's window: hold **Alt** (Option on a Mac) and
+  click it, or press the crosshair and click. The game pauses, and the inspector
+  shows it.
+- **Change** a value, and the game has it at once. Below it stand what it was
+  and what it is, with **Keep in the level**, or in its prefab, which writes it
+  there as a step you can undo, and **Undo**. When the game ends, a list shows
+  everything you changed and haven't kept, to keep it or let it go.
+- **Watch**, in the menu of a number, draws it over the last ten seconds.
+- With nothing selected, the inspector shows the frames a second and which
+  systems take the time, and switches on what the engine can draw over the
+  game: colliders, paths, lights, bounds and links.
+- Pause, one tick on, and slower or faster are above the list. With several
+  players, so is whose game it is.
+
+What you change in the level also goes into the game at once, as far as the
+thing is still there: move a platform and it moves in the game. The chain above
+the list switches that off. Things added to the level or deleted from it are in
+the game from the next Play.
+
+In a [lockstep](lockstep.md) game nothing can be changed: it would drive the
+players apart. A client can't change what the server says; look into the
+server's game for that. Games that the editor didn't start aren't shown.
+
 ## Files
 
 The **Files** panel shows the project's `assets/`. Drag a file into the view

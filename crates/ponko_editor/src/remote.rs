@@ -24,8 +24,8 @@ pub struct Remote {
 /// Why there is no answer.
 #[derive(Debug)]
 pub enum Silence {
-    /// The game said no.
-    Refused,
+    /// The game said no, and why.
+    Refused(String),
     /// Nothing came in time: it is busy, or stuck.
     Late,
     Gone,
@@ -73,7 +73,7 @@ impl Remote {
                 return if reply["error"].is_null() {
                     Ok(reply["result"].clone())
                 } else {
-                    Err(Silence::Refused)
+                    Err(Silence::Refused(reply["error"].as_str().unwrap_or("").to_string()))
                 };
             }
         }

@@ -191,7 +191,7 @@ fn levels_share_a_look() {
             "b.json",
             level(&json!({ "based_on": "looks/gone.json", "sun": { "strength": 1 } })),
         ),
-        ("c.json", level(&json!({ "based_on": "look:nooon" }))),
+        ("c.json", level(&json!({ "based_on": "look:suny_day" }))),
     ];
     with_files(&files, |ctx| {
         ctx.load_scene("a.json").unwrap();
@@ -214,7 +214,7 @@ fn levels_share_a_look() {
 
         ctx.load_scene("c.json").unwrap();
         assert!(
-            ctx.look_problems()[0].contains("look:noon"),
+            ctx.look_problems()[0].contains("look:sunny_day"),
             "{:?}",
             ctx.look_problems()
         );
@@ -323,7 +323,7 @@ fn a_look_is_filled_in_for_tools() {
         look.fog.density = Some(0.01);
         let whole = ctx.fill_look(&look);
         assert_eq!(whole.based_on, None);
-        assert_eq!((whole.sun.height, whole.fog.density), (Some(8.0), Some(0.01)));
+        assert_eq!((whole.sun.height, whole.fog.density), (Some(7.0), Some(0.01)));
         assert_eq!(ctx.fill_look(&LevelLook::default()).picture.vignette, Some(0.3));
         // Shown, it looks as the short one does.
         ctx.show_look(look, 0.0);
@@ -349,4 +349,65 @@ fn colours_written_as_text_are_known_as_colours() {
     let sun = &look.unwrap()["schema"]["properties"]["sun"]["properties"];
     assert_eq!(sun["color"]["anyOf"][0]["format"], "color", "{sun}");
     assert!(sun["height"].to_string().contains("x-ponko-range"));
+}
+
+#[test]
+fn a_ready_made_look_is_one_line() {
+    with_files(&[], |ctx| {
+        ctx.scene3d.lighting.shadow_resolution = 1024; // the player's quality
+        let mut before = Vec::new();
+        for look in Look::ALL {
+            ctx.show_look(look, 0.0);
+            assert!(ctx.look_problems().is_empty(), "{look:?}: {:?}", ctx.look_problems());
+            assert_eq!(ctx.scene3d.lighting.shadow_resolution, 1024);
+            let now = shown(ctx);
+            assert!(!before.contains(&now), "{look:?} is like one before it");
+            before.push(now);
+        }
+        // Each takes the one before it away.
+        ctx.show_look(Look::SunnyDay, 0.0);
+        assert_eq!(shown(ctx), before[0]);
+    });
+}
+
+#[test]
+fn a_day_has_the_looks_of_its_hours() {
+    use ponko::render::DayNight;
+    with_files(&[], |ctx| {
+        let picture = |ctx: &Ctx| {
+            let (light, post) = (&ctx.scene3d.lighting, &ctx.scene3d.post);
+            [
+                post.exposure,
+                post.bloom,
+                post.contrast,
+                post.saturation,
+                light.ambient_intensity,
+                light.ambient_saturation,
+                light.shadow_sun_size_degrees,
+                ctx.scene3d.sky.haze,
+            ]
+        };
+        for (hour, look) in [(0.0, Look::Night), (12.0, Look::SunnyDay)] {
+            ctx.show_look(look, 0.0);
+            let of_look = picture(ctx);
+            DayNight::new(hour).apply(&mut ctx.scene3d);
+            assert_eq!(picture(ctx), of_look, "at {hour}");
+        }
+        // Nothing jumps.
+        let mut last = None;
+        for minute in 0..=24 * 60 {
+            DayNight::new(minute as f32 / 60.0).apply(&mut ctx.scene3d);
+            let now = picture(ctx);
+            if let Some(last) = last.replace(now) {
+                let step = std::iter::zip(now, last).map(|(a, b): (f32, f32)| (a - b).abs());
+                assert!(step.fold(0.0, f32::max) < 0.05, "minute {minute}: {last:?} {now:?}");
+            }
+        }
+        // Without them all of that is the game's.
+        ctx.scene3d.post.exposure = -1.0;
+        let mut day = DayNight::new(12.0);
+        day.looks = false;
+        day.apply(&mut ctx.scene3d);
+        assert_eq!(ctx.scene3d.post.exposure, -1.0);
+    });
 }
