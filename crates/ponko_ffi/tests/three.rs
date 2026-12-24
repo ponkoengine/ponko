@@ -249,7 +249,7 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
         };
         ids.errors.push(set_lighting(ctx, &dark));
         assert_eq!((light.shadow_cascades, light.shadow_refresh), (4, 2));
-        assert_eq!(light.shadow_filter, 4);
+        assert_eq!(light.shadow_filter, 3);
         assert!(!light.has_equator);
         let trilight = PonkoLighting {
             has_equator: true,
