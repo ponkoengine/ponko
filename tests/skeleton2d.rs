@@ -436,16 +436,6 @@ fn editing_an_atlas_reloads_the_skeletons_using_it() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A bone at the origin that holds still in its clip, with physics `c`.
-fn cape(c: impl FnOnce(&mut PhysicsConstraint)) -> Skeleton {
-    let mut data = SkeletonData::new();
-    let bone = data.add_bone("cape", None, BonePose::IDENTITY, 10.0);
-    let mut physics = PhysicsConstraint::new("lag", bone);
-    c(&mut physics);
-    data.add_physics_constraint(physics);
-    Skeleton::new(Arc::new(data))
-}
-
 /// Where the tip of a cape hangs in the world after a while, pushed to the
 /// right and down, on an entity that is turned and scaled as `at` says.
 fn hangs(at: ponko::d2::Transform) -> Vec2 {
