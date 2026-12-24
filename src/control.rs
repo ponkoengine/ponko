@@ -1935,7 +1935,8 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
             "fixed_dt": ctx.time.fixed_dt(),
             // Headless games have no frames, so no frame rate.
             "fps": if ctx.headless { Value::Null } else { json!(ctx.time.fps()) },
-            "frame": if ctx.headless { Value::Null } else { json!(ctx.time.frame()) },
+            // Only one with a frame rate of its own counts them.
+            "frame": if ctx.draws_between_ticks() { json!(ctx.time.frame()) } else { Value::Null },
             "entities": ctx.world.len(),
             "render": if ctx.headless { Value::Null } else {
                 let r = ctx.perf.render_stats();
