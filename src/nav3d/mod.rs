@@ -49,6 +49,7 @@ mod rebake;
 mod rollback;
 mod save;
 mod shape;
+mod solid;
 
 #[cfg(fuzzing)]
 #[doc(hidden)]
@@ -61,6 +62,10 @@ static NEXT_MESH: AtomicU64 = AtomicU64::new(1);
 const SEARCH_LIMIT: usize = 8192;
 
 /// World-space, counter-clockwise triangle soup; include walls and ceilings too.
+///
+/// A source that is one closed shape without dents, such as a box, a ball or a
+/// rock, is solid: a floor that goes on inside it isn't walkable there. So give
+/// each such thing a source of its own.
 /// ```
 /// use ponko::prelude::*;
 /// let source = ponko::nav::NavSource::from_mesh(&ponko::render::MeshData::plane(20.0), ponko::d3::Transform::default());

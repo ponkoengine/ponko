@@ -493,21 +493,16 @@ impl GltfScene {
     /// # use ponko::prelude::*;
     /// # fn f(ctx: &mut Ctx) -> Result<(), Box<dyn std::error::Error>> {
     /// let scene = ponko::d3::GltfScene::load(ctx, "levels/yard.glb")?;
-    /// let nav = ponko::d3::NavMesh::bake(&[scene.nav_source()], ponko::nav::NavBakeSettings::default())?;
+    /// let nav = ponko::d3::NavMesh::bake(&scene.nav_sources(), ponko::nav::NavBakeSettings::default())?;
     /// # let _ = nav; Ok(()) }
     /// ```
     #[cfg(feature = "navmesh")]
     #[must_use]
-    pub fn nav_source(&self) -> crate::nav::NavSource {
-        let mut out = crate::nav::NavSource::default();
-        for (i, n) in self.nodes.iter().enumerate() {
-            let Some(mesh) = &n.mesh else { continue };
-            if self.walkable(i) {
-                out.triangles
-                    .extend(crate::nav::NavSource::from_mesh(mesh, n.world).triangles);
-            }
-        }
-        out
+    pub fn nav_sources(&self) -> Vec<crate::nav::NavSource> {
+        let nodes = self.nodes.iter().enumerate().filter(|(i, _)| self.walkable(*i));
+        nodes
+            .filter_map(|(_, n)| Some(crate::nav::NavSource::from_mesh(n.mesh.as_ref()?, n.world)))
+            .collect()
     }
 }
 
@@ -890,7 +885,7 @@ impl GltfScene {
     /// Reads the glTF file at `path` node by node and checks its custom
     /// properties against this game's reflected components, without
     /// spawning or drawing anything (images aren't decoded): for tools,
-    /// navigation meshes (`GltfScene::nav_source`, with `navmesh`) or your own spawning.
+    /// navigation meshes (`GltfScene::nav_sources`, with `navmesh`) or your own spawning.
     ///
     /// ```no_run
     /// # use ponko::prelude::*;

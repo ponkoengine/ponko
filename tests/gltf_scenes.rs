@@ -346,7 +346,9 @@ fn the_navigation_source_holds_the_walkable_meshes_only() {
         let scene = GltfScene::load(ctx, file.name()).unwrap();
         // Ground, Door, the tree's first level, Blocker and Icon: 12 triangles
         // each; not the dynamic crate, the second tree level or the barrel.
-        assert_eq!(scene.nav_source().triangles.len(), 5 * 12);
+        let walkable = scene.nav_sources();
+        assert_eq!(walkable.len(), 5);
+        assert!(walkable.iter().all(|source| source.triangles.len() == 12));
     });
 }
 
