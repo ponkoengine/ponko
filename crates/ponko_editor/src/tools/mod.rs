@@ -273,7 +273,9 @@ impl ToolDef {
     /// Whether there is something for it to do in views of this kind.
     pub fn fits(&self, kind: Kind) -> bool {
         match self.id {
-            "sun" | crate::blocks::BLOCKS | crate::land::TERRAIN => kind == Kind::Solid,
+            "sun" | crate::blocks::BLOCKS | crate::land::TERRAIN | crate::scatter::SCATTER => {
+                kind == Kind::Solid
+            },
             crate::painter::TILES => kind == Kind::Flat,
             _ => true,
         }
@@ -289,6 +291,8 @@ pub fn made_with(doc: &Document, id: Id) -> Option<&'static str> {
         Some(crate::blocks::BLOCKS)
     } else if crate::land::is_land(doc, id) {
         Some(crate::land::TERRAIN)
+    } else if crate::scatter::is_scatter(doc, id) {
+        Some(crate::scatter::SCATTER)
     } else {
         path::is_path(doc, id).then_some(path::PATH)
     }

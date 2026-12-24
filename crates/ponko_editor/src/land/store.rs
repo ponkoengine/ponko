@@ -81,18 +81,18 @@ fn store<R>(with: impl FnOnce(&mut Store) -> R) -> R {
     with(guard.get_or_insert_default())
 }
 
-fn title(file: &Path) -> String {
+pub fn title(file: &Path) -> String {
     file.file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
 
 /// `file` as the engine names files, and back: its pictures are named from the
 /// folder it is in, or one above.
-fn name_of(file: &Path) -> String {
+pub fn name_of(file: &Path) -> String {
     let name = file.to_string_lossy().replace('\\', "/");
     name.trim_start_matches('/').to_string()
 }
 
-fn path_of(name: &str) -> PathBuf {
+pub fn path_of(name: &str) -> PathBuf {
     if cfg!(windows) {
         name.into()
     } else {
@@ -439,21 +439,32 @@ pub fn keep_for_recovery(file: &Path) {
 const KEPT: &str = "kept-terrain";
 
 fn as_text(map: &TerrainMap, name: &str) -> String {
-    let files = map.files(name).into_iter();
+    packed(KEPT, name, map.files(name))
+}
+
+/// The files of something as one text, under key `kept`.
+pub fn packed(kept: &str, name: &str, files: Vec<(String, Vec<u8>)>) -> String {
     let files: serde_json::Map<String, Value> = files
+        .into_iter()
         .map(|(name, bytes)| (name, json!(crate::shaders::base64(&bytes))))
         .collect();
-    json!({ KEPT: name, "files": files }).to_string()
+    json!({ kept: name, "files": files }).to_string()
+}
+
+/// The name in a text of [`packed`], and what reads the files in it.
+pub fn unpacked(kept: &str, text: &str) -> Option<(String, impl Fn(&str) -> Option<Vec<u8>>)> {
+    let all: Value = serde_json::from_str(text).ok()?;
+    let name = all[kept].as_str()?.to_string();
+    let bytes = move |name: &str| crate::from_model::from_base64(all["files"][name].as_str()?);
+    Some((name, bytes))
 }
 
 /// The terrain in `file` as `text`, kept from an earlier run, says it.
 pub fn recovered(file: &Path, text: &str) -> Option<Change> {
-    let kept: Value = serde_json::from_str(text).ok()?;
-    let name = kept[KEPT].as_str()?;
-    let bytes = |name: &str| crate::from_model::from_base64(kept["files"][name].as_str()?);
-    let text = String::from_utf8(bytes(name)?).ok()?;
+    let (name, bytes) = unpacked(KEPT, text)?;
+    let text = String::from_utf8(bytes(&name)?).ok()?;
     let mut read = |name: &str| bytes(name).ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound).into());
-    let after = TerrainMap::read(name, &text, &mut read).ok()?;
+    let after = TerrainMap::read(&name, &text, &mut read).ok()?;
     let before = with(file, TerrainMap::clone).ok()?;
     Some(Change::Whole {
         before: Arc::new(before),

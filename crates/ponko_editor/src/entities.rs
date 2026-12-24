@@ -903,6 +903,8 @@ pub fn icon(entity: &Entity) -> (&'static str, Look) {
         (i::WALL, Look::Solid)
     } else if has("TerrainFile") {
         (i::MOUNTAINS, Look::Solid)
+    } else if has("ScatterFile") {
+        (i::TREE, Look::Solid)
     } else if particles {
         (i::SPARKLE, solid())
     } else if entity

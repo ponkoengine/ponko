@@ -31,6 +31,8 @@ pub enum AssetKind {
     /// The actions of the game and their keys.
     Controls,
     Terrain,
+    /// Where the trees, rocks or grass of a level are, and by which rules.
+    Scatter,
     Tilemap,
     /// A menu or a HUD.
     Menu,
@@ -62,6 +64,7 @@ impl AssetKind {
         Self::Project,
         Self::Controls,
         Self::Terrain,
+        Self::Scatter,
         Self::Tilemap,
         Self::Menu,
         Self::Theme,
@@ -88,6 +91,7 @@ impl AssetKind {
             Self::Project => icons::GEAR,
             Self::Controls => icons::KEYBOARD,
             Self::Terrain => icons::MOUNTAINS,
+            Self::Scatter => icons::TREE,
             Self::Tilemap => icons::GRID_NINE,
             Self::Menu => icons::LAYOUT,
             Self::Theme => icons::PAINT_BRUSH,
@@ -115,6 +119,7 @@ impl AssetKind {
             Self::Project => "Project Settings",
             Self::Controls => "Controls",
             Self::Terrain => "Terrain",
+            Self::Scatter => "Scatter",
             Self::Tilemap => "Tilemap",
             Self::Menu => "Menu",
             Self::Theme => "Menu Theme",
@@ -151,6 +156,7 @@ impl AssetKind {
             "ponko-look" => Self::Look,
             "ponko-project" => Self::Project,
             "ponko-terrain" => Self::Terrain,
+            "ponko-scatter" => Self::Scatter,
             ACTIONS => Self::Controls,
             "ponko-ui" => Self::Menu,
             "ponko-ui-theme" => Self::Theme,
