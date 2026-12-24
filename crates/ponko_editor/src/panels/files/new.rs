@@ -126,19 +126,11 @@ inventory::submit! {
         icon: icons::GRID_NINE,
         order: 41,
         file: "map",
-        ending: ".tmx",
+        ending: ".tmj",
         opens: false,
         make: |_, _| {
-            let row = vec!["0"; 32].join(",");
-            let rows = vec![row; 18].join(",\n");
-            let map = format!(
-                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
-                 <map version=\"1.10\" orientation=\"orthogonal\" renderorder=\"right-down\" width=\"32\" \
-                 height=\"18\" tilewidth=\"16\" tileheight=\"16\" infinite=\"0\" nextlayerid=\"2\" nextobjectid=\"1\">\n \
-                 <layer id=\"1\" name=\"Ground\" width=\"32\" height=\"18\">\n  \
-                 <data encoding=\"csv\">\n{rows}\n</data>\n </layer>\n</map>\n"
-            );
-            vec![("", map.into_bytes())]
+            let map = crate::maps::Map::new(glam::IVec2::splat(16));
+            vec![("", map.text(false).into_bytes())]
         },
     }
 }

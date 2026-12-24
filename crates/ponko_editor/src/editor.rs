@@ -3,7 +3,7 @@
 //! Editor`. What must wait until nobody is drawing (opening a tab, running
 //! another command) is asked for with [`Editor::request`].
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Instant;
@@ -32,7 +32,7 @@ use crate::start::Start;
 use crate::theme::size;
 use crate::thumbnails::Thumbnails;
 use crate::view::Kind;
-use crate::{asset_settings, commands, inside, live, recovery};
+use crate::{asset_settings, commands, inside, live, maps, painter, recovery};
 
 /// Something to do once the current frame is drawn.
 pub enum Request {
@@ -436,6 +436,9 @@ impl Editor {
                 if level.home.is_none() {
                     self.workspace.views.insert(level.name.clone(), level.view());
                 }
+                let others = self.levels.iter().flat_map(|l| l.doc.maps());
+                let others: BTreeSet<_> = others.cloned().collect();
+                maps::forget(&level.doc.maps().difference(&others).cloned().collect());
                 // Offers nobody answered stay for the next time.
                 recovery::forget(&level.path);
                 if live::set(&level.path, None) {
@@ -473,6 +476,7 @@ impl Editor {
         if let Some(name) = self.active.as_deref().and_then(new_name) {
             self.active = Some(name);
         }
+        maps::renamed(&project.file(from), &project.file(to));
         self.sheets.renamed(new_name, |name| project.file(name));
         let views = std::mem::take(&mut self.workspace.views);
         let moved = views
@@ -652,10 +656,12 @@ impl Editor {
             if level.home.is_none() {
                 self.workspace.views.insert(level.name.clone(), level.view());
             }
+            maps::forget(level.doc.maps());
             recovery::forget(&level.path);
             live::set(&level.path, None);
         }
         if let Some(project) = self.project.take() {
+            maps::close(&project.assets_folder());
             self.workspace.save(&project.root);
         }
         self.active = None;
@@ -703,6 +709,7 @@ impl Editor {
             self.thumbnails.work(&self.ctx, self.gpu.as_ref(), project);
             self.texts.look(project);
         }
+        painter::watch(self);
         self.write_files();
         self.go_on_with_sheets();
         self.share_prefabs();
@@ -743,6 +750,7 @@ impl Editor {
             self.thumbnails.forget(&project.index.affected(&touched));
         }
         self.sheets.look_at(&touched);
+        self.look_at_maps(&touched);
         for level in &mut self.levels {
             for name in &touched {
                 if level.name != *name {
@@ -775,6 +783,17 @@ impl Editor {
             for name in &materials {
                 self.material_shown(name);
             }
+        }
+    }
+
+    /// Looks at tile maps and tilesets that something else may have written.
+    fn look_at_maps(&mut self, names: &[String]) {
+        let Some(project) = &self.project else { return };
+        let mine = names.iter().filter(|name| maps::look_at(&project.file(name)));
+        let mine: Vec<String> = mine.cloned().collect();
+        for name in mine {
+            let text = format!("Another program changed {name}. What is painted here stays, and is written on saving.");
+            self.toast(Weight::Warn, text);
         }
     }
 

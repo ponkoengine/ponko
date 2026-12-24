@@ -1042,9 +1042,8 @@ impl Ui {
         if self.widget(id) != Some(UiWidget::NumberField) || !value.is_finite() {
             return;
         }
-        let Some(mut number) = self.extra(id).map(|e| e.number) else {
-            return;
-        };
+        // A new field has nothing extra yet: the usual bounds.
+        let mut number = self.extra(id).map(|e| e.number).unwrap_or_default();
         let old = number.value;
         number.value = value.clamp(number.min, number.max);
         if number.value != old {
@@ -1294,7 +1293,11 @@ impl Ui {
         }
         self.widgets.names = names.clone();
         for slot in 0..self.nodes.len() {
-            if let Some(id) = self.nodes[slot].as_ref().filter(|n| n.widget == UiWidget::KeyBinding).map(|n| n.id) {
+            if let Some(id) = self.nodes[slot]
+                .as_ref()
+                .filter(|n| n.widget == UiWidget::KeyBinding)
+                .map(|n| n.id)
+            {
                 self.name_binding(id);
             }
         }

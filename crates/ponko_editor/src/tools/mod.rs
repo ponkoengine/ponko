@@ -37,6 +37,7 @@ use crate::stage::{Place, Stage};
 use crate::theme::Theme;
 use crate::view::{self, Camera, Kind};
 use gizmo::Ray;
+pub use handles::readout;
 use motion::{Motion, Steps};
 
 /// A level view, as a tool sees it. Points of the view are in points from
@@ -70,6 +71,10 @@ pub struct View<'a> {
     pub scales: bool,
     /// The icons of entities without a picture.
     pub marks: &'a [Mark],
+    /// Whether this is the level in front, and whether the keys are for the
+    /// tool in it.
+    pub active: bool,
+    pub keys: bool,
 }
 
 impl View<'_> {
@@ -176,6 +181,22 @@ pub trait Tool {
         false
     }
 
+    /// Whether Escape first lets go of something, before it ends the tool.
+    fn keeps_escape(&self) -> bool {
+        false
+    }
+
+    /// Whether the letters, digits and what copies and pastes are its own
+    /// while it is in use.
+    fn has_keys(&self) -> bool {
+        false
+    }
+
+    /// Whether the right button is its own in 2D, and the wheel with Alt.
+    fn takes_right(&self) -> bool {
+        false
+    }
+
     /// Puts back what it is in the middle of.
     fn cancel(&mut self, _view: &mut View) {}
 
@@ -205,7 +226,11 @@ inventory::collect!(ToolDef);
 impl ToolDef {
     /// Whether there is something for it to do in views of this kind.
     pub fn fits(&self, kind: Kind) -> bool {
-        kind == Kind::Solid || self.id != "sun"
+        match self.id {
+            "sun" => kind == Kind::Solid,
+            crate::painter::TILES => kind == Kind::Flat,
+            _ => true,
+        }
     }
 }
 

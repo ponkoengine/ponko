@@ -781,7 +781,10 @@ impl WheelRest {
         }
         self.at = now;
         let mut out = [false; 4];
-        for (axis, [back, on]) in [(0, [WheelStep::Right, WheelStep::Left]), (1, [WheelStep::Down, WheelStep::Up])] {
+        for (axis, [back, on]) in [
+            (0, [WheelStep::Right, WheelStep::Left]),
+            (1, [WheelStep::Down, WheelStep::Up]),
+        ] {
             let turn = turned[axis];
             if turn == 0.0 || !turn.is_finite() {
                 continue;

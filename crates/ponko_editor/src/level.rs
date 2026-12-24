@@ -12,6 +12,7 @@ use crate::document::{Document, Id};
 use crate::folders::{FolderId, Item};
 use crate::ids::Ids;
 use crate::inside::Within;
+use crate::maps;
 use crate::marks::Marks;
 use crate::placing;
 use crate::project::Project;
@@ -183,6 +184,8 @@ pub struct Level {
     pub seen: u64,
     /// Unsaved work of earlier runs, offered in the view one by one.
     pub offers: Vec<Offer>,
+    /// The same of the tile maps in it, for the first of them.
+    map_offers: Vec<(PathBuf, Offer)>,
     /// The file as another program wrote it since it was last read or
     /// saved here. The view asks which of the two to keep.
     pub outside: Option<Outside>,
@@ -216,6 +219,7 @@ impl Level {
         let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
         let mut level = Self::new(name, path, Document::parse(&text)?);
         level.offers = recovery::offers(path, &text);
+        level.look_for_maps(&text);
         level.known = settings::hash(text.as_bytes());
         Ok(level)
     }
@@ -252,6 +256,7 @@ impl Level {
             stage_error: None,
             seen: 0,
             offers: Vec::new(),
+            map_offers: Vec::new(),
             outside: None,
             known: 0,
             kept: 0,
@@ -272,6 +277,36 @@ impl Level {
         file.strip_suffix(".json").unwrap_or(file)
     }
 
+    /// Looks for unsaved work of earlier runs on the tile maps in it. With
+    /// none on the level, whose file has `text`, it is offered by itself.
+    fn look_for_maps(&mut self, text: &str) {
+        let depth = Path::new(&self.name).components().count();
+        let Some(assets) = self.path.ancestors().nth(depth) else {
+            return;
+        };
+        let name = |&id: &Id| {
+            let file = self.doc.component(id, "TileMapFile")?;
+            file["path"].as_str().map(|path| assets.join(path))
+        };
+        let mut files: Vec<PathBuf> = self.doc.ids().iter().filter_map(name).collect();
+        for at in 0..files.len() {
+            if let Ok(map) = maps::get(&files[at]) {
+                files.extend(maps::sets(&map, &files[at]).into_iter().filter_map(|set| set.file));
+            }
+        }
+        files.sort();
+        files.dedup();
+        for file in files {
+            let on_disk = std::fs::read_to_string(&file).unwrap_or_default();
+            if let Some(offer) = recovery::offers(&file, &on_disk).into_iter().next() {
+                self.map_offers.push((file, offer));
+            }
+        }
+        if let Some((_, first)) = self.map_offers.first().filter(|_| self.offers.is_empty()) {
+            self.offers.push(Offer::of(text.to_string(), first.when));
+        }
+    }
+
     /// Writes the level to its file.
     ///
     /// # Errors
@@ -290,6 +325,7 @@ impl Level {
                 self.name
             ));
         }
+        maps::save(self.doc.maps())?;
         let text = self.doc.text();
         settings::write_file(&self.path, &text).map_err(|e| format!("{}: {e}", self.name))?;
         self.known = settings::hash(text.as_bytes());
@@ -305,6 +341,7 @@ impl Level {
             self.kept = self.doc.revision();
             // A full disk shows itself on the next save, with a message.
             let _ = recovery::keep(&self.path, &self.doc.text());
+            maps::keep_for_recovery(self.doc.maps());
         }
     }
 
@@ -321,8 +358,20 @@ impl Level {
             let doc = Document::parse(&offer.text)?;
             // Kept as today's work before the old file goes.
             recovery::keep(&self.path, &offer.text).map_err(|e| e.to_string())?;
+            let steps = self.doc.steps();
             self.doc.replace("Restore Unsaved Work", doc);
+            self.doc.edit("Restore Unsaved Work", |tx| {
+                for (file, offer) in &self.map_offers {
+                    if let Some(change) = maps::recovered(file, &offer.text) {
+                        tx.map(change);
+                    }
+                }
+            });
+            self.doc.join_since(steps);
             self.kept = self.doc.revision();
+        }
+        for (_, offer) in std::mem::take(&mut self.map_offers) {
+            offer.forget();
         }
         self.offers.remove(0).forget();
         Ok(())
@@ -555,9 +604,10 @@ impl Level {
         }
     }
 
-    /// Selects what an undo or redo touched, and shows it.
+    /// Selects what an undo or redo touched, and shows it. One that only
+    /// changed tiles leaves the selection.
     pub fn select_touched(&mut self, touched: Option<Vec<Id>>) {
-        if let Some(touched) = touched {
+        if let Some(touched) = touched.filter(|touched| !touched.is_empty()) {
             self.selection
                 .set(touched.into_iter().filter(|&id| self.doc.entity(id).is_some()));
             if !self.selection.is_empty() {

@@ -208,6 +208,7 @@ headless game waits for requests and runs only the ticks you step.
 | `entity.spawn` | `components` | `{entity}` |
 | `entity.despawn` | `entity` | `true` if it existed |
 | `component.set` | `entity`, `component`, `value` | the new value (object fields merge) |
+| `level.set_tiles` | `entity` (the level's), `layer` (its number), `cells`: `[x, y, tileset, tile, flip]` or `[x, y]` for none | how many cells were given |
 | `component.remove` | `entity`, `component` | `true` if it had it |
 | `resources.list` | | `{resource: value}` for every reflected resource (`null` if it's not in the world) |
 | `resource.get` | `resource` | its value |

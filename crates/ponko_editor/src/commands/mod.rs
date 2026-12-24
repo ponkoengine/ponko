@@ -15,7 +15,7 @@ mod view;
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
 
 use crate::editor::Editor;
-use crate::{keys, rearrange};
+use crate::{keys, level_view, rearrange};
 
 /// The menus at the top of the window, in their order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -166,6 +166,8 @@ pub fn handle_shortcuts(ctx: &egui::Context, editor: &mut Editor) {
     let busy = egui::Popup::is_any_open(ctx) || ctx.input(|i| i.pointer.any_down());
     // Then files are selected, duplicated and deleted, not entities.
     let files = editor.panel_has_keys();
+    // Or they are a tool's: letters, and copying what it has selected.
+    let tool = !files && level_view::with_tool(editor.tool, |tool| tool.has_keys()).unwrap_or(false);
     let mut pressed: Vec<&Command> = Vec::new();
     let asks = |event: &egui::Event| {
         use egui::Event;
@@ -178,7 +180,7 @@ pub fn handle_shortcuts(ctx: &egui::Context, editor: &mut Editor) {
         }
         // While the right button flies the camera, W, E and the like steer.
         // And a tool in the middle of something has the keys for itself.
-        let flying = input.pointer.secondary_down() || editor.tool_busy;
+        let flying = input.pointer.secondary_down() || editor.tool_busy || tool;
         let mut list: Vec<_> = all().filter_map(|c| Some((c, c.shortcut()?))).collect();
         // Those with more keys first: Shift+Command+Z is not Command+Z.
         list.sort_by_key(|(_, k)| std::cmp::Reverse(u8::from(k.modifiers.shift) + u8::from(k.modifiers.alt)));
@@ -191,7 +193,9 @@ pub fn handle_shortcuts(ctx: &egui::Context, editor: &mut Editor) {
             );
             let ends = busy && keys.logical_key == Key::Escape;
             let files = files && (plain || edits || keys.logical_key == Key::D);
-            if (typing && (plain || edits)) || (flying && plain) || ends || files {
+            let undoes = matches!(keys.logical_key, Key::Z | Key::Y);
+            let tool = tool && edits && !undoes;
+            if (typing && (plain || edits)) || (flying && plain) || ends || files || tool {
                 continue;
             }
             if (command.enabled)(editor) && input.consume_shortcut(&keys) {
@@ -199,7 +203,7 @@ pub fn handle_shortcuts(ctx: &egui::Context, editor: &mut Editor) {
             }
         }
         // The system turns these three into events of their own.
-        if !typing && !files {
+        if !typing && !files && !tool {
             let mut paste = None;
             input.events.retain(|event| match event {
                 egui::Event::Copy => {
