@@ -648,9 +648,11 @@ The Rust game's menu and key-press tests (`tests/coin_dash_menus.rs`,
 `tests/coin_dash.rs`) keep their [input scenarios](actions.md#input-scenarios)
 in `examples/coin_dash/scenarios/*.json` and check, on every run, that the
 scenario they built is still the one in the file (`PONKO_UPDATE_SCENARIOS=1`
-rewrites the files after a deliberate change). The C++ test reads the same
-files through `ponko::input_scenario::from_json`, plays them headlessly and
-makes the same assertions, so both games are held to one script:
+rewrites the files after a deliberate change). The C++ test plays the same
+rounds (`session.json`) and makes the same assertions. Its settings screen is
+its own, so its menus have their own file,
+`examples/cpp/coin_dash/scenarios/menus.json`. Both are read through
+`ponko::input_scenario::from_json` and played headlessly:
 
 ```cpp
 {{#include ../../examples/cpp/coin_dash/scenarios.cpp:scenario_file}}

@@ -27,6 +27,7 @@ ponko_quat_rotate        # operator*(quat, vec3)
 ponko_entity_bits        # ponko::bits(PonkoEntity)
 
 # C++ types with their own defaults.
+ponko_text2d_default     # ponko::text2d's member initializers are the same defaults (tests.cpp compares them)
 ponko_text3d_default     # ponko::text3d's member initializers are the same defaults (tests.cpp compares them)
 ponko_game_plugin        # game::plugin takes any object with build(game&) and an optional setup(ctx&)
 ponko_ctx_spawn_later    # ctx::spawn_later calls ponko_ctx_spawn_later_entity, to return the new entity

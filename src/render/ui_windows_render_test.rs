@@ -69,16 +69,6 @@ fn far(a: [u8; 4], b: [u8; 4]) -> bool {
     (0..3).any(|c| a[c].abs_diff(b[c]) > 60)
 }
 
-/// The dark theme with a panel nothing shows through: the painter has no
-/// place for the ring that frames a see-through one.
-fn opaque_dark() -> UiTheme {
-    let theme = UiTheme::dark();
-    UiTheme {
-        panel: theme.panel.with_alpha(1.0),
-        ..theme
-    }
-}
-
 /// The two windows of the desk sheet.
 struct Desk {
     map: UiId,
@@ -89,7 +79,7 @@ struct Desk {
 /// `map_in_front` raises "Map" over "Tools" (made last, so first in front).
 fn desk(screen: &mut Screen, map_in_front: bool) -> Desk {
     let ui = &mut screen.ctx.ui;
-    ui.set_theme(opaque_dark());
+    ui.set_theme(UiTheme::dark());
     let desk = ui.desk();
     let options = UiWindowOptions::default().with_size(vec2(150.0, 110.0));
     let map = ui.window(desk, "Map", options.with_position(vec2(10.0, 10.0))).id();
@@ -172,7 +162,7 @@ fn the_front_window_is_framed_in_the_accent_and_drawn_over_the_other() {
         &image,
         REFERENCE,
         &format!(
-            "UiTheme::dark() with an opaque panel, 256x200, a desk with two 150x110 windows: \"Map\" at (10, 10) with a \"Routes\" \
+            "UiTheme::dark(), 256x200, a desk with two 150x110 windows: \"Map\" at (10, 10) with a \"Routes\" \
              label, and \"Tools\" at (96, 76) in front with a \"Build\" button. The front window framed in the \
              accent with its title bar in the hover fill, the back one framed in the hover colour with its bar \
              in the control fill; a dotted resize grip in each lower right corner; {PIPELINE}"

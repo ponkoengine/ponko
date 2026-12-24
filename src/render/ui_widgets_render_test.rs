@@ -113,8 +113,9 @@ fn controls(screen: &mut Screen, theme: UiTheme, listen: bool) -> Controls {
 fn choices(screen: &mut Screen, theme: UiTheme) -> Choices {
     let root = root(screen, theme);
     let ui = &mut screen.ctx.ui;
-    let group = ui.radio_group(root).layout(UiLayout::row(28.0).gap(6.0)).id();
-    let radios = ["Off", "Low", "High"].map(|t| ui.radio(group, t).layout(UiLayout::fixed(74.0, 28.0)).id());
+    let group = ui.radio_group(root).layout(UiLayout::row(28.0).gap(1.0)).id();
+    let radios = [("Off", 72.0), ("Low", 78.0), ("High", 84.0)]
+        .map(|(t, width)| ui.radio(group, t).layout(UiLayout::fixed(width, 28.0)).id());
     ui.set_selected(group, Some(1));
     let second = ui.panel(root).layout(UiLayout::row(28.0).gap(12.0)).id();
     let music = ui
@@ -356,7 +357,7 @@ fn checked_choices(painter: &Painter, theme: UiTheme) -> Image {
             vec2(r.max.x - 3.0, r.center().y),
             gap,
         );
-        // The dot: the text's color in the middle of the circle.
+        // The dot: the accent color in the middle of the circle.
         let side = r.size().y.min(20.0);
         let circle = Rect::new(r.min.x + gap, r.center().y - side * 0.5, side, side);
         dots[i] = ink(
@@ -365,7 +366,7 @@ fn checked_choices(painter: &Painter, theme: UiTheme) -> Image {
             at(&image, vec2(r.max.x - 3.0, r.center().y)),
         )
         .iter()
-        .filter(|&&(_, _, p)| near(p, theme.text.to_rgba8()))
+        .filter(|&&(_, _, p)| near(p, theme.accent.to_rgba8()))
         .count();
     }
     assert!(

@@ -221,15 +221,18 @@ impl Painter {
     pub(super) fn screen(&self, size: Vec2) -> Screen {
         let mut ctx = Ctx::new(1.0 / 60.0, size);
         ctx.gfx.stand_in_textures();
+        ctx.gfx.ring_uploads = Some(Vec::new());
         let (side, disc) = crate::gfx::Graphics::circle_pixels();
-        Screen {
+        let mut screen = Screen {
             ctx,
             textures: vec![
                 self.texture(1, Some(&[255; 4])),
                 self.texture(Text::ATLAS_SIZE, None),
                 self.texture(side, Some(&disc)),
             ],
-        }
+        };
+        screen.headless_textures();
+        screen
     }
 
     /// The picture of what `screen`'s `Ctx` has drawn into its UI list
@@ -240,6 +243,10 @@ impl Painter {
         // Glyphs made while drawing go into the atlas, as the renderer does.
         for (_, at, glyph, rgba) in screen.ctx.gfx.text.uploads.drain(..) {
             self.write(&screen.textures[1].texture, at, glyph, &rgba);
+        }
+        let rings = screen.ctx.gfx.ring_uploads.as_mut().map(std::mem::take);
+        for (ring, rgba) in rings.unwrap_or_default() {
+            self.upload(screen, ring.id, [ring.width(), ring.height()], &rgba);
         }
         let (sprites, batches) = screen.ctx.gfx.ui_list.finish();
         assert!(!sprites.is_empty(), "the UI drew nothing");
@@ -496,7 +503,9 @@ fn immediate_widgets_match_the_retained_ones_at_1x_and_2x() {
     let mut inks = Vec::new();
     for scale in [1.0f32, 2.0] {
         let (image, [panel, button, i_panel, i_button]) = mixed_screen(&painter, scale, 20.0);
-        let inside = |r: crate::camera::Rect| image.pixel(r.min.x as u32 + 3, r.min.y as u32 + 3);
+        // Clear of the round corners.
+        let inset = (6.0 * scale) as u32;
+        let inside = |r: crate::camera::Rect| image.pixel(r.min.x as u32 + inset, r.min.y as u32 + inset);
         let control = Color::rgb(0.5, 0.1, 0.3).to_rgba8();
         let panel_color = Color::rgb(0.1, 0.4, 0.2).to_rgba8();
         // One theme: the same fills.

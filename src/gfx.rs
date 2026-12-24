@@ -268,6 +268,9 @@ pub struct Graphics {
     circle: Option<Texture>,
     /// The UI's round borders, by outer radius and width in half pixels.
     rings: std::collections::HashMap<(u16, u16), Texture>,
+    /// The rings made since a test rig that draws them last took them.
+    #[cfg(test)]
+    pub(crate) ring_uploads: Option<Vec<(Texture, Vec<u8>)>>,
     #[cfg(feature = "3d")]
     pub(crate) assets3d: crate::three::Assets3D,
     #[cfg(feature = "3d")]
@@ -1817,6 +1820,8 @@ impl Graphics {
             white: None,
             circle: None,
             rings: Default::default(),
+            #[cfg(test)]
+            ring_uploads: None,
             #[cfg(feature = "3d")]
             assets3d: Default::default(),
             #[cfg(feature = "3d")]
@@ -2637,24 +2642,19 @@ impl Graphics {
         if let (Some(white), Some(circle)) = (self.white, self.circle)
             && (white.id, circle.id) == (0, 2)
         {
+            #[cfg(test)]
+            if self.ring_uploads.is_some() {
+                let (side, rgba) = ring_rgba(key);
+                let ring = Texture::new(self.headless_textures.make("texture"), side, side);
+                self.ring_uploads.get_or_insert_default().push((ring, rgba));
+                self.rings.insert(key, ring);
+                return ring;
+            }
             // A rig with stand-in textures has no place for another one.
             return circle;
         }
-        let t = {
-            let (r, w) = (f32::from(key.0) * 0.5, f32::from(key.1) * 0.5);
-            let side = (r * 2.0).ceil().max(2.0) as u32;
-            let mut rgba = Vec::with_capacity((side * side * 4) as usize);
-            let middle = Vec2::splat(side as f32 * 0.5);
-            for y in 0..side {
-                for x in 0..side {
-                    let d = (vec2(x as f32 + 0.5, y as f32 + 0.5) - middle).length();
-                    let inside = |r: f32| (r - d + 0.5).clamp(0.0, 1.0);
-                    let alpha = inside(r) - if r > w { inside(r - w) } else { 0.0 };
-                    rgba.extend_from_slice(&[255, 255, 255, (alpha * 255.0) as u8]);
-                }
-            }
-            self.make_texture(side, side, &rgba)
-        };
+        let (side, rgba) = ring_rgba(key);
+        let t = self.make_texture(side, side, &rgba);
         self.rings.insert(key, t);
         t
     }
@@ -2697,6 +2697,23 @@ impl Graphics {
             z,
         );
     }
+}
+
+/// A white ring's pixels, square: its outer radius and width in half pixels.
+fn ring_rgba((radius, width): (u16, u16)) -> (u32, Vec<u8>) {
+    let (r, w) = (f32::from(radius) * 0.5, f32::from(width) * 0.5);
+    let side = (r * 2.0).ceil().max(2.0) as u32;
+    let mut rgba = Vec::with_capacity((side * side * 4) as usize);
+    let middle = Vec2::splat(side as f32 * 0.5);
+    for y in 0..side {
+        for x in 0..side {
+            let d = (vec2(x as f32 + 0.5, y as f32 + 0.5) - middle).length();
+            let inside = |r: f32| (r - d + 0.5).clamp(0.0, 1.0);
+            let alpha = inside(r) - if r > w { inside(r - w) } else { 0.0 };
+            rgba.extend_from_slice(&[255, 255, 255, (alpha * 255.0) as u8]);
+        }
+    }
+    (side, rgba)
 }
 
 /// The circle texture's pixels: a white disc with one pixel of

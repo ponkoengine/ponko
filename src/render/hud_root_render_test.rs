@@ -30,11 +30,13 @@ const PLAYER: Color = Color::rgb(0.95, 0.1, 0.1);
 const PLAYER_AT: (u32, u32, u32) = (150, 100, 24);
 
 /// The engine's theme with a panel nothing shows through, so a pixel of it has
-/// one color whatever is behind.
+/// one color whatever is behind, and square corners: the rig has no texture
+/// for round ones.
 fn theme() -> UiTheme {
     let theme = UiTheme::default();
     UiTheme {
         panel: theme.panel.with_alpha(1.0),
+        radius: 0.0,
         ..theme
     }
 }
