@@ -47,6 +47,11 @@ fn main() {
             ctx.scene3d.camera.position = vec3(0.0, 12.0, 20.0);
             ctx.scene3d.camera.look_at(vec3(0.0, 0.0, -150.0));
             ctx.scene3d.camera.far = 1_000.0;
+            let meadow = Color::hex(0x8A9A66);
+            ctx.scene3d.sky.land_color = meadow; // goes on to the horizon
+            let ground = ctx.gfx.shape(MeshData::plane(1_600.0), meadow);
+            ctx.world
+                .spawn((ponko::d3::Transform::at(vec3(0.0, -0.4, 0.0)), ground));
             let stone = ctx.gfx.create_material(
                 MaterialDesc::default()
                     .with_color(Color::rgb(0.55, 0.52, 0.48))
