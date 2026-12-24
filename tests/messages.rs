@@ -15,6 +15,9 @@ fn about(part: &str) -> Vec<Message> {
 
 const SHADER: &str = "fn surface(in: Surface) -> Surface {\n    var s = in;\n    return s;\n}\n";
 
+const LEVEL: &str = r#"<map orientation="orthogonal" width="1" height="1" tilewidth="8" tileheight="8">
+<objectgroup id="1" name="Crabs"><object id="1" x="4" y="4"><point/></object></objectgroup></map>"#;
+
 #[derive(serde::Deserialize)]
 struct Tuning {
     #[allow(dead_code)]
@@ -29,7 +32,6 @@ fn a_mistake_in_a_file_is_an_error_until_the_file_loads_again() {
     let mut wave =
         b"RIFF\x2c\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data\x08\0\0\0".to_vec();
     wave.extend([0; 8]);
-    let level = json!({ "format": "ponko-world", "version": 1, "entities": [] }).to_string();
     let files = [
         ("tuning.json", b"{\"speed\": 2.0}".to_vec(), b"{\"speed\": 2.0".to_vec()),
         (
@@ -38,7 +40,7 @@ fn a_mistake_in_a_file_is_an_error_until_the_file_loads_again() {
             SHADER.replace("var s = in", "var s = inn").into(),
         ),
         ("drip.wav", wave, b"RIFF".to_vec()),
-        ("yard.json", level.clone().into(), level.replace("[]", "[").into()),
+        ("yard.tmx", LEVEL.into(), b"<map".to_vec()),
     ];
     let files = files.map(|(name, good, bad)| (dir.join(name), good, bad));
     for (file, good, _) in &files {
@@ -68,10 +70,10 @@ fn a_mistake_in_a_file_is_an_error_until_the_file_loads_again() {
             let shader = ctx.gfx.load_shader(&names[1]);
             ctx.gfx.create_material(MaterialDesc::default().with_shader(shader));
             ctx.audio.load_sound(&names[2]);
-            ctx.load_scene(&names[3]).unwrap();
+            ctx.spawn_level(&names[3], Vec2::ZERO).unwrap();
         });
     let seen = seen.lock().unwrap();
-    for (i, name) in ["tuning.json", "water.wgsl", "drip.wav", "yard.json"]
+    for (i, name) in ["tuning.json", "water.wgsl", "drip.wav", "yard.tmx"]
         .into_iter()
         .enumerate()
     {
