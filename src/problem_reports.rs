@@ -25,6 +25,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use web_time::{Instant, SystemTime, UNIX_EPOCH};
 
+use crate::assets::named::leaves_the_game;
 use crate::ctx::Ctx;
 use crate::error::{Error, ErrorKind};
 use crate::input::Key;
@@ -555,13 +556,6 @@ fn said(text: &str) -> String {
     text.chars().filter(|c| !c.is_control()).take(WORDS).collect()
 }
 
-/// Whether `text` could name a file or a server outside of the game.
-fn leaves_the_game(text: &str) -> bool {
-    let text = text.trim_start();
-    let drive = text.as_bytes().get(1) == Some(&b':') && matches!(text.as_bytes().get(2), Some(b'/' | b'\\'));
-    text.starts_with(['/', '\\']) || drive || text.contains("://") || text.split(['/', '\\']).any(|part| part == "..")
-}
-
 #[cfg(all(target_arch = "wasm32", feature = "window"))]
 fn download(name: &str, bytes: &[u8]) {
     use wasm_bindgen::JsCast;
@@ -592,19 +586,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_world_from_a_stranger_names_no_file_outside_of_the_game() {
-        for outside in [
-            "/etc/passwd",
-            "\\\\server\\x.png",
-            "C:\\x.png",
-            "a/../../b.png",
-            "https://x/y.png",
-        ] {
-            assert!(leaves_the_game(outside), "{outside}");
-        }
-        for inside in ["levels/beach.json", "Who goes there?..", "", "3:15", "and/or"] {
-            assert!(!leaves_the_game(inside), "{inside}");
-        }
+    fn words_and_names_of_a_report_are_plain() {
         assert_eq!(said("hello\u{1b}[2J\n"), "hello[2J");
         assert_eq!(file_name("Crab Quest: Tide!"), "crab-quest-tide");
     }

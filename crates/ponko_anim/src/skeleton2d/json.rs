@@ -672,7 +672,7 @@ fn folder_end(path: &str) -> Option<usize> {
 /// `image` relative to the folder of the file at `path`, with the `./` and
 /// `../` that Spine writes (`"images": "./images/"`) worked out.
 pub(crate) fn beside(path: &str, image: &str) -> String {
-    if image.split('/').any(|part| matches!(part, "" | "." | "..")) {
+    if image.contains([':', '\\']) || image.split('/').any(|part| matches!(part, "" | "." | "..")) {
         return ponko_base::path::beside(path, image);
     }
     match folder_end(path) {

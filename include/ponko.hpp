@@ -1139,6 +1139,8 @@ struct query_filter3d {
     collision_groups groups = ponko_collision_groups_all();
     /// Sees sensors as well.
     bool sensors = false;
+    /// Meets characters with hit zones by those (filter3d::shots).
+    bool shots = false;
 };
 /// What a 3D ray or shape cast hit (Rust `Hit3D`): entity, point, normal and distance in meters.
 using hit3d = PonkoHit3D;
@@ -1532,6 +1534,46 @@ inline vehicle3d vehicle(std::initializer_list<wheel3d> wheels) {
 }
 /// Where to draw `w` for a chassis at `chassis`: steer, spin and suspension travel included.
 inline transform3d wheel_pose(const wheel3d& w, const transform3d& chassis) { return ponko_wheel3d_pose(&w, chassis); }
+/// Where a character can be hit (Rust `d3::HitZones`): zones that move with its animation, for queries with
+/// filter3d::shots. Give them to it with ctx::set_hit_zones.
+/// `hit_zones::humanoid().cuboid("shield", "LeftHand", {0.1f, 1.2f, 0.8f})`.
+class hit_zones {
+public:
+    /// None yet.
+    hit_zones() = default;
+    /// `head`, `torso`, `arms` and `legs` of a human, found by the names of its bones.
+    static hit_zones humanoid() { hit_zones z; z.humanoid_ = true; return z; }
+    /// With a zone `name` along the bone that starts at `joint`, `radius` meters thick.
+    hit_zones capsule(std::string name, std::string joint, float radius) const {
+        return with({std::move(name), std::move(joint), PONKO_ZONE_CAPSULE, radius, {}, {}});
+    }
+    /// With a ball `name` around `joint`.
+    hit_zones sphere(std::string name, std::string joint, float radius) const {
+        return with({std::move(name), std::move(joint), PONKO_ZONE_SPHERE, radius, {}, {}});
+    }
+    /// With a box `name` around `joint`, its sides along the character's own directions as it stands at rest.
+    hit_zones cuboid(std::string name, std::string joint, vec3 size) const {
+        return with({std::move(name), std::move(joint), PONKO_ZONE_CUBOID, 0.0f, size, {}});
+    }
+    /// Moves the zone added last by `offset` from its joint, in the same directions.
+    hit_zones offset(vec3 offset) const {
+        hit_zones z = *this;
+        if (!z.zones_.empty()) z.zones_.back().offset = offset;
+        return z;
+    }
+    /// Calls `f` with what ponko_ctx_set_hit_zones takes.
+    template<class F> void raw(F f) const {
+        std::vector<PonkoHitZone> list;
+        for (const zone& z : zones_)
+            list.push_back({z.name.c_str(), z.joint.c_str(), z.shape, z.radius, z.size, z.offset});
+        f(humanoid_, list.data(), list.size());
+    }
+private:
+    struct zone { std::string name, joint; std::uint32_t shape; float radius; vec3 size, offset; };
+    hit_zones with(zone z) const { hit_zones all = *this; all.zones_.push_back(std::move(z)); return all; }
+    bool humanoid_ = false;
+    std::vector<zone> zones_;
+};
 /// One bone of a ragdoll (Rust `RagdollBone`): the joint it starts at and
 /// the capsule standing in for it, which runs to the joint's first child.
 /// `ragdoll_bone("spine", 0.1f).swing(0.5f)`.
@@ -1611,6 +1653,9 @@ struct filter2d {
 /// What a 3D query sees: every solid collider (no sensors) by default.
 struct filter3d {
     query_filter3d raw{};
+    /// For bullets, arrows and swords: characters with hit_zones are hit at the head, the torso, the arms and
+    /// the legs as they move, not at the capsule they walk with (Rust `QueryFilter::shots`).
+    static filter3d shots() { filter3d f; f.raw.shots = true; return f; }
     /// Looks through `e` (say, the one casting). Each call adds one, up to eight; more throw
     /// std::invalid_argument: put them on a collision layer of their own.
     filter3d& exclude(entity e) { detail::exclude(raw.exclude, e, false); return *this; }
@@ -2178,6 +2223,7 @@ inline query_filter_ex query_filter_ex_of(const filter3d& f) {
     x.exclude = f.raw.exclude;
     x.groups = f.raw.groups;
     x.sensors = f.raw.sensors;
+    x.shots = f.raw.shots;
     return x;
 }
 
@@ -14463,6 +14509,22 @@ public:
         if (status == PONKO_NOT_FOUND) return std::nullopt;
         detail::check(status);
         return c;
+    }
+    /// Lets shots hit `e` by these zones (Rust `d3::HitZones`), in place of those it has; empty ones take
+    /// them away. `e` has the skeleton, or its model is attached to it.
+    void set_hit_zones(entity e, const hit_zones& zones) {
+        zones.raw([&](bool humanoid, const PonkoHitZone* list, std::size_t n) {
+            detail::check(ponko_ctx_set_hit_zones(raw_, e, humanoid, list, n));
+        });
+    }
+    /// The name of the zone a shot hit: "head", "torso", ..., "" for all that has none (Rust `d3::Hit::zone`).
+    std::string hit_zone(const hit3d& hit) const {
+        std::size_t n = 0;
+        detail::check(ponko_ctx_hit_zone(raw_, bits(hit.entity), hit.zone, nullptr, 0, &n));
+        std::string name(n + 1, '\0');
+        detail::check(ponko_ctx_hit_zone(raw_, bits(hit.entity), hit.zone, &name[0], name.size(), &n));
+        name.resize(n);
+        return name;
     }
     /// Hands `e`'s skeleton over to physics (Rust `Ctx::start_ragdoll`): a
     /// body per bone, jointed to the nearest chosen ancestor. The bodies are

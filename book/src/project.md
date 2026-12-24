@@ -56,7 +56,7 @@ fn main() {
 | `physics.ticks` | How often a second the rules run; 60, or 50 with 3D physics |
 | `physics.layers`, `physics.apart` | The [collision layers](physics.md#collision-layers) by name, and the pairs that pass through each other: `[["enemy", "coin"]]` |
 | `input` | A file with the keys and buttons, an [action map](actions.md#actions-in-a-file); the editor's [page of controls](new-editor.md#controls) writes it |
-| [`languages`](localization.md) | `"de"` reads `lang/de.json`; the first is the one the game starts in |
+| [`languages`](localization.md) | `"de"` reads `lang/de.json`, or its column of [`lang/texts.csv`](localization.md#one-table-for-all-languages); the first is the one the game starts in |
 | `sound` | A [mixer](audio.md) file |
 | `theme` | A [theme file](ui-themes.md): the look of the menus |
 | `quality.desktop`, `.web`, `.phone` | The [picture quality](3d.md#graphics-quality) to start with: `"minimal"`, `"low"`, `"medium"`, `"high"` or `"ultra"`. Without it the engine chooses one the graphics card can draw |

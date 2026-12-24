@@ -216,6 +216,9 @@ pub struct PonkoHit3D {
     /// The triangle of a mesh or a terrain that was hit, as long as the mesh
     /// stays as it is; `PONKO_NO_TRIANGLE` for other shapes.
     pub triangle: u32,
+    /// The hit zone of a character that was hit, for a filter with `shots`:
+    /// `ponko_ctx_hit_zone` names it. `PONKO_NO_ZONE` for everything else.
+    pub zone: u32,
 }
 
 impl Default for PonkoHit3D {
@@ -226,6 +229,7 @@ impl Default for PonkoHit3D {
             normal: PonkoVec3::default(),
             distance: 0.0,
             triangle: crate::PONKO_NO_TRIANGLE,
+            zone: crate::PONKO_NO_ZONE,
         }
     }
 }
@@ -239,6 +243,8 @@ pub(crate) struct QueryFilterArgs {
     pub groups: PonkoCollisionGroups,
     /// Sees sensors as well.
     pub sensors: bool,
+    /// Meets characters with hit zones by those.
+    pub shots: bool,
 }
 
 /// In every group, touching every group: the layer `"default"`, where a
@@ -1203,6 +1209,7 @@ mod imp {
     fn filter_from_c(f: QueryFilterArgs) -> QueryFilter3D {
         let mut q = QueryFilter3D::default().layers(seen_from_c(f.groups));
         q.exclude = f.exclude.to_engine();
+        q.shots = f.shots;
         if f.sensors {
             q = q.with_sensors();
         }
@@ -1216,6 +1223,7 @@ mod imp {
             normal: to_c(h.normal),
             distance: h.distance,
             triangle: h.triangle.unwrap_or(crate::PONKO_NO_TRIANGLE),
+            zone: h.zone.unwrap_or(crate::PONKO_NO_ZONE),
         }
     }
 

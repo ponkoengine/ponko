@@ -15,6 +15,9 @@ fn shown(code: &str) -> &str {
     names::english(code).unwrap_or("")
 }
 
+/// The one that has all languages, where the project has it.
+const TABLE: &str = "lang/texts.csv";
+
 fn file_of(code: &str) -> String {
     format!("lang/{code}.json")
 }
@@ -41,6 +44,7 @@ pub fn ui(ui: &mut Ui, on: &mut On) -> Option<Change> {
                     }
                     let file = file_of(code);
                     let there = on.editor.project.as_ref().is_some_and(|p| p.asset(&file).is_some());
+                    let table = on.editor.project.as_ref().is_some_and(|p| p.asset(TABLE).is_some());
                     ui.with_layout(eframe::egui::Layout::right_to_left(eframe::egui::Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 0.0;
                         if widgets::icon_button(ui, icons::X, false, "Take it out of the list; its file stays")
@@ -54,7 +58,12 @@ pub fn ui(ui: &mut Ui, on: &mut On) -> Option<Change> {
                             new.swap(i, i - 1);
                             label = format!("Move Language {code}");
                         }
-                        if there {
+                        if table {
+                            let tip = "All languages are in one table: a column for each";
+                            if widgets::icon_button(ui, icons::TABLE, false, tip).clicked() {
+                                on.editor.request(Request::Open(TABLE.into()));
+                            }
+                        } else if there {
                             let tip = "Translate: all texts and languages side by side";
                             if widgets::icon_button(ui, icons::TRANSLATE, false, tip).clicked() {
                                 on.editor.texts.choose("lang".into());
@@ -75,7 +84,7 @@ pub fn ui(ui: &mut Ui, on: &mut On) -> Option<Change> {
                 .editor
                 .project
                 .as_ref()
-                .is_some_and(|p| p.asset(&file_of(&code)).is_none())
+                .is_some_and(|p| p.asset(&file_of(&code)).is_none() && p.asset(TABLE).is_none())
             {
                 make(on.editor, &code);
             }

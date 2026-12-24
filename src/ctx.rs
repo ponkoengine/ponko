@@ -549,6 +549,7 @@ impl Ctx {
         crate::reflect::WorldReflect::reflect::<crate::tilemap::FromLevel>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::interact::Usable>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::interact::Uses>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::audio::SoundRoom>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::pointer::Clickable>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::pointer::Draggable>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::timers::Lifetime>(&mut world);
@@ -1860,8 +1861,9 @@ impl Ctx {
                     continue;
                 }
                 Asset::Data(i) => {
-                    let applied = assets::read_to_string(&file)
-                        .and_then(|text| (self.assets.data_loaders[i])(&mut self.world, &text).map_err(String::from));
+                    let applied = assets::read(&file)
+                        .map_err(|e| format!("could not read {}: {e}", file.display()))
+                        .and_then(|bytes| (self.assets.data_loaders[i])(&mut self.world, &bytes).map_err(String::from));
                     self.assets.report_reload(name, applied);
                     continue;
                 }

@@ -772,6 +772,7 @@ impl FogOfWar {
     }
 
     /// Moves the map with the world's origin.
+    #[cfg(feature = "3d")]
     pub(crate) fn shift_origin(&mut self, delta: Vec3) {
         if self.on_ground {
             self.origin -= delta.flat();

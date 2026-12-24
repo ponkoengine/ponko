@@ -29,6 +29,7 @@ use ponko_ecs::{Component, Entity, EntityNames, World};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::assets::named::by_data;
 use crate::ctx::Ctx;
 use crate::d2::Transform as T2;
 #[cfg(feature = "3d")]
@@ -1005,7 +1006,7 @@ impl Ctx {
         }
         let mut now: HashMap<Entity, Entity> = HashMap::new();
         for (name, level, was) in open {
-            match self.open_level(&name, &was.path, level.at.placement(), was.options, Some(&level)) {
+            match by_data(|| self.open_level(&name, &was.path, level.at.placement(), was.options, Some(&level))) {
                 Ok((_, entities)) => {
                     let pairs = was.entities.iter();
                     now.extend(pairs.filter_map(|(name, old)| Some((*old, *entities.get(name)?))));
