@@ -1002,7 +1002,9 @@ presets! {
     20 "Light" "Point Light" LIGHTBULB Some(Kind::Solid) => { "PointLight3D": {} };
     21 "Light" "Spot Light" LIGHTBULB Some(Kind::Solid) => { "SpotLight3D": {} };
     30 "Effects" "Particles" SPARKLE Some(Kind::Flat) => { "ParticleEmitter2D": {} };
-    30 "Effects" "Particles" SPARKLE Some(Kind::Solid) => { "ParticleEmitter3D": {} };
+    30 "Effects" "Particles" SPARKLE Some(Kind::Solid) => {
+        "ParticleEmitter3D": crate::effects::gallery::spray(true),
+    };
     40 "Other" "Empty" CIRCLE_DASHED None => {};
 }
 

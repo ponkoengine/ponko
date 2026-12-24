@@ -292,8 +292,7 @@ impl TabViewer for Tabs<'_> {
                 }
                 let all = self.editor.in_tab(name);
                 let changed = all.iter().any(|name| level(name).is_some_and(|l| l.doc.is_dirty()));
-                let prefab = level(name).is_some_and(|l| l.doc.is_prefab());
-                let icon = if prefab { icons::PACKAGE } else { icons::MAP_TRIFOLD };
+                let icon = level(name).map_or(icons::MAP_TRIFOLD, |l| crate::effects::icon_of(&l.doc));
                 (icon, title, changed)
             }
             Tab::Asset(name) => {

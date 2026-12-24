@@ -128,7 +128,12 @@ pub fn has_picture(kind: AssetKind) -> bool {
 fn is_drawn(name: &str, kind: AssetKind) -> bool {
     matches!(
         kind,
-        AssetKind::Level | AssetKind::Prefab | AssetKind::Effect | AssetKind::Tilemap | AssetKind::Model | AssetKind::Material
+        AssetKind::Level
+            | AssetKind::Prefab
+            | AssetKind::Effect
+            | AssetKind::Tilemap
+            | AssetKind::Model
+            | AssetKind::Material
     ) || name.to_ascii_lowercase().ends_with(".ktx2")
 }
 

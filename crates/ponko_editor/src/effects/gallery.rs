@@ -72,7 +72,7 @@ pub fn is_blank(doc: &Document) -> bool {
         let entity = doc.entity(id)?;
         entity.get(emitter_of(entity)?)
     });
-    let blank = |value: &Value| value.as_object().is_some_and(serde_json::Map::is_empty);
+    let blank = |value: &Value| *value == json!({}) || *value == spray(true);
     emitters.next().is_some_and(blank) && emitters.next().is_none() && doc.undo_label().is_none()
 }
 
@@ -93,9 +93,18 @@ pub fn blank(name: &str, solid: bool) -> Document {
         (0, Entity::new(json!({ "EntityName": name, place: {} }))),
         (
             1,
-            Entity::new(json!({ "EntityName": "Particles", place: {}, link: to, emitter: {} })),
+            Entity::new(json!({ "EntityName": "Particles", place: {}, link: to, emitter: spray(solid) })),
         ),
     ])
+}
+
+/// What a new emitter gives off: a small fountain, all of it in the view.
+pub fn spray(solid: bool) -> Value {
+    if solid {
+        json!({ "shape": { "cone": { "angle": 0.3 } }, "speed": [2.0, 3.0], "gravity": [0.0, -3.0, 0.0] })
+    } else {
+        json!({})
+    }
 }
 
 impl Show {
@@ -177,7 +186,9 @@ fn put_under(tx: &mut crate::document::Tx, ready: &Ready, solid: bool, root: Id)
 fn take(editor: &mut Editor, to: &To, ready: &Ready) {
     match to {
         To::Instead(name) => {
-            let Some(level) = editor.level_named_mut(name) else { return };
+            let Some(level) = editor.level_named_mut(name) else {
+                return;
+            };
             let Some(root) = level.doc.root() else { return };
             let solid = transform::has(&level.doc, root, "Transform3D");
             let others: Vec<Id> = level.doc.ids().iter().copied().filter(|&id| id != root).collect();

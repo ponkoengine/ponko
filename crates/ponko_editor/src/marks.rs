@@ -143,7 +143,8 @@ fn gather(points: impl Iterator<Item = (Id, Vec2)>) -> Vec<Mark> {
 }
 
 /// While a map is painted its own would be in the way.
-pub fn draw(view: &View, paints: bool) {
+/// In an effect, whose parts stand where it burns, they are only dots.
+pub fn draw(view: &View, paints: bool, effect: bool) {
     let t = view.theme;
     let painter = view.painter();
     let named = view.options.names && view.marks.len() <= NAMED;
@@ -156,6 +157,10 @@ pub fn draw(view: &View, paints: bool) {
             (_, true) => t.text,
             _ => t.line,
         };
+        if effect && !selected && !hot {
+            painter.circle(at, 3.5, t.accent, Stroke::new(1.5, t.panel));
+            continue;
+        }
         if let [id] = mark.ids[..] {
             let Some(entity) = view.doc.entity(id) else { continue };
             if paints && entity.get("TileMapFile").is_some() {

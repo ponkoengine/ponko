@@ -177,7 +177,12 @@ mod tests {
                             map.remove(file);
                         }
                         let made = world.spawn_json(json!({ name: value }));
-                        assert!(made.is_ok(), "{} in {}: {made:?}", ready.name, if solid { "3D" } else { "2D" });
+                        assert!(
+                            made.is_ok(),
+                            "{} in {}: {made:?}",
+                            ready.name,
+                            if solid { "3D" } else { "2D" }
+                        );
                     }
                 }
             }

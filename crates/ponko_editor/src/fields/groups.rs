@@ -23,12 +23,30 @@ const PARTICLES: [Group; 6] = [
     },
     Group {
         name: "Where and Which Way",
-        fields: &["shape", "direction", "speed", "speed_over_life", "gravity", "drag", "turbulence"],
+        fields: &[
+            "shape",
+            "direction",
+            "speed",
+            "speed_over_life",
+            "gravity",
+            "drag",
+            "turbulence",
+        ],
         open: true,
     },
     Group {
         name: "Look",
-        fields: &["texture", "mesh", "color_over_life", "colors", "blend", "material", "sheet", "softness", "z"],
+        fields: &[
+            "texture",
+            "mesh",
+            "color_over_life",
+            "colors",
+            "blend",
+            "material",
+            "sheet",
+            "softness",
+            "z",
+        ],
         open: true,
     },
     Group {
@@ -97,7 +115,13 @@ fn heading(ui: &mut Ui, field: &mut Field, group: &Group, names: &[&String]) -> 
     let middle = rect.center().y;
     let painter = ui.painter();
     let small = theme::regular(size::SMALL);
-    painter.text(pos2(rect.left() + 7.0, middle), Align2::CENTER_CENTER, caret, small, t.text_faint);
+    painter.text(
+        pos2(rect.left() + 7.0, middle),
+        Align2::CENTER_CENTER,
+        caret,
+        small,
+        t.text_faint,
+    );
     let font = theme::medium(size::SMALL);
     let at = pos2(rect.left() + 16.0, middle);
     let text = painter.text(at, Align2::LEFT_CENTER, group.name, font, color);

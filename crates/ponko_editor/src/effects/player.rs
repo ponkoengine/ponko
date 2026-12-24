@@ -324,7 +324,14 @@ impl Job<'_> {
                 self.facts.push((id, facts));
             }
             let elapsed = emitter.ran();
-            self.left.insert(id, Left { elapsed, at: place, live });
+            self.left.insert(
+                id,
+                Left {
+                    elapsed,
+                    at: place,
+                    live,
+                },
+            );
         }
     }
 }
@@ -357,12 +364,28 @@ pub fn reach(stage: &mut Stage, ids: &[Id]) -> Option<[Vec3; 2]> {
             return;
         };
         let facts = emitter.facts();
-        let most = Vec3::splat(facts.size / 2.0);
+        // What few of them get to would make all the others small.
+        let most = Vec3::splat(facts.size * 0.3);
         for seconds in [facts.typical(), facts.length() * 0.6] {
+            let mut along: [Vec<f32>; 3] = Default::default();
             run(emitter, seconds, 0, |_| *at).spread(at, &mut |point| {
-                let [min, max] = out.unwrap_or([point - most, point + most]);
-                *out = Some([min.min(point - most), max.max(point + most)]);
+                along
+                    .iter_mut()
+                    .zip(point.to_array())
+                    .for_each(|(all, at)| all.push(at));
             });
+            if along[0].is_empty() {
+                continue;
+            }
+            let few = along[0].len() / 12;
+            let ends = along.map(|mut all| {
+                all.sort_by(f32::total_cmp);
+                (all[few], all[all.len() - 1 - few])
+            });
+            let low = Vec3::from(ends.map(|e| e.0)) - most;
+            let high = Vec3::from(ends.map(|e| e.1)) + most;
+            let [min, max] = out.unwrap_or([low, high]);
+            *out = Some([min.min(low), max.max(high)]);
         }
     }
     let mut out = None;
@@ -533,7 +556,10 @@ impl Player {
 
     /// Has it look other than usual, by chance.
     pub fn roll(&mut self) {
-        self.dice = self.dice.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(0x9E37_79B9);
+        self.dice = self
+            .dice
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(0x9E37_79B9);
         self.jump = true;
     }
 
@@ -654,7 +680,11 @@ impl Player {
         if !self.live.is_empty() {
             let many = facts.len() > 1;
             let broken = why.map(|(id, problem)| format!("{}{problem}", named(id, true)));
-            let never = || facts.iter().find_map(|(id, f)| Some(format!("{}{}", named(*id, many), never(f)?)));
+            let never = || {
+                facts
+                    .iter()
+                    .find_map(|(id, f)| Some(format!("{}{}", named(*id, many), never(f)?)))
+            };
             let text = broken.or_else(never);
             self.why = match text {
                 Some(text) => Some(Why { text, away: false }),

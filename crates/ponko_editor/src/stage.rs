@@ -1330,7 +1330,7 @@ impl Stage {
         let ctx = self.game.ctx();
         self.mood.show(ctx, look.background);
         camera.apply(ctx);
-        let usual = self.mood.before(ctx, options, solid);
+        let usual = self.mood.before(ctx, options, solid, look.night);
         let mut lights: Vec<Entity> = Vec::new();
         lights.extend(ctx.world.query::<(Entity, &d3::PointLight)>().iter().map(|(e, _)| e));
         lights.extend(ctx.world.query::<(Entity, &d3::SpotLight)>().iter().map(|(e, _)| e));
@@ -1720,6 +1720,8 @@ pub struct Look {
     /// What the game's camera sees when it starts, small in a corner.
     pub inset: Option<Inset>,
     pub background: Color,
+    /// Without the sky and the fog of a level that has no look of its own.
+    pub night: bool,
     pub options: Options,
     pub line: Color,
     pub axes: [Color; 3],

@@ -694,11 +694,20 @@ impl Level {
         };
         let extent = self.extent(&ids, kind);
         // Particles go far from where they come from.
-        let reach = self.stage.as_mut().and_then(|stage| effects::player::reach(stage, &ids));
+        let reach = self
+            .stage
+            .as_mut()
+            .and_then(|stage| effects::player::reach(stage, &ids));
         let all = match (extent, reach) {
             (Some((min, max)), Some([a, b])) => Some((min.min(a), max.max(b))),
             (extent, reach) => extent.or(reach.map(|[a, b]| (a, b))),
         };
+        // Over the bar with which it plays.
+        let all = all.map(|(min, max)| match (reach, kind) {
+            (Some(_), Kind::Flat) => (min, max + Vec3::Y * (max.y - min.y) * 0.16),
+            (Some(_), Kind::Solid) => (min - Vec3::Y * (max.y - min.y) * 0.1, max),
+            _ => (min, max),
+        });
         let Some((min, max)) = all else {
             // Nothing there yet: the place where the game begins.
             if matches!(framing, Framing::Everything | Framing::Start) {

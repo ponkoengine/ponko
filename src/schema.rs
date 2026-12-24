@@ -332,6 +332,9 @@ fn write_limit(schema: &mut Value, limit: (f64, f64)) {
             if let Some(items) = schema.get_mut("items") {
                 write_limit(items, limit);
             }
+            if let Some(Value::Array(items)) = schema.get_mut("prefixItems") {
+                items.iter_mut().for_each(|item| write_limit(item, limit));
+            }
         }
         Some(kind @ ("number" | "integer")) => {
             let whole = kind == "integer";
@@ -520,7 +523,13 @@ impl ValueSchema {
         match self {
             Self::Null => json!({"type": "null"}),
             Self::Tuple(items) => {
-                if let Some(first) = items.first()
+                // Two numbers with a meaning each, such as from and to, are
+                // told apart from a point.
+                let pair = matches!(
+                    items[..],
+                    [Self::Number, Self::Number] | [Self::Unsigned, Self::Unsigned]
+                );
+                if let Some(first) = items.first().filter(|_| !pair)
                     && items.iter().all(|i| i == first)
                 {
                     let n = items.len();

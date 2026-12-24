@@ -195,7 +195,12 @@ impl Files {
         // What it is, where the picture alone doesn't say it.
         let tells = matches!(
             item.kind,
-            AssetKind::Prefab | AssetKind::Effect | AssetKind::Level | AssetKind::Tilemap | AssetKind::Terrain | AssetKind::Material
+            AssetKind::Prefab
+                | AssetKind::Effect
+                | AssetKind::Level
+                | AssetKind::Tilemap
+                | AssetKind::Terrain
+                | AssetKind::Material
         );
         let (sign, color) = match &item.state {
             State::Broken(_) => (icons::WARNING, t.error),

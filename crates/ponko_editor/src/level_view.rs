@@ -212,6 +212,7 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
     let look = Look {
         inset: inset.map(|(_, inset)| inset),
         background: color(back.view_2d),
+        night,
         options,
         line: color(back.grid),
         axes: back.axes.map(color),
@@ -326,7 +327,7 @@ fn show(ui: &mut Ui, editor: &mut Editor, level: &mut Level) -> Option<(Response
         }
     }
     missing(&view);
-    marks::draw(&view, paints);
+    marks::draw(&view, paints, night);
     let picks = crate::fields::picking(view.ui.ctx());
     let listed = if let Some(what) = &picks {
         pick_for_field(&mut view, what);

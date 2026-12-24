@@ -94,7 +94,11 @@ pub fn ui(ui: &mut Ui, editor: &mut Editor, level: &mut Level, view: egui::Id, r
             play.seek(to);
         }
         line(ui);
-        let speeds = [(1.0, "1×", "As in the game"), (0.5, "½×", "Half as fast"), (0.25, "¼×", "A quarter as fast")];
+        let speeds = [
+            (1.0, "1×", "As in the game"),
+            (0.5, "½×", "Half as fast"),
+            (0.25, "¼×", "A quarter as fast"),
+        ];
         let now = speeds.iter().find(|s| s.0 == play.speed).map_or("1×", |s| s.1);
         menu_button(ui, now, |ui| {
             for (speed, _, name) in speeds {
@@ -105,7 +109,9 @@ pub fn ui(ui: &mut Ui, editor: &mut Editor, level: &mut Level, view: egui::Id, r
                 }
             }
         });
-        let every = play.every.map_or_else(|| icons::REPEAT.to_string(), |s| format!("{} {s} s", icons::REPEAT));
+        let every = play
+            .every
+            .map_or_else(|| icons::REPEAT.to_string(), |s| format!("{} {s} s", icons::REPEAT));
         menu_button(ui, &every, |ui| {
             let ways = [None, Some(0.5), Some(1.0), Some(2.0), Some(3.0), Some(5.0), Some(10.0)];
             for way in ways {
@@ -127,8 +133,13 @@ pub fn ui(ui: &mut Ui, editor: &mut Editor, level: &mut Level, view: egui::Id, r
                     }
                 }
             });
-            if widgets::icon_button(ui, icons::DICE_FIVE, play.dice != 0, "Other chances: does it look good each time?")
-                .clicked()
+            if widgets::icon_button(
+                ui,
+                icons::DICE_FIVE,
+                play.dice != 0,
+                "Other chances: does it look good each time?",
+            )
+            .clicked()
             {
                 play.roll();
             }
@@ -168,7 +179,8 @@ fn check(on: bool) -> &'static str {
 fn keep_width(ui: &Ui, id: egui::Id, was: f32, wide: f32) {
     if (was - wide).abs() > 0.5 {
         ui.data_mut(|d| d.insert_temp(id, wide));
-        ui.ctx().request_discard("the bar under the particles got another width");
+        ui.ctx()
+            .request_discard("the bar under the particles got another width");
     }
 }
 
@@ -189,7 +201,12 @@ fn time(ui: &mut Ui, at: f32, length: f32, width: f32) -> Option<f32> {
     let x = bar.left() + part * bar.width();
     painter.rect_filled(Rect::from_min_max(bar.min, pos2(x, bar.bottom())), round, t.accent);
     let hot = response.hovered() || response.dragged() || response.has_focus();
-    painter.circle(pos2(x, bar.center().y), if hot { 6.0 } else { 4.5 }, t.accent, Stroke::NONE);
+    painter.circle(
+        pos2(x, bar.center().y),
+        if hot { 6.0 } else { 4.5 },
+        t.accent,
+        Stroke::NONE,
+    );
     let text = format!("{at:.2} s");
     let end = pos2(rect.right(), rect.center().y);
     painter.text(end, Align2::RIGHT_CENTER, text, theme::mono(size::SMALL), t.text_dim);
@@ -215,7 +232,8 @@ fn counter(ui: &mut Ui, count: usize, limit: usize, full: bool) {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(wide + 16.0, space::ROW + 2.0), Sense::hover());
     let color = if full { t.warn } else { t.text_dim };
     let text = format!("{count} of {limit}");
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, font, color);
+    ui.painter()
+        .text(rect.center(), Align2::CENTER_CENTER, text, font, color);
     response.on_hover_text(if full {
         "The limit is reached: some particles are left out. Raise Max Particles, or give off fewer."
     } else {

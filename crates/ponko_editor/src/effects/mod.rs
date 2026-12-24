@@ -8,6 +8,7 @@ pub mod player;
 pub mod ready;
 
 use crate::document::{Document, Entity};
+use crate::icons;
 
 pub use player::Player;
 
@@ -32,6 +33,17 @@ pub fn is_effect(doc: &Document) -> bool {
     doc.is_prefab()
         && entities().all(|entity| entity.prefab().is_none() && only_emits(entity.components.keys()))
         && entities().any(|entity| emitter_of(entity).is_some())
+}
+
+/// What stands for `doc` in its tab.
+pub fn icon_of(doc: &Document) -> &'static str {
+    if is_effect(doc) {
+        icons::FIRE
+    } else if doc.is_prefab() {
+        icons::PACKAGE
+    } else {
+        icons::MAP_TRIFOLD
+    }
 }
 
 /// The same of the text of a prefab's file.

@@ -140,6 +140,7 @@ impl Studio {
         let look = Look {
             inset: None,
             background: job.ask.background,
+            night: crate::effects::is_effect(&self.doc),
             options: Options {
                 grid: false,
                 ..Options::default()
@@ -157,7 +158,10 @@ impl Studio {
                         fit_flat(&mut job.camera, Vec2::ZERO, map, size);
                         true
                     }
-                    None => fit(&mut job.camera, stage, self.doc.ids(), size) || fit_particles(&mut job.camera, stage, size),
+                    None => {
+                        fit(&mut job.camera, stage, self.doc.ids(), size)
+                            || fit_particles(&mut job.camera, stage, self.doc.ids(), size)
+                    }
                 };
                 if !seen {
                     return Some(Err("nothing in it can be seen".into()));
@@ -300,8 +304,8 @@ pub fn is_solid(doc: &Document) -> bool {
 }
 
 /// Points `camera` at the particles on `stage`; whether there are any.
-pub fn fit_particles(camera: &mut Camera, stage: &mut Stage, size: Vec2) -> bool {
-    let Some([min, max]) = player::bounds(stage.world(), |_| true) else {
+pub fn fit_particles(camera: &mut Camera, stage: &mut Stage, ids: &[Id], size: Vec2) -> bool {
+    let Some([min, max]) = player::reach(stage, ids) else {
         return false;
     };
     if camera.kind == Kind::Flat {
