@@ -471,13 +471,41 @@ be edited, and all pictures follow while you drag.
 
 The eye beside them shows the menu with larger text, as a player may choose it,
 and with other values: none at all, or 9,999,999 coins, very long names and 500
-rows. The examples themselves are in the inspector.
+rows. The examples themselves are in the inspector; while the game runs, **Take
+Them from the Game** fills them in with what it shows.
 
 The line under the pictures says what a player would stumble over: text that is
 cut, things under the camera, small letters, small buttons on a touch screen,
 controls that a controller doesn't reach. Click it for the list, and a line of
 the list to go there. **It's Fine** keeps in the file that something is
 [meant to be so](ui-files.md#what-a-player-stumbles-over).
+
+### Colours and styles
+
+A [theme](ui-themes.md) says how all menus of the game look. Its page shows the
+styles as the game draws them, each in all its states beside each other, and
+below them the menus that have the style.
+
+![A style in all its states](images/new-editor-theme.jpg)
+
+- A style begins on a node. Give a button the colours it should have, then press
+  the palette beside **Style** in the inspector: **Make a New Style** takes its
+  look into the theme under a name, and **Put into the Style** changes the one
+  that it has, for everything with it. In a game without a theme the first new
+  style asks where the file goes.
+- The colours at the top of the page have names. Drag in one, and every menu and
+  the running game follow while the mouse is down. **+** adds one, such as
+  *danger*. A colour of a node that is almost a named one is offered its name.
+- The hierarchy has the styles, each below the one it is based on. The inspector
+  has the values of the picked one. What it doesn't say itself is grey, with the
+  colour or number it has then and who says it; the arrow beside it goes there.
+- The number below a state is how much its text stands out. Below 4.5 (3 for
+  large text) many can't read it, and it is marked.
+- With a **Picture**, a style has a frame. Four lines on the picture itself are
+  dragged to where its edge ends: that part keeps its size, as the small, the
+  wide and the high box beside it show.
+- Renaming or deleting a style or a colour changes all menus that use it, in one
+  step to undo. Code that names it is listed first; the editor doesn't change it.
 
 ## Project settings
 
@@ -529,6 +557,15 @@ asks for the [actions](actions.md) by name.
 
 Keys are bound by their place and shown as they are printed on your keyboard:
 W A S D is Z Q S D on a French one.
+
+## Playing
+
+**Play** (**F5**) starts the game with the level that is open, saved or not. The menu beside it
+has more: from where you look, **from the Beginning** as a player starts it, several players
+at once.
+
+If the game begins with a title menu, one line in its code has Play go straight to the open level:
+[`.play_from(Screen::Playing)`](states.md#a-title-and-play-in-the-editor).
 
 ## The Game tab
 

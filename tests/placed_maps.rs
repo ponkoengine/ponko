@@ -74,6 +74,11 @@ fn a_map_named_by_a_component_is_there_and_goes_with_its_entity() {
             assert_eq!(ground(ctx, 140.0), Some(0.0));
             let saved = ctx.world.save().unwrap();
             assert_eq!(saved["entities"].as_array().unwrap().len(), 1, "only the map's own");
+            assert_eq!(
+                saved["not_saved"],
+                serde_json::json!({}),
+                "the file brings back the rest"
+            );
             ctx.world.despawn(root);
         }
         _ => {}

@@ -5,19 +5,21 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use eframe::egui::{
-    self, Align2, Color32, CornerRadius, Popup, PopupCloseBehavior, Rect, RichText, ScrollArea, Sense, Stroke,
-    StrokeKind, Ui, Vec2, pos2, vec2,
+    self, Align2, Color32, CornerRadius, Popup, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui, Vec2, pos2,
+    vec2,
 };
 use ponko::ui::UiPose;
 use serde_json::{Value, json};
 
+use super::ink::{self, Colored, Ink};
+use super::styles::{self, look};
 use super::tree::{self, Flow, Path};
 use super::{canvas, change, kinds, names, preview, state};
 use crate::document::words;
 use crate::editor::{Editor, Request};
 use crate::editors::said::segments;
 use crate::fields::number::{self, Number};
-use crate::fields::{self, Ask, Env, Field, color, pick};
+use crate::fields::{self, Ask, Env, Field, pick};
 use crate::log::Level as Weight;
 use crate::panels::sections::{self, Part, body, hint, note};
 use crate::project::AssetKind;
@@ -230,7 +232,24 @@ struct Panel<'p, 'e> {
     colors: &'p [(String, Color32)],
     /// The names of what a controller can stand on.
     controls: &'p [String],
+    /// The theme that it has: the file, and what is in it.
+    theme: (Option<String>, Value),
+    /// What it is drawn with, and the state in which it is shown.
+    seen: Option<&'p preview::Seen>,
+    pose: Option<UiPose>,
     edit: Option<Edit>,
+    /// The style that is to be opened, or the theme.
+    goes: Option<Option<String>>,
+    /// What is to become of its look.
+    look: Option<ForLook>,
+}
+
+/// What can be done with the look of a node.
+enum ForLook {
+    /// Everything with this style looks like it.
+    Into(String),
+    New,
+    Away,
 }
 
 /// Shows the settings of the menu in front; whether there is one.
@@ -290,6 +309,12 @@ fn node_settings(ui: &mut Ui, editor: &mut Editor, name: &str, json: &Value, pat
     let colors = state(editor, name).colors.clone();
     let controls = super::route::controls(json);
     let parent = path.split_last().and_then(|(_, up)| tree::node(json, up));
+    let (seen, pose) = (state(editor, name).seen.clone(), state(editor, name).pose);
+    let theme_file = editor
+        .project
+        .as_ref()
+        .and_then(|project| styles::theme_for(project, name));
+    let theme_json = theme_file.as_ref().map(|file| super::json(editor, file));
     let properties = &schema["properties"];
     let mut kept = std::mem::take(&mut editor.workspace.fields);
     let mut panel = Panel {
@@ -301,7 +326,12 @@ fn node_settings(ui: &mut Ui, editor: &mut Editor, name: &str, json: &Value, pat
         layout: &fields::optional(&properties["layout"]).unwrap_or(&properties["layout"])["properties"],
         colors: &colors,
         controls: &controls,
+        theme: (theme_file.clone(), theme_json.unwrap_or_default()),
+        seen: seen.get(path),
+        pose,
         edit: None,
+        goes: None,
+        look: None,
     };
     // The box of a whole screen is as large as the window.
     let whole = path.is_empty() && kind != "panel";
@@ -324,10 +354,20 @@ fn node_settings(ui: &mut Ui, editor: &mut Editor, name: &str, json: &Value, pat
     }
     others(ui, &mut panel);
     let (mut edit, asks, cancel) = (panel.edit.take(), std::mem::take(&mut panel.env.asks), panel.env.cancel);
+    let (goes, look) = (panel.goes.take(), panel.look.take());
     drop(panel);
     editor.workspace.fields = kept;
     if let Some(translated) = answer(editor, name, node, asks) {
         edit = Some(translated);
+    }
+    if let (Some(style), Some(file)) = (goes, &theme_file) {
+        styles::go_to(editor, file, style.as_deref());
+    }
+    match look {
+        Some(ForLook::New) => styles::ask_for_new(editor, name, path),
+        Some(ForLook::Into(style)) => styles::put_into(editor, name, path, &style),
+        Some(ForLook::Away) => styles::take_away(editor, name),
+        None => {}
     }
     if cancel {
         if let Ok(sheet) = editor.sheet(name) {
@@ -540,7 +580,7 @@ fn name_field(ui: &mut Ui, editor: &mut Editor, name: &str, path: &Path, node: &
 }
 
 /// A line with a name at its left, as [`fields::show`] draws them.
-fn row<R>(ui: &mut Ui, name: &str, changed: bool, help: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
+pub(super) fn row<R>(ui: &mut Ui, name: &str, changed: bool, help: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
     let t = theme(ui);
     let rect = ui.available_rect_before_wrap();
     let wide = (rect.width() * 0.36).clamp(70.0, 170.0);
@@ -1135,7 +1175,7 @@ fn plain_row(ui: &mut Ui, panel: &mut Panel, key: &str, value: Value) {
             fine(ui, panel, &value);
             return;
         }
-        "file" | "row" => json!({ "type": "string", "x-ponko-asset": "ui" }),
+        "file" | "row" => json!({ "type": "string", "x-ponko-asset": "menu" }),
         _ => crate::schema::always(own),
     };
     let mut schema = schema;
@@ -1335,173 +1375,164 @@ fn several(ui: &mut Ui, panel: &mut Panel, key: &str, value: &Value, count: usiz
     }
 }
 
-/// The styles that the theme of the project has.
+/// The style that it has, and what can be done with one: its look goes into
+/// a style, or becomes one.
 fn style_row(ui: &mut Ui, panel: &mut Panel, value: &Value) {
     let t = theme(ui);
     let now = value.as_str().unwrap_or("").to_string();
-    let theme_json = panel.env.project.and_then(|project| {
-        let file = super::frames::theme_of(project)?;
-        Some(preview::json(project, &file))
-    });
-    let own = theme_json.as_ref().and_then(|json| json["styles"].as_object());
-    let mut all = vec![String::new(), "primary".to_string()];
+    let mut all = vec![String::new()];
     // Those named like a kind of widget are for every one of that kind.
-    let own = own.into_iter().flatten().map(|(name, _)| name);
-    all.extend(
-        own.filter(|name| kinds::find(name).is_none() && *name != "primary")
-            .cloned(),
-    );
+    let rows = look::tree(&panel.theme.1).into_iter().map(|(name, _)| name);
+    all.extend(rows.filter(|name| !look::is_widget(name)));
     let help = help_of(panel, "style");
     let title = |name: &str| {
         if name.is_empty() {
             "As usual".to_string()
         } else {
-            words(name)
+            look::title(name)
         }
     };
-    row(ui, "Style", !now.is_empty(), &help, |ui| {
-        let text = RichText::new(format!("{}  {}", title(&now), icons::CARET_DOWN));
-        let button = egui::Button::new(text)
-            .fill(t.field)
-            .min_size(vec2(ui.available_width(), space::ROW));
-        let button = ui.add(button);
-        let at = all.iter().position(|name| *name == now);
-        let list = pick::List {
-            count: all.len(),
-            now: at,
-            name: &|i| title(&all[i]),
-            about: &|i| {
-                if all[i] == "primary" {
-                    "the one button a menu is about".into()
-                } else {
-                    String::new()
-                }
-            },
-            icon: None,
-        };
-        if let Some(i) = pick::list(ui, &button, list) {
-            let value = (!all[i].is_empty()).then(|| json!(all[i]));
-            panel.edit = Some(Edit::once("Change Style", vec![("style", value)]));
-        }
-    });
-}
-
-/// A colour: one that the theme names, or one of its own.
-fn color_row(ui: &mut Ui, panel: &mut Panel, key: &str, value: &Value) {
-    let t = theme(ui);
-    let now = value.as_str().map(str::to_string);
-    let shown = now.as_deref().and_then(|word| color_of(panel.colors, word));
-    let help = help_of(panel, key);
-    row(ui, &label(key), now.is_some(), &help, |ui| {
-        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), space::ROW), Sense::click());
-        let info = egui::WidgetInfo::labeled(egui::Role::Button, true, label(key));
-        response.widget_info(|| info.clone());
-        let round = CornerRadius::same(space::ROUND);
-        let line = if response.hovered() || response.has_focus() {
-            t.active
-        } else {
-            t.line
-        };
-        ui.painter()
-            .rect(rect, round, t.field, Stroke::new(1.0, line), StrokeKind::Inside);
-        let swatch = Rect::from_min_size(rect.min + vec2(4.0, 4.0), vec2(26.0, rect.height() - 8.0));
-        let (text, ink) = match (&now, shown) {
-            (None, _) => ("As usual".to_string(), t.text_faint),
-            (Some(word), Some(color)) => {
-                if color.a() < 255 {
-                    color::checkers(ui, swatch);
-                }
-                ui.painter().rect_filled(swatch, 3.0, color);
-                (
-                    if word.starts_with('#') {
-                        word.clone()
-                    } else {
-                        words(word)
+    let whole = ui.available_rect_before_wrap();
+    let picked = ui
+        .scope(|ui| {
+            ui.set_max_width(whole.width() - 26.0);
+            row(ui, "Style", !now.is_empty(), &help, |ui| {
+                let at = all.iter().position(|name| *name == now);
+                let text = RichText::new(format!("{}  {}", title(&now), icons::CARET_DOWN));
+                let text = if at.is_none() { text.color(t.warn) } else { text };
+                let button = egui::Button::new(text)
+                    .fill(t.field)
+                    .truncate()
+                    .min_size(vec2(ui.available_width(), space::ROW));
+                let button = ui.add(button);
+                let list = pick::List {
+                    count: all.len(),
+                    now: at,
+                    name: &|i| title(&all[i]),
+                    about: &|i| {
+                        if all[i] == "primary" {
+                            "the one button a menu is about".into()
+                        } else {
+                            String::new()
+                        }
                     },
-                    t.text,
-                )
-            }
-            (Some(word), None) => (format!("{word}?"), t.warn),
-        };
-        if now.is_none() {
-            color::dash(ui, swatch, Stroke::new(1.0, t.text_faint));
+                    icon: None,
+                };
+                pick::list(ui, &button, list)
+            })
+        })
+        .inner;
+    if let Some(i) = picked {
+        let value = (!all[i].is_empty()).then(|| json!(all[i]));
+        panel.edit = Some(Edit::once("Change Style", vec![("style", value)]));
+    }
+    let corner = Rect::from_min_size(pos2(whole.right() - 22.0, whole.top()), Vec2::splat(space::ROW));
+    let mut corner = ui.new_child(egui::UiBuilder::new().max_rect(corner).id_salt("of the look"));
+    let has = !look::of_node(panel.node, panel.name).is_empty();
+    let help = "Make a style of this look, or put it into one";
+    let more = widgets::icon_button(&mut corner, icons::PALETTE, has, help);
+    Popup::menu(&more).show(|ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        if widgets::menu_item(ui, icons::PLUS, "Make a New Style\u{2026}", None, has).clicked() {
+            panel.look = Some(ForLook::New);
+            ui.close();
         }
-        let font = theme::regular(size::BODY);
-        ui.painter().text(
-            pos2(swatch.right() + 8.0, rect.center().y),
-            Align2::LEFT_CENTER,
-            text,
-            font,
-            ink,
-        );
-        Popup::menu(&response)
-            .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
-            .width(250.0)
-            .show(|ui| {
-                color_menu(ui, panel, key, now.as_deref(), shown);
-            });
-    });
-}
-
-fn color_menu(ui: &mut Ui, panel: &mut Panel, key: &str, now: Option<&str>, shown: Option<Color32>) {
-    let t = theme(ui);
-    ui.set_width(236.0);
-    ui.horizontal(|ui| {
-        ui.label(RichText::new("Of the Theme").size(size::SMALL).color(t.text_faint));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if now.is_some() && widgets::small_button(ui, "As Usual").clicked() {
-                panel.edit = Some(Edit::once(&format!("Change {}", label(key)), vec![(key, None)]));
+        if !now.is_empty() {
+            let text = format!("Put into the Style {}", title(&now));
+            let help = "Everything with this style looks like it then";
+            let line = widgets::menu_item(ui, icons::STACK, &text, None, has);
+            if line.on_hover_text(help).clicked() {
+                panel.look = Some(ForLook::Into(now.clone()));
                 ui.close();
             }
-        });
-    });
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = Vec2::splat(4.0);
-        for (word, color) in panel.colors {
-            let (rect, response) = ui.allocate_exact_size(vec2(36.0, 24.0), Sense::click());
-            color::checkers(ui, rect);
-            ui.painter().rect_filled(rect, 4.0, *color);
-            let on = now == Some(word);
-            let line = if on {
-                t.accent
-            } else if response.hovered() {
-                t.text
-            } else {
-                t.line
-            };
-            ui.painter().rect_stroke(
-                rect,
-                4.0,
-                Stroke::new(if on { 2.0 } else { 1.0 }, line),
-                StrokeKind::Outside,
-            );
-            if response.on_hover_text(words(word)).clicked() {
-                panel.edit = Some(Edit::once(
-                    &format!("Change {}", label(key)),
-                    vec![(key, Some(json!(word)))],
-                ));
+        }
+        if let Some(kind) = styles::widget_of(tree::kind(panel.node)) {
+            let text = format!("For Every {}", look::title(kind));
+            let line = widgets::menu_item(ui, kinds::icon(kind), &text, None, has);
+            if line.on_hover_text("All of them look like this one then").clicked() {
+                panel.look = Some(ForLook::Into(kind.to_string()));
+                ui.close();
             }
         }
+        ui.separator();
+        if !now.is_empty() && widgets::menu_item(ui, icons::PENCIL_SIMPLE, "Change the Style", None, true).clicked() {
+            panel.goes = Some(Some(now.clone()));
+            ui.close();
+        }
+        let help = "It looks then as its style says";
+        let line = widgets::menu_item(ui, icons::ARROW_COUNTER_CLOCKWISE, "Take Its Own Look Away", None, has);
+        if line.on_hover_text(help).clicked() {
+            panel.look = Some(ForLook::Away);
+            ui.close();
+        }
     });
-    ui.add_space(space::S);
-    ui.label(RichText::new("Its Own").size(size::SMALL).color(t.text_faint));
-    let start = shown.unwrap_or(Color32::WHITE).to_srgba_unmultiplied();
-    let mut rgba = start.map(|c| f32::from(c) / 255.0);
-    panel.env.dull = true;
-    if color::editor(ui, &mut panel.env, &mut rgba, None) {
-        panel.edit = Some(Edit::live(key, Some(json!(color::hex(rgba)))));
-    }
-    panel.env.dull = false;
 }
 
-/// The colour that `word` is: a code, or a name of the theme.
-fn color_of(colors: &[(String, Color32)], word: &str) -> Option<Color32> {
-    if word.starts_with('#') {
-        let color: ponko::prelude::Color = word.parse().ok()?;
-        let [r, g, b, a] = [color.r, color.g, color.b, color.a].map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
-        return Some(Color32::from_rgba_unmultiplied(r, g, b, a));
+/// A colour: one that the theme names, or one of its own. Without one it is
+/// said what it is then, and by whom.
+fn color_row(ui: &mut Ui, panel: &mut Panel, key: &str, value: &Value) {
+    let help = help_of(panel, key);
+    let name = label(key);
+    let state = if matches!(key, "hover" | "pressed" | "disabled") {
+        key
+    } else {
+        ""
+    };
+    let of = if state.is_empty() { key } else { "background" };
+    // While it is shown in a state, its colours are those of the state.
+    let seen = panel.seen.filter(|_| panel.pose.is_none() && state.is_empty());
+    let color = seen.map(|seen| match key {
+        "background" => seen.background,
+        "border" => seen.border,
+        "accent" => seen.accent,
+        _ => seen.color,
+    });
+    let order = panel.seen.map_or(&[][..], |seen| &seen.order);
+    let own = |key: &str| !panel.node[key].is_null();
+    let origin = if (key == "color" || matches!(key, "hover" | "pressed")) && own("background") {
+        look::Origin::Made
+    } else {
+        look::origin_seen(&panel.theme.1, order, state, of, panel.colors, color)
+    };
+    // Nothing fills a box that only holds others together.
+    let none = color.is_some_and(|color| color.a() == 0) && matches!(origin, look::Origin::Theme(_));
+    let from = if none { "None".to_string() } else { origin.title() };
+    let whole = ui.available_rect_before_wrap();
+    let colored = Colored {
+        name: &name,
+        named: panel.colors,
+        now: value.as_str(),
+        seen: color.filter(|color| color.a() > 0),
+        from: &from,
+        own: true,
+    };
+    let env = &mut panel.env;
+    let goes = value.is_null()
+        && panel.theme.0.is_some()
+        && !none
+        && matches!(origin, look::Origin::Style(_) | look::Origin::Theme(Some(_)));
+    let done = ui
+        .scope(|ui| {
+            ui.set_max_width(whole.width() - if goes { 26.0 } else { 0.0 });
+            row(ui, &name, !value.is_null(), &help, |ui| ink::field(ui, env, &colored))
+        })
+        .inner;
+    match done {
+        Some(Ink::Once(value)) => panel.edit = Some(Edit::once(&format!("Change {name}"), vec![(key, value)])),
+        Some(Ink::Live(value)) => panel.edit = Some(Edit::live(key, Some(value))),
+        None => {}
     }
-    colors.iter().find(|(name, _)| name == word).map(|(_, color)| *color)
+    if goes {
+        let corner = Rect::from_min_size(pos2(whole.right() - 22.0, whole.top()), Vec2::splat(space::ROW));
+        let mut corner = ui.new_child(egui::UiBuilder::new().max_rect(corner).id_salt(("origin", key)));
+        let help = format!("{}. Go there", origin.help());
+        if widgets::icon_button(&mut corner, icons::ARROW_BEND_UP_LEFT, false, &help).clicked() {
+            panel.goes = Some(match origin {
+                look::Origin::Style(name) => Some(name),
+                _ => None,
+            });
+        }
+    }
 }
 
 /// The values of the file that a part is, as fields.
@@ -1676,6 +1707,7 @@ fn menu_settings(ui: &mut Ui, editor: &mut Editor, name: &str, json: &Value) {
             lists.extend(node["name"].as_str().map(str::to_string));
         }
     });
+    let (playing, mut takes) = (editor.runner.is_playing(), false);
     if !(wanted.is_empty() && lists.is_empty()) && open(ui, &mut kept, "examples", icons::SPARKLE, "Example Values") {
         body(ui, |ui| {
             let mut env = Env::new(None, editor.project.as_ref(), &mut editor.thumbnails, &mut kept);
@@ -1730,12 +1762,19 @@ fn menu_settings(ui: &mut Ui, editor: &mut Editor, name: &str, json: &Value) {
                 }
             }
             hint(ui, "Only the editor shows these. In the game, code says them.");
+            takes = playing
+                && widgets::button(ui, icons::DOWNLOAD_SIMPLE, "Take Them from the Game")
+                    .on_hover_text("What the running game shows in this menu now")
+                    .clicked();
         });
     }
     if open(ui, &mut kept, "code", icons::CODE, "For the Code") {
         body(ui, |ui| code(ui, editor, name, &names));
     }
     editor.workspace.fields = kept;
+    if takes {
+        editor.runner.call(editor.running.player, "ui.values", json!({}));
+    }
     if translate {
         translate_all(editor, name, json);
     }
