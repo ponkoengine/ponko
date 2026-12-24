@@ -420,6 +420,7 @@ fn a_recorded_manifest_warms_what_the_frames_needed() {
     assert!(!recorded.is_empty(), "the crossfade's variants are recorded");
     let (_, ms) = rig.renderer.take_pipelines_created();
     assert!(ms > 0.0, "and their build time counted for the frame");
+    rig.renderer.take_pipelines_built();
 
     let Some(mut rig) = Rig::new(true) else {
         return;

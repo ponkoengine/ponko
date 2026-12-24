@@ -98,6 +98,53 @@ pub(crate) fn pipeline_layout(
     layout
 }
 
+thread_local! {
+    /// How deep this thread is in a frame's own work, and the pipelines it
+    /// made there since they were last taken.
+    static IN_FRAME: std::cell::Cell<(u32, usize)> = const { std::cell::Cell::new((0, 0)) };
+}
+
+/// While it lives, this thread prepares or draws a frame: a pipeline made
+/// meanwhile makes that frame longer, and is counted (see [`take_in_frame`]).
+pub(crate) struct InFrame(());
+
+impl InFrame {
+    pub fn enter() -> Self {
+        let (depth, made) = IN_FRAME.get();
+        IN_FRAME.set((depth + 1, made));
+        Self(())
+    }
+}
+
+impl Drop for InFrame {
+    fn drop(&mut self) {
+        let (depth, made) = IN_FRAME.get();
+        IN_FRAME.set((depth.saturating_sub(1), made));
+    }
+}
+
+/// Runs `build`, whose pipelines the caller counts itself.
+pub(crate) fn apart<R>(build: impl FnOnce() -> R) -> R {
+    let (_, before) = IN_FRAME.get();
+    let built = build();
+    let (depth, _) = IN_FRAME.get();
+    IN_FRAME.set((depth, before));
+    built
+}
+
+/// The pipelines this thread's frames made themselves since the last call
+/// (those of the material shaders are counted by `pipeline_cache.rs`).
+pub(crate) fn take_in_frame() -> usize {
+    let (depth, made) = IN_FRAME.get();
+    IN_FRAME.set((depth, 0));
+    made
+}
+
+fn made() {
+    let (depth, made) = IN_FRAME.get();
+    IN_FRAME.set((depth, made + usize::from(depth > 0)));
+}
+
 /// `device.create_render_pipeline(desc)`: from cached bytecode on
 /// Direct3D 12 where it can be (modules made with [`ShaderCode::new`],
 /// layout with [`pipeline_layout`]).
@@ -105,6 +152,7 @@ pub(crate) fn render_pipeline(
     device: &wgpu::Device,
     desc: &wgpu::RenderPipelineDescriptor<'_>,
 ) -> wgpu::RenderPipeline {
+    made();
     #[cfg(windows)]
     if let Some(shaders) = super::dx12_shaders::Dx12Shaders::of(device)
         && let Some(pipeline) = shaders.render_pipeline(desc)
@@ -120,6 +168,7 @@ pub(crate) fn compute_pipeline(
     device: &wgpu::Device,
     desc: &wgpu::ComputePipelineDescriptor<'_>,
 ) -> wgpu::ComputePipeline {
+    made();
     #[cfg(windows)]
     if let Some(shaders) = super::dx12_shaders::Dx12Shaders::of(device)
         && let Some(pipeline) = shaders.compute_pipeline(desc)

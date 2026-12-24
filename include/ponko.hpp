@@ -10787,7 +10787,7 @@ public:
     void clear_decal_textures() { detail::check(ponko_ctx_clear_decal_textures(raw_)); }
     /// Whether this GPU draws projected decals (false headless and on WebGL2).
     bool supports_decals() { bool yes = false; detail::check(ponko_ctx_supports_decals(raw_, &yes)); return yes; }
-    /// Build the 3D pipeline variants frames would build when first drawn
+    /// Build, now, the 3D pipeline variants else built in the background
     /// (crossfades, buffer-driven instances); call at the end of loading.
     void warm_render_pipelines() { detail::check(ponko_ctx_warm_render_pipelines(raw_)); }
     /// A material for terrain: ground layers blended by a weight map.
