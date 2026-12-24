@@ -1047,6 +1047,13 @@ presets! {
     35 "Text and sound" "Text" TEXT_T Some(Kind::Solid) => { "Text3D": { "text": "Text" } };
     36 "Text and sound" "Sound" SPEAKER_HIGH Some(Kind::Flat) => { "AudioSource2D": { "looping": true } };
     36 "Text and sound" "Sound" SPEAKER_HIGH Some(Kind::Solid) => { "AudioSource3D": { "looping": true } };
+    37 "Text and sound" "Sound Room" WAVEFORM Some(Kind::Flat) => {
+        "SoundRoom": { "size": [600.0, 400.0, 1.0], "echo": "Stone" },
+    };
+    37 "Text and sound" "Sound Room" WAVEFORM Some(Kind::Solid) => {
+        "Transform3D": { "position": [0.0, 1.5, 0.0] },
+        "SoundRoom": { "size": [6.0, 3.0, 6.0], "echo": "Stone" },
+    };
     40 "Other" "Empty" CIRCLE_DASHED None => {};
 }
 

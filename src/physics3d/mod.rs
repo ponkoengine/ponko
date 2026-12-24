@@ -50,6 +50,7 @@ mod state;
 pub use state::Physics3DState;
 mod streaming;
 mod vehicle;
+mod walls;
 pub(crate) use ragdoll::parts_leaving as ragdoll_leaving;
 pub use ragdoll::{Ragdoll3D, RagdollBone};
 pub(crate) use ragdoll::{blend_back, pose_ragdolls};

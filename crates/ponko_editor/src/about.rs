@@ -131,6 +131,7 @@ pub const ALL: &[About] = &[
     about("ParticleEmitter3D", "Particles", Solid, "Smoke, sparks, rain, dust", &[]),
     about("AudioSource2D", "Look", Flat, "Plays a sound from where it is", &[]),
     about("AudioSource3D", "Look", Solid, "Plays a sound from where it is", &[]),
+    about("SoundRoom", "Look", Any, "How a room echoes, and which mix is on in it", &[]),
     about("Text3D", "Look", Solid, "Text in the world: a sign, a name over a door", &[]),
     about("Brain", "Behaviour", Any, "Acts by itself, as a behaviour tree says", &["Blackboard"]),
     about("Blackboard", "Behaviour", Any, "What the entity knows, for its behaviour tree", &[]),
