@@ -146,13 +146,15 @@ route leaves the agent stopped.
 </div>
 </div>
 
-Register `systems::step_navmesh3d` with `Game::sim_system` (C++: `game::navmesh3d()`), like an exposed physics step.
-There is no automatic navigation update; a debug build says so in the log when an
-agent has a destination and no step runs. Insert a `d3::NavMesh` resource, then spawn
-entities with `d3::Transform` and `d3::NavAgent`. This works in `run_headless` and obeys
-the simulation clock. Put destination/obstacle systems before the navigation step.
-With physics in the game, [who runs when](systems.md#physics-navigation-characters-and-interpolation-who-runs-when)
-says where the step goes; `systems::step_navmesh3d_access()` is its access declaration. An agent's `radius` may not be
+Insert a `d3::NavMesh` resource, then spawn entities with `d3::Transform` and
+`d3::NavAgent`: they walk. The engine moves them every tick at the end of
+`AfterPhysics`, so a destination or an obstacle that a `sim_system` sets counts in
+the same tick. This works in `run_headless` and obeys the simulation clock.
+To have the step elsewhere, add `systems::step_navmesh3d` there (C++:
+`game::add_builtin`), or call it from a system of yours in every tick: the engine then
+doesn't run its own. `Game::remove(Systems::STEP_NAVMESH3D)` leaves it out.
+[Who runs when](systems.md#physics-navigation-characters-and-interpolation-who-runs-when)
+has the order with physics; `systems::step_navmesh3d_access()` is its access declaration. An agent's `radius` may not be
 larger than the one the mesh was baked for: it stands still then, and the log
 says so.
 

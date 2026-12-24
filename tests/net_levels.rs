@@ -303,7 +303,6 @@ fn what_a_player_was_handed_outlives_them() {
                     ctx.quit();
                 }
             })
-            .sim_system(systems::follow_attachments)
             .run_headless(60_000);
     });
     let to = format!("127.0.0.1:{}", ports.recv().unwrap());
