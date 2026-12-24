@@ -100,7 +100,7 @@ const LABEL_PULL: f32 = 0.005;
 
 /// Adds `t`'s glyph quads placed by `at`, laid out in `text` (whose
 /// SDF atlas its texture coordinates are in).
-fn push(
+pub(crate) fn push(
     frame: &mut TextFrame,
     t: &Text3D,
     at: &Transform3D,
