@@ -45,6 +45,10 @@ pub(crate) struct Files3D {
     pub lost_clips: HashMap<Origin, Vec<AnimationClip>>,
     /// The clips of the files characters play by name, each set once.
     pub characters: Vec<Arc<super::character::Library>>,
+    /// The texts of their animation graphs, as they could last be read.
+    pub graphs: HashMap<String, String>,
+    /// Those whose graph follows how they move, while they are told.
+    pub followers: Vec<ponko_ecs::Entity>,
     /// While hot reload applies changed models: which image files changed.
     pub(crate) image_changes: Option<super::model_reload::ImageChanges>,
     /// The lights and cameras glTF files place, by where they were found.

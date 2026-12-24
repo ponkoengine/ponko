@@ -107,14 +107,14 @@ pub use ponko_net::{
 pub(crate) use engine_world::{EngineWorld, load as load_join};
 pub use game_rollback::GameRollback;
 pub(crate) use game_rollback::{GameState, Runner, Session as RollbackSession};
-pub use players::{DEFAULT_PORT, HostOptions, NetPlayer, PlayerJoined, PlayerLeft, SpawnPlayer};
+pub use players::{DEFAULT_PORT, HostChanged, HostOptions, NetPlayer, PlayerJoined, PlayerLeft, SpawnPlayer};
 #[cfg(feature = "physics")]
 pub use replicate::Mover2D;
 #[cfg(feature = "physics3d")]
 pub use replicate::Mover3D;
 pub use replicate::{
-    ClientStats, Corrected, DEFAULT_BUDGET, Fields, LevelStart, LevelStarted, LevelView, MAX_EVENT_BYTES, NetEvent,
-    NetId, PeerStats, Quantize, RawEvent, RawField, RawType, Replica, Replicate, ReplicateField, Replicated,
+    ClientStats, Corrected, DEFAULT_BUDGET, Fields, HostLeft, LevelStart, LevelStarted, LevelView, MAX_EVENT_BYTES,
+    NetEvent, NetId, PeerStats, Quantize, RawEvent, RawField, RawType, Replica, Replicate, ReplicateField, Replicated,
     Replication, ReplicationRole, ResendStats, Shared, on_server, replicated_bits,
 };
 pub use service::{NetFeel, NetStatus, Networking};
