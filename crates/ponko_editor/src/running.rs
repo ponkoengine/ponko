@@ -136,6 +136,8 @@ pub struct Running {
     pub entity: Option<Id>,
     /// What is searched for among its fields.
     pub fields: String,
+    /// Where that entity is in the game's window, as `live.look` says it.
+    pub corners: Vec<Option<[f32; 2]>>,
     /// The components of that entity, with what is being changed.
     pub values: Map<String, Value>,
     /// What somebody just set: component, path, and when.
@@ -251,6 +253,7 @@ impl Running {
         }
         let mut again = None;
         let entity = &answer["entity"];
+        self.corners = serde_json::from_value(entity["corners"].clone()).unwrap_or_default();
         if entity["id"].as_u64() == self.entity && entity["alive"] == true {
             let mut values = entity["components"].as_object().cloned().unwrap_or_default();
             if let Some((component, path, since)) = &self.mine {
@@ -563,7 +566,9 @@ impl Editor {
         if let Some(again) = self.running.take(answer, held) {
             self.runner.call(player, "component.set", again);
         }
-        if self.running.picks.insert(player, picks).unwrap_or(0) != picks {
+        // Whatever was picked before the editor came is no news.
+        let first = if self.runner.attached().is_some() { picks } else { 0 };
+        if self.running.picks.insert(player, picks).unwrap_or(first) != picks {
             self.running.picking = false;
             if picked.is_some() {
                 self.running.look_at(picked);

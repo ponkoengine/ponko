@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 
-use eframe::egui::{self, Frame, Key, Margin, Panel, Pos2, Rect, Ui};
+use eframe::egui::{self, Key, Pos2, Rect, Ui};
 
 use crate::editor::{Editor, Request};
 use crate::files::{copy_file, split};
@@ -656,20 +656,16 @@ fn progress(ui: &mut Ui, editor: &mut Editor) {
     if let Some((done, all)) = editor.import.progress().filter(|_| slow) {
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
         let t = theme(ui);
-        let frame = Frame::new().fill(t.selected).inner_margin(Margin::symmetric(14, 8));
-        let panel = Panel::top("import progress").frame(frame).show_separator_line(false);
-        panel.show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(format!("Copying {done} of {all} files"));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Cancel").on_hover_text("What was copied stays").clicked() {
-                        for job in &editor.import.jobs {
-                            job.stop.store(true, Ordering::Relaxed);
-                        }
+        widgets::bar(ui, "import progress", |ui| {
+            ui.label(format!("Copying {done} of {all} files"));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button("Cancel").on_hover_text("What was copied stays").clicked() {
+                    for job in &editor.import.jobs {
+                        job.stop.store(true, Ordering::Relaxed);
                     }
-                    let bar = egui::ProgressBar::new(done as f32 / all.max(1) as f32);
-                    ui.add(bar.desired_height(4.0).fill(t.accent));
-                });
+                }
+                let bar = egui::ProgressBar::new(done as f32 / all.max(1) as f32);
+                ui.add(bar.desired_height(4.0).fill(t.accent));
             });
         });
     } else if editor.import.jobs.iter().any(|j| j.all > 1) {
@@ -722,28 +718,22 @@ pub fn question(ui: &mut Ui, editor: &mut Editor) {
         many => format!("{many} of {all} files are there already, as {first}."),
     };
     let mut answer = None;
-    let frame = Frame::new().fill(t.selected).inner_margin(Margin::symmetric(14, 8));
-    Panel::top("import question")
-        .frame(frame)
-        .show_separator_line(false)
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(widgets::icon(icons::WARNING_CIRCLE).color(t.accent));
-                ui.label(text);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if widgets::main_button(ui, "", "Keep both").clicked() {
-                        answer = Some(Some(Answer::KeepBoth));
-                    }
-                    let replace = ui.button("Replace").on_hover_text("The old ones go to the trash");
-                    if replace.clicked() {
-                        answer = Some(Some(Answer::Replace));
-                    }
-                    if ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
-                        answer = Some(None);
-                    }
-                });
-            });
+    widgets::bar(ui, "import question", |ui| {
+        ui.label(widgets::icon(icons::WARNING_CIRCLE).color(t.accent));
+        ui.label(text);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if widgets::main_button(ui, "", "Keep both").clicked() {
+                answer = Some(Some(Answer::KeepBoth));
+            }
+            let replace = ui.button("Replace").on_hover_text("The old ones go to the trash");
+            if replace.clicked() {
+                answer = Some(Some(Answer::Replace));
+            }
+            if ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                answer = Some(None);
+            }
         });
+    });
     let assets = editor.project.as_ref().map(crate::project::Project::assets_folder);
     let (Some(answer), Some(assets)) = (answer, assets) else {
         return;
