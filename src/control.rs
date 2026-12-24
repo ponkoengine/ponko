@@ -1433,7 +1433,7 @@ pub(crate) const METHODS: &[(&str, &str)] = &[
     ),
     (
         "perf.get",
-        "frame timing over the last few seconds (fps; avg, p50, p95, p99, max ms; CPU split into systems, render and waiting on the display; GPU ms), GPU ms per pass, what was drawn (draw calls; 3D models and triangles for the camera and the shadows; render CPU split into collect, record, submit), the slowest systems, live asset handles by class with estimated bytes (`assets`: textures, meshes, materials, sounds, ...; with what the GPU holds), residency budgets per asset kind (`residency`: budget, resident and pinned counts and bytes, loads, reloads, evictions, evicted bytes), streaming (`streaming`: the upload queue's budget, pending count, bytes and uploads last frame and in total, oversized steps, decode waits, uploads held by a budget, failures, last and longest step ms; and `assets`, every streamed or resident asset with kind, name, state (loading, uploading, streaming, resident, evicted, failed), id and GPU size); params: meshes? (list the n meshes drawing the most triangles, default 0), profiling? (true turns on scope timing and allocation counting, false turns it off), history? (list the last n drawn frames in render_inspector.history, at most 120, default 0), gpu_allocations? (true lists every GPU texture and buffer the engine holds in render_inspector.gpu_allocations, a number the n largest; default none). While profiling is on, the answer also has `report`: frame percentiles, every system and profile_scope with time and allocations per frame, the slowest frames and what was in them, and warnings with advice. Always has `render_inspector.quality_autotune` (null when off; otherwise active choices, pins, frozen state, reason and the last 16 decisions) and `render_inspector` (schema 1, also when headless): the last frame's CPU time split into extract, prepare, encode, submit and other ms; GPU ms per frame and per pass; draw calls, models, triangles, occluded models, plain models outside the camera's view, pipelines built, and counts.state_changes (model-pass pipeline, bind group, vertex/index buffer changes and recorded draws); upload bytes; memory_estimate_bytes (what the renderer's tables hold for the game's assets, not its own frame targets or shadow maps); gpu_memory_bytes (all the GPU memory the engine holds by class: textures, meshes, gpu_buffers, frame_targets, shadows, atlases, skinning, probes, instance_batches, other, total; and the adapter's own figure where the platform reports one; `assets.gpu` has the same total as all_gpu_memory_bytes); with gpu_allocations, gpu_allocations (count, listed, unlisted_bytes, buffer_bytes_by_usage: uniform, storage, vertex, index, indirect, staging, query, copy; and entries, largest first: class, label such as `3d color`, `3d depth`, `3d shadow map` or `3d light shadow atlas`, kind, bytes, a texture's size, mips, samples and format, a buffer's usage); the GPU adapter and tier; with history, per frame CPU ms, smoothed GPU ms, the newest single-frame GPU ms with its age, counts and uploads; the active graphics quality preset and settings. A metric that can't be measured (no timestamp queries, headless, not counted) is null and `unavailable` gives the reason; GPU times are never guessed",
+        "frame timing over the last few seconds (offscreen: true if they are drawn without a window; fps; avg, p50, p95, p99, max ms; CPU split into systems, render and waiting on the display; GPU ms), GPU ms per pass, what was drawn (draw calls; 3D models and triangles for the camera and the shadows; render CPU split into collect, record, submit), the slowest systems, live asset handles by class with estimated bytes (`assets`: textures, meshes, materials, sounds, ...; with what the GPU holds), residency budgets per asset kind (`residency`: budget, resident and pinned counts and bytes, loads, reloads, evictions, evicted bytes), streaming (`streaming`: the upload queue's budget, pending count, bytes and uploads last frame and in total, oversized steps, decode waits, uploads held by a budget, failures, last and longest step ms; and `assets`, every streamed or resident asset with kind, name, state (loading, uploading, streaming, resident, evicted, failed), id and GPU size); params: meshes? (list the n meshes drawing the most triangles, default 0), profiling? (true turns on scope timing and allocation counting, false turns it off), history? (list the last n drawn frames in render_inspector.history, at most 120, default 0), gpu_allocations? (true lists every GPU texture and buffer the engine holds in render_inspector.gpu_allocations, a number the n largest; default none). While profiling is on, the answer also has `report`: frame percentiles, every system and profile_scope with time and allocations per frame, the slowest frames and what was in them, and warnings with advice. Always has `render_inspector.quality_autotune` (null when off; otherwise active choices, pins, frozen state, reason and the last 16 decisions) and `render_inspector` (schema 1, also when headless): the last frame's CPU time split into extract, prepare, encode, submit and other ms; GPU ms per frame and per pass; draw calls, models, triangles, occluded models, plain models outside the camera's view, pipelines built, and counts.state_changes (model-pass pipeline, bind group, vertex/index buffer changes and recorded draws); upload bytes; memory_estimate_bytes (what the renderer's tables hold for the game's assets, not its own frame targets or shadow maps); gpu_memory_bytes (all the GPU memory the engine holds by class: textures, meshes, gpu_buffers, frame_targets, shadows, atlases, skinning, probes, instance_batches, other, total; and the adapter's own figure where the platform reports one; `assets.gpu` has the same total as all_gpu_memory_bytes); with gpu_allocations, gpu_allocations (count, listed, unlisted_bytes, buffer_bytes_by_usage: uniform, storage, vertex, index, indirect, staging, query, copy; and entries, largest first: class, label such as `3d color`, `3d depth`, `3d shadow map` or `3d light shadow atlas`, kind, bytes, a texture's size, mips, samples and format, a buffer's usage); the GPU adapter and tier; with history, per frame CPU ms, smoothed GPU ms, the newest single-frame GPU ms with its age, counts and uploads; the active graphics quality preset and settings. A metric that can't be measured (no timestamp queries, headless, not counted) is null and `unavailable` gives the reason; GPU times are never guessed",
     ),
     (
         "perf.trace",
@@ -1473,7 +1473,7 @@ pub(crate) const METHODS: &[(&str, &str)] = &[
 /// `perf.get`'s `render_inspector`: the last frame's rendering cost in a
 /// versioned schema (see `control/inspector.rs`).
 fn render_inspector_json(ctx: &Ctx, history: usize, allocations: usize) -> Value {
-    let source = match (ctx.headless, ctx.perf.last_render_detail) {
+    let source = match (ctx.perf.headless, ctx.perf.last_render_detail) {
         (true, _) => inspector::Source::Headless,
         (false, None) => inspector::Source::NotDrawn,
         (false, Some(detail)) => inspector::Source::Drawn(detail),
@@ -1499,7 +1499,7 @@ fn render_inspector_json(ctx: &Ctx, history: usize, allocations: usize) -> Value
         quality,
         pipelines: ctx.gfx.pipeline_stats(),
         memory: ctx.gfx.renderer.as_ref().and_then(crate::render::Renderer::residency),
-        gpu_memory: if ctx.headless {
+        gpu_memory: if ctx.perf.headless {
             None
         } else {
             ctx.gfx.renderer.as_ref().and_then(crate::render::Renderer::gpu_memory)
@@ -1520,7 +1520,7 @@ fn render_inspector_json(ctx: &Ctx, history: usize, allocations: usize) -> Value
         report["unavailable"]["quality_autotune"] = json!(off);
     }
     report["quality_autotune"] = autotune;
-    let listing = match (allocations, ctx.headless, ctx.gfx.renderer.as_ref()) {
+    let listing = match (allocations, ctx.perf.headless, ctx.gfx.renderer.as_ref()) {
         (0, ..) => Err(GPU_ALLOCATIONS_NOT_ASKED),
         (_, true, _) => Err(inspector::NO_GPU),
         #[cfg(feature = "window")]
@@ -1631,7 +1631,7 @@ pub(crate) const NO_QUALITY: &str = "graphics quality settings need the `3d` fea
 
 /// `perf.get`: the profiler's numbers as JSON.
 fn perf_json(ctx: &Ctx, meshes: usize, history: usize, allocations: usize) -> Value {
-    if ctx.headless {
+    if ctx.perf.headless {
         let slowest = slowest_systems(ctx);
         return json!({ "headless": true, "systems": slowest, "residency": residency_json(ctx), "streaming": streaming_json(ctx), "render_inspector": render_inspector_json(ctx, history, allocations) });
     }
@@ -1645,6 +1645,7 @@ fn perf_json(ctx: &Ctx, meshes: usize, history: usize, allocations: usize) -> Va
     #[allow(unused_mut)]
     let mut out = json!({
         "frames": f.frames,
+        "offscreen": ctx.headless,
         "fps": f.fps,
         "frame_ms": { "avg": f.avg_ms, "p50": f.p50_ms, "p95": f.p95_ms, "p99": f.p99_ms, "max": f.max_ms },
         "cpu_ms": { "systems": f.systems_ms, "render": f.render_cpu_ms, "display_wait": f.display_wait_ms },

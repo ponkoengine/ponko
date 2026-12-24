@@ -339,6 +339,10 @@ than one per tick, with [what moves drawn between
 ticks](sim-clock.md#does-it-shake-on-a-faster-screen). Without it, there is one
 frame per tick.
 
+It can be measured too: `PONKO_OFFSCREEN=1 PONKO_BENCH=600` prints a
+[benchmark's report](performance.md#benchmark-runs) and quits, and the tools'
+`perf.get` has the times of the frames drawn.
+
 In code it is `draw_offscreen`, which also turns on
 [headless frames](#menus-and-the-ui-headless-frames):
 
