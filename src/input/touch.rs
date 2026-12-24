@@ -250,7 +250,6 @@ pub struct GestureEvent {
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-#[non_exhaustive]
 pub struct GestureSettings {
     /// A touch that moves farther than this from its start is a drag, not
     /// a tap or a long press. Default 10.
@@ -439,7 +438,7 @@ pub(crate) struct TouchState {
     now: f64,
     pub(crate) settings: GestureSettings,
     /// The platform says it has a touch screen.
-    platform: Option<bool>,
+    pub(super) platform: Option<bool>,
     /// A touch was seen.
     seen: bool,
     /// Which kind of system reads now ([`Input::set_reader`]).

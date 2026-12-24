@@ -1,8 +1,8 @@
 //! Collision from tiles: solid cells merged into few rectangles.
 
-use glam::Vec2;
+use glam::{IVec2, Vec2};
 
-use super::TileMap;
+use super::{TileMap, TileShape};
 use crate::camera::Rect;
 
 /// Covers the cells `solid(x, y)` picks in a `width` × `height` grid with
@@ -46,12 +46,96 @@ fn merge(width: u32, height: u32, tallest: u32, solid: impl Fn(u32, u32) -> bool
     out
 }
 
+/// Areas of cells that `solid` picks on a map of `shape`, as [`merge_cells`]
+/// has them, or [`merge_rows`] with `rows`. Only cells side by side in
+/// straight lines can be one: staggered and hexagonal ones stay alone.
+pub(crate) fn merge_shaped(
+    shape: TileShape,
+    [w, h]: [u32; 2],
+    rows: bool,
+    solid: impl Fn(u32, u32) -> bool,
+) -> Vec<[u32; 4]> {
+    match shape {
+        TileShape::Square | TileShape::Isometric if rows => merge_rows(w, h, solid),
+        TileShape::Square | TileShape::Isometric => merge_cells(w, h, solid),
+        _ => {
+            let all = (0..h).flat_map(|y| (0..w).map(move |x| (x, y)));
+            all.filter(|(x, y)| solid(*x, *y)).map(|(x, y)| [x, y, 1, 1]).collect()
+        }
+    }
+}
+
+/// Cells of a map that are solid together, from the map's corner.
+#[derive(Clone, Debug)]
+pub(crate) struct Area {
+    /// The box around them.
+    pub rect: Rect,
+    /// Their corners, if they aren't that box.
+    pub corners: Vec<Vec2>,
+}
+
+impl Area {
+    /// The cells `[x, y, width, height]` that [`merge_shaped`] gave.
+    pub fn new(shape: TileShape, [x, y, w, h]: [u32; 4], size: Vec2) -> Self {
+        if shape.is_square() {
+            return Self {
+                rect: cell_rect([x, y, w, h], size),
+                corners: Vec::new(),
+            };
+        }
+        let corners: Vec<Vec2> = if shape == TileShape::Isometric {
+            // Where the lines between cells meet: the top corners of cells.
+            let at = |x: u32, y: u32| shape.corner(IVec2::new(x as i32, y as i32), size) + Vec2::new(size.x * 0.5, 0.0);
+            vec![at(x, y), at(x + w, y), at(x + w, y + h), at(x, y + h)]
+        } else {
+            let corner = shape.corner(IVec2::new(x as i32, y as i32), size);
+            shape.outline(size).map(|at| corner + at).collect()
+        };
+        let min = corners.iter().fold(Vec2::MAX, |a, b| a.min(*b));
+        let max = corners.iter().fold(Vec2::MIN, |a, b| a.max(*b));
+        Self {
+            rect: Rect { min, max },
+            corners,
+        }
+    }
+
+    /// The same `by` further on.
+    pub fn moved(mut self, by: Vec2) -> Self {
+        self.rect.min += by;
+        self.rect.max += by;
+        self.corners.iter_mut().for_each(|corner| *corner += by);
+        self
+    }
+
+    /// A fixed body covering it, relative to `position`.
+    #[cfg(feature = "physics")]
+    pub fn body(
+        &self,
+        position: Vec2,
+    ) -> (
+        crate::d2::Transform,
+        crate::physics::RigidBody,
+        crate::physics::Collider,
+    ) {
+        let (transform, body, rect) = rect_body(position, self.rect);
+        if self.corners.is_empty() {
+            return (transform, body, rect);
+        }
+        let middle = self.rect.center();
+        let corners: Vec<Vec2> = self.corners.iter().map(|corner| *corner - middle).collect();
+        (transform, body, crate::physics::Collider::polygon(&corners))
+    }
+}
+
 impl TileMap {
     /// Rectangles covering every tile `solid` picks (by tile value), merged
     /// into as few as practical, relative to the map's top-left corner in
     /// world units. For your own collision, or for physics with
     #[cfg_attr(feature = "physics", doc = " [`colliders`](Self::colliders).")]
     #[cfg_attr(not(feature = "physics"), doc = " `colliders`.")]
+    ///
+    /// On isometric and hexagonal maps they are the boxes around the cells;
+    /// the colliders have the cells' own shape.
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -64,18 +148,24 @@ impl TileMap {
     /// ```
     #[must_use]
     pub fn solid_rects(&self, solid: impl Fn(u16) -> bool) -> Vec<Rect> {
+        self.areas(solid, false).into_iter().map(|area| area.rect).collect()
+    }
+
+    /// The areas of the tiles `picked` picks, or those of each row of them.
+    fn areas(&self, picked: impl Fn(u16) -> bool, rows: bool) -> Vec<Area> {
         let w = self.size.x;
-        let ts = self.tile_size;
-        let cells = merge_cells(w, self.size.y, |x, y| {
+        let cells = merge_shaped(self.shape, self.size.into(), rows, |x, y| {
             let t = self.tiles[(y * w + x) as usize];
-            t != TileMap::EMPTY && solid(t)
+            t != TileMap::EMPTY && picked(t)
         });
-        cells.into_iter().map(|c| cell_rect(c, ts)).collect()
+        let area = |cells| Area::new(self.shape, cells, self.tile_size);
+        cells.into_iter().map(area).collect()
     }
 
     /// Fixed physics bodies for the tiles `solid` picks, merged into few
     /// rectangles ([`solid_rects`](Self::solid_rects)), for a map whose
-    /// entity is at `position`. Spawn them; despawn them to take the
+    /// entity is at `position`; polygons on isometric and hexagonal maps.
+    /// Spawn them; despawn them to take the
     /// collision away. Feature `physics`.
     ///
     /// ```
@@ -96,9 +186,9 @@ impl TileMap {
         crate::physics::RigidBody,
         crate::physics::Collider,
     )> {
-        self.solid_rects(solid)
-            .into_iter()
-            .map(|r| rect_body(position, r))
+        self.areas(solid, false)
+            .iter()
+            .map(|area| area.body(position))
             .collect()
     }
 
@@ -125,14 +215,10 @@ impl TileMap {
         crate::physics::RigidBody,
         crate::physics::Collider,
     )> {
-        let w = self.size.x;
-        let rows = merge_rows(w, self.size.y, |x, y| {
-            let t = self.tiles[(y * w + x) as usize];
-            t != TileMap::EMPTY && ledge(t)
-        });
-        rows.into_iter()
-            .map(|c| {
-                let (transform, body, collider) = rect_body(position, cell_rect(c, self.tile_size));
+        self.areas(ledge, true)
+            .iter()
+            .map(|area| {
+                let (transform, body, collider) = area.body(position);
                 (transform, body, collider.one_way(Vec2::NEG_Y))
             })
             .collect()

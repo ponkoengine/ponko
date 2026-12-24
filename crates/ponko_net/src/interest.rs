@@ -38,7 +38,6 @@ pub struct InterestTier {
 /// assert_eq!(c.hysteresis, 5.0);
 /// ```
 #[derive(Clone, Debug, PartialEq)]
-#[non_exhaustive]
 pub struct InterestConfig {
     /// 1 to [`MAX_INTEREST_TIERS`] rings with increasing radii.
     pub tiers: Vec<InterestTier>,

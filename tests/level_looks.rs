@@ -144,7 +144,7 @@ fn looks_fade_and_code_may_step_in() {
                 "the camera is there at once"
             );
         })
-        .system(move |ctx| {
+        .system(move |ctx: &mut Ctx| {
             frame += 1;
             let sun = ctx.scene3d.lighting.sun_intensity;
             match frame {
@@ -255,7 +255,7 @@ fn the_follow_camera_stays_in_the_level() {
             ctx.world
                 .spawn((ponko::d2::Transform::at(vec2(20.0, 100.0)), ponko::camera::CameraTarget));
         })
-        .system(|ctx| assert_eq!(ctx.camera.visible_rect().min, Vec2::ZERO, "it stops at the edge"))
+        .system(|ctx: &mut Ctx| assert_eq!(ctx.camera.visible_rect().min, Vec2::ZERO, "it stops at the edge"))
         .run_headless(3);
 }
 

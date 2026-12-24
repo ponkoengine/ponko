@@ -753,6 +753,31 @@ fn a_character_cannot_walk_up_a_60_degree_slope() {
 }
 
 #[test]
+fn a_character_walks_up_the_stairs_of_a_house() {
+    // Rise and tread of a common stair, of a comfortable one and of a steep
+    // old one, in metres.
+    for (rise, tread) in [(0.18, 0.28), (0.15, 0.32), (0.2, 0.25)] {
+        let (p, c) = walk(vec3(-2.0, 0.05, 0.0), 2.0, 300, move |ctx| {
+            ctx.world.spawn(floor());
+            for step in 0..12_u8 {
+                let (from, top) = (f32::from(step) * tread, (f32::from(step) + 1.0) * rise);
+                ctx.world.spawn((
+                    Transform3D::at(vec3(from + 10.0, top * 0.5, 0.0)),
+                    RigidBody3D::fixed(),
+                    Collider3D::cuboid(vec3(20.0, top, 10.0)),
+                ));
+            }
+        });
+        let top = 12.0 * rise;
+        assert!(
+            (p.y - top).abs() < 0.05,
+            "{rise} m by {tread} m: at {p}, the top is {top} m up"
+        );
+        assert!(c.grounded);
+    }
+}
+
+#[test]
 fn a_character_steps_up_a_30_cm_step() {
     let (p, c) = walk(vec3(-2.0, 0.05, 0.0), 2.0, 150, |ctx| {
         ctx.world.spawn(floor());

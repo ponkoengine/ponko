@@ -27,7 +27,6 @@ use super::MeshData;
 /// build on one fast laptop core), and memory for a copy of the corners:
 /// do it while loading, or offline with `ponko cook`'s `"lods"` setting.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct SimplifyOptions {
     /// The fraction of the triangles to keep, 0 to 1. The simplifier stops
     /// short of it where going on would move the surface more than

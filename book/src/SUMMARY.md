@@ -146,6 +146,7 @@
 
 - [A complete game, packaged](packaging.md)
   - [Shipping on Steam](steam.md)
+- [Ready for the Steam Deck and phones](devices.md)
 - [Crash reports](crash-reports.md)
 - [Problem reports](problem-reports.md)
 - [Web builds: games in the browser](web.md)

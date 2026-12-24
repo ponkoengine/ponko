@@ -62,6 +62,24 @@ query and read while changing the world (as above). C++ `ctx.send` works
 inside `world().each` but not `each_par`, which runs on many threads:
 collect there, then send.
 
+What `read` returns is still in `ctx.events`, so inside the loop you can use
+`ctx.world` or `ctx.audio`, but not hand the whole `ctx` to a function. Take a
+copy first, with `Clone` derived for the event:
+
+```rust
+# use ponko::prelude::*;
+#[derive(Clone)]
+struct Died(Vec2);
+
+fn on_death(ctx: &mut Ctx) {
+    for died in ctx.events.read::<Died>().to_vec() {
+        explode(ctx, died.0);
+    }
+}
+# fn explode(_: &mut Ctx, _: Vec2) {}
+# Game::new("t", 1, 1).sim_system(on_death).run_headless(1);
+```
+
 ## Tools and agents see events
 
 Reflect an event type and the [control endpoint](control.md) and the

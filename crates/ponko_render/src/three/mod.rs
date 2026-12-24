@@ -78,6 +78,10 @@ pub use crowd::{
 };
 #[doc(hidden)]
 pub mod lod;
+#[cfg(all(feature = "mesh-simplify", not(target_arch = "wasm32")))]
+mod simplify;
+#[cfg(all(feature = "mesh-simplify", not(target_arch = "wasm32")))]
+pub use simplify::{SimplifiedMesh, SimplifyOptions};
 #[doc(hidden)]
 pub mod occlusion;
 pub use gi::GlobalIllumination;
@@ -478,7 +482,6 @@ pub enum InFront {
 ///
 /// New fields may be added in any release: start from [`Default`].
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
-#[non_exhaustive]
 pub struct MaterialInputs {
     /// Twelve additional vectors, read as `custom_extra[0]` through `[11]`.
     pub values: [Vec4; 12],
@@ -688,7 +691,6 @@ pub struct MaterialDesc {
 /// assert_eq!(scrolled.apply(vec2(0.25, 0.25)), vec2(0.75, 0.25));
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct TextureTransform {
     /// Added to the coordinates last.
     pub offset: Vec2,
@@ -1641,7 +1643,6 @@ pub(crate) fn linear_depth(depth: f32, near: f32, far: f32) -> f32 {
 /// unchanged. Fewer cascades, a smaller resolution and `shadows: false` are
 /// the ways to spend less.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct Lighting {
     /// The way the sunlight travels (from the sun towards the ground).
     pub sun_direction: Vec3,

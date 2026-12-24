@@ -354,14 +354,14 @@ impl Occluder2D {
     /// Makes it the outline of the cells of a grid `size` big that `picked`
     /// picks by their number, row by row: one edge along every side where a
     /// picked one meets another or the grid's border, merged into long runs.
-    /// `cell` is the size of one.
+    /// `at` is where the lines between cells meet, by column and row.
     #[doc(hidden)]
-    pub fn outline_cells(&mut self, size: glam::UVec2, cell: Vec2, picked: impl Fn(usize) -> bool) {
+    pub fn outline_cells(&mut self, size: glam::UVec2, at: impl Fn(Vec2) -> Vec2, picked: impl Fn(usize) -> bool) {
         let (w, h) = (i64::from(size.x), i64::from(size.y));
         let is = |x: i64, y: i64| x >= 0 && y >= 0 && x < w && y < h && picked((y * w + x) as usize);
         let edges = &mut self.edges;
         edges.clear();
-        let at = |x: i64, y: i64| Vec2::new(x as f32, y as f32) * cell;
+        let at = |x: i64, y: i64| at(Vec2::new(x as f32, y as f32));
         // Horizontal sides: tops run left to right, bottoms right to left
         // (outside on the left of each edge).
         for y in 0..=h {
@@ -410,6 +410,14 @@ impl Occluder2D {
             }
         }
         self.reach = Self::reach_of(edges);
+    }
+
+    /// Makes it these `edges`, each with the outside on its left.
+    #[doc(hidden)]
+    pub fn set_edges(&mut self, edges: impl Iterator<Item = [Vec2; 2]>) {
+        self.edges.clear();
+        self.edges.extend(edges);
+        self.reach = Self::reach_of(&self.edges);
     }
 }
 

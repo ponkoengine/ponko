@@ -196,7 +196,6 @@ use crate::draw_space::DrawSpace;
 /// draw call, so alternating blend modes or materials between sprites ends a
 /// batch and costs another draw call; rotation, scale, tint and pivot are free.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct DrawParams {
     /// Size multiplier. Negative values flip the sprite. Default `(1, 1)`.
     pub scale: Vec2,

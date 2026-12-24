@@ -71,12 +71,8 @@ mod far_cells;
 mod far_terrain;
 mod ground_entity;
 pub(crate) use ground_entity::{GroundVersions, Owned};
-pub(crate) mod large_terrain;
-#[cfg(all(feature = "mesh-simplify", not(target_arch = "wasm32")))]
-mod simplify;
-#[cfg(all(feature = "mesh-simplify", not(target_arch = "wasm32")))]
-pub use simplify::{SimplifiedMesh, SimplifyOptions};
 mod icon;
+pub(crate) mod large_terrain;
 mod settings;
 mod shader_status;
 mod sky_shader;

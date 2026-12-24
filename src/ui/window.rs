@@ -56,7 +56,6 @@ const BOTTOM: u8 = 8;
 /// assert!(options.resizable && !options.closable);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct UiWindowOptions {
     /// Where its top left starts. Default (32, 32).
     pub position: Vec2,
@@ -169,7 +168,6 @@ impl UiWindowOptions {
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
-#[non_exhaustive]
 pub struct UiWindowLayout {
     /// Its top left, in UI units from its parent's top left.
     pub position: Vec2,

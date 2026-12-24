@@ -193,6 +193,9 @@ impl Ctx {
         if self.net.is_resimulating() {
             return; // it was said the first time
         }
+        if self.sequences.in_skipped {
+            return; // nobody heard it
+        }
         let caption = caption.into();
         let lines = &mut self.captions.lines;
         let same = |line: &Line| line.caption.text == caption.text && line.caption.speaker == caption.speaker;
@@ -238,8 +241,10 @@ impl Ctx {
 
     fn show_captions(&mut self) {
         let mut captions = std::mem::take(&mut self.captions);
+        // They are read at the player's pace, not at the game's speed. Paused,
+        // only the ticks count that a tool or a debug key steps.
         let dt = if self.time.is_paused() {
-            0.0
+            self.time.game_dt()
         } else {
             self.time.frame_dt()
         };
