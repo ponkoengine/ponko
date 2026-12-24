@@ -152,6 +152,7 @@ pub mod color;
 pub(crate) mod compressed;
 pub mod console;
 mod control;
+pub use control::features;
 pub mod crash;
 mod ctx;
 pub mod debug;

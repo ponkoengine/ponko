@@ -2373,6 +2373,18 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
     })
 }
 
+/// The engine's Cargo features this build has, for a bug report or a test's
+/// record of what it ran.
+///
+/// ```
+/// let features: Vec<&str> = ponko::features().collect();
+/// assert_eq!(features.contains(&"window"), cfg!(feature = "window"));
+/// ```
+pub fn features() -> impl Iterator<Item = &'static str> {
+    let built = |(name, on): &(&'static str, bool)| on.then_some(*name);
+    capabilities::FEATURES.iter().filter_map(built)
+}
+
 /// Methods that write files below the game's folder: the fuzz target runs
 /// them in a folder of its own, the unit test leaves them out.
 #[cfg(any(test, fuzzing))]
