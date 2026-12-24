@@ -605,7 +605,7 @@ pub(crate) fn gids(layer: &Value, data: &Value, path: &str) -> Result<Vec<u32>, 
 }
 
 /// Inherited from groups: offset, parallax, opacity, tint, visibility and
-/// what says how it collides.
+/// what says how it collides and is sorted.
 #[derive(Clone)]
 struct Inherited {
     offset: Vec2,
@@ -613,11 +613,11 @@ struct Inherited {
     opacity: f32,
     tint: Color,
     visible: bool,
-    collides: Properties,
+    passed_on: Properties,
 }
 
 /// The properties of a layer that its group may set for it.
-const COLLIDES: [&str; 4] = ["solid", "collides", "one_way", "collision_layer"];
+const PASSED_ON: [&str; 5] = ["solid", "collides", "one_way", "collision_layer", "y_sort"];
 
 struct MapReader<'r, 'a> {
     path: String,
@@ -631,7 +631,7 @@ impl MapReader<'_, '_> {
     fn layers(&mut self, list: &[Value], parent: &Inherited) -> Result<(), Error> {
         for l in list {
             let mut properties = props_of(l);
-            for (name, value) in &parent.collides.0 {
+            for (name, value) in &parent.passed_on.0 {
                 properties.0.entry(name.clone()).or_insert_with(|| value.clone());
             }
             let tint = l
@@ -651,8 +651,8 @@ impl MapReader<'_, '_> {
                     parent.tint.a * tint.a,
                 ),
                 visible: parent.visible && flag(l, "visible", true),
-                collides: Properties(
-                    COLLIDES
+                passed_on: Properties(
+                    PASSED_ON
                         .into_iter()
                         .filter_map(|name| Some((name.to_string(), properties.0.get(name)?.clone())))
                         .collect(),
@@ -987,7 +987,7 @@ fn read_map(map: &Value, path: &str, reader: &mut Reader) -> Result<Level, Error
             opacity: 1.0,
             tint: Color::WHITE,
             visible: true,
-            collides: Properties::default(),
+            passed_on: Properties::default(),
         },
     )?;
     let (layers, tilesets) = (r.layers, r.sets.tilesets);

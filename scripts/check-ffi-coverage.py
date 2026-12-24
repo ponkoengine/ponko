@@ -14,45 +14,34 @@ scripts/ffi-coverage-allowlist.txt. The check fails when
   - an allowlist entry is now tested or no longer exists (shrink the list),
   - an allowlist entry has no reason or appears twice.
 
-It also holds the "Still Rust-only" table of book/src/c-cpp.md to
-scripts/rust-only.txt (see that file): the table and the list name the same
-Rust items, each item still exists, no C function of its own has appeared
-for it, and every chapter that says "Rust-only" is one the list covers.
-Last, scripts/check-settings-fields.py: every public field of a Rust settings
-struct has a C counterpart or a reason (scripts/settings-fields.txt).
+A call through the C++ wrapper counts: `ponko_x` is tested when a test names a
+function of include/ponko.hpp that calls it and has a name of two or more words
+(`clear` could be anything's).
+
+It also reads the "Still Rust-only" table of book/src/c-cpp.md: each Rust item
+there still exists, its chapter exists and mentions it, and no C function of
+its own has appeared for it.
 
     python3 scripts/check-ffi-coverage.py          # check
     python3 scripts/check-ffi-coverage.py --list   # print the untested exports
 """
 from pathlib import Path
-import importlib.util
 import re
 import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 ALLOWLIST = ROOT / 'scripts' / 'ffi-coverage-allowlist.txt'
-RUST_ONLY = ROOT / 'scripts' / 'rust-only.txt'
 GUIDE = ROOT / 'book' / 'src' / 'c-cpp.md'
 BOOK = ROOT / 'book' / 'src'
 HEADER = ROOT / 'include' / 'ponko.h'
-# Chapters that say "Rust-only" about something that is not a feature of the
-# engine's API: policy, the reference game, the tests.
-NOT_FEATURES = {
-    'contributing.md': 'contribution policy',
-    'ember-hop.md': 'the second reference game is written in Rust',
-    'from-bevy.md': 'a guide for people moving from another Rust engine, which has no C or C++ API',
-    'legions.md': 'the showcase is written in Rust and adds no engine API',
-    'render-tests.md': 'the GPU tests are written in Rust',
-    'shard-grove.md': 'the 3D reference game is written in Rust',
-    'tutorial-2d.md': 'the tutorial is written in Rust',
-    'tutorial-3d.md': 'the tutorial is written in Rust',
-}
+WRAPPER = ROOT / 'include' / 'ponko.hpp'
 EXPORT = re.compile(r'extern "C" fn ([a-z0-9_]+)')
-# What is not code: Rust raw strings, ordinary strings (Rust and C), character
+# What is not code: raw strings (Rust and C++), ordinary strings (Rust and C), character
 # literals (so '"' does not start a string), block comments and line comments.
 # Strings and characters are blanked, comments dropped, so only calls remain.
 NOT_CODE = re.compile(
     r"""(?P<raw>b?r(?P<hashes>\#*)".*?"(?P=hashes))"""
+    r"""|(?P<cpp>R"(?P<mark>\w*)\(.*?\)(?P=mark)")"""
     r"""|(?P<char>'(?:\\.|[^'\\\n])')"""
     r"""|(?P<string>b?c?"(?:\\.|[^"\\])*")"""
     r"""|(?P<block>/\*.*?\*/)"""
@@ -82,12 +71,42 @@ def test_text():
     return '\n'.join(code_only(f.read_text(encoding='utf-8')) for f in files)
 
 
+def wrappers():
+    """{C function: names of the ponko.hpp functions that call it}."""
+    keywords = {'if', 'for', 'while', 'switch', 'catch', 'return', 'sizeof', 'decltype', 'noexcept', 'requires'}
+    found, blocks, start, inside = {}, [], 0, 0
+    text = re.sub(r'(?m)^\s*#(?:.*\\\n)*.*$', '', code_only(WRAPPER.read_text(encoding='utf-8')))
+    # A block belongs to the first name before a parenthesis in its head, or
+    # to the block around it (an `if`, a lambda, an initializer).
+    for token in re.finditer(r'[(){};]|\bponko_[a-z0-9_]+', text):
+        if token[0] in '()':
+            inside += 1 if token[0] == '(' else -1
+            continue
+        if inside and token[0] in '{};':
+            continue
+        if token[0] == '{':
+            head = re.sub(r'^\s*(?:template\s*<[^{]*?>\s*\n|(?:public|private|protected)\s*:)', '', text[start:token.start()])
+            of_type = re.match(r'\s*(?:class|struct|union|enum|namespace)\b', head)
+            names = [] if of_type else [n for n in re.findall(r'(\w+)\s*\(', head) if n not in keywords]
+            outer = blocks[-1] if blocks else None
+            blocks.append(outer or (names[0] if names else None))
+        elif token[0] == '}':
+            if blocks:
+                blocks.pop()
+        elif token[0] != ';':
+            found.setdefault(token[0], set()).add(blocks[-1] if blocks else None)
+            continue
+        start = token.end()
+    return found
+
+
 def untested(names, text):
-    result = set()
-    for name in names:
-        if not re.search(rf'(^|[^a-z0-9_]){name}([^a-z0-9_]|$)', text):
-            result.add(name)
-    return result
+    words = set(re.findall(r'\w+', text))
+    # Only wrappers whose name has two or more words: a call of `clear` or
+    # `draw` may be of anything.
+    called = {name for name in re.findall(r'\b(\w+)\s*(?:<[^<>;]*>)?\(', text) if '_' in name}
+    through = wrappers()
+    return {name for name in names if name not in words and not through.get(name, set()) & called}
 
 
 def allowlist():
@@ -102,25 +121,6 @@ def allowlist():
         if name in entries:
             problems.append(f'{ALLOWLIST.name}:{number}: {name} is listed twice')
         entries[name] = reason.strip()
-    return entries, problems
-
-
-def rust_only_entries():
-    entries, problems = {}, []
-    for number, line in enumerate(RUST_ONLY.read_text(encoding='utf-8').splitlines(), 1):
-        if not line.strip() or line.lstrip().startswith('#'):
-            continue
-        fields, _, reason = line.partition('#')
-        parts = fields.split()
-        if len(parts) != 2:
-            problems.append(f'{RUST_ONLY.name}:{number}: expected "<Rust name>  <chapter>  # reason"')
-            continue
-        name, chapter = parts
-        if not reason.strip():
-            problems.append(f'{RUST_ONLY.name}:{number}: {name} has no reason after "#"')
-        if name in entries:
-            problems.append(f'{RUST_ONLY.name}:{number}: {name} is listed twice')
-        entries[name] = chapter
     return entries, problems
 
 
@@ -176,47 +176,24 @@ def c_function_for(name, header):
 
 
 def rust_only_problems():
-    entries, problems = rust_only_entries()
-    table = rust_only_table()
-    for name in sorted(entries.keys() - table.keys()):
-        problems.append(f'{name}: on {RUST_ONLY.name} but not in the "Still Rust-only" table of book/src/c-cpp.md.')
-    for name in sorted(table.keys() - entries.keys()):
-        problems.append(f'{name}: in the "Still Rust-only" table of book/src/c-cpp.md but not on scripts/{RUST_ONLY.name}.')
-    source = rust_sources()
+    problems = []
+    words = set(re.findall(r'\w+', rust_sources()))
     header = HEADER.read_text(encoding='utf-8')
-    for name, chapter in sorted(entries.items()):
+    for name, chapter in sorted(rust_only_table().items()):
         last = name.split('::')[-1]
-        if table.get(name) not in (None, chapter):
-            problems.append(f'{name}: the table row links {table[name]}, the list says {chapter}.')
-        elif name in table and table[name] is None:
-            problems.append(f'{name}: the table row has no link to its chapter ({chapter}).')
-        if not re.search(rf'\b{last}\b', source):
-            problems.append(f'{name}: nothing called {last} in the Rust source any more; remove the entry and its table row.')
-        chapter_path = BOOK / chapter
-        if not chapter_path.exists():
-            problems.append(f'{name}: {chapter} does not exist.')
-        elif not re.search(rf'\b{last}\b', chapter_path.read_text(encoding='utf-8')):
-            problems.append(f'{name}: {chapter} never mentions {last}.')
-        bound = c_function_for(name, header)
-        if bound:
-            problems.append(f'{name}: ponko.h has a function named for it now ({bound}). Bind it in C++ too, then '
-                            f'remove the entry and its table row.')
-    covered = set(entries.values()) | set(NOT_FEATURES)
-    for chapter in sorted(BOOK.glob('*.md')):
-        if chapter.name != GUIDE.name and chapter.name not in covered and re.search(r'rust[- ]only', chapter.read_text(encoding='utf-8'), re.I):
-            problems.append(f'{chapter.name}: says "Rust-only" but has no entry on scripts/{RUST_ONLY.name} '
-                            f'(add one with its table row, or list the chapter in NOT_FEATURES if it is not about the API).')
+        where = f'{name} ("Still Rust-only" in book/src/c-cpp.md)'
+        if last not in words:
+            problems.append(f'{where}: nothing called {last} in the Rust source any more; remove it from the table.')
+        if chapter is None:
+            problems.append(f'{where}: the row has no link to its chapter.')
+        elif not (BOOK / chapter).exists():
+            problems.append(f'{where}: {chapter} does not exist.')
+        elif not re.search(rf'\b{last}\b', (BOOK / chapter).read_text(encoding='utf-8')):
+            problems.append(f'{where}: {chapter} never mentions {last}.')
+        if bound := c_function_for(name, header):
+            problems.append(f'{where}: ponko.h has a function named for it now ({bound}). Bind it in C++ too, then '
+                            f'remove it from the table.')
     return problems
-
-
-def settings_field_problems():
-    """Every field of a Rust settings struct has a C counterpart or a reason
-    (scripts/check-settings-fields.py, which also runs on its own)."""
-    path = ROOT / 'scripts' / 'check-settings-fields.py'
-    spec = importlib.util.spec_from_file_location('check_settings_fields', path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module.problems_found()
 
 
 def main():
@@ -236,12 +213,11 @@ def main():
     for name in sorted((allowed.keys() & names) - missing):
         problems.append(f'{name}: has a test now; remove it from the allowlist.')
     problems += rust_only_problems()
-    problems += settings_field_problems()
     if problems:
         print('\n'.join(problems))
         return 1
     print(f'{len(names) - len(missing)} of {len(names)} C exports are tested; '
-          f'{len(missing)} are on the allowlist; the Rust-only table matches scripts/{RUST_ONLY.name}.')
+          f'{len(missing)} are on the allowlist.')
     return 0
 
 

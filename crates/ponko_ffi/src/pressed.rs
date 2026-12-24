@@ -53,18 +53,23 @@ pub(crate) fn describe(pressed: PressedInput) -> Option<PonkoActionBinding> {
             first: crate::touch::gesture_to_c(g),
             ..blank
         },
+        PressedInput::Button(ButtonBinding::Wheel(step)) => PonkoActionBinding {
+            kind: PonkoActionSource::PONKO_ACTION_WHEEL as u32,
+            first: step as u32,
+            ..blank
+        },
         // A press kind this ABI version cannot describe is left out.
         _ => return None,
     })
 }
 
-/// Lists every key, mouse button, gamepad button, gamepad axis and touch
+/// Lists every key, mouse button, step of the wheel, gamepad button, gamepad axis and touch
 /// gesture that went down this frame (Rust's `ctx.input.pressed_this_frame()`), as
-/// `PonkoActionBinding`s: kinds `PONKO_ACTION_KEY`, `PONKO_ACTION_MOUSE`,
+/// `PonkoActionBinding`s: kinds `PONKO_ACTION_KEY`, `PONKO_ACTION_MOUSE`, `PONKO_ACTION_WHEEL`,
 /// `PONKO_ACTION_GAMEPAD_BUTTON`, `PONKO_ACTION_GAMEPAD_AXIS` (with the
 /// default deadzone) and `PONKO_ACTION_GESTURE`, ready for
 /// `ponko_action_map_set` (kind 0 for the buttons and gestures, 1 for the
-/// axis). Order: keys, mouse buttons, each gamepad slot's buttons, axes,
+/// axis). Order: keys, mouse buttons, wheel steps, each gamepad slot's buttons, axes,
 /// then gestures; the same every run.
 ///
 /// `axis_threshold` is how far a stick or trigger must move to count, in

@@ -6,7 +6,7 @@ use crate::types::{PonkoVec2, to_c};
 use crate::{Failure, PonkoCtx, PonkoStatus, boundary, engine_error, invalid, invalid_owned};
 use ponko::actions::InputEvent;
 use ponko::input::Gamepad;
-use ponko::input::GamepadStick;
+use ponko::input::{GamepadStick, WheelAxis, WheelStep};
 use ponko::prelude::{Action, ActionId, ActionMap, Axis2Binding, AxisBinding, ButtonBinding, GamepadSelector};
 use std::ffi::{CStr, c_char};
 
@@ -55,6 +55,13 @@ pub enum PonkoActionSource {
     PONKO_ACTION_GAMEPAD_BUTTONS = 10,
     /// Vector gamepad buttons, such as the d-pad (`first..fourth` = left, right, up, down).
     PONKO_ACTION_GAMEPAD_BUTTONS2 = 11,
+    /// Digital step of the mouse's wheel (`first` = 0 up, 1 down, 2 left, 3 right).
+    PONKO_ACTION_WHEEL = 12,
+    /// Scalar steps the wheel turned (`first` = 0 up and down, 1 across; `deadzone` = scale, 0 means 1).
+    PONKO_ACTION_WHEEL_AXIS = 13,
+    /// Vector mouse movement as a stick's speed (`first` = 1 to invert x, `second` = 1 to invert y;
+    /// `deadzone` = scale, 0 means 1).
+    PONKO_ACTION_MOUSE_MOTION = 14,
 }
 
 /// One source: initialize unused fields to zero. `pad` is a controller slot.
@@ -78,7 +85,7 @@ pub struct PonkoActionBinding {
     pub third: u32,
     /// Fourth source parameter.
     pub fourth: u32,
-    /// Gamepad deadzone in `0..1`; for gesture amounts and drags, the scale.
+    /// Gamepad deadzone in `0..1`; for gesture amounts, drags, the wheel and mouse movement, the scale.
     pub deadzone: f32,
 }
 
@@ -130,6 +137,16 @@ pub(crate) fn pads_to_c(pads: GamepadSelector) -> Option<u32> {
         GamepadSelector::Slot(pad) => Some(pad.slot() as u32),
         _ => None,
     }
+}
+/// A step of the wheel, in Rust's order.
+pub(crate) fn wheel_step(value: u32) -> Result<WheelStep, Failure> {
+    Ok(match value {
+        0 => WheelStep::Up,
+        1 => WheelStep::Down,
+        2 => WheelStep::Left,
+        3 => WheelStep::Right,
+        _ => return Err(invalid("unknown wheel step")),
+    })
 }
 pub(crate) fn key(value: u32) -> Result<ponko::prelude::Key, Failure> {
     key_from_c(value).ok_or_else(|| invalid("unknown key"))
@@ -274,6 +291,20 @@ pub(crate) unsafe fn action_from_c(
                 right: button(b.second)?,
                 up: button(b.third)?,
                 down: button(b.fourth)?,
+            }),
+            (0, 12) => buttons.push(ButtonBinding::Wheel(wheel_step(b.first)?)),
+            (1, 13) => axes.push(AxisBinding::Wheel {
+                axis: match b.first {
+                    0 => WheelAxis::Vertical,
+                    1 => WheelAxis::Horizontal,
+                    _ => return Err(invalid("unknown wheel axis")),
+                },
+                scale: scale_from_c(b.deadzone)?,
+            }),
+            (2, 14) => vectors.push(Axis2Binding::Mouse {
+                scale: scale_from_c(b.deadzone)?,
+                invert_x: b.first != 0,
+                invert_y: b.second != 0,
             }),
             _ => return Err(invalid("source does not match action kind")),
         }

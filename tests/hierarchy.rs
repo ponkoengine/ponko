@@ -365,15 +365,13 @@ fn a_games_own_hook_on_children_runs_next_to_the_hierarchys() {
 #[test]
 fn the_game_keeps_children_lists_for_attachments_added_any_way() {
     let mut ids = None;
-    let world = Game::new("hierarchy", 1, 1)
-        .sim_system(systems::follow_attachments)
-        .run_headless_with(2, |ctx| {
-            let root = ctx.world.spawn((T2::at(vec2(1.0, 0.0)),));
-            let kid = ctx
-                .world
-                .spawn((T2::default(), Attached::to(root).offset(vec2(0.0, 1.0))));
-            ids = Some((root, kid));
-        });
+    let world = Game::new("hierarchy", 1, 1).run_headless_with(2, |ctx| {
+        let root = ctx.world.spawn((T2::at(vec2(1.0, 0.0)),));
+        let kid = ctx
+            .world
+            .spawn((T2::default(), Attached::to(root).offset(vec2(0.0, 1.0))));
+        ids = Some((root, kid));
+    });
     let (root, kid) = ids.unwrap();
     assert_eq!(kids(&world, root), [kid]);
     assert_eq!(at(&world, kid), vec2(1.0, 1.0));
@@ -389,11 +387,9 @@ fn saved_scenes_keep_the_children_order() {
         ids = Some((root, [c, a, b]));
         ctx.save_scene(file.name()).unwrap();
     });
-    let world = Game::new("hierarchy", 1, 1)
-        .sim_system(systems::follow_attachments)
-        .run_headless_with(1, |ctx| {
-            ctx.load_scene(file.name()).unwrap();
-        });
+    let world = Game::new("hierarchy", 1, 1).run_headless_with(1, |ctx| {
+        ctx.load_scene(file.name()).unwrap();
+    });
     let (root, order) = ids.unwrap();
     assert_eq!(kids(&world, root), order);
     assert_eq!(at(&world, order[0]), vec2(13.0, 0.0));
@@ -409,13 +405,11 @@ fn prefabs_with_children_spawn_with_their_children_lists() {
         ctx.save_prefab(root, file.name()).unwrap();
     });
     let mut spawned = Vec::new();
-    let world = Game::new("hierarchy", 1, 1)
-        .sim_system(systems::follow_attachments)
-        .run_headless_with(1, |ctx| {
-            for x in [100.0, 200.0] {
-                spawned.push(ctx.spawn_prefab(file.name(), vec2(x, 0.0)).unwrap());
-            }
-        });
+    let world = Game::new("hierarchy", 1, 1).run_headless_with(1, |ctx| {
+        for x in [100.0, 200.0] {
+            spawned.push(ctx.spawn_prefab(file.name(), vec2(x, 0.0)).unwrap());
+        }
+    });
     for (root, x) in spawned.into_iter().zip([100.0, 200.0]) {
         let order: Vec<f32> = world.descendants(root).map(|e| at(&world, e).x - x).collect();
         // c (13) first, with a (11) under it, then b (12).

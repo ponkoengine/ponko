@@ -1020,7 +1020,6 @@ mod worlds {
             .fixed_hz(hz)
             .physics(vec2(0.0, 400.0))
             .physics3d(vec3(0.0, -9.81, 0.0))
-            .sim_system(ponko::systems::follow_attachments)
     }
 
     fn play(seed: u64, steps: &[u64]) -> Result<(), String> {

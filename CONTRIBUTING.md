@@ -45,7 +45,8 @@ for the check scripts. Per system:
   with C++" workload, which Rust needs for linking.
 - For the C and C++ side only: CMake and a C++17 compiler.
 
-Run `python3 scripts/run-checks.py --quick` for the standard quick checks.
+Run `python3 scripts/run-checks.py --quick` for the quick checks: they compile
+nothing, take seconds and print only what failed.
 The first build compiles every dependency. Later builds only rebuild what
 changed. For behavior changes, add a focused test. In a draft pull request,
 mention any failing checks or points you want help with.
@@ -85,7 +86,6 @@ hardware you do not have, say so; a maintainer runs it before merging.
 |---|---|
 | Docs only (a typo, a README, a guide page) | `mdbook build book` for a guide page; `python3 scripts/check-book-snippets.py` if it has Rust code |
 | A Rust bug fix or feature | `cargo fmt --all --check`, `cargo clippy -p <crate> --all-targets -- -D warnings`, and the tests of the crate you changed (`cargo test -p <crate> --test <file>`), with a new test for the fix |
-| A public API change | The Rust row, then `python3 scripts/api-snapshots.py update` and commit `api/`. A break also needs a migration note ([MAINTAINING.md](MAINTAINING.md#breaking-changes-the-migration-note)) |
 | A cargo feature, or `Cargo.toml` dependencies | [Adding a cargo feature](book/src/contributing.md#adding-a-cargo-feature); for dependencies, `cargo deny` ([Dependency audit](MAINTAINING.md#dependency-audit)) |
 | `unsafe` code, the C API, the C++ wrapper | [Unsafe code](book/src/contributing.md#unsafe-code): the inventory, Miri and the sanitizers; [Testing the C API](book/src/contributing.md#testing-the-c-api) |
 | The renderer | The offscreen GPU tests, with the adapter they ran on and before/after images ([Reproductions and GPU evidence](book/src/contributing.md#reproductions-and-gpu-evidence)) |
@@ -117,14 +117,6 @@ A maintainer aims to reply to new issues and outside pull requests within
 three days, and to review pull requests and answer new discussions within
 a week. If a week passes with no answer, ping on the issue or pull request.
 
-## Changelog fragments
-
-If users will notice your change, add a file `changelog.d/<pr-or-topic>.md`
-with a `### Added`, `### Changed` or `### Fixed` section of `- ` bullets.
-Do not edit `CHANGELOG.md`: the release folds the fragments in.
-[changelog.d/README.md](changelog.d/README.md) has the format, and what a
-breaking change needs.
-
 ## Using coding agents
 
 You may use coding agents. You answer for what you submit, as if you had
@@ -154,9 +146,6 @@ This file used to hold the whole reference. The parts moved here:
 | <a id="architecture-proposals"></a>Architecture proposals | [Architecture proposals](book/src/contributing.md#architecture-proposals) |
 | <a id="reproductions-and-gpu-evidence"></a>Reproductions and GPU evidence | [Reproductions and GPU evidence](book/src/contributing.md#reproductions-and-gpu-evidence) |
 | <a id="fuzzing"></a>Fuzzing | [Fuzzing](book/src/contributing.md#fuzzing) |
-| <a id="breaking-changes-the-migration-note"></a>Breaking changes: the migration note | [MAINTAINING.md](MAINTAINING.md#breaking-changes-the-migration-note) |
-| <a id="api-snapshots"></a>API snapshots | [MAINTAINING.md](MAINTAINING.md#api-snapshots) |
-| <a id="semver-checks"></a>Semver checks | [MAINTAINING.md](MAINTAINING.md#semver-checks) |
 | <a id="dependency-audit"></a>Dependency audit | [MAINTAINING.md](MAINTAINING.md#dependency-audit) |
 | <a id="nightly-runs-on-maintainer-machines"></a>Nightly runs on maintainer machines | [MAINTAINING.md](MAINTAINING.md#nightly-runs-on-maintainer-machines) |
 | <a id="releasing"></a>Releasing | [RELEASING.md](RELEASING.md) |

@@ -151,19 +151,21 @@ closes, the mouse is caught again. `ctx.input.mouse_captured()` says which. A
 browser gives the mouse only for a click, so there the first click on the game
 catches it.
 
-How the player likes it is in `ctx.input.look`, for the sliders and switches of an
-options page. It is plain data to save with the rest of the settings:
+How fast it turns, and which way, is up to the player. With [player
+settings](player-settings.md) it is kept with the rest:
 
 ```rust
 use ponko::input::LookSettings;
 
-ctx.input.look = LookSettings {
+ctx.settings.set_look(LookSettings {
     mouse: 1.4,           // 1 is the rig's own speed
     invert_stick_y: true, // the mouse has its own switch
-    ..LookSettings::default()
-};
-ctx.storage.write_json("look.json", &ctx.input.look)?;
+    ..ctx.input.look
+});
 ```
+
+`ctx.input.look` is what holds now: the player's, or the game's own that was put
+there. It is plain data, for a game that saves its settings itself.
 
 A shot moves the view with `rig.kick(up, back_seconds)`: half of it comes back by
 itself, the player brings back the rest.

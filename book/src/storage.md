@@ -9,6 +9,8 @@
 > this release (#500, #528); the level is tested until it lands (#474).
 
 `ctx.storage` keeps the player's own files: settings, progress, save games.
+For volume, language, window and keys there is a shorter way: [one line that
+remembers them](player-settings.md).
 On the desktop they live in the player's data folder; in a web build, in the
 browser's storage. The calls are the same on both, and every write is safe
 against crashes.

@@ -64,13 +64,12 @@ fn build_world(ctx: &mut Ctx) {
     }
 
     // Crates: dynamic, light enough to push.
-    let wood = ctx.gfx.create_material(MaterialDesc::color(Color::hex(0xB07A43)));
-    let crate_mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), wood);
+    let crate_model = ctx.gfx.shape(MeshData::cube(1.0), Color::hex(0xB07A43));
     for i in 0..6 {
         let (x, z) = (-4.0 + i as f32 * 1.5, -6.0);
         ctx.world.spawn((
             Transform::at(vec3(x, height(x, z) + 2.0 + i as f32, z)),
-            Model::new(crate_mesh),
+            crate_model,
             RigidBody::dynamic(),
             Collider::cuboid(Vec3::ONE).density(150.0).friction(0.7),
             Velocity::default(),
@@ -84,10 +83,7 @@ fn build_world(ctx: &mut Ctx) {
     let id = ctx.world.spawn((start, walker, CameraTarget));
     // The engine keeps this camera at the `CameraTarget`'s eyes.
     ctx.world.insert_resource(FirstPersonCamera::default());
-    ctx.world.insert_resource(Player {
-        id,
-        crate_model: Model::new(crate_mesh),
-    });
+    ctx.world.insert_resource(Player { id, crate_model });
 }
 // ANCHOR_END: world
 

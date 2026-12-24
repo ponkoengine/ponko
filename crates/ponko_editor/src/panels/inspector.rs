@@ -244,7 +244,7 @@ struct DraggedSection(String);
 
 impl Panel for Inspector {
     fn ui(&mut self, ui: &mut Ui, editor: &mut Editor) {
-        if live::inspect(ui, editor) {
+        if live::inspect(ui, editor) || crate::menus::inspect(ui, editor) {
             return;
         }
         // While another level is in front, that one is shown.

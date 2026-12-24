@@ -1,7 +1,9 @@
 """Self-tests for the local check runner, using only synthetic jobs."""
 
 import argparse
+import contextlib
 import importlib.util
+import io
 import json
 from pathlib import Path
 import shutil
@@ -101,6 +103,26 @@ class CheckRunnerTests(unittest.TestCase):
                 self.assertEqual(len(matches), 2)
                 self.assertEqual({row["matrix"]["tier"] for row in matches}, {"baseline", "desktop"})
                 self.assertTrue(all(row["reason"] for row in plan if row["job"] != "portable"))
+
+    def test_the_quick_checks_print_only_what_failed(self):
+        def step(name, command, reason=None):
+            return {"name": name, "command": command, "reason": reason, "cwd": ".", "shell": "bash",
+                    "timeout": None, "env": {}, "requires": []}
+        plan = [{"reason": None, "env": {}, "steps": [
+            step("fine", "echo all good"),
+            step("broken", "echo what is wrong; exit 3"),
+            step("no tool", "exit 1", "command cbindgen is not installed"),
+        ]}, {"reason": "excluded", "env": {}, "steps": [step("other job", "exit 1")]}]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = runner.run_quick(plan, runner.ROOT, runner.SYSTEMS[runner.platform.system()])
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL broken", out.getvalue())
+        self.assertIn("    what is wrong", out.getvalue())
+        self.assertIn("SKIP no tool: command cbindgen is not installed", out.getvalue())
+        self.assertIn("1 of 2 quick checks failed", out.getvalue())
+        self.assertNotIn("fine", out.getvalue())
+        self.assertNotIn("other job", out.getvalue())
 
     def test_include_rows_and_matrix_defaults_are_expanded(self):
         matches = [row for row in self.plan("Linux", job=["lint"]) if not row["reason"]]

@@ -1503,7 +1503,7 @@ static void attachments() {
             world.set(root, t);
             if (ctx.sim_tick() == 2) ctx.despawn_later(root);
         })
-        .follow_attachments()
+        .add_builtin(ponko::phase::after_physics, ponko::systems::follow_attachments)
         .sim_system([&](ponko::ctx& ctx) {
             if (ctx.sim_tick() == 1) seen = ctx.world().get<ponko::transform2d>(hand);
         })
@@ -1570,7 +1570,7 @@ static void attachments3d() {
     ponko::entity base = 0, arm = 0;
     ponko::transform3d seen{};
     ponko::game("t", 1, 1)
-        .follow_attachments()
+        .add_builtin(ponko::phase::after_physics, ponko::systems::follow_attachments)
         .sim_system([&](ponko::ctx& ctx) { seen = ctx.world().get<ponko::transform3d>(arm); })
         .run_headless(1, [&](ponko::ctx& ctx) {
             auto world = ctx.world();
@@ -2863,7 +2863,8 @@ static void navigation_carving() {
     ponko::entity box = 0;
     int tick = 0;
     bool cut = false, restored = false;
-    ponko::game("carve", 1, 1).navmesh3d()
+    ponko::game("carve", 1, 1)
+        .add_builtin(ponko::phase::after_physics, ponko::systems::step_navmesh3d)
         .sim_system([&](ponko::ctx& ctx) {
             ++tick;
             auto state = ctx.navmesh_update_carving(1);
@@ -2942,7 +2943,7 @@ static void navigation_save_load() {
 static void navigation() {
     ponko::entity walker = 0;
     std::size_t corners = 0;
-    auto w = ponko::game("nav", 1, 1).navmesh3d().run_headless(600, [&](ponko::ctx& ctx) {
+    auto w = ponko::game("nav", 1, 1).run_headless(600, [&](ponko::ctx& ctx) {
         ponko::nav_sources sources;
         sources.add_mesh(ponko::mesh_data::plane(20), ponko::transform3d_at({0, 0, 0}));
         auto wall = ponko::mesh_data::cube(1);
@@ -6296,7 +6297,8 @@ static void native_parity_round5() {
 
     // The navmesh crowd's counts: one step a tick, every agent it moved.
     ponko::nav_crowd_stats crowd_stats{};
-    ponko::game("c++ nav crowd", 1, 1).fixed_hz(60).navmesh3d()
+    ponko::game("c++ nav crowd", 1, 1).fixed_hz(60)
+        .add_builtin(ponko::phase::after_physics, ponko::systems::step_navmesh3d)
         .sim_system([&](ponko::ctx& ctx) { crowd_stats = ctx.navmesh_crowd_stats(); })
         .run_headless(10, [](ponko::ctx& ctx) {
             throws_kind([&] { ctx.navmesh_crowd_stats(); }, PONKO_ERROR_NOT_FOUND);

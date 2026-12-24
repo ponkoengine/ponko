@@ -2,7 +2,8 @@
 //! per-texture batches. No GPU types here, so it is unit tested directly.
 //!
 //! Ordering rule: higher `z` draws on top; for equal `z`, later draws go on
-//! top (painter's order). Consecutive sprites with the same texture, clip
+//! top (painter's order), and the sprites of entities in the order of their
+//! entities (`order`). Consecutive sprites with the same texture, clip
 //! rectangle, blend mode and material become one instanced draw call.
 //!
 //! Triangle meshes (2D skeletons' parts) go through the same list: each
@@ -13,6 +14,9 @@
 //! lists from the same buffer, in the same order as the sprites around them.
 
 use bytemuck::{Pod, Zeroable};
+
+mod order;
+pub(crate) use order::base_of;
 
 /// One sprite as the GPU sees it (one instance of a 6-vertex quad): 36
 /// bytes, so a million sprites upload 36 MB per frame.
@@ -231,6 +235,8 @@ pub(crate) struct DrawList {
     /// True once a sprite was pushed deeper than the one before it this
     /// frame: the list must be sorted by depth to draw.
     needs_sort: bool,
+    /// The entities behind the sprites, where they decide about the order.
+    entities: order::Entities,
 
     // Scratch space for the sorted path.
     order: Vec<(u32, u32)>,
@@ -817,6 +823,7 @@ impl DrawList {
         self.layers = None;
         self.mask = 0;
         self.needs_sort = false;
+        self.entities.clear();
         self.batches.clear();
         // The lists keep their memory, emptied when used again.
         self.offscreen_live = 0;
@@ -857,6 +864,7 @@ impl DrawList {
     pub fn finish(&mut self) -> (&[SpriteInstance], &[Batch]) {
         self.batches.clear();
 
+        self.needs_sort |= self.entities.any_by_y();
         if !self.needs_sort {
             // Fast path (the common case): every sprite is at the depth of
             // the one before or above it, so submission order is already
@@ -865,10 +873,8 @@ impl DrawList {
             return (&self.instances, &self.batches);
         }
 
-        self.order.clear();
-        self.order
-            .extend(self.zs.iter().enumerate().map(|(i, &z)| (z_key(z), i as u32)));
-        sort_by_depth(&mut self.order, &mut self.spare_order);
+        self.order_by_depth();
+        self.order_by_y();
 
         self.sorted.clear();
         self.sorted
@@ -1149,23 +1155,23 @@ mod tests {
                     clip: None,
                     layers: 1,
                     views: ALL_VIEWS,
+                    mask: 0,
                     material: 0,
                     mesh: false,
                     texture: 1,
                     start: 0,
                     end: 101,
-                    mask: 0,
                 },
                 Batch {
                     clip: None,
                     layers: 1,
                     views: ALL_VIEWS,
+                    mask: 0,
                     material: 0,
                     mesh: false,
                     texture: 2,
                     start: 101,
                     end: n as u32 + 1,
-                    mask: 0,
                 },
             ]
         );
@@ -1328,23 +1334,23 @@ mod tests {
                     clip: None,
                     layers: 1,
                     views: ALL_VIEWS,
+                    mask: 0,
                     material: 0,
                     mesh: false,
                     texture: 1,
                     start: 0,
                     end: 2,
-                    mask: 0,
                 },
                 Batch {
                     clip: None,
                     layers: 1,
                     views: ALL_VIEWS,
+                    mask: 0,
                     material: 0,
                     mesh: false,
                     texture: 2,
                     start: 2,
                     end: 4,
-                    mask: 0,
                 },
             ]
         );
@@ -1368,12 +1374,12 @@ mod tests {
                 clip: None,
                 layers: 1,
                 views: ALL_VIEWS,
+                mask: 0,
                 material: 0,
                 mesh: false,
                 texture: 7,
                 start: 0,
                 end: 1000,
-                mask: 0,
             }]
         );
     }
@@ -1394,34 +1400,34 @@ mod tests {
                     clip: None,
                     layers: 1,
                     views: ALL_VIEWS,
+                    mask: 0,
                     material: 0,
                     mesh: false,
                     texture: 1,
                     start: 0,
                     end: 2,
-                    mask: 0,
                 },
                 Batch {
                     clip: None,
                     layers: 1,
                     views: ALL_VIEWS,
+                    mask: 0,
                     material: 0,
                     mesh: false,
                     texture: 2,
                     start: 2,
                     end: 3,
-                    mask: 0,
                 },
                 Batch {
                     clip: None,
                     layers: 1,
                     views: ALL_VIEWS,
+                    mask: 0,
                     material: 0,
                     mesh: false,
                     texture: 1,
                     start: 3,
                     end: 4,
-                    mask: 0,
                 },
             ]
         );
@@ -1444,23 +1450,23 @@ mod tests {
                     clip: None,
                     layers: 1,
                     views: ALL_VIEWS,
+                    mask: 0,
                     material: 0,
                     mesh: false,
                     texture: 1,
                     start: 0,
                     end: 4,
-                    mask: 0,
                 },
                 Batch {
                     clip: None,
                     layers: 1,
                     views: ALL_VIEWS,
+                    mask: 0,
                     material: 0,
                     mesh: false,
                     texture: 2,
                     start: 4,
                     end: 5,
-                    mask: 0,
                 },
             ]
         );
@@ -1482,12 +1488,12 @@ mod tests {
                 clip: None,
                 layers: 1,
                 views: ALL_VIEWS,
+                mask: 0,
                 material: 0,
                 mesh: false,
                 texture: 3,
                 start: 0,
                 end: 1,
-                mask: 0,
             }]
         );
     }
