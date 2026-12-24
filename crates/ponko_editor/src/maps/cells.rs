@@ -463,10 +463,10 @@ fn sixths(gid: u32) -> i32 {
 fn hexagon(gid: u32, by: i32) -> u32 {
     let sixth = (sixths(gid) + by).rem_euclid(6);
     let mut out = gid & !(FLIP_D | TURN_120);
-    if sixth % 3 & 1 != 0 {
+    if (sixth % 3) & 1 != 0 {
         out |= FLIP_D;
     }
-    if sixth % 3 & 2 != 0 {
+    if (sixth % 3) & 2 != 0 {
         out |= TURN_120;
     }
     // Half a turn is both flips.

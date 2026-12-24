@@ -544,7 +544,7 @@ mod tests {
             chosen: cells.iter().map(|(cell, _)| *cell).collect(),
             ..Painter::default()
         };
-        painter.move_chosen(&mut doc, &one, layer, ivec2(1, 0), false);
+        painter.move_chosen(&mut doc, &one, layer, [IVec2::ZERO, ivec2(1, 0)], false);
         assert_eq!(tiles(&one), [(ivec2(1, 0), 3), (ivec2(2, 0), 4)]);
         assert!(painter.copy(&one, layer));
         doc.undo();

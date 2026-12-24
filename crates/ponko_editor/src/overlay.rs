@@ -175,7 +175,7 @@ pub fn ui(ui: &mut Ui, editor: &mut Editor, name: &str, response: &Response, rec
 
 /// Where the height is kept at which the buttons over the view end.
 pub fn under_bars() -> egui::Id {
-    egui::Id::new("under the bars of the view")
+    egui::Id::unique("under the bars of the view")
 }
 
 /// The way into the prefab that is edited: each step goes back there.
