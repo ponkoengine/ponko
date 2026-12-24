@@ -530,6 +530,15 @@ asks for the [actions](actions.md) by name.
 Keys are bound by their place and shown as they are printed on your keyboard:
 W A S D is Z Q S D on a French one.
 
+## Playing
+
+**Play** (**F5**) starts the game with the level that is open, saved or not. The menu beside it
+has more: from where you look, **from the Beginning** as a player starts it, several players
+at once.
+
+If the game begins with a title menu, one line in its code has Play go straight to the open level:
+[`.play_from(Screen::Playing)`](states.md#a-title-and-play-in-the-editor).
+
 ## The Game tab
 
 ![A game that runs in the Game tab](images/new-editor-game.jpg)

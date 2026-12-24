@@ -1560,6 +1560,7 @@ impl SceneBench {
             || (ctx.scene3d.post.ao_temporal && ctx.scene3d.post.ambient_occlusion.enabled);
         let mut skins = std::mem::take(&mut ctx.gfx.frame3d.skins);
         skins.motion = motion;
+        crate::three::joints::pose_skeletons(&mut ctx.world, &mut skins, &ctx.gfx.assets3d);
         skins.collect(&mut ctx.world, &ctx.gfx.assets3d);
         ctx.collect_views(&skins, None);
         let frame = &mut ctx.gfx.frame3d;

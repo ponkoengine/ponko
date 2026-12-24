@@ -18,7 +18,7 @@
 //!
 //! [`Monitor::variable_refresh`]: crate::window::Monitor::variable_refresh
 
-use crate::window::RefreshRange;
+use super::report::RefreshRange;
 
 /// The variable refresh range of the display behind a winit monitor, if it
 /// reports one.
@@ -215,7 +215,7 @@ mod macos {
     use objc2_06::runtime::{AnyObject, Sel};
     use objc2_06::sel;
 
-    use crate::window::RefreshRange;
+    use super::RefreshRange;
 
     /// The refresh range of an `NSScreen` that varies its refresh.
     pub(super) fn screen_range(screen: *mut c_void) -> Option<RefreshRange> {

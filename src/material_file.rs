@@ -10,10 +10,15 @@ use serde_json::{Map, Value};
 
 use crate::color::Color;
 use crate::error::{Error, ErrorKind};
+use crate::reflect::parts::Part;
+use crate::reflect::{Form, schema_item};
 
 /// What a file says first, to be known as a material.
 pub(crate) const FORMAT: &str = "ponko-material";
 pub(crate) const VERSION: u64 = 1;
+
+::inventory::submit! { Part::File(|| schema_item(FORMAT, None, Some(Form::of::<MaterialFile>()))) }
+
 /// What a material without a colour is: visible in any light.
 const GREY: Color = Color::rgb(0.5, 0.5, 0.5);
 /// How many files may be based on each other in a row.

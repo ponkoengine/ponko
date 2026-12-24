@@ -23,6 +23,8 @@
   `"quit"`; the code asks `ctx.input.action_pressed("quit")`.
 - `assets/levels/main.json`: the level the game starts with, made in the
   editor (`ponko editor`): its entities and their components.
+  The editor's Play starts in the level that is open; a game with a title
+  menu needs `Game::play_from` for that.
 - `assets/`: files the game loads by name (`settings.json` holds the numbers
   to tune).
 

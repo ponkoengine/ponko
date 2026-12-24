@@ -11,11 +11,14 @@ use super::material::{
     model_materials_from_json, model_materials_json,
 };
 use super::names::Names;
+use super::parts::{Part, share};
 use super::{ByFile, add_by_file, asset_shapes, from_json, names_within, to_json};
 
 /// The asset names of meshes loaded from files (`Graphics::load_mesh`), so
 /// models are saved as `"mesh": "tree.glb"`. A resource of the game's world.
 pub(crate) type MeshNames = Names<crate::render::Mesh>;
+
+::inventory::submit! { Part::Shared(share::<MeshNames>) }
 
 /// A [`Model`](crate::render::Model) as JSON: the mesh by its file name.
 #[derive(Serialize, serde::Deserialize)]

@@ -330,7 +330,7 @@ pub(crate) struct Frame3D {
     /// skinned models.
     pub override_base: u32,
     /// `ctx.debug`'s 3D lines this frame (only the main frame has these).
-    pub debug_lines: crate::debug::GpuLines,
+    pub debug_lines: crate::render::line_lists::GpuLines,
     /// Each view's instances, and what they were collected from.
     lists: Lists,
     tracked: Tracked,

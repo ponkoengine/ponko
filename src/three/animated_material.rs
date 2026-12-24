@@ -56,7 +56,7 @@ pub(crate) struct AnimatedMaterial {
 
 /// sRGB from linear, as glTF factors become a [`Color`].
 fn srgb(linear: f32) -> f32 {
-    super::gltf::to_srgb(linear.max(0.0))
+    super::to_srgb(linear.max(0.0))
 }
 
 /// `property`'s value in `desc` (and `factors`), in the components the
@@ -162,13 +162,13 @@ impl Graphics {
     /// into the world's skeletons) on their materials. Nothing to do while
     /// no live clip animates a material and none was animated.
     pub(crate) fn apply_animated_materials(&mut self, world: &mut World) {
-        let assets = &mut self.assets3d;
-        if !any_material_clips() && assets.animated_materials.is_empty() {
+        let files = &mut self.files3d;
+        if !any_material_clips() && files.animated_materials.is_empty() {
             return;
         }
-        let descs = &assets.material_descs;
-        let factors_of = &assets.material_factors;
-        let animated = &mut assets.animated_materials;
+        let descs = &self.assets3d.material_descs;
+        let factors_of = &files.material_factors;
+        let animated = &mut files.animated_materials;
         world.query::<&Skeleton>().for_each(|skeleton| {
             if !skeleton.pose.morphs().keys_materials() {
                 return;
@@ -203,7 +203,7 @@ impl Graphics {
                 set(desc, factors, property, value);
             }
         });
-        let writes = &mut assets.animated_writes;
+        let writes = &mut files.animated_writes;
         writes.clear();
         for state in animated.values_mut() {
             let desc = match state.next.take() {
@@ -219,13 +219,13 @@ impl Graphics {
         // Materials back on their base need no state: none is kept for a
         // game whose clips stopped animating materials.
         animated.retain(|_, s| s.written.is_some());
-        let mut writes = std::mem::take(&mut self.assets3d.animated_writes);
+        let mut writes = std::mem::take(&mut self.files3d.animated_writes);
         for (material, desc) in writes.drain(..) {
             // Out-of-range values were clamped; a description the material
             // still refuses keeps what it had.
             let _ = self.try_update_material(material, desc);
         }
-        self.assets3d.animated_writes = writes;
+        self.files3d.animated_writes = writes;
     }
 }
 
@@ -332,7 +332,7 @@ mod tests {
             ctx.world.get_mut::<Skeleton>(body).unwrap().reset_pose();
             ctx.gfx.apply_animated_materials(&mut ctx.world);
             assert_eq!(desc(ctx).color, red);
-            assert!(ctx.gfx.assets3d.animated_materials.is_empty());
+            assert!(ctx.gfx.files3d.animated_materials.is_empty());
         });
     }
 
@@ -368,7 +368,7 @@ mod tests {
             ctx.world.spawn((skeleton,));
             ctx.free(material);
             ctx.gfx.apply_animated_materials(&mut ctx.world);
-            assert!(ctx.gfx.assets3d.animated_materials.is_empty());
+            assert!(ctx.gfx.files3d.animated_materials.is_empty());
             assert!(!ctx.gfx.assets3d.material_descs.contains_key(&material.id));
         });
     }

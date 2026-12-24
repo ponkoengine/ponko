@@ -46,6 +46,7 @@ mod notes;
 mod particles;
 #[cfg(feature = "3d")]
 mod particles3d;
+pub(crate) mod parts;
 mod save_format;
 pub(crate) mod shape;
 mod skeleton2d;
@@ -114,8 +115,8 @@ pub type JsonValue = Value;
 /// itself, see [`JsonValue`].
 pub type JsonMap = serde_json::Map<String, Value>;
 
-use crate::hierarchy::DrawnPoses;
 use crate::schema::{SchemaSource, schema_json};
+use parts::Part;
 pub(crate) use shape::Form;
 
 /// Why a reflection call failed.
@@ -308,6 +309,8 @@ type SpawnAtFn = Arc<dyn Fn(&mut World, Entity, Value) -> Result<bool, String> +
 
 /// `format` field of world saves.
 const SAVE_FORMAT: &str = "ponko-world";
+/// The `"format"` of a prefab.
+pub(crate) const PREFAB_FORMAT: &str = "ponko-prefab";
 /// Version of the save layout; bumped when it changes incompatibly.
 const SAVE_VERSION: u64 = 1;
 
@@ -1624,24 +1627,28 @@ fn json_schema(world: &World, known: Option<ValueSchema>) -> Value {
 /// `schema` with the game's collision layers listed wherever it takes one.
 pub(crate) fn name_layers(world: &World, mut schema: Value) -> Value {
     #[cfg(any(feature = "physics", feature = "physics3d"))]
-    if let Some(layers) = world.get_resource::<crate::collision::CollisionLayers>() {
-        crate::schema::fill_in_layers(&mut schema, &layers.names().collect::<Vec<_>>());
+    if let Some(layers) = layers(world) {
+        crate::schema::fill_in_layers(&mut schema, &layers.iter().map(|l| l.name.as_str()).collect::<Vec<_>>());
     }
     #[cfg(not(any(feature = "physics", feature = "physics3d")))]
     let _ = (world, &mut schema);
     schema
 }
 
+#[cfg(any(feature = "physics", feature = "physics3d"))]
+fn layers(world: &World) -> Option<Vec<parts::Layer>> {
+    parts::all().find_map(|part| match part {
+        Part::Layers(of) => of(world),
+        _ => None,
+    })
+}
+
 /// The game's collision layers by name, each with those it touches.
 fn touching(world: &World) -> Value {
     #[cfg(any(feature = "physics", feature = "physics3d"))]
-    if let Some(layers) = world.get_resource::<crate::collision::CollisionLayers>() {
-        let touched = |a: &str| layers.names().filter(|b| layers.touch(a, b)).collect::<Vec<_>>();
-        return layers
-            .names()
-            .map(|name| (name.to_string(), json!(touched(name))))
-            .collect::<serde_json::Map<_, _>>()
-            .into();
+    if let Some(layers) = layers(world) {
+        let touches = layers.into_iter().map(|l| (l.name, json!(l.touches)));
+        return touches.collect::<serde_json::Map<_, _>>().into();
     }
     let _ = world;
     json!({})
@@ -1811,22 +1818,20 @@ pub fn component_list(world: &World) -> Value {
                 .map(|r| schema_item(&r.name, reg.resource_schemas.get(&r.name).map(|s| &s.0), r.form)),
         );
     }
-    let material = Some(Form::of::<crate::assets::MaterialFile>());
-    let look = Some(Form::of::<crate::look::LevelLook>());
-    let project = Some(Form::of::<crate::project::ProjectFile>());
+    let mut files: Vec<Value> = (parts::all())
+        .filter_map(|part| match part {
+            Part::File(item) => Some(item()),
+            _ => None,
+        })
+        .collect();
+    files.sort_unstable_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
     let list = json!({
         "format": "ponko-schema",
         "version": 1,
         "components": components,
         "resources": resources,
         "collision_layers": touching(world),
-        "files": [
-            schema_item(crate::material_file::FORMAT, None, material),
-            schema_item(crate::look::FORMAT, None, look),
-            schema_item(crate::ui::FILE_FORMAT, Some(&crate::ui::file_schema()), None),
-            schema_item(crate::ui::THEME_FORMAT, Some(&crate::ui::theme_schema()), None),
-            schema_item(crate::project::FORMAT, None, project),
-        ],
+        "files": files,
     });
     name_layers(world, list)
 }
@@ -1862,7 +1867,7 @@ fn find(world: &World, name: &str) -> Result<Reflected, ReflectError> {
 /// is instead when that is known, and the call that reads it.
 fn not_a_world_save(file: &Value) -> String {
     let what = match &file["format"] {
-        Value::String(f) if f == crate::scene::PREFAB_FORMAT => {
+        Value::String(f) if f == PREFAB_FORMAT => {
             "it is a prefab: spawn it with `ctx.spawn_prefab` instead".to_string()
         }
         Value::String(f) => format!("its \"format\" is {f:?}"),
@@ -1955,8 +1960,13 @@ pub(crate) fn is_reflected(world: &World, name: &str) -> Result<(), ReflectError
 
 /// Checks a world save (a scene) like [`WorldReflect::load`] does before it
 /// changes anything, without loading it: its format, and each entity's
-/// components and each resource after the game's migrations.
-pub(crate) fn check_world_save(world: &World, save: &Value) -> Result<(), ReflectError> {
+/// components and each resource after the game's migrations. `named_by_link`
+/// gives the components that a link to a prefab names.
+pub(crate) fn check_world_save(
+    world: &World,
+    save: &Value,
+    named_by_link: impl Fn(&Value) -> Result<Vec<String>, String>,
+) -> Result<(), ReflectError> {
     let bad = |message: String| ReflectError::BadValue {
         component: "<world>".into(),
         message,
@@ -1973,9 +1983,8 @@ pub(crate) fn check_world_save(world: &World, save: &Value) -> Result<(), Reflec
         for item in list {
             if item.get("prefab").is_some() {
                 // A link changes some fields of a prefab: only names are known here.
-                let entry = crate::scene::PrefabEntry::parse(item).map_err(bad)?;
-                for name in entry.component_names() {
-                    is_reflected(world, name)?;
+                for name in named_by_link(item).map_err(bad)? {
+                    is_reflected(world, &name)?;
                 }
                 continue;
             }
@@ -2046,6 +2055,14 @@ pub(crate) fn entities_to_save(world: &World) -> (Vec<Entity>, HashMap<Component
     let mut left: HashMap<ComponentId, usize> = HashMap::new();
     let mut entities: Vec<Entity> = Vec::new();
     let left_out = world.component_id::<NotSaved>();
+    // Those that another component of the entity makes again, with that one.
+    #[cfg(feature = "3d")]
+    let made_again: Vec<(ComponentId, ComponentId)> = parts::all()
+        .filter_map(|part| match part {
+            Part::MadeAgain { component, by } => component(world).zip(by(world)),
+            _ => None,
+        })
+        .collect();
     for a in world
         .raw_ref()
         .archetypes()
@@ -2054,12 +2071,10 @@ pub(crate) fn entities_to_save(world: &World) -> (Vec<Entity>, HashMap<Component
         .filter(|a| left_out.is_none_or(|id| !a.component_ids().contains(&id)))
     {
         for &id in a.component_ids() {
-            // A character's skeleton comes back with its files.
             #[cfg(feature = "3d")]
-            if world.component_id::<crate::anim::Skeleton>() == Some(id)
-                && world
-                    .component_id::<crate::anim::CharacterAnimator>()
-                    .is_some_and(|c| a.component_ids().contains(&c))
+            if made_again
+                .iter()
+                .any(|(made, by)| *made == id && a.component_ids().contains(by))
             {
                 continue;
             }
@@ -2107,16 +2122,18 @@ pub(crate) fn save_of(
     // threads.
     // In a frame, moving bodies are held where they're drawn: a save has the
     // pose of the last step.
-    let stepped2d = DrawnPoses::<crate::d2::Transform>::stepped(world);
-    #[cfg(feature = "3d")]
-    let stepped3d = DrawnPoses::<crate::d3::Transform>::stepped(world);
+    let stepped: Vec<(&str, parts::SteppedAt)> = stepped().map(|s| (s.component, (s.at)(world))).collect();
     // The first refusal by entity id, whichever thread meets it.
     let refused: Mutex<Option<(u64, ReflectError)>> = Mutex::new(None);
     let one = |&e: &Entity| match world.entity_json(e) {
         Ok(Value::Object(mut components)) if !components.is_empty() => {
-            save_stepped(&mut components, "Transform2D", stepped2d.get(&e));
-            #[cfg(feature = "3d")]
-            save_stepped(&mut components, "Transform3D", stepped3d.get(&e));
+            for (name, at) in &stepped {
+                if let Some(saved) = components.get_mut(*name)
+                    && let Some(at) = at(e)
+                {
+                    *saved = at;
+                }
+            }
             Some(serde_json::json!({ "entity": e.to_bits(), "components": components }))
         }
         Ok(_) => None,
@@ -2158,15 +2175,11 @@ pub(crate) fn save_of(
     Ok(save)
 }
 
-/// Puts the pose of the last step into an entity's JSON, if a frame drew it
-/// at another one.
-fn save_stepped<T: serde::Serialize>(components: &mut serde_json::Map<String, Value>, name: &str, stepped: Option<&T>) {
-    if let Some(t) = stepped
-        && let Some(saved) = components.get_mut(name)
-        && let Ok(t) = to_json(t)
-    {
-        *saved = t;
-    }
+fn stepped() -> impl Iterator<Item = &'static parts::Stepped> {
+    parts::all().filter_map(|part| match part {
+        Part::Stepped(s) => Some(s),
+        _ => None,
+    })
 }
 
 /// Where [`save_of`] turns entities into JSON.
@@ -2663,9 +2676,9 @@ impl WorldReflect for World {
         // never keep them.
         let loads = world_loads(self) + 1;
         self.insert_resource(WorldLoads(loads));
-        DrawnPoses::<crate::d2::Transform>::forget(self);
-        #[cfg(feature = "3d")]
-        DrawnPoses::<crate::d3::Transform>::forget(self);
+        for s in stepped() {
+            (s.forget)(self);
+        }
         let apply = || {
             for (e, parts) in plan {
                 let mut parts = parts.into_iter();

@@ -1,10 +1,11 @@
 //! CPU particle pools and lifetime curves. Pools retain their storage between frames.
 use super::{Camera3D, Transform3D, linear};
 use crate::error::OrPanic as _;
-use crate::particles::{ParticleCurve, ParticleGradient, ParticleSpace as ParticleSpace3D};
-use crate::particles2d::{Emission, advance, sheet_frame, validate};
 use crate::{random::Rng, texture::Texture};
 use glam::Vec3;
+use ponko_base::particles::{
+    Emission, ParticleCurve, ParticleGradient, ParticleSpace as ParticleSpace3D, advance, sheet_frame, validate,
+};
 use ponko_ecs::{Component, World};
 
 /// Emission volume in the entity's coordinates; cone directions point along +Y.
@@ -398,7 +399,7 @@ impl ParticleSettings3D {
     }
 }
 
-type Particle = crate::particles2d::Particle<Vec3>;
+type Particle = ponko_base::particles::Particle<Vec3>;
 
 /// A CPU particle pool component, paired with `Transform3D`. Simulation runs
 /// after frame systems; no meshes are required.
@@ -902,7 +903,7 @@ pub(crate) struct ParticleFrame {
     /// Ribbons and lines, drawn with the particles.
     pub strips: super::strips::StripFrame,
     /// 3D text, drawn after them (collected by `Ctx::collect_text3d`).
-    pub texts: super::text3d::TextFrame,
+    pub texts: super::text_frame::TextFrame,
     /// Each emitter's particles, emitter by emitter, and where they are.
     staged: Vec<ParticleInstance>,
     emitters: Vec<Staged>,

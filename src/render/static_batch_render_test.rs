@@ -338,6 +338,7 @@ impl BatchRig {
         frame.motion.enabled = ctx.scene3d.post.anti_aliasing == AntiAliasing::Taa;
         let mut skins = SkinFrame::default();
         if self.skins {
+            crate::three::joints::pose_skeletons(&mut ctx.world, &mut skins, &ctx.gfx.assets3d);
             skins.collect(&mut ctx.world, &ctx.gfx.assets3d);
         }
         frame.collect(
