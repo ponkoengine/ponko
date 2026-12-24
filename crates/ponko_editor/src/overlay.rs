@@ -193,7 +193,7 @@ fn keys_card(ui: &mut Ui, editor: &mut Editor, kind: Kind, free: Rect) {
     let place = Rect::from_min_size(free.min + egui::vec2(0.0, space::S), size);
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(place));
     let frame = Frame::new()
-        .fill(t.panel.gamma_multiply(0.94))
+        .fill(t.panel)
         .stroke(Stroke::new(1.0, t.line))
         .corner_radius(CornerRadius::same(space::ROUND_LARGE - 1))
         .inner_margin(Margin::symmetric(12, 8));
@@ -216,6 +216,7 @@ fn keys_card(ui: &mut Ui, editor: &mut Editor, kind: Kind, free: Rect) {
         let small = |text: &str, color| egui::Label::new(RichText::new(text).size(size::SMALL).color(color));
         egui::ScrollArea::vertical().show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 3.0;
+            ui.spacing_mut().interact_size.y = 15.0;
             for (keys, does) in &rows {
                 ui.horizontal(|ui| {
                     ui.allocate_ui_with_layout(

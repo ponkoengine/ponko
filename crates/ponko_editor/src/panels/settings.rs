@@ -65,7 +65,9 @@ struct SettingsPanel {
 }
 
 /// How wide a page gets at most: longer lines are hard to follow.
-const WIDE: f32 = 760.0;
+const WIDE: f32 = 660.0;
+/// Where what can be set begins, after its name.
+const NAMES: f32 = 380.0;
 const KEYS: f32 = 132.0;
 
 impl Panel for SettingsPanel {
@@ -85,7 +87,7 @@ impl Panel for SettingsPanel {
             self.page(ui, editor);
             return;
         }
-        let (left, right) = whole.split_left_right_at_x(whole.left() + 176.0);
+        let (left, right) = whole.split_left_right_at_x(whole.left() + 190.0);
         let t = theme(ui);
         ui.painter()
             .vline(left.right(), whole.y_range(), Stroke::new(1.0, t.line));
@@ -110,8 +112,8 @@ fn heading(ui: &mut Ui, text: &str) {
     ui.add_space(space::XS);
 }
 
-/// A line with a name, what it is about under it, and `add` on the right.
-fn line(ui: &mut Ui, name: &str, about: &str, wide: f32, add: impl FnOnce(&mut Ui)) {
+/// A line with a name, what it is about under it, and `add` beside that.
+fn line(ui: &mut Ui, name: &str, about: &str, add: impl FnOnce(&mut Ui)) {
     let t = theme(ui);
     let narrow = ui.available_width() < 420.0;
     let words = |ui: &mut Ui| {
@@ -127,20 +129,17 @@ fn line(ui: &mut Ui, name: &str, about: &str, wide: f32, add: impl FnOnce(&mut U
     if narrow {
         words(ui);
         ui.add_space(space::XS);
-        ui.scope(|ui| add(ui));
+        ui.horizontal(add);
     } else {
         ui.horizontal_top(|ui| {
-            let room = ui.available_width();
-            ui.allocate_ui_with_layout(
-                Vec2::new(room - wide - space::L, 0.0),
-                Layout::top_down(Align::Min),
-                |ui| {
-                    ui.set_min_width(room - wide - space::L);
-                    words(ui);
-                },
-            );
-            ui.add_space(space::L);
-            ui.allocate_ui_with_layout(Vec2::new(wide, space::ROW), Layout::left_to_right(Align::Center), add);
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.allocate_ui_with_layout(Vec2::new(NAMES, 0.0), Layout::top_down(Align::Min), |ui| {
+                ui.set_width(NAMES - space::XL);
+                words(ui);
+            });
+            ui.add_space(space::XL);
+            let size = Vec2::new(ui.available_width(), space::ROW);
+            ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), add);
         });
     }
     ui.add_space(space::L);
@@ -428,6 +427,8 @@ impl SettingsPanel {
     /// The key itself: a click has the next one pressed take its place.
     fn key_button(&mut self, ui: &mut Ui, editor: &mut Editor, row: &Row, id: &str, place: Rect, clashes: bool) {
         let t = theme(ui);
+        let whole = place.expand2(Vec2::new(62.0, 2.0));
+        let hot = ui.rect_contains_pointer(whole.with_min_x(ui.max_rect().left()));
         let asks = self.asks == Some(Asks::For(id.to_string()));
         let response = ui.interact(place, ui.scope_id().with(("key", id)), Sense::click());
         let line = if asks {
@@ -476,7 +477,7 @@ impl SettingsPanel {
             let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(rect).id_salt((id, hint)));
             widgets::icon_button(&mut ui, icon, false, hint).clicked()
         };
-        if row.keys.is_some() && button(ui, 16.0, icons::X, "No key for it") {
+        if row.keys.is_some() && hot && button(ui, 16.0, icons::X, "No key for it") {
             editor.settings.keys.set(id, None);
             editor.settings.save();
         }
@@ -512,14 +513,14 @@ fn keys_like(ui: &mut Ui, editor: &mut Editor) {
 fn general(ui: &mut Ui, editor: &mut Editor) {
     let t = theme(ui);
     ui.add_space(space::S);
-    line(ui, "Theme", "", 200.0, |ui| {
+    line(ui, "Theme", "", |ui| {
         let now = usize::from(editor.settings.theme == Mode::Light);
         if choice::one_of(ui, &names(["Dark", "Light"]), Some(now), "", &|_| String::new()).is_some_and(|to| to != now)
         {
             editor.request(Request::Command("view.theme"));
         }
     });
-    line(ui, "Size", "How large everything in the window is", 200.0, |ui| {
+    line(ui, "Size", "How large everything in the window is", |ui| {
         for (icon, id) in [(icons::MINUS, "view.smaller"), (icons::PLUS, "view.larger")] {
             widgets::command_button(ui, editor, id, false);
             if icon == icons::MINUS {
@@ -532,7 +533,7 @@ fn general(ui: &mut Ui, editor: &mut Editor) {
         }
     });
     let about = "How often unsaved work is put aside, to have it back after a crash";
-    line(ui, "Keep work", about, 260.0, |ui| {
+    line(ui, "Keep work", about, |ui| {
         let every = [5, 15, 60, 300];
         let now = every.iter().position(|every| *every == editor.settings.keep_every());
         let texts = names(["5 s", "15 s", "1 min", "5 min"]);
@@ -542,12 +543,12 @@ fn general(ui: &mut Ui, editor: &mut Editor) {
         }
     });
     let about = "So that Play starts at once. For this project; not on battery.";
-    line(ui, "Build when the code changes", about, 24.0, |ui| {
+    line(ui, "Build when the code changes", about, |ui| {
         tick(ui, &mut editor.workspace.play.background, false);
     });
     ui.separator();
     ui.add_space(space::M);
-    let text = "These are yours, for all your games. What belongs to this game, as the size of its window, is in its \
+    let text = "These are yours, for all your games. What belongs to this game, such as the size of its window, is in its \
                 project file.";
     ui.label(RichText::new(text).size(size::SMALL).color(t.text_dim));
     ui.add_space(space::S);
@@ -627,25 +628,18 @@ fn mouse(ui: &mut Ui, editor: &mut Editor) {
     ui.add_space(space::S);
     let mut now = editor.settings.mouse;
     let usual = editor.settings.keys.like.middle_turns();
-    line(
-        ui,
-        "Middle button in 3D",
-        "With Shift it does the other one",
-        260.0,
-        |ui| {
-            let turns = usize::from(now.middle_turns.unwrap_or(usual));
-            if let Some(to) = choice::one_of(ui, &names(["Moves the view", "Turns it"]), Some(turns), "", &|_| {
-                String::new()
-            }) {
-                now.middle_turns = (to != usize::from(usual)).then_some(to == 1);
-            }
-        },
-    );
+    line(ui, "Middle button in 3D", "With Shift it does the other one", |ui| {
+        let turns = usize::from(now.middle_turns.unwrap_or(usual));
+        if let Some(to) = choice::one_of(ui, &names(["Moves the view", "Turns it"]), Some(turns), "", &|_| {
+            String::new()
+        }) {
+            now.middle_turns = (to != usize::from(usual)).then_some(to == 1);
+        }
+    });
     line(
         ui,
         "Flying",
         "How fast, with the right button and the keys; the wheel changes it on the way",
-        260.0,
         |ui| {
             let speeds = [0.5, 1.0, 2.0, 4.0];
             let speed = speeds.iter().position(|speed| *speed == now.fly());
@@ -656,16 +650,10 @@ fn mouse(ui: &mut Ui, editor: &mut Editor) {
             }
         },
     );
-    line(
-        ui,
-        "Wheel the other way round",
-        "Towards you comes closer",
-        24.0,
-        |ui| {
-            tick(ui, &mut now.wheel_back, false);
-        },
-    );
-    line(ui, "Two fingers the other way round", "", 24.0, |ui| {
+    line(ui, "Wheel the other way round", "Towards you comes closer", |ui| {
+        tick(ui, &mut now.wheel_back, false);
+    });
+    line(ui, "Two fingers the other way round", "", |ui| {
         tick(ui, &mut now.fingers_back, false);
     });
     ui.separator();
@@ -673,7 +661,8 @@ fn mouse(ui: &mut Ui, editor: &mut Editor) {
     let t = theme(ui);
     egui::Grid::new("what the mouse does")
         .num_columns(2)
-        .spacing([24.0, 6.0])
+        .min_row_height(18.0)
+        .spacing([24.0, 5.0])
         .show(ui, |ui| {
             let (middle, shift) = match now.middle_turns.unwrap_or(usual) {
                 true => ("Turn around what is in the middle (3D), or move (2D)", "Move the view"),

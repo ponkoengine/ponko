@@ -140,7 +140,7 @@ const HELD: [Held; 11] = [
 
 /// What is always the same, with the keys it can be found by. In a level
 /// view the first ones have the arrow keys for themselves.
-const FIXED: [(&str, &str, &[Key]); 15] = [
+const FIXED: &[(&str, &str, &[Key])] = &[
     ("Move by a Pixel, or a Step in 3D", "Arrow keys", ARROWS),
     ("Move by Ten", "Shift+Arrow keys", ARROWS),
     (
@@ -188,6 +188,16 @@ const FIXED: [(&str, &str, &[Key]); 15] = [
     ("Next or Previous Field", "Tab, Shift+Tab", &[Key::Tab]),
     ("The Menu of a Field", "Alt+Down", &[Key::ArrowDown]),
     ("Select Several, or Take One Out", "Shift, {command}", &[]),
+    ("See It Large, in the files", "Space", &[Key::Space]),
+    ("A Folder Up, in the files", "Backspace", &[Key::Backspace]),
+    (
+        "The First or the Last, in the files",
+        "Home, End",
+        &[Key::Home, Key::End],
+    ),
+    ("Take an Entry out of a List", "Delete", &[Key::Delete, Key::Backspace]),
+    ("Play or Pause a Sound that is seen large", "P", &[Key::P]),
+    ("Make It, in the form for a component", "{command}+Enter", &[Key::Enter]),
 ];
 
 const ARROWS: &[Key] = &[Key::ArrowUp, Key::ArrowDown, Key::ArrowLeft, Key::ArrowRight];
@@ -542,6 +552,10 @@ mod tests {
             assert_eq!(read(&write(&keys)), Some(keys), "{text}");
         }
         let ctx = Context::default();
+        // Before the first frame it has no fonts.
+        ctx.run_ui(eframe::egui::RawInput::default(), |_| {})
+            .textures_delta
+            .clear();
         for like in Like::ALL {
             for (id, text) in like.changes() {
                 assert!(usual(id).is_some() || commands::find(id).is_some(), "{id} is gone");
