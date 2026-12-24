@@ -5,7 +5,8 @@ use super::glyphs::Glyph;
 use super::key_labels::{KeyLabels, is_layout_key};
 use super::{ControllerFamily, GamepadAxis, GamepadStick, Input, InputDevice, MAX_GAMEPADS, MAX_PLAYERS};
 use crate::actions::{AxisBinding, ButtonBinding, GamepadSelector, PressedInput};
-use crate::locale::Strings;
+use crate::locale::{Strings, engine_words};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 /// What a listening key-binding field shows: its string table key, and in
@@ -97,7 +98,7 @@ impl BindingNames {
 
     fn read_words(&mut self, strings: Option<&Strings>) {
         self.words.clear();
-        let text = |key: &str| strings.filter(|s| s.contains(key)).map(|s| s.get(key).into_owned());
+        let text = |key: &str| engine_words::find(strings, key).map(Cow::into_owned);
         self.listening = text(LISTENING.0).unwrap_or_else(|| LISTENING.1.to_string());
         let gestures = super::Gesture::ALL.map(|g| gesture_name(g).0);
         let sticks = ["button", "hat", "up", "right", "down", "left"].map(|name| format!("joystick.{name}"));
