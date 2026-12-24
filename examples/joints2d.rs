@@ -58,7 +58,7 @@ fn wall(ctx: &mut Ctx, at: Vec2, size: Vec2) -> Entity {
 fn build(ctx: &mut Ctx) {
     ctx.gfx.clear(Color::hex(0x1d2330));
     ctx.world
-        .insert_resource(FollowCamera::default().with_bounds(Rect::new(-100.0, 0.0, 1600.0, 700.0)));
+        .insert_resource(FollowCamera::default().with_bounds(Rect::new(-100.0, 0.0, 1800.0, 700.0)));
     let left = wall(ctx, vec2(150.0, 600.0), vec2(500.0, 200.0));
     let right = wall(ctx, vec2(1150.0, 600.0), vec2(700.0, 200.0));
     bridge(ctx, left, right);
@@ -144,11 +144,13 @@ fn swing(ctx: &mut Ctx) {
 // ANCHOR_END: swing
 
 // ANCHOR: lift
-/// A platform that slides up and down at its shaft, held up by a spring.
+/// A platform at the ground's edge that only slides up and down, held up by
+/// a spring: it sinks under the cart.
 fn lift(ctx: &mut Ctx, ground: Entity) {
-    let platform = block(ctx, vec2(1300.0, 440.0), vec2(140.0, 14.0), RED);
-    let slider = Joint::slider(ground, platform).axis(Vec2::Y).limits(-120.0, 50.0);
-    ctx.world.spawn((slider.spring(60.0, 3.0),));
+    let platform = block(ctx, vec2(1585.0, 494.0), vec2(160.0, 14.0), WOOD);
+    let slider = Joint::slider(ground, platform).axis(Vec2::Y).limits(-20.0, 60.0);
+    ctx.world.spawn((slider.spring(80.0, 4.0),));
+    wall(ctx, vec2(1700.0, 550.0), vec2(60.0, 300.0));
 }
 // ANCHOR_END: lift
 

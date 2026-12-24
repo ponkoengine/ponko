@@ -151,7 +151,7 @@ fn joints_save_load_and_end_with_their_bodies() {
 fn the_example_cart_crosses_the_bridge() {
     let look = std::env::var("LOOK").ok();
     let (drawn, folder) = (look.is_some(), look.unwrap_or_default());
-    let world = example::game()
+    let mut world = example::game()
         .draw_offscreen(drawn)
         .sim_system(move |ctx: &mut Ctx| {
             let tick = ctx.time.sim_tick();
