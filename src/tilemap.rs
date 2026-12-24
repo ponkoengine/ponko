@@ -44,7 +44,7 @@ pub use level::{
     Layer, LayerKind, Level, LevelLayer, LevelObject, LevelOptions, LevelRoot, ObjectPicture, ObjectShape, PlacedTile,
     Properties, TileInfo, TileLayer, Tileset,
 };
-pub(crate) use level::{TilePacking, repack};
+pub(crate) use level::{ReadFile, TilePacking, repack, sheet_of};
 pub use placed::{LevelTile, TileMapFile};
 pub(crate) use placed::{PlacedMaps, follow_maps, forget_maps};
 pub use tiled::tiled_json;

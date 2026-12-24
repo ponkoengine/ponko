@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <optional>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -889,6 +890,46 @@ static void rooms_are_as_they_were_left_also_in_a_save() {
         }, "script");
     rooms(game); // after the script: it sees a key in the tick it is pressed
     game.run_headless(25, first_room);
+}
+
+// ANCHOR: loading_screen
+enum class Stage : std::uint32_t { loading, playing };
+
+static void loading_bar(ponko::ctx& ctx) {
+    const std::uint32_t group = ctx.find_asset_group("level");
+    if (group == 0) return;
+    const float done = ctx.asset_group_progress(group).fraction;
+    ctx.draw_rect(ponko::rect_at({100, 280}, {600, 40}), ponko::rgb(0.5f, 0.5f, 0.5f));
+    ctx.draw_rect(ponko::rect_at({100, 280}, {600 * done, 40}), ponko::rgb(1, 1, 1));
+    if (auto error = ctx.asset_group_error(group)) ctx.draw_text(error->what(), {100, 340}, 20, ponko::rgb(1, 0, 0));
+}
+
+static void behind_a_loading_screen(ponko::game& game) {
+    game.state(Stage::loading)
+        // The level file and all it names: prefabs, pictures, models, sounds.
+        .loading_state(Stage::loading, "level",
+            [](ponko::ctx&, ponko::asset_group& group) { group.scene("levels/cave.json"); }, Stage::playing)
+        .add_in_state(ponko::phase::frame, Stage::loading, loading_bar)
+        // Everything is there: no file is read here.
+        .on_enter(Stage::playing, [](ponko::ctx& ctx) { ctx.load_scene("levels/cave.json"); });
+}
+// ANCHOR_END: loading_screen
+
+static void the_level_opens_once_all_of_it_is_loaded() {
+    ponko::game game("loading", 800, 600);
+    behind_a_loading_screen(game);
+    // Headless ticks take no time; this gives the workers some to read.
+    game.sim_system([](ponko::ctx& ctx) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        if (ctx.asset_group_state(ctx.find_asset_group("level")) != ponko::group_state::ready) return;
+        // Beside it, the same level again, and away with it.
+        const auto n = ctx.world().count<ponko::attached>();
+        const ponko::entity twin = ponko::spawn_scene(ctx, "levels/cave.json", {1000, 0});
+        check(ctx.world().count<ponko::attached>() == n + 1, "loading_screen: a level beside it");
+        check(ponko::despawn_level(ctx, twin) && ctx.world().count<ponko::attached>() == n, "loading_screen: gone again");
+    });
+    auto world = game.run_headless(500);
+    check(world.count<ponko::attached>() == 1, "loading_screen: the crabs of the level");
 }
 
 // ANCHOR: attach
@@ -2168,6 +2209,7 @@ int main() {
     a_wall_blocks_the_view();
     the_level_places_the_hero_and_the_coins();
     rooms_are_as_they_were_left_also_in_a_save();
+    the_level_opens_once_all_of_it_is_loaded();
     the_sword_follows_the_hero();
     f5_saves_and_f9_restores();
     a_setting_is_kept_between_runs();

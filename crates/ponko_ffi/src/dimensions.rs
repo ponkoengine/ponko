@@ -1,9 +1,11 @@
 //! Additive native access to dimension-independent query and prefab placement behavior.
 use std::ffi::c_char;
 
-use crate::ctx::{ctx_access, out, text};
+use crate::ctx::{ctx_access, ctx_access_calling_back, out, text};
 use crate::types::{PonkoEntity, PonkoTransform2D, PonkoVec2, to_c};
-use crate::{PonkoCtx, PonkoRayHit, PonkoStatus, PonkoTransform3D, PonkoVec3, boundary, invalid, invalid_owned};
+use crate::{
+    PonkoCtx, PonkoRayHit, PonkoStatus, PonkoTransform3D, PonkoVec3, boundary, engine_error, invalid, invalid_owned,
+};
 
 /// Which colliders a filtered 2D query sees; zero initialization selects solids only.
 #[repr(C)]
@@ -196,4 +198,68 @@ pub unsafe extern "C" fn ponko_ctx_spawn_prefab_transform2d(
     let transform: ponko::d2::Transform = to_c(at);
     // SAFETY: forwards the caller's context, path and output contract.
     unsafe { spawn_placed(ctx, path, transform.into(), output) }
+}
+
+unsafe fn spawn_scene(
+    ctx: *mut PonkoCtx,
+    path: *const c_char,
+    at: ponko::prelude::Placement,
+    out_root: *mut u64,
+) -> PonkoStatus {
+    boundary(|| {
+        if out_root.is_null() {
+            return Err(invalid("output is null"));
+        }
+        // SAFETY: forwarded caller contract.
+        unsafe {
+            let path = text(path)?;
+            ctx_access_calling_back(ctx, |c| {
+                out(out_root, c.spawn_scene(path, at).map_err(engine_error)?.to_bits())
+            })
+        }
+    })
+}
+
+/// Spawns the level file `path` (what `ponko_ctx_save_scene` and the editor
+/// write) into the running world, beside what is there, and writes its root
+/// (Rust's `Ctx::spawn_scene`). What is 2D in it is moved, turned and scaled
+/// by `at`. `ponko_ctx_despawn_level` takes all of it away again.
+/// `PONKO_GROUP_SCENE` loads it ahead; `ponko_ctx_enter_level` spawns one
+/// that remembers what happens in it.
+/// ```
+/// use ponko_ffi::*;
+/// let null = std::ptr::null_mut();
+/// assert_eq!(unsafe { ponko_ctx_spawn_scene(null, c"a.json".as_ptr(), Default::default(), std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `path` NUL-terminated; output writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_spawn_scene(
+    ctx: *mut PonkoCtx,
+    path: *const c_char,
+    at: PonkoTransform2D,
+    out_root: *mut u64,
+) -> PonkoStatus {
+    let at: ponko::d2::Transform = to_c(at);
+    // SAFETY: forwarded caller contract.
+    unsafe { spawn_scene(ctx, path, at.into(), out_root) }
+}
+
+/// `ponko_ctx_spawn_scene` for a 3D level: `at` moves what is 3D in it.
+/// ```
+/// use ponko_ffi::*;
+/// let null = std::ptr::null_mut();
+/// assert_eq!(unsafe { ponko_ctx_spawn_scene3d(null, c"a.json".as_ptr(), ponko_transform3d_at(Default::default()), std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// As `ponko_ctx_spawn_scene`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_spawn_scene3d(
+    ctx: *mut PonkoCtx,
+    path: *const c_char,
+    at: PonkoTransform3D,
+    out_root: *mut u64,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe { spawn_scene(ctx, path, crate::three::transform_from_c(at).into(), out_root) }
 }

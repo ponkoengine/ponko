@@ -4314,6 +4314,14 @@ static void levels_and_tilemaps() {
         CHECK(ponko::leave_level(ctx, yard) && !world.alive(yard));
         CHECK(ponko::enter_level3d(ctx, "levels/courtyard.gltf", at, {}, "other") != 0);
         throws([&] { world.set_level(yard, 0); });
+
+        // A level file beside what is there.
+        for (const ponko::entity cave : {ponko::spawn_scene_transform2d(ctx, "levels/cave.json", ponko::transform_at({100, 0})),
+                                         ponko::spawn_scene3d(ctx, "levels/cave.json", at)}) {
+            CHECK(world.count<ponko::attached>() > 0 && ponko::despawn_level(ctx, cave));
+        }
+        CHECK(world.count<ponko::attached>() == 0);
+        throws([&] { ponko::spawn_scene(ctx, "levels/nowhere.json", {0, 0}); });
     });
     std::filesystem::remove(file);
 }

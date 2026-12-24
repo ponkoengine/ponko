@@ -20,7 +20,7 @@ pub(crate) struct StandIns {
 }
 
 /// A file that a component names.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Named {
     Texture,
     Skeleton2d,
@@ -65,23 +65,15 @@ impl Ctx {
         }
     }
 
-    /// Loads the clips that the `SpriteAnimator`s in `json` play.
-    pub(crate) fn load_clips_named(&mut self, json: &serde_json::Value, missing: Missing) -> Result<(), Error> {
-        let mut files = Vec::new();
-        crate::reflect::components_within(json, crate::reflect::ANIMATOR, &mut |animator| {
-            if let Some(file) = animator["file"].as_str() {
-                files.push((file.to_string(), animator["layer"].as_str().map(str::to_string)));
-            }
-        });
-        for (file, layer) in files {
-            match self.gfx.sprite_clips(&file, layer.as_deref()) {
-                Err(e) if missing == Missing::StandsIn => {
-                    if self.gfx.stand_in_clips(&file, layer.as_deref()) {
-                        eprintln!("ponko: error: {e}");
-                    }
+    /// Loads the clips of sprite sheet `file` that a `SpriteAnimator` plays.
+    pub(crate) fn load_clips_named(&mut self, file: &str, layer: Option<&str>, missing: Missing) -> Result<(), Error> {
+        match self.gfx.sprite_clips(file, layer) {
+            Err(e) if missing == Missing::StandsIn => {
+                if self.gfx.stand_in_clips(file, layer) {
+                    eprintln!("ponko: error: {e}");
                 }
-                loaded => drop(loaded?),
             }
+            loaded => drop(loaded?),
         }
         Ok(())
     }
