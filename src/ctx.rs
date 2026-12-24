@@ -575,6 +575,13 @@ impl Ctx {
         world.on_add::<crate::sheet::SpriteAnimator>(crate::sheet::dress);
         crate::reflect::reflect_sprite_material(&mut world);
         crate::reflect::WorldReflect::reflect_resource::<crate::look::LevelLook>(&mut world);
+        #[cfg(feature = "3d")]
+        {
+            use crate::camera::rigs3d::{FirstPersonCamera, OrbitCamera, ThirdPersonCamera};
+            crate::reflect::WorldReflect::reflect_resource::<OrbitCamera>(&mut world);
+            crate::reflect::WorldReflect::reflect_resource::<FirstPersonCamera>(&mut world);
+            crate::reflect::WorldReflect::reflect_resource::<ThirdPersonCamera>(&mut world);
+        }
         crate::reflect::WorldReflect::reflect::<crate::fog::Sight>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::fog::Team>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::fog::HiddenInFog>(&mut world);
