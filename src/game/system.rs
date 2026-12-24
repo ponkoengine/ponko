@@ -109,7 +109,8 @@ pub trait IntoSystem<Takes>: Sized {
     /// phases (`Input` through `SimLast`).
     ///
     /// Systems added with the same interval are spread over different
-    /// ticks, so their cost doesn't land on the same frame.
+    /// ticks, so their cost doesn't land on the same frame. The first of
+    /// them runs on tick 0 already, not after a whole interval.
     ///
     /// ```
     /// use ponko::prelude::*;

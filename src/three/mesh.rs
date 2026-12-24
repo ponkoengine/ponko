@@ -406,7 +406,11 @@ impl MeshData {
         // The skirt: around the edge, each corner again a little lower,
         // facing out. Walking the edge with the outside on the left of
         // the way down makes every wall face out.
-        let depth = cell * step as f32 * 2.0;
+        // Both sides of a crack stray from the true edge by at most the
+        // gap, so twice that closes it; the rest hides the seam of a
+        // straight edge.
+        let coarsest = step.saturating_mul(2).max(8);
+        let depth = 2.0 * edge_gap(heights, n, coarsest) + 0.1 * cell;
         let last = side - 1;
         let edge: Vec<(usize, usize)> = (0..last)
             .map(|i| (i, 0))
@@ -726,6 +730,40 @@ impl MeshData {
         }
         std::borrow::Cow::Owned(normals)
     }
+}
+
+/// The largest gap along `n × n` `heights`' edges to a coarser tile beside
+/// it: how far each edge height strays from the straight line between the
+/// heights every 2nd, 4th, ... apart around it, up to `coarsest` apart.
+pub(super) fn edge_gap(heights: &[f32], n: usize, coarsest: usize) -> f32 {
+    let cells = n - 1;
+    let mut gap = 0.0f32;
+    let edges: [&dyn Fn(usize) -> f32; 4] = [
+        &|i| heights[i],
+        &|i| heights[cells * n + i],
+        &|j| heights[j * n],
+        &|j| heights[j * n + cells],
+    ];
+    for edge in edges {
+        let mut step = 2;
+        while step <= coarsest.min(cells) {
+            for i in 0..=cells {
+                let lo = i / step * step;
+                let hi = (lo + step).min(cells);
+                if lo == i || lo == hi {
+                    continue;
+                }
+                let (a, b, h) = (edge(lo), edge(hi), edge(i));
+                if a.is_nan() || b.is_nan() || h.is_nan() {
+                    continue;
+                }
+                let t = (i - lo) as f32 / (hi - lo) as f32;
+                gap = gap.max((a + (b - a) * t - h).abs());
+            }
+            step *= 2;
+        }
+    }
+    gap
 }
 
 #[cfg(test)]

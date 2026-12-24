@@ -105,6 +105,35 @@ For setup code and tests, `Rng::new(seed)` makes a generator directly.
 C++ has the same generator in the header (`ponko::rng`, `ponko::random`),
 bit for bit: a C++ system gets exactly the numbers its Rust twin would.
 
+## Noise: hills, patches, flicker
+
+`Noise` gives smooth random values: close points get close values. It is for
+what grows out of a seed: the height of the ground, where the forest is, ore
+in the rock, a flickering lamp.
+
+```rust
+use ponko::random::Noise;
+# use ponko::prelude::*;
+
+let noise = Noise::new(7);
+// Hills about 300 m wide and up to 40 m high, with smaller ones on them.
+let height = |x: f32, z: f32| noise.layers(vec2(x, z) / 300.0, 5) * 40.0;
+// Woods where another noise is high.
+let woods = Noise::new(8);
+let is_forest = |x: f32, z: f32| woods.at(vec2(x, z) / 120.0) > 0.2;
+# let _ = (height(1.0, 2.0), is_forest(1.0, 2.0));
+```
+
+- `at(point)` and `at3(point)` (in space) give -1 to 1, with bumps about one
+  unit wide: divide by the size you want.
+- `layers(point, 5)` adds finer and weaker ones on top, still -1 to 1: hills
+  and clouds.
+- One `Noise` for each thing, each with its own seed, or the woods follow the
+  hills.
+
+The same seed gives the same bits on every machine, so a world made from a
+seed needs only the seed in its save. `Noise` is in Rust for now.
+
 ## Seeds
 
 Every game has a seed, `DEFAULT_SEED` unless you set one:

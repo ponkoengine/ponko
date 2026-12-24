@@ -7,6 +7,7 @@ pub mod color;
 pub mod ease;
 pub mod error;
 pub mod math;
+mod noise;
 #[doc(hidden)]
 pub mod path;
 pub mod random;
