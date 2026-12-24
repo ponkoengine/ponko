@@ -641,7 +641,7 @@ impl Ctx {
     /// [`Perf::gpu_timing_every`](crate::perf::Perf::gpu_timing_every)).
     pub(crate) fn gpu_timing_every(&self) -> u32 {
         #[cfg(feature = "3d")]
-        let autotune = self.scene3d.autotune.policy.is_some();
+        let autotune = self.scene3d.autotune.policy.is_some() || self.times_auto_quality();
         #[cfg(not(feature = "3d"))]
         let autotune = false;
         self.perf.gpu_timing_every(autotune)
@@ -679,6 +679,8 @@ impl Ctx {
         crate::ui::follow_world(self, false);
         self.draw_retained_ui();
         let capture = !self.gfx.screenshots.is_empty();
+        #[cfg(feature = "3d")]
+        self.follow_auto_quality();
         #[cfg(feature = "3d")]
         if self.scene3d.autotune.policy.is_some() || self.gfx.autotune.is_some() {
             let sample = self.gfx.renderer.as_ref().and_then(Renderer::quality_sample);
@@ -809,7 +811,7 @@ impl Ctx {
     }
 
     /// The 3D frame takes the sample count in `scene3d.post.msaa`, when the
-    /// GPU can (see `Renderer::follow_msaa`), the anisotropic filtering and
+    /// GPU can (see `Renderer::follow_msaa`), the anisotropic filtering there and
     /// the vsync the game set (in setup, before the window had a renderer). Runs after each setup callback,
     /// so a count set there applies before a later one builds 3D state and
     /// before the first frame, and at every frame.
@@ -817,7 +819,7 @@ impl Ctx {
         #[cfg(all(feature = "3d", feature = "window"))]
         if let Some(renderer) = self.gfx.renderer.as_mut() {
             renderer.follow_msaa(self.scene3d.post.msaa);
-            renderer.follow_anisotropy(self.gfx.anisotropy);
+            renderer.follow_anisotropy(self.scene3d.post.anisotropy_level() as u16);
         }
         #[cfg(feature = "window")]
         if let Some(renderer) = self.gfx.renderer.as_mut() {

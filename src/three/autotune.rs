@@ -2,7 +2,7 @@
 
 use serde::Serialize;
 
-use super::{Lighting, Post, SceneSettings};
+use super::SceneSettings;
 
 /// Opt-in GPU quality policy for one scene. Off until passed to
 /// [`SceneSettings::set_quality_autotune`]. Only render scale and sun shadow
@@ -310,17 +310,26 @@ pub(crate) struct AutotuneSettings {
     /// The game owns the sun's shadow resolution (`set_quality` or
     /// `pin_shadow_resolution`).
     pub(crate) shadow_pinned: bool,
+    /// Somebody chose a graphics quality (`set_quality`,
+    /// `Game::graphics_quality`, the project file): the engine's own choice
+    /// (`auto_quality.rs`) is over.
+    pub(crate) chosen: bool,
+    /// The level the engine's own choice put into these settings (`None`:
+    /// the defaults, which are `High`).
+    pub(crate) level: Option<super::GraphicsQuality>,
+    /// The last `set_auto_quality` call (0: none).
+    pub(crate) auto: u64,
 }
 
 /// A token for each `set_quality_autotune` call, unique in the process.
-fn next_token() -> u64 {
+pub(super) fn next_token() -> u64 {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 impl SceneSettings {
     /// Turns automatic quality on with `policy`, or off with `None`. Off by
-    /// default. Only [`Post::render_scale`] and [`Lighting::shadow_resolution`]
+    /// default. Only [`Post::render_scale`](super::Post::render_scale) and [`Lighting::shadow_resolution`](super::Lighting::shadow_resolution)
     /// are controlled; every other setting stays the game's. The controller
     /// starts at the next frame;
     /// [`Ctx::quality_autotune_status`](crate::ctx::Ctx::quality_autotune_status)
@@ -364,14 +373,14 @@ impl SceneSettings {
         }
     }
 
-    /// Sets [`Post::render_scale`] and takes it from automatic quality,
+    /// Sets [`Post::render_scale`](super::Post::render_scale) and takes it from automatic quality,
     /// even when it equals the automatic value.
     pub fn pin_render_scale(&mut self, scale: f32) {
         self.post.render_scale = scale;
         self.autotune.scale_pinned = true;
     }
 
-    /// Sets [`Lighting::shadow_resolution`] and takes it from automatic
+    /// Sets [`Lighting::shadow_resolution`](super::Lighting::shadow_resolution) and takes it from automatic
     /// quality, even when it equals the automatic value.
     pub fn pin_shadow_resolution(&mut self, resolution: u32) {
         self.lighting.shadow_resolution = resolution;
@@ -382,12 +391,17 @@ impl SceneSettings {
     /// the game set (pinned or not the defaults) stay the game's.
     fn new_controller(&self, policy: QualityAutotune, token: u64) -> Controller {
         let a = &self.autotune;
+        // As the engine's own quality left them, they aren't the game's.
+        let mut own = SceneSettings::default();
+        if let Some(level) = a.level {
+            own.write_quality(level);
+        }
         let mut c = Controller::new(
             policy,
             self.post.render_scale,
             self.lighting.shadow_resolution,
-            a.scale_pinned || self.post.render_scale != Post::default().render_scale,
-            a.shadow_pinned || self.lighting.shadow_resolution != Lighting::default().shadow_resolution,
+            a.scale_pinned || self.post.render_scale != own.post.render_scale,
+            a.shadow_pinned || self.lighting.shadow_resolution != own.lighting.shadow_resolution,
         );
         c.token = token;
         c.frozen = a.frozen;

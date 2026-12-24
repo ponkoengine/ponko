@@ -527,6 +527,7 @@ impl Shaders {
         pipelines.inputs = inputs;
         pipelines.height_slot = height_slot;
         pipelines.reads_scene = reads_scene(user);
+        pipelines.sets_roughness = user.contains("roughness");
         pipelines.moves_vertices = defines(user, "vertex") || defines(user, "ponko_drawn_position");
         if self.warm_variants {
             pipelines.warm();
@@ -869,6 +870,9 @@ pub(super) struct ShaderPipelines {
     /// Whether it reads the scene behind it (`scene_color`, `scene_position`,
     /// `scene_distance`): its transparent surfaces then need a copy of it.
     pub(super) reads_scene: bool,
+    /// Whether the game's code names a surface's roughness: its materials may
+    /// be smooth whatever their own values say.
+    pub(super) sets_roughness: bool,
     pub(super) inputs: MaterialInputMode,
     /// Whether it reads the terrain height map in `custom_array0`'s slot
     /// (see [`height_in_material`]): its pipelines use the material layouts
@@ -955,6 +959,7 @@ impl ShaderPipelines {
             inputs: self.inputs,
             height_slot: self.height_slot,
             reads_scene: self.reads_scene,
+            sets_roughness: self.sets_roughness,
             moves_vertices: self.moves_vertices,
         }
     }
@@ -1809,6 +1814,7 @@ pub(super) fn build_pipelines(
         counters: counters.clone(),
         in_use: false,
         reads_scene: false,
+        sets_roughness: false,
         inputs: MaterialInputMode::Legacy,
         height_slot: false,
         moves_vertices: false,

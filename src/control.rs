@@ -1437,7 +1437,7 @@ pub(crate) const METHODS: &[(&str, &str)] = &[
     ),
     (
         "quality.set",
-        "switch the 3D graphics quality preset; params: level (low, medium, high, ultra or recommended)",
+        "switch the 3D graphics quality preset; params: level (minimal, low, medium, high, ultra or recommended)",
     ),
     ("game.quit", "ask the game to exit"),
 ];
@@ -1549,10 +1549,7 @@ fn quality_set(ctx: &mut Ctx, params: &Value) -> Result<Value, String> {
     let level = str_param(params, "level")?;
     let caps = ctx.gfx.gpu_capabilities().cloned();
     let wanted = match level {
-        "low" => Some(GraphicsQuality::Low),
-        "medium" => Some(GraphicsQuality::Medium),
-        "high" => Some(GraphicsQuality::High),
-        "ultra" => Some(GraphicsQuality::Ultra),
+        level if GraphicsQuality::from_name(level).is_some() => GraphicsQuality::from_name(level),
         "recommended" if caps.is_some() => None,
         "recommended" if ctx.headless => return Err("`recommended` needs a GPU: this game runs headless".into()),
         "recommended" => {
@@ -1562,7 +1559,7 @@ fn quality_set(ctx: &mut Ctx, params: &Value) -> Result<Value, String> {
         }
         other => {
             return Err(format!(
-                "unknown quality level `{other}` (low, medium, high, ultra or recommended)"
+                "unknown quality level `{other}` (minimal, low, medium, high, ultra or recommended)"
             ));
         }
     };

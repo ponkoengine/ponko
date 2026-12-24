@@ -370,17 +370,11 @@ fn pipelines_json(p: &PipelineStats) -> Value {
 /// writes, read from `ctx.scene3d` as the renderer uses them (clamped).
 #[cfg(feature = "3d")]
 pub(super) fn quality_json(s: &crate::render::SceneSettings) -> Value {
-    use crate::render::GraphicsQuality;
-    let level = match s.quality() {
-        Some(GraphicsQuality::Low) => "low",
-        Some(GraphicsQuality::Medium) => "medium",
-        Some(GraphicsQuality::High) => "high",
-        Some(GraphicsQuality::Ultra) => "ultra",
-        _ => "custom",
-    };
+    let level = s.quality().map_or("custom", crate::render::GraphicsQuality::name);
     let (l, p) = s.clamped_quality();
     json!({
         "level": level,
+        "auto": s.is_auto_quality(),
         "render_scale": p.render_scale,
         "sharpen": p.sharpen,
         "upscaler": format!("{:?}", p.upscaler).to_lowercase(),
@@ -404,6 +398,9 @@ pub(super) fn quality_json(s: &crate::render::SceneSettings) -> Value {
         "ssr_transparent": p.ssr_transparent,
         "gi": l.gi.enabled,
         "anti_aliasing": format!("{:?}", p.anti_aliasing).to_lowercase(),
+        "msaa": p.msaa,
+        "anisotropic_filtering": p.anisotropic_filtering,
+        "cloud_quality": p.cloud_quality.name(),
     })
 }
 

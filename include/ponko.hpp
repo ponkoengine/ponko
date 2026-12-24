@@ -565,7 +565,7 @@ enum class anti_aliasing : uint32_t { none = 0, fxaa = 1, smaa = 2, taa = 3 };
 using graphics_quality = PonkoGraphicsQuality;
 /// The presets (Rust `GraphicsQuality`); `custom` is what graphics_quality_level()
 /// says of settings that are none of them (Rust `SceneSettings::quality` is `None`).
-enum class quality_level : uint32_t { low = 0, medium = 1, high = 2, ultra = 3, custom = 4 };
+enum class quality_level : uint32_t { minimal = 0, low = 1, medium = 2, high = 3, ultra = 4, custom = 5 };
 /// A class of GPU (Rust `GpuTier`), from the weakest the engine runs on:
 /// WebGL2 (no compute), baseline (compute: every screen-space effect and GPU
 /// culling) and desktop (also GPU skinning, decals and global illumination).
@@ -2003,7 +2003,7 @@ template<> struct field_type<bool> { static constexpr PonkoFieldType value = PON
 template<> struct field_type<PonkoVec2> { static constexpr PonkoFieldType value = PONKO_FIELD_VEC2; };
 template<> struct field_type<PonkoColor> { static constexpr PonkoFieldType value = PONKO_FIELD_COLOR; };
 }
-/// The settings of a quality preset (low, medium, high or ultra; throws for
+/// The settings of a quality preset (minimal, low, medium, high or ultra; throws for
 /// quality_level::custom). Change single fields before applying them.
 inline graphics_quality graphics_quality_preset(quality_level level) {
     graphics_quality q{}; detail::check(ponko_graphics_quality_preset(uint32_t(level), &q)); return q;
@@ -11577,6 +11577,9 @@ public:
     /// resolution scale and shadow map sizes. Throws, changing nothing, for a field
     /// outside its range.
     void set_graphics_quality(const ponko::graphics_quality& q) { detail::check(ponko_ctx_set_graphics_quality(raw_, &q)); }
+    /// Lets the engine choose the graphics quality again, as every game starts: a preset the
+    /// graphics card can be expected to draw, corrected once if the first frames take too long.
+    void set_auto_graphics_quality() { detail::check(ponko_ctx_set_auto_graphics_quality(raw_)); }
     /// The GPU report as JSON (Rust `ctx.gpu_capabilities()`): adapter, limits,
     /// tier, forced_tier and one {feature, available, fallback, reason} entry per
     /// feature. Empty before a GPU opens (headless, before the window).

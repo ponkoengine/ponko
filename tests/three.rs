@@ -1874,15 +1874,15 @@ fn ao_and_aa_settings_preserve_existing_defaults() {
 }
 
 #[test]
-fn screen_space_reflections_are_off_until_turned_on() {
+fn screen_space_reflections_are_on_for_smooth_surfaces() {
     Game::new("ssr settings", 64, 64).run_headless_with(0, |ctx| {
-        assert_eq!((ctx.scene3d.post.ssr, ctx.scene3d.post.ssr_max_distance), (0.0, 30.0));
+        assert_eq!((ctx.scene3d.post.ssr, ctx.scene3d.post.ssr_max_distance), (1.0, 30.0));
         // ANCHOR: ssr
         // Wet streets and polished floors reflect what's on screen.
-        ctx.scene3d.post.ssr = 1.0;
+        ctx.scene3d.post.ssr = 1.0; // the default; 0 turns them off
         ctx.scene3d.post.ssr_max_distance = 40.0; // world units along the reflected ray
         ctx.scene3d.post.anti_aliasing = AntiAliasing::Taa; // smooths their grain
-        // Glossy surfaces blur it: full strength up to roughness 0.4, gone by 0.7.
+        // Glossy surfaces blur it: full strength up to roughness 0.35, gone by 0.6.
         let wet = MaterialDesc::color(Color::rgb(0.2, 0.2, 0.22)).with_roughness(0.1);
         // ANCHOR_END: ssr
         assert_eq!(
@@ -2026,7 +2026,9 @@ fn bake_a_wall(ctx: &mut Ctx) -> Result<(), Error> {
 fn quality_presets_switch_at_run_time() {
     Game::new("quality", 64, 64).run_headless_with(0, |ctx| {
         // ANCHOR: quality
-        // An options menu: pick a preset ...
+        // An options menu: "Auto", as every game starts ...
+        ctx.scene3d.set_auto_quality();
+        // ... or a preset, which from then on nothing else changes ...
         ctx.scene3d.set_quality(GraphicsQuality::Medium);
         // ... then change single settings on top of it: they are the
         // ordinary ones in ctx.scene3d.post and ctx.scene3d.lighting.
@@ -2049,7 +2051,7 @@ fn quality_presets_switch_at_run_time() {
 fn quality_follows_the_gpu_tier() {
     Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         // ANCHOR: gpu_tiers
-        // At startup: the preset for this GPU's tier, fitted to what it has.
+        // What the engine would guess for this GPU, without measuring.
         match ctx.gfx.gpu_capabilities() {
             Some(caps) => ctx.scene3d.set_recommended_quality(caps),
             None => ctx.scene3d.set_recommended_quality(&GpuTier::Desktop.report()), // no GPU opened (headless)

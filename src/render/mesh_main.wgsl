@@ -399,13 +399,13 @@ fn fs_fade(in: VertexOut) {
 // trace can tell. Alpha, in two bits: 0 where nothing was drawn (and where
 // a GPU-path crowd or a solid stencil material is: the trace keeps the
 // depth's normal and traces), 1/3 where the surface is too rough to show
-// reflections (roughness 0.7 and up, where `environment_light` has faded
+// reflections (roughness 0.6 and up, where `environment_light` has faded
 // them out: no ray), 2/3 where it is glossy and nothing tilted its normal
 // from the mesh's (`geometric`: the trace keeps the depth's normal, as
 // without this pass), 1 where something did.
 fn reflection_normal(n: vec3<f32>, geometric: vec3<f32>, roughness: f32) -> vec4<f32> {
     let tilted = dot(n, geometric) < 0.99996;
-    let alpha = select(select(2.0 / 3.0, 1.0, tilted), 1.0 / 3.0, roughness >= 0.7);
+    let alpha = select(select(2.0 / 3.0, 1.0, tilted), 1.0 / 3.0, roughness >= 0.6);
     return vec4<f32>((n * 511.0 + 512.0) / 1023.0, alpha);
 }
 
@@ -658,7 +658,7 @@ fn opaque_color(in: VertexOut, front: bool, dp_x: vec3<f32>, dp_y: vec3<f32>) ->
     // Blue marks screen-space reflections in a second level, at half size;
     // alpha is their cone's spread (see ssr.wgsl), unless the spread image
     // has a slot of its own.
-    if screen.b > 0.5 && s.roughness < 0.7 {
+    if screen.b > 0.5 && s.roughness < 0.6 {
         let filtered = reflection_at(s.screen, s.roughness, reflection_spread(s.screen, screen.a));
         screen_reflection = vec4<f32>(filtered.rgb / max(filtered.a, 0.00001), filtered.a);
     }
@@ -684,7 +684,7 @@ fn transparent_color(in: VertexOut, front: bool) -> vec4<f32> {
     ponko_shaft_pass_share = ponko_light_shaft_read(s.world, false);
     baked_entry = in.lightmap;
     baked_face = select(-1.0, 1.0, front) * normalize(in.normal);
-    if frame.fog_color.w > 0.0 && s.roughness < 0.7 {
+    if frame.fog_color.w > 0.0 && s.roughness < 0.6 {
         screen_reflection = transparent_reflection(s);
     }
     if MATERIAL_LAYERS && !s.unlit && material.layers[5].x > 0.0 {

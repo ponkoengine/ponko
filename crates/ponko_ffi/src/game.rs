@@ -186,8 +186,8 @@ pub unsafe extern "C" fn ponko_game_vsync(game: *mut PonkoGame, on: bool) -> Pon
     // SAFETY: forwarded caller contract.
     unsafe { build(game, |g| ok(g.vsync(on))) }
 }
-/// Samples per pixel of the 3D frame: 4 (default) or 2, which costs about a
-/// third less GPU time on a large screen. GPUs that can't take 2 keep 4.
+/// Samples per pixel of the 3D frame: 4 (default), 8, 2 (about a third less
+/// GPU time on a large screen) or 1 (off). GPUs that can't take 2 keep 4.
 /// Sets Rust `ctx.scene3d.post.msaa` at startup, before the C setup.
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_game_msaa(std::ptr::null_mut(), 2) } as u32, 1);
@@ -199,8 +199,8 @@ pub unsafe extern "C" fn ponko_game_msaa(game: *mut PonkoGame, samples: u32) -> 
     // SAFETY: forwarded caller contract.
     unsafe {
         build(game, |g| match samples {
-            2 | 4 => ok(g.plugin(Msaa(samples, unique_name("msaa")))),
-            _ => reject(g, "msaa takes 2 or 4 samples"),
+            1 | 2 | 4 | 8 => ok(g.plugin(Msaa(samples, unique_name("msaa")))),
+            _ => reject(g, "msaa takes 1, 2, 4 or 8 samples"),
         })
     }
 }

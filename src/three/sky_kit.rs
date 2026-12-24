@@ -64,7 +64,9 @@ pub struct SkyKit {
     pub clouds: Clouds,
     /// The moon: where, its phase, its size.
     pub moon: Moon,
-    /// How finely the clouds are drawn. Default [`CloudQuality::Medium`].
+    /// How finely the clouds are drawn. Default [`CloudQuality::Auto`]: as
+    /// [`Post::cloud_quality`](super::Post::cloud_quality) says, which the
+    /// graphics quality presets set.
     pub quality: CloudQuality,
     /// The sun the sky is drawn for, when [`Lighting`]'s directional light
     /// is not the sun: on a moonlit night a game can point
@@ -133,7 +135,7 @@ impl Default for SkyKit {
         Self {
             clouds: Clouds::default(),
             moon: Moon::default(),
-            quality: CloudQuality::Medium,
+            quality: CloudQuality::Auto,
             sun: None,
         }
     }
@@ -317,33 +319,46 @@ impl Moon {
 ///
 /// ```
 /// use ponko::render::CloudQuality;
-/// assert_eq!(CloudQuality::default(), CloudQuality::Medium);
+/// assert_eq!(CloudQuality::default(), CloudQuality::Auto);
 /// assert!(CloudQuality::High.steps().0 > CloudQuality::Low.steps().0);
 /// assert_eq!(CloudQuality::Flat.steps(), (0, 0));
 /// ```
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum CloudQuality {
+    /// As the graphics quality says ([`Post::cloud_quality`](super::Post::cloud_quality);
+    /// `Medium` where that is `Auto` too).
+    #[default]
+    Auto,
     /// A flat cloud layer drawn into the sky shader: no cloud passes but
     /// the cloud shadows. What WebGL2 draws.
     Flat,
     /// Volumetric, 24 steps per ray and 2 toward the sun.
     Low,
     /// Volumetric, 48 steps per ray and 4 toward the sun.
-    #[default]
     Medium,
     /// Volumetric, 96 steps per ray and 6 toward the sun.
     High,
 }
 
 impl CloudQuality {
-    /// Every preset, cheapest first.
+    /// Every preset, cheapest first (not `Auto`).
     pub const ALL: [CloudQuality; 4] = [
         CloudQuality::Flat,
         CloudQuality::Low,
         CloudQuality::Medium,
         CloudQuality::High,
     ];
+
+    /// This one, or `other` where it is `Auto` (`Medium` where both are).
+    #[cfg(feature = "window")]
+    pub(crate) fn or(self, other: Self) -> Self {
+        match (self, other) {
+            (CloudQuality::Auto, CloudQuality::Auto) => CloudQuality::Medium,
+            (CloudQuality::Auto, other) => other,
+            (own, _) => own,
+        }
+    }
 
     /// Whether the clouds are raymarched (not the flat layer).
     #[must_use]
@@ -358,7 +373,7 @@ impl CloudQuality {
         match self {
             CloudQuality::Flat => (0, 0),
             CloudQuality::Low => (24, 2),
-            CloudQuality::Medium => (48, 4),
+            CloudQuality::Auto | CloudQuality::Medium => (48, 4),
             CloudQuality::High => (96, 6),
         }
     }
@@ -375,13 +390,14 @@ impl CloudQuality {
     /// ```
     #[must_use]
     pub fn interleaved(self) -> bool {
-        matches!(self, CloudQuality::Low | CloudQuality::Medium)
+        matches!(self, CloudQuality::Auto | CloudQuality::Low | CloudQuality::Medium)
     }
 
-    /// The preset's name: `flat`, `low`, `medium` or `high`.
+    /// The preset's name: `auto`, `flat`, `low`, `medium` or `high`.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
+            CloudQuality::Auto => "auto",
             CloudQuality::Flat => "flat",
             CloudQuality::Low => "low",
             CloudQuality::Medium => "medium",
