@@ -677,7 +677,12 @@ fn a_rough_floor_under_a_low_sun_shows_no_line_of_the_skys_cube() {
     rig.ctx.scene3d.camera.position = vec3(0.0, 4.0, 0.0);
     let mut sharpest = 0.0f32;
     let mut brightest = 0.0f32;
-    for side in [vec3(1.0, -0.8, 0.0), vec3(0.7, -0.8, 0.7), vec3(0.0, -0.8, 1.0), vec3(-0.7, -0.8, -0.7)] {
+    for side in [
+        vec3(1.0, -0.8, 0.0),
+        vec3(0.7, -0.8, 0.7),
+        vec3(0.0, -0.8, 1.0),
+        vec3(-0.7, -0.8, -0.7),
+    ] {
         rig.ctx.scene3d.camera.look_at(rig.ctx.scene3d.camera.position + side);
         let pixels = rig.draw();
         super::render_test_support::keep_image(&super::render_test_support::Image {
@@ -699,7 +704,10 @@ fn a_rough_floor_under_a_low_sun_shows_no_line_of_the_skys_cube() {
     }
     eprintln!("sharpest bend {sharpest}, brightest {brightest}");
     assert!(brightest > 60.0, "the floor must be lit: {brightest}");
-    assert!(sharpest <= 4.0, "a line of the sky's cube shows on the floor: {sharpest}");
+    assert!(
+        sharpest <= 4.0,
+        "a line of the sky's cube shows on the floor: {sharpest}"
+    );
 }
 
 /// With the sun overhead the sky is invariant under azimuth. Compare the
