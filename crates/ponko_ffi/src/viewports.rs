@@ -386,6 +386,23 @@ pub unsafe extern "C" fn ponko_ctx_set_draw_layers(ctx: *mut PonkoCtx, layers: u
     })
 }
 
+/// Sorts what is at depth `z` by where it stands, what is lower on the screen
+/// in front, until it is turned off again (Rust `ctx.gfx.set_y_sort`): for
+/// games seen from above. Sprites stand on their lower edge, or on their pivot
+/// if that isn't in the middle, tiles on the lower edge of their row.
+/// # Safety
+/// `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_set_y_sort(ctx: *mut PonkoCtx, z: f32, on: bool) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            c.gfx.set_y_sort(z, on);
+            Ok(())
+        })
+    })
+}
+
 // ---- entities ---------------------------------------------------------------------
 
 /// Puts `entity` (a 3D model or a 2D sprite) on `layers` (Rust

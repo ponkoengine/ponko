@@ -639,6 +639,9 @@ static void count_neighbors(ponko::ctx& ctx) {
     bool facing_left = world.sprite_flip(hero).x;
     // ANCHOR_END: sprite_flip
     (void)facing_left;
+    // ANCHOR: y_sort
+    ctx.set_y_sort(0);
+    // ANCHOR_END: y_sort
     // ANCHOR: immediate
     ctx.clear(ponko::rgb(0.125f, 0.19f, 0.25f));
     ctx.draw(crab, {100, 100});

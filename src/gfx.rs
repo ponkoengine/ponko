@@ -565,6 +565,34 @@ impl Graphics {
     pub fn set_layers(&mut self, layers: crate::camera::RenderLayers) {
         self.draw_list.set_layers(layers.0);
     }
+
+    /// Sorts what is at depth `z` by where it stands: what is lower on the
+    /// screen covers what is further up, as in a game seen from above where
+    /// one walks behind a tree and in front of it. It stays on until
+    /// `set_y_sort(z, false)`; other depths are drawn as always.
+    ///
+    /// A sprite stands on the lower edge of its picture, or on its `pivot`
+    /// if that isn't in the middle of the height: put the pivot at the feet
+    /// when there is empty space or a shadow below them. What is attached to
+    /// something stands where that does, so a hat stays on its head. The
+    /// tiles of a [`TileMap`](crate::tilemap::TileMap) at that depth stand
+    /// on the lower edge of their row, however tall their pictures are.
+    /// What stands at the same height is drawn in the usual order.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn setup(ctx: &mut Ctx, crab: Texture, tree: Texture) {
+    /// ctx.gfx.set_y_sort(0.0, true);
+    /// ctx.world.spawn((d2::Transform::at(vec2(100.0, 80.0)), d2::Sprite::new(tree)));
+    /// ctx.world.spawn((d2::Transform::at(vec2(100.0, 95.0)), d2::Sprite::new(crab)));
+    /// # }
+    /// ```
+    ///
+    /// In a level from Tiled or LDtk the boolean layer property `y_sort` does
+    /// this ([`LevelOptions`](crate::tilemap::LevelOptions)).
+    pub fn set_y_sort(&mut self, z: f32, on: bool) {
+        self.draw_list.set_y_sort(z, on);
+    }
 }
 
 /// # Loading

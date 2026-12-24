@@ -2,7 +2,7 @@
 #![deny(missing_docs)]
 
 use glam::{Mat4, Vec2};
-use ponko_ecs::{Commands, World};
+use ponko_ecs::{Commands, Entity, World};
 
 use crate::assets;
 use crate::audio::Audio;
@@ -1223,25 +1223,16 @@ impl Ctx {
 
     /// Queues every `(Transform2D, Sprite)` entity for drawing.
     pub(crate) fn draw_world_sprites(&mut self) {
-        use crate::hierarchy::Hidden;
-        use crate::sprite_material::{BlendMode, SpriteMaterial};
-        use crate::tilemap::Parallax;
-        use ponko_ecs::Without;
         self.follow_masks();
         let (draw_list, resized) = (&mut self.gfx.draw_list, &self.gfx.resized);
         // Plain sprites first, on the same path as before blend modes and
         // materials existed; then the (usually few) sprites with either.
-        let mut query = self.world.query::<(&Transform2D, &Sprite)>().filter::<(
-            Without<BlendMode>,
-            Without<SpriteMaterial>,
-            Without<RenderLayers>,
-            Without<Parallax>,
-            Without<crate::sprite_slice::SpriteSlice>,
-            Without<crate::sprite_mask::Masked>,
-            Without<crate::sprite_mask::SpriteMask>,
-            Without<Hidden>,
-        )>();
+        let mut query = self.world.query::<(&Transform2D, &Sprite)>().filter::<PlainSprite>();
         let n = query.count();
+        // The order in memory changes as others despawn, as the spatial grid
+        // sorts and as components come and go; what covers what doesn't.
+        draw_list.start_group();
+        let first = draw_list.len();
         if n < SPRITES_PARALLEL_MIN {
             query.for_each(|(t, s)| draw_list.push(s.texture.id, s.z, sprite_instance(resized, t, s)));
         } else {
@@ -1255,11 +1246,35 @@ impl Ctx {
                 });
             }
         }
+        query.entity_runs(|run| draw_list.one_each(run));
+        drop(query);
+        self.stand_with_roots::<PlainSprite>(first);
         self.draw_styled_sprites();
         self.draw_layered_sprites();
         self.draw_parallax_sprites();
         self.draw_sliced_sprites();
+        self.gfx.draw_list.end_group();
         crate::skeleton2d::draw_skeletons(self);
+    }
+
+    /// Has those of the sprites that `F` finds, pushed from `first` on, that
+    /// hang from another entity stand where that one stands: at depths sorted
+    /// by y, a hat goes with its head.
+    fn stand_with_roots<F: ponko_ecs::QueryFilter>(&mut self, first: usize) {
+        use crate::hierarchy::WorldHierarchy as _;
+        if !self.gfx.draw_list.sorts_any_y() {
+            return;
+        }
+        let (world, resized) = (&self.world, &self.gfx.resized);
+        let list = &mut self.gfx.draw_list;
+        let mut at = first;
+        let sprites = world.query_ref::<(Entity, &Transform2D, &Sprite)>().filter::<F>();
+        sprites.for_each(|(e, ..)| {
+            if world.parent(e).is_some() {
+                list.stand_at(at, 1, stands_at(world, resized, e));
+            }
+            at += 1;
+        });
     }
 
     /// The sprites with [`RenderLayers`](crate::camera::RenderLayers), each
@@ -1271,6 +1286,7 @@ impl Ctx {
         let mut layered = self
             .world
             .query::<(
+                Entity,
                 &Transform2D,
                 &Sprite,
                 &RenderLayers,
@@ -1288,11 +1304,15 @@ impl Ctx {
             return;
         }
         let before = draw_list.layers();
-        layered.for_each(|(t, s, l, b, m)| {
+        draw_list.start_tags();
+        layered.for_each(|(e, t, s, l, b, m)| {
+            draw_list.tag(e);
             draw_list.set_layers(l.0);
             let style = style_key(b.copied().unwrap_or_default(), m.copied());
             draw_list.push_styled(s.texture.id, style, s.z, sprite_instance(resized, t, s));
         });
+        drop(layered);
+        draw_list.end_tags(|e| Some(stands_at(&self.world, resized, e)));
         draw_list.set_layers(before);
     }
 
@@ -1311,6 +1331,7 @@ impl Ctx {
             let mut query = self
                 .world
                 .query::<(
+                    Entity,
                     &Transform2D,
                     &Sprite,
                     &Parallax,
@@ -1328,7 +1349,9 @@ impl Ctx {
                 return;
             }
             draw_list.set_views(views);
-            query.for_each(|(t, s, parallax, layers, blend, material)| {
+            draw_list.start_tags();
+            query.for_each(|(e, t, s, parallax, layers, blend, material)| {
+                draw_list.tag(e);
                 draw_list.set_layers(layers.map_or(before, |l| l.0));
                 let style = style_key(blend.copied().unwrap_or_default(), material.copied());
                 let shown = Transform2D {
@@ -1337,6 +1360,8 @@ impl Ctx {
                 };
                 draw_list.push_styled(s.texture.id, style, s.z, sprite_instance(resized, &shown, s));
             });
+            drop(query);
+            draw_list.end_tags(|e| Some(stands_at(&self.world, resized, e)));
             draw_list.set_layers(before);
         }
         self.gfx.draw_list.set_views(crate::render::batch::ALL_VIEWS);
@@ -1365,6 +1390,7 @@ impl Ctx {
             let mut query = self
                 .world
                 .query::<(
+                    Entity,
                     &Transform2D,
                     &Sprite,
                     (Option<&SpriteSlice>, Option<&Masked>, Option<&SpriteMask>),
@@ -1378,7 +1404,9 @@ impl Ctx {
                 return;
             }
             draw_list.set_views(views);
-            query.for_each(|(t, s, (slice, masked, mask), parallax, layers, blend, material)| {
+            draw_list.start_tags();
+            query.for_each(|(e, t, s, (slice, masked, mask), parallax, layers, blend, material)| {
+                draw_list.tag(e);
                 if mask.is_some_and(|mask| !mask.shown) {
                     return;
                 }
@@ -1394,6 +1422,8 @@ impl Ctx {
                     None => draw_list.push_styled(s.texture.id, style, s.z, sprite_instance(resized, &shown, s)),
                 }
             });
+            drop(query);
+            draw_list.end_tags(|e| Some(stands_at(&self.world, resized, e)));
             draw_list.set_layers(before);
             draw_list.set_mask(0);
         }
@@ -1406,26 +1436,18 @@ impl Ctx {
     #[inline(never)]
     fn draw_styled_sprites(&mut self) {
         use crate::sprite_material::{BlendMode, SpriteMaterial, style_key};
-        use ponko_ecs::{Or, With, Without};
         let (draw_list, resized) = (&mut self.gfx.draw_list, &self.gfx.resized);
         let mut styled = self
             .world
             .query::<(&Transform2D, &Sprite, Option<&BlendMode>, Option<&SpriteMaterial>)>()
-            .filter::<(
-                Or<(With<BlendMode>, With<SpriteMaterial>)>,
-                Without<crate::camera::RenderLayers>,
-                Without<crate::tilemap::Parallax>,
-                Without<crate::sprite_slice::SpriteSlice>,
-                Without<crate::sprite_mask::Masked>,
-                Without<crate::sprite_mask::SpriteMask>,
-                Without<crate::hierarchy::Hidden>,
-            )>();
+            .filter::<StyledSprite>();
         let n = styled.count();
         if n == 0 {
             // Visiting an `Or` query checks every sprite even when none
             // match; counting checks whole archetypes.
             return;
         }
+        let first = draw_list.len();
         let style =
             |b: Option<&BlendMode>, m: Option<&SpriteMaterial>| style_key(b.copied().unwrap_or_default(), m.copied());
         if n < SPRITES_PARALLEL_MIN {
@@ -1442,6 +1464,9 @@ impl Ctx {
                 });
             }
         }
+        styled.entity_runs(|run| draw_list.one_each(run));
+        drop(styled);
+        self.stand_with_roots::<StyledSprite>(first);
     }
 
     /// The GPU a [`Game::draw_offscreen`](crate::Game::draw_offscreen) run
@@ -2019,6 +2044,51 @@ fn fitted(shot: &Screenshot, max_size: u32) -> Result<image::RgbaImage, String> 
 /// Below this many sprites, one thread is faster than many. Under Miri a
 /// few dozen, so its test of the parallel path finishes.
 const SPRITES_PARALLEL_MIN: usize = if cfg!(miri) { 48 } else { 20_000 };
+
+/// The sprites that are pushed as they are.
+type PlainSprite = (
+    ponko_ecs::Without<crate::sprite_material::BlendMode>,
+    ponko_ecs::Without<crate::sprite_material::SpriteMaterial>,
+    ponko_ecs::Without<RenderLayers>,
+    ponko_ecs::Without<crate::tilemap::Parallax>,
+    ponko_ecs::Without<crate::sprite_slice::SpriteSlice>,
+    ponko_ecs::Without<crate::sprite_mask::Masked>,
+    ponko_ecs::Without<crate::sprite_mask::SpriteMask>,
+    ponko_ecs::Without<crate::hierarchy::Hidden>,
+);
+
+/// The sprites with a blend mode or a material, and nothing else special.
+type StyledSprite = (
+    ponko_ecs::Or<(
+        ponko_ecs::With<crate::sprite_material::BlendMode>,
+        ponko_ecs::With<crate::sprite_material::SpriteMaterial>,
+    )>,
+    ponko_ecs::Without<RenderLayers>,
+    ponko_ecs::Without<crate::tilemap::Parallax>,
+    ponko_ecs::Without<crate::sprite_slice::SpriteSlice>,
+    ponko_ecs::Without<crate::sprite_mask::Masked>,
+    ponko_ecs::Without<crate::sprite_mask::SpriteMask>,
+    ponko_ecs::Without<crate::hierarchy::Hidden>,
+);
+
+/// The y at which `e` stands on the ground: that of what it hangs from, the
+/// lower edge of its picture, or its pivot if that isn't in the middle.
+pub(crate) fn stands_at(world: &World, resized: &Resized, e: Entity) -> f32 {
+    use crate::hierarchy::WorldHierarchy as _;
+    let root = world.ancestors(e).filter(|&up| world.has::<Transform2D>(up)).last();
+    let e = root.unwrap_or(e);
+    let Some(t) = world.get::<Transform2D>(e) else {
+        return 0.0;
+    };
+    let Some(s) = world.get::<Sprite>(e) else {
+        return t.position.y;
+    };
+    let mut instance = sprite_instance(resized, t, s);
+    if let Some(slice) = world.get::<crate::sprite_slice::SpriteSlice>(e) {
+        instance.size = (slice.size * t.scale).into();
+    }
+    crate::render::batch::base_of(&instance)
+}
 
 /// What the renderer draws for a sprite entity.
 #[inline]
