@@ -194,7 +194,7 @@ fn nobody_falls_and_no_arrow_is_shot_after_a_round_ended() {
     struct Seen(Vec<(u32, [u32; 2], usize)>);
     let world = headless(200, 9)
         .setup(|ctx| ctx.world.insert_resource(Seen(Vec::new())))
-        .sim_system(|ctx| {
+        .sim_system(|ctx: &mut Ctx| {
             let s = ctx.world.resource::<Score>().clone();
             if s.outcome.is_some() {
                 let shot = ctx.world.query::<&Arrow>().iter().filter(|a| a.tick == 0).count();

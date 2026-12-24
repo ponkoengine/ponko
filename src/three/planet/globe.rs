@@ -398,7 +398,6 @@ pub struct PatchSamples<'a> {
 /// New fields may be added in any release: start from
 /// [`PlanetAtmosphere::default`] and the `with_*` methods.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct PlanetAtmosphere {
     /// How high the air reaches, as a share of the radius. Default 0.025
     /// (160 km on an Earth-sized planet: the glow, not the air's real

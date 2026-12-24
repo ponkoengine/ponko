@@ -76,7 +76,6 @@ fn surface(s: Surface) -> Surface {
 /// New fields may be added in any release: start from
 /// [`PlanetLook::default`] and the `with_*` methods.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct PlanetLook {
     /// The colour of the ground's own light at night (sRGB). Default a
     /// warm sodium orange.

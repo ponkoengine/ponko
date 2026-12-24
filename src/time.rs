@@ -620,7 +620,7 @@ impl Time {
     /// let world = Game::new("Clock", 1, 1)
     ///     .fixed_hz(10)
     ///     .headless_frames(true)
-    ///     .system(|ctx| { ctx.world.insert_resource(ctx.time.elapsed()); })
+    ///     .system(|ctx: &mut Ctx| { ctx.world.insert_resource(ctx.time.elapsed()); })
     ///     .run_headless(2);
     /// assert!((*world.resource::<f64>() - 0.2).abs() < 1e-6);
     /// ```
@@ -662,7 +662,7 @@ impl Time {
     /// use ponko::prelude::*;
     ///
     /// let world = Game::new("Tick counter", 1, 1)
-    ///     .sim_system(|ctx| ctx.world.resource_mut::<Vec<u64>>().push(ctx.time.sim_tick()))
+    ///     .sim_system(|ctx: &mut Ctx| ctx.world.resource_mut::<Vec<u64>>().push(ctx.time.sim_tick()))
     ///     .run_headless_with(3, |ctx| { ctx.world.insert_resource(Vec::<u64>::new()); });
     /// assert_eq!(world.resource::<Vec<u64>>(), &[0, 1, 2]);
     /// ```

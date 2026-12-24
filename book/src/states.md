@@ -522,9 +522,9 @@ let game = Game::new("Conditions", 800, 600)
     // While Playing is the state or under the one on top: draw under the menu.
     .add(Phase::Draw, draw_level.run_if(in_stack(Screen::Playing)))
     // `not` and `or` combine conditions.
-    .add(Phase::Frame, title_music.run_if(in_state(Screen::Playing).not()))
+    .system(title_music.run_if(in_state(Screen::Playing).not()))
     // A closure may read anything in `ctx`.
-    .add(Phase::Frame, cheats.run_if(|ctx: &Ctx| ctx.input.key_down(Key::F1)));
+    .system(cheats.run_if(|ctx: &Ctx| ctx.input.key_down(Key::F1)));
 # let _ = game;
 ```
 

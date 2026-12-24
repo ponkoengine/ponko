@@ -30,7 +30,7 @@ fn headless_reads_fail_as_unsupported_on_the_next_frame_then_are_used_up() {
                 ..Seen::default()
             });
         })
-        .system(|ctx| {
+        .system(|ctx: &mut Ctx| {
             let read = ctx.world.resource::<Seen>().read.unwrap();
             let answer = ctx
                 .gfx

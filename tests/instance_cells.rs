@@ -169,7 +169,7 @@ fn run(steps: Vec<Step>) {
     let ticks = steps.borrow().len() as u64;
     let mut next = 0;
     Game::new("cells", 1, 1)
-        .sim_system(move |ctx| {
+        .sim_system(move |ctx: &mut Ctx| {
             (steps.borrow_mut()[next])(ctx);
             next += 1;
         })

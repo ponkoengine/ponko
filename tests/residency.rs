@@ -42,7 +42,7 @@ fn run(steps: Vec<Step>) {
     let ticks = steps.borrow().len() as u64;
     let mut next = 0;
     Game::new("residency", 1, 1)
-        .sim_system(move |ctx| {
+        .sim_system(move |ctx: &mut Ctx| {
             (steps.borrow_mut()[next])(ctx);
             next += 1;
         })
@@ -451,7 +451,7 @@ fn eviction_is_the_same_every_run() {
         let pattern = [0, 1, 2, 0, 3, 1, 4, 0, 2, 2, 3];
         let mut i = 0;
         Game::new("t", 1, 1)
-            .sim_system(move |ctx| {
+            .sim_system(move |ctx: &mut Ctx| {
                 if i == 0 {
                     ctx.gfx.set_residency_budget(ResidencyKind::Mesh, Some(2 * b));
                 }

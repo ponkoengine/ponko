@@ -323,7 +323,7 @@ fn the_guide_data_file_example_runs() {
     let name = path.to_str().unwrap().to_string();
     let world = Game::new("data", 1, 1)
         .fixed_hz(10)
-        .sim_system(|ctx| {
+        .sim_system(|ctx: &mut Ctx| {
             let s = step_size(ctx);
             assert!((s - 3.0).abs() < 1e-5 && ctx.world.resource::<Tuning>().damage == 2.0);
         })
