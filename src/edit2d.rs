@@ -1,6 +1,6 @@
 //! The 2D editor's math: the move / rotate / scale gizmo with snapping, in
 //! world or local space, and the settings the 3D gizmo shares with it
-//! (mode, space, snapping). No egui and no window: the inspector draws and
+//! (mode, space, snapping). No window: the control endpoint's `editor.drag`
 //! drives it, and the tests run it headless.
 //!
 //! The 2D view maps world to window pixels by a scale and a shift (no
@@ -12,11 +12,6 @@ use ponko_ecs::Entity;
 
 use crate::d2::Transform;
 
-#[path = "edit2d_align.rs"]
-pub(crate) mod align;
-#[path = "edit2d_arrange.rs"]
-pub(crate) mod arrange;
-
 /// Snapping for gizmo drags.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Snap {
@@ -27,9 +22,6 @@ pub(crate) struct Snap {
     pub angle: f32,
     /// Step for scale factors (0.1: 1.0, 1.1, 1.2, ...).
     pub scale: f32,
-    /// Moves line up with other entities' centres and sprite edges (see
-    /// [`align`]).
-    pub to_entities: bool,
 }
 
 impl Default for Snap {
@@ -40,7 +32,6 @@ impl Default for Snap {
             step: 0.5,
             angle: 15f32.to_radians(),
             scale: 0.1,
-            to_entities: false,
         }
     }
 }
@@ -243,23 +234,6 @@ impl Drag {
         })
     }
 
-    /// The world axes a move may be lined up along with other entities
-    /// (see [`align`]): both for the middle, the arrow's own for an arrow
-    /// in world space. `None` for a turn, a scale or a move along the
-    /// entity's own axes.
-    #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
-    pub fn align_axes(&self) -> Option<[bool; 2]> {
-        match (self.mode, self.handle, self.space) {
-            (Mode::Translate, Handle::Axis(i), Space::World) => {
-                let mut axes = [false; 2];
-                axes[i] = true;
-                Some(axes)
-            }
-            (Mode::Translate, Handle::Center, _) => Some([true; 2]),
-            _ => None,
-        }
-    }
-
     /// The entities' world transforms with the mouse now at world point `at`.
     pub fn update(&self, at: Vec2, snapping: Snap) -> Vec<(Entity, Transform)> {
         let delta = at - self.grab;
@@ -308,64 +282,6 @@ impl Drag {
 /// The gizmo's size on screen, in pixels from its center to an axis tip
 /// (and the ring's radius).
 pub(crate) const GIZMO_PIXELS: f32 = 70.0;
-/// How close (pixels) the mouse must be to a handle to grab it.
-#[cfg_attr(not(feature = "inspector"), allow(dead_code))]
-pub(crate) const GRAB_PIXELS: f32 = 8.0;
-
-/// Where the 2D gizmo's parts are on screen.
-#[derive(Debug, Clone, Copy, PartialEq)]
-#[cfg_attr(not(feature = "inspector"), allow(dead_code))]
-pub(crate) struct Layout {
-    pub center: Vec2,
-    /// Each axis' tip.
-    pub tips: [Vec2; 2],
-    /// The ring's radius (rotating).
-    pub radius: f32,
-}
-
-/// Lays the gizmo out around window point `center` with `axes`.
-#[cfg_attr(not(feature = "inspector"), allow(dead_code))]
-pub(crate) fn layout(center: Vec2, axes: [Vec2; 2]) -> Layout {
-    Layout {
-        center,
-        tips: [center + axes[0] * GIZMO_PIXELS, center + axes[1] * GIZMO_PIXELS],
-        radius: GIZMO_PIXELS,
-    }
-}
-
-/// The handle under window point `mouse`, if any: rotating, the ring;
-/// else the center first, then the nearest axis.
-#[cfg_attr(not(feature = "inspector"), allow(dead_code))]
-pub(crate) fn hit(layout: &Layout, mode: Mode, mouse: Vec2) -> Option<Handle> {
-    if mode == Mode::Rotate {
-        let off = (mouse.distance(layout.center) - layout.radius).abs();
-        return (off <= GRAB_PIXELS).then_some(Handle::Ring);
-    }
-    if mouse.distance(layout.center) <= GRAB_PIXELS {
-        return Some(Handle::Center);
-    }
-    let mut best: Option<(f32, usize)> = None;
-    for (i, &tip) in layout.tips.iter().enumerate() {
-        let d = to_segment(mouse, layout.center, tip);
-        if d <= GRAB_PIXELS && best.is_none_or(|(b, _)| d < b) {
-            best = Some((d, i));
-        }
-    }
-    best.map(|(_, i)| Handle::Axis(i))
-}
-
-/// Distance from `p` to the segment `a`–`b`.
-#[cfg_attr(not(feature = "inspector"), allow(dead_code))]
-fn to_segment(p: Vec2, a: Vec2, b: Vec2) -> f32 {
-    let ab = b - a;
-    let t = if ab.length_squared() < 1e-6 {
-        0.0
-    } else {
-        ((p - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0)
-    };
-    p.distance(a + ab * t)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -509,17 +425,6 @@ mod tests {
         let d = 70.0 * std::f32::consts::FRAC_1_SQRT_2;
         let moved = drag.update(vec2(d, d), Snap::pixels());
         assert!(close(moved[0].1.scale, vec2(2.0, 2.0)), "{:?}", moved[0].1.scale);
-    }
-
-    #[test]
-    fn hits_find_the_center_then_the_nearest_axis_and_the_ring_when_turning() {
-        let l = layout(vec2(100.0, 100.0), axes(Space::World, 0.0));
-        assert_eq!(hit(&l, Mode::Translate, vec2(102.0, 101.0)), Some(Handle::Center));
-        assert_eq!(hit(&l, Mode::Translate, vec2(150.0, 103.0)), Some(Handle::Axis(0)));
-        assert_eq!(hit(&l, Mode::Scale, vec2(98.0, 160.0)), Some(Handle::Axis(1)));
-        assert_eq!(hit(&l, Mode::Translate, vec2(150.0, 150.0)), None);
-        assert_eq!(hit(&l, Mode::Rotate, vec2(100.0, 100.0)), None);
-        assert_eq!(hit(&l, Mode::Rotate, vec2(100.0, 33.0)), Some(Handle::Ring));
     }
 
     #[test]

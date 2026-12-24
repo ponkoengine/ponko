@@ -14,7 +14,7 @@ code before and after.
 
 **Highlights**
 
-- **Building scenes**: the [editor](editor.md) (`ponko editor`) edits 2D and
+- **Building scenes**: the editor (`ponko editor`) edits 2D and
   3D scenes and prefabs, with undo, an asset panel and glTF scenes;
   `ponko cook` turns source assets into runtime files; levels load from
   Tiled and LDtk ([tile maps](tiles.md)); prefabs hold children, and

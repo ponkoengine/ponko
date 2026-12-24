@@ -19,7 +19,6 @@ pub(super) const FEATURES: &[(&str, bool)] = &[
     ("window", cfg!(feature = "window")),
     ("audio", cfg!(feature = "audio")),
     ("inspector", cfg!(feature = "inspector")),
-    ("editor", cfg!(feature = "editor")),
     ("embed", cfg!(feature = "embed")),
     ("control-env", cfg!(feature = "control-env")),
     ("web-control", cfg!(feature = "web-control")),

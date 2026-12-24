@@ -11,7 +11,9 @@ use super::file::{self, Takes, near};
 use super::file_text::{Spot, line_of};
 use super::layout::UiCorners;
 use super::retained::*;
-use super::{UiPaint, UiTransition};
+use super::sounds::OwnSound;
+use super::{UiPaint, UiSounds, UiTransition};
+use crate::audio::{AudioBus, Sound};
 use crate::color::{Color, contrast_of};
 use crate::reflect::ValueSchema;
 use crate::schema::FieldNotes;
@@ -22,6 +24,26 @@ use glam::Vec2;
 /// What a file says first, to be known as a theme.
 pub(crate) const FORMAT: &str = "ponko-ui-theme";
 pub(crate) const VERSION: u64 = 1;
+
+/// What kind of file is asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Asset {
+    Picture,
+    Font,
+    Sound,
+    /// No file: an audio bus, by its name.
+    Bus,
+}
+
+/// A file that was asked for.
+pub(super) enum Loaded {
+    /// It isn't there, and nothing stands in for it.
+    Nothing,
+    Picture(Texture),
+    Font(Font),
+    Sound(Sound),
+    Bus(AudioBus),
+}
 
 /// The name of a style, by its place in [`Styles::names`].
 pub(super) type StyleId = u16;
@@ -71,6 +93,7 @@ pub(super) struct Look {
     pub padding: Option<[f32; 4]>,
     /// The colours of its states tint its picture.
     pub tint: bool,
+    pub sound: Option<OwnSound>,
 }
 
 impl Look {
@@ -80,6 +103,7 @@ impl Look {
             states: Default::default(),
             padding: None,
             tint: false,
+            sound: None,
         }
     }
 
@@ -142,6 +166,23 @@ const STYLE_KEYS: &[Key] = {
         "texture" File("image"), "A picture as its background.";
         "slice" Positive, "How many pixels of the picture's edge keep their size when it is stretched.";
         "padding" Sides, "Room between its edge and what is in it: one number, `[across, down]` or `[left, top, right, bottom]`.";
+        "sound" File("sound"), "What is heard when it is used, instead of the sound of `sounds`.";
+        "silent" Flag, "Whether it, and what is in it, makes no sound.";
+    }
+};
+
+const SOUND_KEYS: &[Key] = {
+    use Takes::*;
+    keys! {
+        "focus" File("sound"), "The focus moved, or the mouse came over something that can be used.";
+        "confirm" File("sound"), "Something was pressed, chosen or dropped.";
+        "change" File("sound"), "A slider moved, or a value changed with the arrows. Without, `focus` is heard.";
+        "back" File("sound"), "A screen, a window or a pop-up was closed. Without, `confirm` is heard.";
+        "refused" File("sound"), "Something that is disabled was pressed.";
+        "bus" Text, "The audio bus they play on; `sfx`, that of sound effects, if none is said.";
+        "volume" Positive, "1 is as recorded.";
+        "pitch" Positive, "How far each one's pitch is off, so that a long list doesn't sound like a machine; 0.04 if not said.";
+        "gap" Positive, "The least seconds between two of them; 0.06 if not said.";
     }
 };
 
@@ -172,6 +213,7 @@ const THEME_KEYS: &[Key] = {
         "transition" Positive, "Seconds that a colour takes from one state to the next.";
         "press_scale" Positive, "How large a control is drawn while it is pressed, 1 being its size.";
         "tooltip_delay" Positive, "Seconds until a tooltip shows.";
+        "sounds" Sounds, "What menus sound like: `focus`, `confirm`, `change`, `back` and `refused`. The engine plays them for what the player does.";
         "styles" Styles, "Looks by name: those of your own, and `button`, `label`, `slider` .. for every widget of that kind.";
     }
 };
@@ -275,7 +317,10 @@ pub(super) struct Styles {
     /// Files that styles name, once they are loaded.
     pictures: HashMap<String, Texture>,
     fonts: HashMap<String, Font>,
-    pub wanted: Vec<(String, bool)>,
+    sounds: HashMap<String, Sound>,
+    /// The audio buses that themes name.
+    buses: HashMap<String, AudioBus>,
+    pub wanted: Vec<(String, Asset)>,
 }
 
 /// One theme: its values, and what its file adds to them.
@@ -300,6 +345,8 @@ impl Default for Styles {
             index: HashMap::new(),
             pictures: HashMap::new(),
             fonts: HashMap::new(),
+            sounds: HashMap::new(),
+            buses: HashMap::new(),
             wanted: Vec::new(),
         }
     }
@@ -470,6 +517,12 @@ impl Styles {
         if let Some(font) = keys.get("font").and_then(Value::as_str) {
             p.font = self.fonts.get(font).copied().unwrap_or(p.font);
         }
+        match (keys.get("silent"), keys.get("sound").and_then(Value::as_str)) {
+            (Some(Value::Bool(true)), _) => look.sound = Some(OwnSound::Silent),
+            (_, Some(sound)) => look.sound = self.sounds.get(sound).copied().map(OwnSound::Plays),
+            (Some(_), None) => look.sound = None,
+            (None, None) => {}
+        }
         match keys.get("text_align").and_then(Value::as_str) {
             Some("start") => p.align = TextAlign::Start,
             Some("center") => p.align = TextAlign::Center,
@@ -566,12 +619,32 @@ pub(super) fn corners(value: &Value) -> Option<UiCorners> {
 }
 
 impl ThemeFile {
-    /// The pictures and fonts it names; `true` for a font.
-    fn files(&self, f: &mut dyn FnMut(&str, bool)) {
+    fn sounds(&self) -> Option<&Map<String, Value>> {
+        self.tokens.get("sounds")?.as_object()
+    }
+
+    /// The files it names.
+    fn files(&self, f: &mut dyn FnMut(&str, Asset)) {
+        if let Some(sounds) = self.sounds() {
+            for key in SOUND_KEYS {
+                let kind = match key.takes {
+                    Takes::File(_) => Asset::Sound,
+                    Takes::Text => Asset::Bus,
+                    _ => continue,
+                };
+                if let Some(name) = sounds.get(key.name).and_then(Value::as_str) {
+                    f(name, kind);
+                }
+            }
+        }
         let mut of = |keys: &Map<String, Value>| {
-            for (key, font) in [("texture", false), ("font", true)] {
+            for (key, kind) in [
+                ("texture", Asset::Picture),
+                ("font", Asset::Font),
+                ("sound", Asset::Sound),
+            ] {
                 if let Some(name) = keys.get(key).and_then(Value::as_str) {
-                    f(name, font);
+                    f(name, kind);
                 }
             }
         };
@@ -716,6 +789,24 @@ fn read(path: &str, text: &str, styles: &mut Styles) -> Result<(ThemeFile, Vec<S
                     }
                 }
             }
+            ("sounds", Value::Object(all)) => {
+                let mut sounds = Map::new();
+                for (key, value) in all {
+                    let start = at.member(key).map_or(start, |m| m.start);
+                    if check.right(SOUND_KEYS, key, value, start, "sounds", "it") {
+                        let file = SOUND_KEYS
+                            .iter()
+                            .any(|k| k.name == key && matches!(k.takes, Takes::File(_)));
+                        let value = if file {
+                            beside(path, "sound", value)
+                        } else {
+                            value.clone()
+                        };
+                        sounds.insert(key.clone(), value);
+                    }
+                }
+                theme.tokens.insert(key.clone(), sounds.into());
+            }
             ("styles", Value::Object(all)) => {
                 for (name, style) in all {
                     let (start, at) = at.member(name).map_or((start, &empty), |m| (m.start, &m.value));
@@ -786,7 +877,7 @@ fn read(path: &str, text: &str, styles: &mut Styles) -> Result<(ThemeFile, Vec<S
 /// A file that a theme names: one that starts with a dot is beside it.
 fn beside(path: &str, key: &str, value: &Value) -> Value {
     match (key, value) {
-        ("font" | "texture", Value::String(name)) => super::file_tree::file_beside(path, name).into(),
+        ("font" | "texture" | "sound", Value::String(name)) => super::file_tree::file_beside(path, name).into(),
         _ => value.clone(),
     }
 }
@@ -893,6 +984,7 @@ pub(crate) fn schema() -> ValueSchema {
     all.extend(THEME_KEYS.iter().map(|key| {
         let shape = match key.takes {
             Takes::Styles => ValueSchema::map(style.clone()),
+            Takes::Sounds => ValueSchema::strict_object(fields(SOUND_KEYS)),
             takes => takes.schema(),
         };
         field(key, shape)
@@ -1091,7 +1183,7 @@ impl Ui {
         self.dress_files();
     }
 
-    /// The theme file that names picture or font `path`, to try again when it
+    /// The theme file that names file `path`, to try again when it
     /// is there.
     pub(super) fn theme_naming(&self, path: &str) -> Option<String> {
         let names = |t: &&Theme| {
@@ -1102,25 +1194,21 @@ impl Ui {
         self.styles.themes.iter().find(names).map(|t| t.file.path.clone())
     }
 
-    /// A picture or font of a theme is loaded; `why` says what went wrong, if
-    /// something did.
-    pub(super) fn style_file_loaded(
-        &mut self,
-        path: &str,
-        texture: Option<Texture>,
-        font: Option<Font>,
-        why: Option<String>,
-    ) {
+    /// A file of a theme is loaded; `why` says what went wrong, if something
+    /// did.
+    pub(super) fn style_file_loaded(&mut self, path: &str, loaded: Loaded, why: Option<String>) {
         if let (Some(why), Some(theme)) = (why, self.theme_naming(path)) {
             let mut problems = self.file_problems(&theme).to_vec();
             problems.push(why);
             self.files.say_problems(&theme, problems);
         }
-        if let Some(texture) = texture {
-            self.styles.pictures.insert(path.to_string(), texture);
-        }
-        if let Some(font) = font {
-            self.styles.fonts.insert(path.to_string(), font);
+        let path = path.to_string();
+        match loaded {
+            Loaded::Nothing => {}
+            Loaded::Picture(texture) => drop(self.styles.pictures.insert(path, texture)),
+            Loaded::Font(font) => drop(self.styles.fonts.insert(path, font)),
+            Loaded::Sound(sound) => drop(self.styles.sounds.insert(path, sound)),
+            Loaded::Bus(bus) => drop(self.styles.buses.insert(path, bus)),
         }
     }
 
@@ -1187,13 +1275,34 @@ impl Styles {
         )
     }
 
-    /// Asks for the pictures and fonts that a theme names.
+    /// What menus sound like in the theme at `at`, if its file says.
+    pub fn sounds(&self, at: usize) -> Option<UiSounds> {
+        let keys = self.themes[at].file.sounds()?;
+        let text = |key: &str| keys.get(key)?.as_str();
+        let sound = |key: &str| self.sounds.get(text(key)?).copied();
+        let number = |key: &str| Some(keys.get(key)?.as_f64()? as f32);
+        let bus = text("bus").and_then(|name| self.buses.get(name));
+        let plain = UiSounds::on_bus(bus.copied().unwrap_or_default());
+        Some(UiSounds {
+            focus: sound("focus"),
+            confirm: sound("confirm"),
+            change: sound("change"),
+            back: sound("back"),
+            refused: sound("refused"),
+            volume: number("volume").unwrap_or(plain.volume),
+            pitch: number("pitch").unwrap_or(plain.pitch),
+            gap: number("gap").unwrap_or(plain.gap),
+            ..plain
+        })
+    }
+
+    /// Asks for the files that a theme names.
     fn want(&mut self, theme: &ThemeFile) {
-        theme.files(&mut |name, font| {
+        theme.files(&mut |name, kind| {
             // What is there already is loaded again at no cost: it may have
             // been missing.
-            if !self.wanted.iter().any(|(n, f)| n == name && *f == font) {
-                self.wanted.push((name.to_string(), font));
+            if !self.wanted.iter().any(|(n, k)| n == name && *k == kind) {
+                self.wanted.push((name.to_string(), kind));
             }
         });
     }

@@ -2700,8 +2700,8 @@ static void native_coverage(void) {
     PonkoInputScenario* s = ponko_input_scenario_new();
     CHECK(ponko_input_scenario_at(s, 2, 0, 0, PONKO_KEY_SPACE, 1) == PONKO_OK);
     CHECK(ponko_input_scenario_at(s, 5, 0, 0, PONKO_KEY_SPACE, 0) == PONKO_OK);
-    CHECK(ponko_input_scenario_expect_action(s, 2, "jump", 1, 1, -1) == PONKO_OK);
-    CHECK(ponko_input_scenario_expect_action(s, 5, "jump", -1, 0, 1) == PONKO_OK);
+    CHECK(ponko_input_scenario_expect_action(s, 2, "jump", UINT32_MAX, 1, 1, -1) == PONKO_OK);
+    CHECK(ponko_input_scenario_expect_action(s, 5, "jump", UINT32_MAX, -1, 0, 1) == PONKO_OK);
     CHECK(ponko_input_scenario_expect_count(s, 5, "Coin", 0) == PONKO_OK);
     CHECK(ponko_input_scenario_expect_resource(s, 5, "Score", "/points", "3") == PONKO_OK);
     CHECK(ponko_input_scenario_named(s, "jump") == PONKO_OK);

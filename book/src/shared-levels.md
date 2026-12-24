@@ -5,7 +5,7 @@
 > Windows, headless (the workspace tests in the list of checks). Graphics: not
 > involved. Missing: a reference game and a run over a real network.
 
-A level made in the [editor](editor.md) has two sorts of things. The ground
+A level made in the [editor](new-editor.md) has two sorts of things. The ground
 and the scenery never change, so every player's machine can take them from its
 own copy of the file. Doors, chests and enemies are the server's: it decides,
 and everybody sees the same.

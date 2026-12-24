@@ -1,20 +1,12 @@
-//! A playground for the editor, in the inspector or as an app.
-//!
-//!   `cargo run --example editor`
-//!   `ponko editor --old --example editor` (the editor app: hierarchy, inspector,
-//!   gizmos, File menu; the same as
-//!   `PONKO_EDITOR=1 cargo run --example editor --features editor`)
+//! A playground for the inspector: `cargo run --example inspector`.
 //!
 //! Crabs walk around and bounce off the edges (in a sim system, so pausing
-//! stops them). Press ` (backquote, left of 1) to open the inspector, then
-//! Pause: now you're editing.
+//! stops them). Press ` (backquote, left of 1) to open the inspector.
 //!
-//! - Click a crab to select it, drag to move it; right-drag pans, wheel zooms.
-//! - Delete, Ctrl/Cmd+D duplicate, Ctrl/Cmd+Z undo.
-//! - Edit → Prefab: the `crab` button, then click in the world to place one.
-//! - Play runs the crabs; Stop puts them back where they were at Play.
-//! - Edit → Scene → Save writes `assets/levels/level.json`; the next start
-//!   loads it instead of the default crabs.
+//! - Pause stops the crabs, Step runs one tick.
+//! - While paused, click a crab to select it (Shift adds more), drag with
+//!   the right button to pan, and turn the wheel to zoom.
+//! - Change its `Walker` or its transform, or despawn it; Undo takes that back.
 
 #[allow(unused_imports)]
 use ponko::d2::*;
@@ -40,8 +32,6 @@ impl Default for Walker {
     }
 }
 
-const LEVEL: &str = "levels/level.json";
-
 fn walk(ctx: &mut Ctx) {
     let dt = ctx.time.dt();
     let bounds = ctx.window_size();
@@ -62,15 +52,11 @@ fn walk(ctx: &mut Ctx) {
 }
 
 fn main() {
-    Game::new("Ponko: editor", 1280, 720)
+    Game::new("Ponko: inspector", 1280, 720)
         .inspector(true)
         .sim_system(walk)
         .setup(|ctx| {
             ctx.gfx.clear(Color::hex(0x24323F));
-            if ctx.load_scene(LEVEL).is_ok() {
-                println!("loaded assets/{LEVEL}");
-                return;
-            }
             let crab = ctx.gfx.load_texture("crab.png");
             let mut rng = Rng::new(7);
             for _ in 0..12 {

@@ -33,7 +33,6 @@ fn ponko(args: &[&str], dir: &Path) -> (bool, String, String) {
         .args(args)
         .current_dir(dir)
         .env("PONKO_CONFIG_DIR", dir.join("config"))
-        .env_remove("PONKO_EDITOR")
         .output()
         .unwrap();
     (
@@ -222,7 +221,7 @@ fn the_asset_commands_do_their_job_in_an_empty_folder() {
 }
 
 #[test]
-fn new_then_editor_print_names_the_project() {
+fn new_makes_a_project() {
     let dir = TempDir::new("new");
     let engine = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let engine = engine.canonicalize().unwrap();
@@ -234,24 +233,6 @@ fn new_then_editor_print_names_the_project() {
     assert!(out.contains("crab_yard"), "{out}");
     let game = dir.0.join("crab_yard");
     assert!(game.join("Cargo.toml").is_file() && game.join("src/main.rs").is_file());
-
-    let (ok, out, err) = ponko(
-        &["editor", "--old", "crab_yard", "--open", "levels/one.json", "--print"],
-        &dir.0,
-    );
-    assert!(ok, "{err}");
-    assert!(
-        out.contains("PONKO_EDITOR=levels/one.json") && out.contains("editor"),
-        "{out}"
-    );
-    let (ok, out, err) = ponko(&["editor", "--old", "--recent"], &dir.0);
-    assert!(ok, "{err}");
-    assert!(
-        !out.contains("crab_yard"),
-        "--print opens nothing, so nothing is recent: {out}"
-    );
-    let (ok, _, err) = ponko(&["editor", "--old", "--last", "--print"], &dir.0);
-    assert!(!ok && !err.is_empty(), "nothing opened yet");
 }
 
 #[test]
