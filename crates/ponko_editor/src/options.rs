@@ -23,6 +23,8 @@ pub struct Options {
     /// A sun for levels that are too dark to work in.
     pub sun: bool,
     pub grid: bool,
+    /// The pictures behind a 2D level.
+    pub backdrops: bool,
     pub colliders: bool,
     /// How far lights reach.
     pub lights: bool,
@@ -59,6 +61,7 @@ impl Default for Options {
             shading: Shading::Lit,
             sun: true,
             grid: true,
+            backdrops: true,
             colliders: false,
             lights: false,
             sounds: true,

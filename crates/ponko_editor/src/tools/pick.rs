@@ -66,6 +66,14 @@ pub fn under_that(view: &View, at: Vec2, may: impl Fn(Id) -> bool) -> Vec<Id> {
         let mut beside = Vec::new();
         for (i, id, spot) in all(view) {
             let Some(quad) = &spot.quad else { continue };
+            if spot.backdrop.is_some() && !view.options.backdrops {
+                continue;
+            }
+            let world = if view.selection.contains(id) {
+                world
+            } else {
+                spot.unmoved(world, view.camera.center)
+            };
             let [min, max] = quad.bounds();
             if world.cmplt(min - room).any() || world.cmpgt(max + room).any() || !may(id) {
                 continue;
@@ -75,16 +83,16 @@ pub fn under_that(view: &View, at: Vec2, may: impl Fn(Id) -> bool) -> Vec<Id> {
             if quad.hit(world) {
                 hits.push(hit);
             } else {
-                beside.push((quad, hit));
+                beside.push((quad, hit, world));
             }
         }
         if hits.is_empty() {
             let around = (0..8).map(|k| Vec2::from_angle(k as f32 * std::f32::consts::FRAC_PI_4) * room);
-            let around: Vec<Vec2> = around.map(|off| world + off).collect();
+            let around: Vec<Vec2> = around.collect();
             let near = beside
                 .into_iter()
-                .filter(|(quad, _)| around.iter().any(|p| quad.hit(*p)));
-            hits.extend(near.map(|(_, hit)| hit));
+                .filter(|(quad, _, world)| around.iter().any(|off| quad.hit(*world + *off)));
+            hits.extend(near.map(|(_, hit, _)| hit));
         }
     }
     hits.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
@@ -343,7 +351,8 @@ pub fn in_rect(view: &View, a: Vec2, b: Vec2, touching: bool) -> Vec<Id> {
             if view.is_solid() {
                 spot.body.is_some()
             } else {
-                spot.quad.is_some()
+                // A backdrop lies under all of it.
+                spot.quad.is_some() && spot.backdrop.is_none()
             }
         };
         let mut parts = view.stage.shown([id]).filter(seen).peekable();

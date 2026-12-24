@@ -349,6 +349,9 @@ fn show_menu(ui: &mut Ui, editor: &mut Editor, kind: Kind) {
         switch(ui, editor, "view.grid", options.grid);
         switch(ui, editor, "view.names", options.names);
         switch(ui, editor, "view.sounds", options.sounds);
+        if kind == Kind::Flat {
+            switch(ui, editor, "view.backdrops", options.backdrops);
+        }
         if kind == Kind::Solid {
             switch(ui, editor, "view.lights", options.lights);
             switch(ui, editor, "view.navigation", options.navigation);

@@ -10,7 +10,7 @@
 
 use std::fmt;
 
-use super::{Filters, MAX_OR, MAX_OR_TERMS, MAX_WITH};
+use super::{Filters, MAX_OR, MAX_OR_TERMS, MAX_WITH, MAX_WITHOUT};
 use crate::storage::ComponentId;
 
 /// The deepest nesting of [`DynFilter::All`] and [`DynFilter::Or`] that
@@ -28,7 +28,7 @@ pub const MAX_FILTER_DEPTH: usize = 16;
 /// | `Or<(A, B)>` | `Or(vec![a, b])` |
 /// | `Or<()>` | `Or(vec![])`: matches nothing |
 ///
-/// The limits are the typed ones: at most 8 `With` and 8 `Without`
+/// The limits are the typed ones: at most 8 `With` and 12 `Without`
 /// components at the top, and an `Or` expands to ANDed clauses (4 at most,
 /// with 16 component predicates between them; see [`Or`](crate::Or)).
 ///
@@ -92,7 +92,7 @@ impl fmt::Display for FilterError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             FilterError::TooManyWith => write!(f, "at most {MAX_WITH} `with` filters per query"),
-            FilterError::TooManyWithout => write!(f, "at most {MAX_WITH} `without` filters per query"),
+            FilterError::TooManyWithout => write!(f, "at most {MAX_WITHOUT} `without` filters per query"),
             FilterError::TooManyClauses => write!(f, "at most {MAX_OR} `Or` filters per query"),
             FilterError::TooManyTerms => {
                 write!(f, "at most {MAX_OR_TERMS} components across a query's `Or` filters")
@@ -210,7 +210,7 @@ fn add<T: FilterTree>(
         FilterShape::Without(index) => {
             let id = lookup(index)?;
             if !into.without[..into.n_without as usize].contains(&id) {
-                if into.n_without as usize >= MAX_WITH {
+                if into.n_without as usize >= MAX_WITHOUT {
                     return Err(FilterError::TooManyWithout);
                 }
                 into.add_without(id);

@@ -190,6 +190,12 @@ impl Camera2D {
         })
     }
 
+    /// The world size of one of the display's pixels, in a pixel-art game.
+    pub(crate) fn pixel(&self) -> Option<f32> {
+        let pixels = matches!(self.made_for, Some(MadeFor::Pixels(_)));
+        pixels.then(|| 1.0 / (self.zoom * self.density).max(1e-6))
+    }
+
     /// Its part of the window, with bars counted.
     pub(crate) fn window_part(&self) -> Viewport {
         if self.picture().is_none() {
