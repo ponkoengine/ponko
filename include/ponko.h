@@ -234,6 +234,8 @@
 
 #define PONKO_GPU_UNTIMED_DEVICE_LOST 6
 
+#define PONKO_NO_TRIANGLE UINT32_MAX
+
 #define PONKO_WIPE_FADE 0
 
 #define PONKO_WIPE_CIRCLE 1
@@ -2473,9 +2475,14 @@ typedef struct PonkoGridView {
   uint32_t y_bits;
 } PonkoGridView;
 
+typedef struct PonkoExcluded {
+  uint64_t entities[8];
+  uint32_t count;
+  uint32_t trees;
+} PonkoExcluded;
+
 typedef struct PonkoQueryFilter2D {
-  bool exclude;
-  uint64_t exclude_entity;
+  struct PonkoExcluded exclude;
   bool sensors;
 } PonkoQueryFilter2D;
 
@@ -2972,6 +2979,8 @@ typedef struct PonkoCharacter3D {
   bool grounded;
   bool on_ground;
   uint64_t ground;
+  struct PonkoVec3 ground_normal;
+  uint32_t ground_surface;
   struct PonkoVec3 ground_velocity;
   bool cramped;
   bool stuck;
@@ -3162,6 +3171,8 @@ typedef struct PonkoCharacter2D {
   bool on_ground;
   float wall;
   uint64_t ground;
+  struct PonkoVec2 ground_normal;
+  uint32_t ground_surface;
   struct PonkoVec2 ground_velocity;
   float coyote_left;
   float jump_speed;
@@ -3226,6 +3237,22 @@ typedef uint64_t (*PonkoUiBuildFn)(struct PonkoCtx *ctx, void *user);
 typedef bool (*PonkoConditionFn)(struct PonkoCtx *ctx, void *user);
 
 typedef void (*PonkoFreeUserFn)(void*);
+
+typedef struct PonkoSurface {
+  uint32_t name;
+  bool has_friction;
+  float friction;
+  bool has_restitution;
+  float restitution;
+} PonkoSurface;
+
+typedef struct PonkoHit3D {
+  struct PonkoEntity entity;
+  struct PonkoVec3 point;
+  struct PonkoVec3 normal;
+  float distance;
+  uint32_t triangle;
+} PonkoHit3D;
 
 typedef struct PonkoScreenWipe {
   uint32_t shape;
@@ -4576,8 +4603,7 @@ typedef struct PonkoColliderEx {
 typedef struct PonkoQueryFilterEx {
   uint32_t struct_size;
   uint32_t version;
-  bool exclude;
-  uint64_t exclude_entity;
+  struct PonkoExcluded exclude;
   struct PonkoCollisionGroups groups;
   bool sensors;
 } PonkoQueryFilterEx;
@@ -4595,13 +4621,6 @@ typedef struct PonkoPenetration2D {
   struct PonkoVec2 normal;
   float depth;
 } PonkoPenetration2D;
-
-typedef struct PonkoHit3D {
-  struct PonkoEntity entity;
-  struct PonkoVec3 point;
-  struct PonkoVec3 normal;
-  float distance;
-} PonkoHit3D;
 
 typedef struct PonkoPointHit3D {
   struct PonkoEntity entity;
@@ -8896,6 +8915,24 @@ enum PonkoStatus ponko_ctx_on_exit(struct PonkoCtx *ctx,
                                    PonkoSystemFn system_fn,
                                    void *user,
                                    PonkoFreeUserFn free_user);
+
+uint32_t ponko_surface_id(const char *name);
+
+const char *ponko_surface_name(uint32_t id);
+
+struct PonkoSurface ponko_surface(const char *name);
+
+enum PonkoStatus ponko_surface_component(struct PonkoWorld *world, uint32_t *out_id);
+
+enum PonkoStatus ponko_excluded_add(struct PonkoExcluded *excluded, uint64_t entity, bool tree);
+
+enum PonkoStatus ponko_ctx_surface(struct PonkoCtx *ctx,
+                                   const struct PonkoRayHit *hit,
+                                   uint32_t *out_surface);
+
+enum PonkoStatus ponko_ctx_surface3d(struct PonkoCtx *ctx,
+                                     const struct PonkoHit3D *hit,
+                                     uint32_t *out_surface);
 
 struct PonkoScreenWipe ponko_screen_wipe(uint32_t shape, float seconds);
 

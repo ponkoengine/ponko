@@ -184,6 +184,11 @@ pub struct PonkoCharacter3D {
     pub on_ground: bool,
     /// What it stands on, if `on_ground`.
     pub ground: u64,
+    /// The direction the ground faces there, if `on_ground`.
+    pub ground_normal: PonkoVec3,
+    /// What the ground is made of there (`ponko_surface_name`), 0 if nobody
+    /// said.
+    pub ground_surface: u32,
     /// How fast what it stands on takes it along.
     pub ground_velocity: PonkoVec3,
     /// It grew and there is no room: it keeps its size until there is.
@@ -192,12 +197,13 @@ pub struct PonkoCharacter3D {
     pub stuck: bool,
 }
 
-/// What a 3D ray or shape cast hit.
+/// What a 3D ray or shape cast hit. `ponko_ctx_surface3d` tells what it is
+/// made of there.
 /// ```
-/// assert_eq!(ponko_ffi::PonkoHit3D::default().distance, 0.0);
+/// assert_eq!(ponko_ffi::PonkoHit3D::default().triangle, ponko_ffi::PONKO_NO_TRIANGLE);
 /// ```
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PonkoHit3D {
     /// Whose collider.
     pub entity: PonkoEntity,
@@ -207,15 +213,28 @@ pub struct PonkoHit3D {
     pub normal: PonkoVec3,
     /// How far the ray or shape went.
     pub distance: f32,
+    /// The triangle of a mesh or a terrain that was hit, as long as the mesh
+    /// stays as it is; `PONKO_NO_TRIANGLE` for other shapes.
+    pub triangle: u32,
+}
+
+impl Default for PonkoHit3D {
+    fn default() -> Self {
+        Self {
+            entity: PonkoEntity::default(),
+            point: PonkoVec3::default(),
+            normal: PonkoVec3::default(),
+            distance: 0.0,
+            triangle: crate::PONKO_NO_TRIANGLE,
+        }
+    }
 }
 
 /// Which colliders a 3D query sees: a `PonkoQueryFilterEx`, read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct QueryFilterArgs {
-    /// Look through `exclude_entity`.
-    pub exclude: bool,
-    /// The entity to look through, when `exclude`.
-    pub exclude_entity: u64,
+    /// What it looks through.
+    pub exclude: crate::PonkoExcluded,
     /// The query touches colliders as a collider with these groups would.
     pub groups: PonkoCollisionGroups,
     /// Sees sensors as well.
@@ -365,6 +384,8 @@ pub extern "C" fn ponko_character3d(height: f32, radius: f32) -> PonkoCharacter3
         grounded: false,
         on_ground: false,
         ground: 0,
+        ground_normal: PonkoVec3::default(),
+        ground_surface: 0,
         ground_velocity: PonkoVec3::default(),
         cramped: false,
         stuck: false,
@@ -973,7 +994,11 @@ mod imp {
             ch.layer = layer_from_c(c.groups);
             ch.velocity = finite(c.velocity, "character velocity must be finite")?;
             ch.grounded = c.grounded;
-            ch.ground = c.on_ground.then(|| Entity::from_bits(c.ground));
+            ch.ground = c.on_ground.then(|| ponko::d3::Ground {
+                entity: Entity::from_bits(c.ground),
+                normal: Vec3::new(c.ground_normal.x, c.ground_normal.y, c.ground_normal.z),
+                surface: ponko::collision::SurfaceId::from_raw(c.ground_surface),
+            });
             (ch.cramped, ch.stuck) = (c.cramped, c.stuck);
             ch.ground_velocity = finite(c.ground_velocity, "character velocity must be finite")?;
             Ok(ch)
@@ -991,7 +1016,9 @@ mod imp {
                 velocity: to_c(self.velocity),
                 grounded: self.grounded,
                 on_ground: self.ground.is_some(),
-                ground: self.ground.map_or(0, Entity::to_bits),
+                ground: self.ground.map_or(0, |g| g.entity.to_bits()),
+                ground_normal: to_c(self.ground.map_or(Vec3::ZERO, |g| g.normal)),
+                ground_surface: self.ground.map_or(0, |g| g.surface.to_raw()),
                 ground_velocity: to_c(self.ground_velocity),
                 cramped: self.cramped,
                 stuck: self.stuck,
@@ -1175,9 +1202,7 @@ mod imp {
 
     fn filter_from_c(f: QueryFilterArgs) -> QueryFilter3D {
         let mut q = QueryFilter3D::default().layers(seen_from_c(f.groups));
-        if f.exclude {
-            q = q.exclude(Entity::from_bits(f.exclude_entity));
-        }
+        q.exclude = f.exclude.to_engine();
         if f.sensors {
             q = q.with_sensors();
         }
@@ -1190,6 +1215,7 @@ mod imp {
             point: to_c(h.point),
             normal: to_c(h.normal),
             distance: h.distance,
+            triangle: h.triangle.unwrap_or(crate::PONKO_NO_TRIANGLE),
         }
     }
 

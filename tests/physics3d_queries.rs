@@ -8,7 +8,7 @@ use std::cell::{Cell, RefCell};
 use std::f32::consts::FRAC_PI_4;
 use std::rc::Rc;
 
-use ponko::collision::{CollisionGroups, SeenLayers};
+use ponko::collision::{CollisionGroups, Excluded, SeenLayers};
 use ponko::d3::{Collider, Hit, Physics, QueryFilter, RigidBody, Shape, Transform};
 use ponko::prelude::*;
 
@@ -49,7 +49,7 @@ unsafe impl GlobalAlloc for Counting {
 static ALLOCATOR: Counting = Counting;
 
 const NO_FILTER: QueryFilter = QueryFilter {
-    exclude: None,
+    exclude: Excluded::NONE,
     layers: SeenLayers::ALL,
     sensors: false,
 };
@@ -121,6 +121,7 @@ fn cast_ray_all_lists_every_hit_nearest_first() {
                 point: Vec3::ZERO,
                 normal: Vec3::ZERO,
                 distance: -1.0,
+                triangle: None,
             }];
             p.cast_ray_all(Vec3::ZERO, Vec3::X, 100.0, NO_FILTER, &mut hits);
             hits
@@ -932,11 +933,12 @@ fn query_filter_builders_set_their_field() {
     assert_eq!(
         f,
         QueryFilter {
-            exclude: Some(e),
             layers: CollisionGroups::new(1, 2).into(),
-            sensors: true
+            sensors: true,
+            ..f
         }
     );
+    assert_eq!(f.exclude.entities(), [e]);
     assert_eq!(QueryFilter::default(), NO_FILTER);
 }
 

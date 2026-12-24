@@ -115,17 +115,47 @@ pub(super) fn find(nodes: &[PartNode]) -> Result<Vec<Option<Part>>, (usize, Stri
     Ok(parts)
 }
 
-/// The one shape of `parts`: each a mesh, the shape fitted to it and where
-/// it is in the collider's space (its scale included, which may mirror
-/// it). An error names the part by its number in `parts`.
+/// What the triangles of a mesh with these `parts` (ranges of its corners,
+/// each with its material) are made of: the names of the materials.
 #[cfg(feature = "physics3d")]
-pub(super) fn join(
-    parts: &[(NodeCollider, super::Transform3D, &super::MeshData)],
-) -> Result<crate::d3::CollisionMeshData, (usize, &'static str)> {
+pub(super) fn surfaces(
+    parts: &[(std::ops::Range<u32>, usize)],
+    materials: &[crate::collision::SurfaceId],
+) -> crate::d3::Surfaces {
+    crate::d3::Surfaces::triangles(parts.iter().map(|(corners, material)| {
+        let name = materials.get(*material).copied().unwrap_or_default();
+        (corners.start / 3, name)
+    }))
+}
+
+/// A mesh that is a part of a collider.
+#[cfg(feature = "physics3d")]
+pub(super) struct Shape<'a> {
+    pub kind: NodeCollider,
+    /// Where it is in the collider's space, its scale included, which may
+    /// mirror it.
+    pub at: super::Transform3D,
+    pub mesh: &'a super::MeshData,
+    pub surfaces: crate::d3::Surfaces,
+}
+
+/// The one shape of `parts`, each fitted to its mesh. An error names the part
+/// by its number in `parts`.
+#[cfg(feature = "physics3d")]
+pub(super) fn join(parts: &[Shape]) -> Result<crate::d3::CollisionMeshData, (usize, &'static str)> {
     use crate::d3::CollisionMeshData;
     use glam::{Mat4, Quat, Vec3};
     let mut shapes = Vec::with_capacity(parts.len());
-    for (k, (kind, at, mesh)) in parts.iter().enumerate() {
+    for (
+        k,
+        Shape {
+            kind,
+            at,
+            mesh,
+            surfaces,
+        },
+    ) in parts.iter().enumerate()
+    {
         let moved = |by: Mat4| -> Vec<Vec3> { mesh.positions.iter().map(|&p| by.transform_point3(p)).collect() };
         let shape = match kind {
             NodeCollider::Hull => CollisionMeshData::convex_hull(&moved(at.matrix()))
@@ -138,7 +168,7 @@ pub(super) fn join(
                     triangles.iter_mut().for_each(|t| t.swap(1, 2));
                 }
                 CollisionMeshData::trimesh(&moved(at.matrix()), &triangles)
-                    .map(|mesh| (Vec3::ZERO, Quat::IDENTITY, mesh))
+                    .map(|mesh| (Vec3::ZERO, Quat::IDENTITY, mesh.made_of(surfaces.clone())))
                     .ok_or("its mesh has no triangles to collide with")
             }
             // In the part's own frame, so a turned box stays a tight one.
