@@ -74,6 +74,7 @@ fn patrol(at: u64, then: fn(&mut Ctx)) -> Vec<Vec<Vec3>> {
             for z in [0.3, 1.0] {
                 let agent = NavAgent {
                     destination: Some(vec3(7.0, 0.0, z)),
+                    avoidance: false,
                     ..Default::default()
                 };
                 ctx.world.spawn((Transform::at(vec3(-7.0, 0.0, z)), agent));

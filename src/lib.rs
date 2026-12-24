@@ -171,6 +171,7 @@ pub mod embed;
 pub mod error;
 pub mod events;
 pub mod flow;
+mod formation;
 /// Forces the engine's passes with a size threshold to share their work out
 /// or not, for threshold sweeps. Unstable (`bench-internals`).
 #[doc(hidden)]
@@ -313,6 +314,7 @@ mod light2d;
 mod logs;
 mod material_file;
 mod material_load;
+mod nav2d;
 #[cfg(feature = "navmesh")]
 mod nav3d;
 pub mod net;
@@ -331,6 +333,7 @@ pub mod __fuzz {
     pub use crate::nav3d::fuzz_navmesh as navmesh;
     pub use crate::net::fuzz::{lockstep_packets, message_packets, replication_packets};
 }
+mod orders;
 mod particle_noise;
 pub mod particles;
 mod particles2d;
