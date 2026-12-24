@@ -214,6 +214,30 @@ fn it_opens_on_the_first_button_there_is() {
 }
 
 #[test]
+fn the_focus_given_to_a_row_goes_to_the_button_in_it() {
+    let row = |ui: &mut Ui, on: UiId, enabled| {
+        let row = ui.panel(on).id();
+        ui.label(row, "Tuesday, 22:10");
+        let load = ui.button(row, "Load").enabled(enabled).id();
+        let delete = ui.button(row, "Delete").enabled(enabled).id();
+        (row, load, delete)
+    };
+    let mut ui = Ui::default();
+    let list = ui.root().id();
+    let (broken, ..) = row(&mut ui, list, false);
+    let (first, load, _) = row(&mut ui, list, true);
+    let (second, _, delete) = row(&mut ui, list, true);
+    ui.set_initial_focus(delete, true);
+    ui.push_modeless(list);
+    assert!(ui.set_focus(first));
+    assert_eq!(ui.focus(), Some(load));
+    assert!(ui.set_focus(second));
+    assert_eq!(ui.focus(), Some(delete), "the one that is marked");
+    assert!(!ui.set_focus(broken));
+    assert_eq!(ui.focus(), Some(delete), "nothing in it can have it");
+}
+
+#[test]
 fn two_copies_of_a_file_have_their_own_names_and_values() {
     let folder = Folder::new("copies");
     let path = folder.write("shop.json", SHOP);

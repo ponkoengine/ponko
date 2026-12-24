@@ -1143,16 +1143,17 @@ pub extern "C" fn ponko_behind_vehicle() -> PonkoBehind {
 }
 
 /// The version of `PonkoThirdPersonCamera` this header describes.
-pub const PONKO_THIRD_PERSON_CAMERA_VERSION: u32 = 2;
+pub const PONKO_THIRD_PERSON_CAMERA_VERSION: u32 = 3;
 
 /// A third-person camera behind a character (Rust `d3::ThirdPersonCamera`):
 /// orbits a pivot above it, follows it smoothly, and comes in front of
 /// walls with `ponko_third_person_camera_update_physics`. Move the
 /// character along `ponko_third_person_camera_flat_forward` for "forward"
 /// (and `_flat_right` for right). The fields from `stick_at_edge` to
-/// `started`, and `shoulder_in`, are its state.
+/// `started`, `shoulder_in` and `raised` are its state.
 ///
-/// Version 1: the fields up to `started`. Version 2 adds the rest.
+/// Version 1: the fields up to `started`. Version 2: up to `shoulder_in`.
+/// Version 3 adds the rest.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PonkoThirdPersonCamera {
@@ -1229,6 +1230,11 @@ pub struct PonkoThirdPersonCamera {
     /// State: how much closer to the head than `shoulder` the camera is now,
     /// for a wall.
     pub shoulder_in: f32,
+    /// With a wall right behind the target the camera rises this far and
+    /// looks down over its head; 0: never. Default 1.2.
+    pub over_head: f32,
+    /// State: how far it has risen now.
+    pub raised: f32,
 }
 const _: () =
     assert!(offset_of!(PonkoThirdPersonCamera, struct_size) == 0 && offset_of!(PonkoThirdPersonCamera, version) == 4);
@@ -1239,6 +1245,7 @@ impl Versioned for PonkoThirdPersonCamera {
         match version {
             1 => Some(end_of!(Self, started: bool)),
             2 => Some(end_of!(Self, shoulder_in: f32)),
+            3 => Some(end_of!(Self, raised: f32)),
             _ => None,
         }
     }
@@ -1283,6 +1290,8 @@ fn third_to_c(t: &ThirdPersonCamera) -> PonkoThirdPersonCamera {
         walls,
         stopped_by_bodies,
         shoulder_in: t.shoulder_in,
+        over_head: t.over_head,
+        raised: t.raised,
     }
 }
 
@@ -1316,6 +1325,8 @@ fn third_from_c(c: &PonkoThirdPersonCamera) -> ThirdPersonCamera {
     t.last_pivot = v3(c.last_pivot);
     t.started = c.started;
     t.shoulder_in = c.shoulder_in;
+    t.over_head = c.over_head;
+    t.raised = c.raised;
     #[cfg(feature = "physics3d")]
     {
         t.walls = crate::collision_layers::seen_from_c(c.walls);

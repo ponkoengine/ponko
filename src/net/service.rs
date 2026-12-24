@@ -47,7 +47,6 @@ pub enum NetStatus {
 
 /// What a player feels of the connection: [`ctx.net.feel()`](Networking::feel).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-#[non_exhaustive]
 pub struct NetFeel {
     /// The round trip to the host, in milliseconds.
     pub ping_ms: u32,

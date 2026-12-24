@@ -205,6 +205,21 @@ world's sounds wait, and [everything of the player's side goes on](sim-clock.md#
 The key that pauses is read in a frame system (`.system`), for no simulation system runs
 under the menu. In a network session the others play on, so the clock does too.
 
+A [saved world](storage.md#save-slots) holds the whole stack: saved from the pause menu, it
+comes back with the menu open and the clock paused. To load into the running game, set the
+state after it:
+
+```rust
+# use serde::{Deserialize, Serialize};
+# #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+# enum Screen { Title, Playing, Paused }
+fn load(ctx: &mut Ctx, slot: &str) -> Result<(), Error> {
+    ctx.load_world(slot)?;
+    ctx.set_state(Screen::Playing);
+    Ok(())
+}
+```
+
 ## A title, and Play in the editor
 
 **Play** in the [editor](new-editor.md#playing) starts the game with the level that is open
@@ -507,9 +522,9 @@ let game = Game::new("Conditions", 800, 600)
     // While Playing is the state or under the one on top: draw under the menu.
     .add(Phase::Draw, draw_level.run_if(in_stack(Screen::Playing)))
     // `not` and `or` combine conditions.
-    .add(Phase::Frame, title_music.run_if(in_state(Screen::Playing).not()))
+    .system(title_music.run_if(in_state(Screen::Playing).not()))
     // A closure may read anything in `ctx`.
-    .add(Phase::Frame, cheats.run_if(|ctx: &Ctx| ctx.input.key_down(Key::F1)));
+    .system(cheats.run_if(|ctx: &Ctx| ctx.input.key_down(Key::F1)));
 # let _ = game;
 ```
 

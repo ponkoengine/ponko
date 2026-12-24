@@ -72,7 +72,6 @@ pub struct UiFlaw {
 /// television or a handheld with a controller; [`touch`](Self::touch) is a
 /// phone or a tablet.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct UiLimits {
     /// How high a capital letter is at least, in points. The Steam Deck
     /// wants 9.

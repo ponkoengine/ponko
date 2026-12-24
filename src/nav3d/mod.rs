@@ -139,7 +139,6 @@ impl NavSource {
 /// assert!(settings.agent_height > 1.0);
 /// ```
 #[derive(Clone, Copy, Debug)]
-#[non_exhaustive]
 pub struct NavBakeSettings {
     /// Horizontal clearance; defaults to 0.3.
     /// ```

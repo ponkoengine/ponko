@@ -124,7 +124,10 @@ fn an_agent_takes_one_step_a_tick_whoever_runs_it() {
     assert!((-4.5..0.0).contains(&by_itself), "{by_itself}");
     // Added where the game wants it, or called from a system of its own.
     assert_eq!(walk(game().add(Phase::Input, systems::step_navmesh3d)), by_itself);
-    assert_eq!(walk(game().sim_system(|ctx| systems::step_navmesh3d(ctx))), by_itself);
+    assert_eq!(
+        walk(game().sim_system(|ctx: &mut Ctx| systems::step_navmesh3d(ctx))),
+        by_itself
+    );
     assert_eq!(walk(game().remove(Systems::STEP_NAVMESH3D)), -5.0);
 }
 #[test]

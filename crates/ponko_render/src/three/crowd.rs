@@ -426,7 +426,6 @@ impl CrowdInstance {
 /// New fields may be added in any release: start from [`Default`] and use
 /// the `with_*` methods.
 #[derive(Clone, Copy, Debug, PartialEq)]
-#[non_exhaustive]
 pub struct CrowdOptions {
     /// Whether its levels with [`CrowdLevel::shadows`] cast sun and light
     /// shadows. A crowd that casts redraws the shadow views it reaches every
