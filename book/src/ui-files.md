@@ -135,7 +135,7 @@ if ctx.ui.action(page, "volume")
     && let Some(slider) = ctx.ui.find_in(page, "volume")
 {
     let volume = ctx.ui.value(slider);
-    # let _ = volume;
+#     let _ = volume;
 }
 ```
 
