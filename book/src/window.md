@@ -194,9 +194,8 @@ Game::new("Play", 800, 600).run_headless_with(0, |ctx| {
   one) is the even one.
 - On macOS in fullscreen on a variable refresh display, adaptive vsync also
   paces frames at the limit, see [Rendering in 3D](3d.md).
-- `save_settings` doesn't hold it: keep it with the game's own settings, as the
-  settings screens of Coin Dash (`examples/coin_dash/settings.rs`) and Shard
-  Grove (`examples/shard_grove/game.rs`) do.
+- [Player settings](player-settings.md) keep the player's choice of it
+  (`ctx.settings.set_frame_limit`); `ctx.window.save_settings` doesn't.
 - C and C++ have no call for it yet.
 
 ## Cursor

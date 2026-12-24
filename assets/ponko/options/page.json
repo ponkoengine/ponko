@@ -1,0 +1,36 @@
+{
+  "format": "ponko-ui",
+  "version": 1,
+  "examples": { "title": "Options", "has_title": true, "defaults": "Defaults", "done": "Done" },
+  "root": {
+    "kind": "panel",
+    "layout": { "width": "94%", "max_width": 820, "height": "94%", "max_height": 620, "gap": 12 },
+    "children": [
+      { "kind": "title", "text": "{title}", "shown": "{has_title}" },
+      { "kind": "column", "name": "tabs", "layout": { "height": "fill", "min_height": 0 } },
+      {
+        "kind": "label",
+        "name": "message",
+        "text": "{message}",
+        "shown": "{has_message}",
+        "wrap": true,
+        "live": "polite"
+      },
+      {
+        "kind": "row",
+        "layout": { "gap": 10, "spread": "between" },
+        "children": [
+          { "kind": "button", "name": "defaults", "text": "{defaults}", "action": "defaults" },
+          {
+            "kind": "button",
+            "name": "done",
+            "text": "{done}",
+            "style": "primary",
+            "closes_screen": true,
+            "layout": { "min_width": 120 }
+          }
+        ]
+      }
+    ]
+  }
+}

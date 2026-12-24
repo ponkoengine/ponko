@@ -724,6 +724,7 @@ pub struct Input {
     pub look: LookSettings,
     /// Who has the mouse ([`capture_mouse`](Self::capture_mouse)).
     pub(crate) capture: look::Capture,
+    look_asked: look::Asked,
     /// Seconds a frame and a tick take.
     steps: (f32, f32),
     /// Running input scenario and whether tools may start one.
@@ -864,6 +865,7 @@ impl Input {
             actions: crate::actions::ActionMap::default(),
             look: LookSettings::default(),
             capture: Default::default(),
+            look_asked: Default::default(),
             steps: (0.0, 0.0),
             scenarios: Default::default(),
             ime: Default::default(),
