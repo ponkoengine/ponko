@@ -169,7 +169,8 @@ impl Viewport {
 ///
 /// In 3D it applies to `Model`s (plain, skinned
 /// and in a `LodGroup`): a model a camera doesn't
-/// draw still casts its shadow there. 2D `Sprite`
+/// draw still casts its shadow there. Text in the world, particles, trails
+/// and lines follow it too (but not particles that are models). 2D `Sprite`
 /// entities take it too, and sprites drawn with calls take theirs from
 /// `Graphics::set_layers`. Checking it
 /// costs one AND per model or sprite batch and camera.

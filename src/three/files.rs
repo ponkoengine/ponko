@@ -58,6 +58,8 @@ pub(crate) struct Files3D {
     /// What each water body made, for `water::update_water` to free when
     /// the body is gone.
     pub(crate) water_parts: Vec<crate::water::WaterParts>,
+    /// The shaders bodies of water draw with.
+    pub(crate) water_shaders: crate::water::WaterShaders,
     /// Meshes' and materials' data kept for world bakes
     /// (`Graphics::keep_bake_sources`); `None` while off.
     pub(crate) bake_sources: Option<super::bake::BakeSources>,

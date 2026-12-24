@@ -65,6 +65,40 @@ fn every_preset_builds_shaders_that_compile() {
     });
 }
 
+/// Compiling a surface's shader takes a few tenths of a second: lakes of one
+/// kind need it once, and it goes with the last of them.
+#[test]
+fn waters_of_one_kind_share_their_shaders() {
+    Game::new("water", 320, 180).run_headless_with(0, |ctx| {
+        let lake = WaterDesc::lake(Vec2::ZERO, Vec2::splat(20.0), 0.0);
+        let first = Water::spawn(ctx, lake.clone());
+        let one = ctx.gfx.live_counts();
+        let second = Water::spawn(ctx, lake.clone());
+        let two = ctx.gfx.live_counts();
+        assert_eq!(
+            (two.shaders, two.effects, two.computes),
+            (one.shaders, one.effects, one.computes)
+        );
+        assert!(two.materials > one.materials, "each has its own look");
+        let calm = Water::spawn(ctx, lake.with_waves(ponko::water::Waves::none()));
+        assert!(
+            ctx.gfx.live_counts().shaders > two.shaders,
+            "other waves are another shader"
+        );
+        for e in [first, calm] {
+            assert!(ponko::water::despawn_water(ctx, e));
+        }
+        assert_eq!(
+            ctx.gfx.live_counts().shaders,
+            one.shaders,
+            "the second still draws with it"
+        );
+        assert!(ponko::water::despawn_water(ctx, second));
+        let none = ctx.gfx.live_counts();
+        assert_eq!((none.shaders, none.effects, none.computes), (0, 0, 0));
+    });
+}
+
 #[test]
 fn a_game_with_the_plugin_and_no_water_makes_nothing() {
     let before = Game::new("plain", 320, 180).run_headless(3);

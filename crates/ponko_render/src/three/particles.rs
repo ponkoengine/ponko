@@ -1,6 +1,7 @@
 //! CPU particle pools and lifetime curves. Pools retain their storage between frames.
 
 use super::{Camera3D, Transform3D, linear};
+use crate::camera::RenderLayers;
 use crate::color::Color;
 use crate::error::OrPanic as _;
 use crate::render::Mesh;
@@ -1023,10 +1024,16 @@ impl ParticleFrame {
         self.strips.runs.clear();
     }
 
+    /// Whether there is nothing to draw.
+    pub fn is_empty(&self) -> bool {
+        self.runs.is_empty() && self.strips.runs.is_empty() && self.texts.vertices.is_empty()
+    }
+
     /// Collects every emitter's particles for `camera`, sorted far to near
     /// by view depth: the particles of all alpha emitters together, each
     /// additive emitter as a whole at its centre's depth. Particles of one
-    /// image and blend that end up next to each other share a draw.
+    /// image and blend that end up next to each other share a draw. What is
+    /// on none of the camera's layers is left out.
     pub fn collect(&mut self, world: &mut World, camera: &Camera3D) {
         self.instances.clear();
         self.depths.clear();
@@ -1048,10 +1055,10 @@ impl ParticleFrame {
         let (staged, emitters, items, keys) = (&mut self.staged, &mut self.emitters, &mut self.items, &mut self.keys);
         let mut soft = false;
         world
-            .query::<(&ParticleEmitter3D, &Transform3D)>()
+            .query::<(&ParticleEmitter3D, &Transform3D, Option<&RenderLayers>)>()
             .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>()
-            .for_each(|(e, t)| {
-                if e.particles.is_empty() || e.settings.mesh.is_some() {
+            .for_each(|(e, t, layers)| {
+                if e.particles.is_empty() || e.settings.mesh.is_some() || !camera.draws(layers) {
                     return;
                 }
                 let first = staged.len();
