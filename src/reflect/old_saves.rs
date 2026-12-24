@@ -6,7 +6,7 @@ impl crate::ctx::Ctx {
     /// ([`SaveFormat`](super::SaveFormat))) in `folder` the way
     /// [`load_world`](Self::load_world) and [`load_scene`](Self::load_scene)
     /// do, migrations included, then saves the world and loads that again:
-    /// the test that a game's [`SaveMigrations`] still bring its old saves up
+    /// the test that a game's [`SaveMigrations`](super::SaveMigrations) still bring its old saves up
     /// to date. Keep a save of each released version in a folder of the
     /// game's tests and run it in a headless test after the game's setup
     /// (which registers its components and migrations). Returns how many

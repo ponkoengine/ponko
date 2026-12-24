@@ -62,11 +62,11 @@ pub enum ValueSchema {
     /// The name of a collision layer, or the groups themselves, like
     /// `CollisionLayer`.
     CollisionLayer,
-    /// `[x, y]`, like [`Vec2`](glam::Vec2).
+    /// `[x, y]`, like `Vec2`.
     Vec2,
-    /// `[x, y, z]`, like [`Vec3`](glam::Vec3).
+    /// `[x, y, z]`, like `Vec3`.
     Vec3,
-    /// `{ "r", "g", "b", "a" }`, like [`Color`](crate::color::Color).
+    /// `{ "r", "g", "b", "a" }`, like `Color`.
     Color,
     /// A colour as text, `"#rrggbb"` or `"#rrggbbaa"`, as files write it.
     ColorCode,

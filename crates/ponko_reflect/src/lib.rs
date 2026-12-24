@@ -832,7 +832,7 @@ pub enum FieldType {
     U64,
     /// One byte, 0 or 1; `true`/`false` in JSON (other bytes read as `true`).
     Bool,
-    /// Two `f32`, `[x, y]` in JSON like [`Vec2`](glam::Vec2).
+    /// Two `f32`, `[x, y]` in JSON like `Vec2`.
     Vec2,
     /// Four `f32`, `{ "r", "g", "b", "a" }` in JSON.
     Color,
