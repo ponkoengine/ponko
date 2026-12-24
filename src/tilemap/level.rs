@@ -9,7 +9,7 @@ use ponko_ecs::{Component, Entity};
 use serde_json::Value;
 
 use super::placed::LevelCells;
-use super::{AnimatedTile, LdtkLevel, LdtkWorld, Parallax, TileAnimation, TileMap, TileOrder};
+use super::{AnimatedTile, Decoration, LdtkLevel, LdtkWorld, Parallax, TerrainSet, TileAnimation, TileMap, TileOrder};
 use crate::assets::{Assets, Origin};
 use crate::camera::Rect;
 use crate::color::Color;
@@ -132,6 +132,11 @@ pub struct Tileset {
     /// What the editor says about single tiles (only tiles it says
     /// something about), by tile id.
     pub tiles: BTreeMap<u32, TileInfo>,
+    /// Its terrains, whose borders are chosen by themselves (Tiled's terrain
+    /// sets).
+    pub terrains: Vec<TerrainSet>,
+    /// What comes on them by itself.
+    pub decorations: Vec<Decoration>,
 }
 
 impl TileInfo {
@@ -319,6 +324,9 @@ pub enum LayerKind {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Layer {
+    /// Its number in a Tiled map, which stays the same whatever becomes of
+    /// the others; 0 in other maps.
+    pub id: u32,
     /// Its name.
     pub name: String,
     /// Its class (Tiled) or empty.

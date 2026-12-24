@@ -744,6 +744,32 @@ class and properties of a tile, for how hard it is to dig, say. The file
 stays as it is; a level that was [entered](#levels-that-remember) remembers
 the changes, also in saves.
 
+### Terrains
+
+A terrain is ground whose borders are chosen by themselves. Make them in
+[the editor](new-editor.md#ground-whose-borders-come-by-themselves), or in
+Tiled as a terrain set. A game can paint with them too: the cells get the
+terrain, and those around them the borders and corners that belong there.
+`None` takes away what is there, as when a wall is dug through.
+
+```rust
+# use ponko::prelude::*;
+# fn dig(ctx: &mut Ctx, level: Entity) {
+let ground = ctx.level_layer(level, "Ground").expect("a layer called Ground");
+ctx.paint_level_terrain(level, ground, &[ivec2(4, 7), ivec2(5, 7)], Some("grass"));
+ctx.paint_level_terrain(level, ground, &[ivec2(9, 7)], None);
+if ctx.level_terrain(level, ground, ivec2(4, 7)).as_deref() == Some("grass") {
+    // soft steps
+}
+# }
+```
+
+Which tile a cell gets depends only on what is around it, never on the order
+things were painted in. Where several tiles fit, the place of the cell and
+their weights decide. Decorations of the editor, flowers on grass, follow the
+change. `Tileset::terrains` has the sets, and `TerrainSet::paint` works on any
+grid of your own. Terrains aren't in the C API yet.
+
 ### A map in a level file
 
 A level made in the editor holds a map as a component, `TileMapFile`. The

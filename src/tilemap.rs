@@ -28,16 +28,19 @@
 mod autotile;
 pub(crate) mod classes;
 mod colliders;
+mod decoration;
 mod ldtk;
 mod level;
 mod placed;
 #[cfg(feature = "physics")]
 mod shapes;
+mod terrain;
 mod tiled;
 mod xml;
 
 pub use autotile::{AutoTile, Neighbours};
 pub use classes::{ClassObject, LevelEntity};
+pub use decoration::{Decoration, Near, Shown};
 pub use ldtk::{LdtkLayout, LdtkLevel, LdtkWorld};
 pub(crate) use level::resolve as resolve_relative_asset;
 pub use level::{
@@ -47,6 +50,7 @@ pub use level::{
 pub(crate) use level::{ReadFile, TilePacking, repack, sheet_of};
 pub use placed::{LevelTile, TileMapFile};
 pub(crate) use placed::{PlacedMaps, follow_maps, forget_maps};
+pub use terrain::{Terrain, TerrainCell, TerrainChange, TerrainKind, TerrainMarks, TerrainSet};
 pub use tiled::tiled_json;
 
 use std::cell::RefCell;

@@ -38,13 +38,28 @@ fn island(ui: &mut Ui, at: Rect, right: bool, add: impl FnOnce(&mut Ui)) -> Rect
         .stroke(Stroke::new(1.0, t.line))
         .corner_radius(CornerRadius::same(space::ROUND_LARGE - 1))
         .inner_margin(Margin::same(3));
-    let shown = frame.show(&mut child, |ui| {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = space::XS;
-            add(ui);
-        });
-    });
-    shown.response.rect
+    shield(ui, child.scope_id().with(("island", right, at.top() as i32)), |_| {
+        frame.show(&mut child, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = space::XS;
+                add(ui);
+            });
+        })
+    })
+    .response
+    .rect
+}
+
+/// Shows something over the level, and keeps clicks and drags on it from going
+/// through: also one on a button, which would leave a drag to what is below.
+fn shield<R>(ui: &mut Ui, id: egui::Id, add: impl FnOnce(&mut Ui) -> egui::InnerResponse<R>) -> egui::InnerResponse<R> {
+    // It has to be there before the buttons, so where it was a frame ago.
+    if let Some(was) = ui.data(|data| data.get_temp::<Rect>(id)) {
+        ui.interact(was, id, Sense::click_and_drag());
+    }
+    let shown = add(ui);
+    ui.data_mut(|data| data.insert_temp(id, shown.response.rect));
+    shown
 }
 
 /// What an island adds around its buttons, and a line between them.
@@ -204,7 +219,8 @@ fn keys_card(ui: &mut Ui, editor: &mut Editor, kind: Kind, free: Rect) {
         .stroke(Stroke::new(1.0, t.line))
         .corner_radius(CornerRadius::same(space::ROUND_LARGE - 1))
         .inner_margin(Margin::symmetric(12, 8));
-    frame.show(&mut child, |ui| {
+    let id = child.scope_id().with("keys");
+    let card = |ui: &mut Ui| {
         ui.horizontal(|ui| {
             ui.label(widgets::icon(tool.icon).color(t.accent));
             ui.label(RichText::new(tool.name).font(theme::medium(size::BODY)).color(t.text));
@@ -238,7 +254,8 @@ fn keys_card(ui: &mut Ui, editor: &mut Editor, kind: Kind, free: Rect) {
                 });
             }
         });
-    });
+    };
+    shield(ui, id, |_| frame.show(&mut child, card));
 }
 
 /// A line between two groups of buttons.

@@ -93,8 +93,8 @@ macro_rules! template {
     };
 }
 
-const TWO_D: &[(&str, &str)] = template!("2d", "tests/game.rs", "assets/levels/main.json");
-const THREE_D: &[(&str, &str)] = template!("3d", "tests/game.rs", "assets/levels/main.json");
+const TWO_D: &[(&str, &str)] = template!("2d", "tests/game.rs", "assets/levels/main.json", "assets/input.json");
+const THREE_D: &[(&str, &str)] = template!("3d", "tests/game.rs", "assets/levels/main.json", "assets/input.json");
 const HEADLESS: &[(&str, &str)] = template!("headless", "tests/sim.rs");
 const SERVER: &[(&str, &str)] = template!(
     "server",

@@ -337,6 +337,11 @@ fn text_size(size: f32) -> f32 {
 
 /// The game's own settings.
 impl Settings {
+    /// What the game bound, without the player's changes.
+    pub(crate) fn game_bindings(&self) -> &crate::actions::ActionMap {
+        self.bindings.defaults()
+    }
+
     /// The game's own settings, of the type given to
     /// [`Game::player_settings`](crate::game::Game::player_settings).
     /// ```
