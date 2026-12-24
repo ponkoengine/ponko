@@ -167,6 +167,9 @@ impl Cards {
 
 fn cards(ctx: &mut Ctx) {
     let dt = ctx.time.dt();
+    // The table is made for a window of 1000 by 600: a phone shows it smaller.
+    let window = ctx.window_size();
+    ctx.ui.set_scale((window.x / 1000.0).min(window.y / 600.0));
     let (ui, cards) = (&mut ctx.ui, ctx.world.resource_mut::<Cards>());
     let events: Vec<UiEvent> = ui.events().collect();
     for event in events {
