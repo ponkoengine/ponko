@@ -81,11 +81,18 @@ impl Options {
 
 /// Runs `ponko run` with `args`; returns what to print at the end.
 pub(crate) fn run(args: &[String], cwd: &Path) -> Result<String, String> {
-    if args.iter().take_while(|a| *a != "--").any(|a| a == "-h" || a == "--help") {
+    if args
+        .iter()
+        .take_while(|a| *a != "--")
+        .any(|a| a == "-h" || a == "--help")
+    {
         return Ok(USAGE.to_string());
     }
     let options = Options::parse(args)?;
-    let root = options.project.as_ref().map_or_else(|| cwd.to_path_buf(), |p| cwd.join(p));
+    let root = options
+        .project
+        .as_ref()
+        .map_or_else(|| cwd.to_path_buf(), |p| cwd.join(p));
     if !root.join("Cargo.toml").is_file() {
         return Err(format!(
             "{} has no Cargo.toml: go to the game's folder, or make a game with `ponko new`",
@@ -217,9 +224,14 @@ fn run_hot(options: &Options, root: PathBuf) -> Result<String, String> {
 
 fn start(ready: &Ready, options: &Options, root: &Path) -> Result<Game, String> {
     let mut command = Command::new(&ready.file);
-    command.args(&options.args).envs(ready.envs.iter().cloned()).current_dir(root);
+    command
+        .args(&options.args)
+        .envs(ready.envs.iter().cloned())
+        .current_dir(root);
     let child = command.spawn();
-    child.map(Game).map_err(|e| format!("can't start {}: {e}", ready.file.display()))
+    child
+        .map(Game)
+        .map_err(|e| format!("can't start {}: {e}", ready.file.display()))
 }
 
 /// One line that counts up in a terminal, and nothing in a file.
@@ -251,7 +263,17 @@ mod tests {
 
     #[test]
     fn what_follows_two_dashes_is_the_games() {
-        let args = ["my-game", "--hot", "--example", "arena", "--features", "a,b", "--", "--hot", "x"];
+        let args = [
+            "my-game",
+            "--hot",
+            "--example",
+            "arena",
+            "--features",
+            "a,b",
+            "--",
+            "--hot",
+            "x",
+        ];
         let options = Options::parse(&args.map(str::to_string)).unwrap();
         assert!(options.hot && options.example);
         assert_eq!(options.program.as_deref(), Some("arena"));

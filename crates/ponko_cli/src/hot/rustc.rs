@@ -50,7 +50,11 @@ impl StandIn {
     pub fn patches(&self, on: bool) {
         let file = self.0.join(PATCHES);
         // Without it the patch lacks the systems, and the game says so.
-        let _ = if on { std::fs::write(file, "") } else { std::fs::remove_file(file) };
+        let _ = if on {
+            std::fs::write(file, "")
+        } else {
+            std::fs::remove_file(file)
+        };
     }
 
     /// Has `command` find it, with `path` after it. `library` is that of the
@@ -59,7 +63,10 @@ impl StandIn {
         let old = path.cloned().or_else(|| std::env::var_os("PATH")).unwrap_or_default();
         let all = std::iter::once(self.0.clone()).chain(std::env::split_paths(&old));
         if let Ok(all) = std::env::join_paths(all) {
-            command.env("PATH", all).env(ENV, &self.0).env(ENV_ROUND, super::token());
+            command
+                .env("PATH", all)
+                .env(ENV, &self.0)
+                .env(ENV_ROUND, super::token());
         }
         if let Some(library) = library {
             command.env(ENV_LIBRARY, library);
@@ -139,7 +146,10 @@ fn said(real: &mut Command, hidden: bool) -> std::io::Result<u8> {
         let mut message: Value = serde_json::from_str(&line).unwrap_or_default();
         if message["level"] == "error" && message["rendered"].is_string() {
             // That it stops now says nothing.
-            if !message["message"].as_str().is_some_and(|text| text.starts_with("aborting due to")) {
+            if !message["message"]
+                .as_str()
+                .is_some_and(|text| text.starts_with("aborting due to"))
+            {
                 message["message"] = message["rendered"].clone();
                 eprintln!("{message}");
             }
@@ -176,7 +186,9 @@ impl Given {
                 "--extern" => {
                     let what = args.next().unwrap_or_default();
                     let named = what.split_once('=');
-                    given.libraries.extend(named.map(|(name, file)| (name.to_string(), file.into())));
+                    given
+                        .libraries
+                        .extend(named.map(|(name, file)| (name.to_string(), file.into())));
                 }
                 "--out-dir" => given.folder = args.next().unwrap_or_default().as_ref().into(),
                 "-C" => {
@@ -313,10 +325,21 @@ mod tests {
 
     #[test]
     fn the_code_in_a_library_is_found_as_every_system_writes_it() {
-        let mac = [&b"!<arch>\n"[..], &member("#1/8", b"a.o\0\0\0\0\0code"), &member("lib.rmeta", b"odd")].concat();
+        let mac = [
+            &b"!<arch>\n"[..],
+            &member("#1/8", b"a.o\0\0\0\0\0code"),
+            &member("lib.rmeta", b"odd"),
+        ]
+        .concat();
         assert_eq!(members(&mac).unwrap(), [b"code"]);
         let names = member("//", b"lib.rmeta/\na-long-name.rcgu.o/\n");
-        let gnu = [&b"!<arch>\n"[..], &names, &member("/0", b"no"), &member("/11", b"one"), &member("b.o/", b"two")];
+        let gnu = [
+            &b"!<arch>\n"[..],
+            &names,
+            &member("/0", b"no"),
+            &member("/11", b"one"),
+            &member("b.o/", b"two"),
+        ];
         assert_eq!(members(&gnu.concat()).unwrap(), [b"one", b"two"]);
         assert!(members(b"MZ").is_none());
         assert!(members(&mac[..80]).is_none());
@@ -327,7 +350,13 @@ mod tests {
         let args = "--crate-name crabs src/main.rs --crate-type bin -C opt-level=1 -C extra-filename=-7f \
                     --extern crabs=/t/libcrabs-8a.rlib --extern std";
         let given = Given::read(&args.split_whitespace().map(OsString::from).collect::<Vec<_>>());
-        assert_eq!((given.kind.as_str(), given.name.as_str(), given.extra.as_str()), ("bin", "crabs", "-7f"));
-        assert_eq!(given.libraries, [("crabs".to_string(), PathBuf::from("/t/libcrabs-8a.rlib"))]);
+        assert_eq!(
+            (given.kind.as_str(), given.name.as_str(), given.extra.as_str()),
+            ("bin", "crabs", "-7f")
+        );
+        assert_eq!(
+            given.libraries,
+            [("crabs".to_string(), PathBuf::from("/t/libcrabs-8a.rlib"))]
+        );
     }
 }

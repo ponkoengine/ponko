@@ -203,20 +203,29 @@ impl<'ast> Visit<'ast> for Reader<'_> {
     }
 
     fn visit_item_macro(&mut self, item: &'ast syn::ItemMacro) {
-        let name = item.ident.as_ref().map_or_else(|| plain(&item.mac.path), ToString::to_string);
+        let name = item
+            .ident
+            .as_ref()
+            .map_or_else(|| plain(&item.mac.path), ToString::to_string);
         // One that is only defined changes the functions that use it, whose
         // text stays the same; one that is called may make a static.
         let kind = if item.ident.is_some() { "macro" } else { "static macro" };
         if name == "thread_local" || name.ends_with(":: thread_local") {
             self.code.holding.insert("thread_local!".into());
         }
-        self.fixed(kind, &name, format!("the macro `{name}!` or a call of it changed"), item);
+        self.fixed(
+            kind,
+            &name,
+            format!("the macro `{name}!` or a call of it changed"),
+            item,
+        );
     }
 
     fn visit_item_impl(&mut self, item: &'ast syn::ItemImpl) {
         let of = item.trait_.as_ref().map(|(_, path, _)| format!("{} for ", plain(path)));
         let key = self.key("impl", &format!("{}{}", of.unwrap_or_default(), plain(&item.self_ty)));
-        self.place.push(key.rsplit("::").next().unwrap_or(&key).replace("::", "."));
+        self.place
+            .push(key.rsplit("::").next().unwrap_or(&key).replace("::", "."));
         visit::visit_item_impl(self, item);
         self.place.pop();
     }
@@ -241,7 +250,9 @@ fn is_plain(ty: &syn::Type) -> bool {
     match ty {
         syn::Type::Path(path) => path.path.get_ident().is_some_and(|name| {
             let name = name.to_string();
-            let number = name.strip_prefix(['u', 'i', 'f']).is_some_and(|rest| rest == "size" || rest.parse::<u8>().is_ok());
+            let number = name
+                .strip_prefix(['u', 'i', 'f'])
+                .is_some_and(|rest| rest == "size" || rest.parse::<u8>().is_ok());
             number || ["bool", "char", "str"].contains(&name.as_str())
         }),
         syn::Type::Reference(of) => of.mutability.is_none() && is_plain(&of.elem),
@@ -266,7 +277,11 @@ fn without_docs(tokens: proc_macro2::TokenStream) -> proc_macro2::TokenStream {
             out.push(token);
             continue;
         };
-        let is_doc = group.stream().into_iter().next().is_some_and(|t| t.to_string() == "doc");
+        let is_doc = group
+            .stream()
+            .into_iter()
+            .next()
+            .is_some_and(|t| t.to_string() == "doc");
         if is_doc && out.last().is_some_and(|t| t.to_string() == "#") {
             out.pop();
             continue;
@@ -364,7 +379,10 @@ mod tests {
 
     #[test]
     fn a_static_that_holds_something_would_begin_anew() {
-        for holds in ["static HITS: AtomicU32 = AtomicU32::new(0);", "thread_local! { static A: u8 = 1; }"] {
+        for holds in [
+            "static HITS: AtomicU32 = AtomicU32::new(0);",
+            "thread_local! { static A: u8 = 1; }",
+        ] {
             let read = |speed: &str| Code::read([("a.rs", &*format!("{holds} fn walk() {{ go({speed}) }}"))]).unwrap();
             assert!(matches!(read("1").change(&read("2")), Change::Restart(why) if why.contains("begin anew")));
             assert_eq!(read("1").change(&read("1")), Change::None);

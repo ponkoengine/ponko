@@ -101,7 +101,10 @@ pub fn install() -> Result<PathBuf, String> {
     let by_hand = format!("install it with `cargo install dioxus-cli@{VERSION}`, which takes some minutes");
     let here = (std::env::consts::OS, std::env::consts::ARCH);
     let Some((_, _, name, sum)) = FILES.iter().find(|(os, arch, ..)| (*os, *arch) == here) else {
-        return Err(format!("the Dioxus project has no dx for {} {}: {by_hand}", here.0, here.1));
+        return Err(format!(
+            "the Dioxus project has no dx for {} {}: {by_hand}",
+            here.0, here.1
+        ));
     };
     let folder = folder().ok_or_else(|| format!("no home folder to keep dx in: {by_hand}"))?;
     let part = folder.with_extension("part");
@@ -123,7 +126,15 @@ fn fetch(name: &str, sum: &str, into: &Path) -> Result<(), String> {
     let archive = into.join(name);
     // Both programs come with every system Ponko's tools run on.
     let mut load = Command::new("curl");
-    load.args(["--fail", "--silent", "--show-error", "--location", "--proto", "=https", "--output"]);
+    load.args([
+        "--fail",
+        "--silent",
+        "--show-error",
+        "--location",
+        "--proto",
+        "=https",
+        "--output",
+    ]);
     run(load.arg(&archive).arg(&address))?;
     let bytes = std::fs::read(&archive).map_err(|e| e.to_string())?;
     let is: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
@@ -137,7 +148,10 @@ fn fetch(name: &str, sum: &str, into: &Path) -> Result<(), String> {
 
 fn run(command: &mut Command) -> Result<(), String> {
     let name = command.get_program().to_string_lossy().into_owned();
-    let out = command.stdin(Stdio::null()).output().map_err(|e| format!("can't run {name}: {e}"))?;
+    let out = command
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("can't run {name}: {e}"))?;
     if out.status.success() {
         return Ok(());
     }

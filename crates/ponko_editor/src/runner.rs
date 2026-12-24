@@ -265,7 +265,10 @@ impl Runner {
     }
 
     pub fn building(&self) -> Option<&Building> {
-        let hot = self.changing.as_ref().filter(|c| c.ready.is_none() && self.next.is_some());
+        let hot = self
+            .changing
+            .as_ref()
+            .filter(|c| c.ready.is_none() && self.next.is_some());
         hot.map(|c| &c.state).or(self.job.as_ref().map(|job| &job.state))
     }
 
@@ -438,7 +441,8 @@ impl Runner {
             }
             Err(e) => {
                 self.next = None;
-                self.events.push(Event::Trouble(format!("Changed code can't go into the game: {e}")));
+                self.events
+                    .push(Event::Trouble(format!("Changed code can't go into the game: {e}")));
             }
         }
     }
@@ -480,7 +484,8 @@ impl Runner {
             hot::Said::Over(why) => {
                 self.changing = None;
                 self.next = None;
-                self.events.push(Event::Trouble(format!("Changed code can't go into the game: {why}")));
+                self.events
+                    .push(Event::Trouble(format!("Changed code can't go into the game: {why}")));
             }
         }
     }

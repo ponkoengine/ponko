@@ -113,7 +113,11 @@ mod tests {
             }})
         };
         assert!(apply("no JSON").is_err());
-        assert!(apply(&json!({ "patch": {} }).to_string()).unwrap_err().contains("can't be read"));
+        assert!(
+            apply(&json!({ "patch": {} }).to_string())
+                .unwrap_err()
+                .contains("can't be read")
+        );
         let missing = apply(&table("/there/is/no/such.library").to_string()).unwrap_err();
         assert!(!missing.contains("can't be read"), "{missing}");
     }

@@ -316,15 +316,22 @@ impl Session {
         thread("hot patches", move || {
             let mut take = |mut message: Value| {
                 // Others are plain words: "HotPatchStart".
-                let Some(reload) = message.get_mut("HotReload") else { return };
+                let Some(reload) = message.get_mut("HotReload") else {
+                    return;
+                };
                 if reload["for_pid"] == pid && !reload["jump_table"].is_null() {
                     let _ = send.send(News::Patch(round, reload["jump_table"].take()));
                 }
             };
             let end = link::listen(&address, main, pid, &mut take);
             // Usually with `dx`, and then nobody listens to this any more.
-            let why = end.err().map_or("it closed the connection".to_string(), |e| e.to_string());
-            let _ = send.send(News::Answer(round, json!({ "failed": format!("dx, which makes the patches: {why}") })));
+            let why = end
+                .err()
+                .map_or("it closed the connection".to_string(), |e| e.to_string());
+            let _ = send.send(News::Answer(
+                round,
+                json!({ "failed": format!("dx, which makes the patches: {why}") }),
+            ));
         });
         let send = self.send.clone();
         let Ok(answers) = game.try_clone() else { return };
@@ -358,8 +365,16 @@ impl Session {
             .env("PONKO_HOT_BUILT", &self.door.address);
         let mut builder = Builder::start(command).map_err(|e| format!("can't start {}: {e}", wanted.dx.display()))?;
         let pipes = [
-            builder.child.stdout.take().map(|p| Box::new(p) as Box<dyn std::io::Read + Send>),
-            builder.child.stderr.take().map(|p| Box::new(p) as Box<dyn std::io::Read + Send>),
+            builder
+                .child
+                .stdout
+                .take()
+                .map(|p| Box::new(p) as Box<dyn std::io::Read + Send>),
+            builder
+                .child
+                .stderr
+                .take()
+                .map(|p| Box::new(p) as Box<dyn std::io::Read + Send>),
         ];
         *self.child.lock().unwrap_or_else(PoisonError::into_inner) = Some(builder);
         for (i, pipe) in pipes.into_iter().flatten().enumerate() {
@@ -387,7 +402,10 @@ fn thread(name: &str, work: impl FnOnce() + Send + 'static) {
 fn hear(line: &str) -> Option<Said> {
     // Another version than this one wouldn't fit the engine, and nobody can
     // press its keys.
-    if ["A new dx version", "Toggle tracing mode", "rustc --explain"].iter().any(|what| line.contains(what)) {
+    if ["A new dx version", "Toggle tracing mode", "rustc --explain"]
+        .iter()
+        .any(|what| line.contains(what))
+    {
         return None;
     }
     let Ok(said) = serde_json::from_str::<Value>(line) else {
@@ -455,7 +473,10 @@ struct Builder {
 impl Builder {
     fn start(command: Command) -> std::io::Result<Self> {
         let mut command = if cfg!(unix) { held(&command) } else { command };
-        command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
         Ok(Self {
             child: command.spawn()?,
         })
@@ -467,7 +488,10 @@ impl Builder {
 fn held(command: &Command) -> Command {
     let mut shell = Command::new("sh");
     let script = "trap '' INT; \"$@\" </dev/null & cat >/dev/null; kill $! 2>/dev/null; wait";
-    shell.args(["-c", script, "ponko"]).arg(command.get_program()).args(command.get_args());
+    shell
+        .args(["-c", script, "ponko"])
+        .arg(command.get_program())
+        .args(command.get_args());
     for (name, value) in command.get_envs() {
         match value {
             Some(value) => shell.env(name, value),
@@ -486,7 +510,11 @@ impl Drop for Builder {
         if cfg!(windows) {
             let mut end = Command::new("taskkill");
             end.args(["/T", "/F", "/PID", &self.child.id().to_string()]);
-            let _ = end.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+            let _ = end
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
         }
         let since = Instant::now();
         while since.elapsed() < Duration::from_secs(3) {
@@ -523,8 +551,13 @@ impl Sources {
         if let Some(path) = &wanted.path {
             command.env("PATH", path);
         }
-        command.args(["metadata", "--format-version=1"]).current_dir(&wanted.root);
-        let out = command.stdin(Stdio::null()).output().map_err(|e| format!("can't run cargo: {e}"))?;
+        command
+            .args(["metadata", "--format-version=1"])
+            .current_dir(&wanted.root);
+        let out = command
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| format!("can't run cargo: {e}"))?;
         if !out.status.success() {
             return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
         }
@@ -540,7 +573,9 @@ impl Sources {
             ..Self::default()
         };
         let changed = |what: &str| format!("{what} changed");
-        sources.fixed.push((base.join("Cargo.lock"), changed("the versions in Cargo.lock")));
+        sources
+            .fixed
+            .push((base.join("Cargo.lock"), changed("the versions in Cargo.lock")));
         let real = |folder: &Path| std::fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
         let here = real(&wanted.root);
         let packages = list["packages"].as_array().into_iter().flatten();
@@ -549,13 +584,21 @@ impl Sources {
             let folder = manifest.parent().unwrap_or(&base).to_path_buf();
             let name = package["name"].as_str().unwrap_or_default();
             if !folder.starts_with(&base) {
-                sources.fixed.push((folder.join("src"), format!("`{name}` changed, which isn't part of the project")));
+                sources.fixed.push((
+                    folder.join("src"),
+                    format!("`{name}` changed, which isn't part of the project"),
+                ));
                 continue;
             }
             sources.fixed.push((manifest, changed("Cargo.toml")));
-            sources.fixed.push((folder.join("build.rs"), changed("the build script")));
+            sources
+                .fixed
+                .push((folder.join("build.rs"), changed("the build script")));
             sources.code.push(folder.join("src"));
-            let mine = wanted.package.as_deref().map_or(real(&folder) == here, |wanted| wanted == name);
+            let mine = wanted
+                .package
+                .as_deref()
+                .map_or(real(&folder) == here, |wanted| wanted == name);
             for target in package["targets"].as_array().into_iter().flatten() {
                 let kind = target["kind"][0].as_str().unwrap_or_default();
                 let file = path(&target["src_path"]);
@@ -626,8 +669,11 @@ impl Watch {
         // One that is just being written may be gone for a moment.
         let read = |file: &PathBuf| Some((file.clone(), std::fs::read_to_string(file).ok()?));
         self.texts = ours.map(read).collect::<Option<_>>()?;
-        let named: Vec<(String, &str)> =
-            self.texts.iter().map(|(file, text)| (file.display().to_string(), text.as_str())).collect();
+        let named: Vec<(String, &str)> = self
+            .texts
+            .iter()
+            .map(|(file, text)| (file.display().to_string(), text.as_str()))
+            .collect();
         Code::read(named.iter().map(|(name, text)| (name.as_str(), *text)))
     }
 
