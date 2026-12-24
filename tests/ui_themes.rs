@@ -125,6 +125,10 @@ fn a_card_has_room_inside_unless_the_node_says_its_own() {
     );
     let own = fixed.clone().padding(5.0);
     assert_eq!(inside(&|b| b.layout(own.clone()).style("card").id()), Vec2::splat(5.0));
+    // None at all is its own too.
+    let none = fixed.clone().padding(0.0);
+    assert_eq!(inside(&|b| b.layout(none.clone()).style("card").id()), Vec2::ZERO);
+    assert_eq!(inside(&|b| b.style("card").layout(none.clone()).id()), Vec2::ZERO);
 }
 
 #[test]
