@@ -30,6 +30,7 @@ mod transform;
 mod vector;
 
 pub use choice::fit;
+pub use color::by_keys;
 pub use entity::{picked, picking};
 pub use object::rows;
 pub use text::{KEYS, escaped, tick};
@@ -137,6 +138,9 @@ pub struct Env<'e> {
     /// Whether these are values of the running game: what they are by
     /// themselves is then what they were before somebody changed them.
     pub running: bool,
+    /// Whether a colour can't be brighter than the screen's white, as where
+    /// it is a code.
+    pub dull: bool,
     /// Set by a field for the change that is going on to be taken back.
     pub cancel: bool,
     pub asks: Vec<Ask>,
@@ -173,6 +177,7 @@ impl<'e> Env<'e> {
             heard: None,
             code: false,
             running: false,
+            dull: false,
             cancel: false,
             asks: Vec::new(),
             left: 0.0,

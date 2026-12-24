@@ -2962,11 +2962,7 @@ impl Graphics {
             None => self.assets3d.mesh_ids.make(self.assets3d.bounds.len(), "mesh"),
         };
         let slot = id & super::SLOT_MASK;
-        if slot as usize == self.assets3d.bounds.len() {
-            self.assets3d.bounds.push((Vec3::ZERO, 0.0));
-        } else {
-            self.assets3d.gpu_mesh_bounds.remove(&slot);
-        }
+        self.assets3d.gpu_mesh_bounds.remove(&slot);
         self.assets3d.set_bounds(slot as usize, data);
         self.asset_ledger.made(crate::inventory::AssetClass::Mesh, id);
         let mesh = Mesh { id };

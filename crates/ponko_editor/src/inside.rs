@@ -116,7 +116,14 @@ fn around(outer: &Level, link: Id, flat: d2::Transform, solid: d3::Transform) ->
         .chain(further.iter().map(|entity| (FURTHER, entity)));
     let mut files = vec![(format!(":around/{}", outer.name), Made::of(list))];
     files.extend(outer.within.iter().flat_map(|w| w.around.files.iter().cloned()));
-    Around { files, flat, solid }
+    let look = outer.within.as_ref().and_then(|within| within.around.look.clone());
+    let look = doc.resources().get(crate::mood::LOOK).cloned().or(look);
+    Around {
+        files,
+        flat,
+        solid,
+        look,
+    }
 }
 
 /// Goes into the prefab of instance `link` of the level in front, to edit it

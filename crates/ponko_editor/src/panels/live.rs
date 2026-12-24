@@ -10,7 +10,8 @@ use eframe::egui::{
 };
 use serde_json::{Map, Value, json};
 
-use super::inspector::{body, heading, line_under, note, rank, search_words};
+use super::inspector::{heading, line_under, rank, search_words};
+use super::sections::{body, note};
 use crate::about;
 use crate::document::Entity;
 use crate::editor::{Editor, Request};

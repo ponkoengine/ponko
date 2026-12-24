@@ -292,83 +292,59 @@ fn a_click_sends_the_player_there_and_stops_it() {
 
 // ANCHOR: drag
 #[derive(Component)]
-struct Draggable {
-    half_size: Vec2,
+struct Slot;
+
+/// A card the player can pick up, on top of the others while it is held.
+fn deal(ctx: &mut Ctx, picture: Texture, at: Vec2) -> Entity {
+    let held = Draggable::default().with_raise(10.0);
+    ctx.world
+        .spawn((Sprite::new(picture), Transform::at(at), Clickable::default(), held))
 }
 
-/// The sprite being dragged and where, relative to its centre, it was grabbed.
-#[derive(Default)]
-struct Held(Option<(Entity, Vec2)>);
-
-fn drag(ctx: &mut Ctx) {
-    let mouse = ctx.mouse_world();
-    let mut held = ctx.world.resource::<Held>().0;
-    if ctx.input.mouse_pressed(MouseButton::Left) {
-        ctx.world
-            .query::<(Entity, &Draggable, &Transform)>()
-            .for_each(|(e, d, t)| {
-                if (mouse - t.position).abs().cmple(d.half_size).all() {
-                    held = Some((e, t.position - mouse));
-                }
-            });
+/// Dropped on a slot it goes there, anywhere else back to where it was.
+fn drop_cards(ctx: &mut Ctx) {
+    for d in ctx.pointer.dropped() {
+        match d.onto {
+            Some(slot) if ctx.world.has::<Slot>(slot) => {
+                let place = *ctx.world.get::<Transform>(slot).unwrap();
+                ctx.world.insert(d.entity, place);
+            }
+            _ => d.put_back(ctx, 0.15),
+        }
     }
-    if !ctx.input.mouse_down(MouseButton::Left) {
-        held = None; // let go
-    }
-    if let Some((e, grab)) = held {
-        ctx.world.get_mut::<Transform>(e).unwrap().position = mouse + grab;
-    }
-    ctx.world.resource_mut::<Held>().0 = held;
 }
 // ANCHOR_END: drag
 
 #[test]
-fn dragging_carries_a_sprite_by_the_spot_that_was_grabbed() {
-    let mut world = Game::new("drag", 640, 480)
-        .setup(|ctx| {
-            ctx.world.insert_resource(Held::default());
-            ctx.world.spawn((
-                Draggable {
-                    half_size: vec2(20.0, 20.0),
-                },
-                Transform::at(vec2(100.0, 100.0)),
-            ));
-            ctx.world.spawn((
-                Draggable {
-                    half_size: vec2(20.0, 20.0),
-                },
-                Transform::at(vec2(300.0, 300.0)),
-            ));
-        })
-        // The test plays the cursor: it is at the sprite's corner at tick 2,
-        // then moves 100 right and 50 down, and lets go at tick 12.
-        .sim_system(|ctx: &mut Ctx| {
-            let t = ctx.time.sim_tick();
-            let cursor = match t {
-                0..=2 => vec2(110.0, 90.0),
-                _ => vec2(110.0, 90.0) + vec2(100.0, 50.0) * ((t - 2).min(8) as f32 / 8.0),
-            };
-            point_at(ctx, cursor);
-        })
-        .sim_system(drag)
-        .input_scenario(
-            InputScenario::new()
-                .at(2, InputEvent::Mouse(MouseButton::Left, true))
-                .at(12, InputEvent::Mouse(MouseButton::Left, false)),
-        )
-        .run_headless(20);
-    let mut at: Vec<Vec2> = world
-        .query::<(&Draggable, &Transform)>()
-        .iter()
-        .map(|(_, t)| t.position)
-        .collect();
-    at.sort_by(|a, b| a.x.total_cmp(&b.x));
-    assert_eq!(
-        at,
-        [vec2(200.0, 150.0), vec2(300.0, 300.0)],
-        "one moved, the other didn't"
-    );
-    assert!(world.resource::<Held>().0.is_none(), "and it was let go");
+fn a_dragged_card_goes_to_its_slot_or_back() {
+    let drop_at = |to: Vec2| {
+        let mut world = Game::new("drag", 640, 480)
+            .headless_frames(true)
+            .sim_system(drop_cards)
+            .input_scenario(
+                InputScenario::new()
+                    .at(1, InputEvent::MouseMove(vec2(110.0, 90.0)))
+                    .at(2, InputEvent::Mouse(MouseButton::Left, true))
+                    .at(6, InputEvent::MouseMove(to))
+                    .at(10, InputEvent::Mouse(MouseButton::Left, false)),
+            )
+            .run_headless_with(40, |ctx| {
+                let picture = ctx.gfx.create_texture(40, 40, &[255; 40 * 40 * 4]);
+                deal(ctx, picture, vec2(100.0, 100.0));
+                let place = Transform::at(vec2(300.0, 300.0));
+                ctx.world
+                    .spawn((Slot, Sprite::new(picture), place, Clickable::default()));
+            });
+        world
+            .query::<(&Transform, &Draggable)>()
+            .iter()
+            .next()
+            .unwrap()
+            .0
+            .position
+    };
+    assert_eq!(drop_at(vec2(310.0, 290.0)), vec2(300.0, 300.0));
+    assert_eq!(drop_at(vec2(500.0, 100.0)), vec2(100.0, 100.0));
 }
 
 // ANCHOR: face_mouse

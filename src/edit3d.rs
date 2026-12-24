@@ -84,35 +84,16 @@ pub(crate) fn world_sphere(world: &World, assets: &crate::three::Assets3D, e: En
 /// comes a size, to tell what is picked of two at the same place.
 fn enters(world: &World, assets: &crate::three::Assets3D, ray: &Ray, e: Entity) -> Option<(f32, f32)> {
     let t = world.get::<Transform>(e)?;
-    let of_mesh = world
-        .get::<crate::render::Model>(e)
-        .and_then(|m| assets.live_box(m.mesh.id));
-    let scale = t.scale.abs();
-    let Some((center, half)) = of_mesh.filter(|_| scale.min_element() > 1e-6) else {
+    let model = world.get::<crate::render::Model>(e);
+    // Where compute shaders put a mesh, only its sphere is known.
+    let model = model.filter(|m| !assets.gpu_mesh_bounds.contains_key(&m.mesh.slot()));
+    let Some((lo, hi)) = model.and_then(|m| assets.live_box(m.mesh.id)) else {
         let (center, radius) = world_sphere(world, assets, e)?;
         return Some((ray_sphere(ray, center, radius)?, radius));
     };
-    // In the mesh's own space the box stands straight, and distances along
-    // the ray, which isn't made a unit long there, stay what they are.
-    let back = t.matrix().inverse();
-    let (from, dir) = (back.transform_point3(ray.from), back.transform_vector3(ray.dir));
-    // One without a thickness, like a floor, still has a side to meet.
-    let half = half.max(Vec3::splat(1e-4) / scale);
-    let (mut near, mut far) = (f32::MIN, f32::MAX);
-    for axis in 0..3 {
-        let (at, along) = (from[axis] - center[axis], dir[axis]);
-        if along.abs() < 1e-9 {
-            if at.abs() > half[axis] {
-                return None;
-            }
-            continue;
-        }
-        let (a, b) = ((-half[axis] - at) / along, (half[axis] - at) / along);
-        near = near.max(a.min(b));
-        far = far.min(a.max(b));
-    }
-    let size = (half * scale).length();
-    (near <= far && far >= 0.0).then_some((if near >= 0.0 { near } else { far }, size))
+    let (near, far) = crate::pointer::ray_box(t, (ray.from, ray.dir), lo, hi)?;
+    let size = ((hi - lo) * t.scale / 2.0).length();
+    Some((if near >= 0.0 { near } else { far }, size))
 }
 
 /// The entity `ray` hits first: the nearest box around a model's mesh it

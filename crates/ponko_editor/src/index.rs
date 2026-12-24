@@ -264,7 +264,7 @@ pub fn from_itself(path: &str, kind: Option<&AssetKind>) -> bool {
     matches!(
         ending,
         "gltf" | "glb" | "tmx" | "tsx" | "tmj" | "tsj" | "ldtk" | "atlas"
-    ) || matches!(kind, Some(AssetKind::Material | AssetKind::Terrain))
+    ) || matches!(kind, Some(AssetKind::Material | AssetKind::Look | AssetKind::Terrain))
 }
 
 /// `text` from the assets folder on: code may say `assets/crab.png`, and

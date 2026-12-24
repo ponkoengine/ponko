@@ -639,7 +639,7 @@ fn monitor_gone() -> ponko::error::Error {
         "no monitor at that index (disconnected?); call ponko_ctx_window_monitor_count again and pick a listed one",
     )
 }
-fn cursor_icon(value: u32) -> Result<CursorIcon, Failure> {
+pub(crate) fn cursor_icon(value: u32) -> Result<CursorIcon, Failure> {
     CursorIcon::ALL
         .get(value as usize)
         .copied()

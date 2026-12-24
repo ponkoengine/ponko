@@ -614,6 +614,9 @@ pub struct Input {
     mouse_pos: Vec2,
     /// The mouse is over the window.
     pointer_inside: bool,
+    /// Everything was let go this frame, not by the player: the window lost
+    /// the focus.
+    dropped_all: bool,
     moved: Since<Moved>,
     typed_text: Since<String>,
     /// Which kind of system reads now: what the queries answer with.
@@ -676,6 +679,7 @@ impl Input {
             mouse: ButtonStates::new(),
             mouse_pos: Vec2::ZERO,
             pointer_inside: false,
+            dropped_all: false,
             moved: Default::default(),
             typed_text: Default::default(),
             reader: Reader::Frame,
@@ -787,6 +791,11 @@ impl Input {
         self.pointer_inside && !self.touch.pointer_is_touch && !self.capture.menu && !self.is_away()
     }
 
+    /// Whether everything was let go this frame, not by the player.
+    pub(crate) fn dropped_all(&self) -> bool {
+        self.dropped_all
+    }
+
     /// The mouse left the window.
     pub(crate) fn pointer_left(&mut self) {
         self.pointer_inside = false;
@@ -852,6 +861,7 @@ impl Input {
     /// key-up events, so treat everything as released to avoid stuck keys.
     pub(crate) fn release_all(&mut self) {
         self.record(crate::actions::InputEvent::FocusLost);
+        self.dropped_all = true;
         self.keys.release_all();
         self.mouse.release_all();
         self.controllers.stop_all_rumble();
@@ -921,6 +931,7 @@ impl Input {
     /// update for the frame.
     pub(crate) fn end_frame(&mut self) {
         self.actions.end_frame();
+        self.dropped_all = false;
         self.keys.end_frame();
         self.mouse.end_frame();
         for pad in &mut self.pads {

@@ -409,23 +409,7 @@ impl Live {
 /// What is drawn at window point `at`: the frontmost sprite, else in 3D the
 /// first thing in the way.
 fn under(ctx: &mut Ctx, at: Vec2) -> Option<Entity> {
-    use crate::hierarchy::{Disabled, Hidden};
-    let camera = *crate::d2::View::camera_at(&ctx.camera, &ctx.views2d, at);
-    let place = camera.screen_to_world(at);
-    let mut top: Option<(f32, Entity)> = None;
-    for (e, t, s) in (ctx
-        .world
-        .query::<(Entity, &crate::d2::Transform, &crate::d2::Sprite)>()
-        .filter::<(ponko_ecs::Without<Hidden>, ponko_ecs::Without<Disabled>)>())
-    .iter()
-    {
-        let size = ctx.gfx.resized.drawn_size(s.texture, s.region) * t.scale.abs();
-        let inside = Vec2::from_angle(-t.rotation).rotate(place - t.position) + size * s.pivot;
-        if inside.cmpge(Vec2::ZERO).all() && inside.cmple(size).all() && top.is_none_or(|(z, _)| s.z >= z) {
-            top = Some((s.z, e));
-        }
-    }
-    if let Some((_, e)) = top {
+    if let Some((e, _)) = ctx.top_sprite(at, true, None) {
         return Some(e);
     }
     #[cfg(feature = "3d")]

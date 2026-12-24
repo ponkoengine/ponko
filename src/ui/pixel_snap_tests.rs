@@ -22,7 +22,17 @@ fn ctx(scale_factor: f32) -> Ctx {
     ctx.gfx.stand_in_textures();
     ctx.set_scale_factor(scale_factor);
     ctx.ui.set_inline_image("pad", Texture::new(IMAGE, 32, 32));
+    letters_alone(&mut ctx);
     ctx
+}
+
+/// No soft edge around text, whose quads reach past the letters'.
+fn letters_alone(ctx: &mut Ctx) {
+    let theme = crate::ui::UiTheme {
+        text_halo: false,
+        ..ctx.ui.theme().clone()
+    };
+    ctx.ui.set_theme(theme);
 }
 
 /// The quads `ctx` drew with `texture` since the last call, as top-left

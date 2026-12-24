@@ -761,6 +761,10 @@ pub struct Physics3D {
     /// `sync_into`). `None`: visit every entity (the first step, after a
     /// world load or a restored state).
     changes_seen: Option<ponko_ecs::Tick>,
+    /// The bodies wheels held in the last step, sorted, and in the one before
+    /// (kept to reuse its memory).
+    on_wheels: Vec<rp::RigidBodyHandle>,
+    were_on_wheels: Vec<rp::RigidBodyHandle>,
     /// Entities a step looks at again (reused).
     touched: Vec<Entity>,
     /// The slots in `links` of bodies and characters that move, in entity
@@ -928,6 +932,8 @@ impl Physics3D {
             held: Vec::new(),
             changes_seen: None,
             touched: Vec::new(),
+            on_wheels: Vec::new(),
+            were_on_wheels: Vec::new(),
             moving: Vec::new(),
             moving_dirty: false,
             statics: Vec::new(),
@@ -1827,8 +1833,14 @@ impl Physics3D {
     /// it keeps its pose, its speed and what it touches. Returns false for
     /// another sort of link (a body that becomes a character), which needs
     /// a new body.
-    fn change_link(&mut self, k: usize, kind: LinkKind, velocity: Option<Velocity3D>) -> bool {
+    fn change_link(&mut self, k: usize, mut kind: LinkKind, velocity: Option<Velocity3D>) -> bool {
         let link = *self.links.at(k);
+        if let (LinkKind::Character(has), LinkKind::Character(capsule)) = (link.kind, &mut kind) {
+            *capsule = capsule.or_as_it_was(has, self, link.body, link.curr.position);
+            if kind == link.kind {
+                return true; // No room to grow: asked again at every step.
+            }
+        }
         let mut density = None;
         let collider = match (link.kind, kind) {
             (LinkKind::Body(old, _), LinkKind::Body(rigid, shape)) => {
@@ -2205,6 +2217,7 @@ fn step(physics: &mut Physics3D, world: &mut World, events: &mut Events, dt: f32
         crate::profile_scope!("physics3d/simulate");
         physics.world.step_with_events(&hooks, &physics.collector);
     }
+    vehicle::let_go(physics);
     physics.held_forces(false);
     if physics.uses_dominance() {
         dominance::transfer_velocity(physics, dt);
