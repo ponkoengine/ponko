@@ -631,6 +631,52 @@ draw is above the layers below; they are drawn on hidden layers too, and they
 stay in the world on a layer with parallax (which is printed
 once).
 
+### Tiles that change while the game runs
+
+The level `spawn_level` returned can be dug into and built on. Cells are
+counted as in Tiled, from the map's corner, and the colliders follow by
+themselves before the next frame; what stands on a part that didn't change
+stays on it.
+
+```rust
+# use ponko::prelude::*;
+use ponko::tilemap::LevelTile;
+
+# fn dig(ctx: &mut Ctx, level: Entity) {
+let ground = ctx.level_layer(level, "Ground").expect("a layer called Ground");
+let at = ctx.mouse_world();
+if let Some(cell) = ctx.level_cell_at(level, ground, at) {
+    if ctx.level_tile(level, ground, cell).is_some() {
+        ctx.set_level_tile(level, ground, cell, None); // dug out
+    } else {
+        ctx.set_level_tile(level, ground, cell, Some(LevelTile::new(0, 12))); // tile 12 of the first tileset
+    }
+}
+# }
+```
+
+`set_level_tiles` changes many cells at once. `level_tile_info` gives the
+class and properties of a tile, for how hard it is to dig, say. The file
+stays as it is, so a saved game has to remember the changes itself.
+
+### A map in a level file
+
+A level made in the editor holds a map as a component, `TileMapFile`. The
+engine spawns what is in the file when the entity comes and takes it away
+with the entity; the component's entity gets the `LevelRoot`, so all of the
+above works with it. Code can use it too:
+
+```rust
+# use ponko::prelude::*;
+# use ponko::tilemap::TileMapFile;
+# fn f(ctx: &mut Ctx) {
+ctx.world.spawn((d2::Transform::at(vec2(0.0, 0.0)), TileMapFile::new("maps/meadow.tmj")));
+# }
+```
+
+A world save holds only that entity, not the tiles. Neither of the two is in
+the C API yet.
+
 ## Autotiling and colliders for maps built in code
 
 An `AutoTile` rule picks each tile's frame from its filled neighbours, so a

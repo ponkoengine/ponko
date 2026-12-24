@@ -12,7 +12,7 @@
 //! Ponko and other glam code without conversion, and their methods
 //! (`length`, `normalize`, `lerp`, `Quat::from_rotation_y`, ...) are glam's
 //! and documented there. The prelude re-exports the common ones
-//! (`Vec2`, `Vec3`, `Vec4`, `Quat`, `UVec2`, `vec2`, `vec3`, `vec4`, `uvec2`,
+//! (`Vec2`, `Vec3`, `Vec4`, `Quat`, `UVec2`, `IVec2`, `IVec3`, `vec2`, `vec3`, `vec4`, `uvec2`, `ivec2`, `ivec3`,
 //! and `Mat4` with the `3d` feature) as the same items; import this module
 //! for the rest (`EulerRot` for [`Quat::from_euler`]).
 //!

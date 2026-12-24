@@ -238,6 +238,7 @@ fn games_reflect_the_builtin_components_by_default() {
         "SpotLight2D",
         "Sprite",
         "SpriteMaterial",
+        "TileMapFile",
         "Transform2D",
         "Usable",
         "Uses",
