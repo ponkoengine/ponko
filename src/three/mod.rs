@@ -1332,8 +1332,8 @@ pub struct ModelMaterial(pub Material);
 /// A part is called what the artist called its material (`"Glass"`), so it is
 /// still the glass after the next export. A part without a name, or one of
 /// several with the same, goes by its number, from 0: a loaded file's
-/// materials in the order they first appear, one part for
-/// [`Graphics::create_mesh`](crate::gfx::Graphics::create_mesh).
+/// materials in the order its nodes use them (a node, then its children, top
+/// to bottom), one part for [`Graphics::create_mesh`](crate::gfx::Graphics::create_mesh).
 /// [`Graphics::mesh_parts`](crate::gfx::Graphics::mesh_parts) lists them.
 ///
 /// Parts that aren't listed keep the [`ModelMaterial`] if the entity has
