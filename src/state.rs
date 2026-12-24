@@ -661,6 +661,44 @@ fn sweep_exit_works<S: States>(ctx: &mut Ctx) {
 
 // ---- Screens tied to a state ------------------------------------------------
 
+/// The screens of states that are up, by the type of their state: each a
+/// `Vec<(S, UiId)>`.
+#[derive(Default)]
+pub(crate) struct ScreensUp(Vec<Box<dyn std::any::Any>>);
+
+impl ScreensUp {
+    fn of<S: States>(&mut self) -> Option<&mut Vec<(S, crate::ui::UiId)>> {
+        self.0.iter_mut().find_map(|up| up.downcast_mut())
+    }
+
+    fn add<S: States>(&mut self, state: S, root: crate::ui::UiId) {
+        match self.of::<S>() {
+            Some(up) => up.push((state, root)),
+            None => self.0.push(Box::new(vec![(state, root)])),
+        }
+    }
+
+    fn remove<S: States>(&mut self, root: crate::ui::UiId) {
+        if let Some(up) = self.of::<S>() {
+            up.retain(|(_, r)| *r != root);
+        }
+    }
+}
+
+/// Puts the screens of the states above `state` on the stack over the one
+/// that just came up for it, after a load that brought several at once.
+fn raise_above<S: States>(ctx: &mut Ctx, state: &S) {
+    let (Some(machine), Some(up)) = (ctx.world.get_resource::<State<S>>(), ctx.screens_up.of::<S>()) else {
+        return;
+    };
+    let stack = machine.below.iter().chain([&machine.current]);
+    for above in stack.skip_while(|s| *s != state).skip(1) {
+        for (_, root) in up.iter().filter(|(of, _)| of == above && of != state) {
+            ctx.ui.raise_screen(*root);
+        }
+    }
+}
+
 /// The work [`Game::state_screen`] registers: on enter, on exit, and a frame
 /// system, sharing the root of the screen that is up.
 pub(crate) struct StateScreen<S> {
@@ -680,13 +718,16 @@ pub(crate) fn state_screen<S: States>(
 ) -> StateScreen<S> {
     let up: Rc<std::cell::Cell<Option<crate::ui::UiId>>> = Rc::default();
     let (on_enter, on_exit, on_frame) = (up.clone(), up.clone(), up);
+    let of = state.clone();
     let show = Rc::new(RefCell::new(
         move |ctx: &mut Ctx, up: &std::cell::Cell<Option<crate::ui::UiId>>| {
             if let Some(old) = up.take() {
                 ctx.ui.remove(old);
+                ctx.screens_up.remove::<S>(old);
             }
             let root = build(ctx);
             ctx.ui.push_screen_with_mode(root, mode);
+            ctx.screens_up.add(of.clone(), root);
             up.set(Some(root));
         },
     ));
@@ -697,6 +738,7 @@ pub(crate) fn state_screen<S: States>(
             ctx.ui.pop_screen(); // gives the focus back to the screen below
         }
         ctx.ui.remove(root);
+        ctx.screens_up.remove::<S>(root);
     };
     StateScreen {
         // In a tick that a rollback runs again the screens stay as they are:
@@ -717,7 +759,10 @@ pub(crate) fn state_screen<S: States>(
             let machine = ctx.world.get_resource::<State<S>>();
             let on = machine.is_some_and(|m| m.entered && m.in_stack(&state));
             match on_frame.get() {
-                None if on => show_again.borrow_mut()(ctx, &on_frame),
+                None if on => {
+                    show_again.borrow_mut()(ctx, &on_frame);
+                    raise_above(ctx, &state);
+                }
                 Some(_) if !on => hide(ctx, &on_frame),
                 _ => {}
             }

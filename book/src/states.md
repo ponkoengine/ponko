@@ -220,6 +220,39 @@ let game = Game::new("Pause", 800, 600)
 </div>
 </div>
 
+A save works with this by itself. After a load the screens are those of the
+state that was saved, in its order, so "Continue" on a title screen only loads:
+
+```rust
+# use serde::{Deserialize, Serialize};
+# use ponko::ui::ScreenMode;
+# #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+# enum Screen { Title, Playing }
+fn title(ctx: &mut Ctx) -> UiId {
+    let menu = ctx.ui.root().layout(UiLayout::centered(300.0, 160.0)).id();
+    ctx.ui.button(menu, "Continue").name("title.continue").focused();
+    menu
+}
+
+fn buttons(ctx: &mut Ctx) {
+    let button = ctx.ui.find("title.continue");
+    if button.is_some_and(|button| ctx.ui.clicked(button))
+        && let Err(e) = ctx.load_world("run")
+    {
+        println!("no run to continue: {e}");
+    }
+}
+
+let game = Game::new("Continue", 800, 600)
+    .state(Screen::Title)
+    .state_screen(Screen::Title, ScreenMode::Modal, title)
+    .system(buttons);
+# let _ = game;
+```
+
+The run was saved while `Playing`, so the title goes and the game's screens
+come. A save made in a pause menu loads into the pause menu.
+
 C: `ponko_game_state_screen` takes a `PonkoUiBuildFn` that adds a detached
 root and returns its id, and `ponko_ctx_ui_set_closes_screen` marks the
 button. The cookbook's [pause menu](cookbook/menus.md#a-pause-menu) is
