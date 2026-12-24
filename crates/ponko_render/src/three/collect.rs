@@ -278,6 +278,9 @@ pub struct Frame3D {
     /// of detail groups, terrain tiles, skinned models, shadow-only casters,
     /// particles, lights, decals) is left as it was until the camera draws.
     pub models_only: bool,
+    /// Whether the models of particles ([`ParticleSettings3D::mesh`](super::ParticleSettings3D::mesh))
+    /// on the camera's layers are drawn one by one: the view model's frame.
+    pub model_particles: bool,
     /// The camera's near and far planes, for turning depth into distance
     /// (depth of field). Zero until a camera sets them: the renderer then
     /// uses a default camera's.
@@ -1590,6 +1593,45 @@ impl Frame3D {
                     }
                 }
             });
+        // The models of particles on what is held. All others are in a batch,
+        // which every camera of the world draws and this one doesn't.
+        if self.model_particles {
+            world
+                .query::<(
+                    ponko_ecs::Entity,
+                    &Transform3D,
+                    &super::ParticleEmitter3D,
+                    Option<&crate::camera::RenderLayers>,
+                )>()
+                .filter::<Without<Hidden>>()
+                .for_each(|(e, t, emitter, layers)| {
+                    let Some(mesh) = emitter.settings.mesh.filter(|_| camera.draws(layers)) else {
+                        return;
+                    };
+                    let Some(bounds) = assets.live_bounds(mesh.id).filter(|_| assets.skin(mesh.id).is_none()) else {
+                        return;
+                    };
+                    for (k, p) in (retained::PARTICLE..).zip(&emitter.particles) {
+                        let (matrix, color) = emitter.model_at(p, t);
+                        let scale = matrix.x_axis.length().max(matrix.y_axis.length());
+                        let f = classify_at(matrix, scale, bounds, None) & !OCCLUDED;
+                        if f == 0 {
+                            continue;
+                        }
+                        let mut model = matrix.to_cols_array_2d();
+                        model[0][3] = all_decals;
+                        let color = linear(color);
+                        touch(
+                            (e.to_bits(), k),
+                            // Its own from frame to frame; no entity has this index.
+                            u64::from(p.salt) << 32 | u64::from(u32::MAX - 1),
+                            [mesh.slot(); 1 + MAX_CASCADES],
+                            Instance3D { model, color },
+                            f,
+                        );
+                    }
+                });
+        }
         transients.finish(&mut lists, &mut arena);
         motion.finish();
         self.needs.add(DrawNeeds {
