@@ -600,6 +600,7 @@ impl Ctx {
             crate::reflect::WorldReflect::reflect::<crate::d3::NavObstacle>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::d3::NavLink>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::nav::NavArea>(&mut world);
+            crate::nav3d::keep_in_snapshots(&mut world);
         }
         #[cfg(feature = "physics")]
         crate::physics::reflect(&mut world);
@@ -810,6 +811,7 @@ impl Ctx {
         {
             // Spawned or moved since the frame began: drawn in place.
             crate::three::follow_terrain_files(self);
+            crate::three::draw_terrain_files(self);
             #[cfg(feature = "3d")]
             crate::blocks::follow(self);
             self.prepare_3d();

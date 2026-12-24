@@ -53,9 +53,8 @@ pub(crate) struct Files3D {
     pub(crate) image_changes: Option<super::model_reload::ImageChanges>,
     /// The lights and cameras glTF files place, by where they were found.
     pub loaded_placed: HashMap<Origin, (Vec<ModelLight>, Vec<ModelCamera>)>,
-    /// Terrain tiles made from terrain files, for scenes that load them
-    /// again and entities that move them (see `terrain_file::follow_files`).
-    pub(crate) terrain_files: super::terrain_file::FileTiles,
+    /// The ground made from terrain files (see `terrain_file::follow_files`).
+    pub(crate) terrain_files: super::terrain_file::FileGrounds,
     /// What each water body made, for `water::update_water` to free when
     /// the body is gone.
     pub(crate) water_parts: Vec<crate::water::WaterParts>,
