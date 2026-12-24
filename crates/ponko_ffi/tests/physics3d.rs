@@ -108,8 +108,7 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
         // Bodies exist after the first step.
         let (mut found, mut hit) = (false, PonkoHit3D::default());
         let mut filter = query_filter();
-        filter.exclude = true;
-        filter.exclude_entity = ids.ball;
+        filter.exclude = PonkoExcluded::one(ids.ball);
         assert_eq!(
             ponko_ctx_cast_ray3d_ex(
                 ctx,

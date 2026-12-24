@@ -164,13 +164,14 @@ pub struct NodeProperties {
     /// (`true`, empty here, as for [`play`](Self::play)).
     pub play_once: Option<String>,
     /// `ponko:<Component>`: reflected components by name, with their JSON,
-    /// in the file's order.
+    /// in the file's order. `ponko:surface` with a name is short for a
+    /// [`Surface`](crate::collision::Surface).
     pub components: Vec<(String, Value)>,
 }
 
 /// The keys of the convention, with what each takes (for the schema and
 /// for suggestions).
-const KEYS: [(&str, &str); 13] = [
+const KEYS: [(&str, &str); 14] = [
     (
         "collider",
         "a collider made from the node's mesh, or from the shapes of its children",
@@ -180,6 +181,10 @@ const KEYS: [(&str, &str); 13] = [
     (
         "collision_layer",
         "what the collider is, by the name of its collision layer",
+    ),
+    (
+        "surface",
+        "what it is made of, for shots and steps: \"wood\", \"metal\"",
     ),
     ("layers", "render layers (0 to 31) the model is on"),
     ("hidden", "the mesh isn't drawn (a collision or navigation proxy)"),
@@ -266,6 +271,15 @@ impl NodeProperties {
             "collision_layer" => {
                 let name = value.as_str().filter(|name| (1..=64).contains(&name.len()));
                 self.collision_layer = Some(name.ok_or_else(|| wrong("the name of a collision layer"))?.to_string());
+            }
+            "surface" => {
+                let name = value.as_str().filter(|name| !name.is_empty());
+                let name = name.ok_or_else(|| wrong("the name of what it is made of"))?;
+                // A game without physics has no use for it.
+                if components.contains(&"Surface") {
+                    let surface = ("Surface".to_string(), serde_json::json!({ "name": name }));
+                    self.components.push(surface);
+                }
             }
             "layers" => self.layers = Some(layers(value).map_err(|e| wrong(&e))?),
             "spawn" => {
@@ -456,7 +470,7 @@ pub(crate) fn convention() -> Map<String, Value> {
             "layers" => layer_list.clone(),
             "collision_layer" => json!({ "type": "string", "format": "collision-layer", "minLength": 1 }),
             "spawn" => json!({ "anyOf": [{ "type": "string" }, { "const": true }] }),
-            "prefab" => json!({ "type": "string", "minLength": 1 }),
+            "prefab" | "surface" => json!({ "type": "string", "minLength": 1 }),
             "play" | "play_once" => json!({ "anyOf": [
                 { "type": "string", "minLength": 1 },
                 { "type": "boolean" },

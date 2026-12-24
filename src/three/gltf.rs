@@ -971,12 +971,21 @@ pub(crate) struct ReadNodes {
     files: Vec<(String, Fingerprint)>,
     /// Where its images came from ([`LoadedNodes::image_sources`]).
     pub image_sources: Vec<Option<String>>,
+    /// The names of its materials: what its collision meshes are made of.
+    #[cfg(feature = "physics3d")]
+    pub made_of: Vec<crate::collision::SurfaceId>,
     /// Its animations: every scene of the file plays these.
     pub motion: Arc<FileMotion>,
     /// As [`LoadedNodes::left_out`].
     pub left_out: Vec<String>,
     /// What was said of it.
     settings: Arc<ModelSettings>,
+}
+
+/// The names of `materials`, as surfaces.
+#[cfg(feature = "physics3d")]
+pub(crate) fn material_names(materials: &[LoadedMaterial]) -> Vec<crate::collision::SurfaceId> {
+    materials.iter().map(|m| m.name.as_str().into()).collect()
 }
 
 impl ReadNodes {
@@ -1002,6 +1011,8 @@ impl ReadNodes {
         }
         Self {
             nodes,
+            #[cfg(feature = "physics3d")]
+            made_of: material_names(&loaded.materials),
             file: fingerprint(bytes),
             files: loaded.files,
             image_sources: loaded.image_sources,

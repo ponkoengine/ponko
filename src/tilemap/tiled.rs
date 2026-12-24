@@ -980,7 +980,7 @@ fn read_object(
     let size = Vec2::new(num_or(o, "width", 0.0) as f32, num_or(o, "height", 0.0) as f32).max(Vec2::ZERO);
     let rotation = (num_or(o, "rotation", 0.0) as f32).to_radians();
     let turn = |v: Vec2| {
-        let (s, c) = rotation.sin_cos();
+        let (s, c) = ponko_base::same_maths::sin_cos(rotation);
         Vec2::new(v.x * c - v.y * s, v.x * s + v.y * c)
     };
     let points = |key: &str| -> Option<Vec<Vec2>> {

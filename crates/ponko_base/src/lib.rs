@@ -37,6 +37,8 @@ pub mod path;
 pub mod random;
 pub mod rect;
 #[doc(hidden)]
+pub mod same_maths;
+#[doc(hidden)]
 pub mod scope;
 #[doc(hidden)]
 pub mod slots;

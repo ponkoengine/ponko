@@ -259,8 +259,8 @@ yet, so there is no comparison here.
 
 ## What it doesn't do
 
-- **Fog of war** (optional in the issue): not done. Each army sees the whole
-  map.
+- **Fog of war.** Each army sees the whole map. The engine has
+  [fog of war](fog.md), which this battle doesn't use.
 - **No raw-input replay.** Recordings hold orders, not keys and the pointer
   (see above).
 - **C and C++.** Legions is Rust only and adds no engine API; the flow

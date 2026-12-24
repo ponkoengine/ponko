@@ -608,7 +608,7 @@ fn go_on(world: &mut World, entity: Entity, dt: f32) -> Option<PathDone> {
             let position = base.to_world(&crate::d2::Transform::at(local)).position;
             let ahead = base.to_world(&crate::d2::Transform::at(local + along * way)).position;
             let ahead = ahead - position;
-            let rotation = (turn && ahead != Vec2::ZERO).then(|| ahead.y.atan2(ahead.x));
+            let rotation = (turn && ahead != Vec2::ZERO).then(|| ponko_base::same_maths::atan2(ahead.y, ahead.x));
             (position, rotation, ahead.normalize_or_zero())
         };
         let (now, next) = (place(&from), place(&to));

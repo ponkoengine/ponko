@@ -113,6 +113,7 @@
 
 - [Spatial queries](spatial.md)
 - [Pathfinding with flow fields](pathfinding.md)
+- [Fog of war](fog.md)
 - [Game AI: behaviour trees and utility scoring](ai.md)
 - [Declared system access](system-access.md)
 - [Parallel systems](parallel-systems.md)

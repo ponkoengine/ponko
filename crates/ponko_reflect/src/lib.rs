@@ -1703,7 +1703,7 @@ const FEATURE_COMPONENTS: [(&str, &[&str]); 4] = [
     ("navmesh", &["NavAgent3D", "NavArea", "NavLink", "NavObstacle3D"]),
     (
         "physics",
-        &["Character2D", "Collider", "Joint2D", "RigidBody", "Velocity"],
+        &["Character2D", "Collider", "Joint2D", "RigidBody", "Surface", "Velocity"],
     ),
     (
         "physics3d",
@@ -1716,6 +1716,7 @@ const FEATURE_COMPONENTS: [(&str, &[&str]); 4] = [
             "Joint3D",
             "RigidBody3D",
             "SquareColliderFocus",
+            "Surface",
             "TerrainCollider",
             "Vehicle3D",
             "Velocity3D",

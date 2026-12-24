@@ -11,7 +11,7 @@ use std::sync::Arc;
 use glam::{Vec2, vec2};
 use serde_json::Value;
 
-use super::file::{FileNode, Kind, Length, NODE_KEYS, ReadFile, Takes, bound_name, length};
+use super::file::{FileNode, Kind, Length, NODE_KEYS, ReadFile, SAID, Takes, bound_name, length};
 use super::file_parts::fill_slot;
 use super::file_rows::Filled;
 use super::layout::{UiAlign, UiPin, UiSpread};
@@ -75,6 +75,11 @@ impl<'a> From<&'a String> for UiVar<'a> {
 impl From<String> for UiVar<'_> {
     fn from(text: String) -> Self {
         Self::Text(text.into())
+    }
+}
+impl<'a> From<Cow<'a, str>> for UiVar<'a> {
+    fn from(text: Cow<'a, str>) -> Self {
+        Self::Text(text)
     }
 }
 impl From<bool> for UiVar<'_> {
@@ -1123,8 +1128,6 @@ impl Ui {
         if node.keys.contains_key("drop_target") || before.is_some() {
             self.set_drop_target(id, node.flag("drop_target").unwrap_or(false));
         }
-        self.set_accessible_name(id, node.text("accessible_name").unwrap_or_default());
-        self.set_accessible_description(id, node.text("accessible_description").unwrap_or_default());
         let live = match node.text("live") {
             Some("polite") => UiLive::Polite,
             Some("assertive") => UiLive::Assertive,
@@ -1140,13 +1143,32 @@ impl Ui {
                 None => self.set_placeholder(id, node.text("placeholder").unwrap_or_default()),
             }
         }
-        if node.keys.contains_key("tooltip") || before.is_some() {
-            self.set_tooltip(id, node.text("tooltip").unwrap_or_default());
+        for key in SAID {
+            if key != "tooltip" || node.keys.contains_key(key) || before.is_some() {
+                self.dress_said(at, index, key);
+            }
         }
         self.dress_look(at, index);
         self.dress_text(at, index, before);
         self.dress_state(at, index, before);
         self.dress_place(at, index);
+    }
+
+    /// What is said about it, one of [`SAID`], with the game's values in it.
+    fn dress_said(&mut self, at: usize, index: usize, key: &str) {
+        let mut text = std::mem::take(&mut self.files.scratch);
+        let file = &self.files.open[at];
+        let b = &file.built[index];
+        let id = b.id;
+        let value = |name: &str| Some(file.value(name).map_or(UNSET, |v| &v.arg));
+        let numbers = &self.locale.numbers;
+        numbers.fill(b.node.text(key).unwrap_or_default(), value, &mut text);
+        match key {
+            "tooltip" => self.set_tooltip(id, &text),
+            "accessible_name" => self.set_accessible_name(id, &text),
+            _ => self.set_accessible_description(id, &text),
+        }
+        self.files.scratch = text;
     }
 
     /// Its paint.
@@ -1216,6 +1238,7 @@ impl Ui {
                 own |= key == "background";
             }
         }
+        let own_color = kind == Kind::Image && color("color").is_some();
         if node.keys.contains_key("border") {
             p.border_width = p.border_width.max(1.0);
         }
@@ -1245,6 +1268,8 @@ impl Ui {
         let language = n.key.is_some() && n.paint.font != p.font;
         n.paint = p;
         n.own_background = own;
+        // Anywhere else it is the words'.
+        n.own_color = own_color;
         n.texture_state_tint = tint;
         n.label_fit = fit;
         self.locale.dirty |= language;
@@ -1785,6 +1810,12 @@ impl Ui {
                 }
             } else if b.node.text("text").is_some_and(|t| mentions(t, name)) {
                 self.dress_text(at, index, None);
+            }
+            for key in SAID {
+                let node = &self.files.open[at].built[index].node;
+                if node.text(key).is_some_and(|t| mentions(t, name)) {
+                    self.dress_said(at, index, key);
+                }
             }
             let file = &self.files.open[at];
             let b = &file.built[index];

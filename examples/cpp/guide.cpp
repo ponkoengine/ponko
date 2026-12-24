@@ -1790,6 +1790,23 @@ static void steer(ponko::ctx& ctx, const ponko::flow_field& flow) {
 }
 // ANCHOR_END: flow_steer
 
+// ---- Fog of war -------------------------------------------------------------------------
+// ANCHOR: fog_start
+static void raid(ponko::ctx& ctx, const std::vector<std::uint8_t>& walls, ponko::sprite crab) {
+    ctx.fog_start(64, 64, 16, {0, 0}, false, walls);  // 64 x 64 cells of 16 pixels
+    const auto scout = ctx.world().spawn(ponko::transform_at({100, 100}), crab);
+    ctx.fog_set_sight(scout, ponko::sight{160});
+    const auto enemy = ctx.world().spawn(ponko::transform_at({300, 100}), crab);
+    ctx.fog_hide(enemy, 1);
+}
+// ANCHOR_END: fog_start
+
+// ANCHOR: fog_ask
+static bool may_shoot(ponko::ctx& ctx, ponko::vec2 target) {
+    return ctx.fog_at(1, target).visible;
+}
+// ANCHOR_END: fog_ask
+
 // ---- Game AI -------------------------------------------------------------------------
 // ANCHOR: ai_native
 // The guard tree from the guide; a native game keeps one brain per agent.
@@ -2701,7 +2718,7 @@ static void blend_looks(ponko::ctx& ctx, const looks& l) {
 
 // ANCHOR: post_lerp
 /// Walking out of the water: the underwater look fades into the normal one over `seconds`.
-static void surface(ponko::ctx& ctx, const ponko::post_ex& underwater, const ponko::post_ex& normal, float since, float seconds) {
+static void come_up(ponko::ctx& ctx, const ponko::post_ex& underwater, const ponko::post_ex& normal, float since, float seconds) {
     ctx.set_post(ponko::post_lerp(underwater, normal, since / seconds));
 }
 // ANCHOR_END: post_lerp
@@ -3295,7 +3312,7 @@ static void the_village_has_five_spinning_houses() {
             ctx.set_camera3d(cam);
             blend_looks(ctx, l);
             if (ctx.post_ex().post.exposure != 1.0f) { std::fprintf(stderr, "post volumes\n"); std::abort(); }
-            surface(ctx, l.volumes[0].post, l.outdoors, 1, 4);
+            come_up(ctx, l.volumes[0].post, l.outdoors, 1, 4);
             if (std::fabs(ctx.post_ex().post.exposure - 0.75f) > 1e-5f) { std::fprintf(stderr, "post lerp\n"); std::abort(); }
         }
     });
@@ -6200,9 +6217,8 @@ static void camera_rigs_guide() {
 
         ponko::third_person_camera chase; // behind a character, in front of walls
         chase.look_input(ctx);
-        auto filter = ponko::query_filter_ex_defaults();
-        filter.exclude = true; // not the character's own collider
-        filter.exclude_entity = player_entity;
+        // Not the character's own collider, nor what it carries.
+        auto filter = ponko::query_filter_ex_of(ponko::filter3d().exclude_tree(player_entity));
         chase.update_physics(ctx, player, filter, ctx.dt());
         ponko::vec3 forward = chase.flat_forward(); // walk this way for "forward"
         // ANCHOR_END: rigs3d

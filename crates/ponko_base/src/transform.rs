@@ -366,9 +366,9 @@ impl Transform3D {
         if !direction.is_finite() || flat.length_squared() < 1e-8 {
             return;
         }
-        let wanted = flat.x.atan2(flat.y);
+        let wanted = crate::same_maths::atan2(flat.x, flat.y);
         let front = self.model_forward();
-        let now = front.x.atan2(front.z);
+        let now = crate::same_maths::atan2(front.x, front.z);
         // Within half a turn; just short of half a turn right is behind.
         let mut turn = (wanted - now + PI).rem_euclid(TAU) - PI;
         if turn < 1e-3 - PI {

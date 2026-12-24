@@ -107,8 +107,7 @@ unsafe extern "C" fn watch(ctx: *mut PonkoCtx, user: *mut c_void) {
             );
             ids.hit = found.then_some(hit);
             let exclude_floor = PonkoQueryFilter2D {
-                exclude: true,
-                exclude_entity: ids.floor,
+                exclude: PonkoExcluded::one(ids.floor),
                 ..Default::default()
             };
             assert_eq!(

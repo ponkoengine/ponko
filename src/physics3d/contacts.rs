@@ -278,7 +278,7 @@ fn one_way_and_conveyor(
         } else {
             rigid.manifold.local_n2
         };
-        let ok = from_rp(local).dot(up) >= m.one_way_angle.cos();
+        let ok = from_rp(local).dot(up) >= ponko_base::same_maths::cos(m.one_way_angle);
         match *rigid.user_data {
             UNKNOWN if ok => *rigid.user_data = ALLOWED,
             FORBIDDEN => {
