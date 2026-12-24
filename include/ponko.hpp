@@ -2242,6 +2242,10 @@ template<> struct field_type<std::uint64_t> { static constexpr PonkoFieldType va
 template<> struct field_type<bool> { static constexpr PonkoFieldType value = PONKO_FIELD_BOOL; };
 template<> struct field_type<PonkoVec2> { static constexpr PonkoFieldType value = PONKO_FIELD_VEC2; };
 template<> struct field_type<PonkoColor> { static constexpr PonkoFieldType value = PONKO_FIELD_COLOR; };
+template<std::size_t N> struct field_type<char[N]> {
+    static_assert(N > 1 && N < 65536, "a text field has room for 1 to 65534 bytes and the NUL");
+    static constexpr std::uint32_t value = std::uint32_t(PONKO_FIELD_TEXT) + std::uint32_t(N);
+};
 }
 /// The settings of a quality preset (minimal, low, medium, high or ultra; throws for
 /// quality_level::custom). Change single fields before applying them.
@@ -2297,7 +2301,8 @@ template<class T> struct field_info {
 };
 /// Describes member `m` of component `T` for reflection: tools and agents
 /// see it as JSON under `name`, and world saves include it. Fields of type
-/// float, double, (u)int8..64_t, bool, vec2 and color; for an entity use entity_field.
+/// float, double, (u)int8..64_t, bool, vec2, color and `char[N]` for a text of
+/// up to N - 1 bytes; for an entity use entity_field.
 template<class T, class M> field_info<T> field(const char* name, M T::*m) {
     static_assert(std::is_default_constructible<T>::value, "reflected components must be default-constructible");
     const T sample{};
@@ -6324,6 +6329,14 @@ public:
     std::optional<std::size_t> action_row(id screen, const std::string& name) const {
         std::int64_t row = -1; detail::check(ponko_ctx_ui_action_row(raw_, target_, screen, name.c_str(), &row));
         return row < 0 ? std::nullopt : std::optional<std::size_t>(static_cast<std::size_t>(row));
+    }
+    /// From which row to which the player dragged something since this system last ran, out of list `from` and onto a
+    /// row of list `to`, which can be the same one: `if (auto d = ui.dropped_row(screen, "bag", "bag")) std::swap(bag[d->first], bag[d->second]);`.
+    /// The row's file says what can be dragged and dropped on: `"draggable": true`, `"drop_target": true`.
+    std::optional<std::pair<std::size_t, std::size_t>> dropped_row(id screen, const std::string& from, const std::string& to) const {
+        std::int64_t a = -1, b = -1; detail::check(ponko_ctx_ui_dropped_row(raw_, target_, screen, from.c_str(), to.c_str(), &a, &b));
+        if (a < 0) return std::nullopt;
+        return std::pair(static_cast<std::size_t>(a), static_cast<std::size_t>(b));
     }
     /// Gives this UI the theme of a file: its colours, its font and its named styles. A saved file changes the open screens.
     void load_theme(const std::string& path) { detail::check(ponko_ctx_ui_load_theme(raw_, target_, path.c_str())); }
