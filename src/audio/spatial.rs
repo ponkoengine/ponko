@@ -1,4 +1,5 @@
 //! Positional playback without custom DSP: Kira applies the gain, pan and rate.
+use super::spatial2d::mix;
 use super::{Audio, AudioBus, AudioEffects, Playing, Sound, SoundParams};
 use crate::ctx::Ctx;
 use crate::d3::Transform as Transform3D;
@@ -294,10 +295,6 @@ pub(super) fn blend(settings: &AudioSettings3D) -> f32 {
         1.0
     }
 }
-/// Between a sound's plain stereo and its placed value.
-pub(super) fn mix(plain: f32, placed: f32, blend: f32) -> f32 {
-    plain + (placed - plain) * blend
-}
 pub(super) fn pan(offset: Vec3, rotation: Quat) -> f32 {
     offset.normalize_or_zero().dot(rotation * Vec3::X).clamp(-1.0, 1.0)
 }
@@ -468,7 +465,7 @@ pub(crate) fn update_audio3d(ctx: &mut Ctx) {
     spatial.listener = Some(listener);
     // Split fields rather than gathering the query into an allocated buffer.
     for (entity, transform, source) in ctx.world.query::<(Entity, &Transform3D, &mut AudioSource3D)>().iter() {
-        if source.playing.is_none() {
+        if source.playing.is_none() && ctx.audio.sounds_live.contains(source.sound.id) {
             let offset = transform.position - listener.position;
             let mut params = source.settings.sound;
             let blend = blend(&source.settings);

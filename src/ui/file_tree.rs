@@ -221,6 +221,9 @@ pub(super) struct Opened {
     given: Vec<Held>,
     /// The files of its parts.
     uses: Vec<String>,
+    /// What it was made from, and which of its rules apply now.
+    pub(super) read: Option<Arc<ReadFile>>,
+    pub(super) on: Vec<bool>,
     /// It is a row of this list: its actions are `list/action`.
     row: Option<String>,
     /// Another copy of it says what is wrong.
@@ -236,6 +239,21 @@ pub(super) struct Opened {
     /// Frames it has been up, and has been closed again.
     up: u32,
     gone: u32,
+}
+
+impl Opened {
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+
+    pub fn is_row(&self) -> bool {
+        self.row.is_some()
+    }
+
+    /// The values that the game gave it.
+    pub fn values(&self) -> impl Iterator<Item = (&str, &UiVar<'static>)> {
+        self.values.iter().map(|held| (held.name.as_str(), &held.var))
+    }
 }
 
 /// What a file that isn't a whole screen by itself stands in: a button alone,
@@ -272,6 +290,8 @@ pub(super) struct UiFiles {
     pub parts: HashMap<String, Result<Arc<ReadFile>, String>>,
     /// The last of each of them that could be read.
     pub right: HashMap<String, Arc<ReadFile>>,
+    /// Texts that an editor has stand for files while they are changed there.
+    pub given: HashMap<String, String>,
     /// The lists the game filled.
     pub fills: Vec<Filled>,
     /// The pictures that values name by their file.
@@ -281,6 +301,10 @@ pub(super) struct UiFiles {
     scratch: String,
     /// The name of the value that is being shown.
     name: String,
+    /// What the rules were worked out for last.
+    pub(super) situation: super::file_when::Situation,
+    /// Where the focus was when a rule changed a screen.
+    pub(super) focus_at: Option<glam::Vec2>,
 }
 
 thread_local! {
@@ -362,6 +386,9 @@ impl UiFiles {
 
     /// The text of file `path`; a game is also told when it changes.
     pub(super) fn read(&self, path: &str) -> Result<String, Error> {
+        if let Some(text) = self.given.get(path) {
+            return Ok(text.clone());
+        }
         let found = HOMES.with_borrow(|homes| match homes.iter().find(|h| Some(h.id) == self.home) {
             Some(home) => {
                 if let Some(place) = crate::assets::place_of(&home.sources, path) {
@@ -504,6 +531,8 @@ impl Ui {
             values: Vec::new(),
             given: Vec::new(),
             uses: Vec::new(),
+            read: None,
+            on: Vec::new(),
             row: row.map(|r| r.0.to_string()),
             quiet: row.is_some_and(|r| r.1),
             told: Vec::new(),
@@ -710,7 +739,7 @@ impl Ui {
 
     /// Makes opened file `at` what `read` says. One that can't be read leaves
     /// the old nodes, or says so where the screen would be.
-    fn show_file(&mut self, at: usize, read: &Result<Arc<ReadFile>, String>) {
+    pub(super) fn show_file(&mut self, at: usize, read: &Result<Arc<ReadFile>, String>) {
         let (root, parent) = (self.files.open[at].root, self.parent(self.files.open[at].root));
         let read = match read {
             Ok(read) => read,
@@ -745,7 +774,9 @@ impl Ui {
             let new = list.iter().filter(|held| !same(held, there));
             other.extend(new.map(|held| held.name.clone()));
         }
-        let mut tree = read.root.clone();
+        let on = self.rules_on(&read.rules);
+        let mut tree = super::file_when::applied(&read.root, &read.rules, &on);
+        (self.files.open[at].read, self.files.open[at].on) = (Some(read.clone()), on);
         fill_slot(&mut tree, &mut Some(Vec::new()));
         if self.files.open[at].row.is_some() || !tree.kind.can_be_screen() {
             tree = in_a_box(tree, self.files.open[at].row.is_some(), parent.is_none());
@@ -786,8 +817,7 @@ impl Ui {
             self.show_name(at, &name);
         }
         self.check_given(at);
-        let plain = tree.kind != Kind::Panel && !tree.keys.contains_key("background");
-        let safe = read.safe_area.unwrap_or(plain && parent.is_none());
+        let safe = read.safe_area.unwrap_or(parent.is_none());
         self.set_inside_safe_area(root, safe);
         let file = &mut self.files.open[at];
         let set: Vec<String> = file.values.iter().map(|v| v.name.clone()).collect();
@@ -1454,6 +1484,9 @@ impl Ui {
                 _ => l.fill_width().fill_height(),
             };
         }
+        if let Some(on) = node.layout.get("mirror").and_then(Value::as_bool) {
+            l = l.mirrored(on);
+        }
         if let Some(pin) = word("pin") {
             l = match pin {
                 "fill" => l.pin(UiPin::TopLeft).fill_width().fill_height(),
@@ -1539,7 +1572,16 @@ impl Ui {
             };
             l = l.spanning(columns as u16, rows as u16);
         }
-        l
+        // A screen that is drawn itself reaches the edges of the window.
+        let drawn =
+            node.kind == Kind::Panel || node.keys.contains_key("background") || node.keys.contains_key("texture");
+        match node.layout.get("bleed").and_then(Value::as_bool) {
+            Some(on) => l.bleed(on),
+            None => {
+                let whole = l.fills();
+                l.bleed(root && detached && drawn && whole)
+            }
+        }
     }
 
     // ---- parts and rows ---------------------------------------------------
@@ -2180,8 +2222,9 @@ impl Opened {
     /// Whether something in the file says `{name}`.
     fn shows(&self, name: &str) -> bool {
         let mut found = false;
-        for b in &self.built {
-            b.node.values(&mut |n| found |= n == name);
+        let rules = self.read.iter().flat_map(|read| &read.rules);
+        for node in self.built.iter().map(|b| &b.node).chain(rules.flat_map(|r| r.nodes())) {
+            node.values(&mut |n| found |= n == name);
         }
         found
     }

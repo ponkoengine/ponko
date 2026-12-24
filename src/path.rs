@@ -10,7 +10,7 @@
 
 use std::sync::OnceLock;
 
-use glam::{Quat, Vec2, Vec3, vec2};
+use glam::{Vec2, Vec3, vec2};
 use ponko_ecs::{Component, Entity, World};
 use serde::{Deserialize, Serialize};
 
@@ -706,7 +706,7 @@ fn go_on(world: &mut World, entity: Entity, dt: f32) -> Option<PathDone> {
         {
             velocity.linear = if jumped { now.2 * speed } else { (next.0 - now.0) / dt };
             if let (Some(a), Some(b), false) = (now.1, next.1, jumped) {
-                let by: Quat = b * a.inverse();
+                let by: glam::Quat = b * a.inverse();
                 let by = if by.w < 0.0 { -by } else { by };
                 velocity.angular = by.to_scaled_axis() / dt;
             }
@@ -735,7 +735,7 @@ fn put2d(world: &mut World, entity: Entity, position: Vec2, rotation: Option<f32
 }
 
 #[cfg(feature = "3d")]
-fn put3d(world: &mut World, entity: Entity, position: Vec3, rotation: Option<Quat>) {
+fn put3d(world: &mut World, entity: Entity, position: Vec3, rotation: Option<glam::Quat>) {
     if let Some(own) = world.get_mut::<crate::d3::Transform>(entity) {
         own.position = position;
         own.rotation = rotation.unwrap_or(own.rotation);

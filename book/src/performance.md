@@ -745,13 +745,18 @@ and what it was collected from. A frame then pays for what changed:
   so only the ones that entered or left a view are written and uploaded.
 - **A model changed** (its `d3::Transform`, mesh, tint, `ShadowMesh`,
   `ModelMaterial` or `ReceivesDecals`): that model is worked out again
-  and its instances rewritten. Changes are found by value, whichever way a
-  component is written: a system that sets the same transform every frame
-  changes nothing.
+  and its instances rewritten. A system that sets the same transform every
+  frame changes nothing that is drawn, but it does mark every transform it
+  visits as changed, and each marked model is compared: write only to the
+  entities that differ.
 - **Models spawned or despawned, or got or lost a component**: the new
   ones are worked out, the gone ones leave their lists.
 - **A mesh changed** (new data with other bounds, `set_mesh_shadows`): the
   models of that mesh are worked out again.
+- **Materials of their own** (`ModelMaterial`, `ModelMaterials`, a material
+  on a LOD group or a terrain tile): each pair of a mesh and its materials in
+  use has a number that stays the same while other pairs come and go. A new
+  pair takes a free number and moves nobody else's.
 
 `LodGroup` renderers, terrain tiles, skinned models and shadow-only casters
 are still worked out every frame (what they draw depends on the camera or
@@ -803,6 +808,30 @@ What it costs:
   edge pixels, by a little.
 - **`ctx.gfx.models_drawn()`** counts each model once, including models
   in a shadow cascade whose map is kept this frame.
+
+#### Streaming tiles of models
+
+100,000 models that each draw with one of 16 materials of their own; every
+ten frames a tile of 4,000 more comes and the oldest of four tiles goes
+(`cargo run --release -p ponko_bench -- stream-tiles`). *Known* tiles use
+meshes and materials that are drawn already; *new* ones bring eight new
+meshes and materials with them. The middle one of three runs on an M4 Max
+that other builds kept busy: they lengthen the longest frames on both sides,
+so compare the medians:
+
+| | Before | Now |
+|---|---|---|
+| known: every frame, median | 1.13 ms | 1.21 ms |
+| known: frames with a tile, median | 2.7 ms | 2.5 ms |
+| known: 99 in 100 frames under | 30.5 ms | 12.7 ms |
+| known: the longest frame | 41.7 ms | 38.6 ms |
+| new: every frame, median | 2.02 ms | 1.37 ms |
+| new: frames with a tile, median | 19.6 ms | 5.4 ms |
+| new: 99 in 100 frames under | 42.9 ms | 32.6 ms |
+| new: the longest frame | 116 ms | 62 ms |
+
+A tile costs what its own models cost. The models that were there keep their
+places and the numbers they are drawn by, whatever comes with it.
 
 `ctx.perf.render_stats().uploads.instances` shows what a frame uploaded: with a
 moving camera it should be a small part of the instances drawn.

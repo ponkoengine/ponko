@@ -101,6 +101,7 @@ not measured again.
 | `camera-ui.md` | — | | | | |
 | `ui.md` | 0.2.1 | `9ea329d7` | an agent | ¾-spacing text inset, slider step 0.05, italic slant tan 12°, grid span 1 to 65535, 4 ms accessibility gap match; benchmark figures dated, not re-measured |  |
 | `ui-files.md` | — | | | | |
+| `ui-layout.md` | — | | | | |
 | `ui-themes.md` | — | | | | |
 | `ui-widgets.md` | — | | | | |
 | `ui-animation.md` | 0.2.1 | `9ea329d7` | an agent | easing constants, `UiTransition::NONE` default, group-fade layers in 64-pixel steps (448 x 320 for 400 x 300) match; GPU and CPU timings dated, not re-measured |  |

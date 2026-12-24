@@ -767,7 +767,7 @@ fn thing(stage: &mut Stage, camera: &Camera, project: &Project, name: &str) -> R
         },
         AssetKind::Model => return only_3d("A model"),
         AssetKind::Sound if solid => json!({ "AudioSource3D": { "sound": name } }),
-        AssetKind::Sound => return Err("A sound has a place only in 3D: here, play it from the code".into()),
+        AssetKind::Sound => json!({ "AudioSource2D": { "sound": name } }),
         AssetKind::Terrain if solid => {
             let about = std::fs::read(project.file(name)).unwrap_or_default();
             let about: Value = serde_json::from_slice(&about).unwrap_or_default();

@@ -214,7 +214,6 @@ pub struct Graphics {
     #[cfg(feature = "3d")]
     pub(crate) material_names: crate::reflect::MaterialNames,
     /// Those of fonts, so a text in a level can name its own.
-    #[cfg(feature = "3d")]
     pub(crate) font_names: crate::reflect::FontNames,
     pub(crate) renderer: Option<Renderer>,
     /// Why the renderer's GPU is lost, once the game was told: the run ends
@@ -225,6 +224,8 @@ pub struct Graphics {
     pub(crate) stand_ins: crate::stand_in::StandIns,
     /// Sprite shaders and materials.
     pub(crate) sprites: crate::sprite_material::SpriteAssets,
+    /// The texts in the 2D world as they were last laid out.
+    pub(crate) texts2d: crate::text2d::Texts2D,
     /// Full-screen looks over the 2D world: bloom, a vignette, a color
     /// table, an old television, and the game's own effects. Off by default.
     pub post2d: crate::post2d::Post2D,
@@ -256,7 +257,7 @@ pub struct Graphics {
     /// Reused for the glyphs `draw_text_ex` lays out.
     glyph_scratch: Vec<GlyphQuad>,
     /// The glyph atlas's pages (`Text::atlas_pages`), made as they are drawn from.
-    font_pages: Vec<Texture>,
+    pub(crate) font_pages: Vec<Texture>,
     pub(crate) scale_factor: f32,
     /// A 1x1 white texture, for rectangles and lines.
     white: Option<Texture>,
@@ -846,7 +847,6 @@ impl Graphics {
             crate::error::Error::decode(path, format!("{what}: {}", e.message()))
         })?;
         self.loaded_fonts.insert(origin.clone(), AssetKind::Font, font);
-        #[cfg(feature = "3d")]
         self.font_names.set(font.0, path, font);
         if let assets::Origin::File(file) = origin {
             self.watcher.watch(path, file, Asset::Font(font.0));
@@ -1749,8 +1749,8 @@ impl Graphics {
         texture_names: crate::reflect::TextureNames,
         sprite_material_names: crate::reflect::SpriteMaterialNames,
         clip_files: crate::import::ClipFiles,
-        #[cfg(feature = "3d")] mesh_names: crate::reflect::MeshNames,
-        #[cfg(feature = "3d")] (material_names, font_names): (crate::reflect::MaterialNames, crate::reflect::FontNames),
+        font_names: crate::reflect::FontNames,
+        #[cfg(feature = "3d")] (mesh_names, material_names): (crate::reflect::MeshNames, crate::reflect::MaterialNames),
     ) -> Self {
         Self {
             residency: Default::default(),
@@ -1783,13 +1783,13 @@ impl Graphics {
             mesh_names,
             #[cfg(feature = "3d")]
             material_names,
-            #[cfg(feature = "3d")]
             font_names,
             renderer: None,
             gpu_lost: None,
             material_files: Default::default(),
             stand_ins: Default::default(),
             sprites: Default::default(),
+            texts2d: Default::default(),
             post2d: Default::default(),
             effects2d: Default::default(),
             masks: Default::default(),
@@ -2334,7 +2334,6 @@ impl Graphics {
             return;
         }
         self.loaded_fonts.release(&[AssetKind::Font], |f| f.0 == id);
-        #[cfg(feature = "3d")]
         self.font_names.remove(id);
         self.watcher.forget(|a| matches!(a, Asset::Font(f) if *f == id));
     }
@@ -2744,17 +2743,17 @@ fn push_sprite(
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct GlyphQuad {
     /// From the run's origin, in physical pixels.
-    pos: Vec2,
+    pub(crate) pos: Vec2,
     /// In window pixels.
-    size: [f32; 2],
-    uv: [u16; 4],
+    pub(crate) size: [f32; 2],
+    pub(crate) uv: [u16; 4],
     /// The atlas page it is on.
-    page: u16,
+    pub(crate) page: u16,
     /// Where on it, in pixels.
-    at: [f32; 2],
+    pub(crate) at: [f32; 2],
     /// 0: a letter; 1 and 2: a shape under one, in the order of
     /// [`TextParams::under`].
-    layer: u8,
+    pub(crate) layer: u8,
 }
 
 impl GlyphQuad {

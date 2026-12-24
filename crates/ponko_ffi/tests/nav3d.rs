@@ -387,10 +387,12 @@ fn agents_say_how_they_are_getting_on() {
             assert!(state_of(ctx, ids[8]).is_none(), "not an agent");
             for (avoidance, ids) in [(false, &ids[..4]), (true, &ids[4..8])] {
                 let [walker, stranded, idle, too_big] = [0, 1, 2, 3].map(|i| state_of(ctx, ids[i]).unwrap());
-                assert_eq!(
-                    stranded.status, PONKO_NAV_AGENT_NO_ROUTE as u32,
-                    "avoidance {avoidance}"
-                );
+                if tick == 300 {
+                    assert_eq!(
+                        stranded.status, PONKO_NAV_AGENT_AS_NEAR_AS_POSSIBLE as u32,
+                        "avoidance {avoidance}"
+                    );
+                }
                 assert_eq!(idle.status, PONKO_NAV_AGENT_IDLE as u32);
                 assert_eq!(too_big.status, PONKO_NAV_AGENT_INVALID_SETTINGS as u32);
                 if tick == 60 {

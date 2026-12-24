@@ -11,6 +11,27 @@ use std::time::{Duration, Instant};
 #[derive(Replicate, Clone, Copy, Default, PartialEq, Debug)]
 struct Purse {
     coins: u16,
+    slips: [Slip; 2],
+}
+
+#[derive(Replicate, Clone, Copy, Default, PartialEq, Debug)]
+struct Slip {
+    soup: Soup,
+    #[replicate(min = 0.0, max = 1.0, step = 0.25)]
+    patience: f32,
+}
+
+#[derive(Replicate, Clone, Copy, Default, PartialEq, Debug)]
+enum Soup {
+    #[default]
+    None,
+    Fish,
+    Tomato,
+}
+
+fn slips() -> [Slip; 2] {
+    let slip = |soup, patience| Slip { soup, patience };
+    [slip(Soup::Tomato, 0.75), slip(Soup::Fish, 0.5)]
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -42,7 +63,10 @@ fn game() -> Game {
         )
         .setup(|ctx: &mut Ctx| {
             assert_eq!(ctx.world.resource::<Purse>().coins, 0, "it is there before setup");
-            ctx.world.insert_resource(Purse { coins: 3 });
+            ctx.world.insert_resource(Purse {
+                coins: 3,
+                ..Purse::default()
+            });
             ctx.world.insert_resource(Counts::default());
         })
         .on_enter(Screen::Playing(2), |ctx: &mut Ctx| {
@@ -79,7 +103,10 @@ fn everyone_has_the_servers_resources_and_states() {
                 ctx.net.host(HostOptions::new().port(0)).unwrap();
                 // The round runs before anyone joins.
                 ctx.set_state(Screen::Playing(2));
-                ctx.world.insert_resource(Purse { coins: 50 });
+                ctx.world.insert_resource(Purse {
+                    coins: 50,
+                    slips: slips(),
+                });
                 let at = ctx.net.messages.as_ref().unwrap().local_addr().unwrap();
                 port.send(at.port()).unwrap();
             })
@@ -140,6 +167,7 @@ fn everyone_has_the_servers_resources_and_states() {
                     rules = counts.rules;
                     let me = ctx.net.my_player().unwrap();
                     assert!(ctx.net.is_mine(me) && ctx.world.get::<Crab>(me).is_some());
+                    assert_eq!(ctx.world.resource::<Purse>().slips, slips());
                     ctx.world.resource_mut::<Purse>().coins = 9;
                     ctx.push_state(Screen::Paused);
                 }
@@ -164,7 +192,10 @@ fn who_hosts_after_a_lost_game_sets_the_round_right_away() {
         game()
             .setup(move |ctx: &mut Ctx| {
                 ctx.net.host(HostOptions::new().port(0)).unwrap();
-                ctx.world.insert_resource(Purse { coins: 50 });
+                ctx.world.insert_resource(Purse {
+                    coins: 50,
+                    slips: slips(),
+                });
                 let at = ctx.net.messages.as_ref().unwrap().local_addr().unwrap();
                 port.send(at.port()).unwrap();
             })
@@ -194,7 +225,10 @@ fn who_hosts_after_a_lost_game_sets_the_round_right_away() {
                 say.send(()).unwrap();
             } else if matches!(ctx.net.status(), NetStatus::Failed(_)) {
                 ctx.net.host(HostOptions::new().port(0)).unwrap();
-                ctx.world.insert_resource(Purse { coins: 77 });
+                ctx.world.insert_resource(Purse {
+                    coins: 77,
+                    ..Purse::default()
+                });
                 ctx.set_state(Screen::Playing(5));
                 hosts_since = Some(tick);
             }

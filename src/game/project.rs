@@ -232,6 +232,10 @@ pub(super) fn before_setups(ctx: &mut Ctx) {
     if let Some(mixer) = &file.sound {
         tell("sound", ctx.audio.try_load_mixer(mixer));
     }
+    if let Some(theme) = &file.theme {
+        // What is wrong in it the UI says itself.
+        ctx.ui.load_theme(theme);
+    }
     #[cfg(feature = "3d")]
     if let Some(quality) = file.quality.here()
         && ctx.scene3d.is_auto_quality()
@@ -465,6 +469,9 @@ impl Ctx {
         {
             problems.push(crate::project::at(text, &["sound"], &e.to_string()));
         }
+        if let Some(theme) = file.theme.as_ref().filter(|_| file.theme != project.file.theme) {
+            self.ui.load_theme(theme);
+        }
         #[cfg(feature = "3d")]
         if let Some(quality) = file.quality.here()
             && project.file.quality.here() != Some(quality)
@@ -486,6 +493,7 @@ impl Ctx {
             of.icon = None;
             of.input = None;
             of.sound = None;
+            of.theme = None;
             of.game = None;
             of.quality = Default::default();
             // These are chosen when the textures are loaded; with bars the
