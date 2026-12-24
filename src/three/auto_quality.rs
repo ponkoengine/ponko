@@ -225,7 +225,7 @@ impl Ctx {
             auto.measuring = false;
         }
         if !self.scene3d.autotune.chosen && auto.level != START {
-            eprintln!("ponko: graphics quality: {} ({})", auto.level.name(), auto.gpu);
+            ponko_base::say!(Warn, "graphics quality: {} ({})", auto.level.name(), auto.gpu);
         }
         self.gfx.auto_quality = Some(auto);
         self.follow_auto_quality();
@@ -297,8 +297,9 @@ impl Ctx {
         let was = auto.level;
         let Some(ms) = auto.count(frame) else { return };
         if was != auto.level {
-            eprintln!(
-                "ponko: graphics quality: {} ({}, {ms:.1} ms on {})",
+            ponko_base::say!(
+                Warn,
+                "graphics quality: {} ({}, {ms:.1} ms on {})",
                 auto.level.name(),
                 auto.gpu,
                 was.name()
@@ -310,7 +311,7 @@ impl Ctx {
                 quality: auto.level.name().to_owned(),
             };
             if let Err(e) = self.storage.write_json(FILE, &kept) {
-                eprintln!("ponko: the graphics quality isn't kept for the next start: {e}");
+                ponko_base::say!(Warn, "the graphics quality isn't kept for the next start: {e}");
             }
         }
     }

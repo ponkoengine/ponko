@@ -138,8 +138,9 @@ impl<T: Replicate> SharedResource for ResourceOf<T> {
         }
         if cfg!(debug_assertions) && !self.warned && *now != self.taken && !self.taken.is_empty() {
             self.warned = true;
-            eprintln!(
-                "ponko: this client changed `{}`, which the server decides (Replication::resource): \
+            ponko_base::say!(
+                Warn,
+                "this client changed `{}`, which the server decides (Replication::resource): \
                  it has the server's value again. Change it only where `ctx.net.is_server()`.",
                 crate::reflect::short_name(std::any::type_name::<T>())
             );

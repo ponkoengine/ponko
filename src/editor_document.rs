@@ -138,7 +138,7 @@ impl Editor {
                 // with its record still in the scene.
                 #[cfg(feature = "3d")]
                 for (_, e) in ctx.respawn_saved_gltf() {
-                    eprintln!("ponko: {path}: {e}");
+                    ponko_base::say!(Error in path, "{path}: {e}");
                 }
             }
             Kind::Prefab => {

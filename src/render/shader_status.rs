@@ -264,8 +264,8 @@ impl Graphics {
 
     /// Says that `path` failed to compile and uses a stand-in until fixed.
     pub(crate) fn report_stand_in(path: &str, error: &crate::error::Error) {
-        eprintln!("{error}");
-        eprintln!("ponko: {path} uses a stand-in until it compiles; hot reload is watching it");
+        ponko_base::messages::say_plain(ponko_base::messages::Level::Error, Some(path), &error.to_string());
+        ponko_base::say!(Info in path, "{path} uses a stand-in until it compiles; hot reload is watching it");
     }
 }
 

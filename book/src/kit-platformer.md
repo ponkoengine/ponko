@@ -1,5 +1,7 @@
 # Kit: platformer
 
+<!-- Maturity: not a feature. One of the starter kits; "Starter kits" has their level. -->
+
 ```sh
 ponko new my-game --kit platformer
 ```
