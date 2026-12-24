@@ -47,8 +47,6 @@ pub struct Menus {
     open: BTreeMap<String, State>,
     /// The nodes copied last.
     copied: Option<Vec<Value>>,
-    /// Pictures that are still being drawn, for tests.
-    pub busy: bool,
     pub styles: styles::Styles,
 }
 

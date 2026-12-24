@@ -962,7 +962,9 @@ impl Ctx {
         let lights = &mut self.gfx.lights2d;
         let views =
             std::iter::once(self.camera.visible_rect()).chain(self.views2d.iter().map(|v| v.camera.visible_rect()));
-        lights.frame.collect(&mut self.world, views, lights.ambient);
+        lights
+            .frame
+            .collect(&mut self.world, views, lights.ambient, crate::light2d::map_shadows);
     }
 
     /// This frame's 2D cameras for the renderer: none while the main camera
@@ -1785,6 +1787,9 @@ impl Ctx {
         self.assets.reload_began = Some(web_time::Instant::now());
         let mut changed = std::mem::take(&mut self.assets.reload_pending);
         self.assets.watcher.changed(now, &mut changed);
+        if !changed.is_empty() {
+            crate::slow_frames::reloaded();
+        }
         self.reload_imports(&mut changed);
         #[cfg(feature = "3d")]
         {
@@ -1896,6 +1901,12 @@ impl Ctx {
                 #[cfg(feature = "physics3d")]
                 Asset::CollisionMesh => continue,
                 #[cfg(feature = "3d")]
+                Asset::Graph => {
+                    let applied = self.reload_graph(&name).map_err(|e| e.message().to_string());
+                    self.assets.report_reload(name, applied);
+                    continue;
+                }
+                #[cfg(feature = "3d")]
                 Asset::Shader(id) => {
                     let applied =
                         assets::read_to_string(&file).and_then(|text| self.gfx.reload_shader(id, &name, &text));
@@ -1960,7 +1971,7 @@ impl Ctx {
     /// Hands one frame's timings to the profiler. `true` when a benchmark
     /// run is done and the game should quit.
     pub(crate) fn record_frame(&mut self, sample: crate::profiler::FrameSample) -> bool {
-        if self.perf.state.on && !self.headless && self.perf.state.gpu_memory_due(self.perf.gpu_memory.is_some()) {
+        if self.perf.state.on && !self.perf.headless && self.perf.state.gpu_memory_due(self.perf.gpu_memory.is_some()) {
             let before = crate::perf::alloc_counts();
             self.perf.gpu_memory = self.gfx.renderer.as_ref().and_then(Renderer::gpu_memory);
             // Counting isn't the game's allocation.
@@ -1968,7 +1979,7 @@ impl Ctx {
         }
         let gpu_frame = self.gfx.renderer.as_ref().and_then(Renderer::gpu_frame);
         self.perf.entities = self.world.len();
-        self.perf.record_frame(sample, gpu_frame)
+        self.perf.record_frame(sample, gpu_frame, self.time.fixed_steps())
     }
 
     /// Starts or stops the deeper profiling to match what's wanted.
@@ -2033,6 +2044,10 @@ impl Ctx {
         }
         let mut text = std::mem::take(self.perf.profiler.hud_text_mut());
         let base = text.len();
+        // The last slow frame is the first thing to read.
+        let slow = self.perf.slow.last_text();
+        text.insert_str(0, slow);
+        let base = base + slow.len();
         #[cfg(all(feature = "3d", feature = "window"))]
         if let Some(sizes) = self
             .gfx
@@ -2059,6 +2074,7 @@ impl Ctx {
             },
         );
         text.truncate(base);
+        text.drain(..self.perf.slow.last_text().len());
         *self.perf.profiler.hud_text_mut() = text;
     }
 

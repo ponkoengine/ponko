@@ -911,6 +911,7 @@ struct text2d {
     float shadow_blur = 0;
     /// A thin soft edge that keeps the letters readable, unless they have an outline or a shadow.
     bool halo = true;
+    /// The text `value` with the defaults above.
     explicit text2d(std::string value = "") : text(std::move(value)) {}
 };
 /// Owned world text, in meters. Settings follow Rust Text3D defaults.
@@ -1629,7 +1630,7 @@ public:
     }
     /// `count` of `items`, none of them twice, in random order; all of them if there are fewer.
     template <class T> std::vector<T> pick_many(std::vector<T> items, std::size_t count) {
-        count = std::min(count, items.size());
+        count = (std::min)(count, items.size());
         for (std::size_t i = 0; i < count; ++i) std::swap(items[i], items[i + below(std::uint32_t(items.size() - i))]);
         items.erase(items.begin() + std::ptrdiff_t(count), items.end());
         return items;
@@ -1667,7 +1668,7 @@ public:
     /// A point in a ball around zero, even over its volume.
     vec3 in_sphere(float radius) {
         const float a = f32(), b = f32(), c = f32();
-        const float distance = std::max(std::max(a, b), c) * radius;
+        const float distance = (std::max)((std::max)(a, b), c) * radius;
         const vec3 v = unit_vec3();
         return {v.x * distance, v.y * distance, v.z * distance};
     }
@@ -1685,8 +1686,8 @@ public:
     }
     /// `c` with red, green and blue each at most `spread` away, and the same alpha.
     color color_near(color c, float spread) {
-        const auto near = [&](float v) { return std::min(std::max(around(v, spread), 0.0f), 1.0f); };
-        const float r = near(c.r), g = near(c.g), b = near(c.b);
+        const auto close = [&](float v) { return (std::min)((std::max)(around(v, spread), 0.0f), 1.0f); };
+        const float r = close(c.r), g = close(c.g), b = close(c.b);
         return {r, g, b, c.a};
     }
 
@@ -1705,7 +1706,7 @@ private:
     static float dot(vec3 a, vec3 b) { return times(a.x, b.x) + times(a.y, b.y) + times(a.z, b.z); }
     vec3 cap(float lowest) {
         const float z = range(lowest, 1.0f);
-        const float across = std::sqrt(std::max(1.0f - times(z, z), 0.0f));
+        const float across = std::sqrt((std::max)(1.0f - times(z, z), 0.0f));
         const vec2 v = direction();
         return {v.x * across, v.y * across, z};
     }
@@ -1727,7 +1728,7 @@ private:
         return sum;
     }
     static double cosine(double angle) {
-        const double half = sine(std::min(std::max(angle, 0.0), 3.14159265358979323846) * 0.5);
+        const double half = sine((std::min)((std::max)(angle, 0.0), 3.14159265358979323846) * 0.5);
         return 1.0 - times(2.0 * half, half);
     }
 };
@@ -11324,6 +11325,34 @@ public:
     entity play_effect_on(entity to, const particle_settings2d& settings, vec2 offset = {0, 0}) {
         return play_effect2d(settings, offset, std::nullopt, &to);
     }
+    /// Reads the particle effect `assets/<path>` ahead, so that the first time it plays doesn't wait for its images.
+    /// Throws ponko::error for a file that is missing, broken or without an emitter.
+    void load_effect_file(const std::string& path) { detail::check(ponko_ctx_load_effect_file(raw_, path.c_str())); }
+    /// Plays the effect file `assets/<path>`, made in the editor, once at `at`; `facing` is where its +Y points. For
+    /// a file that can't be played nothing happens, and the console says once why.
+    entity play_effect(const std::string& path, vec3 at, std::optional<vec3> facing = std::nullopt) {
+        entity e = 0;
+        detail::check(ponko_ctx_play_effect_file3d(raw_, path.c_str(), at, facing ? &*facing : nullptr, nullptr, &e));
+        return e;
+    }
+    /// The same for a 2D effect, where `facing` is where "up" points.
+    entity play_effect(const std::string& path, vec2 at, std::optional<vec2> facing = std::nullopt) {
+        entity e = 0;
+        detail::check(ponko_ctx_play_effect_file2d(raw_, path.c_str(), at, facing ? &*facing : nullptr, nullptr, &e));
+        return e;
+    }
+    /// Plays an effect file once that follows `to`, `offset` from it in its space.
+    entity play_effect_on(entity to, const std::string& path, vec3 offset) {
+        entity e = 0;
+        detail::check(ponko_ctx_play_effect_file3d(raw_, path.c_str(), offset, nullptr, &to, &e));
+        return e;
+    }
+    /// The same for a 2D effect.
+    entity play_effect_on(entity to, const std::string& path, vec2 offset) {
+        entity e = 0;
+        detail::check(ponko_ctx_play_effect_file2d(raw_, path.c_str(), offset, nullptr, &to, &e));
+        return e;
+    }
     /// Ends the emission of `e`'s emitter; the living particles finish.
     void particle_stop(entity e) { detail::check(ponko_ctx_particle_stop(raw_, e)); }
     /// Ends the emission of `e`'s 2D emitter; the living particles finish.
@@ -12404,6 +12433,18 @@ public:
         PonkoText2D v{t.font, t.size, t.color, t.z, static_cast<uint32_t>(t.align), t.outline, t.outline_width,
                        t.shadow, t.shadow_offset, t.shadow_blur, t.halo};
         detail::check(ponko_ctx_set_text2d(raw_, e, t.text.c_str(), &v));
+    }
+    /// The text of `e`, or no value when it has none.
+    std::optional<ponko::text2d> text2d(entity e) const {
+        PonkoText2D v{};
+        const PonkoStatus status = ponko_ctx_text2d(raw_, e, &v);
+        if (status == PONKO_NOT_FOUND) return std::nullopt;
+        detail::check(status);
+        ponko::text2d t(detail::read_text([&](char* b, std::size_t n, std::size_t* len) { return ponko_ctx_text2d_text(raw_, e, b, n, len); }));
+        t.font = v.font; t.size = v.size; t.color = v.color; t.z = v.z;
+        t.align = static_cast<text_align>(v.align); t.outline = v.outline; t.outline_width = v.outline_width;
+        t.shadow = v.shadow; t.shadow_offset = v.shadow_offset; t.shadow_blur = v.shadow_blur; t.halo = v.halo;
+        return t;
     }
     /// Takes the text off `e`; a live entity without one is unchanged.
     void remove_text2d(entity e) { detail::check(ponko_ctx_remove_text2d(raw_, e)); }

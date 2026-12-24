@@ -8,8 +8,8 @@ not a claim about other GPUs or games.
 The before renderer is `07bde19775b3d4c1ec04dce6d44935bf6b5987b4`; the after
 renderer is `aa18c017`. Both use the workload controls introduced with this
 change. To build before, the five modified renderer implementation files
-(`src/render/gpu.rs`, `src/render/gpu3d.rs`, `src/render/gpu3d/shadow_cache.rs`,
-`src/render/gpu3d/shader_checks.rs`, `src/three/collect.rs`) were temporarily
+(`crates/ponko_render/src/render/gpu.rs`, `crates/ponko_render/src/render/gpu3d.rs`, `crates/ponko_render/src/render/gpu3d/shadow_cache.rs`,
+`crates/ponko_render/src/render/gpu3d/shader_checks.rs`, `crates/ponko_render/src/three/collect.rs`) were temporarily
 read from the baseline revision in this checkout; the common scene harness
 was retained. The edited files were restored immediately after building.
 Each executable was saved separately before measuring. No checkout or

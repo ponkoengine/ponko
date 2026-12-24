@@ -343,17 +343,17 @@ fn shadow_scene(rig: &mut BatchRig, cast: bool) {
     rig.ctx.scene3d.lighting.shadows = true;
     rig.ctx.scene3d.camera.position = vec3(0.0, 9.0, 12.0);
     rig.ctx.scene3d.camera.look_at(vec3(0.0, 0.5, 0.0));
-    let ground = MaterialDesc {
+    let ground = literal!(MaterialDesc {
         color: Color::rgb(0.7, 0.7, 0.7),
         ..Default::default()
-    };
+    });
     let plane = rig.mesh(&MeshData::plane(20.0), ground);
     rig.ctx.world.spawn((Transform3D::default(), Model::new(plane)));
     let (skeleton, data) = figure();
-    let body = MaterialDesc {
+    let body = literal!(MaterialDesc {
         color: Color::rgb(0.9, 0.5, 0.2),
         ..Default::default()
-    };
+    });
     let mesh = skinned_mesh(rig, &data, body, &skeleton);
     let animation = CrowdAnimation::bake(&skeleton, &[bend(&skeleton).into(), sway(&skeleton).into()], 30.0);
     let mut people = Vec::new();
@@ -1770,12 +1770,12 @@ fn mirror_floor(as_crowd: bool, ssr: f32) -> Option<(Image, (u32, u32))> {
         !super::capabilities::GpuLimits::of(&rig.gpu.device).reflection_spread(),
         "the weakest tier with reflections has no slot for the spread image"
     );
-    let mirror = MaterialDesc {
+    let mirror = literal!(MaterialDesc {
         color: Color::WHITE,
         roughness: 0.0,
         metallic: 1.0,
         ..Default::default()
-    };
+    });
     let floor = box_at(vec3(-10.0, -1.0, -10.0), vec3(10.0, 0.0, 10.0));
     if as_crowd {
         let (skeleton, cube) = skinned_cube();

@@ -545,7 +545,7 @@ impl Studio {
             self.frame(false)?;
             let editor = &self.app.editor;
             let busy = editor.thumbnails.is_busy()
-                || editor.menus.busy
+                || editor.page_loads
                 || editor.import.is_busy()
                 || editor.placer.is_landing()
                 || editor.preview.as_ref().is_some_and(crate::preview::Preview::is_busy)
@@ -570,7 +570,7 @@ impl Studio {
 
     fn frame(&mut self, keep: bool) -> Result<Option<image::RgbaImage>, String> {
         self.frames += 1;
-        let size = Vec2::new(self.size[0] as f32, self.size[1] as f32) / self.scale;
+        let size = Vec2::new(self.size[0] as f32, self.size[1] as f32) / (self.scale * self.ctx.zoom_factor());
         let mut events = Vec::new();
         if self.pointed != Some(self.pointer) {
             let by = self.pointer - self.pointed.unwrap_or(self.pointer);

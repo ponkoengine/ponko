@@ -139,6 +139,9 @@ authority with it: the new host takes over the simulation from what it
 has. A rule may also close the room instead (every member gets
 `Left(LeaveReason::RoomClosed)`), for games whose host can't hand over.
 
+A game with `ctx.net` and replication does all of this with
+[one line](replication.md#when-the-host-leaves).
+
 ### Matchmaking
 
 `lobby.queue("duel", 2, rating)` waits in the queue named `duel` for a room
@@ -346,8 +349,8 @@ through a small reverse proxy that adds the header.
   them, and one process is one lobby (no sharing between servers).
 - **No anti-cheat and no game rules.** The relay forwards bytes it never
   reads; the host's game decides what is true.
-- **No encryption or authentication.** Like the engine's UDP transports,
-  traffic is plain: run it on a trusted network or behind a secure tunnel,
+- **No encryption or accounts.** Like the engine's UDP transports,
+  traffic is readable: run it on a trusted network or behind a secure tunnel,
   and serve browsers through a TLS proxy.
 - **Room codes are not secrets.** Anyone may try codes (at the request
   rate); a private game needs a check of its own after joining.

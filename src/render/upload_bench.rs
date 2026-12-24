@@ -17,10 +17,10 @@ fn ground(n: i32) -> Option<(Rig, Vec<Entity>, Mesh)> {
     let mut rig = Rig::new()?;
     let mesh = rig.mesh(
         &MeshData::cube(0.4),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::WHITE,
             ..Default::default()
-        },
+        }),
     );
     let mut cubes = Vec::new();
     for x in 0..n {
@@ -158,13 +158,13 @@ fn upload_benchmark() {
     let Some((mut rig, _, _)) = ground(16) else { return };
     for k in 0..8 {
         let at = Transform3D::at(vec3(k as f32 - 4.0, 1.0, 0.0));
-        let mut e = ParticleEmitter3D::new(ParticleSettings3D {
+        let mut e = ParticleEmitter3D::new(literal!(ParticleSettings3D {
             rate: 0.0,
             burst: 250,
             max_particles: 250,
             lifetime: (1e4, 1e4),
             ..Default::default()
-        });
+        }));
         e.update(1.0 / 60.0, &at);
         rig.ctx.world.spawn((at, e));
         let line = Line3D::new(
@@ -196,14 +196,14 @@ pub(super) fn scattered() -> Option<(Rig, Vec<Entity>, Vec<Entity>)> {
     let mut emitters = Vec::new();
     for k in 0..200 {
         let at = Transform3D::at(vec3((k % 20) as f32 - 10.0, 1.0, (k / 20) as f32 - 5.0));
-        let mut e = ParticleEmitter3D::new(ParticleSettings3D {
+        let mut e = ParticleEmitter3D::new(literal!(ParticleSettings3D {
             rate: 0.0,
             burst: 10,
             max_particles: 10,
             lifetime: (1e4, 1e4),
             space: ParticleSpace3D::Local,
             ..Default::default()
-        });
+        }));
         e.update(1.0 / 60.0, &at);
         emitters.push(rig.ctx.world.spawn((at, e)));
     }

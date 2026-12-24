@@ -43,7 +43,10 @@ impl App {
         theme::apply(ctx, settings.theme);
         keys::apply(&settings.keys);
         if settings.zoom > 0.0 {
-            ctx.set_zoom_factor(settings.zoom);
+            // `set_zoom_factor` keeps the size of the window as it was the
+            // frame before. Ahead of the first that is egui's 10000 x 10000,
+            // and the view of a level that large takes gigabytes.
+            ctx.options_mut(|options| options.zoom_factor = settings.zoom);
         }
         Self {
             editor: Editor::new(ctx, gpu, settings),
@@ -63,7 +66,7 @@ impl App {
         let ctx = ui.ctx().clone();
         self.size = ui.max_rect().size();
         self.editor.update();
-        self.editor.menus.busy = false;
+        self.editor.page_loads = false;
         // What a press begins is never a part of what was typed before.
         if ctx.input(|i| i.pointer.any_pressed()) {
             self.editor.seal();
@@ -667,4 +670,28 @@ fn toasts(ctx: &egui::Context, editor: &mut Editor) {
 /// The colour behind everything, before the first frame.
 pub fn clear_color(ctx: &egui::Context) -> [f32; 4] {
     egui::Rgba::from(theme::of(ctx).base).to_array()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_zoomed_editor_starts_at_the_size_of_its_window() {
+        let ctx = egui::Context::default();
+        let settings = Settings {
+            zoom: 1.25,
+            ..Settings::default()
+        };
+        let size = Vec2::new(800.0, 600.0);
+        let _app = App::new(&ctx, None, settings, size);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size / ctx.zoom_factor())),
+            ..Default::default()
+        };
+        let mut first = Vec2::ZERO;
+        let mut output = ctx.run_ui(input, |ui| first = ui.ctx().content_rect().size());
+        output.textures_delta.clear();
+        assert_eq!(first, size / 1.25);
+    }
 }

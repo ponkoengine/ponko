@@ -103,6 +103,7 @@ impl Graphics {
     /// });
     /// ```
     pub fn try_load_mesh(&mut self, path: &str) -> Result<Mesh, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_mesh", path);
         self.load_mesh_from(path).map(|(mesh, _)| mesh)
     }
 
@@ -169,6 +170,7 @@ impl Graphics {
     /// });
     /// ```
     pub fn try_load_mesh_levels(&mut self, path: &str) -> Result<crate::render::MeshLevels, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_mesh_levels", path);
         if let Some(origin) = self.asset_sources.locate(path)
             && let Some(levels) = self.files3d.loaded_levels.get(&origin)
             && levels.levels.iter().all(|l| self.is_live(l.mesh))
@@ -318,6 +320,7 @@ impl Graphics {
     /// # }
     /// ```
     pub fn try_load_clip(&mut self, path: &str, name: &str) -> Result<AnimationClip, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_clip", path);
         let clips = self.try_load_clips(path)?;
         clips.iter().find(|c| c.name() == name).cloned().ok_or_else(|| {
             let names: Vec<_> = clips.iter().map(AnimationClip::name).collect();
@@ -360,6 +363,7 @@ impl Graphics {
     /// });
     /// ```
     pub fn try_load_clips(&mut self, path: &str) -> Result<Vec<AnimationClip>, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_clips", path);
         let (_, origin) = self.load_mesh_from(path)?;
         self.files3d
             .loaded_skeletons
@@ -414,6 +418,7 @@ impl Graphics {
     /// });
     /// ```
     pub fn try_load_skeleton(&mut self, path: &str) -> Result<Skeleton, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_skeleton", path);
         let (_, origin) = self.load_mesh_from(path)?;
         self.files3d.loaded_skeletons.get(&origin).cloned().ok_or_else(|| {
             crate::error::Error::new(
@@ -477,6 +482,7 @@ impl Graphics {
     /// });
     /// ```
     pub fn try_load_shader(&mut self, path: &str) -> Result<Shader, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_shader", path);
         let found = match self
             .asset_sources
             .lookup(path, |origin| self.files3d.loaded_shaders.get(origin).copied())?
@@ -557,6 +563,7 @@ impl Graphics {
     /// });
     /// ```
     pub fn try_load_lights(&mut self, path: &str) -> Result<Vec<crate::render::ModelLight>, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_lights", path);
         let (_, origin) = self.load_mesh_from(path)?;
         Ok(self
             .files3d
@@ -603,6 +610,7 @@ impl Graphics {
     /// });
     /// ```
     pub fn try_load_cameras(&mut self, path: &str) -> Result<Vec<crate::render::ModelCamera>, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_cameras", path);
         let (_, origin) = self.load_mesh_from(path)?;
         Ok(self
             .files3d
@@ -651,6 +659,7 @@ impl Graphics {
     /// Game::new("t", 1, 1).run_headless_with(0, |ctx| assert!(wall(ctx).is_err()));
     /// ```
     pub fn try_load_mesh_data(&self, path: &str) -> Result<MeshData, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("load_mesh_data", path);
         self.read_gltf(path).map(|(loaded, _)| loaded.data)
     }
 
@@ -1156,7 +1165,7 @@ impl Graphics {
         if let Some(sources) = self.files3d.bake_sources.as_mut() {
             sources.material_set(id, &desc);
         }
-        self.assets3d.material_descs.insert(id, desc);
+        self.assets3d.keep_desc(id, desc);
         Ok(Material { id })
     }
 
@@ -1234,7 +1243,7 @@ impl Graphics {
         if let Some(sources) = self.files3d.bake_sources.as_mut() {
             sources.material_set(material.id, &desc);
         }
-        self.assets3d.material_descs.insert(material.id, desc);
+        self.assets3d.keep_desc(material.id, desc);
         let mut gpu = self.gpu_material(&desc);
         self.prepare_material_shader(&mut gpu);
         if let Some(renderer) = self.renderer.as_mut()
@@ -1305,6 +1314,7 @@ impl Graphics {
     /// });
     /// ```
     pub fn try_create_shader(&mut self, name: &str, source: &str) -> Result<Shader, crate::error::Error> {
+        let _loading = crate::slow_frames::loading("create_shader", name);
         let id = self.assets3d.shader_ids.next("shader");
         let compiled = self.compile_shader(name, source, id, false);
         self.record_shader(name, super::ShaderKind::Material, false, compiled)?;
@@ -1788,7 +1798,7 @@ impl Graphics {
         match self.renderer.as_mut() {
             Some(renderer) if !self.headless => {
                 let (built, total) = renderer.warm_pipelines_until(Some(crate::perf::Instant::now() + budget));
-                crate::render::PipelineWarmup { built, total }
+                crate::render::PipelineWarmup::of(built, total)
             }
             _ => crate::render::PipelineWarmup::default(),
         }
@@ -1817,7 +1827,7 @@ impl Graphics {
         match self.renderer.as_ref() {
             Some(renderer) if !self.headless => renderer
                 .shader_rebuild_progress()
-                .map(|(built, total)| crate::render::PipelineWarmup { built, total }),
+                .map(|(built, total)| crate::render::PipelineWarmup::of(built, total)),
             _ => None,
         }
     }
@@ -1851,7 +1861,7 @@ impl Graphics {
             Some(renderer) if !self.headless => {
                 let deadline = Some(crate::perf::Instant::now() + budget);
                 let (built, total) = renderer.warm_pipelines_listed(manifest.entries(), deadline);
-                crate::render::PipelineWarmup { built, total }
+                crate::render::PipelineWarmup::of(built, total)
             }
             _ => crate::render::PipelineWarmup::default(),
         }
@@ -2004,7 +2014,9 @@ impl Graphics {
         }
         self.assets3d.material_ids.release(id);
         self.asset_ledger.freed(crate::inventory::AssetClass::Material, id);
-        self.assets3d.material_descs.remove(&id);
+        if let Some(old) = self.assets3d.material_descs.remove(&id) {
+            self.assets3d.in_front -= usize::from(old.in_front != super::InFront::No);
+        }
         self.files3d.animated_materials.remove(&id);
         self.files3d.material_factors.remove(&id);
         if self.assets3d.default_material == Some(Material { id }) {
@@ -2069,6 +2081,20 @@ impl Graphics {
                     "a material's texture transform must be finite and its alpha cutoff finite and not negative                      (got {:?} and {})",
                     desc.texture_transform, desc.alpha_cutoff
                 ),
+            ));
+        }
+        if let super::InFront::Faint(share) = desc.in_front
+            && !(0.0..=1.0).contains(&share)
+        {
+            return Err(Error::new(
+                ErrorKind::Invalid,
+                format!("a material's InFront::Faint goes from 0 to 1 (got {share})"),
+            ));
+        }
+        if desc.in_front != super::InFront::No && desc.stencil.is_some() {
+            return Err(Error::new(
+                ErrorKind::Invalid,
+                "a material that shows through what is before it (in_front) can't have a stencil too; leave one out",
             ));
         }
         if desc.custom_inputs.is_some() && desc.shader.is_none() {
@@ -2673,32 +2699,30 @@ impl Graphics {
                 let before = old
                     .and_then(|old| self.assets3d.material_descs.get(&old.id).copied())
                     .unwrap_or_default();
-                let desc = MaterialDesc {
-                    color: m.color,
-                    texture: texture(m.image),
-                    roughness: m.roughness.clamp(0.0, 1.0),
-                    metallic: m.metallic.clamp(0.0, 1.0),
-                    emissive: m.emissive,
-                    normal_map: texture(m.normal_map),
-                    normal_strength: m.normal_strength,
-                    orm_map: texture(m.orm_map),
-                    emissive_map: texture(m.emissive_map),
-                    blend: m.blend,
-                    double_sided: m.double_sided,
-                    custom: m.custom.unwrap_or(before.custom),
-                    shader: if m.custom.is_some() || m.shader.is_some() {
-                        self.extras_shader(path, m)
-                    } else {
-                        before.shader
-                    },
-                    unlit: m.unlit,
-                    layers: m.layers.with_maps(m.layer_maps.map(texture)),
-                    texture_transform: m.texture_transform,
-                    texture_transform_overrides: m.texture_transform_overrides,
-                    orm_maps: m.orm_maps,
-                    alpha_cutoff: m.alpha_cutoff.max(0.0),
-                    ..before
+                let mut desc = before;
+                desc.color = m.color;
+                desc.texture = texture(m.image);
+                desc.roughness = m.roughness.clamp(0.0, 1.0);
+                desc.metallic = m.metallic.clamp(0.0, 1.0);
+                desc.emissive = m.emissive;
+                desc.normal_map = texture(m.normal_map);
+                desc.normal_strength = m.normal_strength;
+                desc.orm_map = texture(m.orm_map);
+                desc.emissive_map = texture(m.emissive_map);
+                desc.blend = m.blend;
+                desc.double_sided = m.double_sided;
+                desc.custom = m.custom.unwrap_or(before.custom);
+                desc.shader = if m.custom.is_some() || m.shader.is_some() {
+                    self.extras_shader(path, m)
+                } else {
+                    before.shader
                 };
+                desc.unlit = m.unlit;
+                desc.layers = m.layers.with_maps(m.layer_maps.map(texture));
+                desc.texture_transform = m.texture_transform;
+                desc.texture_transform_overrides = m.texture_transform_overrides;
+                desc.orm_maps = m.orm_maps;
+                desc.alpha_cutoff = m.alpha_cutoff.max(0.0);
                 if let Some(old) = old {
                     self.update_material(old, desc);
                     self.files3d.rename_file_material(old, &m.name, desc);
@@ -3077,14 +3101,9 @@ impl Ctx {
             |id| targets.iter().any(|t| t.id == id),
         );
         let views = &mut frame3d.views;
-        let lighting = super::Lighting {
-            shadows: false,
-            gi: super::GlobalIllumination {
-                enabled: false,
-                ..self.scene3d.lighting.gi
-            },
-            ..self.scene3d.lighting
-        };
+        let mut lighting = self.scene3d.lighting;
+        lighting.shadows = false;
+        lighting.gi.enabled = false;
         let fill = FillView {
             assets: &self.gfx.assets3d,
             skins,
@@ -3194,6 +3213,7 @@ impl Ctx {
     /// passed and poses their skeletons.
     pub(crate) fn advance_animators(&mut self, passed: Passed) {
         self.load_characters();
+        self.follow_characters(passed);
         #[cfg(feature = "physics3d")]
         let mut finished: Vec<ponko_ecs::Entity> = Vec::new();
         #[cfg(feature = "physics3d")]
@@ -3454,7 +3474,9 @@ impl Ctx {
         self.gfx.frame3d.lod = self.scene3d.lod;
         self.gfx.frame3d.lod_dt = Some(self.time.frame_dt());
         self.gfx.frame3d.motion.enabled = motion;
-        if !self.scene3d.camera.occlusion_culling {
+        // What shows through walls must be drawn behind them.
+        let occlusion = self.scene3d.camera.occlusion_culling && self.gfx.assets3d.in_front == 0;
+        if !occlusion {
             self.gfx.frame3d.occlusion = None;
         } else {
             renderer.replace_occlusion(&mut self.gfx.frame3d.occlusion);
@@ -3556,7 +3578,7 @@ impl Ctx {
             camera: self.scene3d.camera.position,
             post: &self.scene3d.post,
             time,
-            occlusion: self.scene3d.camera.occlusion_culling,
+            occlusion,
         };
         let prepared = if views_on {
             let clear = self.gfx.clear_color;
@@ -3614,14 +3636,9 @@ pub(crate) fn collect_window_views(
 ) {
     let mut frames = std::mem::take(&mut main.window_views);
     frames.resize_with(settings.views.len(), Default::default);
-    let lighting = super::Lighting {
-        shadows: false,
-        gi: super::GlobalIllumination {
-            enabled: false,
-            ..settings.lighting.gi
-        },
-        ..settings.lighting
-    };
+    let mut lighting = settings.lighting;
+    lighting.shadows = false;
+    lighting.gi.enabled = false;
     for (frame, view) in frames.iter_mut().zip(&settings.views) {
         let post = view.post.as_ref().unwrap_or(&settings.post);
         frame.size_limit = main.size_limit;

@@ -1290,7 +1290,7 @@ fn add_menu(ui: &mut Ui, editor: &mut Editor, place: Option<stage::Place>) {
         let name = file.rsplit('/').next().unwrap_or(file);
         let name = name.strip_suffix(".json").unwrap_or(name);
         if widgets::menu_item(ui, icons::PACKAGE, name, None, true).clicked() {
-            entities::add_prefab(editor, file, place);
+            entities::add_file(editor, file, place);
             ui.close();
         }
     }

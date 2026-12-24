@@ -222,11 +222,11 @@ impl Rig {
     }
 
     fn material(&mut self, texture: Texture) -> Material {
-        self.material_of(MaterialDesc {
+        self.material_of(literal!(MaterialDesc {
             texture: Some(texture),
             roughness: 0.8,
             ..Default::default()
-        })
+        }))
     }
 
     fn material_of(&mut self, desc: MaterialDesc) -> Material {
@@ -559,10 +559,10 @@ fn two_thousand_frames_of_churn_bring_gpu_memory_back_to_the_baseline() {
     // What stays all along: a lit ground, and an instance batch whose
     // cells come and go.
     let white = rig.material_of(MaterialDesc::default());
-    let ground_material = rig.material_of(MaterialDesc {
+    let ground_material = rig.material_of(literal!(MaterialDesc {
         color: Color::rgb(0.4, 0.5, 0.4),
         ..Default::default()
-    });
+    }));
     let ground = rig.mesh(&MeshData::plane(20.0), ground_material);
     rig.ctx.world.spawn((Transform3D::at(Vec3::ZERO), Model::new(ground)));
     let cube = MeshData::cube(0.4);

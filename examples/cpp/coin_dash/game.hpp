@@ -67,7 +67,7 @@ constexpr const char* COIN_ASSET = "coin_dash/coin.png";
 /// The pause menu: its texts, its buttons and where they are. rules asks what the player did in it.
 constexpr const char* PAUSE_MENU = "coin_dash/ui/pause.json";
 /// The string tables, English (the reference) first.
-constexpr std::array<const char*, 2> LANGUAGES{"coin_dash/lang/en.json", "coin_dash/lang/ar.json"};
+constexpr std::array<const char*, 2> LANGUAGES{"coin_dash/lang/cpp/en.json", "coin_dash/lang/cpp/ar.json"};
 
 /// The player. Position is the entity's transform2d.
 struct Player {};

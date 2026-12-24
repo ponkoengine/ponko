@@ -12,7 +12,7 @@ use super::bits::{BitReader, BitWriter};
 use super::inputs::InputStream;
 use super::kinds::Kind;
 use super::pace::Pace;
-use super::wire::{self, HISTORY, MAX_PACKET, Meta, View};
+use super::wire::{self, HISTORY, MAX_PACKET, Marks, Meta, View};
 use super::{PeerStats, Replicated, ResendStats};
 use crate::net::{
     NetMessages, PeerId,
@@ -454,9 +454,26 @@ pub(crate) struct Server {
 }
 
 impl Server {
+    /// What the last [`refresh`](Self::refresh) saw for the first time.
+    pub(crate) fn found(&self) -> &[Entity] {
+        &self.found
+    }
+
     /// Brings the ids up to date with the world: new replicated entities
     /// get ids, gone ones are marked dead, owners and priorities are read.
-    pub(crate) fn refresh(&mut self, world: &mut World, arrived: &mut Vec<Entity>) {
+    /// `characters`: every player's.
+    pub(crate) fn refresh(
+        &mut self,
+        world: &mut World,
+        arrived: &mut Vec<Entity>,
+        characters: &BTreeMap<PeerId, Entity>,
+    ) {
+        let marks = |e: Entity, rep: &Replicated| Marks {
+            made_for: rep.made_for,
+            stays: rep.stays,
+            global: rep.global,
+            character: rep.made_for.is_some_and(|p| characters.get(&p) == Some(&e)),
+        };
         self.sync_count += 1;
         let stamp = self.sync_count;
         self.found.clear();
@@ -475,6 +492,11 @@ impl Server {
                                 // A handoff: a new authority epoch (as `Authority::handoff`).
                                 slot.meta.owner = rep.owner;
                                 slot.meta.epoch = slot.meta.epoch.wrapping_add(1);
+                                fresh.push(id);
+                            }
+                            let marks = marks(e, rep);
+                            if slot.meta.marks != marks {
+                                slot.meta.marks = marks;
                                 fresh.push(id);
                             }
                             slot.priority = rep.priority;
@@ -510,6 +532,7 @@ impl Server {
             };
             rep.id = Some(id);
             let (owner, priority, global, prefab) = (rep.owner, rep.priority, rep.global, rep.prefab);
+            let marks = marks(e, rep);
             arrived.push(e);
             let slot = &mut self.slots[id as usize];
             slot.entity = e;
@@ -520,6 +543,7 @@ impl Server {
                 owner,
                 epoch: 0,
                 prefab,
+                marks,
             };
             slot.priority = priority;
             slot.global = global;

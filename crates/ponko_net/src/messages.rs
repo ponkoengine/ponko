@@ -1,7 +1,7 @@
 //! Game-owned byte messages over UDP, independently of deterministic lockstep.
 //! Renet handles channels, acknowledgements, retransmission and fragmentation.
-//! UDP sessions are unauthenticated and unencrypted: use a trusted network or
-//! an application-managed secure tunnel. Feature `steam` adds Steam relays;
+//! A connection can't be written into by others ([`identity`](crate::identity)),
+//! but it isn't encrypted. Feature `steam` adds Steam relays;
 //! browser clients connect over WebSocket (`accept_web`, `join_web`).
 
 use std::collections::{BTreeMap, VecDeque};
@@ -14,6 +14,7 @@ use std::time::Duration;
 use renet::{ChannelConfig, ConnectionConfig, RenetClient, SendType};
 use serde::{Serialize, de::DeserializeOwned};
 
+use super::identity::{self, Identity, ONE_TIME, OneTime, PROOF, PlayerKey, Seal, World};
 use super::link::{Line, LinkQuality};
 use ponko_base::error::{Error, ErrorKind};
 
@@ -52,16 +53,16 @@ const CHANNEL_MEMORY: usize = 4 * MAX_MESSAGE_BYTES;
 const HEADER: usize = 21;
 /// Every version's packets start with `CRM` and the version's digit.
 const MAGIC_FAMILY: &[u8; 3] = b"CRM";
-/// Version 2: hellos are padded and UDP hosts check address cookies.
-const MAGIC: &[u8; 4] = b"CRM2";
+/// Version 3: players show who they are, and datagrams are tagged.
+const MAGIC: &[u8; 4] = b"CRM3";
 const HELLO: u8 = 1;
 const WELCOME: u8 = 2;
 const DATA: u8 = 3;
 const BYE: u8 = 4;
 const FULL: u8 = 5;
 const HEARTBEAT: u8 = 6;
-/// A UDP host's answer to a hello without a valid cookie: the cookie to
-/// echo, and nothing else kept.
+/// A host's answer to a hello without a valid cookie: the cookie to echo,
+/// its one-time key and the number of its world. It keeps nothing.
 const CHALLENGE: u8 = 7;
 /// A host's answer to a hello of another protocol version. Its layout
 /// (family magic and the host's digit, kind, the client's nonce, zero) must
@@ -69,14 +70,22 @@ const CHALLENGE: u8 = 7;
 const WRONG_VERSION: u8 = 8;
 /// A cookie: the key period it was made in (`u32`), then the 128-bit tag.
 pub(super) const COOKIE: usize = 20;
-/// Every hello is padded to this size, so that the challenge it can cause
-/// (`HEADER + COOKIE` bytes) is never larger: a host can't be used to
+const HELLO_DATA: usize = COOKIE + ONE_TIME + PROOF;
+/// Every hello has this size, the first one without a cookie too, so that
+/// the challenge it can cause is never larger: a host can't be used to
 /// amplify a flood towards a forged address.
-const HELLO_BYTES: usize = 64;
+#[cfg(test)]
+const HELLO_BYTES: usize = HEADER + HELLO_DATA;
+const CHALLENGE_DATA: usize = COOKIE + ONE_TIME + 16;
 const _: () = assert!(
-    HEADER + COOKIE <= HELLO_BYTES,
+    CHALLENGE_DATA <= HELLO_DATA,
     "a challenge is never larger than its hello"
 );
+/// A connection silent for so long is given up when its player joins again.
+const QUIET: Duration = Duration::from_secs(1);
+/// One that is still heard from this long after another copy of the game
+/// asked to join as the same player is somebody else's (a second window).
+const STILL_THERE: Duration = Duration::from_millis(250);
 /// Cookie keys change this often; the current and the previous key are
 /// kept, so a cookie is good for 5 to 10 s.
 const COOKIE_PERIOD: u64 = 5;
@@ -122,12 +131,7 @@ const INTERNAL_UNREAD: Unread = Unread {
     count: EVENT_LIMIT,
     bytes: CHANNEL_MEMORY,
 };
-/// Why a link this side ended is gone ([`NetMessages::disconnect`]).
-/// What an endpoint tells its host about itself, so that a player who comes
-/// back after a lost connection gets the peer id they had. Only the host
-/// sees it.
-pub type Identity = [u8; 16];
-/// The identities a host remembers.
+/// The players a host remembers.
 const KNOWN: usize = 1024;
 /// Reliable messages of the replication layer that wait for one peer while its
 /// lane is full. A peer further behind than that is given up.
@@ -135,10 +139,14 @@ const MAX_BACKLOG: usize = 64 * MAX_MESSAGE_BYTES;
 /// While this much of the lane isn't acknowledged, the rest waits.
 const ON_THE_WAY: usize = 256 * 1024;
 const TOO_FAR_BEHIND: &str = "too far behind: too much waits to be sent to this peer";
+/// Why a link this side ended is gone ([`NetMessages::disconnect`]).
 const LEFT: &str = "disconnected locally";
 /// Why a link that went silent is gone, here and in the goodbye a host sends
 /// a client it gave up while the client goes on ([`NetMessages::receive`]).
 const TIMED_OUT: &str = "peer timed out";
+/// The goodbye of an endpoint that is gone as a whole. No reason a game gives
+/// is this: those have no control characters.
+const GONE: &str = "\u{1}gone";
 const _: () = assert!(
     TIMED_OUT.len() <= super::quality::HEARTBEAT_BYTES,
     "the goodbye is never larger than the heartbeat it answers"
@@ -368,6 +376,13 @@ impl Unread {
     }
 }
 
+/// What a client answers a challenge with.
+struct Joining {
+    own: OneTime,
+    host: [u8; ONE_TIME],
+    hello: [u8; HELLO_DATA],
+}
+
 struct Link {
     addr: SocketAddr,
     client_nonce: u64,
@@ -378,8 +393,14 @@ struct Link {
     renet: RenetClient,
     next_unreliable: u64,
     received_unreliable: Option<u64>,
-    /// A joining client's cookie from the host's challenge (zeros before).
-    cookie: [u8; COOKIE],
+    /// A joining client's side of the handshake, from the host's challenge on.
+    joining: Option<Box<Joining>>,
+    /// The keys the two ends agreed on.
+    seal: Option<Seal>,
+    /// A host's: who the player is in its world.
+    who: Option<PlayerKey>,
+    /// The tags of the last heartbeats sent, to know an answer to one.
+    beats: [u64; 16],
     /// This peer's messages in the endpoint's `events`.
     unread: Unread,
     meter: super::quality::Meter,
@@ -439,7 +460,10 @@ impl Link {
             renet,
             next_unreliable: 0,
             received_unreliable: None,
-            cookie: [0; COOKIE],
+            joining: None,
+            seal: None,
+            who: None,
+            beats: [0; 16],
             unread: Unread::default(),
             meter: super::quality::Meter::default(),
             internal: Unread::default(),
@@ -460,14 +484,6 @@ impl Link {
                 self.renet.send_message(INTERNAL_RELIABLE, message);
             }
         }
-    }
-    /// A hello's payload: the cookie, who asks, then zeros up to
-    /// `HELLO_BYTES`.
-    fn hello(&self, identity: &Identity) -> [u8; HELLO_BYTES - HEADER] {
-        let mut payload = [0; HELLO_BYTES - HEADER];
-        payload[..COOKIE].copy_from_slice(&self.cookie);
-        payload[COOKIE..COOKIE + identity.len()].copy_from_slice(identity);
-        payload
     }
 }
 
@@ -622,6 +638,15 @@ impl StrangerBudget {
         }
         true
     }
+    /// Whether `addr`'s network has no answer left, without taking one.
+    fn is_spent(&mut self, now: Duration, addr: SocketAddr) -> bool {
+        let network = Self::network(addr);
+        let entry = self.networks.iter_mut().find(|e| e.0 == network);
+        entry.is_some_and(|(_, bucket)| {
+            bucket.refill(now);
+            bucket.allowance < Duration::from_secs(1) / NETWORK_ANSWERS_PER_SECOND
+        })
+    }
     /// Networks with an entry in use at `now`.
     #[cfg(test)]
     fn live_networks(&self, now: Duration) -> usize {
@@ -684,6 +709,44 @@ pub trait PacketTransport: Send {
     fn relay_lobby(&mut self) -> Option<&mut super::lobby::LobbyClient> {
         None
     }
+    /// The carrier says who hosts once the host is gone (the lobby relay).
+    fn moves_host(&self) -> bool {
+        false
+    }
+    /// Who hosts now, once after it changed.
+    fn next_host(&mut self) -> Option<NextHost> {
+        None
+    }
+}
+
+/// Who hosts a session whose host is gone.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NextHost {
+    Me,
+    At(SocketAddr),
+}
+
+/// How a client's link to its host ended.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HostEnd {
+    /// The host said it leaves, or its carrier does.
+    Gone,
+    /// Nothing came from it, or it heard nothing from here.
+    Silent,
+    /// It doesn't want this client, or this client left.
+    Refused,
+}
+
+/// What a host knows that the next one needs.
+#[doc(hidden)]
+#[derive(Clone, Debug)]
+pub struct Estate {
+    pub world: World,
+    pub known: Vec<(PlayerKey, PeerId)>,
+    pub next_peer: u64,
+    pub max_clients: usize,
 }
 
 enum Wire {
@@ -892,6 +955,14 @@ fn nonce() -> u64 {
     h.write_u8(1);
     h.finish().max(1)
 }
+/// Whether `addr` is one of the local network or of this machine.
+#[doc(hidden)]
+pub fn is_near(addr: SocketAddr) -> bool {
+    match addr.ip().to_canonical() {
+        std::net::IpAddr::V4(ip) => ip.is_private() || ip.is_link_local() || ip.is_loopback(),
+        std::net::IpAddr::V6(ip) => ip.is_unique_local() || ip.is_unicast_link_local() || ip.is_loopback(),
+    }
+}
 fn invalid(message: &str) -> Error {
     Error::new(ErrorKind::Invalid, message)
 }
@@ -940,19 +1011,32 @@ pub struct NetMessages {
     internal: VecDeque<(PeerId, bool, renet::Bytes)>,
     /// Why a client's link to its host ended.
     ended: Option<String>,
+    end: HostEnd,
+    /// Where a client's host is.
+    host_at: Option<SocketAddr>,
     /// `ended` is the host's own words, for the player.
     host_said_why: bool,
     /// Messages of `ctx.net`'s player list, from the internal lane.
     session: VecDeque<(PeerId, renet::Bytes)>,
-    /// A client's own, and those a host has seen, the oldest first.
-    identity: Identity,
-    known: VecDeque<(Identity, PeerId)>,
+    /// A client's secret, made when it is needed unless it was given one.
+    identity: Option<Identity>,
+    /// The number of a host's world, which its players show a key of.
+    world: World,
+    /// The players a host has seen, the oldest first.
+    known: VecDeque<(PlayerKey, PeerId)>,
+    /// Who asks to join as a player who is there, and since when.
+    doubles: Vec<(SocketAddr, u64, Duration)>,
+    /// A host's one-time key, for all its clients.
+    one_time: Option<Box<OneTime>>,
     stats: MessageStats,
     /// The connection played on purpose (`simulate_link`).
     line: Line,
     scratch: Vec<u8>,
-    /// A UDP host's address check (`None` on other transports).
+    /// A host's address check.
     cookies: Option<Cookies>,
+    /// Anybody can write any address on what arrives here (UDP), so answers
+    /// to strangers are limited.
+    open: bool,
     /// How many answers to strangers (challenges, version refusals) may
     /// still be sent, in all and per network. Only a host answers them, so
     /// only a host has one (2.6 KB, made with it): a client endpoint is a
@@ -964,7 +1048,7 @@ impl NetMessages {
     pub fn transported(transport: Box<dyn PacketTransport>, host: Option<SocketAddr>, max_clients: usize) -> Self {
         let mut net = Self::new(Wire::Custom(transport), host.is_none(), max_clients);
         if let Some(addr) = host {
-            net.links.insert(PeerId::HOST, Link::new(addr, nonce(), 0, net.now));
+            net.follow(addr);
         }
         net
     }
@@ -1014,14 +1098,20 @@ impl NetMessages {
             failure: None,
             internal: VecDeque::new(),
             ended: None,
+            end: HostEnd::Refused,
+            host_at: None,
             host_said_why: false,
             session: VecDeque::new(),
-            identity: if hosting { [0; 16] } else { secret() },
+            identity: None,
+            world: if hosting { secret() } else { [0; 16] },
             known: VecDeque::new(),
+            doubles: Vec::new(),
+            one_time: hosting.then(|| Box::new(OneTime::new())),
             stats: MessageStats::default(),
             line: Line::default(),
             scratch: Vec::with_capacity(1500),
-            cookies: None,
+            cookies: hosting.then(Cookies::new),
+            open: false,
             stranger_budget: hosting.then(|| Box::new(StrangerBudget::new())),
         }
     }
@@ -1043,7 +1133,7 @@ impl NetMessages {
         }
         let socket = super::bind::udp(addr)?;
         let mut net = Self::new(Wire::Udp(socket), true, max_clients);
-        net.cookies = Some(Cookies::new());
+        net.open = true;
         Ok(net)
     }
     /// Start joining a UDP host. Poll both sides until `Connected` or
@@ -1064,7 +1154,7 @@ impl NetMessages {
         let bind = if addr.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" };
         let socket = super::bind::udp(bind)?;
         let mut net = Self::new(Wire::Udp(socket), false, 1);
-        net.links.insert(PeerId::HOST, Link::new(addr, nonce(), 0, net.now));
+        net.follow(addr);
         Ok(net)
     }
     /// In-memory star topology: first endpoint hosts. Packets arrive newest
@@ -1135,8 +1225,7 @@ impl NetMessages {
                     players - 1,
                 );
                 if me != 0 {
-                    net.links
-                        .insert(PeerId::HOST, Link::new(local_addr(0), nonce(), 0, net.now));
+                    net.follow(local_addr(0));
                 }
                 net
             })
@@ -1458,6 +1547,7 @@ impl NetMessages {
             };
             self.links.remove(&peer);
             self.lost(peer, why.into());
+            self.end = HostEnd::Gone;
         }
         // Reuse the peer map allocation; remove expired links with retain after
         // collecting all work, without a per-frame peer snapshot.
@@ -1523,6 +1613,7 @@ impl NetMessages {
     fn serve(&mut self, peer: PeerId, link: &mut Link) {
         if self.now.saturating_sub(link.last_seen) >= self.timeout {
             self.lost(peer, TIMED_OUT.into());
+            self.end = HostEnd::Silent;
             link.renet.disconnect();
             return;
         }
@@ -1559,7 +1650,7 @@ impl NetMessages {
                 let beat = link.meter.heartbeat(self.now);
                 self.transmit(link, HEARTBEAT, &beat);
             } else {
-                let hello = link.hello(&self.identity);
+                let hello = link.joining.as_ref().map_or([0; HELLO_DATA], |j| j.hello);
                 self.transmit(link, HELLO, &hello);
             }
             link.last_sent = Some(self.now);
@@ -1684,7 +1775,24 @@ impl NetMessages {
     /// the datagram was submitted (or lost without an error).
     fn transmit(&mut self, link: &mut Link, kind: u8, data: &[u8]) -> bool {
         link.meter.sent = link.meter.sent.wrapping_add(1);
-        match self.send_raw(link.addr, kind, link.client_nonce, link.server_nonce, data) {
+        let tag = link.seal.map_or(0, |s| s.tag(self.hosting, kind, data));
+        if kind == HEARTBEAT {
+            link.beats.rotate_right(1);
+            link.beats[0] = tag;
+        }
+        let sent = if kind == WELCOME {
+            // The number of the link, which its keys are made with.
+            self.send_raw(
+                link.addr,
+                kind,
+                link.client_nonce,
+                link.server_nonce,
+                &tag.to_le_bytes(),
+            )
+        } else {
+            self.send_raw(link.addr, kind, link.client_nonce, tag, data)
+        };
+        match sent {
             Ok(()) => true,
             Err(e) => {
                 self.failure.get_or_insert(e);
@@ -1725,12 +1833,11 @@ impl NetMessages {
         }
         Ok(())
     }
-    /// Whether a hello from `addr` has to carry a cookie: on a UDP host,
-    /// for UDP addresses (browser clients come over a TCP connection, which
-    /// proved the address already).
-    fn needs_cookie(&self, addr: SocketAddr) -> bool {
+    /// Whether nothing vouches for `addr`: on a UDP host, for UDP addresses
+    /// (browser clients come over a TCP connection, which proved theirs).
+    fn is_unproven(&self, addr: SocketAddr) -> bool {
         let _ = addr;
-        self.cookies.is_some()
+        self.open
             && match &self.wire {
                 #[cfg(not(target_arch = "wasm32"))]
                 Wire::UdpWeb(..) => !super::websocket::WebListener::owns(addr),
@@ -1768,69 +1875,9 @@ impl NetMessages {
             return self.receive_other_version(addr, data[3], kind, cn);
         }
         if self.hosting && kind == HELLO && cn != 0 && sn == 0 {
-            if let Some(peer) = self.peer_at(addr) {
-                if self.links[&peer].client_nonce == cn
-                    && let Some(mut link) = self.links.remove(&peer)
-                {
-                    link.last_seen = self.now;
-                    self.transmit(&mut link, WELCOME, &[]);
-                    self.links.insert(peer, link);
-                }
-                return;
+            if let Ok(hello) = data[HEADER..].try_into() {
+                self.receive_hello(addr, cn, hello);
             }
-            if self.needs_cookie(addr) {
-                // An unpadded hello could make the challenge an amplifier.
-                let cookie = data.get(HEADER..HEADER + COOKIE).filter(|_| data.len() >= HELLO_BYTES);
-                let Some(cookie) = cookie.and_then(|c| <&[u8; COOKIE]>::try_from(c).ok()) else {
-                    return;
-                };
-                let Some(cookies) = self.cookies.as_mut() else {
-                    return;
-                };
-                if !cookies.check(self.now, addr, cn, cookie) {
-                    if self.may_answer_stranger(addr)
-                        && let Some(cookies) = self.cookies.as_mut()
-                    {
-                        let cookie = cookies.issue(self.now, addr, cn);
-                        self.answer(addr, CHALLENGE, cn, &cookie);
-                    }
-                    return;
-                }
-            }
-            let identity: Option<Identity> = data
-                .get(HEADER + COOKIE..HEADER + COOKIE + 16)
-                .and_then(|i| i.try_into().ok())
-                .filter(|i| *i != [0; 16]);
-            let known = identity.and_then(|i| self.known.iter().find(|k| k.0 == i).map(|k| k.1));
-            if let Some(peer) = known.filter(|p| self.links.contains_key(p)) {
-                // Back before the old connection timed out.
-                self.links.remove(&peer);
-                self.lost(peer, "joined again".into());
-            }
-            if self.links.len() >= self.max_clients {
-                // FULL uses the nonce the client already knows.
-                self.answer(addr, FULL, cn, &[]);
-                return;
-            }
-            let mut link = Link::new(addr, cn, nonce(), self.now);
-            let peer = known.unwrap_or_else(|| {
-                let peer = PeerId(self.next_peer);
-                // One a nanosecond would take centuries to run out.
-                self.next_peer += 1;
-                peer
-            });
-            if known.is_none()
-                && let Some(identity) = identity
-            {
-                if self.known.len() >= KNOWN {
-                    self.known.pop_front();
-                }
-                self.known.push_back((identity, peer));
-            }
-            self.transmit(&mut link, WELCOME, &[]);
-            self.links.insert(peer, link);
-            self.by_addr.insert(addr, peer);
-            self.events.push_back(MessageEvent::Connected(peer));
             return;
         }
         let Some(peer) = self.peer_at(addr) else {
@@ -1847,14 +1894,28 @@ impl NetMessages {
             return;
         };
         if !self.hosting && !link.connected && kind == CHALLENGE && sn == 0 {
-            // Echo the cookie at once: one extra round trip, no more.
-            let Some(cookie) = data.get(HEADER..HEADER + COOKIE) else {
+            // Answered at once: one extra round trip, no more.
+            let Some((cookie, rest)) = data[HEADER..].split_first_chunk::<COOKIE>() else {
                 return;
             };
-            link.cookie.copy_from_slice(cookie);
+            let Some((host, world)) = rest.split_first_chunk::<ONE_TIME>() else {
+                return;
+            };
+            let Ok(world) = World::try_from(world) else { return };
+            let identity = *self.identity.get_or_insert_with(secret);
+            let own = link.joining.take().map_or_else(OneTime::new, |j| j.own);
+            let proof = identity::prove(&identity, &world, &[host, &own.public, &cn.to_le_bytes(), cookie]);
+            let mut hello = [0; HELLO_DATA];
+            hello[..COOKIE].copy_from_slice(cookie);
+            hello[COOKIE..COOKIE + ONE_TIME].copy_from_slice(&own.public);
+            hello[COOKIE + ONE_TIME..].copy_from_slice(&proof);
+            link.joining = Some(Box::new(Joining {
+                own,
+                host: *host,
+                hello,
+            }));
             link.last_sent = Some(self.now);
-            let payload = link.hello(&self.identity);
-            if let Err(e) = self.send_raw(addr, HELLO, cn, 0, &payload) {
+            if let Err(e) = self.send_raw(addr, HELLO, cn, 0, &hello) {
                 self.failure.get_or_insert(e);
             }
             return;
@@ -1865,14 +1926,31 @@ impl NetMessages {
             return;
         }
         if !self.hosting && !link.connected && kind == WELCOME && sn != 0 {
+            let agreed = link
+                .joining
+                .as_ref()
+                .and_then(|j| j.own.agree(&j.host, &[&cn.to_le_bytes(), &sn.to_le_bytes()]));
+            let tag = data[HEADER..].try_into().map(u64::from_le_bytes);
+            let Some(seal) = agreed.filter(|s| tag.is_ok_and(|t| s.opens(true, WELCOME, &[], t))) else {
+                return;
+            };
+            link.seal = Some(seal);
+            link.joining = None;
             link.server_nonce = sn;
             link.connected = true;
+            link.last_seen = self.now;
             self.events.push_back(MessageEvent::Connected(peer));
-        }
-        if !link.connected || sn != link.server_nonce {
             return;
         }
-        if !matches!(kind, WELCOME | DATA | BYE | HEARTBEAT) {
+        if !matches!(kind, DATA | BYE | HEARTBEAT) {
+            return;
+        }
+        let Some(seal) = &link.seal else { return };
+        let payload = &data[HEADER..];
+        // A host that gave us up, or started again, has no key: it repeats
+        // the tag of a heartbeat it just got.
+        let given_up = !self.hosting && kind == BYE && payload == TIMED_OUT.as_bytes() && link.beats.contains(&sn);
+        if !given_up && !seal.opens(!self.hosting, kind, payload, sn) {
             return;
         }
         link.last_seen = self.now;
@@ -1886,16 +1964,145 @@ impl NetMessages {
                     let _ = self.take_messages(peer, &mut link);
                 }
                 let said = String::from_utf8_lossy(&data[HEADER..]);
+                let gone = said == GONE;
                 let said = one_line(&said, MAX_REASON);
-                if said.is_empty() {
+                if said.is_empty() || gone {
                     self.lost(peer, "peer disconnected".into());
+                    if gone {
+                        self.end = HostEnd::Gone;
+                    }
+                } else if given_up {
+                    self.lost(peer, said);
+                    self.end = HostEnd::Silent;
                 } else {
-                    self.host_said_why = !self.hosting && said != TIMED_OUT;
+                    self.host_said_why = !self.hosting;
                     self.lost(peer, said);
                 }
             }
             _ => {}
         }
+    }
+    /// A client asks to join: a challenge, or a connection for who answered
+    /// one.
+    fn receive_hello(&mut self, addr: SocketAddr, cn: u64, hello: &[u8; HELLO_DATA]) {
+        let there = self.peer_at(addr);
+        if let Some(peer) = there
+            && self.links[&peer].client_nonce == cn
+        {
+            // The welcome got lost.
+            if let Some(mut link) = self.links.remove(&peer) {
+                link.last_seen = self.now;
+                self.transmit(&mut link, WELCOME, &[]);
+                self.links.insert(peer, link);
+            }
+            return;
+        }
+        let Some((cookie, rest)) = hello.split_first_chunk::<COOKIE>() else {
+            return;
+        };
+        let Some((theirs, proof)) = rest.split_first_chunk::<ONE_TIME>() else {
+            return;
+        };
+        let now = self.now;
+        let good = self.cookies.as_mut().is_some_and(|c| c.check(now, addr, cn, cookie));
+        if !good {
+            return self.challenge(addr, cn);
+        }
+        if self.is_unproven(addr) && self.stranger_budget.as_mut().is_some_and(|b| b.is_spent(now, addr)) {
+            return; // checking a proof takes a while: made-up ones are limited
+        }
+        let (Some(own), Ok(proof)) = (&self.one_time, proof.try_into()) else {
+            return;
+        };
+        let connection: [&[u8]; 4] = [&own.public, theirs, &cn.to_le_bytes(), cookie];
+        let Some(who) = identity::check(proof, &self.world, &connection) else {
+            // Of the world before this one, perhaps.
+            return self.challenge(addr, cn);
+        };
+        let nonce = nonce();
+        let Some(seal) = own.agree(theirs, &[&cn.to_le_bytes(), &nonce.to_le_bytes()]) else {
+            return;
+        };
+        if let Some(old) = there {
+            // Another connection from the same address: the old one's program
+            // is gone, or the player starts over.
+            let link = &self.links[&old];
+            if link.who != Some(who) && now.saturating_sub(link.last_seen) < QUIET {
+                return;
+            }
+            self.links.remove(&old);
+            self.lost(old, "joined again".into());
+        }
+        let mut known = self.known.iter().find(|k| k.0 == who).map(|k| k.1);
+        if let Some(link) = known.and_then(|p| self.links.get(&p)) {
+            // Back before the old connection was missed, or another copy of
+            // the game with the same secret? The old connection tells.
+            let last = link.last_seen;
+            let since = match self.doubles.iter().find(|d| (d.0, d.1) == (addr, cn)) {
+                Some(double) => double.2,
+                None => {
+                    self.doubles
+                        .retain(|d| now.saturating_sub(d.2) < Duration::from_secs(5));
+                    if self.doubles.len() < 16 {
+                        self.doubles.push((addr, cn, now));
+                    }
+                    now
+                }
+            };
+            if last >= since + STILL_THERE {
+                known = None;
+            } else if now.saturating_sub(last) < QUIET {
+                return; // they ask again in a moment
+            } else if let Some(peer) = known {
+                self.links.remove(&peer);
+                self.lost(peer, "joined again".into());
+            }
+        }
+        if self.links.len() >= self.max_clients {
+            // FULL uses the nonce the client already knows.
+            self.answer(addr, FULL, cn, &[]);
+            return;
+        }
+        self.doubles.retain(|d| (d.0, d.1) != (addr, cn));
+        let peer = known.unwrap_or_else(|| {
+            let peer = PeerId(self.next_peer);
+            // One a nanosecond would take centuries to run out.
+            self.next_peer += 1;
+            peer
+        });
+        self.remember(who, peer);
+        let mut link = Link::new(addr, cn, nonce, now);
+        (link.seal, link.who) = (Some(seal), Some(who));
+        self.transmit(&mut link, WELCOME, &[]);
+        self.links.insert(peer, link);
+        self.by_addr.insert(addr, peer);
+        self.events.push_back(MessageEvent::Connected(peer));
+    }
+    /// Who `who` is here, unless somebody is already.
+    fn remember(&mut self, who: PlayerKey, peer: PeerId) {
+        if self.known.iter().any(|k| k.0 == who) {
+            return;
+        }
+        if self.known.len() >= KNOWN {
+            // Rather somebody who isn't there.
+            let away = self.known.iter().position(|k| !self.links.contains_key(&k.1));
+            self.known.remove(away.unwrap_or(0));
+        }
+        self.known.push_back((who, peer));
+    }
+    /// Answers a hello without a good cookie.
+    fn challenge(&mut self, addr: SocketAddr, cn: u64) {
+        if self.is_unproven(addr) && !self.may_answer_stranger(addr) {
+            return;
+        }
+        let (Some(cookies), Some(own)) = (&mut self.cookies, &self.one_time) else {
+            return;
+        };
+        let mut data = [0; CHALLENGE_DATA];
+        data[..COOKIE].copy_from_slice(&cookies.issue(self.now, addr, cn));
+        data[COOKIE..COOKIE + ONE_TIME].copy_from_slice(&own.public);
+        data[COOKIE + ONE_TIME..].copy_from_slice(&self.world);
+        self.answer(addr, CHALLENGE, cn, &data);
     }
     /// A datagram of another protocol version (`digit` after the family
     /// magic). A host answers a hello with one refusal no larger than it;
@@ -1930,6 +2137,7 @@ impl NetMessages {
     fn lost(&mut self, peer: PeerId, why: String) {
         if !self.hosting && peer == PeerId::HOST {
             self.ended = Some(why.clone());
+            self.end = HostEnd::Refused;
         }
         self.events.push_back(MessageEvent::Disconnected(peer, why));
     }
@@ -1939,6 +2147,100 @@ impl NetMessages {
     pub fn ended(&self) -> Option<Option<&str>> {
         let why = self.ended.as_deref()?;
         Some((why != LEFT).then_some(why))
+    }
+    /// How the link to the host ended, if it did.
+    #[doc(hidden)]
+    pub fn host_end(&self) -> Option<HostEnd> {
+        self.ended.is_some().then_some(self.end)
+    }
+    /// Where a client's host is, or was.
+    #[doc(hidden)]
+    pub fn host_at(&self) -> Option<SocketAddr> {
+        self.host_at
+    }
+    /// Client: joins the host at `addr`, over the socket or carrier it has.
+    /// Unread events and messages of the host before it stay.
+    #[doc(hidden)]
+    pub fn follow(&mut self, addr: SocketAddr) {
+        self.links.clear();
+        self.ended = None;
+        self.host_said_why = false;
+        self.host_at = Some(addr);
+        self.links.insert(PeerId::HOST, Link::new(addr, nonce(), 0, self.now));
+    }
+    /// Whether the carrier says who hosts next.
+    #[doc(hidden)]
+    pub fn moves_host(&self) -> bool {
+        matches!(&self.wire, Wire::Custom(t) if t.moves_host())
+    }
+    /// Who hosts now, once after the carrier said so.
+    #[doc(hidden)]
+    pub fn next_host(&mut self) -> Option<NextHost> {
+        match &mut self.wire {
+            Wire::Custom(t) => t.next_host(),
+            _ => None,
+        }
+    }
+    /// Whether this client can host over the socket or carrier it has.
+    #[doc(hidden)]
+    pub fn can_host(&self) -> bool {
+        match &self.wire {
+            Wire::Udp(_) | Wire::Local { .. } => true,
+            Wire::Custom(t) => t.moves_host(),
+            _ => false,
+        }
+    }
+    /// Host: where `peer` is, if that is an address of the local network (or
+    /// this machine), which means something to others there.
+    #[doc(hidden)]
+    pub fn near(&self, peer: PeerId) -> Option<SocketAddr> {
+        let addr = self.peer_addr(peer)?;
+        let direct = match &self.wire {
+            Wire::Udp(_) | Wire::Local { .. } => true,
+            #[cfg(not(target_arch = "wasm32"))]
+            Wire::UdpWeb(..) => !super::websocket::WebListener::owns(addr),
+            _ => false,
+        };
+        (direct && is_near(addr)).then_some(addr)
+    }
+    /// Host: what the next one needs. Of the players who aren't there, only
+    /// the last ones.
+    #[doc(hidden)]
+    pub fn estate(&self) -> Estate {
+        let (there, mut known): (Vec<_>, Vec<_>) = self.known.iter().partition(|k| self.links.contains_key(&k.1));
+        known.drain(..known.len().saturating_sub(64));
+        known.extend(there);
+        Estate {
+            world: self.world,
+            known,
+            next_peer: self.next_peer,
+            max_clients: self.max_clients,
+        }
+    }
+    /// A client whose host is gone hosts itself, over the socket or carrier
+    /// it has, and knows the players the last host knew.
+    #[doc(hidden)]
+    pub fn take_over(&mut self, estate: Estate) -> Result<(), Error> {
+        if self.hosting || !self.can_host() {
+            return Err(invalid("this endpoint can't host"));
+        }
+        self.links.clear();
+        self.by_addr.clear();
+        self.doubles.clear();
+        self.internal.clear();
+        self.session.clear();
+        (self.ended, self.host_said_why, self.host_at) = (None, false, None);
+        self.hosting = true;
+        self.open = matches!(self.wire, Wire::Udp(_));
+        self.max_clients = estate.max_clients.clamp(1, 1024);
+        self.world = estate.world;
+        self.known = estate.known.into_iter().take(KNOWN).collect();
+        let newest = self.known.iter().map(|k| k.1.to_bits()).max().unwrap_or(0);
+        self.next_peer = estate.next_peer.max(newest.saturating_add(1)).clamp(1, u64::MAX / 2);
+        self.one_time = Some(Box::new(OneTime::new()));
+        self.cookies = Some(Cookies::new());
+        self.stranger_budget = Some(Box::new(StrangerBudget::new()));
+        Ok(())
     }
     /// Whether [`ended`](Self::ended) is what the host wrote
     /// ([`disconnect_because`](Self::disconnect_because)).
@@ -2024,14 +2326,17 @@ impl NetMessages {
     /// assert!(nets[1].events().any(|e| e == goodbye));
     /// ```
     pub fn disconnect_because(&mut self, peer: PeerId, why: &str) -> Result<(), Error> {
-        let why = one_line(why, MAX_REASON);
+        self.say_goodbye(peer, &one_line(why, MAX_REASON))
+    }
+    fn say_goodbye(&mut self, peer: PeerId, why: &str) -> Result<(), Error> {
         let link = self
             .links
             .remove(&peer)
             .ok_or_else(|| Error::new(ErrorKind::Network, "unknown peer"))?;
         self.lost(peer, LEFT.into());
+        let tag = link.seal.map_or(0, |s| s.tag(self.hosting, BYE, why.as_bytes()));
         for _ in 0..3 {
-            self.send_raw(link.addr, BYE, link.client_nonce, link.server_nonce, why.as_bytes())
+            self.send_raw(link.addr, BYE, link.client_nonce, tag, why.as_bytes())
                 .map_err(Error::socket)?;
         }
         Ok(())
@@ -2040,7 +2345,7 @@ impl NetMessages {
     fn close(&mut self) {
         let peers: Vec<PeerId> = self.links.keys().copied().collect();
         for peer in peers {
-            let _ = self.disconnect(peer);
+            let _ = self.say_goodbye(peer, GONE);
         }
         // Nobody polls it again: the goodbyes don't wait on a slow line.
         self.let_out(Duration::MAX);
@@ -2187,16 +2492,59 @@ impl NetMessages {
     }
 
     /// Who this client is to its host, in every session of one run.
+    /// Client: joins as the player with this secret, which isn't sent.
     #[doc(hidden)]
-    pub fn identity(&self) -> Identity {
-        self.identity
+    pub fn identify(&mut self, identity: impl FnOnce() -> Identity) {
+        self.identity.get_or_insert_with(identity);
     }
 
-    /// Joins as `identity`.
+    /// Host: the number of the world that is played.
     #[doc(hidden)]
-    pub fn with_identity(mut self, identity: Identity) -> Self {
-        self.identity = identity;
-        self
+    pub fn world(&self) -> World {
+        self.world
+    }
+
+    /// Host: another world is played. Who is there shows it a key
+    /// ([`show_key`](Self::show_key)).
+    #[doc(hidden)]
+    pub fn set_world(&mut self, world: World) {
+        if self.world != world {
+            self.world = world;
+            for link in self.links.values_mut() {
+                link.who = None;
+            }
+        }
+    }
+
+    /// Host: who the player `peer` is in this world.
+    #[doc(hidden)]
+    pub fn who(&self, peer: PeerId) -> Option<PlayerKey> {
+        self.links.get(&peer)?.who
+    }
+
+    /// Client: what shows `world` who this player is, over this connection.
+    #[doc(hidden)]
+    pub fn show_key(&self, world: &World) -> Option<[u8; PROOF]> {
+        let seal = self.links.get(&PeerId::HOST)?.seal?;
+        Some(identity::prove(self.identity.as_ref()?, world, &[&seal.name]))
+    }
+
+    /// Host: `peer` showed this world `proof`. Whether it is good.
+    #[doc(hidden)]
+    pub fn take_key(&mut self, peer: PeerId, proof: &[u8]) -> bool {
+        let world = self.world;
+        let Some(link) = self.links.get_mut(&peer).filter(|l| l.who.is_none()) else {
+            return false;
+        };
+        let (Some(seal), Ok(proof)) = (&link.seal, proof.try_into()) else {
+            return false;
+        };
+        let Some(who) = identity::check(proof, &world, &[&seal.name]) else {
+            return false;
+        };
+        link.who = Some(who);
+        self.remember(who, peer);
+        true
     }
 
     /// Bytes a second the carrier takes for all peers together, if it has a
@@ -2277,11 +2625,9 @@ impl NetMessages {
         local_addr(index)
     }
 
-    /// Makes an in-memory host check address cookies, as a UDP host does.
-    pub(super) fn require_cookies(mut self) -> Self {
-        if self.hosting {
-            self.cookies = Some(Cookies::new());
-        }
+    /// Makes an in-memory host trust no address, as a UDP host does.
+    pub(super) fn trust_no_address(mut self) -> Self {
+        self.open = self.hosting;
         self
     }
 
@@ -2294,11 +2640,10 @@ impl NetMessages {
             return;
         }
         let (kind, rest) = packet.split_first().map_or((DATA, &[][..]), |(k, r)| (*k, r));
-        let (cn, sn) = self
-            .links
-            .values()
-            .find(|l| l.addr == from)
-            .map_or((1, 0), |l| (l.client_nonce, l.server_nonce));
+        let (cn, sn) = self.links.values().find(|l| l.addr == from).map_or((1, 0), |l| {
+            let tag = l.seal.map_or(0, |s| s.tag(!self.hosting, kind, rest));
+            (l.client_nonce, tag)
+        });
         let mut datagram = Vec::with_capacity(HEADER + rest.len());
         datagram.extend_from_slice(MAGIC);
         datagram.push(kind);
@@ -2409,13 +2754,25 @@ mod tests {
         for net in nets.iter_mut().rev() {
             net.poll_elapsed(Duration::from_secs(30)).unwrap();
         }
-        nets[1].poll_elapsed(Duration::ZERO).unwrap();
+        play(&mut nets, 2, Duration::ZERO);
 
         assert!(matches!(nets[0].next_event(), Some(MessageEvent::Connected(_))));
         assert_eq!(nets[1].next_event(), Some(MessageEvent::Connected(PeerId::HOST)));
     }
 
-    /// A version-2 hello from a client with nonce `cn`, carrying `cookie`.
+    /// The hello of a player with secret 7 who was given `cookie` by `host`.
+    fn answer(host: &NetMessages, cn: u64, cookie: &[u8; COOKIE]) -> Vec<u8> {
+        let own = OneTime::new();
+        let theirs = &host.one_time.as_ref().unwrap().public;
+        let proof = identity::prove(&[7; 16], &host.world, &[theirs, &own.public, &cn.to_le_bytes(), cookie]);
+        let mut packet = hello(cn, cookie);
+        packet.truncate(HEADER + COOKIE);
+        packet.extend_from_slice(&own.public);
+        packet.extend_from_slice(&proof);
+        packet
+    }
+
+    /// The first hello of a client with nonce `cn`, with this `cookie`.
     fn hello(cn: u64, cookie: &[u8; COOKIE]) -> Vec<u8> {
         let mut packet = MAGIC.to_vec();
         packet.push(HELLO);
@@ -2428,7 +2785,7 @@ mod tests {
 
     /// A loopback host that checks cookies, polled once (its clock runs).
     fn cookie_host() -> NetMessages {
-        let mut host = NetMessages::loopback(2).remove(0).require_cookies();
+        let mut host = NetMessages::loopback(2).remove(0).trust_no_address();
         host.poll_elapsed(Duration::ZERO).unwrap();
         host
     }
@@ -2460,7 +2817,7 @@ mod tests {
             u64::from(STRANGER_ANSWERS_PER_SECOND),
             "challenges are capped per second"
         );
-        assert_eq!(stats.bytes_sent, stats.packets_sent * (HEADER + COOKIE) as u64);
+        assert_eq!(stats.bytes_sent, stats.packets_sent * (HEADER + CHALLENGE_DATA) as u64);
         // The allowance refills with time.
         host.poll_elapsed(Duration::from_secs(1)).unwrap();
         host.receive(forged(1), &hello(2, &[0; COOKIE]));
@@ -2471,7 +2828,7 @@ mod tests {
     fn short_hellos_get_no_challenge_from_a_cookie_host() {
         let mut host = cookie_host();
         let mut short = hello(7, &[0; COOKIE]);
-        short.truncate(HEADER + COOKIE);
+        short.truncate(HELLO_BYTES - 1);
         host.receive(forged(1), &short);
         short.truncate(HEADER);
         host.receive(forged(1), &short);
@@ -2488,7 +2845,7 @@ mod tests {
         let mut host = cookie_host();
         let addr = forged(5);
         let cookie = host.cookies.as_mut().unwrap().issue(host.now, addr, 9);
-        host.receive(addr, &hello(9, &cookie));
+        host.receive(addr, &answer(&host, 9, &cookie));
         assert!(matches!(host.next_event(), Some(MessageEvent::Connected(_))));
         assert_eq!(host.links.len(), 1);
     }
@@ -2500,14 +2857,14 @@ mod tests {
         let mut other_port = forged(5);
         other_port.set_port(other_port.port() + 1);
         for addr in [forged(6), other_port] {
-            host.receive(addr, &hello(9, &cookie));
+            host.receive(addr, &answer(&host, 9, &cookie));
         }
         // Another client nonce from the right address: a different connection attempt.
-        host.receive(forged(5), &hello(10, &cookie));
+        host.receive(forged(5), &answer(&host, 10, &cookie));
         // A changed tag.
         let mut tampered = cookie;
         tampered[COOKIE - 1] ^= 1;
-        host.receive(forged(5), &hello(9, &tampered));
+        host.receive(forged(5), &answer(&host, 9, &tampered));
         assert!(host.links.is_empty());
         assert_eq!(host.next_event(), None);
         assert_eq!(host.stats().packets_sent, 4, "each got a fresh challenge instead");
@@ -2524,7 +2881,7 @@ mod tests {
         for _ in 0..2 {
             host.poll_elapsed(Duration::from_millis(4_950)).unwrap();
         }
-        host.receive(addr, &hello(9, &cookie));
+        host.receive(addr, &answer(&host, 9, &cookie));
         assert_eq!(host.links.len(), 1, "a cookie from the previous period is good");
 
         // Expired after two key changes (at most 10 s).
@@ -2533,7 +2890,7 @@ mod tests {
         for _ in 0..2 {
             host.poll_elapsed(Duration::from_secs(5)).unwrap();
         }
-        host.receive(addr, &hello(9, &cookie));
+        host.receive(addr, &answer(&host, 9, &cookie));
         assert!(host.links.is_empty(), "an expired cookie is refused");
         assert_eq!(host.stats().packets_sent, 1, "and answered with a new challenge");
     }
@@ -2543,39 +2900,106 @@ mod tests {
         let mut first = cookie_host();
         let cookie = first.cookies.as_mut().unwrap().issue(first.now, forged(5), 9);
         let mut second = cookie_host();
-        second.receive(forged(5), &hello(9, &cookie));
+        second.receive(forged(5), &answer(&second, 9, &cookie));
         assert!(second.links.is_empty(), "keys are made at start");
     }
 
-    #[test]
-    fn a_cookie_client_connects_in_one_extra_round_trip() {
-        let mut nets = NetMessages::loopback(2);
-        let host = nets.remove(0).require_cookies();
-        nets.insert(0, host);
-        let mut hops = 0;
-        // Client hello, host challenge, client hello with the cookie, host
-        // welcome, client connected: two hops more than without cookies.
-        for (i, side) in [1, 0, 1, 0, 1].into_iter().enumerate() {
-            nets[side].poll_elapsed(Duration::ZERO).unwrap();
-            hops = i + 1;
-            if nets[1].connected_peers() == 1 {
-                break;
+    /// Client and host in turn, `dt` between two of their polls.
+    fn play(nets: &mut [NetMessages], turns: usize, dt: Duration) {
+        for _ in 0..turns {
+            for net in nets.iter_mut().rev() {
+                net.poll_elapsed(dt).unwrap();
             }
         }
-        assert_eq!(hops, 5);
+    }
+
+    #[test]
+    fn a_player_who_starts_the_game_again_is_who_they_were() {
+        let frame = Duration::from_millis(20);
+        let mut nets = NetMessages::loopback(4);
+        let (mut one, mut two, mut mo) = (nets.remove(1), nets.remove(1), nets.remove(1));
+        one.identify(|| [7; 16]);
+        two.identify(|| [7; 16]);
+        mo.identify(|| [8; 16]);
+        nets.push(one);
+        play(&mut nets, 10, frame);
+        assert_eq!(nets[0].next_event(), Some(MessageEvent::Connected(PeerId(1))));
+        // The game crashes, and is started again before the host missed it.
+        nets[1].links.clear();
+        nets[1] = two;
+        play(&mut nets, 40, frame);
+        assert_eq!(nets[0].next_event(), None, "the old connection may still speak");
+        play(&mut nets, 20, frame);
+        let events: Vec<_> = nets[0].events().collect();
+        let again = MessageEvent::Disconnected(PeerId(1), "joined again".into());
+        assert_eq!(events, [again, MessageEvent::Connected(PeerId(1))]);
+        // Somebody else is somebody else.
+        nets.push(mo);
+        play(&mut nets, 10, frame);
+        assert_eq!(nets[0].next_event(), Some(MessageEvent::Connected(PeerId(2))));
+    }
+
+    #[test]
+    fn two_games_with_one_secret_at_once_are_two_players() {
+        let mut nets = NetMessages::loopback(3);
+        let mut second = nets.remove(2);
+        nets[1].identify(|| [7; 16]);
+        second.identify(|| [7; 16]);
+        play(&mut nets, 10, Duration::from_millis(20));
+        nets.push(second);
+        play(&mut nets, 30, Duration::from_millis(20));
+        let events: Vec<_> = nets[0].events().collect();
+        assert_eq!(events, [1, 2].map(|p| MessageEvent::Connected(PeerId(p))));
+    }
+
+    #[test]
+    fn a_player_shows_a_new_world_who_they_are_over_the_same_connection() {
+        let mut nets = NetMessages::loopback(2);
+        nets[1].identify(|| [7; 16]);
+        play(&mut nets, 5, Duration::ZERO);
+        let first = nets[0].world();
+        assert_eq!(nets[0].who(PeerId(1)), Some(identity::player_key(&[7; 16], &first)));
+        nets[0].set_world([5; 16]);
+        assert_eq!(nets[0].who(PeerId(1)), None);
+        let old = nets[1].show_key(&first).unwrap();
+        assert!(!nets[0].take_key(PeerId(1), &old), "a key for the world before");
+        assert!(!nets[0].take_key(PeerId(1), &old[1..]));
+        let key = nets[1].show_key(&[5; 16]).unwrap();
+        assert!(nets[0].take_key(PeerId(1), &key));
+        assert_eq!(nets[0].who(PeerId(1)), Some(identity::player_key(&[7; 16], &[5; 16])));
+    }
+
+    #[test]
+    fn only_the_two_ends_of_a_link_can_write_on_it() {
+        let mut nets = NetMessages::loopback(2);
+        play(&mut nets, 5, Duration::ZERO);
+        nets[0].events().for_each(drop);
+        let link = &nets[0].links[&PeerId(1)];
+        let (cn, sn) = (link.client_nonce, link.server_nonce);
+        // Everything that ever travelled readable, and a goodbye.
+        for tag in [0, sn, cn] {
+            let mut bye = MAGIC.to_vec();
+            bye.push(BYE);
+            bye.extend_from_slice(&cn.to_le_bytes());
+            bye.extend_from_slice(&tag.to_le_bytes());
+            nets[0].receive(local_addr(1), &bye);
+        }
+        assert_eq!(nets[0].next_event(), None);
+        assert_eq!(nets[0].connected_peers(), 1);
+    }
+
+    #[test]
+    fn a_client_connects_in_one_extra_round_trip() {
+        let mut nets = NetMessages::loopback(2);
+        // Client hello, host challenge, client hello with the cookie, host
+        // welcome, client connected.
+        assert_eq!(hops_to_connect(&mut nets, 9), Some(5));
         assert_eq!(nets[1].next_event(), Some(MessageEvent::Connected(PeerId::HOST)));
         assert!(matches!(nets[0].next_event(), Some(MessageEvent::Connected(_))));
         assert_eq!((nets[0].stats().packets_sent, nets[1].stats().packets_sent), (2, 2));
-
-        // Negative control: without cookies it takes three hops.
-        let mut nets = NetMessages::loopback(2);
-        for side in [1, 0, 1] {
-            nets[side].poll_elapsed(Duration::ZERO).unwrap();
-        }
-        assert_eq!(nets[1].connected_peers(), 1);
     }
 
-    /// Polls a cookie host (`nets[0]`) and a joining client (`nets[1]`)
+    /// Polls a host (`nets[0]`) and a joining client (`nets[1]`)
     /// in turn, protocol time standing still, for at most `limit` hops;
     /// returns the hops it took the client to connect.
     fn hops_to_connect(nets: &mut [NetMessages], limit: usize) -> Option<usize> {
@@ -2598,7 +3022,7 @@ mod tests {
         // Every hello from one /24 (10.0.0.0/24), on many ports.
         let one_network = |i: u32| SocketAddr::from(([10, 0, 0, i as u8], 40_000 + (i % 1000) as u16));
         let mut nets = NetMessages::loopback(2);
-        let mut host = nets.remove(0).require_cookies();
+        let mut host = nets.remove(0).trust_no_address();
         host.poll_elapsed(Duration::ZERO).unwrap();
         flood(&mut host, one_network);
         assert_eq!(
@@ -2614,7 +3038,7 @@ mod tests {
         // Negative control: a flood spread over many networks does use up
         // the global budget, and the same join then gets no challenge.
         let mut nets = NetMessages::loopback(2);
-        let mut host = nets.remove(0).require_cookies();
+        let mut host = nets.remove(0).trust_no_address();
         host.poll_elapsed(Duration::ZERO).unwrap();
         flood(&mut host, forged);
         assert_eq!(host.stats().packets_sent, u64::from(STRANGER_ANSWERS_PER_SECOND));
@@ -2717,7 +3141,7 @@ mod tests {
         let mut client = NetMessages::loopback(2).remove(1);
         client.poll_elapsed(Duration::ZERO).unwrap();
         let cn = client.links[&PeerId::HOST].client_nonce;
-        let mut refusal = b"CRM3".to_vec();
+        let mut refusal = b"CRM4".to_vec();
         refusal.push(WRONG_VERSION);
         refusal.extend_from_slice(&(cn + 1).to_le_bytes());
         refusal.extend_from_slice(&0u64.to_le_bytes());
@@ -2732,7 +3156,7 @@ mod tests {
         match client.next_event() {
             Some(MessageEvent::Disconnected(PeerId::HOST, reason)) => {
                 assert!(reason.starts_with("version mismatch"), "{reason}");
-                assert!(reason.contains("protocol 3"), "{reason}");
+                assert!(reason.contains("protocol 4"), "{reason}");
             }
             other => panic!("expected a refusal, got {other:?}"),
         }
@@ -2743,8 +3167,7 @@ mod tests {
     fn one_long_poll_preserves_a_healthy_link_on_both_sides() {
         for side in [0, 1] {
             let mut nets = NetMessages::loopback(2);
-            nets[1].poll_elapsed(INTERVAL).unwrap();
-            nets[0].poll_elapsed(INTERVAL).unwrap();
+            play(&mut nets, 2, INTERVAL);
             nets[1].poll_elapsed(Duration::ZERO).unwrap();
             assert!(matches!(nets[0].next_event(), Some(MessageEvent::Connected(_))));
             assert_eq!(nets[1].next_event(), Some(MessageEvent::Connected(PeerId::HOST)));

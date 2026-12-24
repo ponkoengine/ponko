@@ -272,7 +272,7 @@ mod tests {
         let mut world = ponko_ecs::World::new();
         at.iter()
             .map(|&(x, y)| Unit {
-                entity: world.spawn((crate::d2::Transform::default(),)),
+                entity: world.spawn((crate::ecs::Transform2D::default(),)),
                 at: Vec2::new(x, y),
                 radius: 0.5,
             })

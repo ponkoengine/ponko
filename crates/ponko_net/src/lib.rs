@@ -6,6 +6,7 @@ mod bind;
 mod desync;
 mod engine;
 mod gate;
+mod identity;
 mod interest;
 mod join;
 mod link;
@@ -93,8 +94,9 @@ pub use steamworks as unstable_steamworks;
 #[doc(hidden)]
 pub mod internal {
     pub use crate::engine::{Engine, HashParts, Pending, Work, WorldCopy};
+    pub use crate::identity::{Identity, PROOF, PlayerKey, World, player_key};
     pub use crate::join::{Arrival, Payload};
-    pub use crate::messages::{Identity, one_line, secret};
+    pub use crate::messages::{Estate, HostEnd, NextHost, is_near, one_line, secret};
     pub use crate::snapshots::turn;
 }
 

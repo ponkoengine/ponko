@@ -10177,6 +10177,12 @@ enum PonkoStatus ponko_ctx_text2d(struct PonkoCtx *ctx,
                                   uint64_t entity,
                                   struct PonkoText2D *output);
 
+enum PonkoStatus ponko_ctx_text2d_text(struct PonkoCtx *ctx,
+                                       uint64_t entity,
+                                       char *buffer,
+                                       size_t capacity,
+                                       size_t *length);
+
 enum PonkoStatus ponko_ctx_remove_text2d(struct PonkoCtx *ctx, uint64_t entity);
 
 struct PonkoText3D ponko_text3d_default(void);
@@ -12616,6 +12622,22 @@ enum PonkoStatus ponko_ctx_render_icon(struct PonkoCtx *ctx,
                                        const struct PonkoMaterial *materials,
                                        size_t count,
                                        struct PonkoTexture *out_texture);
+
+enum PonkoStatus ponko_ctx_load_effect_file(struct PonkoCtx *ctx, const char *path);
+
+enum PonkoStatus ponko_ctx_play_effect_file2d(struct PonkoCtx *ctx,
+                                              const char *path,
+                                              struct PonkoVec2 at,
+                                              const struct PonkoVec2 *facing,
+                                              const uint64_t *attached_to,
+                                              uint64_t *out_entity);
+
+enum PonkoStatus ponko_ctx_play_effect_file3d(struct PonkoCtx *ctx,
+                                              const char *path,
+                                              struct PonkoVec3 at,
+                                              const struct PonkoVec3 *facing,
+                                              const uint64_t *attached_to,
+                                              uint64_t *out_entity);
 
 /* Unstable: experimental (book/src/net-parts.md) */
 enum PonkoStatus ponko_prediction_new(const void *state,

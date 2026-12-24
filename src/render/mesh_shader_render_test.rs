@@ -379,9 +379,14 @@ fn the_default_renderer_asks_for_no_mesh_shader_feature() {
     };
     let mut files = rust_sources("src/render");
     files.extend(rust_sources("src/three"));
+    files.extend(rust_sources("crates/ponko_render/src"));
     assert!(
-        files.iter().any(|(name, _)| name == "src/render/gpu.rs")
-            && files.iter().any(|(name, _)| name.starts_with("src/render/gpu3d/"))
+        files
+            .iter()
+            .any(|(name, _)| name == "crates/ponko_render/src/render/gpu.rs")
+            && files
+                .iter()
+                .any(|(name, _)| name.starts_with("crates/ponko_render/src/render/gpu3d/"))
             && files.iter().any(|(name, _)| name.starts_with("src/three/")),
         "the walk finds the renderer's sources, nested folders too: {} files",
         files.len()

@@ -71,10 +71,10 @@ fn run(path: BatchPath, mode: Mode) -> Option<Measured> {
     rig.keep_order = true;
     let mesh = rig.mesh(
         &MeshData::cube(0.3),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::WHITE,
             ..Default::default()
-        },
+        }),
     );
     rig.ctx.scene3d.lighting.shadows = true;
     rig.ctx.scene3d.lighting.shadow_distance = 80.0;

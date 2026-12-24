@@ -325,6 +325,7 @@ impl Loop {
         app.ctx.set_scale_factor(screen.scale);
         if let Some(renderer) = &mut app.ctx.gfx.renderer {
             renderer.resize_embedded(size.0, size.1, screen.scale);
+            app.ctx.perf.slow.rest();
         }
         app.ctx.set_window_size(screen.points());
         app.ctx.window.feed_platform_safe_insets(screen.insets);

@@ -299,6 +299,7 @@ pub fn as_code(name: &str, kind: AssetKind, solid: bool) -> String {
         AssetKind::Prefab => format!("ctx.spawn_prefab({name:?}, {at})?"),
         AssetKind::Effect => format!("ctx.play_effect({name:?}, {at})"),
         AssetKind::Level => format!("ctx.load_scene({name:?})?"),
+        AssetKind::Graph => format!("character.with_graph({name:?})"),
         AssetKind::Tilemap => format!("ctx.spawn_level({name:?}, Vec2::ZERO)?"),
         _ => format!("{name:?}"),
     }
