@@ -107,6 +107,9 @@ pub struct ScatterPiece {
     pub piece: String,
     /// Where it is in the world.
     pub transform: Transform3D,
+    /// The box around its models, two corners before `transform`: for a mark
+    /// around it, or what is within reach. `None` until they are loaded.
+    pub bounds: Option<(Vec3, Vec3)>,
 }
 
 /// Something of a piece that is drawn.
@@ -126,6 +129,20 @@ struct Look {
     boxes: Vec<(Mat4, Vec3, Vec3)>,
     #[cfg(feature = "physics3d")]
     solids: Vec<(Transform3D, crate::d3::Collider)>,
+}
+
+impl Look {
+    /// The box around all of it.
+    fn around(&self) -> Option<(Vec3, Vec3)> {
+        let corners = self.boxes.iter().flat_map(|(at, low, high)| {
+            (0..8).map(|i| {
+                let take = |bit: u32| if i >> bit & 1 == 0 { *low } else { *high };
+                at.transform_point3(Vec3::new(take(0).x, take(1).y, take(2).z))
+            })
+        });
+        let all = corners.map(|corner| (corner, corner));
+        all.reduce(|(low, high), (a, b)| (low.min(a), high.max(b)))
+    }
 }
 
 /// A [`ScatterFile`] with its pieces.
@@ -213,6 +230,7 @@ impl Live {
             id: piece.id,
             piece: self.map.items[piece.item].piece.clone(),
             transform: self.in_world(piece),
+            bounds: self.looks.as_ref().and_then(|looks| looks.get(piece.item)?.around()),
         }
     }
 

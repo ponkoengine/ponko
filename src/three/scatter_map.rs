@@ -158,9 +158,15 @@ impl Default for ScatterRules {
 pub struct ScatterId(pub [i32; 3]);
 
 impl ScatterId {
-    /// The one put there by hand with number `n`.
+    /// The one put there by hand with number `n`, a [`ScatterPlaced::id`].
     pub(crate) fn by_hand(n: u32) -> Self {
         Self([n as i32, 0, -1])
+    }
+
+    /// The [`ScatterPlaced::id`] of a piece that was put by hand.
+    #[must_use]
+    pub fn placed(self) -> Option<u32> {
+        (self.0[2] < 0).then_some(self.0[0] as u32)
     }
 }
 
@@ -461,6 +467,27 @@ impl ScatterMap {
         id
     }
 
+    /// Takes piece `id` away: one that was put by hand, or one that the
+    /// rules put there, whose place stays empty from now on.
+    pub fn take_away(&mut self, id: ScatterId) {
+        match id.placed() {
+            Some(n) => self.placed.retain(|p| p.id != n),
+            None => drop(self.removed.insert(id)),
+        }
+    }
+
+    /// Has no more of the pieces like item `item`; those put by hand go too.
+    ///
+    /// # Panics
+    /// If there is no such item.
+    pub fn remove_item(&mut self, item: usize) -> ScatterItem {
+        self.placed.retain(|p| p.item != item);
+        for p in &mut self.placed {
+            p.item -= usize::from(p.item > item);
+        }
+        self.items.remove(item)
+    }
+
     /// Reads the scatter file `path` from its `text`; `read` gives the bytes
     /// of the pictures it names, which are beside it.
     ///
@@ -712,6 +739,13 @@ impl ScatterMap {
         let near = d(0, 0) * (1.0 - u.x) + d(1, 0) * u.x;
         let far = d(0, 1) * (1.0 - u.x) + d(1, 1) * u.x;
         (near * (1.0 - u.y) + far * u.y) / 255.0
+    }
+
+    /// The height of the model painted on at a place, counted from the
+    /// entity: between the painted points it goes on as they do.
+    #[must_use]
+    pub fn model_height_at(&self, at: Vec2) -> Option<f32> {
+        self.model_at(at).map(|(height, _)| height)
     }
 
     /// The height of the model painted on at a place, and which way it faces.

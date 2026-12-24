@@ -50,6 +50,7 @@ fn kind(field: &Field) -> Option<AssetKind> {
             "skeleton" => AssetKind::Skeleton,
             "text" => AssetKind::Text,
             "terrain" => AssetKind::Terrain,
+            "scatter" => AssetKind::Scatter,
             _ => AssetKind::Other,
         });
     }
@@ -67,6 +68,8 @@ fn kind(field: &Field) -> Option<AssetKind> {
         Some(AssetKind::Tilemap)
     } else if (field.component, name) == ("TerrainFile", "path") {
         Some(AssetKind::Terrain)
+    } else if (field.component, name) == ("ScatterFile", "path") {
+        Some(AssetKind::Scatter)
     } else if (field.component, name) == ("Brain", "tree") {
         Some(AssetKind::Other)
     } else {

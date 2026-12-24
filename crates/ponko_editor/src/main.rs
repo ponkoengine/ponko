@@ -80,6 +80,7 @@ mod rooms;
 mod router;
 mod runner;
 mod running;
+mod scatter;
 mod schema;
 mod settings;
 mod shaders;

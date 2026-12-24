@@ -3,15 +3,15 @@
 //! engine's [`TerrainMap`], in the files the game reads.
 
 mod brush;
-mod field;
+pub mod field;
 mod form;
 mod fresh;
 mod looks;
 mod new;
-mod panel;
+pub mod panel;
 mod stand;
 pub mod store;
-mod tool;
+pub mod tool;
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -231,7 +231,10 @@ pub fn watch(editor: &mut Editor) {
     let on = editor.tool == TERRAIN;
     let was = with(|land| std::mem::replace(&mut land.on, on));
     if on != was {
-        editor.request(Request::Panel(if on { TERRAIN } else { "inspector" }));
+        // The next tool may bring up a panel of its own.
+        if on || editor.tool != crate::scatter::SCATTER {
+            editor.request(Request::Panel(if on { TERRAIN } else { "inspector" }));
+        }
     }
     if was && !on {
         with(|land| (land.over, land.stopped) = (None, None));

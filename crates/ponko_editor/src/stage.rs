@@ -5,6 +5,7 @@
 pub mod land;
 pub mod maps;
 mod rooms;
+mod scatter;
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -273,6 +274,7 @@ pub struct Stage {
     assets: Option<PathBuf>,
     shapes: HashMap<String, Option<Arc<Shape>>>,
     lands: land::Lands,
+    scatters: scatter::Scatters,
     /// Which pixels of the images can be seen, once a thread read them.
     pictures: HashMap<String, Option<Arc<Picture>>>,
     send: Sender<Read>,
@@ -354,6 +356,7 @@ impl Stage {
             assets: assets.map(Path::to_path_buf),
             shapes: HashMap::new(),
             lands: land::Lands::default(),
+            scatters: scatter::Scatters::default(),
             pictures: HashMap::new(),
             send,
             read,
@@ -523,6 +526,7 @@ impl Stage {
         self.take_pictures();
         self.follow_maps();
         self.follow_lands();
+        self.follow_scatters();
         let look = self.around.as_ref().and_then(|around| around.look.as_ref());
         if self.mood.want(doc.resources().get(LOOK).or(look)) {
             self.frames = self.frames.max(2);
@@ -831,7 +835,9 @@ impl Stage {
         // Ground that didn't load may now: its file, or one that names.
         self.shapes.retain(|_, shape| shape.is_some());
         ids.retain(|&id| {
-            doc.entity(id).and_then(|e| e.prefab()).is_some_and(uses) || self.problem(id, "TerrainFile").is_some()
+            doc.entity(id).and_then(|e| e.prefab()).is_some_and(uses)
+                || self.problem(id, "TerrainFile").is_some()
+                || self.problem(id, "ScatterFile").is_some()
         });
         doc.forget_given_of(uses);
         let around = self.around.as_ref().and_then(|a| a.files.first());
@@ -1185,6 +1191,7 @@ impl Stage {
                 "SpriteAnimator",
                 "Model",
                 "TerrainFile",
+                "ScatterFile",
                 "TileMapFile",
                 "Text2D",
                 "Text3D",
@@ -1262,6 +1269,14 @@ impl Stage {
             if name == "TerrainFile"
                 && let Some(path) = value.get("path").and_then(Value::as_str)
                 && let Err(why) = self.can_be_ground(path)
+            {
+                let _ = self.game.ctx().world.remove_json(entity, name);
+                self.problems.insert((id, name.clone()), why);
+                continue;
+            }
+            if name == "ScatterFile"
+                && let Some(path) = value.get("path").and_then(Value::as_str)
+                && let Err(why) = self.show_scatter(id, path)
             {
                 let _ = self.game.ctx().world.remove_json(entity, name);
                 self.problems.insert((id, name.clone()), why);

@@ -353,10 +353,9 @@ fn window_style(style: &mut Style, shown: Rect, open: bool) {
 /// `out` is `key`'s text in `strings` when it has one, else `english`.
 pub(super) fn builtin_text(strings: &crate::locale::Strings, key: &str, english: &str, out: &mut String) {
     out.clear();
-    if strings.contains(key) {
-        out.push_str(&strings.get(key));
-    } else {
-        out.push_str(english);
+    match crate::locale::engine_words::find(Some(strings), key) {
+        Some(word) => out.push_str(&word),
+        None => out.push_str(english),
     }
 }
 

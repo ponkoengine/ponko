@@ -26,6 +26,7 @@ use ponko::tilemap::{Decoration, TileShape};
 use serde_json::{Map as Object, Value, json};
 
 use crate::land::store as land;
+use crate::scatter::store as scatter;
 use crate::{json, recovery, settings};
 use cells::{Coding, Grid};
 use sets::Set;
@@ -93,6 +94,11 @@ pub enum Change {
         file: PathBuf,
         change: land::Change,
     },
+    /// Where the pieces of a scatter file are dense, and its rules.
+    Scatter {
+        file: PathBuf,
+        change: scatter::Change,
+    },
 }
 
 impl Change {
@@ -113,7 +119,7 @@ impl Change {
     pub fn file(&self) -> &Path {
         match self {
             Self::Cells { map, .. } | Self::Map { map, .. } => map,
-            Self::Set { file, .. } | Self::Ground { file, .. } => file,
+            Self::Set { file, .. } | Self::Ground { file, .. } | Self::Scatter { file, .. } => file,
         }
     }
 }
@@ -135,6 +141,11 @@ pub fn join(changes: &mut Vec<Change>, later: Vec<Change>) {
         {
             // Large ones: what was between isn't kept.
             *after = new.clone();
+        } else if let (Some(Change::Scatter { file, change: old }), Change::Scatter { file: of, change: new }) =
+            (changes.last_mut(), &change)
+            && file == of
+        {
+            old.after = new.after.clone();
         } else {
             changes.push(change);
         }
@@ -323,6 +334,7 @@ impl Store {
         let now = self.next();
         match change {
             Change::Ground { change, .. } => land::apply(&file, change, forwards),
+            Change::Scatter { change, .. } => scatter::apply(&file, change, forwards),
             Change::Cells { layer, cells, .. } => {
                 let Ok(open) = self.map(&file) else { return };
                 let grows = open.now.is_infinite();
@@ -440,8 +452,8 @@ pub fn since(file: &Path, then: u64) -> Since {
 /// What `file` has, or is about to have; `None` where the file itself says
 /// it. An image that is missing from a tileset is drawn as numbered boxes.
 pub fn read(file: &Path) -> Option<Vec<u8>> {
-    if let Some(ground) = land::read(file) {
-        return Some(ground);
+    if let Some(bytes) = land::read(file).or_else(|| scatter::read(file)) {
+        return Some(bytes);
     }
     let mut store = store();
     if let Some(open) = store.maps.get(file).filter(|open| open.dirty) {
@@ -482,6 +494,7 @@ pub fn unsaved(files: &BTreeSet<PathBuf>) -> Vec<(PathBuf, Vec<u8>)> {
         } else {
             drop(store);
             out.extend(land::unsaved(&file));
+            out.extend(scatter::unsaved(&file));
         }
     }
     out
@@ -510,6 +523,7 @@ pub fn save(files: &BTreeSet<PathBuf>) -> Result<Vec<PathBuf>, String> {
         }
         if !now.is_empty() {
             land::saved(&file, &now);
+            scatter::saved(&file, &now);
             written.extend(now.into_iter().map(|(file, _)| file));
         }
     }
@@ -523,6 +537,7 @@ pub fn forget(files: &BTreeSet<PathBuf>) {
         let file = store.moved_to(file);
         recovery::forget(&file);
         land::forget(&file);
+        scatter::forget(&file);
         if store.maps.get(&file).is_some_and(|open| open.dirty) {
             reread_map(&mut store, &file);
         }
@@ -536,6 +551,7 @@ pub fn forget(files: &BTreeSet<PathBuf>) {
 /// Forgets everything: another project is opened.
 pub fn close(assets: &Path) {
     land::close(assets);
+    scatter::close(assets);
     let mut store = store();
     store.maps.retain(|file, _| !file.starts_with(assets));
     store.sets.retain(|file, _| !file.starts_with(assets));
@@ -555,7 +571,7 @@ fn reread_map(store: &mut Store, file: &Path) {
 /// Looks at `file`, which something else may have written. Whether that is
 /// so while there are changes here that aren't saved: they stay.
 pub fn look_at(file: &Path) -> bool {
-    if let Some(kept) = land::look_at(file) {
+    if let Some(kept) = land::look_at(file).or_else(|| scatter::look_at(file)) {
         return kept;
     }
     let mut store = store();
@@ -580,6 +596,7 @@ pub fn renamed(from: &Path, to: &Path) {
     let mut store = store();
     store.moved.push((from.to_path_buf(), to.to_path_buf()));
     land::renamed(|file| store.moved_to(file));
+    scatter::renamed(|file| store.moved_to(file));
     let maps: Vec<_> = store.maps.drain().collect();
     let sets: Vec<_> = store.sets.drain().collect();
     // What isn't saved goes on; the rest is read again, as files name each
@@ -616,6 +633,7 @@ pub fn keep_for_recovery(files: &BTreeSet<PathBuf>) {
             changed.insert(file);
         } else {
             land::keep_for_recovery(&file);
+            scatter::keep_for_recovery(&file);
         }
     }
     drop(store);
@@ -629,6 +647,10 @@ pub fn recovered(file: &Path, text: &str) -> Option<Change> {
     if let Some(change) = land::recovered(file, text) {
         let file = file.to_path_buf();
         return Some(Change::Ground { file, change });
+    }
+    if let Some(change) = scatter::recovered(file, text) {
+        let file = file.to_path_buf();
+        return Some(Change::Scatter { file, change });
     }
     let value = typed(file, text.as_bytes()).ok()?;
     if value["type"] == "tileset" {

@@ -6,10 +6,11 @@ use crate::actions::{Action, Axis2Binding, AxisBinding, ButtonBinding, PressedIn
 use crate::color::Color;
 use crate::ctx::Ctx;
 use crate::input::{GamepadButton, LookSettings};
-use crate::locale::Strings;
+use crate::locale::{Strings, engine_words};
 use crate::settings::{BindingDevice, BindingPart, RebindError};
 use crate::ui::{ScreenMode, UiDirection, UiId, UiLayout};
 use crate::window::WindowMode;
+use std::borrow::Cow;
 use std::ops::RangeInclusive;
 
 pub(super) const PAGE: &str = "ponko/options/page.json";
@@ -149,6 +150,8 @@ impl Ctx {
     /// The node it gives is the screen's root.
     pub fn open_options(&mut self, page: OptionsPage) -> UiId {
         self.close_options();
+        #[cfg(debug_assertions)]
+        engine_words::say_missing(self.world.get_resource::<Strings>());
         let screen = self.ui.open(PAGE, ScreenMode::Modal);
         let mut open = Open {
             page,
@@ -209,12 +212,11 @@ impl Ctx {
         }
     }
 
-    /// The game's text for `key`, or the engine's own `english`.
+    /// The game's text for `key`, or the engine's own: in the player's
+    /// language if it has that, or else `english`.
     fn word(&self, key: &str, english: &str) -> String {
-        match self.strings_with(key) {
-            Some(strings) => strings.get(key).into_owned(),
-            None => english.to_string(),
-        }
+        engine_words::find(self.world.get_resource::<Strings>(), key)
+            .map_or_else(|| english.to_string(), Cow::into_owned)
     }
 
     fn strings_with(&self, key: &str) -> Option<&Strings> {

@@ -272,3 +272,100 @@ fn a_part_can_be_left_out() {
         })
         .run_headless(5);
 }
+
+#[test]
+fn a_translated_game_has_a_translated_page() {
+    let mut frame = 0;
+    Game::new("options", 1280, 800)
+        .headless_frames(true)
+        .setup(|ctx: &mut Ctx| {
+            let mut keys = ActionMap::default();
+            keys.button("jump", Key::Space);
+            keys.axis2("move", ([Key::A, Key::D, Key::W, Key::S], GamepadStick::Left));
+            ctx.input.set_actions(keys);
+            ctx.audio.bus("music");
+            // The game's own words, and one of the page's it words itself.
+            let mut strings = Strings::default();
+            for table in [
+                r#"{"language": "en", "strings": {"menu.play": "Play"}}"#,
+                r#"{"language": "de", "strings": {"menu.play": "Spielen", "options.controls": "Bedienung"}}"#,
+            ] {
+                strings.insert(StringTable::from_json(table).unwrap());
+            }
+            strings.set_language("de");
+            ctx.world.insert_resource(strings);
+        })
+        .system(move |ctx: &mut Ctx| {
+            match frame {
+                0 => drop(ctx.open_options(OptionsPage::default())),
+                3 => {
+                    let seen = seen(ctx);
+                    for word in ["Einstellungen", "Ton", "Musik", "Barrierefreiheit", "Fertig"] {
+                        assert!(seen.contains(&format!("\"{word}\"")), "no {word:?} in\n{seen}");
+                    }
+                    assert!(
+                        seen.contains("\"Bedienung\"") && !seen.contains("\"Steuerung\""),
+                        "the game's word counts:\n{seen}"
+                    );
+                    tab(ctx, "Bedienung");
+                }
+                6 => {
+                    let seen = seen(ctx);
+                    assert!(seen.contains("Leertaste") && seen.contains("Linker Stick"), "{seen}");
+                }
+                _ => {}
+            }
+            frame += 1;
+        })
+        .run_headless(8);
+}
+
+/// The placeholders of `text`, in alphabetical order.
+fn placeholders(text: &str) -> Vec<&str> {
+    let mut names: Vec<&str> = text
+        .split('{')
+        .skip(1)
+        .filter_map(|rest| rest.split('}').next())
+        .collect();
+    names.sort_unstable();
+    names
+}
+
+#[test]
+fn the_engines_tables_lack_no_word() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut tables = Vec::new();
+    for file in std::fs::read_dir(root.join("assets/ponko/lang")).unwrap() {
+        let path = file.unwrap().path();
+        let table: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let language = path.file_stem().unwrap().to_str().unwrap().to_string();
+        assert_eq!(table["language"], language.as_str());
+        tables.push((language, table["strings"].as_object().unwrap().clone()));
+    }
+    tables.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(tables.len(), 12);
+    let (first, model) = &tables[0];
+    for (language, words) in &tables[1..] {
+        for key in model.keys().chain(words.keys()) {
+            let text = |words: &serde_json::Map<String, serde_json::Value>, language: &str| {
+                let text = words.get(key).and_then(|v| v.as_str()).unwrap_or_default().to_string();
+                assert!(!text.is_empty(), "{language}.json lacks {key}");
+                text
+            };
+            let (one, other) = (text(model, first), text(words, language));
+            assert_eq!(
+                placeholders(&one),
+                placeholders(&other),
+                "{key} in {first} and {language}"
+            );
+        }
+    }
+    // Every word the page asks for.
+    let source = std::fs::read_to_string(root.join("src/options/page.rs")).unwrap();
+    let asked = source.split('"').filter(|part| part.starts_with("options."));
+    let asked: Vec<&str> = asked.filter(|key| !key.contains(['{', ' '])).collect();
+    assert!(asked.len() > 40, "{asked:?}");
+    for key in asked {
+        assert!(model.contains_key(key), "{first}.json lacks {key}");
+    }
+}

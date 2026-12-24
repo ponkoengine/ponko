@@ -88,6 +88,7 @@ pub const ALL: &[About] = &[
     about("SkinOf", "Look", Solid, "Moves with the skeleton of another entity: clothes, hair", &["Model"]),
     about("TileMapFile", "Look", Flat, "Shows a map of tiles, which Tab paints in the view", &[]),
     about("TerrainFile", "Look", Solid, "Shows the ground of a terrain file", &[]),
+    about("ScatterFile", "Look", Solid, "Forests, rocks or plants where they are painted; Tab paints them in the view", &[]),
     about("BlockMap", "Look", Solid, "Rooms, walls and ramps of blocks, solid too; Tab builds them in the view", &[]),
     about("Water", "Look", Solid, "A lake, a river or the sea, with waves", &[]),
     about("Grass", "Look", Solid, "Grass or flowers on a terrain, where a layer is painted, or on a flat patch", &[]),
