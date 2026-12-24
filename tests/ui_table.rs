@@ -497,3 +497,40 @@ fn a_table_that_grows_takes_what_its_siblings_leave_and_stays_that_tall() {
         assert_eq!(seen(&ui), early);
     }
 }
+
+/// A list and a table with an automatic width are as wide as what is in them
+/// asks for, not as wide as they were in the last frame.
+#[test]
+fn an_automatic_width_stays_the_same_from_frame_to_frame() {
+    let layouts = [
+        UiLayout::auto(),
+        UiLayout::auto().grow(1.0),
+        UiLayout::row(100.0).padding(9.0),
+        UiLayout::grid(2, 40.0).padding(12.0),
+    ];
+    for (nth, layout) in layouts.into_iter().enumerate() {
+        let mut ui = Ui::default();
+        let root = ui.root().layout(UiLayout::fill()).id();
+        let row = ui.panel(root).layout(UiLayout::row(300.0)).id();
+        let list = ui.list(row, 24.0).layout(layout.clone()).id();
+        ui.set_items(list, (0..100).map(|i| format!("Item number {i}")));
+        let columns = [
+            UiColumn::new("Name").with_flex(1.0),
+            UiColumn::new("Gold").with_width(60.0),
+        ];
+        let table = ui.table(row, columns).layout(layout).id();
+        ui.set_table_len(table, 100);
+        ui.push_modeless(root);
+        for view in [VIEW, vec2(420.0, 300.0), vec2(900.0, 300.0)] {
+            let mut frames = |n: usize| {
+                for _ in 0..n {
+                    ui.frame(view, &UiInput::default());
+                }
+                (ui.rect(list), ui.rect(table), ui.layout_passes())
+            };
+            let settled = frames(3);
+            assert!(settled.0.unwrap().size().x > 40.0, "layout {nth}: {settled:?}");
+            assert_eq!(frames(600), settled, "layout {nth}, {view} wide");
+        }
+    }
+}

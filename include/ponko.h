@@ -1370,6 +1370,12 @@ typedef enum PonkoUiAccessActionKind {
   PONKO_UI_ACCESS_ACTION_SET_TEXT,
 } PonkoUiAccessActionKind;
 
+typedef enum PonkoUiBehindWalls {
+  PONKO_UI_BEHIND_WALLS_SHOW = 0,
+  PONKO_UI_BEHIND_WALLS_FADE = 1,
+  PONKO_UI_BEHIND_WALLS_HIDE = 2,
+} PonkoUiBehindWalls;
+
 typedef enum PonkoGpuTier {
   PONKO_GPU_TIER_WEBGL2 = 0,
   PONKO_GPU_TIER_BASELINE = 1,
@@ -3917,6 +3923,21 @@ typedef struct PonkoUiNavigation {
   bool left_stick;
 } PonkoUiNavigation;
 
+typedef struct PonkoUiWorldPin {
+  uint64_t entity;
+  struct PonkoVec3 offset;
+  struct PonkoVec2 anchor;
+  uint32_t view;
+  float max_distance;
+  uint32_t behind_walls;
+  bool scale_with_distance;
+  bool keep_apart;
+  float at_edges;
+  uint64_t arrow;
+  float keep;
+  float seconds;
+} PonkoUiWorldPin;
+
 typedef struct PonkoUiLength {
   uint32_t kind;
   float value;
@@ -5212,11 +5233,6 @@ typedef struct PonkoAttached {
   float rotation;
 } PonkoAttached;
 
-typedef struct PonkoParallax {
-  struct PonkoVec2 factor;
-  struct PonkoVec2 origin;
-} PonkoParallax;
-
 typedef struct PonkoLifetime {
   float seconds;
   float fade;
@@ -5246,6 +5262,11 @@ typedef struct PonkoVelocity3D {
   struct PonkoVec3 linear;
   struct PonkoVec3 angular;
 } PonkoVelocity3D;
+
+typedef struct PonkoParallax {
+  struct PonkoVec2 factor;
+  struct PonkoVec2 origin;
+} PonkoParallax;
 
 #ifdef __cplusplus
 extern "C" {
@@ -10774,6 +10795,14 @@ enum PonkoStatus ponko_ctx_set_ui_pointer_ray(struct PonkoCtx *ctx,
                                               struct PonkoVec3 direction);
 
 enum PonkoStatus ponko_ctx_clear_ui_pointer_ray(struct PonkoCtx *ctx);
+
+struct PonkoUiWorldPin ponko_ui_world_pin(uint64_t entity, struct PonkoVec3 offset);
+
+enum PonkoStatus ponko_ctx_ui_world_layer(struct PonkoCtx *ctx, uint64_t *out_id);
+
+enum PonkoStatus ponko_ctx_ui_pin_to(struct PonkoCtx *ctx,
+                                     uint64_t id,
+                                     const struct PonkoUiWorldPin *pin);
 
 struct PonkoUiLayout ponko_ui_layout_default(void);
 

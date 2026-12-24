@@ -132,6 +132,25 @@ fn disconnect_and_silent_timeout_are_reported_once() {
     assert_eq!(nets[1].next_event(), None);
 }
 
+/// A player whose computer slept past the timeout, or whose host crashed and
+/// runs again: the host has no connection with them any more and says so,
+/// instead of leaving them in a world that stands still until their own
+/// timeout.
+#[test]
+fn a_client_the_host_gave_up_hears_it_when_it_wakes() {
+    let mut nets = NetMessages::loopback(2);
+    connected(&mut nets);
+    for _ in 0..12 {
+        nets[0].poll_elapsed(Duration::from_secs(1)).unwrap();
+    }
+    assert!(nets[0].events().any(|e| matches!(e, MessageEvent::Disconnected(..))));
+    step(&mut nets[1..], 10);
+    step(&mut nets, 10);
+    let events: Vec<_> = nets[1].events().collect();
+    let gone = MessageEvent::Disconnected(PeerId::HOST, "peer timed out".into());
+    assert_eq!(events.iter().filter(|e| **e == gone).count(), 1, "{events:?}");
+}
+
 /// A game that quits just drops its endpoint: whoever is left hears it at
 /// the next poll, after what the other said last.
 #[test]
