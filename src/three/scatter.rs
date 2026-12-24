@@ -115,10 +115,15 @@ struct Part {
     local: Mat4,
 }
 
+/// Of which item, which part of it, and the pieces of a square of that.
+type Drawn = (usize, usize, InstanceCell);
+
 /// What an item looks like, and what of it is solid.
 #[derive(Default)]
 struct Look {
     parts: Vec<Part>,
+    /// The boxes around its models: how they are placed, and two corners.
+    boxes: Vec<(Mat4, Vec3, Vec3)>,
     #[cfg(feature = "physics3d")]
     solids: Vec<(Transform3D, crate::d3::Collider)>,
 }
@@ -139,7 +144,7 @@ struct Live {
     stale: BTreeSet<(i32, i32)>,
     undrawn: BTreeSet<(i32, i32)>,
     looks: Option<Vec<Look>>,
-    cells: BTreeMap<(i32, i32), Vec<(usize, usize, InstanceCell)>>,
+    cells: BTreeMap<(i32, i32), Vec<Drawn>>,
     hidden: bool,
     #[cfg(feature = "physics3d")]
     solid: solid::Solids,
@@ -496,6 +501,24 @@ fn find_places(ctx: &Ctx, live: &mut Live, ways: &[[Vec3; 2]], roads: &RoadEarth
     }
 }
 
+/// How far along `dir` the way from `from` comes into the box between two
+/// corners: 0 if it begins in it.
+fn through(from: Vec3, dir: Vec3, low: Vec3, high: Vec3) -> Option<f32> {
+    let (mut near, mut far) = (0.0f32, f32::INFINITY);
+    for i in 0..3 {
+        if dir[i] == 0.0 {
+            if !(low[i]..=high[i]).contains(&from[i]) {
+                return None;
+            }
+            continue;
+        }
+        let (a, b) = ((low[i] - from[i]) / dir[i], (high[i] - from[i]) / dir[i]);
+        near = near.max(a.min(b));
+        far = far.min(a.max(b));
+    }
+    (near <= far).then_some(near)
+}
+
 /// Whether the ground at a place shows mostly `wanted` layers.
 fn is_on(map: &TerrainMap, wanted: &[bool], x: f32, z: f32) -> bool {
     let last = map.weight_side().saturating_sub(1);
@@ -551,7 +574,7 @@ fn look_of(ctx: &mut Ctx, name: &str, map: &ScatterMap) -> Result<Look, Error> {
             }
             #[cfg(feature = "physics3d")]
             {
-                let own = world.get::<crate::d3::Collider>(e).cloned();
+                let own = world.get::<crate::d3::Collider>(e).copied();
                 let own = own.or_else(|| ctx.collider_said_of(file.as_deref()?));
                 look.solids.extend(own.filter(|c| !c.sensor).map(|c| (at, c)));
             }
@@ -587,6 +610,8 @@ fn look_of(ctx: &mut Ctx, name: &str, map: &ScatterMap) -> Result<Look, Error> {
         if levels.is_empty() {
             continue;
         }
+        let around = ctx.gfx.assets3d.live_box(levels[0].mesh.id);
+        look.boxes.extend(around.map(|(low, high)| (at.matrix(), low, high)));
         let options = InstanceBatchOptions::default()
             .with_cell_size(map.square_width())
             .with_cast_shadows(map.rules.shadows)
@@ -766,6 +791,79 @@ impl Ctx {
         let of = self.world.get::<solid::OfPiece>(entity)?;
         let live = self.gfx.files3d.scatters.of(of.scatter)?;
         Some(live.told(of.scatter, live.find(of.id)?))
+    }
+
+    /// The first piece that a ray from `from` along `dir` meets, and how far
+    /// away that is in lengths of `dir`: the tree under the pointer. It goes
+    /// by the boxes around the pieces' models, so it needs no colliders and
+    /// sees neither the ground nor anything else.
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx, eye: Vec3, towards: Vec3) {
+    /// if let Some((away, tree)) = ctx.scatter_hit(eye, towards)
+    ///     && away < 100.0
+    /// {
+    ///     ctx.remove_scatter(&tree);
+    /// }
+    /// # }
+    /// ```
+    pub fn scatter_hit(&mut self, from: Vec3, dir: Vec3) -> Option<(f32, ScatterPiece)> {
+        let mut all = std::mem::take(&mut self.gfx.files3d.scatters);
+        let mut best: Option<(f32, ScatterPiece)> = None;
+        for live in all
+            .list
+            .iter_mut()
+            .filter(|live| !live.hidden && !live.pieces.is_empty())
+        {
+            let Some(scatter) = live.entity else { continue };
+            need_looks(self, live);
+            let looks = live.looks.as_deref().unwrap_or_default();
+            // How far a piece reaches out of its square, at most.
+            let corner = |(at, low, high): &(Mat4, Vec3, Vec3)| {
+                let reach = low.abs().max(high.abs()).length();
+                at.w_axis.truncate().length() + reach * at.to_scale_rotation_translation().0.abs().max_element()
+            };
+            let wide = looks
+                .iter()
+                .flat_map(|look| &look.boxes)
+                .map(corner)
+                .fold(0.0, f32::max);
+            let width = live.map.square_width();
+            let from = from - live.at;
+            for (at, pieces) in &live.pieces {
+                let most = pieces.iter().map(|p| p.scale.abs()).fold(0.0, f32::max) * wide;
+                let low = vec2(at.0 as f32, at.1 as f32) * width - most;
+                let column = [
+                    low.extend(f32::NEG_INFINITY),
+                    (low + width + 2.0 * most).extend(f32::INFINITY),
+                ];
+                let [low, high] = column.map(|p| Vec3::new(p.x, p.z, p.y));
+                if through(from, dir, low, high).is_none() {
+                    continue;
+                }
+                for piece in pieces {
+                    let place =
+                        Mat4::from_scale_rotation_translation(Vec3::splat(piece.scale), piece.rotation, piece.position);
+                    for (at, low, high) in looks.get(piece.item).map_or(&[][..], |look| &look.boxes) {
+                        let back = (place * *at).inverse();
+                        let met = through(back.transform_point3(from), back.transform_vector3(dir), *low, *high);
+                        if let Some(far) = met.filter(|far| best.as_ref().is_none_or(|(best, _)| far < best)) {
+                            best = Some((far, live.told(scatter, piece)));
+                        }
+                    }
+                }
+            }
+        }
+        self.gfx.files3d.scatters = all;
+        best
+    }
+
+    /// How many pieces the scatter of `entity` has now.
+    #[must_use]
+    pub fn scatter_count(&self, entity: Entity) -> usize {
+        let live = self.gfx.files3d.scatters.of(entity);
+        live.map_or(0, |live| live.pieces.values().map(Vec::len).sum())
     }
 
     /// What the scatter file of `entity` says; `None` if it has none.
@@ -995,7 +1093,7 @@ mod solid {
                     ctx.world.spawn_derived((
                         compose3d(&at, local),
                         RigidBody::fixed(),
-                        collider.clone(),
+                        *collider,
                         OfPiece { scatter, id },
                         crate::reflect::NotSaved,
                         live.solid.owned.mark(),
