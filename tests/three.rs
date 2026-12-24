@@ -1850,11 +1850,12 @@ fn one_teleported_model_drops_only_its_own_motion() {
 }
 
 #[test]
-fn ao_and_aa_settings_preserve_existing_defaults() {
+fn ao_and_aa_settings_start_as_high_and_can_be_set() {
     Game::new("post settings", 64, 64).run_headless_with(0, |ctx| {
+        // Multisampling smooths the edges; the occlusion is the cheap kind.
         assert_eq!(ctx.scene3d.post.anti_aliasing, AntiAliasing::None);
-        assert!(!ctx.scene3d.post.ambient_occlusion.enabled);
-        assert!(!ctx.scene3d.post.ao_half_resolution && !ctx.scene3d.post.ao_temporal);
+        assert!(ctx.scene3d.post.ambient_occlusion.enabled);
+        assert!(ctx.scene3d.post.ao_half_resolution && !ctx.scene3d.post.ao_temporal);
         // ANCHOR: ao_aa
         ctx.scene3d.post.ao_half_resolution = true;
         ctx.scene3d.post.ao_temporal = true;

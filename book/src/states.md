@@ -258,10 +258,75 @@ root and returns its id, and `ponko_ctx_ui_set_closes_screen` marks the
 button. The cookbook's [pause menu](cookbook/menus.md#a-pause-menu) is
 built this way.
 
+## A fade or a wipe between states
+
+`set_state_with` covers the screen, changes the state while nothing can be
+seen, and shows the screen again: a level change with a fade in one line.
+
+<div class="lang-pair">
+<div>
+
+```rust
+# use serde::{Deserialize, Serialize};
+# #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+# enum Screen { Title, Playing }
+fn title(ctx: &mut Ctx) {
+    if ctx.input.key_pressed(Key::Enter) {
+        ctx.set_state_with(Screen::Playing, ScreenWipe::fade(0.4));
+    }
+}
+
+// The other side of a door: no state changes, only the place.
+fn through_door(ctx: &mut Ctx, player: Entity) {
+    ctx.wipe(ScreenWipe::circle(0.4).centered_on(player), move |ctx| {
+        if let Some(t) = ctx.world.get_mut::<d2::Transform>(player) {
+            t.position = vec2(2000.0, 80.0);
+        }
+    });
+}
+# Game::new("t", 1, 1).state(Screen::Title).sim_system(title.run_if(in_state(Screen::Title))).run_headless(1);
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:screen_wipe}}
+```
+
+</div>
+</div>
+
+The number is the seconds it takes to close, and to open again.
+
+- **Looks:** `ScreenWipe::fade`, `circle` (closes around an entity with
+  `centered_on`), `side` (an edge that moves across the window) and `image`,
+  which covers the window in the order of a picture's brightness, dark parts
+  first: any pattern you can paint in gray. `.color(..)` and `.softness(..)`
+  change them. With [reduced motion](ui-animation.md) all are plain fades.
+- **It is drawn over everything**, the UI too, in 2D, 3D and split screen.
+- **The old state goes on** until everything is covered, without input:
+  from the call until the screen opens again nothing is pressed or held, and
+  `ctx.wipe_covers()` is true, for what shouldn't go on either. What the
+  player holds as it opens is held again, without a new press.
+- **A [loading state](asset-loading.md)** entered under cover stays covered
+  until everything has loaded, so the level is the first thing seen. To show
+  a loading screen, go there with `set_state` instead.
+- **Another call meanwhile** replaces the state asked for; a screen that was
+  opening closes again from where it is.
+- `ctx.center_wipe(player)` in the new level's setup opens the circle around
+  the player there.
+- **In tests** without frames the state changes at once; with
+  `headless_frames(true)` it takes as long as in the game. The time is counted
+  in ticks, so a replay changes level on the same tick. In a game with
+  rollback the change is at once too, and only the opening is seen.
+
+It is not a cross-fade: the old picture isn't kept while the new one comes in.
+
 ## Timed states
 
-A death animation, a fade between levels, a splash screen: states that
-last a while and then move on. Don't keep the timer in the state value
+A death animation, a splash screen: states that last a while and then move
+on. Don't keep the timer in the state value
 (`Dying { t }`, set again every tick): every set is a change, so that
 would leave and enter the state every tick. The state counts its own
 time: `State<S>::ticks()` is the number of ticks run with the current
@@ -272,7 +337,7 @@ that times the fixed step. Every change resets it; a state pushed over it
 ```rust
 # use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-enum Screen { Playing, Dying, Fade { to_level: usize } }
+enum Screen { Playing, Dying, Ready { level: usize } }
 const DEATH_DELAY: f32 = 0.8;
 
 fn rules(ctx: &mut Ctx) {
@@ -281,8 +346,8 @@ fn rules(ctx: &mut Ctx) {
             ctx.set_state(Screen::Playing);
         }
         // Data fixed for the whole state may be part of its value.
-        Screen::Fade { to_level } if ctx.seconds_in_state::<Screen>() >= 0.5 => {
-            let _ = to_level; // load it
+        Screen::Ready { level } if ctx.seconds_in_state::<Screen>() >= 2.0 => {
+            let _ = level; // "Level 3" was on the screen
             ctx.set_state(Screen::Playing);
         }
         _ => {}
@@ -292,9 +357,9 @@ fn rules(ctx: &mut Ctx) {
 ```
 
 Data that changes while a state lasts (a score, a wave counter) belongs in
-a resource or on entities; data fixed for the whole state (where a fade
-leads) may be part of its value. The Ember Hop example works this way:
-its `Dying` and `Transition { to }` screens read `seconds_in_state`.
+a resource or on entities; data fixed for the whole state (which level
+comes next) may be part of its value. The Ember Hop example works this way:
+its `Dying` screen reads `seconds_in_state`.
 
 ## Run conditions
 

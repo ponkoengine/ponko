@@ -5665,6 +5665,21 @@ static void add_states(ponko::game& game) {
 }
 // ANCHOR_END: states
 
+// ANCHOR: screen_wipe
+[[maybe_unused]] static void title(ponko::ctx& ctx) {
+    if (ctx.key_pressed(PONKO_KEY_ENTER)) ctx.set_state_with(screen::playing, ponko::wipe::fade(0.4f));
+}
+
+// The other side of a door: no state changes, only the place.
+[[maybe_unused]] static void through_door(ponko::ctx& ctx, ponko::entity player) {
+    ctx.wipe(ponko::wipe::circle(0.4f, player), [player](ponko::ctx& ctx) {
+        auto t = ctx.world().get<ponko::transform2d>(player);
+        t.position = {2000, 80};
+        ctx.world().set(player, t);
+    });
+}
+// ANCHOR_END: screen_wipe
+
 // ANCHOR: states_belong
 static void open_menu(ponko::ctx& ctx) {
     auto crab = ctx.load_texture("crab.png");

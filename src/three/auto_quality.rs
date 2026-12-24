@@ -52,6 +52,14 @@ pub(super) fn first_guess(caps: &GpuCapabilities) -> GraphicsQuality {
     }
 }
 
+/// Whether one of the frame rate `limits` can be why a frame took `ms`.
+fn waited_for(limits: [Option<f32>; 2], ms: f32) -> bool {
+    limits
+        .into_iter()
+        .flatten()
+        .any(|rate| ms > 900.0 / rate && 1000.0 / rate > FRAME_MS)
+}
+
 #[derive(Serialize, Deserialize)]
 struct Kept {
     gpu: String,
@@ -275,10 +283,15 @@ impl Ctx {
             auto.last_sample = s.sequence;
         }
         let cpu = self.perf.profiler.stats();
+        let whole_ms = self.time.frame_dt() * 1000.0;
+        // A frame that waited for the game's own frame rate limit says
+        // nothing, unless the GPU itself is timed.
+        let limits = [self.gfx.frame_limit(), self.gfx.background_frame_limit()];
+        let waited = !detail.gpu_timestamps && waited_for(limits, whole_ms);
         let frame = Frame {
-            counts: stats.triangles > 0 && detail.pipelines_created == 0,
+            counts: stats.triangles > 0 && detail.pipelines_created == 0 && !waited,
             gpu: detail.gpu_timestamps.then(|| sample.map(|s| s.ms)),
-            whole_ms: self.time.frame_dt() * 1000.0,
+            whole_ms,
             cpu_ms: cpu.systems_ms + cpu.render_cpu_ms,
         };
         let was = auto.level;
@@ -391,6 +404,15 @@ mod tests {
         let mut auto = AutoQuality::new(&web);
         assert_eq!(play(&mut auto, |_| drawn(None, 40.0, 35.0)), 0, "never decided");
         assert_eq!(auto.level, Q::Low);
+    }
+
+    #[test]
+    fn a_frame_rate_limit_isnt_taken_for_a_slow_gpu() {
+        assert!(waited_for([Some(30.0), None], 33.4), "held at 30 frames a second");
+        assert!(waited_for([None, Some(15.0)], 66.7), "in the background");
+        assert!(!waited_for([None, Some(15.0)], 33.4), "slow in front");
+        assert!(!waited_for([Some(60.0), None], 33.4), "slower than the limit asks");
+        assert!(!waited_for([None, None], 33.4));
     }
 
     #[test]

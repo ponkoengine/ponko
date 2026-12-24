@@ -448,6 +448,8 @@ pub struct Game {
     /// attachments, navigation agents.
     #[cfg(debug_assertions)]
     said_unmoved: (bool, bool),
+    #[cfg(debug_assertions)]
+    astray: crate::hierarchy::Astray,
     max_sim_time: Duration,
     /// `fixed_hz` was called: `physics3d` keeps that rate.
     fixed_hz_set: bool,
@@ -857,6 +859,7 @@ fn frame_timing(clock: &mut Clock, ctx: &mut Ctx, frame_dt: f64) -> FrameTiming 
 
 /// Before the systems of tick `tick`: platforms go on along their way.
 fn before_tick(ctx: &mut Ctx, tick: u64) {
+    ctx.wipe_before_tick();
     let dt = ctx.time.dt();
     let time = ctx.net.replication.level_time();
     let time = time.unwrap_or_else(|| tick as f64 * f64::from(dt));
@@ -1148,6 +1151,8 @@ impl Game {
             fixed_hz: DEFAULT_FIXED_HZ,
             #[cfg(debug_assertions)]
             said_unmoved: (false, false),
+            #[cfg(debug_assertions)]
+            astray: Default::default(),
             max_sim_time: crate::time::MAX_SIM_TIME_PER_FRAME,
             fixed_hz_set: false,
             seed: crate::random::DEFAULT_SEED,
@@ -3094,6 +3099,7 @@ impl Game {
         }
         ctx.assets.watcher.set_on(crate::hot_reload::enabled(self.hot_reload));
         ctx.level_classes = self.level_classes.clone();
+        ctx.wipes.timed = !headless || self.headless_frames;
         if let Some(limits) = self.image_limits {
             ctx.assets.set_image_limits(limits);
         }
@@ -3625,7 +3631,7 @@ impl Game {
         };
         if !self.said_unmoved.0
             && !runs(Systems::FOLLOW_ATTACHMENTS)
-            && let Some(e) = crate::hierarchy::left_behind(&ctx.world)
+            && let Some(e) = crate::hierarchy::left_behind(&ctx.world, &mut self.astray)
         {
             self.said_unmoved.0 = true;
             eprintln!(
@@ -4241,7 +4247,11 @@ impl Game {
                 self.run_headless_frame(&mut ctx);
                 // As before a drawn frame, so a test finds them in the UI; one
                 // that is drawn does it itself.
-                if !self.draw_offscreen {
+                #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+                let drawn = self.draw_offscreen;
+                #[cfg(not(all(feature = "window", not(target_arch = "wasm32"))))]
+                let drawn = false;
+                if !drawn {
                     crate::interact::show_prompts(&mut ctx);
                     crate::ui::follow_world(&mut ctx, true);
                 }

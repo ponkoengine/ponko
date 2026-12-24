@@ -406,3 +406,4 @@ pub mod ecs_core {
 }
 
 pub mod window;
+pub mod wipe;

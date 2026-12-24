@@ -628,9 +628,12 @@ which the editors save, are spawned.
 The tiles placed on an object layer are drawn like the layer: with its
 opacity, tint and parallax, and not at all if it is hidden. Their entities are
 there either way. Prefab objects are added to the layer's `z`, so what they
-draw is above the layers below; they are drawn on hidden layers too, and they
-stay in the world on a layer with parallax (which is printed
-once).
+draw is above the layers below, and their sprites and tiles follow the layer's
+parallax (particles and skeletons stay in the world, which is printed once).
+They are drawn on hidden layers too.
+
+A Tiled group passes `solid`, `one_way` and `collision_layer` on to the layers
+in it that don't say so themselves.
 
 ### Tiles that change while the game runs
 

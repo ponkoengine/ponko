@@ -470,7 +470,7 @@ fn asset_files(dir: &Path, rel: &Path, out: &mut Vec<FileCopy>) -> Result<(), St
     if meta.is_file() {
         out.push(FileCopy {
             from: path,
-            to: rel.to_path_buf(),
+            to: crate::pack::composed(&rel.to_string_lossy()).into(),
         });
         return Ok(());
     }

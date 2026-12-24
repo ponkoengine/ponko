@@ -64,13 +64,13 @@ use ponko_ecs::{Component, Entity, World};
 use serde::{Deserialize, Serialize};
 
 use super::replicate::ResendRules;
-use super::scripted::{Network, Shared, addr, port};
 use crate::error::ErrorKind;
 use crate::events::Events;
 use crate::net::{
     Corrected, InterestConfig, InterestTier, MAX_EVENT_BYTES, MessageEvent, NetEvent, NetMessages, PeerId, Quantize,
     RawEvent, RawField, RawType, Replica, Replicate, Replicated, Replication, ReplicationRole, ResendStats,
 };
+use ponko_net::scripted::{Network, Shared, addr, port};
 
 pub(super) const HZ: f64 = 60.0;
 pub(super) const STEP: Duration = Duration::from_micros(16_667);
@@ -566,14 +566,13 @@ fn the_budget_caps_bandwidth_and_sends_the_most_important_first() {
 
 #[test]
 fn interest_sends_nearby_entities_and_despawns_ones_that_leave() {
-    let config = InterestConfig {
-        tiers: vec![InterestTier {
+    let config = InterestConfig::default()
+        .with_tiers(vec![InterestTier {
             radius: 100.0,
             every: 1,
-        }],
-        hysteresis: 5.0,
-        stagger: false,
-    };
+        }])
+        .with_hysteresis(5.0)
+        .with_stagger(false);
     let rep = || {
         declarations().interest(config.clone()).position(|w, e| {
             w.get::<Pos>(e)

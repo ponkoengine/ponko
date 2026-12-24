@@ -60,7 +60,7 @@ pub(crate) fn secret(storage: &mut Storage) -> Key {
     if let Some(key) = known.or_else(|| storage.read_backup(FILE).ok().and_then(read)) {
         return key;
     }
-    let key = super::messages::secret();
+    let key = ponko_net::internal::secret();
     if storage.is_available()
         && let Err(e) = storage.write(FILE, to_text(&key).as_bytes())
     {
