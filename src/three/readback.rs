@@ -160,11 +160,7 @@ impl Readbacks {
              Read each result with `ctx.gfx.readback(read)`, which also frees it, or stop asking for \
              results you don't read"
         );
-        // 3D without a window has no renderer traffic module to say it.
-        #[cfg(feature = "window")]
-        crate::render::traffic::warn(&message);
-        #[cfg(not(feature = "window"))]
-        eprintln!("{message}");
+        ponko_base::messages::say_plain(ponko_base::messages::Level::Warn, None, &message);
     }
 
     /// How many reads are live (asked for and not reused yet).

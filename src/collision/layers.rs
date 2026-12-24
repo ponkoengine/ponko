@@ -156,7 +156,7 @@ fn report(id: u32, message: &str) {
     let mut names = NAMES.write().unwrap_or_else(PoisonError::into_inner);
     if !names.reported.contains(&id) {
         names.reported.push(id);
-        eprintln!("ponko: {message}");
+        ponko_base::say!(Warn, "{message}");
     }
 }
 

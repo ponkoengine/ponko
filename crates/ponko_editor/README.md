@@ -277,6 +277,7 @@ The game gets:
 | `PONKO_INSTANCES_DIR` | Where the endpoint writes its address and token |
 | `PONKO_PLAY_KEYS=1` | F7, F8 and F10 work while the game has the keyboard, and Alt with a click picks |
 | `PONKO_END_WITH_STDIN=1` | The game ends with the editor, which holds the other end of its standard input |
+| `PONKO_MESSAGE_LEVELS=1` | What the engine says begins with how bad it is, for the Log |
 | `PONKO_SHOWN_BY` | The game has no window: it sends its pictures to the Game tab |
 | `PONKO_HOT` | Where a game that takes changed code gets it |
 | `PONKO_WINDOW_PLACE`, `PONKO_DATA_DIR`, `PONKO_NET_LINK` | For several players: windows side by side, saves of their own, a bad connection |

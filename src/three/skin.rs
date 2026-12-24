@@ -1258,10 +1258,13 @@ fn add(
         }
         _ => return,
     };
+    let mirror = if matrix.determinant() < 0.0 { -1.0 } else { 1.0 };
+    let dither = fade.map_or(0.0, super::ModelFade::dither);
+    assets.draw_needs.note(Vec3::new(mirror, 1.0, 1.0), dither);
     let mut model = matrix.to_cols_array_2d();
     model[0][3] = super::projected::receiver_mask(receives);
     model[3][3] = emissive.map_or(1.0, super::ModelEmissive::strength);
-    model[1][3] = fade.map_or(0.0, super::ModelFade::dither);
+    model[1][3] = dither;
     out.draws.push(SkinDraw {
         mesh: m.mesh.slot(),
         instance: Instance3D {

@@ -897,7 +897,7 @@ impl Renderer {
         // `PONKO_GPU_TIER` opens the device as a weaker GPU would be.
         let forced_tier = super::GpuTier::forced();
         if let Some(tier) = forced_tier {
-            eprintln!("ponko: PONKO_GPU_TIER forces the {tier} GPU tier");
+            ponko_base::say!(Info, "PONKO_GPU_TIER forces the {tier} GPU tier");
         }
         let device_descriptor = |adapter: &wgpu::Adapter| device_descriptor(adapter, forced_tier);
 
@@ -973,7 +973,7 @@ impl Renderer {
         if adapter.get_info().backend == wgpu::Backend::Dx12
             && let Some(note) = super::dx12_compiler::fxc_note()
         {
-            eprintln!("ponko: {note}");
+            ponko_base::say!(Warn, "{note}");
         }
         // Before anything makes a pipeline: Direct3D 12 builds them from the
         // engine's cached bytecode (`dx12_shaders`).
@@ -1014,12 +1014,12 @@ impl Renderer {
         let msaa = match msaa_counts.pick(msaa) {
             Some(used) => {
                 if used != msaa && msaa_counts != MsaaCounts::SINGLE {
-                    eprintln!("ponko: this GPU can't do {msaa}x multisampling here; using {used}x");
+                    ponko_base::say!(Warn, "this GPU can't do {msaa}x multisampling here; using {used}x");
                 }
                 used
             }
             None => {
-                eprintln!("ponko: post.msaa takes 1, 2, 4 or 8 samples, not {msaa}; using 4x");
+                ponko_base::say!(Warn, "post.msaa takes 1, 2, 4 or 8 samples, not {msaa}; using 4x");
                 msaa_counts.pick(4).unwrap_or(4)
             }
         };
@@ -1105,8 +1105,9 @@ impl Renderer {
             renderer.dx12_shaders = dx12_shaders;
         }
         if encode_srgb {
-            eprintln!(
-                "ponko: this GPU's window has no sRGB format ({:?}): the frame is drawn into an sRGB image and encoded into it",
+            ponko_base::say!(
+                Info,
+                "this GPU's window has no sRGB format ({:?}): the frame is drawn into an sRGB image and encoded into it",
                 renderer.config.format
             );
             renderer = renderer.with_srgb_encode();
@@ -1766,14 +1767,18 @@ impl Renderer {
             return;
         }
         match self.msaa_counts.pick(requested) {
-            None => eprintln!(
-                "ponko: post.msaa takes 1, 2, 4 or 8 samples, not {requested}; keeping {}x",
+            None => ponko_base::say!(
+                Warn,
+                "post.msaa takes 1, 2, 4 or 8 samples, not {requested}; keeping {}x",
                 self.msaa
             ),
             Some(count) => {
                 let webgl = self.msaa_counts == MsaaCounts::SINGLE;
                 if count != requested && !webgl {
-                    eprintln!("ponko: this GPU can't do {requested}x multisampling here; using {count}x");
+                    ponko_base::say!(
+                        Warn,
+                        "this GPU can't do {requested}x multisampling here; using {count}x"
+                    );
                 }
                 // Off isn't possible any more once the 3D pass is made with
                 // it: the cheapest multisampling there is, until the next start.
@@ -2748,7 +2753,7 @@ impl Renderer {
         let key = (sizes.backing, sizes.panel, native_cap);
         if self.logged_window != Some(key) {
             self.logged_window = Some(key);
-            eprintln!("ponko: {sizes}");
+            ponko_base::say!(Info, "{sizes}");
         }
     }
 
@@ -3736,7 +3741,7 @@ impl Renderer {
                 self.configure_surface();
             }
             Err(e) => {
-                eprintln!("ponko: could not make the GPU surface again: {e}");
+                ponko_base::say!(Error, "could not make the GPU surface again: {e}");
                 self.released_surface = Some((window, instance, adapter, present_modes));
             }
         }
@@ -3956,6 +3961,7 @@ impl Renderer {
         if self.loss.is_lost() {
             return FrameStatus::Skipped;
         }
+        let _frame = super::shader_code::InFrame::enter();
         // HDR output: the display's peak and headroom, asked now and then,
         // and the HDR10 metadata that follows from them.
         if self.hdr.pass.is_some() {
@@ -4833,7 +4839,25 @@ impl Renderer {
         if let Some(capture) = self.generated_capture.take() {
             self.screenshot = Some(capture.read(&self.device));
         }
+        // What later frames will draw with, now that this one is done.
+        #[cfg(feature = "3d")]
+        if let Some(three) = &mut self.three {
+            three.build_ahead();
+        }
         status
+    }
+
+    /// Builds 3D pipelines ahead of the frames that draw with them, as in a
+    /// game (offscreen tests build them in the frame, else).
+    #[cfg(all(test, feature = "3d", feature = "gpu-tests"))]
+    pub(super) fn build_pipelines_ahead(&mut self) {
+        self.three().build_parts_off_frame(true);
+    }
+
+    /// Waits until everything the last frame's content can need is built.
+    #[cfg(all(test, feature = "3d", feature = "gpu-tests"))]
+    pub(super) fn finish_pipelines_ahead(&mut self) {
+        self.three().finish_ahead();
     }
 
     /// Hands the renderer the inspector's drawing for the next frame. A

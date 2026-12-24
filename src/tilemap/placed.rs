@@ -849,7 +849,7 @@ pub(crate) fn follow_maps(ctx: &mut Ctx) {
         let failed = made.err().map(|error| {
             let error = error.to_string();
             if said.as_ref() != Some(&error) {
-                eprintln!("{error}");
+                ponko_base::messages::say_plain(ponko_base::messages::Level::Error, Some(&file.path), &error);
             }
             (now, error)
         });

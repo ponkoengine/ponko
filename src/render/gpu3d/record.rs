@@ -498,6 +498,7 @@ impl Renderer3D {
         textures: &dyn TextureTable,
         timer: Option<&GpuTimer>,
     ) -> FrameBuffers {
+        let _frame = crate::render::shader_code::InFrame::enter();
         self.state_counters.take();
         self.see_through_counters.take();
         let Some(targets) = self.targets.as_ref().filter(|_| !self.too_many) else {
@@ -1894,11 +1895,12 @@ impl Renderer3D {
                 if kind == Kind::VelocityStill && !still_moves(shader, storage.is_some_and(|(b, _)| b.keeps_past())) {
                     continue;
                 }
-                // Crossfading instances dither in every pass (their
-                // pipelines are built the first time they're drawn, unless
-                // `warm_pipelines` built them while loading).
-                let variant = ShaderVariant::new(Sides::of(m.double_sided), Instancing::of(fading, storage.is_some()))
-                    .facing(mirrored);
+                // Crossfading instances dither in every pass, once their
+                // pipelines are built (see `shaders/ahead.rs`).
+                let variant = shader.drawable(
+                    ShaderVariant::new(Sides::of(m.double_sided), Instancing::of(fading, storage.is_some()))
+                        .facing(mirrored),
+                );
                 lookups += 1;
                 let Some(pipeline) = self.draw_pipeline(shader, *material, variant, kind, role) else {
                     continue;

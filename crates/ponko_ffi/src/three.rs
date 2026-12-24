@@ -4399,8 +4399,8 @@ pub unsafe extern "C" fn ponko_ctx_supports_decals(ctx: *mut PonkoCtx, out_suppo
     boundary(|| unsafe { ctx_access(ctx, |c| out(out_supported, c.gfx.supports_decals())) })
 }
 
-/// Build, now, the 3D pipeline variants frames would build the first time
-/// they draw them (Rust `Graphics::warm_render_pipelines`); call it at the end of
+/// Build, now, the 3D pipeline variants that are otherwise built in the
+/// background after loading (Rust `Graphics::warm_render_pipelines`); call it at the end of
 /// loading. Does nothing in headless runs.
 /// # Safety
 /// `ctx` null or live.
