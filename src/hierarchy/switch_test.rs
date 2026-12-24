@@ -147,7 +147,7 @@ fn particles_go_on_while_hidden_and_wait_while_disabled() {
         }),
     ));
     let live = |ctx: &mut Ctx| {
-        ctx.update_particles2d(0.1);
+        ctx.update_particles2d(crate::time::Passed::all(0.1));
         ctx.world.get::<d2::ParticleEmitter>(e).unwrap().live_count()
     };
     let first = live(&mut ctx);

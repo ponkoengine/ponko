@@ -10,7 +10,7 @@ use egui_wgpu::wgpu;
 use ponko::prelude::*;
 use serde_json::json;
 
-use crate::document::{Document, Entity};
+use crate::document::{Document, Entity, Id};
 use crate::options::Options;
 use crate::project::AssetKind;
 use crate::stage::{Gpu, Look, Place, Stage};
@@ -155,7 +155,7 @@ impl Studio {
                         fit_flat(&mut job.camera, Vec2::ZERO, map, size);
                         true
                     }
-                    None => fit(&mut job.camera, stage, &self.doc, size),
+                    None => fit(&mut job.camera, stage, self.doc.ids(), size),
                 };
                 if !seen {
                     return Some(Err("nothing in it can be seen".into()));
@@ -309,10 +309,10 @@ pub fn inside(assets: &Path, name: &str) -> Option<PathBuf> {
 /// A model with more corners than this is framed by its box.
 const EXACT: usize = 20_000;
 
-/// Points `camera` at everything in `doc` that is drawn; whether anything
+/// Points `camera` at everything of `ids` that is drawn; whether anything
 /// is.
-pub fn fit(camera: &mut Camera, stage: &Stage, doc: &Document, size: Vec2) -> bool {
-    let spots = || stage.shown(doc.ids().iter().copied());
+pub fn fit(camera: &mut Camera, stage: &Stage, ids: &[Id], size: Vec2) -> bool {
+    let spots = || stage.shown(ids.iter().copied());
     if camera.kind == Kind::Flat {
         let quads = spots().filter_map(|s| s.quad.as_ref()).map(|q| q.bounds());
         let Some([min, max]) = quads.reduce(|[a, b], [c, d]| [a.min(c), b.max(d)]) else {

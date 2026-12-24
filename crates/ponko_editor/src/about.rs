@@ -111,6 +111,7 @@ pub const ALL: &[About] = &[
     about("Vehicle3D", "Movement", Solid, "Drives on wheels; comes with a body and a collider", &["RigidBody3D", "Collider3D"]),
     about("MovingPlatform", "Movement", Any, "Goes along its points and back: a platform, a lift", &[]),
     about("SmoothMotion", "Movement", Any, "Moves smoothly when the game's code moves it", &[]),
+    about("RealTime", "Movement", Any, "Goes on while the game is paused: its animation, its particles", &[]),
     about("CameraTarget", "Movement", Any, "The camera follows it", &[]),
     about("AttachToJoint", "Movement", Solid, "Follows a joint of another entity: a sword in a hand", &[]),
     about("HeldItem", "Movement", Solid, "Stays before the camera: what the player holds", &["Model"]),

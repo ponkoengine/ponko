@@ -391,6 +391,34 @@ fn a_paused_bus_holds_its_sounds_where_they_are() {
 }
 
 #[test]
+fn the_games_pause_holds_sounds_but_not_music_and_not_the_menus() {
+    let (mut audio, out) = mixer();
+    let music = audio.bus("music");
+    let (rain, song, click) = (
+        sine(&mut audio, 400.0, 0.3, 2.0),
+        sine(&mut audio, 700.0, 0.3, 2.0),
+        sine(&mut audio, 1000.0, 0.3, 2.0),
+    );
+    let rain = audio.play_ex(rain, LOOP);
+    audio.play_on(song, LOOP, music, AudioEffects::default());
+    audio.follow_pause(false, Vec::new);
+    run(&mut audio, &out, 0.5);
+    // The frame that pauses plays a sound with it.
+    audio.play_ex(click, LOOP);
+    audio.follow_pause(true, Vec::new);
+    let at = audio.backend.voice_position(rain.0).unwrap();
+    run(&mut audio, &out, 0.1);
+    let paused = run(&mut audio, &out, 0.5);
+    assert!(amplitude(&paused, 400.0) < 0.01, "the world is silent");
+    assert!(amplitude(&paused, 700.0) > 0.25 && amplitude(&paused, 1000.0) > 0.25);
+    audio.follow_pause(false, Vec::new);
+    let resumed = run(&mut audio, &out, 0.2);
+    assert!(amplitude(&resumed, 400.0) > 0.25);
+    let moved = audio.backend.voice_position(rain.0).unwrap();
+    assert!((moved - at - 0.2).abs() < 0.05, "went on from {at}: {moved}");
+}
+
+#[test]
 fn only_the_loudest_voices_up_to_the_limit_are_heard() {
     let (mut audio, out) = mixer();
     audio.set_voice_limit(2);

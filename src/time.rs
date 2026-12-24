@@ -10,7 +10,8 @@
 //! **When to call it:** anywhere a system has `ctx`. Reads are valid in
 //! setup, simulation systems and frame systems; `dt()` follows the kind of
 //! system that is running, `frame_dt()` and `sim_dt()` say which one they
-//! mean. The controls take effect from the next frame.
+//! mean, and `game_dt()` is a frame's part of the game's clock: 0 while it is
+//! paused. The controls take effect from the next frame.
 //!
 //! **What it needs:** nothing. It works headless, without a window, GPU or
 //! audio device, and only borrows `ctx.time`, so it can be read while a
@@ -21,7 +22,7 @@
 
 use std::time::Duration;
 
-use ponko_ecs::Entity;
+use ponko_ecs::{Component, Entity};
 
 /// Longest frame delta the engine will accept, in seconds.
 ///
@@ -81,6 +82,9 @@ pub(crate) struct FrameTiming {
     pub fixed_steps: u32,
     /// How far (0..1) we are between the last fixed step and the next one.
     pub alpha: f32,
+    /// Seconds the game's clock goes on: `seconds` at the simulation's
+    /// speed, none while it is paused.
+    pub game: f64,
 }
 
 /// Turns variable frame deltas into a whole number of fixed steps per frame.
@@ -110,9 +114,11 @@ impl Clock {
         self.accumulator += dt * speed;
 
         let mut steps = (self.accumulator / self.fixed_dt).floor();
+        let mut game = dt * speed;
         if steps > f64::from(MAX_STEPS_PER_FRAME) {
             steps = f64::from(MAX_STEPS_PER_FRAME);
             self.accumulator = 0.0; // drop the backlog
+            game = steps * self.fixed_dt;
         } else {
             self.accumulator -= steps * self.fixed_dt;
         }
@@ -122,6 +128,7 @@ impl Clock {
             seconds: dt,
             fixed_steps: steps as u32,
             alpha: (self.accumulator / self.fixed_dt) as f32,
+            game,
         }
     }
 }
@@ -187,8 +194,85 @@ pub struct Time {
     timing: FrameTiming,
     fixed_dt: f32,
     elapsed: f64,
+    game: GameClock,
     frame: u64,
     fps: f32,
+}
+
+/// The game's clock as frames see it.
+#[derive(Debug, Clone, Copy, Default)]
+struct GameClock {
+    elapsed: f64,
+    /// How far it went on this frame.
+    dt: f64,
+    /// Seconds it is ahead of the simulation, whose ticks were dropped or
+    /// wait for other players: it stands until those are made up for.
+    ahead: f64,
+}
+
+impl GameClock {
+    fn begin_frame(&mut self, seconds: f64) {
+        let made_up = self.ahead.min(seconds);
+        self.ahead -= made_up;
+        self.dt = seconds - made_up;
+        self.elapsed += self.dt;
+    }
+
+    /// `seconds` of this frame's ticks don't run.
+    fn dropped(&mut self, seconds: f64) {
+        let back = self.dt.min(seconds);
+        self.dt -= back;
+        self.elapsed -= back;
+        self.ahead += seconds - back;
+    }
+}
+
+/// Goes on in real time while the game is paused or slowed down: the
+/// character in a pause menu, the glow on a level-up screen, a player who
+/// moves on in slow motion.
+///
+/// Whatever moves by itself in the world follows the game's clock
+/// ([`Time::game_dt`]) and stops with [`Time::pause`]. An entity with this
+/// component doesn't: its animation ([`Animator`](crate::anim::Animator),
+/// [`CharacterAnimator`](crate::anim::CharacterAnimator),
+/// [`Skeleton`](crate::skeleton2d::Skeleton),
+/// [`SpriteAnimator`](crate::sheet::SpriteAnimator),
+/// [`Animation`](crate::sheet::Animation),
+/// [`AnimatedTile`](crate::tilemap::AnimatedTile)), its particles, its trail
+/// and its [`AudioSource`](crate::d3::AudioSource) go on. It speaks for its
+/// entity alone, not for the children. Physics and simulation systems run in
+/// ticks, which a pause stops for everyone.
+///
+/// ```
+/// use ponko::prelude::*;
+/// # fn f(ctx: &mut Ctx, crab: SpriteSheet) {
+/// use ponko::sheet::Animation;
+/// let wave = Animation::new(crab, 0..6, 10.0);
+/// ctx.world.spawn((d2::Transform::at(vec2(80.0, 60.0)), crab.sprite(0), wave, RealTime));
+/// # }
+/// ```
+///
+/// Reflected as `RealTime`, so scenes, prefabs and saves can have it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Component, serde::Serialize, serde::Deserialize)]
+pub struct RealTime;
+
+/// How long what plays by itself goes on.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Passed {
+    pub game: f32,
+    pub real: f32,
+}
+
+impl Passed {
+    /// The same for everything.
+    pub(crate) fn all(dt: f32) -> Self {
+        Self { game: dt, real: dt }
+    }
+
+    /// Seconds for an entity that has `real`, or hasn't.
+    pub(crate) fn of(self, real: Option<&RealTime>) -> f32 {
+        if real.is_some() { self.real } else { self.game }
+    }
 }
 
 impl Time {
@@ -211,9 +295,11 @@ impl Time {
                 seconds: 0.0,
                 fixed_steps: 0,
                 alpha: 0.0,
+                game: 0.0,
             },
             fixed_dt: fixed_dt as f32,
             elapsed: 0.0,
+            game: GameClock::default(),
             frame: 0,
             fps: 0.0,
         }
@@ -223,6 +309,7 @@ impl Time {
     pub(crate) fn begin_frame(&mut self, timing: FrameTiming) {
         self.timing = timing;
         self.elapsed += timing.seconds;
+        self.game.begin_frame(timing.game);
         self.frame += 1;
         if timing.dt > 0.0 {
             let instant = 1.0 / timing.dt;
@@ -247,6 +334,8 @@ impl Time {
 
     /// Engine side: how many of the frame's steps ran, when some couldn't.
     pub(crate) fn set_fixed_steps(&mut self, ran: u32) {
+        let dropped = self.timing.fixed_steps.saturating_sub(ran);
+        self.game.dropped(f64::from(dropped) * self.sim.step);
         self.timing.fixed_steps = ran;
     }
 
@@ -354,6 +443,60 @@ impl Time {
     #[must_use]
     pub fn frame_dt(&self) -> f32 {
         self.timing.dt
+    }
+
+    /// Seconds the game's clock went on in this frame: the frame's time at
+    /// the game's [`speed`](Self::speed), 0 while it is
+    /// [paused](Self::pause), and as smooth as the display. For what a frame
+    /// system moves in the world: a sway, a flicker, a bar over a head. What
+    /// belongs to a menu goes by [`frame_dt`](Self::frame_dt).
+    ///
+    /// The engine's own animations, particles, water and shaders go by it,
+    /// unless an entity has [`RealTime`]. Inside a simulation system it is
+    /// [`sim_dt`](Self::sim_dt).
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # #[derive(Component)] struct Lamp { swing: f32 }
+    /// fn swing(ctx: &mut Ctx) {
+    ///     let dt = ctx.time.game_dt(); // hangs still during a pause
+    ///     ctx.world.query::<(&mut Lamp, &mut d2::Transform)>().for_each(|(lamp, t)| {
+    ///         lamp.swing += dt;
+    ///         t.rotation = (lamp.swing * 2.0).sin() * 0.2;
+    ///     });
+    /// }
+    /// ```
+    #[must_use]
+    pub fn game_dt(&self) -> f32 {
+        if self.in_sim {
+            self.sim_dt()
+        } else {
+            self.game.dt as f32
+        }
+    }
+
+    /// Seconds the game has run, without the pauses and at its speed: the
+    /// sum of every frame's [`game_dt`](Self::game_dt). It is what 3D
+    /// shaders read as `frame.time.x`. To count seconds in a simulation
+    /// system, use [`sim_time`](Self::sim_time).
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx, lamp: &mut d2::PointLight) {
+    /// lamp.intensity = 1.0 + 0.1 * (ctx.time.game_time() * 9.0).sin() as f32;
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn game_time(&self) -> f64 {
+        self.game.elapsed
+    }
+
+    /// What animations and particles go on by now.
+    pub(crate) fn passed(&self) -> Passed {
+        Passed {
+            game: self.game_dt(),
+            real: self.dt(),
+        }
     }
 
     /// Simulated seconds one run of the current simulation system covers:
@@ -522,7 +665,13 @@ impl Time {
         self.sim.held = held;
     }
 
-    /// Stops simulation systems from running (frame systems and drawing go on).
+    /// Pauses the game's clock: simulation systems and physics stop, and so
+    /// does all that moves by itself in the world, such as animations,
+    /// particles, water and shaders. Frame systems and drawing go on, and
+    /// with them menus, music and the camera. Sounds that play are held, and
+    /// ones started during the pause are heard. See [`RealTime`] for an
+    /// entity that goes on, and
+    /// [the guide](https://ponko.dev/guide/sim-clock.html#what-a-pause-stops).
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -599,8 +748,10 @@ impl Time {
         self.sim.pending_steps = self.sim.pending_steps.saturating_add(ticks);
     }
 
-    /// Sets how fast simulated time runs: `1.0` real time, `4.0` four times
-    /// as fast, `0.5` half speed. Ticks stay the same length (the fixed step),
+    /// Sets how fast the game's clock runs: `1.0` real time, `4.0` four times
+    /// as fast, `0.5` half speed. Animations, particles and the rest of the
+    /// world that moves by itself go along
+    /// ([`game_dt`](Self::game_dt)); sounds keep their pitch. Ticks stay the same length (the fixed step),
     /// so results don't depend on speed; only how many ticks run per frame
     /// changes. If the simulation can't keep up, it runs slower than asked,
     /// within [`Game::max_sim_time_per_frame`](crate::game::Game::max_sim_time_per_frame).
@@ -837,7 +988,46 @@ mod tests {
             seconds: f64::from(dt),
             fixed_steps: 1,
             alpha: 0.5,
+            game: f64::from(dt),
         }
+    }
+
+    #[test]
+    fn the_games_clock_follows_the_speed_and_stands_in_a_pause() {
+        let mut clock = Clock::new(60);
+        let mut time = Time::new(clock.fixed_dt());
+        let mut run = |time: &mut Time, seconds: f64| {
+            let before = time.game_time();
+            for _ in 0..(seconds * 144.0) as u32 {
+                let timing = clock.advance(1.0 / 144.0, time.effective_sim_speed());
+                time.begin_frame(timing);
+            }
+            time.game_time() - before
+        };
+        assert!((run(&mut time, 1.0) - 1.0).abs() < 1e-6);
+        time.set_speed(0.25);
+        assert!((run(&mut time, 1.0) - 0.25).abs() < 1e-6);
+        assert!(
+            (time.game_dt() - 0.25 / 144.0).abs() < 1e-6,
+            "smooth: a part in every frame"
+        );
+        time.pause();
+        assert_eq!(run(&mut time, 1.0), 0.0);
+        assert_eq!((time.game_dt(), time.frame_dt()), (0.0, 1.0 / 144.0));
+    }
+
+    #[test]
+    fn the_games_clock_waits_with_a_simulation_that_waits() {
+        let mut clock = Clock::new(60);
+        let mut time = Time::new(clock.fixed_dt());
+        let mut before = 0.0;
+        for _ in 0..288 {
+            time.begin_frame(clock.advance(1.0 / 144.0, 1.0));
+            time.set_fixed_steps(0);
+            assert!(time.game_time() >= before, "never back");
+            before = time.game_time();
+        }
+        assert!(before <= 1.0 / 60.0 + 1e-6, "a tick ahead at most: {before}");
     }
 
     #[test]

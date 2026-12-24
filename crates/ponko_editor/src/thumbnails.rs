@@ -279,6 +279,11 @@ impl Thumbnails {
             if !matches!(self.list.get(name), Some(Entry::Making)) {
                 self.list.remove(name);
             }
+            if crate::index::is_gltf(name) {
+                let of_it = |entry: &str| entry != name && crate::pieces::file(entry) == name;
+                self.list
+                    .retain(|entry, now| !of_it(entry) || matches!(now, Entry::Making));
+            }
         }
         if any {
             self.studio.start_over();
@@ -302,11 +307,22 @@ fn used_since(entry: &Entry, frame: u64) -> bool {
 fn kept_file(project: &Project, name: &str, kind: AssetKind, mode: theme::Mode) -> Option<PathBuf> {
     let asset = project.asset(name)?;
     let mut key = format!("{VERSION} {name} {} {:?}", asset.size, asset.changed);
+    // What is said of a file beside it, or of all files of its folder.
+    let said = |key: &mut String, name: &str| {
+        let folders = name.match_indices('/').map(|(at, _)| &name[..=at]);
+        for folder in [""].into_iter().chain(folders) {
+            if let Some(file) = project.asset(&format!("{folder}{}", ponko::import::FILE)) {
+                key.push_str(&format!(" {} {:?}", file.size, file.changed));
+            }
+        }
+    };
+    said(&mut key, name);
     if is_drawn(name, kind) || kind == AssetKind::Terrain {
         key.push_str(&format!(" {mode:?}"));
         for part in project.index.made_of(name) {
             if let Some(part) = project.asset(&part) {
                 key.push_str(&format!(" {} {} {:?}", part.name, part.size, part.changed));
+                said(&mut key, &part.name);
             }
         }
     }

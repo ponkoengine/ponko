@@ -19,11 +19,12 @@ use crate::camera::Rect;
 use crate::ctx::Ctx;
 use crate::ecs::Sprite;
 use crate::texture::Texture;
+use crate::time::{Passed, RealTime};
 use ponko_ecs::Component;
 
 mod clips;
 
-pub(crate) use clips::{Clip, ClipSet, Images, Place, Step, dress, find, time_at};
+pub(crate) use clips::{Clip, ClipSet, Cut, Images, Place, Step, dress, find, time_at};
 pub use clips::{SpriteAnimator, SpriteClips, SpriteEvent};
 
 /// A texture cut into equal frames on a grid, numbered left to right, top
@@ -236,21 +237,21 @@ impl Animation {
 /// The system behind [`systems::animate_sprites`](crate::systems::animate_sprites); it keeps
 /// this path for its name (`ponko::sheet::animate_sprites`).
 pub(crate) fn animate_sprites(ctx: &mut Ctx) {
-    let dt = ctx.time.dt();
-    advance_sprites(ctx, dt);
+    let passed = ctx.time.passed();
+    advance_sprites(ctx, passed);
     crate::tilemap::animate_tile_objects(ctx);
 }
 
-/// Plays every [`Animation`] and [`SpriteAnimator`] for `dt` seconds.
-pub(crate) fn advance_sprites(ctx: &mut Ctx, dt: f32) {
+/// Plays every [`Animation`] and [`SpriteAnimator`] for the time that passed.
+pub(crate) fn advance_sprites(ctx: &mut Ctx, passed: Passed) {
     ctx.world
-        .query::<(&mut Animation, &mut Sprite)>()
-        .par_for_each(|(a, s)| {
-            a.advance(dt);
+        .query::<(&mut Animation, &mut Sprite, Option<&RealTime>)>()
+        .par_for_each(|(a, s, real)| {
+            a.advance(passed.of(real));
             s.texture = a.sheet.texture;
             s.region = Some(a.sheet.frame(a.current_frame()));
         });
-    clips::play(ctx, dt);
+    clips::play(ctx, passed);
 }
 
 #[cfg(test)]

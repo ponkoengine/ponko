@@ -621,7 +621,10 @@ pub unsafe extern "C" fn ponko_ctx_quit_requested(ctx: *mut PonkoCtx, out_reques
     // SAFETY: forwarded caller contract.
     boundary(|| unsafe { ctx_access(ctx, |c| out(out_requested, c.quit_requested())) })
 }
-/// Pauses the simulation (frame systems keep running).
+/// Pauses the game (Rust `Time::pause`): simulation systems and physics
+/// stop, and so do animations, particles, water, shaders and the sounds that
+/// play. Frame systems, menus, music and the camera go on. See
+/// `ponko_world_set_real_time` for an entity that goes on.
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_pause(std::ptr::null_mut()) } as u32, 1);
 /// ```
@@ -690,6 +693,20 @@ pub unsafe extern "C" fn ponko_ctx_set_sim_speed(ctx: *mut PonkoCtx, speed: f32)
             Ok(())
         })
     })
+}
+/// Seconds the game's clock went on in this frame (Rust `Time::game_dt`):
+/// the frame's time at the simulation's speed, 0 while it is paused. For
+/// what a frame system moves in the world; menus go by `ponko_ctx_dt`. In a
+/// simulation system it is the fixed step.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_game_dt(std::ptr::null_mut(), std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` must be null or live; pointer arguments must be valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_game_dt(ctx: *mut PonkoCtx, out_seconds: *mut f32) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe { ctx_access(ctx, |c| out(out_seconds, c.time.game_dt())) })
 }
 /// Current simulation speed.
 /// ```
