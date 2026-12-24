@@ -262,7 +262,7 @@ fn surface(s: Surface) -> Surface {
 /// Solid blends keep the uncut half (alpha 1); transparent shows it at 0.3.
 fn material(shader: Shader, blend: Blend, double_sided: bool) -> MaterialDesc {
     let alpha = if blend == Blend::Transparent { 0.3 } else { 1.0 };
-    MaterialDesc {
+    literal!(MaterialDesc {
         custom: [Vec4::ZERO, vec4(alpha, 0.0, 0.0, 0.0), Vec4::ZERO, Vec4::ZERO],
         color: Color::rgb(0.0, 0.0, 0.0),
         emissive: Color::WHITE,
@@ -271,7 +271,7 @@ fn material(shader: Shader, blend: Blend, double_sided: bool) -> MaterialDesc {
         double_sided,
         shader: Some(shader),
         ..Default::default()
-    }
+    })
 }
 
 /// How many pixels are lit (any channel above 12).
@@ -503,14 +503,14 @@ fn lit_and_unlit_features_render_on_skinned_and_instanced_geometry() {
                     let source = include_str!("../../tests/fixtures/shaders/material-unlit.wgsl")
                         .replace("out.unlit = true;", &format!("out.unlit = {unlit};"));
                     let shader = rig.shader(&source);
-                    let desc = MaterialDesc {
+                    let desc = literal!(MaterialDesc {
                         color: Color::rgba(1.0, 1.0, 1.0, if blend == Blend::Transparent { 0.3 } else { 1.0 }),
                         blend,
                         double_sided,
                         shader: Some(shader),
                         roughness: 1.0,
                         ..Default::default()
-                    };
+                    });
                     let mut data = MeshData::plane(1.0);
                     let skeleton = Skeleton::new(vec![SkeletonJoint::new("root", None)]);
                     let material = rig.ctx.gfx.create_material(desc);
@@ -533,10 +533,10 @@ fn lit_and_unlit_features_render_on_skinned_and_instanced_geometry() {
                         let b = rig.ctx.gfx.create_instance_batch(
                             mesh,
                             &[Mat4::from_scale(Vec3::splat(40.0))],
-                            crate::three::InstanceBatchOptions {
+                            literal!(crate::three::InstanceBatchOptions {
                                 culling: crate::three::BatchCulling::PreferGpu,
                                 ..Default::default()
-                            },
+                            }),
                         );
                         rig.renderer.set_instance_batch(
                             &rig.device,

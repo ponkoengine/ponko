@@ -23,11 +23,11 @@ fn tinted(rig: &mut BatchRig, alpha: f32) -> MaterialDesc {
     let name = format!("see-through tinted {alpha}");
     let shader = rig.ctx.gfx.create_shader(&name, &source);
     rig.renderer.create_shader(&rig.gpu.device, &name, &source).unwrap();
-    MaterialDesc {
+    literal!(MaterialDesc {
         shader: Some(shader),
         blend: Blend::Transparent,
         ..Default::default()
-    }
+    })
 }
 
 /// A rig with no sky, sun or effects, looking down -z from the origin.
@@ -146,7 +146,7 @@ fn puff(at: Vec3, size: f32, color: Color) -> (Transform3D, ParticleEmitter3D) {
 }
 
 fn puff_blended(at: Vec3, size: f32, color: Color, blend: ParticleBlend3D) -> (Transform3D, ParticleEmitter3D) {
-    let settings = ParticleSettings3D {
+    let settings = literal!(ParticleSettings3D {
         rate: 0.0,
         speed: (0.0, 0.0),
         gravity: Vec3::ZERO,
@@ -156,7 +156,7 @@ fn puff_blended(at: Vec3, size: f32, color: Color, blend: ParticleBlend3D) -> (T
         softness: 0.0,
         color_over_life: ParticleGradient::new(vec![(0.0, color)]),
         ..Default::default()
-    };
+    });
     (
         Transform3D::default(),
         ParticleEmitter3D::at_points_for_test(settings, &[at]),
@@ -183,10 +183,10 @@ fn particles_are_drawn_between_the_instances_of_a_see_through_batch() {
         shadows: false,
     };
     let at = |z: f32| Mat4::from_scale_rotation_translation(vec3(30.0, 30.0, 0.05), Quat::IDENTITY, vec3(0.0, 0.0, -z));
-    let options = InstanceBatchOptions {
+    let options = literal!(InstanceBatchOptions {
         cast_shadows: false,
         ..Default::default()
-    };
+    });
     // Near first: the batch's own order is not the drawn one.
     rig.batch_levels(
         &[level],
@@ -270,10 +270,10 @@ fn see_through_models_of_one_mesh_are_drawn_together_where_none_covers_another()
     let meshes: Vec<Mesh> = [0.9, 0.95, 1.0]
         .iter()
         .map(|&v| {
-            let desc = MaterialDesc {
+            let desc = literal!(MaterialDesc {
                 color: Color::rgb(v, v, v),
                 ..glass
-            };
+            });
             rig.mesh(&MeshData::cube(0.3), desc)
         })
         .collect();
@@ -377,10 +377,10 @@ fn tighter_screen_rectangles_group_more_models_near_the_edges_and_in_a_cluster()
     let meshes: Vec<Mesh> = [0.9, 0.95, 1.0]
         .iter()
         .map(|&v| {
-            let desc = MaterialDesc {
+            let desc = literal!(MaterialDesc {
                 color: Color::rgb(v, v, v),
                 ..glass
-            };
+            });
             rig.mesh(&MeshData::cube(1.0), desc)
         })
         .collect();

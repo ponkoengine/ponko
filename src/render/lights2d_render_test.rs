@@ -75,8 +75,11 @@ impl Rig {
             bind_group_layouts: &[Some(&camera_layout), Some(&texture_layout)],
             immediate_size: 0,
         });
-        let shader =
-            crate::render::shader_code::ShaderCode::new(&device, Some("sprite.wgsl"), include_str!("sprite.wgsl"));
+        let shader = crate::render::shader_code::ShaderCode::new(
+            &device,
+            Some("sprite.wgsl"),
+            include_str!("../../crates/ponko_render/src/render/sprite.wgsl"),
+        );
         let pipeline = sprite_pipeline(&device, &layout, &shader, FORMAT);
         let looks = SpritePipelines::new(&device, &queue, &shader, &layout, &camera_layout, &texture_layout);
         let lights = Lights2D::new(&device, &queue, FORMAT, &camera_layout, &texture_layout);
@@ -194,7 +197,7 @@ impl Rig {
                 min: Vec2::ZERO,
                 max: Vec2::splat(SIZE as f32),
             };
-            frame.collect(world, [view], ambient);
+            frame.collect(world, [view], ambient, crate::light2d::map_shadows);
         }
         if frame.on {
             self.lights.prepare(

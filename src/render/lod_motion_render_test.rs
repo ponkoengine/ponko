@@ -180,12 +180,12 @@ impl Rig {
 
 /// A material that shows as a flat `color`, whatever the light.
 fn glowing(color: Color) -> MaterialDesc {
-    MaterialDesc {
+    literal!(MaterialDesc {
         color: Color::rgb(0.0, 0.0, 0.0),
         emissive: color,
         roughness: 1.0,
         ..Default::default()
-    }
+    })
 }
 
 /// Two joints: a base, and a top 1 up.
@@ -694,10 +694,10 @@ fn field(rig: &mut BatchRig, how: Field) -> LodGroup {
             }
         }
         Field::Batch { culling, bias } => {
-            let settings = LodSettings {
+            let settings = literal!(LodSettings {
                 bias,
                 ..rig.ctx.scene3d.lod
-            };
+            });
             let levels = group
                 .instance_levels(1.0, rig.ctx.scene3d.camera.fov_y, &settings)
                 .expect("a plain group");
@@ -705,11 +705,11 @@ fn field(rig: &mut BatchRig, how: Field) -> LodGroup {
                 &levels,
                 &transforms,
                 &[],
-                InstanceBatchOptions {
+                literal!(InstanceBatchOptions {
                     culling,
                     cell_size: 6.0,
                     ..Default::default()
-                },
+                }),
             );
         }
     }
@@ -833,10 +833,10 @@ fn auto_keeps_a_batch_of_lod_levels_on_the_cpu_at_any_size() {
         .map(|i| Mat4::from_translation(vec3((i % 512) as f32 * 0.5 - 128.0, 0.0, -((i / 512) as f32) * 0.5)))
         .collect();
     let route = |rig: &mut BatchRig, levels: &[InstanceLevel], culling| {
-        let options = InstanceBatchOptions {
+        let options = literal!(InstanceBatchOptions {
             culling,
             ..Default::default()
-        };
+        });
         let batch = rig.batch_levels(levels, &transforms, &[], options);
         let route = rig.renderer.batch_route(batch.id).unwrap();
         rig.free(batch);

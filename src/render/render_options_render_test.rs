@@ -17,11 +17,11 @@ use crate::render::{AmbientOcclusion, AntiAliasing, MaterialDesc, MeshData, Mode
 
 /// A material that glows `color` whatever the light.
 fn glow(color: Color) -> MaterialDesc {
-    MaterialDesc {
+    literal!(MaterialDesc {
         color: Color::BLACK,
         emissive: color,
         ..Default::default()
-    }
+    })
 }
 
 /// A rig with nothing else in the post chain (no bloom, no antialiasing),
@@ -87,12 +87,12 @@ fn anisotropic_filtering_sharpens_a_slanted_ground() {
         .unwrap();
     let ground = rig.mesh(
         &MeshData::plane(1.0),
-        MaterialDesc {
+        literal!(MaterialDesc {
             color: Color::WHITE,
             texture: Some(texture),
             shader: Some(shader),
             ..Default::default()
-        },
+        }),
     );
     rig.ctx.world.spawn((
         Transform3D {

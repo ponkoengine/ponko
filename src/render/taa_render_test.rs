@@ -50,13 +50,13 @@ impl Rig {
         // Boxed: a test that holds two rigs by value comes close to a test
         // thread's 2 MiB stack.
         let mut ctx = Box::new(Ctx::new(1.0 / 60.0, Vec2::new(size as f32, size as f32)));
-        let glow = MaterialDesc {
+        let glow = literal!(MaterialDesc {
             color: Color::BLACK,
             // Smooth: reflections run where a test turns them on.
             roughness: 0.3,
             emissive: Color::WHITE,
             ..Default::default()
-        };
+        });
         let material = ctx.gfx.create_material(glow);
         let cube_data = MeshData::cube(1.0);
         let cube = ctx.gfx.create_mesh(&cube_data, material);
@@ -346,14 +346,14 @@ impl Rig {
         if self.device.limits().max_storage_buffers_per_shader_stage == 0 {
             return None;
         }
-        let glow = MaterialDesc {
+        let glow = literal!(MaterialDesc {
             color: Color::BLACK,
             // Smooth: reflections run where a test turns them on.
             roughness: 0.3,
             emissive: Color::WHITE,
             shader: Some(self.ctx.gfx.create_shader("offsets", OFFSETS)),
             ..Default::default()
-        };
+        });
         self.renderer.create_shader(&self.device, "offsets", OFFSETS).unwrap();
         let material = self.ctx.gfx.create_material(glow);
         let data = MeshData::cube(1.0);
@@ -1063,11 +1063,11 @@ fn repeated_toggles_and_shader_hot_reload_leave_no_stale_history_or_invalid_bind
     const DIM: &str = "fn surface(s: Surface) -> Surface { var o = s; o.emissive = vec3<f32>(0.0); return o; }";
     checked(&mut rig, |rig| {
         let shader = rig.renderer.create_shader(&rig.device, "history.wgsl", LIGHT).unwrap();
-        let mut desc = GpuMaterialDesc::new(&MaterialDesc {
+        let mut desc = GpuMaterialDesc::new(&literal!(MaterialDesc {
             color: Color::BLACK,
             emissive: Color::WHITE,
             ..Default::default()
-        });
+        }));
         desc.shader = shader;
         rig.renderer
             .update_material(&rig.device, &rig.queue, 0, &desc, &rig.textures);
@@ -1214,11 +1214,11 @@ fn runtime_sample_changes_rebuild_main_and_target_camera_attachments_without_his
                 "fn surface(s: Surface) -> Surface { var o = s; o.emissive = vec3<f32>(1.0, 0.0, 0.0); return o; }",
             )
             .unwrap();
-        let mut desc = GpuMaterialDesc::new(&MaterialDesc {
+        let mut desc = GpuMaterialDesc::new(&literal!(MaterialDesc {
             color: Color::BLACK,
             emissive: Color::WHITE,
             ..Default::default()
-        });
+        }));
         desc.shader = shader;
         rig.renderer
             .update_material(&rig.device, &rig.queue, 0, &desc, &rig.textures);

@@ -351,7 +351,7 @@ write no timestamps: Metal skips such a pass. It is then listed as not
 timed for that frame. The frame's GPU time still covers everything that
 ran. The engine's offscreen GPU test of a compute pass
 (`a_compute_pass_with_real_work_gets_a_time_within_the_frame` in
-`src/render/timer.rs`) has run on Metal; the other rows follow from what
+`crates/ponko_render/src/render/timer.rs`) has run on Metal; the other rows follow from what
 the graphics library supports there and are checked when that test runs on
 those machines.
 
@@ -390,7 +390,7 @@ asking for a 33rd loses the device that asked. (Measured on an Apple M4
 Max with wgpu 30: sets of 8, 64, 384 and 4,096 queries all fail at the
 33rd. Apple's documentation names no number; the ignored test
 `metal_allows_32_timestamp_query_sets_per_process_of_any_size` in
-`src/render/query_sets.rs` repeats the measurement.) The number of queries
+`crates/ponko_render/src/render/query_sets.rs` repeats the measurement.) The number of queries
 in a set doesn't count, so the engine keeps few sets rather than small
 ones.
 
@@ -415,7 +415,7 @@ after their timers were dropped, which the count before left out (with
 the engine's 28 taken, that passes the 32 and loses a device). Counted
 until freed, no timer was refused and no device lost
 (`a_quick_drop_and_create_cycle_never_holds_more_sets_than_it_counts` in
-`src/render/query_sets.rs`). When the budget is full, the device asking
+`crates/ponko_render/src/render/query_sets.rs`). When the budget is full, the device asking
 for a set is polled once first, which frees its own dropped sets whose
 work is done; a game never waits for one.
 

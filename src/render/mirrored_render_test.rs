@@ -124,11 +124,11 @@ impl Stage {
         let bumps = ctx.gfx.create_texture(16, 16, &bumps);
         let plain = MaterialDesc::color(Color::rgb(0.9, 0.5, 0.3)).with_texture(holes);
         // Draws its front faces only, by the stencil test.
-        let fronts = Stencil {
+        let fronts = literal!(Stencil {
             front: StencilFace::test(StencilCompare::Always),
             back: StencilFace::test(StencilCompare::Never),
             ..Stencil::default()
-        };
+        });
         let mut materials = Vec::new();
         for (name, desc) in [
             ("one-sided", plain),

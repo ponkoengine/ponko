@@ -39,11 +39,11 @@ fn cube(ctx: &mut Ctx, size: f32, desc: MaterialDesc) -> Mesh {
 }
 
 fn glowing(r: f32, g: f32, b: f32) -> MaterialDesc {
-    MaterialDesc {
+    literal!(MaterialDesc {
         emissive: Color::rgb(r, g, b),
         roughness: 0.2,
         ..MaterialDesc::color(Color::BLACK)
-    }
+    })
 }
 
 /// Two levels that fade into each other between 30% and 65% of the screen.
@@ -73,26 +73,26 @@ fn everything() -> Option<Ctx> {
     let marked = cube(&mut ctx, 0.8, glowing(0.7, 0.7, 0.0).with_stencil(Stencil::mark(1)));
     ctx.world
         .spawn((crate::d3::Transform::at(vec3(1.5, 0.0, 0.0)), Model::new(marked)));
-    let glass = MaterialDesc {
+    let glass = literal!(MaterialDesc {
         double_sided: true,
         blend: crate::render::Blend::Transparent,
         ..MaterialDesc::color(Color::rgba(0.2, 0.6, 0.9, 0.5))
-    };
+    });
     let glass = cube(&mut ctx, 0.8, glass);
     ctx.world
         .spawn((crate::d3::Transform::at(vec3(0.0, 1.2, 0.0)), Model::new(glass)));
     let shader = ctx.gfx.create_shader("paint", PAINT);
-    let paint = MaterialDesc {
+    let paint = literal!(MaterialDesc {
         shader: Some(shader),
         ..MaterialDesc::color(Color::WHITE)
-    };
+    });
     for (culling, y) in [(BatchCulling::PreferGpu, -1.1), (BatchCulling::PreferCpu, -1.6)] {
         let block = cube(&mut ctx, 0.4, paint);
         let row = [-1.0, 0.0, 1.0].map(|x| Mat4::from_translation(vec3(x, y, 0.0)));
-        let options = InstanceBatchOptions {
+        let options = literal!(InstanceBatchOptions {
             culling,
             ..Default::default()
-        };
+        });
         let batch = ctx.gfx.create_instance_batch(block, &row, options);
         assert!(ctx.gfx.set_instance_custom(batch, 0, &[Vec4::X, Vec4::Y, Vec4::ONE]));
     }
@@ -102,10 +102,10 @@ fn everything() -> Option<Ctx> {
         let spread = cube(
             &mut ctx,
             0.3,
-            MaterialDesc {
+            literal!(MaterialDesc {
                 shader: Some(shader),
                 ..glowing(0.6, 0.0, 0.6)
-            },
+            }),
         );
         let places = ctx
             .gfx

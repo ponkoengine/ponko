@@ -12,7 +12,7 @@
 # C can't reach the field: it needs a row `<Name>::<field>` in the "Still
 # Rust-only" table of book/src/c-cpp.md.
 
-struct Post Post src/three/post.rs PonkoPost,PonkoPostEx
+struct Post Post crates/ponko_render/src/three/post.rs PonkoPost,PonkoPostEx
 Post.ambient_occlusion      ao_enabled              # AmbientOcclusion's fields are the ao_* fields
 Post.split_toning           split_toning_shadows    # SplitToning's fields are the split_toning_* fields
 Post.depth_of_field         dof_enabled             # DepthOfField's fields are the dof_* fields
@@ -23,25 +23,25 @@ Post.film_grain_response    -                       # not bound yet: as film_gra
 Post.anisotropic_filtering  ponko_ctx_set_graphics_quality # a field of PonkoGraphicsQuality
 Post.cloud_quality          ponko_ctx_set_graphics_quality # same
 
-struct AmbientOcclusion AmbientOcclusion src/three/post.rs PonkoPost
+struct AmbientOcclusion AmbientOcclusion crates/ponko_render/src/three/post.rs PonkoPost
 AmbientOcclusion.enabled    ao_enabled              # prefixed in the flat C struct
 AmbientOcclusion.radius     ao_radius               # same
 AmbientOcclusion.intensity  ao_intensity            # same
 AmbientOcclusion.slices     ao_slices               # same
 AmbientOcclusion.steps      ao_steps                # same
 
-struct SplitToning SplitToning src/three/post.rs PonkoPostEx
+struct SplitToning SplitToning crates/ponko_render/src/three/post.rs PonkoPostEx
 SplitToning.shadows         split_toning_shadows    # prefixed in the flat C struct
 SplitToning.highlights      split_toning_highlights # same
 SplitToning.balance         split_toning_balance    # same
 
-struct DepthOfField DepthOfField src/three/post.rs PonkoPostEx
+struct DepthOfField DepthOfField crates/ponko_render/src/three/post.rs PonkoPostEx
 DepthOfField.enabled        dof_enabled             # prefixed in the flat C struct
 DepthOfField.focus_distance dof_focus_distance      # same
 DepthOfField.focus_range    dof_focus_range         # same
 DepthOfField.blur           dof_blur                # same
 
-struct AutoExposure AutoExposure src/three/post.rs PonkoPostEx
+struct AutoExposure AutoExposure crates/ponko_render/src/three/post.rs PonkoPostEx
 AutoExposure.enabled        auto_exposure           # prefixed in the flat C struct
 AutoExposure.min            auto_exposure_min       # same
 AutoExposure.max            auto_exposure_max       # same
@@ -51,12 +51,12 @@ AutoExposure.darken_speed   auto_exposure_darken_speed # same
 AutoExposure.center_weight  auto_exposure_center_weight # same
 AutoExposure.mask           auto_exposure_mask      # with auto_exposure_has_mask
 
-struct AutoExposureResponse AutoExposureResponse src/three/post.rs PonkoPostEx
+struct AutoExposureResponse AutoExposureResponse crates/ponko_render/src/three/post.rs PonkoPostEx
 AutoExposureResponse.neutral_band auto_exposure_neutral_band # prefixed in the flat C struct (version 6)
 AutoExposureResponse.correction   auto_exposure_correction   # same
 AutoExposureResponse.proportional auto_exposure_proportional # same
 
-struct ParticleSettings ParticleSettings3D src/three/particles.rs PonkoParticleSettings3D,PonkoParticleSettings3DEx
+struct ParticleSettings ParticleSettings3D crates/ponko_render/src/three/particles.rs PonkoParticleSettings3D,PonkoParticleSettings3DEx
 ParticleSettings.lifetime         lifetime_min           # a range is a _min and a _max field
 ParticleSettings.speed            speed_min              # same
 ParticleSettings.size             size_min               # same
@@ -74,12 +74,12 @@ ParticleSettings.stretch          ponko_ctx_play_effect_file3d # same
 ParticleSettings.colors           ponko_ctx_play_effect_file3d # same
 ParticleSettings.mesh             ponko_ctx_play_effect_file3d # same
 
-struct Camera Camera3D src/three/mod.rs PonkoCamera3D,PonkoCamera3DEx
+struct Camera Camera3D crates/ponko_render/src/three/mod.rs PonkoCamera3D,PonkoCamera3DEx
 Camera.near                near_plane              # windows.h defines `near` and `far` as macros
 Camera.far                 far_plane               # as near_plane
 Camera.rect                ponko_ctx_set_camera3d_view  # PonkoView3D.rect, with the camera and its layers
 Camera.layers              ponko_ctx_set_camera3d_view  # PonkoView3D.layers
-struct TargetCamera TargetCamera src/three/target.rs PonkoTargetCamera,PonkoTargetCameraEx
+struct TargetCamera TargetCamera crates/ponko_render/src/three/target.rs PonkoTargetCamera,PonkoTargetCameraEx
 TargetCamera.clip_plane           has_clip_plane         # has_clip_plane and the four numbers of clip_plane
 TargetCamera.cull_box             has_cull_box           # has_cull_box, cull_box_min and cull_box_max (version 3)
 TargetCamera.clear                has_clear              # has_clear and clear (version 3)
@@ -93,19 +93,19 @@ struct Icon Icon src/three/icon.rs PonkoIcon
 Icon.materials                    ponko_ctx_render_icon  # the parts and materials arguments
 Icon.parts                        -                      # not bound yet: C icons draw one mesh
 
-struct Lighting Lighting src/three/mod.rs PonkoLighting,PonkoLightingEx
+struct Lighting Lighting crates/ponko_render/src/three/mod.rs PonkoLighting,PonkoLightingEx
 Lighting.gi                       gi_enabled             # GlobalIllumination's fields are the gi_* fields
 Lighting.shadow_lag               -                      # not bound yet: C far cascades are exact, the default
 Lighting.shadow_splits            -                      # not bound yet: C cascades take the default spacing
 
-struct GlobalIllumination GlobalIllumination src/three/gi.rs PonkoLighting
+struct GlobalIllumination GlobalIllumination crates/ponko_render/src/three/gi.rs PonkoLighting
 GlobalIllumination.enabled          gi_enabled           # prefixed in the flat C struct
 GlobalIllumination.extent           gi_extent            # same
 GlobalIllumination.spacing          gi_spacing           # same
 GlobalIllumination.probes_per_frame gi_probes_per_frame  # same
 GlobalIllumination.intensity        gi_intensity         # same
 
-struct Sky Sky src/three/sky.rs PonkoSky,PonkoLighting
+struct Sky Sky crates/ponko_render/src/three/sky.rs PonkoSky,PonkoLighting
 Sky.shader                        rust-only:SkyShader    # sky shaders have no C binding
 Sky.shader_params                 rust-only:SkyShader    # same
 Sky.authored_ambient              rust-only:SkyShader    # same
@@ -115,16 +115,16 @@ Sky.fog_distance_glow             -                      # not bound yet: C dist
 Sky.fog_sun_tint                  -                      # not bound yet: C height fog keeps its plain color
 Sky.fog_away_tint                 -                      # not bound yet: C height fog keeps its plain color
 
-struct Material MaterialDesc src/three/mod.rs PonkoMaterialDesc,PonkoMaterialDescEx
+struct Material MaterialDesc crates/ponko_render/src/three/mod.rs PonkoMaterialDesc,PonkoMaterialDescEx
 Material.texture_transform  -  # not bound yet: a file's texture transform plays from C; set by hand from Rust
 Material.alpha_cutoff       -  # not bound yet: C cutout materials cut at a file's alphaCutoff, or 0.5
 Material.fog_limit          -  # not bound yet: C materials take the fog in full
 Material.weathering        -  # not bound yet: C materials take no snow or wetness
 Material.in_front           -  # not bound yet: C materials are hidden by what is before them
 
-struct SweepOptions SweepOptions src/three/sweep.rs PonkoSweepOptions
+struct SweepOptions SweepOptions crates/ponko_render/src/three/sweep.rs PonkoSweepOptions
 
-struct TerrainHeightMapDesc TerrainHeightMapDesc src/three/terrain_height.rs PonkoTerrainHeightMapDesc
+struct TerrainHeightMapDesc TerrainHeightMapDesc crates/ponko_render/src/three/terrain_height.rs PonkoTerrainHeightMapDesc
 TerrainHeightMapDesc.texels texels_x # one field per axis (texels_x and texels_z)
 
 struct LargeTerrainDesc LargeTerrainDesc src/three/large_terrain.rs PonkoLargeTerrainDesc

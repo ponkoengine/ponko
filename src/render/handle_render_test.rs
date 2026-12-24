@@ -274,12 +274,14 @@ fn models_whose_texture_material_or_mesh_was_freed_draw_the_default() {
     // Left: glows through a red emissive map. Middle: glows green.
     // Right: glows blue. Their bases are black, so only the glow shows.
     let red = rig.texture([255, 0, 0, 255]);
-    let glow = |color: Color, map: Option<Texture>| MaterialDesc {
-        color: Color::rgb(0.0, 0.0, 0.0),
-        emissive: color,
-        emissive_map: map,
-        roughness: 1.0,
-        ..Default::default()
+    let glow = |color: Color, map: Option<Texture>| {
+        literal!(MaterialDesc {
+            color: Color::rgb(0.0, 0.0, 0.0),
+            emissive: color,
+            emissive_map: map,
+            roughness: 1.0,
+            ..Default::default()
+        })
     };
     let mapped = rig.material(glow(Color::WHITE, Some(red)));
     let green = rig.material(glow(Color::rgb(0.0, 1.0, 0.0), None));
@@ -336,11 +338,11 @@ fn a_material_reading_a_freed_texture_stays_white_after_its_slot_is_reused() {
         return;
     };
     let red = rig.texture([255, 0, 0, 255]);
-    let material = rig.material(MaterialDesc {
+    let material = rig.material(literal!(MaterialDesc {
         texture: Some(red),
         roughness: 1.0,
         ..Default::default()
-    });
+    }));
     let mesh = rig.mesh(material);
     rig.ctx.scene3d.camera.position = vec3(0.0, 0.0, 6.0);
     rig.ctx.scene3d.camera.look_at(Vec3::ZERO);
@@ -408,13 +410,13 @@ fn a_texture_replaced_at_another_resolution_shows_in_the_materials_that_use_it()
         return;
     };
     let streamed = rig.texture([255, 0, 0, 255]);
-    let material = rig.material(MaterialDesc {
+    let material = rig.material(literal!(MaterialDesc {
         color: Color::rgb(0.0, 0.0, 0.0),
         emissive: Color::WHITE,
         emissive_map: Some(streamed),
         roughness: 1.0,
         ..Default::default()
-    });
+    }));
     let mesh = rig.mesh(material);
     rig.ctx.scene3d.camera.position = vec3(0.0, 0.0, 6.0);
     rig.ctx.scene3d.camera.look_at(Vec3::ZERO);

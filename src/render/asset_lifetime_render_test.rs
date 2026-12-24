@@ -9,11 +9,11 @@ use crate::prelude::*;
 use crate::render::{InstanceBatchOptions, Material, MaterialDesc, MeshData};
 
 fn glow(color: Color) -> MaterialDesc {
-    MaterialDesc {
+    literal!(MaterialDesc {
         color: Color::BLACK,
         emissive: color,
         ..Default::default()
-    }
+    })
 }
 
 /// The fraction of the frame where `channel` clearly dominates.

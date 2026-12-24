@@ -218,11 +218,11 @@ fn pixel(view_proj: Mat4, p: Vec3) -> (u32, u32) {
 #[test]
 fn lights_with_small_and_large_atlas_tiles_both_cast_their_shadows() {
     let Some(mut rig) = Rig::new() else { return };
-    let matte = MaterialDesc {
+    let matte = literal!(MaterialDesc {
         color: Color::WHITE,
         roughness: 1.0,
         ..Default::default()
-    };
+    });
     let ground = rig.mesh(&MeshData::plane(30.0), matte);
     let cube = rig.mesh(&MeshData::cube(1.0), matte);
     let ctx = &mut rig.ctx;
