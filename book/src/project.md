@@ -48,7 +48,7 @@ fn main() {
 | `icon` | A square image in `assets/`, 512 or 1024 pixels wide. All other sizes are made from it |
 | `start` | The level the game begins with |
 | `window.size` | Width and height; 1280 x 720 if nothing is said |
-| `window.bars` | Never more of the 2D world than the picture that `pixel_art`, or else `size`, says: the color of the bars around it, such as `[0, 0, 0, 1]`. See [`Game::with_bars`](camera-ui.md#pixel-art) |
+| `window.bars` | Never more of the 2D world than the picture that `pixel_art`, or else `size`, says: the color of the bars around it, such as `"#000000"`. See [`Game::with_bars`](camera-ui.md#pixel-art) |
 | `window.pixel_art` | The size the art is drawn for, such as `[320, 180]`: see [`Game::pixel_art`](https://docs.rs/ponko/latest/ponko/struct.Game.html#method.pixel_art) |
 | `window.fit` | How the 2D world fills a larger window: `"show_more"` of it, as it is by default, or `"scale"`, so that all of `size` is always seen and grows with the window |
 | `window.resizable`, `window.fullscreen`, `window.vsync` | `true` or `false` |

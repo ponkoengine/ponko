@@ -288,7 +288,7 @@ Game::new("Crab Quest", 1280, 720)
 The bars cover the world and not the UI: screens and HUDs are laid out in the
 picture, so a score in a corner is in the picture's corner. Drawing of your own
 in window pixels finds it with `ctx.camera.screen_rect()`. Split screen divides
-the picture. In a [project file](project.md) it is `"bars": [0, 0, 0, 1]` beside
+the picture. In a [project file](project.md) it is `"bars": "#000000"` beside
 `"pixel_art"`, and `ctx.camera.bars` changes it while the game runs.
 
 A game that isn't pixel art has the same choice. By default a larger window shows
