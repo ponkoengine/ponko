@@ -32,19 +32,21 @@ pub enum Kind {
 pub enum Kit {
     Platformer,
     TopDown,
+    Adventure,
 }
 
 /// (path in the generated project, content) of every file of a template.
 pub type Files = &'static [(&'static str, &'static [u8])];
 
 impl Kit {
-    pub const ALL: [Kit; 2] = [Kit::Platformer, Kit::TopDown];
+    pub const ALL: [Kit; 3] = [Kit::Platformer, Kit::TopDown, Kit::Adventure];
 
     /// As `--kit` takes it.
     pub fn name(self) -> &'static str {
         match self {
             Kit::Platformer => "platformer",
             Kit::TopDown => "top-down",
+            Kit::Adventure => "adventure",
         }
     }
 

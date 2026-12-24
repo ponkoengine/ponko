@@ -1,0 +1,21 @@
+{
+  "format": "ponko-ui",
+  "version": 1,
+  "focus": "next",
+  "examples": { "name": "The elder", "line": "You came! The old bones in the crypt walk again, and at night they come up to the village." },
+  "root": {
+    "kind": "column",
+    "layout": { "padding": 24 },
+    "children": [
+      {
+        "kind": "panel",
+        "layout": { "pin": "bottom", "offset": [0, -30], "width": 760, "gap": 10 },
+        "children": [
+          { "kind": "label", "text": "{name}", "color": "title" },
+          { "kind": "label", "text": "{line}", "layout": { "min_height": 60 } },
+          { "kind": "button", "name": "next", "text": "Go on", "action": "next", "style": "primary", "layout": { "width": 160 } }
+        ]
+      }
+    ]
+  }
+}

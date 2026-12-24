@@ -1,0 +1,11 @@
+{
+  "format": "ponko-project",
+  "version": 1,
+  "title": "{{project-name}}",
+  "id": "{{project-name}}",
+  "start": "levels/title.json",
+  "window": {
+    "size": [1280, 720]
+  },
+  "input": "input.json"
+}
