@@ -356,9 +356,11 @@ impl UiFiles {
     pub(super) fn say_problems(&mut self, path: &str, problems: Vec<String>) {
         if self.problems.get(path).is_none_or(|old| *old != problems) {
             for problem in &problems {
-                eprintln!("ponko: {path}: {problem}");
+                ponko_base::say!(Error in path, "{path}: {problem}");
             }
             self.problems.insert(path.to_string(), problems);
+        } else {
+            ponko_base::messages::still_so(path);
         }
     }
 
@@ -379,7 +381,7 @@ impl UiFiles {
     fn add_problem(&mut self, path: &str, what: String) {
         let problems = self.problems.entry(path.to_string()).or_default();
         if !problems.contains(&what) {
-            eprintln!("ponko: {path}: {what}");
+            ponko_base::say!(Error in path, "{path}: {what}");
             problems.push(what);
         }
     }
@@ -712,8 +714,9 @@ impl Ui {
             // One in a part with no name has none for code.
             let names = file.built.iter().filter_map(|b| b.node.text("name"));
             let names: Vec<&str> = names.filter(|n| !n.starts_with('#')).collect();
-            eprintln!(
-                "ponko: {}: no node is named \"{name}\"{}",
+            ponko_base::say!(
+                Warn,
+                "{}: no node is named \"{name}\"{}",
                 file.path,
                 there_are(name, &names)
             );
@@ -1678,7 +1681,7 @@ impl Ui {
         if let Some(file) = self.files.open.iter_mut().find(|f| f.root == screen)
             && !file.told.contains(&what)
         {
-            eprintln!("ponko: {}: {what}", file.path);
+            ponko_base::say!(Warn in &file.path, "{}: {what}", file.path);
             file.told.push(what);
         }
     }
@@ -1816,7 +1819,7 @@ impl Ui {
             if let Some(what) = wrong {
                 let file = &mut self.files.open[at];
                 if !file.told.contains(&what) {
-                    eprintln!("ponko: {}: {what}", file.path);
+                    ponko_base::say!(Warn in &file.path, "{}: {what}", file.path);
                     file.told.push(what);
                 }
             }
@@ -1975,9 +1978,11 @@ impl Ui {
                         continue;
                     }
                     let hint = there_are(word, &theme.colors());
-                    eprintln!(
-                        "ponko: {}: {}: \"{key}\": the theme has no colour \"{word}\"{hint}",
-                        file.path, b.node.place
+                    ponko_base::say!(
+                        Warn,
+                        "{}: {}: \"{key}\": the theme has no colour \"{word}\"{hint}",
+                        file.path,
+                        b.node.place
                     );
                     file.told.push(word.to_string());
                 }
@@ -2260,8 +2265,9 @@ impl Opened {
             });
         }
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        eprintln!(
-            "ponko: {}: the game sets \"{name}\", which nothing in it shows{}",
+        ponko_base::say!(
+            Warn,
+            "{}: the game sets \"{name}\", which nothing in it shows{}",
             self.path,
             there_are(&name, &names)
         );
@@ -2283,8 +2289,9 @@ impl Opened {
         }
         if !names.is_empty() {
             let list: Vec<String> = names.iter().map(|n| format!("\"{n}\"")).collect();
-            eprintln!(
-                "ponko: {}: it shows {}, which the game hasn't set: they are empty",
+            ponko_base::say!(
+                Warn,
+                "{}: it shows {}, which the game hasn't set: they are empty",
                 self.path,
                 list.join(", ")
             );

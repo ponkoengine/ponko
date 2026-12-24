@@ -100,11 +100,11 @@ fn start_profiler() -> Option<puffin_http::Server> {
     puffin::set_scopes_on(true);
     match puffin_http::Server::new(ADDR) {
         Ok(server) => {
-            eprintln!("ponko: profiler running; view it with `puffin_viewer --url {ADDR}`");
+            ponko_base::say!(Info, "profiler running; view it with `puffin_viewer --url {ADDR}`");
             Some(server)
         }
         Err(e) => {
-            eprintln!("ponko: could not start the profiler on {ADDR}: {e}");
+            ponko_base::say!(Warn, "could not start the profiler on {ADDR}: {e}");
             None
         }
     }
@@ -142,7 +142,7 @@ fn print_mesh_costs(ctx: &Ctx) {
             ));
         }
         if let Err(e) = std::fs::write(&path, csv) {
-            eprintln!("ponko: could not write {}: {e}", path.to_string_lossy());
+            ponko_base::say!(Warn, "could not write {}: {e}", path.to_string_lossy());
         }
     }
 }
@@ -198,6 +198,8 @@ struct App {
     bench_restore_at: Option<Instant>,
     /// Window hidden/minimized: stop drawing, poll slowly instead of spinning.
     occluded: bool,
+    /// What is wrong, over the game's picture.
+    messages: crate::messages::show::Shown,
     /// inspector overlay, when the game has it on.
     #[cfg(feature = "inspector")]
     inspector: Option<crate::inspector::Inspector>,
@@ -238,6 +240,7 @@ impl App {
             _ => {}
         }
         ctx.gfx.vsync = game.vsync;
+        let messages = crate::messages::show::Shown::new(game.on_screen_messages);
         Self {
             #[cfg(target_arch = "wasm32")]
             proxy: None,
@@ -263,6 +266,7 @@ impl App {
             occluded: false,
             #[cfg(feature = "inspector")]
             inspector: None,
+            messages,
             #[cfg(feature = "accessibility")]
             access: None,
             #[cfg(feature = "accessibility")]
@@ -435,8 +439,9 @@ impl App {
             let in_call = crate::platform::android::in_call();
             if in_call != self.android.in_call {
                 self.android.in_call = in_call;
-                eprintln!(
-                    "ponko: {}",
+                ponko_base::say!(
+                    Info,
+                    "{}",
                     if in_call {
                         "a call has the audio"
                     } else {
@@ -490,6 +495,32 @@ impl App {
         let size = window.outer_size().to_logical::<f32>(scale);
         let cover = crate::window::keyboard_cover(at.y, size.height, top, height);
         self.ctx.window.feed_keyboard_inset(cover);
+    }
+
+    /// Draws the newest messages over this frame, but not into a picture that
+    /// is kept, nor where frames are measured.
+    fn show_messages(&mut self) {
+        let ctx = &mut *self.ctx;
+        if !self.messages.on || !ctx.gfx.screenshots.is_empty() || ctx.perf.profiler.benchmarking() {
+            return;
+        }
+        let covered = ctx.window.safe_insets();
+        let size = ctx.window_size() - Vec2::new(covered.left + covered.right, covered.top + covered.bottom);
+        let room = crate::camera::Rect::new(covered.left, covered.top, size.x, size.y);
+        self.messages.draw(&mut ctx.gfx, room);
+    }
+
+    /// Whether the mouse is on a message, which takes the click: the first
+    /// opens it and copies the place it names, the next puts it away.
+    fn click_message(&mut self) -> bool {
+        let Some(place) = self.messages.click(self.ctx.input.mouse_pos()) else {
+            return false;
+        };
+        if let Some(place) = place {
+            // Without a clipboard there is nothing to copy to.
+            let _ = self.ctx.window.clipboard_write(&place);
+        }
+        true
     }
 
     /// Runs and draws one frame. Whether there will be more: a game that has
@@ -586,6 +617,7 @@ impl App {
         // With vsync, presenting blocks until the display is ready, which
         // paces the loop. So we can ask for the next frame right away.
         self.ctx.draw_perf_hud();
+        self.show_messages();
         let render_start = Instant::now();
         let status = self.ctx.render_frame();
         self.ctx.notice_gpu_loss();
@@ -773,7 +805,7 @@ impl App {
         if !self.ctx.has_gamepad_backend() {
             match crate::gamepad_sdl_sys::Sdl::start() {
                 Ok(sdl) => self.ctx.set_gamepad_backend(crate::gamepad_sdl::SdlGamepads::new(sdl)),
-                Err(e) => eprintln!("ponko: SDL's gamepads unavailable ({e})"),
+                Err(e) => ponko_base::say!(Warn, "SDL's gamepads unavailable ({e})"),
             }
         }
         #[cfg(all(feature = "gamepad", not(target_arch = "wasm32")))]
@@ -797,7 +829,7 @@ impl App {
                 Ok(()) => {
                     let _ = self.ctx.window.set_title(self.config.title.clone());
                 }
-                Err(e) => eprintln!("ponko: opening the window with its default settings: {e}"),
+                Err(e) => ponko_base::say!(Warn, "opening the window with its default settings: {e}"),
             }
         }
         if !self.started {
@@ -890,7 +922,7 @@ impl ApplicationHandler<UserEvent> for App {
             let settings = self.config.first_window_settings(&self.ctx.storage, &monitors, false);
             let mut settings = crate::played::window(settings, &monitors);
             let fullscreen = super::window_service::fullscreen_on(&handles, &settings.mode).unwrap_or_else(|e| {
-                eprintln!("ponko: restoring window settings in windowed mode: {e}");
+                ponko_base::say!(Warn, "restoring window settings in windowed mode: {e}");
                 settings.mode = crate::window::WindowMode::Windowed;
                 None
             });
@@ -1268,6 +1300,9 @@ impl ApplicationHandler<UserEvent> for App {
 
             WindowEvent::MouseInput { state, button, .. } => {
                 if let Some(button) = MouseButton::from_winit(button) {
+                    if state == ElementState::Pressed && button == MouseButton::Left && self.click_message() {
+                        return;
+                    }
                     self.ctx.input.set_mouse_button(button, state == ElementState::Pressed);
                     self.follow_capture(state == ElementState::Pressed);
                 }

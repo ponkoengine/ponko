@@ -1186,8 +1186,9 @@ fn collider_of(c: Collider, groups: CollisionGroups, character: bool, e: Entity)
                 rp::ColliderBuilder::convex_hull(&points)
             });
             hull.flatten().unwrap_or_else(|| {
-                eprintln!(
-                    "ponko: the polygon collider of entity {e:?} has no area, so it hardly touches anything; \
+                ponko_base::say!(
+                    Warn,
+                    "the polygon collider of entity {e:?} has no area, so it hardly touches anything; \
                      give it 3 to {MAX_POLYGON_POINTS} finite corners that aren't on one line"
                 );
                 rp::ColliderBuilder::ball(f32::EPSILON)
@@ -1243,8 +1244,9 @@ pub(crate) fn warn_if_off(ctx: &mut Ctx, path: &str) {
     static SAID: std::sync::Once = std::sync::Once::new();
     if ctx.world.get_resource::<Drawn2D>().is_none() && ctx.world.query::<&RigidBody>().iter().next().is_some() {
         SAID.call_once(|| {
-            eprintln!(
-                "ponko: warning: {path} has 2D bodies, but the game doesn't turn physics on, so they stay where they \
+            ponko_base::say!(
+                Warn,
+                "warning: {path} has 2D bodies, but the game doesn't turn physics on, so they stay where they \
                  are: add `.physics(vec2(0.0, 980.0))` after `Game::new(..)`"
             )
         });

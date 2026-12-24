@@ -1780,7 +1780,7 @@ impl Input {
         match self.actions.resolve(name) {
             Ok(id) => id,
             Err(e) => {
-                eprintln!("ponko: {e}");
+                ponko_base::say!(Warn, "{e}");
                 crate::actions::ActionId::NONE
             }
         }

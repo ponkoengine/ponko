@@ -45,8 +45,9 @@ pub(crate) fn check_max_slope(max_slope: f32) {
     // A bit over, for a quarter turn that was computed.
     if max_slope > std::f32::consts::FRAC_PI_2 + 1e-3 {
         SAID.call_once(|| {
-            eprintln!(
-                "ponko: warning: Character::max_slope is in radians and is {max_slope}, more than a quarter turn, so \
+            ponko_base::say!(
+                Warn,
+                "warning: Character::max_slope is in radians and is {max_slope}, more than a quarter turn, so \
                  the character climbs every wall: use {max_slope}f32.to_radians()"
             )
         });

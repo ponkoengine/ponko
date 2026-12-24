@@ -398,6 +398,9 @@ fn tell(app: &mut App, event: WindowEvent) {
 
 /// As the window's events do.
 fn feed(app: &mut App, fed: Fed) {
+    if matches!(fed, Fed::Button(crate::input::MouseButton::Left, true)) && app.click_message() {
+        return;
+    }
     let ctx = &mut *app.ctx;
     match fed {
         Fed::Key(key, down, types) => {

@@ -255,8 +255,9 @@ impl Dx12Shaders {
         registry.retain(|s| s.strong_count() > 0);
         registry.push(Arc::downgrade(&shaders));
         if logging() {
-            eprintln!(
-                "ponko: Direct3D 12 shader cache opened for device {raw:#x} (shader model {}, {} shaders held)",
+            ponko_base::say!(
+                Info,
+                "Direct3D 12 shader cache opened for device {raw:#x} (shader model {}, {} shaders held)",
                 shader_model.to_str(),
                 shaders.store.len()
             );
@@ -292,8 +293,9 @@ impl Dx12Shaders {
         let written = self.store.save();
         if logging() {
             let s = &self.store.stats;
-            eprintln!(
-                "ponko: Direct3D 12 shader cache: {} pipelines from cached bytecode, {} through wgpu; {} shaders compiled in {:.0} ms of CPU, {} from the cache, {} refused; {} held; saved {:?} bytes",
+            ponko_base::say!(
+                Info,
+                "Direct3D 12 shader cache: {} pipelines from cached bytecode, {} through wgpu; {} shaders compiled in {:.0} ms of CPU, {} from the cache, {} refused; {} held; saved {:?} bytes",
                 self.passthrough.load(Ordering::Relaxed),
                 self.fallback.load(Ordering::Relaxed),
                 s.compiles.load(Ordering::Relaxed),
@@ -689,8 +691,9 @@ impl Dx12Shaders {
             return Some(made);
         }
         if logging() {
-            eprintln!(
-                "ponko: Direct3D 12 shader cache: the GPU refused a pipeline of cached bytecode ({}); building it through wgpu",
+            ponko_base::say!(
+                Info,
+                "Direct3D 12 shader cache: the GPU refused a pipeline of cached bytecode ({}); building it through wgpu",
                 validation.or(internal).map(|e| e.to_string()).unwrap_or_default()
             );
         }

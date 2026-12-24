@@ -62,7 +62,7 @@ impl Game {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(ticks) = super::smoke_ticks(std::env::var(super::ENV_SMOKE).ok().as_deref()) {
             let world = self.smoke_server(ticks);
-            eprintln!("ponko: smoke run passed: {ticks} ticks, {} entities", world.len());
+            ponko_base::say!(Info, "smoke run passed: {ticks} ticks, {} entities", world.len());
             return world;
         }
 
