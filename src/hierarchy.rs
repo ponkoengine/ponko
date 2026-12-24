@@ -699,6 +699,31 @@ fn list(world: &mut World, parent: Entity, child: Entity) {
     }
 }
 
+/// `e` was moved outside of [`update`]: puts its children, theirs and so on
+/// ([`Attached3D`]) in their place next to it now. `rest` is only space.
+#[cfg(feature = "3d")]
+pub(crate) fn carry_children(world: &mut World, e: Entity, rest: &mut Vec<Entity>) {
+    rest.clear();
+    rest.push(e);
+    while let Some(parent) = rest.pop() {
+        let Some(&at) = world.get::<T3>(parent) else { continue };
+        let kids = world.get::<Children>(parent).map_or(0, |c| c.list.len());
+        for i in 0..kids {
+            let Some(&kid) = world.get::<Children>(parent).and_then(|c| c.list.get(i)) else {
+                break;
+            };
+            let Some(link) = world.get::<Attached3D>(kid).filter(|a| a.to == parent) else {
+                continue;
+            };
+            let place = crate::attach::compose3d(&at, &link.offset);
+            if world.get::<T3>(kid).is_some_and(|t| *t != place) {
+                world.insert(kid, place);
+                rest.push(kid);
+            }
+        }
+    }
+}
+
 /// Whether `e` is `whole` or a part attached to it.
 #[cfg(any(feature = "physics", feature = "physics3d"))]
 pub(crate) fn hangs_off(world: &World, mut e: Entity, whole: Entity) -> bool {

@@ -74,6 +74,14 @@ inventory::submit! {
 }
 
 inventory::submit! {
+    Command::new("play.attach", "Look into a Game Started Elsewhere", icons::MAGNIFYING_GLASS, |editor| {
+        editor.attach_newest();
+    })
+    .menu(Menu::Play, 26)
+    .when(|editor| editor.project.is_some() && !editor.runner.is_playing())
+}
+
+inventory::submit! {
     Command::new("play.pick", "Pick in the Game", icons::CROSSHAIR, |editor| {
         editor.running.picking = !editor.running.picking;
     })

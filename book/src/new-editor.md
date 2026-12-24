@@ -420,6 +420,33 @@ listens to, to copy.
 The file stays as somebody wrote it: only what you changed is written anew, and
 what the editor doesn't know is kept.
 
+### On every screen
+
+The buttons above the picture show the menu in other ways. In all of them it can
+be edited, and all pictures follow while you drag.
+
+![A menu on three screens at once](images/new-editor-sizes.jpg)
+
+- **Sizes**: on several screens side by side. Choose which; one may have a size
+  of your own. The choice is yours and isn't in the file.
+- **Languages**: in every language of the [string tables](localization.md), in
+  longer words, and from right to left. It also says which texts are in no table.
+- **Controller**: where the arrow keys and a controller lead. Thin arrows are what
+  the game finds by itself; drag one to another control to change it, and it is
+  thick. The flag is what has the focus first and can be dragged, too. What is
+  red is never reached. The arrow keys walk the same way. **Back to Automatic**
+  is in the menu of the right button.
+
+The eye beside them shows the menu with larger text, as a player may choose it,
+and with other values: none at all, or 9,999,999 coins, very long names and 500
+rows. The examples themselves are in the inspector.
+
+The line under the pictures says what a player would stumble over: text that is
+cut, things under the camera, small letters, small buttons on a touch screen,
+controls that a controller doesn't reach. Click it for the list, and a line of
+the list to go there. **It's Fine** keeps in the file that something is
+[meant to be so](ui-files.md#what-a-player-stumbles-over).
+
 ## Project settings
 
 **File > Project Settings…** (**Ctrl+Alt+,**, on a Mac **⌥⌘,**) shows what counts for
@@ -481,7 +508,8 @@ game and not the level, they have an orange frame.
 
 - **Pick** something in the game: hold **Alt** (Option on a Mac) and
   click it, or press the crosshair and click. The game pauses, and the inspector
-  shows it.
+  shows it. As long as the game is paused, a frame in the Game tab shows
+  where it is.
 - **Change** a value, and the game has it at once. Below it stand what it was
   and what it is, with **Keep in the level**, or in its prefab, which writes it
   there as a step you can undo, and **Undo**. When the game ends, a list shows
@@ -500,7 +528,25 @@ the game from the next Play.
 
 In a [lockstep](lockstep.md) game nothing can be changed: it would drive the
 players apart. A client can't change what the server says; look into the
-server's game for that. Games that the editor didn't start aren't shown.
+server's game for that.
+
+### A game that was started elsewhere
+
+A game doesn't have to be started by the editor to be looked into. Start it
+yourself with `PONKO_CONTROL=1`, from a terminal or your code editor's
+debugger:
+
+```sh
+PONKO_CONTROL=1 cargo run
+```
+
+Then use **Play > Look into a Game Started Elsewhere**, or choose it in the
+menu beside **Play**, which lists all that run. It keeps its own window, and
+what it prints stays in its terminal; everything above works as with **Play**.
+The broken chain beside **Play** lets go of it: the game goes on. A game in a
+browser is in the list too while `ponko-mcp --web-bridge` holds its tab, see
+[the control endpoint](control.md#controlling-a-browser-tab). One on a phone
+can't be reached: a game only listens on the device it runs on.
 
 ## Files
 

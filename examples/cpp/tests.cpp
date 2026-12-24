@@ -4306,6 +4306,14 @@ static void levels_and_tilemaps() {
         CHECK(ponko::despawn_level(ctx, root));
         CHECK(!ponko::despawn_level(ctx, root));
         throws([&] { (void)ponko::spawn_level(ctx, "levels/nowhere.tmx", {0, 0}); });
+
+        // A glTF level that is left comes back.
+        const ponko::transform3d at = ponko::transform3d_at({1, 0, 0});
+        const ponko::entity yard = ponko::enter_level3d(ctx, "levels/courtyard.gltf", at);
+        CHECK(ponko::enter_level3d(ctx, "levels/courtyard.gltf", at) == yard);
+        CHECK(ponko::leave_level(ctx, yard) && !world.alive(yard));
+        CHECK(ponko::enter_level3d(ctx, "levels/courtyard.gltf", at, {}, "other") != 0);
+        throws([&] { world.set_level(yard, 0); });
     });
     std::filesystem::remove(file);
 }
