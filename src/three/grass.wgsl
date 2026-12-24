@@ -4,7 +4,8 @@
 // root, with where on the blade they are in `uv` (across, and down from the
 // tip) and the blade's place in the order they thin out by and a random
 // number in `uv1`. The instance's color is that of the ground under it, its
-// custom value how dense the grass is at its four corners.
+// custom value how dense the grass is at its four corners (0 to 0.9) and, in
+// the whole numbers, which of its 4 x 4 pieces something lies on.
 //
 // custom[0]: root color, blade width     custom[1]: tip color, blade height
 // custom[2]: distance, variation, share of the ground's color, picture (1)
@@ -26,14 +27,17 @@ fn vertex(v_in: Vertex) -> Vertex {
     let is_picture = material.custom[2].w > 0.5;
 
     // How much of the blade is there: fewer the farther away, none at the end.
-    let corners = ponko_instance_custom();
+    let packed = ponko_instance_custom();
+    let corners = fract(packed) / 0.9;
     let at = saturate(root.xz - v.origin.xz + 0.5);
     let dense = mix(mix(corners.x, corners.y, at.x), mix(corners.z, corners.w, at.x), at.y);
+    let piece = min(vec2<u32>(at * 4.0), vec2<u32>(3u));
+    let free = 1.0 - f32((u32(packed[piece.y]) >> piece.x) & 1u);
     let to_camera = frame.camera.xyz - root;
     let far = length(to_camera);
     let away = far / material.custom[2].x;
     let share = pow(1.0 + 4.0 * away, -1.6);
-    let there = saturate((share * dense * SPREAD - rank) / (0.15 * share)) * (1.0 - smoothstep(0.72, 1.0, away));
+    let there = saturate((share * dense * SPREAD - rank) / (0.15 * share)) * (1.0 - smoothstep(0.72, 1.0, away)) * free;
 
     let normal = normalize(v.normal);
     let patches = noise2(lasting * 0.23);
