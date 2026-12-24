@@ -329,7 +329,7 @@ any file: `shape:square`, `shape:circle`, `shape:triangle` and `shape:glow`
 sprite's color and scale to change. `shape:glow` is a round dot that fades out
 towards its edge, for [particles](#particles). With the `3d` feature,
 `ctx.gfx.load_mesh` reads `shape:cube`, `shape:sphere`, `shape:plane`,
-`shape:cylinder`, `shape:cone` and `shape:capsule` the same way. Saved
+`shape:cylinder`, `shape:cone`, `shape:capsule` and `shape:torus` the same way. Saved
 scenes name them, so they load again without a file.
 
 ## Sprites and animations from Aseprite

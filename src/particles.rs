@@ -100,7 +100,7 @@ fn needed(burst: usize, rate: f32, duration: f32, lifetime: f32, max: usize) -> 
 }
 
 /// An effect that follows an entity: not an `Attached`, which goes away
-/// with its parent and needs the game to run `follow_attachments`.
+/// with its parent.
 #[derive(Debug, Clone, Copy, Component)]
 #[component(no_reflect)]
 struct Rides2D(On<d2::Transform>);

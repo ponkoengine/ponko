@@ -102,6 +102,8 @@ mod shader_diagnostics;
 #[cfg(feature = "window")]
 mod shader_rules;
 mod shader_status;
+#[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+mod shared_gpu;
 #[cfg(all(feature = "window", feature = "3d"))]
 mod smaa;
 #[cfg(feature = "window")]
@@ -146,6 +148,10 @@ pub(crate) use gpu3d::{
     COMPUTE_VARIANT, EFFECT_VARIANT, FULL_MATERIAL_VARIANT, SKY_VARIANT, compose_compute, compose_effect,
     compose_shader, compose_sky,
 };
+#[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
+pub use shared_gpu::Gpu;
+#[cfg(all(feature = "window", not(feature = "embed"), not(target_arch = "wasm32")))]
+pub(crate) use shared_gpu::Gpu;
 
 #[cfg(all(feature = "window", feature = "3d"))]
 pub(crate) fn material_shader_stand_in(source: &str) -> &'static str {

@@ -403,8 +403,6 @@ impl Plugin for Rules {
             })
             .add(Phase::BeforePhysics, hold_physics)
             .sim_system(rules)
-            // The way out is a post with a lantern and its embers on it.
-            .add(Phase::SimLast, systems::follow_attachments)
     }
     fn setup(&self, ctx: &mut Ctx) {
         ctx.world.reflect_resource::<Run>();

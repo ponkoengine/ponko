@@ -4257,7 +4257,7 @@ static void native_parity_round5(void) {
 
     PonkoNavCrowdStats crowd_stats = {.struct_size = sizeof crowd_stats, .version = PONKO_NAV_CROWD_STATS_VERSION};
     game = ponko_game_new("nav crowd", 1, 1);
-    CHECK(ponko_game_fixed_hz(game, 60) == PONKO_OK && ponko_game_navmesh3d(game) == PONKO_OK);
+    CHECK(ponko_game_fixed_hz(game, 60) == PONKO_OK && ponko_game_add_builtin(game, PONKO_PHASE_AFTER_PHYSICS, PONKO_SYSTEM_STEP_NAVMESH3D) == PONKO_OK);
     CHECK(ponko_game_sim_system(game, "read", 1, crowd_count_read, &crowd_stats) == PONKO_OK);
     CHECK(ponko_game_run_headless(game, 10, crowd_count_setup, NULL, &w) == PONKO_OK);
     CHECK(ponko_world_free(w) == PONKO_OK);

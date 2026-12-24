@@ -3,7 +3,7 @@
 use eframe::egui::{Key, Modifiers};
 
 use super::{Command, Menu};
-use crate::editor::Request;
+use crate::editor::{Editor, Request};
 use crate::icons;
 use crate::playing::From;
 
@@ -44,10 +44,10 @@ inventory::submit! {
 }
 
 inventory::submit! {
-    Command::new("play.stop", "Stop", icons::STOP, |editor| editor.runner.stop())
+    Command::new("play.stop", "Stop", icons::STOP, |editor| editor.stop_playing())
         .menu(Menu::Play, 20)
         .keys(Modifiers::NONE, Key::F8)
-        .when(|editor| editor.runner.is_playing())
+        .when(|editor| editor.runner.is_playing() || editor.game.open)
 }
 
 inventory::submit! {
@@ -79,6 +79,41 @@ inventory::submit! {
     })
     .menu(Menu::Play, 24)
     .when(|editor| editor.running.is_live())
+}
+
+inventory::submit! {
+    Command::new("play.leave", "Take the Keys Back from the Game", icons::KEYBOARD, |editor| editor.game.give_back())
+        .menu(Menu::Play, 25)
+        .keys(Modifiers::SHIFT, Key::Escape)
+        .when(|editor| editor.game.focus().is_some())
+}
+
+inventory::submit! {
+    Command::new("play.full", "Game Over the Whole Window", icons::FRAME_CORNERS, |editor| {
+        let now = editor.game.full.is_none().then(std::time::Instant::now);
+        editor.game.full = now;
+        if now.is_some() {
+            editor.game.router.borrow_mut().give_next(Some(0));
+        }
+    })
+    .menu(Menu::Play, 26)
+    .keys(Modifiers::NONE, Key::F9)
+    .when(|editor| editor.game.open)
+}
+
+inventory::submit! {
+    Command::new("play.shoot", "Keep a Picture of the Game", icons::CAMERA, Editor::shoot_game)
+        .menu(Menu::Play, 27)
+        .when(|editor| editor.game.is_live())
+}
+
+inventory::submit! {
+    Command::new("play.show_shot", "Show the Last Picture of the Game", icons::IMAGE, |editor| {
+        if let Some(file) = editor.game.last_shot.clone() {
+            editor.request(Request::Reveal(file));
+        }
+    })
+    .when(|editor| editor.game.last_shot.is_some())
 }
 
 inventory::submit! {

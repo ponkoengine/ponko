@@ -125,33 +125,28 @@ fn give_a_sword(ctx: &mut Ctx, hero: Entity) -> Entity {
     ctx.world
         .spawn((Sword, Transform::default(), Attached::to(hero).offset(vec2(14.0, 0.0))))
 }
-
-fn add_attachments(game: Game) -> Game {
-    // Moves everything attached to where its parent is now: after the systems that move things.
-    game.sim_system(systems::follow_attachments)
-}
 // ANCHOR_END: attach
 
 #[test]
 fn the_sword_follows_the_hero_and_goes_when_the_hero_does() {
-    let mut world = add_attachments(Game::new("sword", 800, 600).setup(|ctx| {
-        let hero = ctx.world.spawn((Hero, Transform::at(vec2(100.0, 100.0))));
-        give_a_sword(ctx, hero);
-    }))
-    .sim_system(|ctx: &mut Ctx| {
-        // The hero walks right one pixel a tick, and is gone at tick 40.
-        let hero = ctx.world.query::<(Entity, &Hero)>().iter().next().map(|(e, _)| e);
-        if let Some(hero) = hero {
-            if ctx.time.sim_tick() < 30 {
-                ctx.world.get_mut::<Transform>(hero).unwrap().position.x += 1.0;
+    let mut world = Game::new("sword", 800, 600)
+        .setup(|ctx| {
+            let hero = ctx.world.spawn((Hero, Transform::at(vec2(100.0, 100.0))));
+            give_a_sword(ctx, hero);
+        })
+        .sim_system(|ctx: &mut Ctx| {
+            // The hero walks right one pixel a tick, and is gone at tick 40.
+            let hero = ctx.world.query::<(Entity, &Hero)>().iter().next().map(|(e, _)| e);
+            if let Some(hero) = hero {
+                if ctx.time.sim_tick() < 30 {
+                    ctx.world.get_mut::<Transform>(hero).unwrap().position.x += 1.0;
+                }
+                if ctx.time.sim_tick() == 40 {
+                    ctx.world.despawn(hero);
+                }
             }
-            if ctx.time.sim_tick() == 40 {
-                ctx.world.despawn(hero);
-            }
-        }
-    })
-    .sim_system(systems::follow_attachments)
-    .run_headless(30);
+        })
+        .run_headless(30);
     let sword = world.query::<(&Sword, &Transform)>().iter().next().unwrap().1.position;
     assert_eq!(
         sword,
@@ -164,7 +159,6 @@ fn the_sword_follows_the_hero_and_goes_when_the_hero_does() {
             give_a_sword(ctx, hero);
             ctx.world.despawn(hero);
         })
-        .sim_system(systems::follow_attachments)
         .run_headless(2);
     assert_eq!(world.query::<&Sword>().count(), 0, "no hero, no sword");
 }

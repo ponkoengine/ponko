@@ -422,5 +422,6 @@ fn the_two_view_systems_above_really_share_a_batch() {
         );
     let plan = game.schedule_plan();
     let sizes: Vec<usize> = plan.stages_in(Phase::AfterPhysics).iter().map(|s| s.len).collect();
-    assert_eq!(sizes, [2]);
+    // After them comes the engine's navigation step, with that feature.
+    assert_eq!(sizes[0], 2, "{sizes:?}");
 }

@@ -173,7 +173,8 @@ fn the_physics_and_navigation_steps_a_c_game_adds_are_declared() {
         assert_eq!(ponko_game_physics(g, PonkoVec2 { x: 0.0, y: 0.0 }), PONKO_OK);
         let zero = PonkoVec3 { x: 0.0, y: 0.0, z: 0.0 };
         assert_eq!(ponko_game_physics3d(g, zero), PONKO_OK);
-        assert_eq!(ponko_game_navmesh3d(g), PONKO_OK);
+        let after = PonkoPhase::PONKO_PHASE_AFTER_PHYSICS as u32;
+        assert_eq!(ponko_game_add_builtin(g, after, PONKO_SYSTEM_STEP_NAVMESH3D), PONKO_OK);
         let p = PonkoPhase::PONKO_PHASE_AFTER_PHYSICS as u32;
         assert_eq!(
             ponko_game_add_system_with_access(g, p, c"count".as_ptr(), 1, b, Some(count_hits), user(&mut state)),

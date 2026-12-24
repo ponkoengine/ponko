@@ -198,8 +198,9 @@ impl Plugin for Lanterns {
     }
 
     fn setup(&self, ctx: &mut Ctx) {
-        let iron = ctx.gfx.create_material(MaterialDesc::color(Color::hex(0x2b2b30)));
-        let post = ctx.gfx.create_mesh(&MeshData::cube(1.0), iron);
+        let post = ctx
+            .gfx
+            .shape(MeshData::cuboid(vec3(0.15, 1.2, 0.15)), Color::hex(0x2b2b30));
         let glass = MeshData::sphere(0.25, 16);
         let dark = ctx.gfx.create_material(MaterialDesc::color(Color::hex(0x55606b)));
         let glow = MaterialDesc::color(Color::rgb(1.0, 0.85, 0.5)).with_emissive(Color::rgb(1.0, 0.75, 0.35)); // shines without light on it
@@ -221,14 +222,8 @@ impl Plugin for Lanterns {
                     ..Default::default()
                 },
             ));
-            ctx.world.spawn((
-                Transform {
-                    scale: vec3(0.15, 1.2, 0.15),
-                    ..Transform::at(at + Vec3::Y * 0.6)
-                },
-                Model::new(post),
-                Lantern { glass, lit: false },
-            ));
+            ctx.world
+                .spawn((Transform::at(at + Vec3::Y * 0.6), post, Lantern { glass, lit: false }));
         }
     }
 }

@@ -7,8 +7,8 @@ pub mod maps;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, OnceLock};
 
 use eframe::egui;
 use egui_wgpu::wgpu;
@@ -38,10 +38,14 @@ use crate::view::{Camera, Kind};
 /// The window's GPU device, shared by egui and every stage.
 #[derive(Clone)]
 pub struct Gpu {
-    engine: embed::Gpu,
+    pub engine: embed::Gpu,
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
     pub renderer: Arc<egui::mutex::RwLock<egui_wgpu::Renderer>>,
+    /// Of the window.
+    format: wgpu::TextureFormat,
+    /// What draws the running game, once there was one.
+    pictures: Arc<OnceLock<Arc<wgpu::RenderPipeline>>>,
 }
 
 impl Gpu {
@@ -50,18 +54,31 @@ impl Gpu {
         device: wgpu::Device,
         queue: wgpu::Queue,
         renderer: Arc<egui::mutex::RwLock<egui_wgpu::Renderer>>,
+        format: wgpu::TextureFormat,
     ) -> Self {
         Self {
             engine: embed::Gpu::new(adapter, device.clone(), queue.clone()),
             queue,
             device,
             renderer,
+            format,
+            pictures: Arc::default(),
         }
+    }
+
+    /// The device as the engine has it.
+    pub fn engine(&self) -> &embed::Gpu {
+        &self.engine
+    }
+
+    pub fn pictures(&self) -> Arc<wgpu::RenderPipeline> {
+        let make = || Arc::new(crate::game_view::pipeline(&self.device, self.format));
+        self.pictures.get_or_init(make).clone()
     }
 }
 
 /// A project's assets folder, read by the engine's loading threads.
-struct Folder(PathBuf);
+pub struct Folder(pub PathBuf);
 
 impl AssetSource for Folder {
     fn id(&self) -> &str {

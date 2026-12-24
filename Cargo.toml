@@ -208,6 +208,9 @@ features = ["std", "fs", "memmap"]
 
 [target.'cfg(any(unix, windows))'.dependencies]
 libc = "0.2"
+# Pictures of a game that another program shows (`src/shown`), where the
+# system has no shared GPU memory for it: a file both have in memory.
+memmap2 = { version = "0.9.12", optional = true }
 # The control endpoint's token: the OS's secure random source.
 getrandom = "0.4"
 # A native crash's backtrace (crash reports): the next start turns the
@@ -223,14 +226,18 @@ backtrace = "0.3.76"
 # window's view.
 [target.'cfg(target_os = "macos")'.dependencies]
 accesskit_macos = { version = "0.27.2", optional = true }
+objc2-metal = { version = "0.3.2", optional = true, default-features = false, features = ["objc2-io-surface"] }
 # Native panel modes. Reuse the CoreGraphics bindings that wgpu and winit build.
-objc2-core-foundation = { version = "0.3.2", optional = true, default-features = false, features = ["std", "CFArray"] }
+objc2-core-foundation = { version = "0.3.2", optional = true, default-features = false, features = ["std", "CFArray", "CFDictionary", "CFNumber", "CFString"] }
 objc2-core-graphics = { version = "0.3.2", optional = true, default-features = false, features = ["std", "CGDirectDisplay", "CGDisplayConfiguration"] }
 # MetalFX upscaling (`Upscaler::MetalFxSpatial`, src/render/metalfx): its
 # classes are reached by name with Objective-C messages, so no MetalFX
 # binding crate is needed. The objc2 release wgpu's Metal backend already
 # uses: nothing new is built.
 objc2_06 = { package = "objc2", version = "0.6.3", optional = true }
+# Pictures of a game that another program shows (src/shown/pictures.rs): GPU
+# memory of two processes. The bindings of the objc2 release already used.
+objc2-io-surface = { version = "0.3.2", optional = true, default-features = false, features = ["std", "libc", "objc2", "objc2-core-foundation", "IOSurfaceRef", "IOSurfaceTypes"] }
 # Frame generation's paced presentation (src/render/paced_present.rs): the
 # drawables' presented handlers are blocks. The release wgpu's Metal
 # backend already uses: nothing new is built.
@@ -400,7 +407,7 @@ navmesh = ["3d", "dep:navmesh-rs", "dep:libm"]
 default = ["audio", "window", "inspector", "gamepad", "image-jpeg"]
 # A window and GPU rendering (winit + wgpu). Off: `Game::run_headless` only,
 # for simulation servers and CI; drawing calls do nothing, `Game::run` panics.
-window = ["dep:arboard", "dep:wgpu", "dep:ash", "dep:winit", "dep:pollster", "dep:objc2-metal", "dep:objc2-quartz-core", "dep:objc2-core-graphics", "dep:windows", "dep:libloading", "dep:wgpu-naga-bridge", "dep:xxhash-rust", "dep:xkeysym", "dep:x11rb", "dep:wayland-client", "dep:wayland-backend", "dep:objc2_06", "dep:block2", "dep:objc2-core-foundation", "dep:objc2-foundation", "dep:objc2-ui-kit", "dep:jni"]
+window = ["dep:arboard", "dep:wgpu", "dep:ash", "dep:winit", "dep:pollster", "dep:objc2-metal", "dep:objc2-quartz-core", "dep:objc2-core-graphics", "dep:windows", "dep:libloading", "dep:wgpu-naga-bridge", "dep:xxhash-rust", "dep:xkeysym", "dep:x11rb", "dep:wayland-client", "dep:wayland-backend", "dep:objc2_06", "dep:block2", "dep:objc2-core-foundation", "dep:objc2-foundation", "dep:objc2-ui-kit", "dep:jni", "dep:objc2-io-surface", "dep:memmap2"]
 # Sound with kira. Off: the sound API stays and is silent (for servers).
 audio = [
     "dep:kira",

@@ -510,13 +510,13 @@ impl Graphics {
     /// ```
     pub fn draw_rect(&mut self, rect: Rect, color: Color) {
         let white = self.white_texture().id;
-        self.shape(Layer::World, white, rect.min, rect.size(), 0.0, Vec2::ZERO, color, 0.0);
+        self.queue_shape(Layer::World, white, rect.min, rect.size(), 0.0, Vec2::ZERO, color, 0.0);
     }
 
     /// Fills `rect`, in window pixels, over the world and under the UI.
     pub(crate) fn draw_screen_rect(&mut self, rect: Rect, color: Color) {
         let white = self.white_texture().id;
-        self.shape(Layer::Screen, white, rect.min, rect.size(), 0.0, Vec2::ZERO, color, 0.0);
+        self.queue_shape(Layer::Screen, white, rect.min, rect.size(), 0.0, Vec2::ZERO, color, 0.0);
     }
 
     /// A line from `a` to `b`, `width` world units thick.
@@ -530,7 +530,7 @@ impl Graphics {
     pub fn draw_line(&mut self, a: Vec2, b: Vec2, width: f32, color: Color) {
         let white = self.white_texture().id;
         let d = b - a;
-        self.shape(
+        self.queue_shape(
             Layer::World,
             white,
             a,
@@ -556,7 +556,7 @@ impl Graphics {
     /// ```
     pub fn draw_circle(&mut self, center: Vec2, radius: f32, color: Color) {
         let circle = self.circle_texture().id;
-        self.shape(
+        self.queue_shape(
             Layer::World,
             circle,
             center,
@@ -2486,7 +2486,7 @@ impl Graphics {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn shape(
+    fn queue_shape(
         &mut self,
         layer: Layer,
         texture: u32,
@@ -2512,7 +2512,7 @@ impl Graphics {
             return;
         }
         let white = self.white_texture().id;
-        self.shape(Layer::Screen, white, rect.min, rect.size(), 0.0, Vec2::ZERO, color, z);
+        self.queue_shape(Layer::Screen, white, rect.min, rect.size(), 0.0, Vec2::ZERO, color, z);
     }
 
     /// A filled screen-space rectangle with corners `radius` round (one
@@ -2649,7 +2649,7 @@ impl Graphics {
             return;
         }
         let white = self.white_texture().id;
-        self.shape(
+        self.queue_shape(
             Layer::Screen,
             white,
             (a + b) * 0.5,
@@ -2667,7 +2667,7 @@ impl Graphics {
             return;
         }
         let circle = self.circle_texture().id;
-        self.shape(
+        self.queue_shape(
             Layer::Screen,
             circle,
             center,

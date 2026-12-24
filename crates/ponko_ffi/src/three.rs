@@ -1341,6 +1341,76 @@ pub extern "C" fn ponko_mesh_data_sphere(radius: f32, segments: u32) -> *mut Pon
     boxed(MeshData::sphere(radius, segments))
 }
 
+/// A box `size` wide, high and deep around the origin (Rust `MeshData::cuboid`).
+///
+/// Ownership: the returned mesh data is the caller's (null on failure); free it
+/// with ponko_mesh_data_free.
+///
+/// ```
+/// let d = ponko_ffi::ponko_mesh_data_cuboid(ponko_ffi::PonkoVec3 { x: 4.0, y: 0.2, z: 2.0 });
+/// unsafe { ponko_ffi::ponko_mesh_data_free(d) };
+/// ```
+#[unsafe(no_mangle)]
+pub extern "C" fn ponko_mesh_data_cuboid(size: PonkoVec3) -> *mut PonkoMeshData {
+    boxed(MeshData::cuboid(to_c(size)))
+}
+
+/// An upright capsule, `height` tall from end to end (Rust `MeshData::capsule`).
+///
+/// Ownership: the returned mesh data is the caller's (null on failure); free it
+/// with ponko_mesh_data_free.
+///
+/// ```
+/// let d = ponko_ffi::ponko_mesh_data_capsule(1.8, 0.35);
+/// unsafe { ponko_ffi::ponko_mesh_data_free(d) };
+/// ```
+#[unsafe(no_mangle)]
+pub extern "C" fn ponko_mesh_data_capsule(height: f32, radius: f32) -> *mut PonkoMeshData {
+    boxed(MeshData::capsule(height, radius))
+}
+
+/// An upright cylinder, `height` tall (Rust `MeshData::cylinder`).
+///
+/// Ownership: the returned mesh data is the caller's (null on failure); free it
+/// with ponko_mesh_data_free.
+///
+/// ```
+/// let d = ponko_ffi::ponko_mesh_data_cylinder(2.0, 0.25);
+/// unsafe { ponko_ffi::ponko_mesh_data_free(d) };
+/// ```
+#[unsafe(no_mangle)]
+pub extern "C" fn ponko_mesh_data_cylinder(height: f32, radius: f32) -> *mut PonkoMeshData {
+    boxed(MeshData::cylinder(height, radius))
+}
+
+/// A cone on its round base, `height` tall (Rust `MeshData::cone`).
+///
+/// Ownership: the returned mesh data is the caller's (null on failure); free it
+/// with ponko_mesh_data_free.
+///
+/// ```
+/// let d = ponko_ffi::ponko_mesh_data_cone(1.0, 0.5);
+/// unsafe { ponko_ffi::ponko_mesh_data_free(d) };
+/// ```
+#[unsafe(no_mangle)]
+pub extern "C" fn ponko_mesh_data_cone(height: f32, radius: f32) -> *mut PonkoMeshData {
+    boxed(MeshData::cone(height, radius))
+}
+
+/// A ring lying flat, its tube `tube` thick from the middle out (Rust `MeshData::torus`).
+///
+/// Ownership: the returned mesh data is the caller's (null on failure); free it
+/// with ponko_mesh_data_free.
+///
+/// ```
+/// let d = ponko_ffi::ponko_mesh_data_torus(1.0, 0.2);
+/// unsafe { ponko_ffi::ponko_mesh_data_free(d) };
+/// ```
+#[unsafe(no_mangle)]
+pub extern "C" fn ponko_mesh_data_torus(radius: f32, tube: f32) -> *mut PonkoMeshData {
+    boxed(MeshData::torus(radius, tube))
+}
+
 /// Whether `count` heights make a square grid of at least 2 x 2.
 pub(crate) fn square_grid(count: usize) -> bool {
     let n = (count as f64).sqrt() as usize;
@@ -2148,6 +2218,36 @@ pub unsafe extern "C" fn ponko_ctx_create_mesh(
                 return Err(invalid("that material wasn't made by this game"));
             }
             out(out_mesh, to_c(c.gfx.create_mesh(&data.0, to_c(material))))
+        })
+    })
+}
+
+/// A model of mesh data in one plain color, to put in the world (Rust
+/// `Graphics::shape`): the same triangles and color give the same mesh again.
+/// The data can be freed afterwards.
+/// # Safety
+/// `ctx` null or live; `data` live; output writable.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_shape(std::ptr::null_mut(), std::ptr::null(), Default::default(), std::ptr::null_mut()) } as u32, 1);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_shape(
+    ctx: *mut PonkoCtx,
+    data: *const PonkoMeshData,
+    color: PonkoColor,
+    out_model: *mut PonkoModel,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let Some(data) = data.as_ref() else {
+                return Err(invalid("mesh data is null"));
+            };
+            if out_model.is_null() {
+                return Err(invalid("output is null"));
+            }
+            data.0.check().map_err(invalid_owned)?;
+            out(out_model, to_c(c.gfx.shape(data.0.clone(), to_c(color))))
         })
     })
 }

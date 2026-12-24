@@ -21,13 +21,14 @@ pub const BUILT_IN_TEXTURES: [&str; 4] = ["shape:square", "shape:circle", "shape
 /// The built-in meshes [`load_mesh`](crate::gfx::Graphics::load_mesh) reads:
 /// white and matt, one unit across (the capsule two units tall), centered on
 /// the origin.
-pub const BUILT_IN_MESHES: [&str; 6] = [
+pub const BUILT_IN_MESHES: [&str; 7] = [
     "shape:cube",
     "shape:sphere",
     "shape:plane",
     "shape:cylinder",
     "shape:cone",
     "shape:capsule",
+    "shape:torus",
 ];
 
 /// Whether `name` names a built-in shape.
@@ -79,88 +80,22 @@ fn texture(shape: &str) -> Option<Vec<u8>> {
 
 #[cfg(feature = "3d")]
 mod meshes {
-    use glam::{Vec2, Vec3};
+    use glam::Vec3;
     use serde_json::json;
 
     use crate::render::MeshData;
 
-    /// Slices around the round shapes.
-    const AROUND: u32 = 32;
-
     pub(super) fn mesh(shape: &str) -> Option<MeshData> {
-        let half = 0.5;
         Some(match shape {
             "cube" => MeshData::cube(1.0),
-            "sphere" => MeshData::sphere(half, AROUND),
+            "sphere" => MeshData::sphere(0.5, 32),
             "plane" => MeshData::plane(1.0),
-            "cylinder" => {
-                let (top, bottom) = (Vec2::new(half, half), Vec2::new(half, -half));
-                turned(&[
-                    (Vec2::new(0.0, half), Vec2::Y),
-                    (top, Vec2::Y),
-                    (top, Vec2::X),
-                    (bottom, Vec2::X),
-                    (bottom, Vec2::NEG_Y),
-                    (Vec2::new(0.0, -half), Vec2::NEG_Y),
-                ])
-            }
-            "cone" => {
-                let slope = Vec2::new(1.0, half).normalize();
-                let edge = Vec2::new(half, -half);
-                turned(&[
-                    (Vec2::new(0.0, half), slope),
-                    (edge, slope),
-                    (edge, Vec2::NEG_Y),
-                    (Vec2::new(0.0, -half), Vec2::NEG_Y),
-                ])
-            }
-            "capsule" => {
-                let steps = AROUND / 4;
-                let arc = |from: f32, center: f32| {
-                    (0..=steps).map(move |i| {
-                        let angle = from - i as f32 / steps as f32 * std::f32::consts::FRAC_PI_2;
-                        let normal = Vec2::new(angle.cos(), angle.sin());
-                        (normal * half + Vec2::Y * center, normal)
-                    })
-                };
-                let profile: Vec<_> = arc(std::f32::consts::FRAC_PI_2, half).chain(arc(0.0, -half)).collect();
-                turned(&profile)
-            }
+            "cylinder" => MeshData::cylinder(1.0, 0.5),
+            "cone" => MeshData::cone(1.0, 0.5),
+            "capsule" => MeshData::capsule(2.0, 0.5),
+            "torus" => MeshData::torus(0.375, 0.125),
             _ => return None,
         })
-    }
-
-    /// The surface `profile` sweeps turning around the Y axis: points
-    /// (distance from the axis, height) with their normals, top to bottom.
-    fn turned(profile: &[(Vec2, Vec2)]) -> MeshData {
-        let mut mesh = MeshData::default();
-        let last = (profile.len() - 1) as f32;
-        for (row, (at, normal)) in profile.iter().enumerate() {
-            for step in 0..=AROUND {
-                let u = step as f32 / AROUND as f32;
-                let (sin, cos) = (u * std::f32::consts::TAU).sin_cos();
-                mesh.positions.push(Vec3::new(at.x * cos, at.y, -at.x * sin));
-                mesh.normals.push(Vec3::new(normal.x * cos, normal.y, -normal.x * sin));
-                mesh.uvs.push(Vec2::new(u, row as f32 / last));
-            }
-        }
-        let row = AROUND + 1;
-        for (ring, pair) in (0..).zip(profile.windows(2)) {
-            if pair[0].0 == pair[1].0 {
-                continue; // One edge with two normals.
-            }
-            for step in 0..AROUND {
-                let a = ring * row + step;
-                let b = a + row;
-                if pair[0].0.x > 1e-6 {
-                    mesh.indices.extend([a, b, a + 1]);
-                }
-                if pair[1].0.x > 1e-6 {
-                    mesh.indices.extend([a + 1, b, b + 1]);
-                }
-            }
-        }
-        mesh
     }
 
     /// `mesh` as a GLB file with a white, matt material.
