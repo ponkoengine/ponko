@@ -80,6 +80,8 @@ impl Plugin for Players {
         // Keeps out of the leaves of trees. Smaller than the player, who may
         // stand at a wall.
         camera.collision_radius = 0.3;
+        // With a wall behind the player it rises over the big helmet.
+        camera.over_head = 2.0;
         // Behind the player again, for who has only a stick or the keys.
         camera.behind = Some(Behind::default());
         ctx.world.insert_resource(camera);
