@@ -196,7 +196,7 @@ fn a_paused_headless_game_is_driven_over_tcp() {
     );
 
     let err = c.call("screenshot", json!({})).unwrap_err();
-    assert!(err.contains("no window"), "{err}");
+    assert!(err.contains("draws nothing"), "{err}");
 
     let err = c.call("entity.get", json!({ "entity": 999_999 })).unwrap_err();
     assert!(err.contains("does not exist"), "{err}");
@@ -334,7 +334,7 @@ fn reflected_resources_are_read_and_written_over_tcp() {
         "missing resources are listed as null"
     );
     let summary = c.call("world.summary", json!({})).unwrap();
-    assert_eq!(summary["reflected_resources"], json!(["Score", "Weather"]));
+    assert_eq!(summary["reflected_resources"], json!(["LevelLook", "Score", "Weather"]));
 
     // Partial objects merge; the game sees the change on its next tick.
     let score = c
@@ -641,7 +641,7 @@ fn a_tool_shows_a_theme_that_is_not_saved() {
             })
     });
     let mut c = connect(addr_rx.recv_timeout(Duration::from_secs(10)).unwrap());
-    let mut next = || color_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+    let next = || color_rx.recv_timeout(Duration::from_secs(10)).unwrap();
     let (red, green) = (Some(Color::rgb(1.0, 0.0, 0.0)), Some(Color::rgb(0.0, 1.0, 0.0)));
     while next() != red {}
     let said = json!({ "path": file.name(), "text": theme("#00ff00") });
