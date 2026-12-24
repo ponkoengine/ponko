@@ -114,6 +114,19 @@ impl SpriteSheet {
     pub fn sprite(&self, index: u32) -> Sprite {
         Sprite::new(self.texture).with_region(self.frame(index))
     }
+
+    /// Frame `index` for the UI: a card, an icon.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn f(ui: &mut ponko::ui::Ui, hand: ponko::ui::UiId, cards: SpriteSheet) {
+    /// ui.image(hand, cards.image(12)).layout(ponko::ui::UiLayout::fixed(120.0, 170.0));
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn image(&self, index: u32) -> crate::ui::UiImage {
+        crate::ui::UiImage::from(self.texture).region(self.frame(index))
+    }
 }
 
 /// Plays one strip of a [`SpriteSheet`] on an entity's [`Sprite`]: a torch, a

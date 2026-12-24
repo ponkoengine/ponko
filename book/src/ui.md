@@ -192,8 +192,9 @@ Navigation scrolls the focused widget into view.
 The theme's `radius` rounds panels and controls; `.radius(18.0)` gives one node
 its own corners, and `.radius(UiCorners::top(8.0))` or
 `.radius([8.0, 8.0, 0.0, 0.0])` (clockwise from the top left) each corner its
-own. `.rotated(angle)` draws a node turned about its middle: names on a map, a
-dial's hand. Its place in the layout, where it is clicked and its children stay.
+own. `.rotated(angle)` turns a node and what is in it about its middle, or about
+its `.pivot(..)`: names on a map, a dial's hand, [a card](ui-animation.md#a-hand-of-cards).
+It is clicked where it is drawn; its place in the layout stays.
 
 A text field shows `.placeholder("Your name")` until something is typed, and
 `.max_length(16)` stops typing and pasting at 16 characters.
@@ -294,7 +295,8 @@ item would land there.
 Controls (buttons, checkboxes, text fields, ...) draw their text in the
 middle of their height, at least ¾ of the theme's `spacing` in from their
 sides; buttons centre it across too (`align` is `Center` in their default
-paint, `Start` for the rest). Set `texture` for an image or textured panel, and `slice` to the source border
+paint, `Start` for the rest). Set `texture` for an image or textured panel (all of it, or
+a part: `sheet.image(3)`), and `slice` to the source border
 size in texture pixels for nine-slice backgrounds; with `tiled` the edges and the
 middle repeat instead of being stretched. `mask` shows the node, and everything in
 it, only inside a picture laid over it: a round portrait, a minimap in a frame.

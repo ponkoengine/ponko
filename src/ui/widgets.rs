@@ -1796,7 +1796,9 @@ impl Ui {
     /// The dragged `item` let go at `pointer`: dropped on the drop target
     /// under it, if any.
     pub(super) fn drop_at(&mut self, item: UiId, pointer: Vec2) {
-        self.drag = None;
+        if let Some(Drag::Item(_, start)) = self.drag.take() {
+            self.motion.quiet().let_go = Some((item, pointer - start));
+        }
         if let Some(target) = self.drop_target_at(item, pointer) {
             self.dropped(item, target);
         }
