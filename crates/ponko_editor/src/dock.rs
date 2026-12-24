@@ -7,7 +7,7 @@ use eframe::egui::{
     self, CornerRadius, DragAndDrop, Id, LayerId, Order, Rect, RichText, Stroke, StrokeKind, Ui, Vec2, WidgetText,
 };
 use egui_dock::tab_viewer::OnCloseResponse;
-use egui_dock::{DockState, Node, NodeIndex, Split, TabViewer};
+use egui_dock::{DockState, Node, NodeIndex, Split, SurfaceIndex, TabViewer};
 use serde::{Deserialize, Serialize};
 
 use crate::editor::{Editor, Leaving, Request};
@@ -479,9 +479,39 @@ pub fn tidy(editor: &Editor, dock: &mut DockState<Tab>, open: &mut Open) {
         let left = leaf.tabs.iter().filter(|tab| stays(tab)).count();
         leaf.active.0 = (leaf.active.0 - gone).min(left.saturating_sub(1));
     }
-    dock.retain_tabs(|tab| stays(tab));
+    take_out(dock, |tab| !stays(tab));
     let before = open.before_game.take_if(|_| !game_stays).filter(|_| game_goes);
     if let Some(at) = before.and_then(|tab| dock.find_tab(&tab)) {
         let _ = dock.set_active_tab(at);
+    }
+}
+
+/// Takes away the tabs that are `gone`, and the small windows that had only
+/// such: one without tabs can't be drawn.
+fn take_out(dock: &mut DockState<Tab>, gone: impl Fn(&Tab) -> bool) {
+    dock.retain_tabs(|tab| !gone(tab));
+    let windows = dock.iter_surfaces().enumerate().skip(1);
+    let empty = windows.filter(|(_, window)| window.node_tree().is_some_and(|tree| tree.num_tabs() == 0));
+    let empty: Vec<usize> = empty.map(|(at, _)| at).collect();
+    for at in empty.into_iter().rev() {
+        dock.remove_surface(SurfaceIndex(at));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_small_window_goes_with_its_last_tab() {
+        let mut dock = DockState::new(vec![Tab::Welcome]);
+        let file = |name: &str| Tab::Asset(name.into());
+        dock.add_window(vec![file("a.png")]);
+        dock.add_window(vec![file("a.png"), file("b.png")]);
+        take_out(&mut dock, |tab| *tab == file("a.png"));
+        let left: Vec<&Tab> = dock.iter_all_tabs().map(|(_, tab)| tab).collect();
+        assert_eq!(left, [&Tab::Welcome, &file("b.png")]);
+        let windows = dock.iter_surfaces().filter(|window| !window.is_empty()).count();
+        assert_eq!(windows, 2, "the page in the middle and one window");
     }
 }
