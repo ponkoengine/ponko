@@ -625,3 +625,29 @@ fn the_auto_exposure_response_reaches_the_engine_in_version_6_and_older_callers_
         );
     });
 }
+
+/// The tilted plane of focus reaches the engine from version 8; an older
+/// caller neither reads nor changes it.
+#[test]
+fn the_focus_tilt_reaches_the_engine_in_version_8_and_older_callers_keep_it() {
+    run_ctx(|ctx| unsafe {
+        let mut p: PonkoPostEx = header(PONKO_POST_EX_VERSION);
+        assert_eq!(ponko_ctx_post_ex(ctx, &mut p), PONKO_OK);
+        assert_eq!((p.dof_tilt, p.dof_tilt_axis), (0.0, 0.0), "an ordinary lens by default");
+        (p.dof_tilt, p.dof_tilt_axis) = (-0.6, 0.25);
+        assert_eq!(ponko_ctx_set_post_ex(ctx, &p), PONKO_OK, "{}", last_error());
+        for bad in [f32::NAN, f32::INFINITY] {
+            let mut wrong = p;
+            wrong.dof_tilt = bad;
+            assert_eq!(ponko_ctx_set_post_ex(ctx, &wrong), PONKO_INVALID_ARGUMENT);
+            assert!(last_error().contains("dof_tilt"), "{}", last_error());
+        }
+        let mut v7: PonkoPostEx = header(7);
+        assert_eq!(ponko_ctx_post_ex(ctx, &mut v7), PONKO_OK);
+        assert_eq!(v7.dof_tilt, 0.0, "a field past version 7 isn't written");
+        assert_eq!(ponko_ctx_set_post_ex(ctx, &v7), PONKO_OK, "{}", last_error());
+        let mut back: PonkoPostEx = header(PONKO_POST_EX_VERSION);
+        assert_eq!(ponko_ctx_post_ex(ctx, &mut back), PONKO_OK);
+        assert_eq!((back.dof_tilt, back.dof_tilt_axis), (-0.6, 0.25));
+    });
+}

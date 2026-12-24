@@ -2138,7 +2138,8 @@ using query_filter_ex = PonkoQueryFilterEx;
 /// second, _center_weight, and a metering mask in _has_mask and _mask) and, from version 5,
 /// screen-space reflections on transparent surfaces (`ssr_transparent`). Version 6 adds
 /// `auto_exposure_neutral_band`, `auto_exposure_correction`, and `auto_exposure_proportional`, version 7
-/// `motion_blur`, `film_grain` and `film_grain_response` (each 0 to 1).
+/// `motion_blur`, `film_grain` and `film_grain_response` (each 0 to 1), version 8 `dof_tilt` and
+/// `dof_tilt_axis` (radians): the tilted plane of focus of a tilt-shift lens.
 using post_ex = PonkoPostEx;
 /// HDR display output settings that can grow (PonkoHdrOutput): enabled, paper_white_nits, peak_nits
 /// (0: the display's) and, from version 2, the HDR10 metadata max_content_light_nits and

@@ -39,6 +39,8 @@ DepthOfField.enabled        dof_enabled             # prefixed in the flat C str
 DepthOfField.focus_distance dof_focus_distance      # same
 DepthOfField.focus_range    dof_focus_range         # same
 DepthOfField.blur           dof_blur                # same
+DepthOfField.tilt           dof_tilt                # same
+DepthOfField.tilt_axis      dof_tilt_axis           # same
 
 struct AutoExposure AutoExposure crates/ponko_render/src/three/post.rs PonkoPostEx
 AutoExposure.enabled        auto_exposure           # prefixed in the flat C struct
