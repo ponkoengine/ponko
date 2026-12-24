@@ -14,6 +14,7 @@ use super::{
 };
 use crate::ctx::Ctx;
 use crate::ecs::Transform2D;
+use crate::ecs_core::{ComponentId, World};
 use crate::reflect::NotSaved;
 
 /// The map an entity shows: a Tiled (`.tmj`, `.tmx`) or LDtk (`.ldtk`)
@@ -848,7 +849,7 @@ pub(crate) fn follow_maps(ctx: &mut Ctx) {
         let failed = made.err().map(|error| {
             let error = error.to_string();
             if said.as_ref() != Some(&error) {
-                eprintln!("{error}");
+                ponko_base::messages::say_plain(ponko_base::messages::Level::Error, Some(&file.path), &error);
             }
             (now, error)
         });
@@ -868,6 +869,13 @@ pub(crate) fn follow_maps(ctx: &mut Ctx) {
             },
         );
     }
+}
+
+/// Whether component `id` of an entity with these `components` is made again
+/// from its [`TileMapFile`]: a save needn't have it.
+pub(crate) fn comes_with_its_map(world: &World, id: ComponentId, components: &[ComponentId]) -> bool {
+    (world.component_id::<LevelRoot>() == Some(id) || world.component_id::<LevelCells>() == Some(id))
+        && (world.component_id::<TileMapFile>()).is_some_and(|map| components.contains(&map))
 }
 
 /// Takes what was spawned for the map at `root` out of the world.

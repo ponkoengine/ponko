@@ -34,7 +34,7 @@ use crate::stand_in::Missing;
 
 /// Components that spawning and the file's own order give again: never in a
 /// level or a prefab file.
-const GIVEN: [&str; 3] = ["PrefabParts", "PrefabInstance", "Children"];
+const GIVEN: [&str; 4] = ["PrefabParts", "PrefabInstance", "Children", "FromLevel"];
 
 /// How far two transforms may be apart and still be the same: a part's is
 /// worked out from its root's, with rounding.
@@ -798,7 +798,7 @@ impl Ctx {
                 continue;
             };
             if let Err(e) = self.read_prefab_files(&instance.path) {
-                eprintln!("ponko: an instance of {} is saved as a copy: {e}", instance.path);
+                ponko_base::say!(Warn, "an instance of {} is saved as a copy: {e}", instance.path);
                 continue;
             }
             parts.extend(instance.parts.iter().map(|p| p.1));
@@ -1354,6 +1354,8 @@ impl Ctx {
     /// Reads prefab file `path` again, because it changed, and brings its
     /// instances up to date. On an error everything stays as it was.
     pub(crate) fn reload_prefab(&mut self, path: &str) -> Result<(), String> {
+        // Effects are played from what they are now, also one that was broken.
+        self.effects.files.clear();
         let Some(old) = self.assets.prefabs.get(path).cloned() else {
             return Ok(());
         };

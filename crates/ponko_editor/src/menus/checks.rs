@@ -208,7 +208,9 @@ fn row(ui: &mut Ui, editor: &mut Editor, name: &str, i: usize, line: &Line, fram
     if response.hovered() || response.has_focus() {
         ui.painter()
             .rect_filled(rect, CornerRadius::same(space::ROUND), t.hover);
-        state(editor, name).over = line.paths.first().cloned();
+        if let Some(path) = line.paths.first() {
+            state(editor, name).points_at(ui, path.clone());
+        }
     }
     let icon = match line.kind {
         Some(UiFlawKind::Cut) => icons::SCISSORS,

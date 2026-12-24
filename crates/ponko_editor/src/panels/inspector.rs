@@ -28,6 +28,7 @@ use crate::fit::As;
 use crate::level::Level;
 use crate::log::Level as Weight;
 use crate::many::{self, Began, How, Mixed};
+use crate::menus::styles;
 use crate::overrides::{Difference, Files, What};
 use crate::palette::Palette;
 use crate::schema::{Catalog, guess};
@@ -244,7 +245,7 @@ struct DraggedSection(String);
 
 impl Panel for Inspector {
     fn ui(&mut self, ui: &mut Ui, editor: &mut Editor) {
-        if live::inspect(ui, editor) || crate::menus::inspect(ui, editor) {
+        if live::inspect(ui, editor) || crate::menus::inspect(ui, editor) || styles::inspect(ui, editor) {
             return;
         }
         // While another level is in front, that one is shown.
@@ -1152,11 +1153,7 @@ impl Inspector {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = space::S;
             ui.horizontal(|ui| {
-                let icon = if level.doc.is_prefab() {
-                    icons::PACKAGE
-                } else {
-                    icons::MAP_TRIFOLD
-                };
+                let icon = crate::effects::icon_of(&level.doc);
                 ui.label(RichText::new(icon).size(18.0).color(t.text_dim));
                 ui.label(RichText::new(words(level.title())).font(theme::medium(14.0)));
             });

@@ -15,7 +15,8 @@ use super::sounds::OwnSound;
 use super::{UiPaint, UiSounds, UiTransition};
 use crate::audio::{AudioBus, Sound};
 use crate::color::{Color, contrast_of};
-use crate::reflect::ValueSchema;
+use crate::reflect::parts::Part;
+use crate::reflect::{ValueSchema, schema_item};
 use crate::schema::FieldNotes;
 use crate::text::{Font, TextAlign, TextOutline, TextShadow};
 use crate::texture::Texture;
@@ -24,6 +25,8 @@ use glam::Vec2;
 /// What a file says first, to be known as a theme.
 pub(crate) const FORMAT: &str = "ponko-ui-theme";
 pub(crate) const VERSION: u64 = 1;
+
+::inventory::submit! { Part::File(|| schema_item(FORMAT, Some(&schema()), None)) }
 
 /// What kind of file is asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -415,6 +418,37 @@ impl Styles {
         }
         chain.reverse();
         chain
+    }
+
+    /// The names of the styles that look `at` is made of, the first to be
+    /// asked first.
+    pub fn order(&self, at: u16) -> Vec<&str> {
+        let which = self.which(at);
+        let theme = &self.themes[usize::from(which.theme)].file;
+        let mut order = Vec::new();
+        let mut add = |style: StyleId| order.extend(self.chain(theme, style).into_iter().rev());
+        if which.style != NONE {
+            add(which.style);
+        }
+        if which.base == Base::Title {
+            add(TITLE);
+        }
+        let widget = widget_style(which.widget);
+        let known = self.names.iter().position(|n| **n == *widget);
+        if let Some(style) = known.filter(|_| which.base != Base::Bare) {
+            add(style as StyleId);
+        }
+        let mut names: Vec<&str> = Vec::new();
+        for style in order {
+            let name = self.name(style);
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        if which.base != Base::Bare && !names.contains(&widget) {
+            names.push(widget);
+        }
+        names
     }
 
     /// Node, style, the styles that is based on, the widget's style, the
@@ -1272,7 +1306,7 @@ impl Ui {
                 "" => "no theme file is loaded (Ui::load_theme)".to_string(),
                 path => format!("{path} has no such style"),
             };
-            eprintln!("ponko: a UI node has the style \"{name}\", but {file}{hint}");
+            ponko_base::say!(Warn, "a UI node has the style \"{name}\", but {file}{hint}");
             self.styles.told.push((theme, style));
         }
     }

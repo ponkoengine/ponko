@@ -7,6 +7,8 @@ use std::sync::{LazyLock, PoisonError, RwLock};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::reflect::parts::{Layer, Part};
+
 /// Which colliders touch which, in bits: a collider is a member of the
 /// groups in `memberships` (one bit each, 32 groups) and touches colliders
 /// whose memberships share a bit with its `filter`. Both sides must agree.
@@ -154,7 +156,7 @@ fn report(id: u32, message: &str) {
     let mut names = NAMES.write().unwrap_or_else(PoisonError::into_inner);
     if !names.reported.contains(&id) {
         names.reported.push(id);
-        eprintln!("ponko: {message}");
+        ponko_base::say!(Warn, "{message}");
     }
 }
 
@@ -198,9 +200,6 @@ fn id_in(groups: CollisionGroups) -> Option<u32> {
 }
 
 impl CollisionLayer {
-    /// What serde calls it.
-    pub(crate) const NAME: &str = "CollisionLayer";
-
     fn numbered(id: u32) -> Self {
         Self(if id == DEFAULT_ID {
             CollisionGroups::ALL
@@ -424,6 +423,17 @@ pub struct CollisionLayers {
     names: Vec<String>,
     /// What each touches: one per name, then `"default"`'s.
     filters: Vec<u32>,
+}
+
+::inventory::submit! {
+    Part::Layers(|world| {
+        let layers = world.get_resource::<CollisionLayers>()?;
+        let of = |name: &str| Layer {
+            name: name.to_string(),
+            touches: layers.names().filter(|other| layers.touch(name, other)).map(str::to_string).collect(),
+        };
+        Some(layers.names().map(of).collect())
+    })
 }
 
 /// The bit every layer's filter has and no layer is in: queries are, so they

@@ -34,25 +34,8 @@ use std::path::PathBuf;
 
 use crate::perf::SystemTiming;
 use crate::render::RenderStats;
-
-/// One GPU pass of a frame, from [`Perf::gpu_passes`](crate::perf::Perf::gpu_passes).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct GpuPass {
-    /// What the pass draws ("shadows 0", "opaque", "bloom", ...). Passes
-    /// with the same name in one frame are added together.
-    pub name: &'static str,
-    /// Its GPU time in milliseconds, smoothed over recent frames.
-    pub ms: f32,
-}
-
-/// A pass in one frame's raw GPU timeline.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct PassSpan {
-    pub name: &'static str,
-    /// Start, in ms after the frame's first timestamp.
-    pub start_ms: f32,
-    pub ms: f32,
-}
+pub use crate::render::report::GpuPass;
+pub(crate) use crate::render::report::PassSpan;
 
 /// Frame-time statistics over the last few seconds, from
 /// [`Perf::frame_stats`](crate::perf::Perf::frame_stats). All times in milliseconds;
@@ -202,8 +185,9 @@ impl Profiler {
                 .filter(|ms| ms.is_finite() && *ms > 0.0)
                 .map(|ms| ms / 1000.0);
             if let Some(step) = p.bench_step {
-                eprintln!(
-                    "ponko: benchmark: the clock advances {:.3} ms every frame",
+                ponko_base::say!(
+                    Info,
+                    "benchmark: the clock advances {:.3} ms every frame",
                     step * 1000.0
                 );
             }
@@ -522,8 +506,9 @@ impl Drop for Trace {
 
 impl Trace {
     fn new(path: PathBuf, skip: u64, frames: usize) -> Self {
-        eprintln!(
-            "ponko: recording a {frames}-frame trace after frame {skip} into {}",
+        ponko_base::say!(
+            Info,
+            "recording a {frames}-frame trace after frame {skip} into {}",
             path.display()
         );
         Self {
@@ -668,11 +653,12 @@ impl Trace {
             None => std::fs::write(&self.path, doc.to_string()),
         };
         match written {
-            Ok(()) => eprintln!(
-                "ponko: trace written to {} (open it in https://ui.perfetto.dev)",
+            Ok(()) => ponko_base::say!(
+                Info,
+                "trace written to {} (open it in https://ui.perfetto.dev)",
                 self.path.display()
             ),
-            Err(e) => eprintln!("ponko: could not write the trace {}: {e}", self.path.display()),
+            Err(e) => ponko_base::say!(Warn, "could not write the trace {}: {e}", self.path.display()),
         }
         true
     }
@@ -747,7 +733,10 @@ const SLOWEST: usize = 10;
 
 impl Bench {
     fn new(warmup: u64, frames: usize, out: Option<PathBuf>) -> Self {
-        eprintln!("ponko: benchmark: {warmup} warm-up frames, then {frames} measured frames, vsync off");
+        ponko_base::say!(
+            Info,
+            "benchmark: {warmup} warm-up frames, then {frames} measured frames, vsync off"
+        );
         Self {
             warmup,
             frames,
@@ -983,7 +972,7 @@ impl Bench {
         if let Some(path) = &self.frames_csv
             && let Err(e) = std::fs::write(path, self.frames_csv())
         {
-            eprintln!("ponko: could not write the frames {}: {e}", path.display());
+            ponko_base::say!(Warn, "could not write the frames {}: {e}", path.display());
         }
         if let Some(path) = &self.out {
             let json = serde_json::json!({
@@ -1028,7 +1017,7 @@ impl Bench {
                 })).collect::<Vec<_>>(),
             });
             if let Err(e) = std::fs::write(path, serde_json::to_string_pretty(&json).unwrap_or_default()) {
-                eprintln!("ponko: could not write {}: {e}", path.display());
+                ponko_base::say!(Warn, "could not write {}: {e}", path.display());
             }
         }
     }

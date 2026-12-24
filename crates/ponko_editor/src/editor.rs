@@ -122,8 +122,15 @@ pub struct Editor {
     pub toasts: Vec<Toast>,
     pub palette: Option<Palette>,
     pub new_component: Option<crate::new_component::Form>,
+    /// The ready effects, while one can be chosen.
+    pub gallery: Option<crate::effects::gallery::Gallery>,
     /// To be opened once it is known which program is for code.
     pub code_wanted: Option<Place>,
+    /// Where the last game started, to start it there again.
+    pub played_from: crate::playing::From,
+    /// The helper that puts changed code into a running game, while it is
+    /// missing.
+    pub helper: crate::playing::Helper,
     pub preview: Option<Preview>,
     /// The files the arrow keys go through in the preview.
     pub preview_among: Vec<String>,
@@ -220,7 +227,10 @@ impl Editor {
             toasts: Vec::new(),
             palette: None,
             new_component: None,
+            gallery: None,
             code_wanted: None,
+            played_from: Default::default(),
+            helper: Default::default(),
             preview: None,
             preview_among: Vec::new(),
             show_in_files: None,
@@ -286,8 +296,11 @@ impl Editor {
             || self.preview.is_some()
             || self.files.asking.is_some()
             || self.new_component.is_some()
+            || self.gallery.is_some()
             || self.code_wanted.is_some()
+            || !matches!(self.helper, crate::playing::Helper::Unasked)
             || self.running.left.is_some()
+            || self.menus.styles.asking.is_some()
     }
 
     /// The Files panel has the keys in this frame.
@@ -852,7 +865,7 @@ impl Editor {
         text: impl Into<String>,
         button: Option<(&'static str, &'static str)>,
     ) {
-        let text = text.into();
+        let text = text.into().replace("ponko: ", "");
         self.toasts.retain(|t| t.text != text);
         self.toasts.push(Toast {
             weight,

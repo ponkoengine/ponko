@@ -7,14 +7,19 @@
 use serde_json::{Map, Value};
 
 use super::file_text::{self, Spot};
+use super::file_when::{self, CONDITIONS, Rule};
 use crate::color::Color;
 use crate::error::{Error, ErrorKind};
-use crate::reflect::ValueSchema;
+use crate::reflect::parts::Part;
+use crate::reflect::{ValueSchema, schema_item};
 use crate::schema::FieldNotes;
 
 /// What a file says first, to be known as a UI.
 pub(crate) const FORMAT: &str = "ponko-ui";
 pub(crate) const VERSION: u64 = 1;
+
+::inventory::submit! { Part::File(|| schema_item(FORMAT, Some(&schema()), None)) }
+
 /// How deep nodes may be in each other.
 const DEEPEST: usize = 48;
 
@@ -342,6 +347,10 @@ pub(super) const LAYOUT_KEYS: &[Key] = {
         "align_self" Word(ALIGNS), false, placed, "Where it is across its parent's flow, whatever `align` says there.";
         "span" Span, false, placed, "In a grid: how many columns it covers, or `[columns, rows]`.";
         "margin" Sides, false, placed, "Room outside its edge.";
+        "bleed" Flag, false, placed,
+            "Whether it goes to the edges of the window, under a phone's notch too: a background, a bar's colour.";
+        "mirror" Flag, false, placed,
+            "`false` keeps left and right as they are in a language written from right to left.";
         "flow" Word(&["column", "row", "grid"]), false, Kind::holds, "How its children follow each other.";
         "columns" Columns, false, Kind::holds,
             "In a grid: how many, or the shares of their widths, `[2, 1]`.";
@@ -357,7 +366,7 @@ pub(super) const LAYOUT_KEYS: &[Key] = {
 };
 
 /// The keys of a file, in the order they are written.
-const FILE_KEYS: [(&str, &str); 7] = [
+const FILE_KEYS: [(&str, &str); 8] = [
     ("format", "What the file is."),
     ("version", "The version of the format."),
     (
@@ -370,11 +379,15 @@ const FILE_KEYS: [(&str, &str); 7] = [
     ),
     (
         "safe_area",
-        "Whether it keeps clear of a phone's notch and corners. Without, a screen with no background does.",
+        "Whether what is in it keeps clear of a phone's notch and corners. Without, it does, and a background reaches the edges.",
     ),
     (
         "examples",
         "Values to show while the file is edited. The game never shows them.",
+    ),
+    (
+        "when",
+        "What some nodes get instead in a small window, on an upright phone or with another device.",
     ),
     ("root", "The screen."),
 ];
@@ -384,7 +397,12 @@ pub(super) fn key_order(key: &str) -> usize {
     let file = FILE_KEYS.iter().position(|(k, _)| *k == key);
     let node = || NODE_KEYS.iter().position(|k| k.name == key);
     let layout = || LAYOUT_KEYS.iter().position(|k| k.name == key);
-    file.or_else(node).or_else(layout).unwrap_or(usize::MAX)
+    // The conditions of a rule stand before what it changes.
+    if let Some(at) = CONDITIONS.iter().position(|(k, ..)| *k == key) {
+        return at;
+    }
+    let other = file.or_else(node).or_else(layout);
+    other.map_or(usize::MAX, |at| at + CONDITIONS.len())
 }
 
 /// The name in `"{name}"`.
@@ -604,6 +622,7 @@ pub(crate) fn schema() -> ValueSchema {
         "version" => ValueSchema::Unsigned,
         "focus" | "theme" => ValueSchema::optional(ValueSchema::String),
         "safe_area" => ValueSchema::optional(ValueSchema::Bool),
+        "when" => ValueSchema::optional(file_when::schema()),
         "examples" => ValueSchema::optional(ValueSchema::map(ValueSchema::Opaque)),
         _ => nodes.clone(),
     };
@@ -722,6 +741,9 @@ impl UiFile {
     pub fn names(&self) -> UiFileNames {
         let mut names = UiFileNames::default();
         let read = ReadFile::of(&self.text, &self.json);
+        for node in read.rules.iter().flat_map(Rule::nodes) {
+            node.values(&mut |name| add(&mut names.values, name));
+        }
         read.root.each(&mut |node| {
             node.values(&mut |name| add(&mut names.values, name));
             if let Some(action) = node.text("action") {
@@ -884,6 +906,8 @@ pub(super) struct ReadFile {
     pub given: Vec<(String, Value)>,
     /// The files of its parts and of theirs.
     pub uses: Vec<String>,
+    /// What changes with the window and the device, the first rule first.
+    pub rules: Vec<Rule>,
 }
 
 impl ReadFile {
@@ -903,7 +927,7 @@ impl ReadFile {
         for (key, value) in json.as_object().into_iter().flatten() {
             let at = spot.member(key).map_or(0, |m| m.start);
             match (key.as_str(), value) {
-                ("format" | "root", _) => {}
+                ("format" | "root" | "when", _) => {}
                 ("version", v) if v == VERSION => {}
                 ("version", _) => check.say(at, "", format!("\"version\" should be {VERSION}")),
                 ("focus", Value::String(name)) => focus = Some((at, name.clone())),
@@ -949,6 +973,10 @@ impl ReadFile {
             let at = check.slots[1];
             check.say(at, "", "a file has one \"slot\", this is another".into());
         }
+        let rules = match (json.get("when"), spot.member("when")) {
+            (Some(when), Some(m)) => file_when::read(text, when, &m.value, &root, &mut check.problems),
+            _ => Vec::new(),
+        };
         let mut read = Self {
             root,
             theme,
@@ -958,6 +986,7 @@ impl ReadFile {
             problems: check.problems,
             given: Vec::new(),
             uses: Vec::new(),
+            rules,
         };
         // One in a part is known once the part is in its place.
         if !read.focus.as_ref().is_some_and(|name| name.contains('/')) {

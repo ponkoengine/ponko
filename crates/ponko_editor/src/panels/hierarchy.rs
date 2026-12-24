@@ -18,6 +18,7 @@ use crate::editor::{Editor, Request};
 use crate::find::{self, Search};
 use crate::folders::{self, FolderId, Item, Shelves};
 use crate::level::{Framing, Level};
+use crate::menus::styles;
 use crate::palette::Palette;
 use crate::theme::{self, Theme, size, space, theme};
 use crate::view::Kind;
@@ -387,7 +388,7 @@ fn name_of(doc: &Document, shelves: &Shelves, item: Item) -> String {
 
 impl Panel for Hierarchy {
     fn ui(&mut self, ui: &mut Ui, editor: &mut Editor) {
-        if live::page(ui, editor) || crate::menus::outline(ui, editor) {
+        if live::page(ui, editor) || crate::menus::outline(ui, editor) || styles::outline(ui, editor) {
             return;
         }
         let Some(name) = editor.level().map(|l| l.name.clone()) else {
@@ -1277,6 +1278,9 @@ fn add_menu(ui: &mut Ui, editor: &mut Editor, place: Option<stage::Place>) {
         if widgets::menu_item(ui, preset.icon, preset.name, None, true).clicked() {
             entities::add_from_menu(editor, preset, place);
             ui.close();
+        }
+        if preset.group == "Effects" {
+            crate::effects::bar::ready_item(ui, editor, place);
         }
     }
     if !prefabs.is_empty() {

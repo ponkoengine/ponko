@@ -40,7 +40,7 @@ pub(crate) struct SceneAssetField {
     load: SceneAssetLoader,
 }
 
-pub(crate) const PREFAB_FORMAT: &str = "ponko-prefab";
+pub(crate) use crate::reflect::PREFAB_FORMAT;
 /// The prefab version of files of one entity.
 pub(crate) const PREFAB_VERSION: u64 = 1;
 /// The prefab version of files of several entities (a tree).
@@ -161,7 +161,8 @@ impl Ctx {
     ///
     /// Those of [`load_scene`](Self::load_scene).
     pub fn load_scene_with(&mut self, path: &str, look: LookChange) -> Result<(), crate::error::Error> {
-        let path = &*crate::played::level(self.scene_file.is_none(), path);
+        let starting = self.scene_file.is_none() || self.time.sim_tick() == 0;
+        let path = &*crate::played::level(starting, path);
         self.check_session_load().map_err(|e| {
             crate::error::Error::new(crate::error::ErrorKind::Unsupported, e)
                 .context(path)
@@ -285,7 +286,7 @@ impl Ctx {
         for what in missing {
             let what = format!("{file}: {what}");
             if !self.assets.reported_parts.contains(&what) {
-                eprintln!("ponko: {what}");
+                ponko_base::say!(Error in file, "{what}");
                 self.assets.reported_parts.insert(what);
             }
         }
@@ -535,6 +536,24 @@ impl Ctx {
         self.world.insert(root, PrefabInstance::of(path, parts, Vec::new()));
         self.report_missing(path, missing);
         self.prefab_terrain(root).map_err(in_prefab)
+    }
+
+    /// Prefab `path` put together in a world of its own, its parts placed
+    /// relative to its root, and that root.
+    pub(crate) fn prefab_apart(&mut self, path: &str) -> Result<(ponko_ecs::World, Entity), crate::error::Error> {
+        self.load_prefab(path)?;
+        let mut world = crate::reflect::scratch(&self.world);
+        let mut new = |world: &mut ponko_ecs::World| world.spawn((Spawning,));
+        let mut spawner = Spawner::new(&self.assets.prefabs, &mut new);
+        let members = spawner
+            .file(&mut world, path)
+            .map_err(|e| e.context(path).with_path(path))?;
+        // Relative to the root only when nothing else moves them: the root
+        // is composed last.
+        let root = members[0].1;
+        spawner.relative.retain(|&(_, parent)| parent != root);
+        spawner.compose(&mut world);
+        Ok((world, root))
     }
 
     /// Gives the entities of the prefab just spawned at `root` that name a

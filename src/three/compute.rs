@@ -216,7 +216,7 @@ impl Graphics {
     pub fn try_load_compute(&mut self, path: &str) -> Result<Compute, crate::error::Error> {
         let found = match self
             .asset_sources
-            .lookup(path, |origin| self.assets3d.loaded_computes.get(origin).copied())?
+            .lookup(path, |origin| self.files3d.loaded_computes.get(origin).copied())?
         {
             crate::assets::Lookup::Cached(_, compute) => return Ok(compute),
             crate::assets::Lookup::Found(found) => found,
@@ -246,7 +246,7 @@ impl Graphics {
             }
             Err(e) => return Err(e.with_path(path)),
         };
-        self.assets3d.loaded_computes.insert(origin.clone(), compute);
+        self.files3d.loaded_computes.insert(origin.clone(), compute);
         self.asset_ledger
             .own(crate::inventory::AssetClass::Compute, compute.id, path);
         if let crate::assets::Origin::File(file) = origin {
@@ -400,7 +400,7 @@ impl Graphics {
         self.assets3d.compute_ids.release(id);
         self.forget_shader_name(super::ShaderKind::Compute, id);
         self.asset_ledger.freed(crate::inventory::AssetClass::Compute, id);
-        self.assets3d.loaded_computes.retain(|_, c| c.id != id);
+        self.files3d.loaded_computes.retain(|_, c| c.id != id);
         self.watcher
             .forget(|a| matches!(a, crate::hot_reload::Asset::Compute(c) if *c == id));
         if let Some(renderer) = self.renderer.as_mut()

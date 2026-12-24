@@ -33,7 +33,7 @@ impl GilrsBackend {
             Ok(gilrs) => Some(gilrs),
             Err(gilrs::Error::NotImplemented(gilrs)) => Some(gilrs),
             Err(e) => {
-                eprintln!("ponko: gamepads unavailable ({e})");
+                ponko_base::say!(Warn, "gamepads unavailable ({e})");
                 None
             }
         };
@@ -147,7 +147,7 @@ impl GamepadBackend for GilrsBackend {
                     self.effects.push((id, effect));
                 }
             }
-            Err(e) => eprintln!("ponko: rumble failed on a gamepad ({e})"),
+            Err(e) => ponko_base::say!(Warn, "rumble failed on a gamepad ({e})"),
         }
     }
 }

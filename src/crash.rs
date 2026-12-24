@@ -38,6 +38,7 @@
 //! a `ponkocrashreport` event on `window` (and `window.ponkoCrashReport`):
 //! the page `ponko package --web` makes offers it as a file to save.
 
+pub(crate) use ponko_base::panics::{caught, without_report};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
@@ -491,29 +492,10 @@ pub fn report(message: impl std::fmt::Display) -> Option<CrashReport> {
     let backtrace = std::backtrace::Backtrace::force_capture().to_string();
     // A panic in the game's hook while this report is written gets no
     // report of its own (it would run the hook again, inside a panic hook).
-    let was_writing = WRITING.with(|w| w.replace(true));
+    let was_writing = ponko_base::panics::QUIET.with(|w| w.replace(true));
     let report = shared.write(CrashKind::Error, &message.to_string(), None, backtrace);
-    WRITING.with(|w| w.set(was_writing));
+    ponko_base::panics::QUIET.with(|w| w.set(was_writing));
     Some(report)
-}
-
-/// Runs `work`; a panic in it gets no report. Where a panic ends the
-/// process whatever catches it (`panic = "abort"`), it does.
-pub(crate) fn without_report<R>(work: impl FnOnce() -> R) -> R {
-    struct Restore(bool);
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            WRITING.with(|w| w.set(self.0));
-        }
-    }
-    let _restore = Restore(WRITING.with(|w| w.replace(w.get() || cfg!(panic = "unwind"))));
-    work()
-}
-
-/// `catch_unwind` for work whose panics the engine expects and handles, such
-/// as a decoder's on a damaged file: they are logged, not reported.
-pub(crate) fn caught<R>(work: impl FnOnce() -> R) -> std::thread::Result<R> {
-    without_report(|| std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)))
 }
 
 /// The engine's own fatal errors: a run that ends with an error.
@@ -834,7 +816,7 @@ impl Shared {
         report.file = Some(name.clone());
         report.path = storage.dir().map(|dir| dir.join(&name));
         if let Err(e) = storage.write(&name, report.text().as_bytes()) {
-            eprintln!("ponko: could not save the crash report: {e}");
+            ponko_base::say!(Error, "could not save the crash report: {e}");
             report.file = None;
             report.path = None;
             return;
@@ -843,8 +825,8 @@ impl Shared {
             let _ = storage.delete(&old);
         }
         match &report.path {
-            Some(path) => eprintln!("ponko: crash report saved to {}", path.display()),
-            None => eprintln!("ponko: crash report saved as {name} in the browser's storage"),
+            Some(path) => ponko_base::say!(Info, "crash report saved to {}", path.display()),
+            None => ponko_base::say!(Info, "crash report saved as {name} in the browser's storage"),
         }
     }
 }
@@ -950,7 +932,7 @@ fn warn_not_saved() {
         #[cfg(target_arch = "wasm32")]
         web_sys::console::warn_1(&wasm_bindgen::JsValue::from_str(WHY));
         #[cfg(not(target_arch = "wasm32"))]
-        eprintln!("{WHY}");
+        ponko_base::messages::say_plain(ponko_base::messages::Level::Warn, None, WHY);
     });
 }
 
@@ -1093,12 +1075,6 @@ impl Running {
     }
 }
 
-thread_local! {
-    /// This thread is writing a report, or the engine handles its panics
-    /// (`without_report`): a panic inside gets none.
-    static WRITING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
 /// Puts the report writer in front of the panic hook that is there (the
 /// standard one, or the browser page's), once per process. It does
 /// nothing while no run has reports on.
@@ -1114,7 +1090,7 @@ fn install_panic_hook() {
 }
 
 fn on_panic(info: &std::panic::PanicHookInfo<'_>) {
-    if WRITING.with(std::cell::Cell::get) {
+    if ponko_base::panics::QUIET.with(std::cell::Cell::get) {
         return;
     }
     // A worker thread in a browser can't reach the page or its storage.
@@ -1152,7 +1128,7 @@ fn on_panic(info: &std::panic::PanicHookInfo<'_>) {
 }
 
 fn report_panic(info: &std::panic::PanicHookInfo<'_>, shared: &Shared) {
-    WRITING.with(|w| w.set(true));
+    ponko_base::panics::QUIET.with(|w| w.set(true));
     let message = info
         .payload_as_str()
         .unwrap_or("Box<dyn Any> (a panic without a message)");
@@ -1164,7 +1140,7 @@ fn report_panic(info: &std::panic::PanicHookInfo<'_>, shared: &Shared) {
         info.location().map(ToString::to_string),
         backtrace,
     );
-    WRITING.with(|w| w.set(false));
+    ponko_base::panics::QUIET.with(|w| w.set(false));
 }
 
 /// A panic's backtrace without the frames of the panic machinery above it

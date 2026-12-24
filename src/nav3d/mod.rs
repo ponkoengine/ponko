@@ -780,10 +780,12 @@ impl NavState {
             )));
         }
         if s.step_height > 0.0 && step_cells(&s) == 0 {
-            eprintln!(
-                "ponko: warning: NavBakeSettings::cell_height ({}) is larger than step_height ({}): no path leads up a step or a slope. \
+            ponko_base::say!(
+                Warn,
+                "warning: NavBakeSettings::cell_height ({}) is larger than step_height ({}): no path leads up a step or a slope. \
                  Use NavBakeSettings::for_character, or a smaller cell_height",
-                s.cell_height, s.step_height
+                s.cell_height,
+                s.step_height
             );
         }
         // Baked from the middle of the sources, so far from zero the
@@ -887,7 +889,10 @@ impl NavState {
     }
 
     fn find_path(&self, from: Vec3, to: Vec3) -> Result<Vec<Vec3>, NavPathError> {
-        Search::new(&self.mesh, &self.settings).corners(from, to, &mut Vec::new())
+        let mut search = Search::new(&self.mesh, &self.settings);
+        let mut corridor = Vec::new();
+        let (from, to) = search.corridor(from, to, &mut corridor)?;
+        search.corners(from, to, &corridor)
     }
 
     fn set_obstacles(&mut self, obstacles: &[NavObstacle3D]) {
@@ -936,6 +941,21 @@ impl NavState {
     }
 }
 
+/// A polygon and a point on it, in the mesh's coordinates.
+type Place = (detour::PolyRef, [f32; 3]);
+
+/// How far an agent's route leads.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+enum Reach {
+    /// To its destination, or the ground below it.
+    #[default]
+    There,
+    /// As near as something leads.
+    Near,
+    /// As far as the search got: plan again from there.
+    CutOff,
+}
+
 /// Path searches on one mesh. They share the backend's node pool (a third of
 /// a megabyte), made for the first one: many agents may plan in one tick.
 struct Search<'a> {
@@ -960,6 +980,76 @@ impl<'a> Search<'a> {
         self.query.as_mut().ok_or(NavPathError::SearchLimit)
     }
 
+    /// The open surface `p` stands on: within two cells across and a step and
+    /// two cells up or down.
+    fn on_surface(&mut self, p: Vec3) -> Option<Place> {
+        let s = self.settings;
+        let ext = [
+            s.cell_size * 2.0,
+            s.step_height + s.cell_height * 2.0,
+            s.cell_size * 2.0,
+        ];
+        let filter = detour::DefaultFilter::default();
+        let (poly, at, _) = self
+            .query()
+            .ok()?
+            .find_nearest_poly(&p.to_array(), &ext, &filter)
+            .ok()?;
+        (poly != 0).then_some((poly, at))
+    }
+
+    /// The open surface under `p`, however far down: the nearest one, so a
+    /// jump on a balcony stays on the balcony. The mesh keeps an agent's
+    /// radius from walls and edges, so it may be that far to the side.
+    fn below(&mut self, p: Vec3) -> Option<Place> {
+        /// Half of how far down to look, in metres.
+        const HALF_DEPTH: f32 = 1000.0;
+        /// Surfaces above each other at one spot.
+        const MOST: usize = 256;
+        let s = self.settings;
+        let aside = s.agent_radius + s.cell_size * 2.0;
+        let up = s.step_height + s.cell_height * 2.0;
+        let filter = detour::DefaultFilter::default();
+        let query = self.query().ok()?;
+        let mut polys = Vec::new();
+        let center = p.with_y(p.y + up - HALF_DEPTH).to_array();
+        query
+            .query_polygons(&center, &[aside, HALF_DEPTH, aside], &filter, &mut polys, MOST)
+            .ok()?;
+        let mut best: Option<(f32, Place)> = None;
+        for poly in polys {
+            let Ok((at, _)) = query.closest_point_on_poly(poly, &p.to_array()) else {
+                continue;
+            };
+            let off = p - Vec3::from_array(at);
+            if off.x.abs().max(off.z.abs()) > aside || off.y < -up {
+                continue;
+            }
+            let far = off.length();
+            if best.is_none_or(|(least, _)| far < least) {
+                best = Some((far, (poly, at)));
+            }
+        }
+        best.map(|(_, place)| place)
+    }
+
+    /// The open surface nearest to `p`, wherever it is.
+    fn nearest(&mut self, p: Vec3) -> Option<Place> {
+        let filter = detour::DefaultFilter::default();
+        let query = self.query().ok()?;
+        let mut reach = 2.0;
+        while reach < 10_000.0 {
+            let (poly, at, _) = query.find_nearest_poly(&p.to_array(), &[reach; 3], &filter).ok()?;
+            let far = Vec3::from_array(at).distance(p);
+            if poly != 0 && far <= reach {
+                return Some((poly, at));
+            }
+            // One in a corner of the box: a nearer one may be beside it.
+            reach = if poly != 0 { far * 1.001 } else { reach * 2.0 };
+        }
+        None
+    }
+
     /// The polygons from `from` to `to` into `corridor`, and both ends on the
     /// surface. Complete routes only; without one what is in `corridor` means
     /// nothing.
@@ -969,48 +1059,109 @@ impl<'a> Search<'a> {
         to: Vec3,
         corridor: &mut Vec<detour::PolyRef>,
     ) -> Result<([f32; 3], [f32; 3]), NavPathError> {
-        use detour::Status;
         corridor.clear();
         if !from.is_finite() || !to.is_finite() {
             return Err(NavPathError::NoRoute);
         }
-        let s = self.settings;
-        let ext = [
-            s.cell_size * 2.0,
-            s.step_height + s.cell_height * 2.0,
-            s.cell_size * 2.0,
-        ];
-        let filter = detour::DefaultFilter::default();
-        let query = self.query()?;
-        let nearest = |p: Vec3| match query.find_nearest_poly(&p.to_array(), &ext, &filter) {
-            Ok((poly, at, _)) if poly != 0 => Ok((poly, at)),
+        let a = self.on_surface(from).ok_or(NavPathError::NoRoute)?;
+        let b = self.on_surface(to).ok_or(NavPathError::NoRoute)?;
+        match self.polygons(a, b, corridor) {
+            Some(Reach::There) => Ok((a.1, b.1)),
+            Some(Reach::CutOff) => Err(NavPathError::SearchLimit),
             _ => Err(NavPathError::NoRoute),
-        };
-        let ((a, pa), (b, pb)) = (nearest(from)?, nearest(to)?);
-        let status = query
-            .find_path(a, b, &pa, &pb, &filter, corridor, SEARCH_LIMIT)
-            .map_err(|_| NavPathError::NoRoute)?;
-        if status.has_detail(Status::OUT_OF_NODES | Status::BUFFER_TOO_SMALL) {
-            return Err(NavPathError::SearchLimit);
         }
-        if status.has_detail(Status::PARTIAL_RESULT) || corridor.last() != Some(&b) {
-            return Err(NavPathError::NoRoute);
-        }
-        Ok((pa, pb))
     }
 
-    /// The string-pulled corners from `from` to `to`, and the polygons they
-    /// lead through in `corridor`.
-    fn corners(
+    /// The polygons from `a` to `b`, and how far they lead. Without a whole
+    /// route they end at the one the search came nearest with.
+    fn polygons(&mut self, a: Place, b: Place, corridor: &mut Vec<detour::PolyRef>) -> Option<Reach> {
+        use detour::Status;
+        let filter = detour::DefaultFilter::default();
+        let status = self
+            .query()
+            .ok()?
+            .find_path(a.0, b.0, &a.1, &b.1, &filter, corridor, SEARCH_LIMIT)
+            .ok()?;
+        Some(if status.has_detail(Status::OUT_OF_NODES | Status::BUFFER_TOO_SMALL) {
+            Reach::CutOff
+        } else if status.has_detail(Status::PARTIAL_RESULT) || corridor.last() != Some(&b.0) {
+            Reach::Near
+        } else {
+            Reach::There
+        })
+    }
+
+    /// An agent's way from `from` to `to`: the polygons into `corridor`, both
+    /// ends on the surface and how far it leads. A target in the air means the
+    /// ground below it; one nothing leads to, the nearest place something
+    /// does lead to, or `None` with `stay`.
+    fn way(
         &mut self,
         from: Vec3,
         to: Vec3,
+        stay: bool,
         corridor: &mut Vec<detour::PolyRef>,
+    ) -> Option<([f32; 3], [f32; 3], Reach)> {
+        corridor.clear();
+        if !from.is_finite() || !to.is_finite() {
+            return None;
+        }
+        let a = self.on_surface(from).or_else(|| self.below(from))?;
+        let there = self.on_surface(to).or_else(|| self.below(to));
+        let b = match there {
+            Some(b) => b,
+            None if stay => return None,
+            None => self.nearest(to)?,
+        };
+        let reach = self.polygons(a, b, corridor)?;
+        if reach == Reach::There {
+            let reach = if there.is_some() { reach } else { Reach::Near };
+            return Some((a.1, b.1, reach));
+        }
+        if stay {
+            return None;
+        }
+        // The search knows its polygons by their edges only, which can be
+        // metres off: compare the places themselves.
+        let aim = there.map_or(to, |b| Vec3::from_array(b.1));
+        let query = self.query().ok()?;
+        let end = |poly| {
+            let at = query.closest_point_on_poly(poly, &aim.to_array()).ok()?.0;
+            Some((Vec3::from_array(at).distance(aim), (poly, at)))
+        };
+        let mut best = end(*corridor.last()?)?;
+        if reach == Reach::Near {
+            // Everything that can be reached has been looked at.
+            let mut around = Vec::new();
+            let filter = detour::DefaultFilter::default();
+            query
+                .query_polygons(&aim.to_array(), &[best.0; 3], &filter, &mut around, SEARCH_LIMIT)
+                .ok()?;
+            for poly in around {
+                if query.is_in_closed_list(poly)
+                    && let Some(other) = end(poly)
+                    && other.0 < best.0
+                {
+                    best = other;
+                }
+            }
+            if corridor.last() != Some(&best.1.0) {
+                self.polygons(a, best.1, corridor).filter(|r| *r == Reach::There)?;
+            }
+        }
+        Some((a.1, best.1.1, reach))
+    }
+
+    /// The string-pulled corners along `corridor`, from `from` to `to` on it.
+    fn corners(
+        &mut self,
+        from: [f32; 3],
+        to: [f32; 3],
+        corridor: &[detour::PolyRef],
     ) -> Result<Vec<Vec3>, NavPathError> {
-        let (pa, pb) = self.corridor(from, to, corridor)?;
         let mut corners = Vec::new();
         self.query()?
-            .find_straight_path(&pa, &pb, corridor, &mut corners, SEARCH_LIMIT, 0)
+            .find_straight_path(&from, &to, corridor, &mut corners, SEARCH_LIMIT, 0)
             .map_err(|_| NavPathError::NoRoute)?;
         if corners
             .last()
@@ -1042,12 +1193,19 @@ impl<'a> Search<'a> {
         })
     }
 
-    /// An agent's way from `from` to `to`, sampled along the surface, and the
-    /// polygons of its corridor.
+    /// An agent's [`way`](Self::way) from `from` to `to`, sampled along the
+    /// surface.
     // Resolve heights through connected polygons, never a global nearest lookup
     // that could jump between stacked floors. This work happens only on replans.
-    fn route(&mut self, from: Vec3, to: Vec3, corridor: &mut Vec<detour::PolyRef>) -> Option<Vec<Vec3>> {
-        let corners = self.corners(from, to, corridor).ok()?;
+    fn route(
+        &mut self,
+        from: Vec3,
+        to: Vec3,
+        stay: bool,
+        corridor: &mut Vec<detour::PolyRef>,
+    ) -> Option<(Vec<Vec3>, Reach)> {
+        let (start, end, reach) = self.way(from, to, stay, corridor)?;
+        let corners = self.corners(start, end, corridor).ok()?;
         let cell = self.settings.cell_size;
         let query = self.query().ok()?;
         let filter = detour::DefaultFilter::default();
@@ -1101,7 +1259,7 @@ impl<'a> Search<'a> {
                 position = next;
             }
         }
-        Some(route)
+        Some((route, reach))
     }
 }
 
@@ -1264,7 +1422,15 @@ pub struct NavAgent3D {
     /// # use ponko::prelude::*;
     /// assert!(ponko::d3::NavAgent::default().destination.is_none());
     /// ```
+    ///
+    /// A target in the air, such as a player who jumps, means the ground below
+    /// it. When nothing leads there, the agent goes as near as it can and
+    /// says so ([`NavAgentStatus::AsNearAsPossible`]).
     pub destination: Option<Vec3>,
+    /// Stand still, with the status [`NoRoute`](NavAgentStatus::NoRoute), when
+    /// nothing leads to the destination, instead of going as near as possible.
+    /// Default false.
+    pub stay_if_unreachable: bool,
     /// Opt into DetourCrowd. Disabled by default to preserve existing movement.
     /// Stopped opted-in agents remain neighbours; opted-out agents are ignored.
     /// ```
@@ -1305,6 +1471,7 @@ impl Default for NavAgent3D {
             radius: 0.3,
             acceleration: 10.0,
             destination: None,
+            stay_if_unreachable: false,
             avoidance: false,
             avoidance_weight: 2.0,
             neighbour_distance: 3.6,
@@ -1335,6 +1502,8 @@ pub struct NavAgentState {
     corner: usize,
     /// How far along `path` is left, in metres.
     remaining: f32,
+    /// Where the route ends.
+    reach: Reach,
     /// What was closed when the route was planned or last found unaffected.
     /// `None`: plan before moving.
     layout: Option<Arc<Layout>>,
@@ -1362,6 +1531,7 @@ struct Progress {
     at_the_end: bool,
     polygons: Vec<detour::PolyRef>,
     remaining: f32,
+    reach: Reach,
     speed: f32,
     velocity: Vec3,
     status: NavAgentStatus,
@@ -1378,6 +1548,7 @@ impl From<NavAgentState> for Progress {
             path: s.path,
             polygons: s.corridor,
             remaining: s.remaining,
+            reach: s.reach,
             speed: s.speed,
             velocity: s.velocity,
             status: s.status,
@@ -1392,6 +1563,7 @@ impl From<Progress> for NavAgentState {
             path: p.path,
             corridor: p.polygons,
             remaining: p.remaining,
+            reach: p.reach,
             planned_destination: p.destination,
             expected_position: p.position.unwrap_or(Vec3::NAN),
             speed: p.speed,
@@ -1413,11 +1585,19 @@ pub enum NavAgentStatus {
     Idle,
     /// On its way.
     Moving,
-    /// At its destination, or as near as the mesh goes. With
+    /// At its destination, or on the ground below it. With
     /// [`avoidance`](NavAgent3D::avoidance), within its radius of it: agents
     /// that share a destination can't all get there.
     Arrived,
-    /// It stands still: nothing leads to its destination. It walks on when
+    /// It stands still as near to its destination as it can get: nothing leads
+    /// there, such as onto a table or into a closed room. It walks on when
+    /// something opens. With
+    /// [`stay_if_unreachable`](NavAgent3D::stay_if_unreachable) it is
+    /// [`NoRoute`](Self::NoRoute) instead.
+    AsNearAsPossible,
+    /// It stands still where it was: nothing leads to its destination and it
+    /// has [`stay_if_unreachable`](NavAgent3D::stay_if_unreachable), or it
+    /// isn't above an open part of the mesh itself. It walks on when
     /// something opens. [`NavMesh::find_path`](NavMesh3D::find_path) says
     /// whether the search gave up instead ([`NavPathError::SearchLimit`]).
     NoRoute,
@@ -1488,6 +1668,7 @@ impl NavAgentState {
             corridor: Vec::new(),
             corner: 0,
             remaining: 0.0,
+            reach: Reach::There,
             layout: None,
             planned_destination: None,
             expected_position: Vec3::NAN,
@@ -1500,6 +1681,18 @@ impl NavAgentState {
     /// No step has seen it yet: nothing to save.
     fn is_new(&self) -> bool {
         self.planned_destination.is_none() && self.expected_position.is_nan() && self.status == NavAgentStatus::Idle
+    }
+    /// What it means to have come to the end of the route. One that was cut
+    /// off is planned on from here in the next step.
+    fn at_the_end(&mut self) -> NavAgentStatus {
+        match self.reach {
+            Reach::There => NavAgentStatus::Arrived,
+            Reach::Near => NavAgentStatus::AsNearAsPossible,
+            Reach::CutOff => {
+                self.planned_destination = None;
+                NavAgentStatus::Moving
+            }
+        }
     }
     /// Standing still, with no route: the next destination is planned afresh.
     fn stop(&mut self, status: NavAgentStatus) {
@@ -1653,7 +1846,7 @@ fn refuse(a: &mut NavAgent3D, baked_for: f32) {
                 a.radius, a.speed, a.acceleration
             )
         };
-        eprintln!("ponko: a NavAgent sent to {to} stands still: {why}");
+        ponko_base::say!(Warn, "a NavAgent sent to {to} stands still: {why}");
     }
     a.state.stop(NavAgentStatus::InvalidSettings);
 }
@@ -1709,12 +1902,19 @@ fn follow_paths(world: &mut World, nav: &mut NavState, dt: f32) {
             s.path.clear();
             s.corner = 0;
             s.remaining = 0.0;
-            if let Some(path) = search.route(t.position + o, destination + o, &mut s.corridor) {
+            let stay = a.stay_if_unreachable;
+            if let Some((path, reach)) = search.route(t.position + o, destination + o, stay, &mut s.corridor) {
+                s.reach = reach;
                 s.path.extend(path.into_iter().map(|p| p - o));
                 let mut last = t.position;
                 for &p in &s.path {
                     s.remaining += last.distance(p);
                     last = p;
+                }
+                if s.reach == Reach::CutOff && s.remaining <= nav.settings.cell_size {
+                    // It planned on from where the last search gave up, and
+                    // came no further.
+                    s.reach = Reach::Near;
                 }
             } else {
                 s.corridor.clear();
@@ -1749,7 +1949,7 @@ fn follow_paths(world: &mut World, nav: &mut NavState, dt: f32) {
             s.status = if s.path.is_empty() {
                 NavAgentStatus::NoRoute
             } else {
-                NavAgentStatus::Arrived
+                s.at_the_end()
             };
         } else {
             s.remaining = (s.remaining - reach).max(0.0);
@@ -1772,6 +1972,10 @@ fn path_affected(s: &NavAgentState, changes: &mut Changes, mesh: &detour::NavMes
     }
     if !changes::is_open(mesh, &s.corridor) {
         return true;
+    }
+    if s.reach != Reach::There {
+        // It ends short of the destination: a way there may be a long one.
+        return !opened.is_empty();
     }
     // The path ends at the closest open point; one closer to the destination
     // may have opened.
@@ -1804,6 +2008,9 @@ fn crowd_affected(
     }
     if opened.is_empty() {
         return false;
+    }
+    if a.state.reach != Reach::There {
+        return true;
     }
     let from = Vec3::from_array(agent.npos);
     // The crowd remembers the walls around each agent until it has walked on
@@ -1840,7 +2047,7 @@ fn crowd_affected(
 
 /// How far a crowd agent has left to go, along its next corners and straight
 /// on from the last of them, and what that says about it.
-fn crowd_progress(a: &NavAgent3D, agent: &crowd::CrowdAgent) -> (NavAgentStatus, f32) {
+fn crowd_progress(a: &mut NavAgent3D, agent: &crowd::CrowdAgent) -> (NavAgentStatus, f32) {
     if a.destination.is_none() {
         return (NavAgentStatus::Idle, 0.0);
     }
@@ -1860,7 +2067,7 @@ fn crowd_progress(a: &NavAgent3D, agent: &crowd::CrowdAgent) -> (NavAgentStatus,
     }
     // The crowd slows its agents down before the end and never quite stops them.
     if left <= a.radius {
-        (NavAgentStatus::Arrived, left)
+        (a.state.at_the_end(), left)
     } else {
         (NavAgentStatus::Moving, left)
     }
@@ -1944,6 +2151,22 @@ fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
             if let Some(id) = slot.filter(|_| kept.is_none()) {
                 let _ = c.remove_agent(id);
             }
+            let mut at = t.position + o;
+            if kept.is_none()
+                && search.on_surface(at).is_none()
+                && let Some((_, ground)) = search.below(at)
+            {
+                // Above the mesh: down to the ground at its speed, then on.
+                let ground = Vec3::from_array(ground);
+                let down = a.speed * dt;
+                if ground.distance(at) > down {
+                    a.state.stop(NavAgentStatus::Moving);
+                    t.position += (ground - at).normalize() * down;
+                    a.state.velocity = (ground - at).normalize() * a.speed;
+                    return;
+                }
+                at = ground;
+            }
             let mut p = crowd::AgentParams::default();
             p.radius = a.radius * 1.3;
             p.height = nav.settings.agent_height;
@@ -1957,10 +2180,7 @@ fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
                 p.max_speed = (a.state.speed + a.acceleration * dt).min(a.speed);
                 p.max_acceleration = AT_ONCE;
             }
-            a.state.crowd_id = kept.or_else(|| {
-                c.add_agent(&mut nav.crowd_workspace, &nav.mesh, (t.position + o).to_array(), p)
-                    .ok()
-            });
+            a.state.crowd_id = kept.or_else(|| c.add_agent(&mut nav.crowd_workspace, &nav.mesh, at.to_array(), p).ok());
             let Some(id) = a.state.crowd_id else {
                 // More agents than a crowd holds.
                 a.state.stop(NavAgentStatus::NoRoute);
@@ -1994,10 +2214,16 @@ fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
                     {
                         nav.plans += 1;
                     }
-                    // Preserve complete-route semantics, including disconnected targets.
-                    if let Ok((_, target)) = search.corridor(t.position + o, to + o, &mut corridor)
+                    let stay = a.stay_if_unreachable;
+                    if let Some((_, target, reach)) = search.way(t.position + o, to + o, stay, &mut corridor)
                         && let Some(&last) = corridor.last()
                     {
+                        let left = Vec3::from_array(target).distance(t.position + o);
+                        a.state.reach = if reach == Reach::CutOff && left <= a.radius {
+                            Reach::Near
+                        } else {
+                            reach
+                        };
                         let _ = c.request_move_target(&nav.mesh, id, last, target);
                     }
                 }
@@ -2454,8 +2680,12 @@ mod tests {
                     step(&mut nav, world, DT);
                 }
             };
-            run(&mut world, 50);
-            assert!(position(&world, e).distance(from) < 0.3, "no way there: it waits");
+            run(&mut world, 100);
+            let near = position(&world, e);
+            assert!(
+                (0.6..1.6).contains(&near.z) && (near.x - 10.0).abs() < 0.3,
+                "no way there: it waits at the wall, at {near}"
+            );
             // The far door opens: a long way round.
             world.despawn(left);
             run(&mut world, 100);

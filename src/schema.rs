@@ -332,6 +332,9 @@ fn write_limit(schema: &mut Value, limit: (f64, f64)) {
             if let Some(items) = schema.get_mut("items") {
                 write_limit(items, limit);
             }
+            if let Some(Value::Array(items)) = schema.get_mut("prefixItems") {
+                items.iter_mut().for_each(|item| write_limit(item, limit));
+            }
         }
         Some(kind @ ("number" | "integer")) => {
             let whole = kind == "integer";
@@ -520,7 +523,13 @@ impl ValueSchema {
         match self {
             Self::Null => json!({"type": "null"}),
             Self::Tuple(items) => {
-                if let Some(first) = items.first()
+                // Two numbers with a meaning each, such as from and to, are
+                // told apart from a point.
+                let pair = matches!(
+                    items[..],
+                    [Self::Number, Self::Number] | [Self::Unsigned, Self::Unsigned]
+                );
+                if let Some(first) = items.first().filter(|_| !pair)
                     && items.iter().all(|i| i == first)
                 {
                     let n = items.len();
@@ -608,6 +617,9 @@ impl ValueSchema {
     }
 }
 
+/// The name serde has for the type of a field that names a collision layer.
+#[cfg(any(feature = "physics", feature = "physics3d"))]
+pub(crate) const LAYER_TYPE: &str = "CollisionLayer";
 /// The `format` of the name of a collision layer in a JSON Schema.
 const COLLISION_LAYER: &str = "collision-layer";
 

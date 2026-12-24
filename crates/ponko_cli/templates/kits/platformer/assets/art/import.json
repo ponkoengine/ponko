@@ -1,0 +1,11 @@
+{
+  "format": "ponko-import",
+  "version": 1,
+  "files": {
+    "hero.png": {"sheet": {"frame": [16, 16], "clips": {"idle": {"frames": [0, 1], "fps": 2.5}, "run": {"frames": [2, 3, 4, 5], "fps": 12}, "jump": {"frames": [6]}, "fall": {"frames": [7]}, "dash": {"frames": [8]}, "hurt": {"frames": [9]}, "slide": {"frames": [10]}}}},
+    "slug.png": {"sheet": {"frame": [16, 16], "clips": {"move": {"frames": [0, 1], "fps": 4}}}},
+    "bat.png": {"sheet": {"frame": [16, 16], "clips": {"move": {"frames": [0, 1], "fps": 9}}}},
+    "coin.png": {"sheet": {"frame": [16, 16], "clips": {"spin": {"frames": [0, 1, 2, 3], "fps": 8}}}},
+    "boss.png": {"sheet": {"frame": [48, 40], "clips": {"sit": {"frames": [0]}, "squash": {"frames": [1]}, "spit": {"frames": [2]}, "tired": {"frames": [3]}}}}
+  }
+}

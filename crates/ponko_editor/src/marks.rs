@@ -96,7 +96,10 @@ fn wanted(level: &mut crate::level::Parts, kind: Kind, options: &Options) -> Vec
     let Some(stage) = level.stage.as_deref() else {
         return Vec::new();
     };
-    let picture = if kind == Kind::Flat { "Sprite" } else { "Model" };
+    let (picture, text) = match kind {
+        Kind::Flat => ("Sprite", "Text2D"),
+        Kind::Solid => ("Model", "Text3D"),
+    };
     let mut ids = Vec::new();
     for &id in doc.ids() {
         let Some(entity) = doc.entity(id) else { continue };
@@ -106,7 +109,7 @@ fn wanted(level: &mut crate::level::Parts, kind: Kind, options: &Options) -> Vec
         });
         if !there
             || stage.has_picture(id, entity, picture)
-            || (kind == Kind::Solid && stage.has_picture(id, entity, "Text3D"))
+            || stage.has_picture(id, entity, text)
             || (kind == Kind::Solid && entity.has(crate::blocks::NAME))
             || level.hidden.contains(&id)
         {
@@ -144,7 +147,8 @@ fn gather(points: impl Iterator<Item = (Id, Vec2)>) -> Vec<Mark> {
 }
 
 /// While a map is painted its own would be in the way.
-pub fn draw(view: &View, paints: bool) {
+/// In an effect, whose parts stand where it burns, they are only dots.
+pub fn draw(view: &View, paints: bool, effect: bool) {
     let t = view.theme;
     let painter = view.painter();
     let named = view.options.names && view.marks.len() <= NAMED;
@@ -157,6 +161,10 @@ pub fn draw(view: &View, paints: bool) {
             (_, true) => t.text,
             _ => t.line,
         };
+        if effect && !selected && !hot {
+            painter.circle(at, 3.5, t.accent, Stroke::new(1.5, t.panel));
+            continue;
+        }
         if let [id] = mark.ids[..] {
             let Some(entity) = view.doc.entity(id) else { continue };
             if paints && entity.get("TileMapFile").is_some() {

@@ -530,7 +530,9 @@ fn check_json(world: &World, bytes: &[u8]) -> Result<(), ModProblem> {
             }
         }
     } else if crate::reflect::is_world_save(&value) {
-        crate::reflect::check_world_save(world, &value).map_err(ModProblem::from)?;
+        let named_by_link =
+            |item: &Value| crate::scene::PrefabEntry::parse(item).map(|e| e.component_names().cloned().collect());
+        crate::reflect::check_world_save(world, &value, named_by_link).map_err(ModProblem::from)?;
     }
     Ok(())
 }
@@ -575,7 +577,10 @@ fn asset_references(ctx: &Ctx, json: &Value, out: &mut Vec<String>) {
         ("Skeleton2D", "skeleton"),
         ("Model", "mesh"),
         ("ShadowMesh", "mesh"),
+        ("ParticleEmitter3D", "mesh"),
         ("AudioSource3D", "sound"),
+        ("AudioSource2D", "sound"),
+        ("Text2D", "font"),
         ("Text3D", "font"),
         ("SpriteMaterial", "file"),
     ] {

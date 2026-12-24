@@ -15,7 +15,9 @@ use crate::options::{Options, Shading};
 use crate::panels::{self, hierarchy};
 use crate::theme::{self, size, space, theme};
 use crate::view::{Camera, Kind};
-use crate::{blocks, entities, icons, keys, level_view, overrides, painter, settings, stage, texts, tools, widgets};
+use crate::{
+    blocks, effects, entities, icons, keys, level_view, overrides, painter, settings, stage, texts, tools, widgets,
+};
 
 /// What floats over the view: a press on it, on a button or between two,
 /// doesn't go through to the level. The buttons alone take only clicks, and
@@ -25,7 +27,7 @@ fn floating() -> egui::UiBuilder {
 }
 
 /// A group of buttons that floats over the view.
-fn island(ui: &mut Ui, at: Rect, right: bool, add: impl FnOnce(&mut Ui)) -> Rect {
+pub fn island(ui: &mut Ui, at: Rect, right: bool, add: impl FnOnce(&mut Ui)) -> Rect {
     let t = theme(ui);
     let layout = if right {
         egui::Layout::right_to_left(egui::Align::Min)
@@ -163,6 +165,7 @@ pub fn ui(ui: &mut Ui, editor: &mut Editor, name: &str, response: &Response, rec
     let free = Rect::from_min_max(egui::pos2(inner.left(), under), inner.max);
     questions(ui, editor, &mut level, free);
     status(ui, editor, &level, response, rect);
+    effects::bar::ui(ui, editor, &mut level, response.id, rect);
     if editor.shows_keys {
         keys_card(ui, editor, kind, free);
     }

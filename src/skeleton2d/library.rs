@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use super::{Skeleton, SkeletonData, SpineAtlas};
 use crate::ctx::Ctx;
+use crate::reflect::parts::Part;
 use crate::stand_in::{Missing, Named};
 use crate::time::{Passed, RealTime};
 
@@ -30,10 +31,7 @@ pub(crate) struct SkeletonLibrary {
 /// Says `message` where a developer sees it: stderr, or the browser's
 /// console on the web.
 fn warn(message: &str) {
-    #[cfg(target_arch = "wasm32")]
-    web_sys::console::warn_1(&wasm_bindgen::JsValue::from_str(&format!("ponko: {message}")));
-    #[cfg(not(target_arch = "wasm32"))]
-    eprintln!("ponko: {message}");
+    ponko_base::say!(Warn, "{message}");
 }
 
 /// Parses skeleton file `name` from `text` (with its atlas, if it has
@@ -53,6 +51,13 @@ fn parse(world: &mut ponko_ecs::World, name: &str, text: &str, atlas: Option<&st
 fn atlas_name(path: &str) -> String {
     let stem = path.strip_suffix(".json").unwrap_or(path);
     format!("{stem}.atlas")
+}
+
+::inventory::submit! {
+    Part::Shared(|world, copy| match world.get_resource::<SkeletonLibrary>() {
+        Some(library) => copy.insert_resource(library.beside()),
+        None => drop(copy.remove_resource::<SkeletonLibrary>()),
+    })
 }
 
 impl SkeletonLibrary {
@@ -210,7 +215,7 @@ impl Ctx {
                 if let Some((image, texture)) = a.attachment.texture_mut()
                     && !image.is_empty()
                 {
-                    self.load_named(Named::Texture, image, missing)?;
+                    self.load_named(Named::Texture, image, &serde_json::Value::Null, missing)?;
                     *texture = self.gfx.texture_names.get(image).expect("just loaded");
                 }
             }
@@ -257,7 +262,7 @@ impl Ctx {
                     });
                 }
                 Ok(_) => {}
-                Err(e) => eprintln!("ponko: reloading a skeleton failed: {e}"),
+                Err(e) => ponko_base::say!(Warn, "reloading a skeleton failed: {e}"),
             }
         }
         self.advance_skeletons2d(self.time.passed());

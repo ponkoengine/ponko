@@ -1,7 +1,7 @@
 //! [`Ctx`]: everything game code talks to each frame.
 #![deny(missing_docs)]
 
-use glam::{Mat4, Vec2};
+use glam::Vec2;
 use ponko_ecs::{Commands, Entity, World};
 
 use crate::assets;
@@ -24,18 +24,6 @@ use crate::time::{FrameTiming, Time};
 use crate::ui::UiState;
 use serde_json::Value;
 use std::path::Path;
-
-/// Maps window pixels ((0, 0) top-left, y down) to wgpu clip space
-/// (x right, y up, both -1..1).
-pub(crate) fn screen_projection(size: Vec2) -> Mat4 {
-    let size = size.max(Vec2::ONE);
-    Mat4::from_cols(
-        glam::vec4(2.0 / size.x, 0.0, 0.0, 0.0),
-        glam::vec4(0.0, -2.0 / size.y, 0.0, 0.0),
-        glam::vec4(0.0, 0.0, 1.0, 0.0),
-        glam::vec4(-1.0, 1.0, 0.0, 1.0),
-    )
-}
 
 /// What every system gets: the world and the engine's services. Systems are
 /// `fn(&mut Ctx)`.
@@ -536,7 +524,7 @@ impl Ctx {
             crate::reflect::WorldReflect::reflect::<crate::anim::AttachToJoint>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::attach::Attached3D>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::three::HeldItem>(&mut world);
-            crate::reflect::WorldReflect::reflect::<crate::three::view_model::HeldLayers>(&mut world);
+            crate::reflect::WorldReflect::reflect::<crate::three::held_item::HeldLayers>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::three::TerrainFile>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::blocks::BlockMap>(&mut world);
         }
@@ -550,6 +538,7 @@ impl Ctx {
         crate::reflect::WorldReflect::reflect::<RenderLayers>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::camera::CameraTarget>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::storage::SaveRegion>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::tilemap::FromLevel>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::interact::Usable>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::interact::Uses>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::pointer::Clickable>(&mut world);
@@ -574,6 +563,8 @@ impl Ctx {
         crate::reflect::reflect_sprite_material(&mut world);
         crate::reflect::WorldReflect::reflect_resource::<crate::look::LevelLook>(&mut world);
         crate::reflect::reflect_skeleton2d(&mut world);
+        crate::reflect::reflect_audio_source2d(&mut world);
+        crate::reflect::reflect_text2d(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::ai::Brain>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::ai::Blackboard>(&mut world);
         #[cfg(feature = "3d")]
@@ -614,12 +605,11 @@ impl Ctx {
             world.resource::<crate::reflect::TextureNames>().clone(),
             world.resource::<crate::reflect::SpriteMaterialNames>().clone(),
             world.resource::<crate::import::ClipFiles>().clone(),
-            #[cfg(feature = "3d")]
-            world.resource::<crate::reflect::MeshNames>().clone(),
+            world.resource::<crate::reflect::FontNames>().clone(),
             #[cfg(feature = "3d")]
             (
+                world.resource::<crate::reflect::MeshNames>().clone(),
                 world.resource::<crate::reflect::MaterialNames>().clone(),
-                world.resource::<crate::reflect::FontNames>().clone(),
             ),
         );
         #[allow(unused_mut, clippy::let_and_return)]
@@ -630,7 +620,6 @@ impl Ctx {
                 imports: gfx.imports.clone(),
                 asset_sources: asset_sources.clone(),
                 watcher: watcher.clone(),
-                #[cfg(feature = "3d")]
                 names: world.resource::<crate::reflect::SoundNames>().clone(),
                 ..Default::default()
             },
@@ -772,7 +761,7 @@ impl Ctx {
         if let Some(renderer) = self.gfx.renderer.as_mut() {
             renderer.set_gpu_timing_every(every);
             #[cfg(all(feature = "3d", feature = "window"))]
-            renderer.follow_window_render_scale(&self.window);
+            renderer.follow_window_render_scale(|backing| self.window.render_scale_cap(backing));
         }
         self.follow_msaa();
         #[cfg(feature = "3d")]
@@ -802,7 +791,7 @@ impl Ctx {
                 panels,
                 self.gfx.clear_color,
                 self.camera.view_proj(),
-                screen_projection(self.window_size),
+                crate::render::screen_projection(self.window_size),
                 capture,
                 &self.gfx.lights2d,
                 &self.gfx.cameras2d,
@@ -830,7 +819,10 @@ impl Ctx {
         if status.drew()
             && let Some(renderer) = &mut self.gfx.renderer
         {
-            renderer.log_window_render_sizes(&self.window);
+            renderer.log_window_render_sizes(
+                self.window.render_monitor_native_size(),
+                self.window.settings().cap_3d_to_native_pixels,
+            );
         }
         if self.gfx.renderer.is_some() && status.drew() {
             self.perf.push_render_frame(self.time.frame());
@@ -863,7 +855,7 @@ impl Ctx {
                     }
                     None => {
                         if let Err(e) = result {
-                            eprintln!("ponko: {e}");
+                            ponko_base::say!(Warn, "{e}");
                         }
                     }
                 }
@@ -973,14 +965,13 @@ impl Ctx {
     /// alone draws the whole window on every layer (the frame is drawn as
     /// it always was), else the main one and every view.
     fn collect_cameras2d(&mut self) {
-        use crate::camera::views::Camera2DFrame;
         let cameras = &mut self.gfx.cameras2d;
         cameras.clear();
         if self.views2d.is_empty() && self.camera.window_part().is_full() && self.camera.layers == RenderLayers::ALL {
             return;
         }
-        cameras.push(Camera2DFrame::of(&self.camera, None));
-        cameras.extend(self.views2d.iter().map(|v| Camera2DFrame::of(&v.camera, v.clear)));
+        cameras.push(self.camera.frame(None));
+        cameras.extend(self.views2d.iter().map(|v| v.camera.frame(v.clear)));
     }
 
     /// Bars over what isn't the picture of a game that has them: over the world
@@ -1729,6 +1720,7 @@ impl Ctx {
         if !self.assets.watcher.on() {
             return;
         }
+        self.assets.reload_began = Some(web_time::Instant::now());
         let mut changed = std::mem::take(&mut self.assets.reload_pending);
         self.assets.watcher.changed(now, &mut changed);
         self.reload_imports(&mut changed);
@@ -1873,11 +1865,12 @@ impl Ctx {
             let was = self.gfx.resized.now(texture);
             match self.gfx.reload_texture(texture, &file, &name) {
                 Ok(now) => {
+                    self.assets.settle(&name);
                     if now.size() == was.size() {
-                        eprintln!("ponko: reloaded {name}");
+                        ponko_base::say!(Done in &name, "reloaded {name}");
                     } else {
-                        eprintln!(
-                            "ponko: reloaded {name}, now {} x {} (was {} x {})",
+                        ponko_base::say!(Done in &name,
+                            "reloaded {name}, now {} x {} (was {} x {})",
                             now.width(),
                             now.height(),
                             was.width(),
@@ -1886,7 +1879,7 @@ impl Ctx {
                         self.image_resized(&name, was, now);
                         // Cut again; what no longer fits is said where it is played.
                         if let Err(e) = self.gfx.reload_sprite_clips(|path| path == name) {
-                            eprintln!("ponko: {e}");
+                            ponko_base::say!(Warn, "{e}");
                         }
                         resized.push(now);
                         self.each_ui(|ui| ui.picture_resized(now));
@@ -1895,7 +1888,7 @@ impl Ctx {
                     self.assets.reloaded_files.push(name);
                 }
                 // Often a file caught halfway through saving; the next save reloads it.
-                Err(e) => eprintln!("ponko: {e}"),
+                Err(e) => ponko_base::say!(Error in &name, "{e}"),
             }
         }
         self.check_normal_map_sizes(&resized);
@@ -1983,7 +1976,7 @@ impl Ctx {
             .gfx
             .renderer
             .as_ref()
-            .and_then(|r| r.window_render_sizes(&self.window))
+            .and_then(|r| r.window_render_sizes(self.window.render_monitor_native_size()))
         {
             use std::fmt::Write as _;
             let _ = write!(text, "\n{sizes}");
@@ -2427,15 +2420,6 @@ mod tests {
         assert!((ctx.time.fps() - 60.0).abs() < 0.01);
         ctx.begin_frame(timing(1.0 / 30.0));
         assert!(ctx.time.fps() > 30.0 && ctx.time.fps() < 60.0);
-    }
-
-    #[test]
-    fn screen_projection_maps_corners() {
-        let p = screen_projection(Vec2::new(800.0, 600.0));
-        let clip = |x: f32, y: f32| p.project_point3(glam::vec3(x, y, 0.0)).truncate();
-        assert!(clip(0.0, 0.0).abs_diff_eq(Vec2::new(-1.0, 1.0), 1e-6));
-        assert!(clip(800.0, 600.0).abs_diff_eq(Vec2::new(1.0, -1.0), 1e-6));
-        assert!(clip(400.0, 300.0).abs_diff_eq(Vec2::ZERO, 1e-6));
     }
 
     #[test]

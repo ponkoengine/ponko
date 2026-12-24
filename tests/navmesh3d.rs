@@ -4,7 +4,7 @@
 use ponko::d3::Transform as Transform3D;
 #[allow(unused_imports)]
 #[cfg(feature = "navmesh")]
-use ponko::d3::{NavAgent as NavAgent3D, NavMesh as NavMesh3D, NavObstacle as NavObstacle3D};
+use ponko::d3::{NavAgent as NavAgent3D, NavAgentStatus, NavMesh as NavMesh3D, NavObstacle as NavObstacle3D};
 #[allow(unused_imports)]
 #[cfg(feature = "navmesh")]
 use ponko::nav::{NavBakeSettings, NavCrowdStats, NavPathError, NavSource};
@@ -370,6 +370,87 @@ fn agents_follow_steps_and_keep_their_floor_in_stacked_geometry() {
             });
         let position = world.query::<&Transform3D>().iter().next().unwrap().position;
         assert!(position.distance(vec3(3.0, level + 0.2, 0.0)) < 0.25, "{position:?}");
+    }
+}
+
+/// Where an agent from `from` is and what it says after `ticks`, sent to
+/// `to(tick)` in every tick.
+fn chase(
+    nav: NavMesh3D,
+    from: Vec3,
+    agent: NavAgent3D,
+    ticks: u64,
+    to: impl Fn(u64) -> Vec3 + Send + Sync + 'static,
+) -> (Vec3, NavAgentStatus) {
+    let mut world = Game::new("chase", 1, 1)
+        .fixed_hz(60)
+        .sim_system(move |ctx: &mut Ctx| {
+            let to = to(ctx.time.sim_tick());
+            ctx.world
+                .query::<&mut NavAgent3D>()
+                .for_each(|a| a.destination = Some(to));
+        })
+        .run_headless_with(ticks, move |ctx| {
+            ctx.world.insert_resource(nav);
+            ctx.world.spawn((Transform3D::at(from), agent));
+        });
+    let mut agents = world.query::<(&Transform3D, &NavAgent3D)>();
+    let (t, a) = agents.iter().next().unwrap();
+    (t.position, a.status())
+}
+
+#[test]
+fn an_agent_goes_on_to_the_ground_below_a_target_that_jumps() {
+    for avoidance in [false, true] {
+        let agent = || NavAgent3D {
+            avoidance,
+            ..Default::default()
+        };
+        let from = vec3(-8.0, 0.0, 0.0);
+        let hop = |tick: u64| vec3(8.0, 1.27 * (tick as f32 * 0.2).sin().abs(), 0.0);
+        let (at, status) = chase(bake(&[floor()]), from, agent(), 120, hop);
+        assert!(at.x > -3.5, "avoidance {avoidance}: held up by the jumps, at {at}");
+        assert_eq!(status, NavAgentStatus::Moving);
+        // High above the ground, and an agent that starts above it.
+        let (at, status) = chase(bake(&[floor()]), from + Vec3::Y * 1.5, agent(), 600, |_| {
+            vec3(5.0, 30.0, 1.0)
+        });
+        assert!(at.distance(vec3(5.0, 0.0, 1.0)) < 0.3, "avoidance {avoidance}: {at}");
+        assert_eq!(status, NavAgentStatus::Arrived);
+        // On an upper floor, it is the floor of the target that counts.
+        let floors = [floor(), source(MeshData::plane(12.0), vec3(0.0, 4.0, 0.0))];
+        let (at, _) = chase(bake(&floors), vec3(-4.0, 4.0, 0.0), agent(), 400, |_| {
+            vec3(4.0, 5.5, 0.0)
+        });
+        assert!(at.distance(vec3(4.0, 4.0, 0.0)) < 0.4, "avoidance {avoidance}: {at}");
+    }
+}
+
+#[test]
+fn an_agent_goes_as_near_as_it_can_to_a_target_nothing_leads_to() {
+    // A table of 3 m that is in the bake, with a surface of its own on top.
+    let level = || bake(&[floor(), source(MeshData::cube(3.0), vec3(4.0, 0.0, 2.0))]);
+    let from = vec3(-8.0, 0.0, 2.0);
+    for avoidance in [false, true] {
+        let agent = NavAgent3D {
+            avoidance,
+            ..Default::default()
+        };
+        let table = |_| vec3(3.6, 1.5, 2.0);
+        let (at, status) = chase(level(), from, agent.clone(), 480, table);
+        assert_eq!(status, NavAgentStatus::AsNearAsPossible, "avoidance {avoidance}: {at}");
+        assert!(at.distance(vec3(2.1, 0.0, 2.0)) < 0.4, "avoidance {avoidance}: {at}");
+        // Beside the floor, 6 m out.
+        let (at, status) = chase(level(), from, agent.clone(), 600, |_| vec3(16.0, 0.0, -5.0));
+        assert_eq!(status, NavAgentStatus::AsNearAsPossible, "avoidance {avoidance}: {at}");
+        assert!(at.distance(vec3(9.6, 0.0, -5.0)) < 0.4, "avoidance {avoidance}: {at}");
+        let stays = NavAgent3D {
+            stay_if_unreachable: true,
+            ..agent
+        };
+        let (at, status) = chase(level(), from, stays, 120, table);
+        assert_eq!(status, NavAgentStatus::NoRoute);
+        assert!(at.distance(from) < 0.2, "avoidance {avoidance}: {at}");
     }
 }
 

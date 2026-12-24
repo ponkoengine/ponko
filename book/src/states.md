@@ -205,6 +205,58 @@ world's sounds wait, and [everything of the player's side goes on](sim-clock.md#
 The key that pauses is read in a frame system (`.system`), for no simulation system runs
 under the menu. In a network session the others play on, so the clock does too.
 
+## A title, and Play in the editor
+
+**Play** in the [editor](new-editor.md#playing) starts the game with the level that is open
+there. A game that begins with a title says which state it is in when a level is played, and
+Play goes past the title, straight to that level:
+
+<div class="lang-pair">
+<div>
+
+```rust,no_run
+# extern crate ponko;
+# use ponko::prelude::*;
+# use serde::{Deserialize, Serialize};
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+enum Screen { Title, Playing }
+
+struct Run { level: String }
+
+fn begin(ctx: &mut Ctx) {
+    let level = ctx.world.resource::<Run>().level.clone();
+    ctx.load_scene(&level).expect("a level");
+}
+# fn main() {
+
+Game::from_project(ponko::project!("../../assets/coin_dash/project.json"))
+    .state(Screen::Title)
+    .play_from(Screen::Playing)
+    .on_enter(Screen::Playing, begin)
+    .setup(|ctx| {
+        // What "Try again" loads: the open level, or the first one for a player.
+        let level = ctx.level_to_play().unwrap_or("levels/one.json".into());
+        ctx.world.insert_resource(Run { level });
+    })
+    .run();
+# }
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:play_from}}
+```
+
+</div>
+</div>
+
+A game for players never hears of it: `level_to_play` is `None`, and it begins with the title.
+**Play from the Beginning**, in the menu beside Play, does that in the editor. Whatever a
+game loads until its first tick is over, `load_scene` loads the open level instead, so a game
+that doesn't remember its level needs `play_from` alone.
+
 ## A screen for a state
 
 A pause menu, an options page or a game over screen is up exactly while

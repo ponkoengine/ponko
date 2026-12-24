@@ -252,7 +252,7 @@ impl Library {
         let mut told = self.told.lock().unwrap_or_else(PoisonError::into_inner);
         if told.len() < MOST_TOLD && !told.iter().any(|t| t == name) {
             told.push(name.to_string());
-            eprintln!("ponko: {}: {}", self.files[0], unknown(what, name, known));
+            ponko_base::say!(Warn in &self.files[0], "{}: {}", self.files[0], unknown(what, name, known));
         }
     }
 
@@ -1013,12 +1013,12 @@ impl Graphics {
     /// character of them.
     fn character_library(&mut self, files: &[Arc<str>], events: &[ClipEvent]) -> Result<Arc<Library>, Error> {
         let known = |l: &&Arc<Library>| l.files == files && l.events == events;
-        if let Some(library) = self.assets3d.characters.iter().find(known).cloned() {
+        if let Some(library) = self.files3d.characters.iter().find(known).cloned() {
             if self.is_live(library.mesh) {
                 return Ok(library);
             }
             // The game freed the mesh.
-            self.assets3d.characters.retain(|l| !Arc::ptr_eq(l, &library));
+            self.files3d.characters.retain(|l| !Arc::ptr_eq(l, &library));
         }
         let missing = |path: &str, message: String| Error::new(ErrorKind::NotFound, message).with_path(path);
         let model = &*files[0];
@@ -1050,7 +1050,7 @@ impl Graphics {
         let library = Library::new(files, events, mesh, skeleton, clips)
             .map_err(|e| Error::new(ErrorKind::Invalid, format!("{model}: {e}")).with_path(model))?;
         let library = Arc::new(library);
-        self.assets3d.characters.push(library.clone());
+        self.files3d.characters.push(library.clone());
         Ok(library)
     }
 }
@@ -1090,7 +1090,7 @@ impl crate::ctx::Ctx {
                     }
                     Err(e) => {
                         a.failed = true;
-                        eprintln!("ponko: {e}");
+                        ponko_base::say!(Warn, "{e}");
                     }
                 }
             });

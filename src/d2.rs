@@ -82,6 +82,8 @@
 
 #![deny(missing_docs)]
 #[doc(inline)]
+pub use crate::audio::AudioSource2D as AudioSource;
+#[doc(inline)]
 pub use crate::backdrop::Backdrop;
 #[doc(inline)]
 pub use crate::camera::follow2d::{FollowCamera2D as FollowCamera, PixelPerfect2D as PixelPerfect};
@@ -99,7 +101,9 @@ pub use crate::light2d::{
 };
 #[doc(inline)]
 pub use crate::particles2d::{
-    ParticleEmitter2D as ParticleEmitter, ParticleSettings2D as ParticleSettings, ParticleShape2D as ParticleShape,
+    ParticleDirection2D as ParticleDirection, ParticleEmitter2D as ParticleEmitter,
+    ParticleSettings2D as ParticleSettings, ParticleShape2D as ParticleShape,
+    ParticleTurbulence2D as ParticleTurbulence,
 };
 #[cfg(feature = "physics")]
 #[doc(inline)]
@@ -110,3 +114,5 @@ pub use crate::physics::{
 pub use crate::post2d::{Crt, Effect2D as Effect, Post2D as Post, ScreenEffect2D as ScreenEffect};
 pub use crate::sprite_mask::{MaskedBy, SpriteMask};
 pub use crate::sprite_slice::SpriteSlice;
+#[doc(inline)]
+pub use crate::text2d::Text2D as Text;

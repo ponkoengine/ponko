@@ -900,7 +900,7 @@ jobs:
       # shows (skipped without a GPU).
       - name: Tests, embed
         if: ${{ !cancelled() }}
-        run: cargo test -p ponko --features embed,3d --test embed --test shown --test builtin_shapes --test level_pictures --test sprite_slices --test post2d --test sprite_masks --test draw_order_2d --test level_shadows --test pixel_art_bars --test backdrops
+        run: cargo test -p ponko --features embed,3d --test embed --test level_texts --test shown --test builtin_shapes --test level_pictures --test sprite_slices --test post2d --test sprite_masks --test draw_order_2d --test level_shadows --test pixel_art_bars --test backdrops
       # `.aseprite` source files loaded without an export beside them.
       - name: Tests, aseprite-source
         if: ${{ !cancelled() }}
@@ -2242,6 +2242,10 @@ jobs:
           for kind in 2d 3d headless server plugin; do
             "$CARGO_TARGET_DIR/debug/ponko" new "game-$kind" "--$kind" --path "$GITHUB_WORKSPACE"
             (cd "game-$kind" && cargo test)
+          done
+          for kit in platformer; do
+            "$CARGO_TARGET_DIR/debug/ponko" new "kit-$kit" --kit "$kit" --path "$GITHUB_WORKSPACE"
+            (cd "kit-$kit" && cargo test)
           done
 
   # The dedicated-server template's container (crates/ponko_cli/templates/

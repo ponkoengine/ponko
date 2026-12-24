@@ -15,7 +15,7 @@ impl Graphics {
     pub(crate) fn load_block_mesh(&mut self, path: &str) -> Result<Block, Error> {
         let (mesh, origin) = self.load_mesh_from(path)?;
         let (loaded, _) = self.read_gltf(path)?;
-        let materials = self.assets3d.file_materials.get(&origin);
+        let materials = self.files3d.file_materials.get(&origin);
         let materials = materials.map_or(&[][..], Vec::as_slice);
         let parts = loaded.parts.into_iter();
         let parts = parts

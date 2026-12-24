@@ -35,11 +35,11 @@ pub(crate) mod views;
 #[cfg(feature = "3d")]
 pub(crate) mod views3d;
 
+pub use crate::render::viewport::{RenderLayers, Viewport};
 pub use damp::{damp, damp_angle, smooth_damp};
 pub use feed::CameraTarget;
 pub use ponko_base::rect::Rect;
 pub use shake::CameraShake;
-pub use views::{RenderLayers, Viewport};
 
 /// A ready-made system for looking around big worlds: drag with the right
 /// or middle mouse button to pan, scroll to zoom toward the mouse.

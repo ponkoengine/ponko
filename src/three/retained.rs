@@ -111,7 +111,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering}
 
 use glam::{Quat, Vec3};
 
-use super::collect::{Culler, FADED, Instance3D, MAX_CASCADES, MAX_SHADOW_VIEWS, MIRRORED};
+use super::collect::{Culler, FADED, Instance3D, MAX_CASCADES, MAX_SHADOW_VIEWS, MIRRORED, Overrides};
 use super::motion::{IdHasher, Motion, NO_KEY};
 use super::{
     Assets3D, Model, ModelMaterial, ModelMaterials, ReceivesDecals, SLOT_MASK, ShadowMesh, ShadowOnly, Skeleton,
@@ -776,7 +776,7 @@ impl<'a> Source<'a> {
             // The part list by its content (most models have none).
             u64::from(self.skeleton)
                 | u64::from(self.shadow_only) << 1 ^ u64::from(self.reach.to_bits()).rotate_left(32)
-                | self.parts.map_or(0, |p| super::collect::Overrides::hash(p.raw()) << 2),
+                | self.parts.map_or(0, |p| Overrides::hash(p.raw()) << 2),
         ];
         let mut h = 0u64;
         for pair in 0..KEYS.len() / 2 {
@@ -879,16 +879,8 @@ const NOTHING: Derived = Derived {
 /// and whether it casts no shadow, is skinned, has morph targets.
 type Fact = (Vec3, f32, bool, bool, bool, u32);
 
-/// The material overrides' numbering: the frame's table of them (each
-/// mesh with its overriding materials once, in order, which also tells
-/// when the numbering changes), and the mesh id of the first.
-pub(crate) struct OverrideIds<'a> {
-    pub table: &'a super::collect::Overrides,
-    pub base: u32,
-}
-
 #[inline]
-fn derive(source: Source<'_>, assets: &Assets3D, overrides: &OverrideIds<'_>) -> Derived {
+fn derive(source: Source<'_>, assets: &Assets3D, overrides: &Overrides) -> Derived {
     let mesh = source.mesh();
     // Skinned models posed by a skeleton are drawn from the skins instead.
     // So are meshes with morph targets that aren't skinned.
@@ -911,6 +903,7 @@ fn derive(source: Source<'_>, assets: &Assets3D, overrides: &OverrideIds<'_>) ->
     let mesh = mesh & SLOT_MASK;
     let caster = caster.map(|c| c & SLOT_MASK);
     let t = source.transform;
+    assets.draw_needs.note(t.scale, source.fade);
     let widest = t.scale.abs().max_element();
     let matrix = t.matrix();
     let world = |(center, radius): (Vec3, f32)| matrix.transform_point3(center).extend(radius * widest).to_array();
@@ -919,7 +912,7 @@ fn derive(source: Source<'_>, assets: &Assets3D, overrides: &OverrideIds<'_>) ->
     let own = if source.material == NONE && source.parts.is_none() {
         mesh
     } else {
-        (overrides.table.find_ids(mesh, source.material, source.parts)).map_or(mesh, |k| overrides.base + k)
+        (overrides.find_ids(mesh, source.material, source.parts)).map_or(mesh, |k| overrides.base + k)
     };
     let sphere = world(bounds);
     Derived {
@@ -1043,7 +1036,7 @@ fn sampled(entity: ponko_ecs::Entity) -> bool {
 struct Serial<'a> {
     assets: &'a Assets3D,
     culler: &'a Culler<'a>,
-    overrides: &'a OverrideIds<'a>,
+    overrides: &'a Overrides,
     how: How<'a>,
     /// Whether `how` reworks any model whose source didn't change.
     reworks: bool,
@@ -1125,9 +1118,8 @@ pub(crate) struct Tracked {
     facts: Vec<Fact>,
     /// By mesh id: whether its facts changed this frame (see `sync`).
     stale: Vec<bool>,
-    /// The overrides' numbering the models were last worked out with: the
-    /// first id, the table's entries and their part lists.
-    overrides: (u32, Vec<super::collect::MaterialOverride>, Vec<(u32, u32)>),
+    /// The [`Overrides::numbering`] the models were last worked out with.
+    numbering: u64,
     view: Vec<f32>,
     /// The camera's mesh swaps the models were last worked out with (see
     /// `Frame3D::mesh_swaps`): all are worked out again when they change.
@@ -1286,6 +1278,13 @@ thread_local! {
     pub(crate) static SERIAL: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
 
+fn one_core() -> bool {
+    let serial = crate::frame_pool::threads() == 1;
+    #[cfg(test)]
+    let serial = SERIAL.get().unwrap_or(serial);
+    serial
+}
+
 /// How many words an instance is.
 const WORDS: usize = size_of::<Instance3D>() / size_of::<u32>();
 
@@ -1310,7 +1309,7 @@ struct Pass<'a> {
     kept: &'a [[AtomicU32; KEPT]],
     assets: &'a Assets3D,
     culler: &'a Culler<'a>,
-    overrides: &'a OverrideIds<'a>,
+    overrides: &'a Overrides,
     how: How<'a>,
     /// See `Tracked::rush`.
     rush: bool,
@@ -1477,7 +1476,7 @@ impl Tracked {
         world: &mut World,
         assets: &Assets3D,
         culler: &Culler<'_>,
-        overrides: &OverrideIds<'_>,
+        overrides: &Overrides,
         lists: &mut Lists,
         arena: &mut Vec<Instance3D>,
         motion: &mut Motion,
@@ -1506,16 +1505,7 @@ impl Tracked {
             self.facts.clear();
             self.facts.extend((0..meshes).map(fact));
         }
-        let table = overrides.table;
-        let renumbered =
-            self.overrides.0 != overrides.base || self.overrides.1 != table.list || self.overrides.2 != table.parts;
-        if renumbered {
-            self.overrides.0 = overrides.base;
-            self.overrides.1.clear();
-            self.overrides.1.extend_from_slice(&table.list);
-            self.overrides.2.clear();
-            self.overrides.2.extend_from_slice(&table.parts);
-        }
+        let renumbered = std::mem::replace(&mut self.numbering, overrides.numbering) != overrides.numbering;
         // Everything is culled again when the views changed.
         let cull = culler.changed_since(&mut self.view);
         let swapped = self.swaps != culler.mesh_swaps() || self.reach != culler.layer_reach();
@@ -1535,9 +1525,7 @@ impl Tracked {
         // splitting the work up only costs: one pass does everything. On a
         // web page with threads that is the frame pool's count, not rayon's
         // (the page's own pool is the page's thread alone).
-        let serial = crate::frame_pool::threads() == 1;
-        #[cfg(test)]
-        let serial = SERIAL.get().unwrap_or(serial);
+        let serial = one_core();
         let mut how = how;
         // After a frame that didn't keep what instances are made from, the
         // models are worked out again, which keeps it (a rush goes on: its
@@ -1594,6 +1582,11 @@ impl Tracked {
         }
     }
 
+    /// Whether it looks only at what changed when it can, on this machine.
+    pub fn follows(&self) -> bool {
+        self.follow && !one_core()
+    }
+
     /// The change tick up to which this collection has seen the world's
     /// removals, which the next frame reads: the game loop keeps the
     /// removal logs from there on. `None` (and the next frame looks at
@@ -1626,7 +1619,7 @@ impl Tracked {
         world: &mut World,
         assets: &Assets3D,
         culler: &Culler<'_>,
-        overrides: &OverrideIds<'_>,
+        overrides: &Overrides,
         how: How<'_>,
         lists: &mut Lists,
         arena: &mut Vec<Instance3D>,
@@ -1697,9 +1690,9 @@ impl Tracked {
             .include_disabled()
             .since(since)
             .for_each(|entity| suspects.push(entity));
-        // The material overrides were numbered otherwise (a skinned draw
-        // more or fewer moves them): the models with one, and only they,
-        // draw another mesh id now.
+        // The material overrides were numbered otherwise (rare, see
+        // `Overrides`): the models with one, and only they, draw another
+        // mesh id now.
         if how.renumbered {
             world
                 .query::<ponko_ecs::Entity>()
@@ -1932,7 +1925,7 @@ impl Tracked {
         world: &mut World,
         assets: &Assets3D,
         culler: &Culler<'_>,
-        overrides: &OverrideIds<'_>,
+        overrides: &Overrides,
         how: How<'_>,
         lists: &mut Lists,
         arena: &mut Vec<Instance3D>,
@@ -2274,7 +2267,7 @@ impl Tracked {
         world: &mut World,
         assets: &Assets3D,
         culler: &Culler<'_>,
-        overrides: &OverrideIds<'_>,
+        overrides: &Overrides,
         how: How<'_>,
         lists: &mut Lists,
         arena: &mut Vec<Instance3D>,
@@ -2437,7 +2430,7 @@ impl Tracked {
         &'a self,
         assets: &'a Assets3D,
         culler: &'a Culler<'a>,
-        overrides: &'a OverrideIds<'a>,
+        overrides: &'a Overrides,
         how: How<'a>,
         rush: bool,
         lists: &'a Lists,
@@ -2678,8 +2671,6 @@ impl Tracked {
             + self.stale.capacity()
             + self.fresh.capacity() * size_of::<(u32, ponko_ecs::Entity)>()
             + self.news.lock().map_or(0, |news| news.capacity()) * size_of::<ponko_ecs::Entity>()
-            + self.overrides.1.capacity() * size_of::<super::collect::MaterialOverride>()
-            + self.overrides.2.capacity() * size_of::<(u32, u32)>()
             + self.view.capacity() * size_of::<f32>()
             + self.culled.capacity() * size_of::<Vec<u32>>()
             + self.culled.iter().map(Vec::capacity).sum::<usize>() * size_of::<u32>()

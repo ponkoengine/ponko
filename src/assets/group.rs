@@ -1564,7 +1564,7 @@ impl Ctx {
             }
             if let Err(error) = self.advance_item(index, i, frame) {
                 let group = &mut self.assets.groups.list[index];
-                eprintln!("ponko: asset group \"{}\": {error} (after it failed)", group.name);
+                ponko_base::say!(Error, "asset group \"{}\": {error} (after it failed)", group.name);
                 group.items[i].step = Step::Waiting;
                 group.in_flight -= 1;
             }
@@ -1642,7 +1642,9 @@ impl Ctx {
                 Some(_) => Missing::StandsIn,
                 None => Missing::Fails,
             };
-            let found = self.load_need(need, missing).map_err(|e| path_of(e, &path))?;
+            let found = self
+                .load_need(need, &serde_json::Value::Null, missing)
+                .map_err(|e| path_of(e, &path))?;
             self.add_found(index, found);
             let item = &mut self.assets.groups.list[index].items[i];
             item.read.store(0, Ordering::Relaxed);
@@ -1946,7 +1948,6 @@ impl Ctx {
             };
             match need {
                 Need::Named(Named::Texture, path) => add(&path, Kind::Texture, false),
-                #[cfg(feature = "3d")]
                 Need::Named(Named::Sound, path) => add(&path, Kind::Sound, false),
                 // A mesh inside a file (`file.glb#name`) and the built-in
                 // shapes aren't files to stream.
@@ -2002,7 +2003,7 @@ impl Ctx {
             return Err(error);
         };
         let path = item.path.clone();
-        self.load_named(named, &path, Missing::StandsIn)?;
+        self.load_named(named, &path, &serde_json::Value::Null, Missing::StandsIn)?;
         let group = &mut self.assets.groups.list[index];
         let item = &mut group.items[i];
         item.step = Step::Finished;

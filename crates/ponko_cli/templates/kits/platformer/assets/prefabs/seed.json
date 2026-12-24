@@ -1,0 +1,13 @@
+{
+  "format": "ponko-prefab",
+  "version": 1,
+  "components": {
+    "Transform2D": {},
+    "Seed": {},
+    "Hurts": {},
+    "Sprite": {"texture": "art/seed.png", "region": {"min": [0, 0], "max": [8, 8]}, "z": 0.35},
+    "RigidBody": {"kind": "Kinematic"},
+    "Velocity": {},
+    "Collider": {"shape": {"Rect": {"size": [6, 6]}}, "sensor": true, "offset": [0, 0]}
+  }
+}

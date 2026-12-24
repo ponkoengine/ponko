@@ -29,6 +29,7 @@ const PATIENCE: Duration = Duration::from_secs(5);
 /// Runs `game` for the host at `by`, an address and its token.
 #[inline(never)]
 pub(in crate::game) fn run(game: Game, by: &str) -> Result<(), Error> {
+    connect_hotpatch();
     let host = Host::find(by).map_err(|e| {
         let what = format!("nobody shows the game at {by:?}, which PONKO_SHOWN_BY says: {e}");
         Error::new(ErrorKind::Unsupported, what)
@@ -397,6 +398,9 @@ fn tell(app: &mut App, event: WindowEvent) {
 
 /// As the window's events do.
 fn feed(app: &mut App, fed: Fed) {
+    if matches!(fed, Fed::Button(crate::input::MouseButton::Left, true)) && app.click_message() {
+        return;
+    }
     let ctx = &mut *app.ctx;
     match fed {
         Fed::Key(key, down, types) => {

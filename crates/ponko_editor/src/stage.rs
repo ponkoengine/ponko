@@ -19,6 +19,7 @@ use ponko::embed::{self, Embedded};
 use ponko::gfx::Graphics;
 use ponko::locale::Strings;
 use ponko::prelude::*;
+use ponko::terrain::TerrainTile;
 use ponko::{d2, d3};
 use serde_json::{Value, json};
 
@@ -87,7 +88,7 @@ impl AssetSource for Folder {
 
     fn contains(&self, name: &str) -> bool {
         self.path(name)
-            .is_ok_and(|path| path.is_file() || crate::maps::read(&path).is_some())
+            .is_ok_and(|path| path.is_file() || live::has(&path) || crate::maps::read(&path).is_some())
     }
 
     fn size(&self, name: &str) -> Option<u64> {
@@ -169,9 +170,11 @@ enum Loading {
 }
 
 /// Components that name an asset, with the field.
-const ASSET_FIELDS: [(&str, &str, AssetKind); 6] = [
+const ASSET_FIELDS: [(&str, &str, AssetKind); 8] = [
     ("Sprite", "texture", AssetKind::Texture),
     ("ParticleEmitter2D", "texture", AssetKind::Texture),
+    ("ParticleEmitter3D", "texture", AssetKind::Texture),
+    ("ParticleEmitter3D", "mesh", AssetKind::Mesh),
     ("Animation", "texture", AssetKind::Texture),
     ("ModelMaterial", "texture", AssetKind::Texture),
     ("Model", "mesh", AssetKind::Mesh),
@@ -182,12 +185,13 @@ const ASSET_FIELDS: [(&str, &str, AssetKind); 6] = [
 const PLAY: [&str; 2] = ["Animation", "SpriteAnimator"];
 
 /// Components that change nothing in the drawn world.
-const NOT_DRAWN: [&str; 6] = [
+const NOT_DRAWN: [&str; 7] = [
     "Children",
     "PrefabInstance",
     "PrefabParts",
     "EntityName",
-    // It would play.
+    // They would play.
+    "AudioSource2D",
     "AudioSource3D",
     // A picture that goes along with the view is never where a click, its
     // outline and its handles are.
@@ -263,6 +267,8 @@ pub struct Stage {
     /// The project's assets folder.
     assets: Option<PathBuf>,
     shapes: HashMap<String, Option<Arc<Shape>>>,
+    /// Terrain files whose ground was made at least once, layers and all.
+    grounds: HashSet<String>,
     /// Which pixels of the images can be seen, once a thread read them.
     pictures: HashMap<String, Option<Arc<Picture>>>,
     send: Sender<Read>,
@@ -338,6 +344,7 @@ impl Stage {
             problems: BTreeMap::new(),
             assets: assets.map(Path::to_path_buf),
             shapes: HashMap::new(),
+            grounds: HashSet::new(),
             pictures: HashMap::new(),
             send,
             read,
@@ -400,7 +407,8 @@ impl Stage {
 
     /// Why component `name` of `id` isn't shown, if something is wrong.
     pub fn problem(&self, id: Id, name: &str) -> Option<&str> {
-        self.problems.get(&(id, name.to_string())).map(String::as_str)
+        let why = self.problems.get(&(id, name.to_string()))?;
+        Some(crate::log::ours(why))
     }
 
     /// Component `name` of `id` as the engine holds it, with every field.
@@ -413,7 +421,7 @@ impl Stage {
         self.problems
             .iter()
             .filter(|((id, _), _)| self.owners.get(id) != Some(&AROUND))
-            .map(|((id, component), why)| (*id, component.as_str(), why.as_str()))
+            .map(|((id, component), why)| (*id, component.as_str(), crate::log::ours(why)))
     }
 
     /// Everything that is there, by entity: its components, where it is and
@@ -798,6 +806,7 @@ impl Stage {
         let mut ids = doc.ids().to_vec();
         // Ground that didn't load may now: its file, or one that names.
         self.shapes.retain(|_, shape| shape.is_some());
+        self.grounds.clear();
         ids.retain(|&id| {
             doc.entity(id).and_then(|e| e.prefab()).is_some_and(uses) || self.problem(id, "TerrainFile").is_some()
         });
@@ -887,6 +896,19 @@ impl Stage {
         if let (Some(at), Some(file)) = (&spot.flat, entity.get("TileMapFile")) {
             spot.quad = self.map_quad(id, at, file);
         }
+        if let Some(at) = spot.flat.filter(|_| entity.has("Text2D") && spot.quad.is_none())
+            && let Some((size, z)) = self.sign(id)
+        {
+            let covers = Rect {
+                min: -size / 2.0,
+                max: size / 2.0,
+            };
+            let region = Rect {
+                min: Vec2::ZERO,
+                max: size,
+            };
+            spot.quad = Some(places::quad(&at, covers, z, region, String::new()));
+        }
         if let (Some(at), Some(model)) = (&spot.solid, entity.get("Model")) {
             let shape = if self.missing.contains_key(&id) {
                 self.shape("shape:cube")
@@ -950,17 +972,30 @@ impl Stage {
         Shape::new(&surface).map(Arc::new)
     }
 
-    /// As much room as the letters of `id` take, to be clicked.
-    fn plate(&mut self, id: Id) -> Option<Shape> {
+    /// How large the letters of `id` are in a 2D world, and at which depth.
+    fn sign(&mut self, id: Id) -> Option<(Vec2, f32)> {
+        let text = self.game.ctx().world.get::<d2::Text>(Entity::from_bits(id))?;
+        let (said, font, size, z) = (text.text.clone(), text.font, text.size, text.z);
+        Some((self.letters(said, font, size), z))
+    }
+
+    /// How large `said`, or the text with that key, is in lines `high`.
+    fn letters(&mut self, mut said: String, mut font: Font, high: f32) -> Vec2 {
         let ctx = self.game.ctx();
-        let text = ctx.world.get::<d3::Text>(Entity::from_bits(id))?;
-        let (mut said, mut font, high) = (text.text.clone(), text.font, text.size);
         if let Some(strings) = ctx.world.get_resource::<Strings>().filter(|s| s.contains(&said)) {
             said = strings.get(&said).into_owned();
             font = strings.font().unwrap_or(font);
         }
         const SHARP: f32 = 32.0;
-        let size = ctx.gfx.measure_text_ex(&said, font, SHARP) * (high / SHARP);
+        ctx.gfx.measure_text_ex(&said, font, SHARP) * (high / SHARP)
+    }
+
+    /// As much room as the letters of `id` take, to be clicked.
+    fn plate(&mut self, id: Id) -> Option<Shape> {
+        let ctx = self.game.ctx();
+        let text = ctx.world.get::<d3::Text>(Entity::from_bits(id))?;
+        let (said, font, high) = (text.text.clone(), text.font, text.size);
+        let size = self.letters(said, font, high);
         let mut plate = ponko::render::MeshData::cube(1.0);
         for point in &mut plate.positions {
             *point *= size.extend(high * 0.05);
@@ -976,7 +1011,10 @@ impl Stage {
             strings.set_font(&language, font);
         }
         self.game.ctx().world.insert_resource(strings);
-        let signs = self.applied.iter().filter(|(_, entity)| entity.has("Text3D"));
+        let signs = self
+            .applied
+            .iter()
+            .filter(|(_, entity)| entity.has("Text2D") || entity.has("Text3D"));
         let signs: Vec<Id> = signs.map(|(id, _)| *id).collect();
         for id in signs {
             if let Some(spot) = self.spots.get(&id).cloned() {
@@ -1108,6 +1146,7 @@ impl Stage {
                 "Model",
                 "TerrainFile",
                 "TileMapFile",
+                "Text2D",
                 "Text3D",
                 crate::blocks::NAME,
             ]
@@ -1181,10 +1220,9 @@ impl Stage {
             // The engine despawns an entity whose ground doesn't load.
             if name == "TerrainFile"
                 && let Some(path) = value.get("path").and_then(Value::as_str)
-                && self.ground(path).is_none()
+                && let Err(why) = self.try_ground(path)
             {
                 let _ = self.game.ctx().world.remove_json(entity, name);
-                let why = format!("no ground can be read from \"{path}\"");
                 self.problems.insert((id, name.clone()), why);
                 continue;
             }
@@ -1372,7 +1410,7 @@ impl Stage {
         let ctx = self.game.ctx();
         self.mood.show(ctx, look.background);
         camera.apply(ctx);
-        let usual = self.mood.before(ctx, options, solid);
+        let usual = self.mood.before(ctx, options, solid, look.night);
         let mut lights: Vec<Entity> = Vec::new();
         lights.extend(ctx.world.query::<(Entity, &d3::PointLight)>().iter().map(|(e, _)| e));
         lights.extend(ctx.world.query::<(Entity, &d3::SpotLight)>().iter().map(|(e, _)| e));
@@ -1598,6 +1636,11 @@ impl Stage {
         self.game.ctx()
     }
 
+    /// The entities, for what only looks or says itself what is to be drawn.
+    pub fn world(&mut self) -> &mut World {
+        &mut self.game.ctx().world
+    }
+
     /// The picture last drawn, to copy it.
     pub fn picture_drawn(&self) -> Option<&wgpu::Texture> {
         self.game.texture()
@@ -1652,6 +1695,26 @@ impl Stage {
         let shape = ground.and_then(Shape::of_ground).map(Arc::new);
         self.shapes.insert(name.to_string(), shape.clone());
         shape
+    }
+
+    /// Makes the ground of terrain file `name` once, with the pictures of
+    /// its layers.
+    ///
+    /// # Errors
+    /// Says what is wrong with it.
+    fn try_ground(&mut self, name: &str) -> Result<(), String> {
+        if self.grounds.contains(name) {
+            return Ok(());
+        }
+        if self.ground(name).is_none() {
+            return Err(format!("no ground can be read from \"{name}\""));
+        }
+        let ctx = self.game.ctx();
+        // The entity it is for takes over what was made here.
+        let made = TerrainTile::spawn_from_file(ctx, name, Vec3::ZERO).map_err(|e| e.to_string())?;
+        ctx.world.despawn(made);
+        self.grounds.insert(name.to_string());
+        Ok(())
     }
 
     /// The part of model `name` that triangle `face` is of: its name, or its
@@ -1757,6 +1820,8 @@ pub struct Look {
     /// What the game's camera sees when it starts, small in a corner.
     pub inset: Option<Inset>,
     pub background: Color,
+    /// Without the sky and the fog of a level that has no look of its own.
+    pub night: bool,
     pub options: Options,
     pub line: Color,
     pub axes: [Color; 3],

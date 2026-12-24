@@ -309,8 +309,8 @@ impl crate::ctx::Ctx {
             .query::<&TileMap>()
             .for_each(|m| left += usize::from(cut(&m.sheet)));
         if left > 0 {
-            eprintln!(
-                "ponko: {left} of the sprites, animations and tile maps drawn with {name} use parts outside the \
+            ponko_base::say!(Warn in name,
+                "{left} of the sprites, animations and tile maps drawn with {name} use parts outside the \
                  smaller image: those parts are cut off"
             );
         }
@@ -335,8 +335,8 @@ impl crate::ctx::Ctx {
                 continue;
             };
             if image.size() != map.size() {
-                eprintln!(
-                    "ponko: {name} is {} x {} and its normal map {} is {} x {}: save both at one size, so its bumps \
+                ponko_base::say!(Warn in &name,
+                    "{name} is {} x {} and its normal map {} is {} x {}: save both at one size, so its bumps \
                      stay in place",
                     image.width(),
                     image.height(),

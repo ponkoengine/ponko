@@ -42,6 +42,12 @@ impl SceneRoot {
         self.entities.iter().map(|(_, e)| *e)
     }
 
+    /// The root of the level file `path`, whose entities are `entities`.
+    pub(crate) fn of(path: &str, entities: Vec<(u64, Entity)>) -> Self {
+        let path = path.to_string();
+        Self { path, entities }
+    }
+
     /// `e` isn't the level's any more.
     pub(crate) fn let_go(&mut self, e: Entity) {
         self.entities.retain(|(_, o)| *o != e);

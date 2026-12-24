@@ -1,10 +1,7 @@
 //! Errors that have nobody to return to: for whoever reads the log.
 
 /// Writes `message` where the developer sees it: to standard error, in a
-/// browser to its console.
+/// browser to its console, and among the [`messages`](crate::messages).
 pub fn error(message: &str) {
-    #[cfg(target_arch = "wasm32")]
-    web_sys::console::error_1(&message.into());
-    #[cfg(not(target_arch = "wasm32"))]
-    eprintln!("{message}");
+    crate::messages::say_plain(crate::messages::Level::Error, None, message);
 }

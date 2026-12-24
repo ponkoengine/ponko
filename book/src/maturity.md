@@ -29,7 +29,7 @@ are written in `STABILITY.md`; here they are again:
   `python3 scripts/maturity.py` fails when a chapter or a top-level module
   has no level, and regenerates the list and the module docs (`--write`).
 
-Chapters: 0 proven, 95 tested, 13 experimental.
+Chapters: 0 proven, 98 tested, 14 experimental.
 
 ## Chapters
 
@@ -37,6 +37,7 @@ Chapters: 0 proven, 95 tested, 13 experimental.
 |---|---|---|---|
 | [Tutorial: a first 2D game](tutorial-2d.md) | **tested** | none (the tutorial's own game) | a reference game that uses it |
 | [Tutorial: a first 3D game](tutorial-3d.md) | **tested** | none (the tutorial's own game) | a reference game that uses it |
+| [Starter kits](kits.md) | **experimental** | the kits themselves | recorded runs on a phone and on Windows |
 | [Moving things](cookbook/moving.md) | **tested** | none | — |
 | [Fighting and collecting](cookbook/gameplay.md) | **tested** | none | — |
 | [Time and timers](cookbook/time.md) | **tested** | none | — |
@@ -46,6 +47,7 @@ Chapters: 0 proven, 95 tested, 13 experimental.
 | [In 3D](cookbook/three-d.md) | **tested** | none | — |
 | [Levels and objects](cookbook/world.md) | **tested** | none | — |
 | [Sound and saves](cookbook/sound-and-saves.md) | **tested** | none | — |
+| [Bigger systems](cookbook/systems.md) | **tested** | none | — |
 | [Ctx and its services](services.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
 | [Entities, components, queries](ecs.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
 | [Systems and the frame](systems.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
@@ -70,6 +72,7 @@ Chapters: 0 proven, 95 tested, 13 experimental.
 | [Camera, text and UI](camera-ui.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) (Ember Hop's following camera, both games' text) | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
 | [Retained game UI](ui.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) (Coin Dash's menus and settings) | screen readers are checked by hand (Screen reader records). Also missing: a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
 | [Menus as files](ui-files.md) | **tested** | Coin Dash (its pause menu) | — |
+| [One menu for every screen](ui-layout.md) | **tested** | none yet | — |
 | [Themes and styles](ui-themes.md) | **tested** | Shard Grove (its menus and HUD) | — |
 | [Widget gallery](ui-widgets.md) | **tested** | none | a reference game that uses it |
 | [UI animation](ui-animation.md) | **tested** | none | a reference game that uses it |
@@ -126,7 +129,8 @@ Chapters: 0 proven, 95 tested, 13 experimental.
 | [The inspector: look inside a running game](inspector.md) | **tested** | none | a recorded run of the overlay in a window |
 | [The editor](new-editor.md) | **experimental** | none | a game built with it, and recorded runs on Linux, macOS and Windows |
 | [Debug drawing](debug-draw.md) | **tested** | none | a reference game that uses it |
-| [Changing code while the game runs](hot-patching.md) | **experimental** | none | a patch applied by `dx` in the list of checks |
+| [Changing code while the game runs](hot-patching.md) | **experimental** | none | a patch applied in the list of checks |
+| [What the game says is wrong](screen-messages.md) | **tested** | none | a run in a window on Windows and Linux |
 | [Performance and profiling](profiling.md) | **tested** | none | a reference game that uses it |
 | [Tools and agents: the control endpoint](control.md) | **tested** | none | a reference game that uses it |
 | [Working with AI agents (MCP)](agents.md) | **tested** | none | a complete game produced with the tools |
@@ -185,6 +189,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::locale` | **tested** | [Localization](localization.md) |
 | `ponko::look` | **tested** | [The look of a level](looks.md) |
 | `ponko::math` | **tested** | its own rustdoc |
+| `ponko::messages` | **tested** | [What the game says is wrong](screen-messages.md) |
 | `ponko::mods` | **tested** | [Mods: what players can add and change](mods.md) |
 | `ponko::moving_platform` | **tested** | its own rustdoc |
 | `ponko::nav` | **tested** | [3D navigation meshes](navigation3d.md) |
@@ -235,6 +240,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 - [Getting started](getting-started.md): Setup steps; the features it uses carry their own levels.
 - [Key concepts](key-concepts.md): An overview of the ideas the other chapters build on; each feature it names carries its level on its own chapter.
 - [Conventions: units, axes, names](conventions.md): What names and numbers mean everywhere.
+- [Platformer](kit-platformer.md): One of the starter kits; "Starter kits" has their level.
 - [Cookbook: small recipes](cookbook/index.md): An index of recipes; each recipe page carries its level.
 - [Troubleshooting](troubleshooting.md): The first problems people hit and their fixes; the features involved carry their own levels.
 - [Coming from Bevy](from-bevy.md): A translation table for Bevy users; the features it maps to carry their own levels.

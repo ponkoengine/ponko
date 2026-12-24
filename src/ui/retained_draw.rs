@@ -89,6 +89,12 @@ impl Ctx {
         self.ui.safe_area = Some(self.window.safe_area());
         self.ui.picture = self.camera.picture();
         self.ui.touch_screen = self.input.touch_device();
+        let device = match self.input.last_device() {
+            crate::input::InputDevice::Gamepad(_) => super::UiDevice::Controller,
+            _ if self.ui.touch_screen => super::UiDevice::Touch,
+            _ => super::UiDevice::Pointer,
+        };
+        self.ui.device_used(device, input.dt);
         self.ui.frame_with_text(self.window_size(), &input, &mut self.gfx.text);
         let scrolled = self.ui.wheel_consumed();
         self.input.take_used(self.ui.used(), scrolled);
@@ -175,7 +181,7 @@ impl Ctx {
                     }
                     strings.set_font(&language, font);
                 }
-                Err(e) => eprintln!("ponko: the {language} string table's font: {e}"),
+                Err(e) => ponko_base::say!(Warn, "the {language} string table's font: {e}"),
             }
         }
         self.ui.localize(strings);
@@ -1596,8 +1602,8 @@ pub(super) struct DrawCache {
 }
 
 /// The masks over node `id`: its own and its parents'.
-fn masks_of(ui: &crate::ui::Ui, id: UiId, resized: &crate::texture::Resized) -> crate::sprite_mask::Chain {
-    let mut chain = crate::sprite_mask::Chain::default();
+fn masks_of(ui: &crate::ui::Ui, id: UiId, resized: &crate::texture::Resized) -> crate::render::masks::Chain {
+    let mut chain = crate::render::masks::Chain::default();
     let mut at = Some(id);
     while let Some(n) = at.and_then(|id| ui.node(id)) {
         if let Some(mask) = n.paint.mask {

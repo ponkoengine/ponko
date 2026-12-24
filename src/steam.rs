@@ -360,7 +360,7 @@ impl Steam {
 
     fn say_once(&self, key: &str, line: &str) {
         if lock(&self.inner.told).insert(key.to_string()) {
-            eprintln!("{line}");
+            ponko_base::messages::say_plain(ponko_base::messages::Level::Warn, None, line);
             lock(&self.inner.log).push(line.to_string());
         }
     }

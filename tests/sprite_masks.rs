@@ -192,3 +192,32 @@ fn a_ui_node_and_all_in_it_shows_only_inside_its_mask() {
     let Some(shown) = shown else { return };
     shows(&shown, &[(10, 10), (38, 70)], &[(42, 10), (55, 30), (100, 40)]);
 }
+
+#[test]
+fn a_text_shows_only_inside_a_mask() {
+    // Letters across the whole picture, a hole over its left half.
+    let letters = |masked: bool| {
+        let shown = draw(move |ctx, white| {
+            let hole = (
+                at(30.0, 40.0, 60.0, 80.0),
+                d2::Sprite::new(white),
+                d2::SpriteMask::new(),
+            );
+            let hole = ctx.world.spawn(hole);
+            let text = d2::Text::new("MMMMMM").with_size(40.0);
+            let text = ctx.world.spawn((d2::Transform::at(vec2(60.0, 40.0)), text));
+            if masked {
+                ctx.world.insert(text, d2::MaskedBy::new(hole));
+            }
+        })?;
+        let count = |from: u32| {
+            let all = (from..from + 58).flat_map(|x| (0..80).map(move |y| (x, y)));
+            all.filter(|&(x, y)| shown.at(x, y) != BACK).count()
+        };
+        Some((count(0), count(62)))
+    };
+    let Some((left, right)) = letters(false) else { return };
+    assert!(left > 200 && right > 200, "{left} {right}");
+    let (inside, outside) = letters(true).unwrap();
+    assert_eq!((inside, outside), (left, 0));
+}

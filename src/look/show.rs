@@ -900,7 +900,7 @@ impl Ctx {
 
     fn keep_look_files(&mut self, whole: WholeLook) {
         for problem in &whole.problems {
-            eprintln!("ponko: the level's look: {problem}");
+            ponko_base::say!(Warn, "the level's look: {problem}");
         }
         let places = whole.files.iter().filter_map(|name| self.gfx.place_of(name)).collect();
         self.gfx

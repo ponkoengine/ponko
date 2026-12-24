@@ -669,7 +669,7 @@ impl PostChain {
         self.mask = auto.mask.map_or(self.white, |t| t.id);
         if self.meter_pipelines.is_none() {
             let start = crate::perf::Instant::now();
-            self.meter_pipelines = Some(self.meter_pipelines(device));
+            self.meter_pipelines = Some(crate::render::shader_code::apart(|| self.meter_pipelines(device)));
             self.built_while_drawing = Some(start.elapsed());
         }
         let metering = self.metering.get_or_insert_with(|| {

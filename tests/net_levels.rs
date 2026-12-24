@@ -242,6 +242,19 @@ fn a_level_works_the_same_in_a_game_played_alone() {
 /// A guest is handed one door for good and one for now, a crab of the host's,
 /// and two crabs to carry; then they leave.
 #[test]
+fn a_level_asked_for_while_connecting_says_when_to_load_it() {
+    game(levels())
+        .setup(|ctx: &mut Ctx| {
+            // Nobody answers there. A host who waits for a code is in the same state.
+            ctx.net.join("127.0.0.1:9", "Jo").unwrap();
+            assert_eq!(ctx.net.status(), NetStatus::Connecting);
+            let e = ctx.load_shared_level(LEVELS[0]).unwrap_err().to_string();
+            assert!(e.contains("still connecting"), "{e}");
+        })
+        .run_headless(1);
+}
+
+#[test]
 fn what_a_player_was_handed_outlives_them() {
     const LAID_DOWN: u8 = 10;
     const CARRIED: u8 = 11;

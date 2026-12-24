@@ -892,6 +892,8 @@ pub fn icon(entity: &Entity) -> (&'static str, Look) {
         (i::CUBE, Look::Solid)
     } else if has("Sprite") {
         (i::IMAGE, Look::Flat)
+    } else if has("Text2D") || has("Text3D") {
+        (i::TEXT_T, solid())
     } else if has("Path") {
         (i::PATH, Look::Group)
     } else if has("TileMapFile") {
@@ -1037,7 +1039,13 @@ presets! {
     20 "Light" "Point Light" LIGHTBULB Some(Kind::Solid) => { "PointLight3D": {} };
     21 "Light" "Spot Light" LIGHTBULB Some(Kind::Solid) => { "SpotLight3D": {} };
     30 "Effects" "Particles" SPARKLE Some(Kind::Flat) => { "ParticleEmitter2D": {} };
-    30 "Effects" "Particles" SPARKLE Some(Kind::Solid) => { "ParticleEmitter3D": {} };
+    30 "Effects" "Particles" SPARKLE Some(Kind::Solid) => {
+        "ParticleEmitter3D": crate::effects::gallery::spray(true),
+    };
+    35 "Text and sound" "Text" TEXT_T Some(Kind::Flat) => { "Text2D": { "text": "Text", "size": 48.0 } };
+    35 "Text and sound" "Text" TEXT_T Some(Kind::Solid) => { "Text3D": { "text": "Text" } };
+    36 "Text and sound" "Sound" SPEAKER_HIGH Some(Kind::Flat) => { "AudioSource2D": { "looping": true } };
+    36 "Text and sound" "Sound" SPEAKER_HIGH Some(Kind::Solid) => { "AudioSource3D": { "looping": true } };
     40 "Other" "Empty" CIRCLE_DASHED None => {};
 }
 

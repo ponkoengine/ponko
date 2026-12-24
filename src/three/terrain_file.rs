@@ -159,14 +159,14 @@ pub(crate) fn note_tile(ctx: &mut Ctx, path: &str, corner: Vec3, built: &Built, 
     // Tiles freed since.
     let dead: Vec<TerrainTile> = ctx
         .gfx
-        .assets3d
+        .files3d
         .terrain_files
         .tiles
         .keys()
         .filter(|t| !ctx.gfx.is_live(**t))
         .copied()
         .collect();
-    let files = &mut ctx.gfx.assets3d.terrain_files;
+    let files = &mut ctx.gfx.files3d.terrain_files;
     for t in dead {
         files.tiles.remove(&t);
     }
@@ -198,7 +198,7 @@ pub(crate) fn prepare_scene(ctx: &mut Ctx, save: &serde_json::Value) -> Result<P
     for path in names {
         let made = ctx
             .gfx
-            .assets3d
+            .files3d
             .terrain_files
             .tiles
             .iter()
@@ -303,7 +303,7 @@ fn give(ctx: &mut Ctx, wanting: Vec<(Entity, Vec3, String)>, mut prepared: Prepa
         .collect();
     for (e, corner, path) in wanting {
         let free = |t: &TerrainTile, f: &FileTile| f.path == path && ctx.gfx.is_live(*t) && !taken.contains(t);
-        let files = &ctx.gfx.assets3d.terrain_files.tiles;
+        let files = &ctx.gfx.files3d.terrain_files.tiles;
         let kept = files
             .iter()
             .find(|(t, f)| free(t, f) && f.corner == corner)
@@ -347,7 +347,7 @@ fn give_collider(ctx: &mut Ctx, e: Entity, tile: TerrainTile) {
     if ctx.physics3d.is_live(collider.mesh) {
         return;
     }
-    let Some(file) = ctx.gfx.assets3d.terrain_files.tiles.get(&tile) else {
+    let Some(file) = ctx.gfx.files3d.terrain_files.tiles.get(&tile) else {
         return;
     };
     let (heights, size) = (file.heights.clone(), file.size);
@@ -361,7 +361,7 @@ fn give_collider(ctx: &mut Ctx, e: Entity, tile: TerrainTile) {
 /// terrain material's weight map follows. The meshes and a collider are
 /// placed by the entity's transform already.
 fn re_place(ctx: &mut Ctx, tile: TerrainTile, corner: Vec3) {
-    let Some(file) = ctx.gfx.assets3d.terrain_files.tiles.get_mut(&tile) else {
+    let Some(file) = ctx.gfx.files3d.terrain_files.tiles.get_mut(&tile) else {
         return;
     };
     if file.corner == corner {
@@ -392,7 +392,7 @@ fn re_place(ctx: &mut Ctx, tile: TerrainTile, corner: Vec3) {
 /// ends). An entity whose file doesn't load is despawned, with an error
 /// naming the file, rather than left without its ground.
 pub(crate) fn follow_files(ctx: &mut Ctx) {
-    let files = &ctx.gfx.assets3d.terrain_files;
+    let files = &ctx.gfx.files3d.terrain_files;
     let held = files.held.is_some_and(|f| f.saturating_add(1) >= ctx.gfx.frame);
     let mut wants = false;
     let mut moved = false;
@@ -421,7 +421,8 @@ pub(crate) fn follow_files(ctx: &mut Ctx) {
     if wants {
         for one in wanting(ctx) {
             if let Err((e, err)) = give(ctx, vec![one], Prepared::default()) {
-                eprintln!("{err} (its entity {} is despawned)", e.to_bits());
+                let what = format!("{err} (its entity {} is despawned)", e.to_bits());
+                ponko_base::messages::say_plain(ponko_base::messages::Level::Error, None, &what);
                 ctx.world.despawn(e);
             }
         }
