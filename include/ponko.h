@@ -376,7 +376,7 @@
 
 #define PONKO_FIRST_PERSON_CAMERA_VERSION 1
 
-#define PONKO_THIRD_PERSON_CAMERA_VERSION 2
+#define PONKO_THIRD_PERSON_CAMERA_VERSION 3
 
 #define PONKO_VIEW_MODEL_VERSION 1
 
@@ -4857,6 +4857,8 @@ typedef struct PonkoThirdPersonCamera {
   struct PonkoCollisionGroups walls;
   bool stopped_by_bodies;
   float shoulder_in;
+  float over_head;
+  float raised;
 } PonkoThirdPersonCamera;
 
 typedef struct PonkoViewModel {
