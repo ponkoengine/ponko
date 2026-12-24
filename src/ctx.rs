@@ -480,6 +480,7 @@ impl Ctx {
         crate::reflect::WorldReflect::reflect::<crate::d2::Transform>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::attach::Attached>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::scene::PrefabParts>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::level_memory::BelongsToLevel>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::net::Shared>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::Children>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::EntityName>(&mut world);

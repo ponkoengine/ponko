@@ -1191,6 +1191,46 @@ impl Ctx {
         false
     }
 
+    /// The nodes of the scene at `root` that have a living entity: path,
+    /// prefab and entity.
+    pub(crate) fn gltf_objects(&self, root: Entity) -> Vec<(String, Option<String>, Entity)> {
+        let nodes = self.world.get::<GltfRoot>(root).map_or(&[][..], |r| &r.nodes);
+        let there = nodes.iter().filter(|n| self.world.is_alive(n.entity));
+        there.map(|n| (n.path.clone(), n.prefab.clone(), n.entity)).collect()
+    }
+
+    /// Node entity `e` isn't the scene's any more: it stays when that goes.
+    pub(crate) fn let_go_of_node(&mut self, root: Entity, e: Entity) {
+        if let Some(scene) = self.world.get_mut::<GltfRoot>(root) {
+            scene.nodes.retain(|n| n.entity != e);
+        }
+    }
+
+    /// What the scene at `root` plays, for [`expect_gltf`](Self::expect_gltf).
+    pub(crate) fn gltf_plays(&self, root: Entity) -> Value {
+        let saves = self.world.get_resource::<GltfSceneSaves>();
+        let scene = saves.and_then(|s| s.scenes.iter().find(|s| s.root == Some(root)));
+        scene
+            .and_then(|s| serde_json::to_value(&s.plays).ok())
+            .unwrap_or_default()
+    }
+
+    /// The scene of `path` spawned next, at `at`, goes on with `plays` and
+    /// adopts no instances: a save's record of it goes.
+    pub(crate) fn expect_gltf(&mut self, path: &str, at: Transform3D, plays: &Value) {
+        let spare = self.world.spawn((NotSaved,));
+        let adopted = self.claim_saved_scene(path, at, spare);
+        self.world.despawn(spare);
+        let _ = adopted;
+        if let Some(saves) = self.world.get_resource_mut::<GltfSceneSaves>()
+            && let Some(scene) = saves.scenes.iter_mut().find(|s| s.root == Some(spare))
+        {
+            scene.instances.clear();
+            scene.overrides.clear();
+            scene.plays = serde_json::from_value(plays.clone()).unwrap_or_default();
+        }
+    }
+
     /// Drops the saved record of the scene whose root was `root`.
     fn forget_saved_scene(&mut self, root: Entity) {
         if let Some(saves) = self.world.get_resource_mut::<GltfSceneSaves>() {

@@ -426,7 +426,8 @@ pub struct Level {
 ///     .one_way("Ledges") // and Ledges are jumped up through
 ///     .level("Level_1"); // LDtk: this level of the project
 /// ```
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 #[non_exhaustive]
 pub struct LevelOptions {
     /// Prefabs by object class (or name): `(class, prefab path)`.
@@ -451,6 +452,12 @@ pub struct LevelOptions {
     /// None of the objects a world save holds: those spawned as prefabs
     /// (see [`without_saved_objects`](Self::without_saved_objects)).
     pub no_saved_objects: bool,
+    /// Classes an entered level doesn't remember
+    /// ([`forgets`](Self::forgets)).
+    pub forgets: Vec<String>,
+    /// Classes an entered level only remembers to be gone
+    /// ([`remembers_only_gone`](Self::remembers_only_gone)).
+    pub remembers_only_gone: Vec<String>,
     /// The `z` of the layer the objects are on; layers below get one less
     /// each, layers above one more. Default `0`.
     pub z: f32,
@@ -563,6 +570,28 @@ impl LevelOptions {
     #[must_use]
     pub fn without_saved_objects(mut self) -> Self {
         self.no_saved_objects = true;
+        self
+    }
+    /// Objects of class (or name) `class` are as in the file each time the
+    /// level is [entered](Ctx::enter_level): enemies that come back. In a
+    /// glTF level it is a node's name or the path of its prefab.
+    ///
+    /// ```
+    /// # use ponko::tilemap::LevelOptions;
+    /// let options = LevelOptions::default().prefab("Bat", "prefabs/bat.json").forgets("Bat");
+    /// ```
+    #[must_use]
+    pub fn forgets(mut self, class: impl Into<String>) -> Self {
+        self.forgets.push(class.into());
+        self
+    }
+    /// Of objects of class (or name) `class` a level that is
+    /// [entered](Ctx::enter_level) again only remembers which are gone; the
+    /// others are as in the file: crates that are whole again where they
+    /// weren't broken, and smaller saves.
+    #[must_use]
+    pub fn remembers_only_gone(mut self, class: impl Into<String>) -> Self {
+        self.remembers_only_gone.push(class.into());
         self
     }
     /// The `z` of the objects' layer (see [`z`](Self::z)).
@@ -1524,17 +1553,20 @@ impl Ctx {
         Ok(())
     }
 
-    /// Despawns a level spawned with [`spawn_level`](Self::spawn_level):
-    /// its root and everything spawned for it. `false` if `root` isn't a
-    /// level's root.
+    /// Despawns a level spawned with [`spawn_level`](Self::spawn_level) or
+    /// [`enter_level`](Self::enter_level): its root and everything spawned
+    /// for it, with prefabs' parts and children, and what
+    /// [belongs to it](crate::prelude::BelongsToLevel). `false` if `root`
+    /// isn't a level's root.
+    ///
+    /// A level that was entered doesn't remember what happened since:
+    /// [`leave_level`](Self::leave_level) does.
     pub fn despawn_level(&mut self, root: Entity) -> bool {
-        let Some(level) = self.world.get::<LevelRoot>(root) else {
+        if !self.world.has::<LevelRoot>(root) && !self.world.has::<crate::level_memory::Entered>(root) {
             return false;
-        };
-        for e in level.entities.clone() {
-            self.world.despawn(e);
         }
-        self.world.despawn(root)
+        self.despawn_with_all(root);
+        true
     }
 
     /// Spawns `level`'s layers, objects and colliders at `at`; returns what
@@ -2017,13 +2049,15 @@ impl Ctx {
             return Err(e.to_string());
         }
         for (root, at, old, level, entities, files) in replacements {
-            for entity in old.entities {
-                self.world.despawn(entity);
-            }
-            self.root_level(root, path, old.options, level, entities, files);
-            if let Some(t) = self.world.get_mut::<Transform2D>(root) {
-                t.position = at;
-            }
+            self.respawn_entered(root, |ctx| {
+                for entity in old.entities {
+                    ctx.despawn_with_all(entity);
+                }
+                ctx.root_level(root, path, old.options, level, entities, files);
+                if let Some(t) = ctx.world.get_mut::<Transform2D>(root) {
+                    t.position = at;
+                }
+            });
         }
         Ok(())
     }

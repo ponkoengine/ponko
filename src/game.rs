@@ -3580,7 +3580,7 @@ impl Game {
         let now = ctx.time.elapsed();
         ctx.net
             .begin_frame(now, &mut ctx.world, &mut ctx.events, &mut ctx.storage);
-        ctx.enter_level();
+        ctx.enter_shared_level();
         ctx.dress_replicas();
         ctx.frame_begin_services();
         self.begin_timings(ctx);
@@ -4250,7 +4250,7 @@ impl Game {
             let now = ctx.time.elapsed();
             ctx.net
                 .begin_frame(now, &mut ctx.world, &mut ctx.events, &mut ctx.storage);
-            ctx.enter_level();
+            ctx.enter_shared_level();
             ctx.dress_replicas();
             if let Some(control) = &control {
                 control.poll(&mut ctx);
