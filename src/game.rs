@@ -4776,6 +4776,8 @@ impl Game {
                 ctx.set_in_sim(true);
                 self.run_sim_tick(&mut ctx);
                 ctx.set_in_sim(false);
+                #[cfg(feature = "physics3d")]
+                ctx.play_for_hit_zones();
                 ctx.settings_frame();
                 end_timings(&mut ctx);
                 // Only simulation systems run here, so only they hold removals back.

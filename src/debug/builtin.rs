@@ -20,7 +20,9 @@ pub enum DebugView {
     /// `physics3d`): green, sensors yellow. 3D collision meshes and terrain
     /// (`TerrainCollider`, feature `physics3d`) show their
     /// triangles within [`collider_distance`](DebugDraw::collider_distance)
-    /// of the 3D camera; convex hulls show all their edges.
+    /// of the 3D camera; convex hulls show all their edges. The hit zones of
+    /// characters as near ([`HitZones`](crate::d3::HitZones)) are red, with
+    /// their names.
     Colliders,
     /// The 3D navigation mesh's polygon edges (feature `navmesh`), blue.
     NavMesh,
@@ -107,6 +109,8 @@ impl Views {
 const COLLIDER: Color = Color::rgb(0.2, 1.0, 0.3);
 #[cfg_attr(not(any(feature = "physics", feature = "physics3d")), allow(dead_code))]
 const SENSOR: Color = Color::rgb(1.0, 0.9, 0.2);
+#[cfg_attr(not(feature = "physics3d"), allow(dead_code))]
+const HIT_ZONE: Color = Color::rgb(1.0, 0.35, 0.3);
 const BOUNDS: Color = Color::rgb(0.2, 0.9, 1.0);
 #[cfg_attr(not(feature = "navmesh"), allow(dead_code))]
 const NAVMESH: Color = Color::rgb(0.3, 0.5, 1.0);
@@ -223,6 +227,24 @@ fn colliders(ctx: &mut Ctx) {
             .for_each(|(t, c)| {
                 mesh_edges(debug, physics, (t.position, t.rotation, t.scale), c.mesh, eye, COLLIDER);
             });
+        physics.zones.each_near(eye.0, eye.1, |name, zone| {
+            use crate::physics3d_impl::Outline;
+            let at = match zone {
+                Outline::Ball(at, radius) => {
+                    debug.sphere(at, radius, HIT_ZONE);
+                    at
+                }
+                Outline::Capsule(a, b, radius) => {
+                    debug.capsule(a, b, radius, HIT_ZONE);
+                    (a + b) * 0.5
+                }
+                Outline::Box(at, size, turn) => {
+                    debug.obb(at, size, turn, HIT_ZONE);
+                    at
+                }
+            };
+            debug.text(at, name, HIT_ZONE);
+        });
     }
     let _ = ctx;
 }

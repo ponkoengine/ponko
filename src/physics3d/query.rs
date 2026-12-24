@@ -5,6 +5,7 @@
 
 use rapier3d::prelude as rp;
 
+use super::zones::Probe;
 use super::{LinkKind, Physics3D, Shape3D, from_rp, groups_to_rp, pose_to_rp, to_rp};
 use crate::collision::{Excluded, SeenLayers, SurfaceAt, SurfaceId, capsule_half_line};
 use crate::ctx::Ctx;
@@ -29,6 +30,31 @@ pub struct Hit3D {
     /// made; `None` for every other shape. The number is good until the mesh
     /// changes. What it is made of tells [`Ctx::surface`](crate::ctx::Ctx::surface).
     pub triangle: Option<u32>,
+    /// The number of the zone that was hit, of a query that
+    /// [`shots`](QueryFilter3D::shots): [`zone`](Self::zone) is its name.
+    pub zone: Option<u32>,
+}
+
+impl Hit3D {
+    /// The name of the zone that was hit: `"head"`, `"torso"`, or what your
+    /// [`HitZones`](crate::d3::HitZones) call it. `None` for a hit beside
+    /// zones, and for a query that isn't a [shot](QueryFilter3D::shots).
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// fn damage(ctx: &Ctx, hit: &d3::Hit) -> f32 {
+    ///     match hit.zone(ctx) {
+    ///         Some("head") => 100.0,
+    ///         Some(_) => 34.0,
+    ///         None => 0.0, // a wall
+    ///     }
+    /// }
+    /// # let _ = damage;
+    /// ```
+    #[must_use]
+    pub fn zone<'a>(&self, ctx: &'a Ctx) -> Option<&'a str> {
+        ctx.physics3d.zones.name(self.entity, self.zone?)
+    }
 }
 
 impl SurfaceAt for Hit3D {
@@ -89,9 +115,36 @@ pub struct QueryFilter3D {
     pub layers: SeenLayers,
     /// Sees sensors as well.
     pub sensors: bool,
+    /// Meets characters with [`HitZones`](crate::d3::HitZones) by those, not
+    /// by the collider they walk with.
+    pub shots: bool,
 }
 
 impl QueryFilter3D {
+    /// For bullets, arrows and swords: characters with
+    /// [`HitZones`](crate::d3::HitZones) are hit at the head, the torso, the
+    /// arms and the legs as they move, not at the capsule they walk with. All
+    /// else is met as usual.
+    ///
+    /// Rays, the `cast_` queries and the `overlap_` ones find zones, each
+    /// character once, by the nearest.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// # fn f(ctx: &Ctx, me: Entity, eye: Vec3, ahead: Vec3) {
+    /// let filter = d3::QueryFilter::shots().exclude_tree(me);
+    /// if let Some(hit) = ctx.physics3d.cast_ray(eye, ahead, 100.0, filter) {
+    ///     println!("{:?} in the {:?}", hit.entity, hit.zone(ctx));
+    /// }
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn shots() -> Self {
+        Self {
+            shots: true,
+            ..Self::default()
+        }
+    }
     /// Looking through `entity` as well: up to eight of them add up. To look
     /// through more, put them on a [layer](Self::layers) of their own.
     #[must_use]
@@ -176,16 +229,20 @@ impl Physics3D {
         if !f.sensors {
             filter = filter.exclude_sensors();
         }
-        if f.exclude.entities().is_empty() {
+        let shots = f.shots && !self.zones.is_empty();
+        if f.exclude.entities().is_empty() && !shots {
             return query(filter);
         }
-        if let Some(one) = f.exclude.single() {
+        if let Some(one) = f.exclude.single().filter(|_| !shots) {
             if let Some(link) = self.link(one) {
                 filter = filter.exclude_rigid_body(link.body);
             }
             return query(filter);
         }
-        let sees = |_: rp::ColliderHandle, c: &rp::Collider| !f.exclude.has(entity_in(c), &self.kin);
+        let sees = |_: rp::ColliderHandle, c: &rp::Collider| {
+            let entity = entity_in(c);
+            !f.exclude.has(entity, &self.kin) && !(shots && self.zones.has(entity))
+        };
         query(filter.predicate(&sees))
     }
 
@@ -264,16 +321,20 @@ impl Physics3D {
             return None;
         }
         let ray = rp::Ray::new(to_rp(origin), to_rp(dir));
-        let (handle, hit) = self.seen(filter, |seen| {
+        let hit = self.seen(filter, |seen| {
             self.world.cast_ray_and_get_normal(&ray, max_distance, true, seen)
-        })?;
-        Some(Hit3D {
-            entity: self.entity_of(handle)?,
-            point: origin + dir * hit.time_of_impact,
-            normal: from_rp(hit.normal),
-            distance: hit.time_of_impact,
-            triangle: self.triangle(handle, hit.subshape),
-        })
+        });
+        let hit = hit.and_then(|(handle, hit)| {
+            Some(Hit3D {
+                entity: self.entity_of(handle)?,
+                point: origin + dir * hit.time_of_impact,
+                normal: from_rp(hit.normal),
+                distance: hit.time_of_impact,
+                triangle: self.triangle(handle, hit.subshape),
+                zone: None,
+            })
+        });
+        self.or_zone(hit, &Probe::Ray(ray), max_distance, filter)
     }
 
     /// Every collider a ray hits within `max_distance`, nearest first (equal
@@ -311,10 +372,12 @@ impl Physics3D {
                         normal: from_rp(hit.normal),
                         distance: hit.time_of_impact,
                         triangle: self.triangle(handle, hit.subshape),
+                        zone: None,
                     });
                 }
             }
         });
+        self.zones_met(&Probe::Ray(ray), max_distance, filter, |hit| out.push(hit));
         out.sort_unstable_by(|a, b| {
             a.distance
                 .total_cmp(&b.distance)
@@ -345,6 +408,7 @@ impl Physics3D {
                 normal: start.normal,
                 distance: 0.0,
                 triangle: self.triangle_at(self.link(start.entity)?.collider, start.point),
+                zone: None,
             });
         }
         let options = rapier3d::parry::query::ShapeCastOptions {
@@ -360,6 +424,7 @@ impl Physics3D {
             normal: from_rp(hit.normal1),
             distance: hit.time_of_impact,
             triangle: self.triangle(handle, hit.subshape1),
+            zone: None,
         })
     }
 
@@ -380,15 +445,8 @@ impl Physics3D {
         max_distance: f32,
         filter: QueryFilter3D,
     ) -> Option<Hit3D> {
-        self.seen(filter, |seen| {
-            self.cast(
-                &ball(radius),
-                query_pose(origin, Quat::IDENTITY),
-                direction,
-                max_distance,
-                seen,
-            )
-        })
+        let origin = query_pose(origin, Quat::IDENTITY);
+        self.sweep(&ball(radius), origin, direction, max_distance, filter)
     }
 
     /// [`cast_sphere`](Self::cast_sphere) past every entity `counts` says
@@ -433,15 +491,8 @@ impl Physics3D {
         max_distance: f32,
         filter: QueryFilter3D,
     ) -> Option<Hit3D> {
-        self.seen(filter, |seen| {
-            self.cast(
-                &cuboid(size),
-                query_pose(origin, rotation),
-                direction,
-                max_distance,
-                seen,
-            )
-        })
+        let origin = query_pose(origin, rotation);
+        self.sweep(&cuboid(size), origin, direction, max_distance, filter)
     }
 
     /// Sweeps an upright capsule centered on `origin`, `height` tall from end
@@ -462,15 +513,27 @@ impl Physics3D {
         max_distance: f32,
         filter: QueryFilter3D,
     ) -> Option<Hit3D> {
-        self.seen(filter, |seen| {
-            self.cast(
-                &capsule(height, radius),
-                query_pose(origin, Quat::IDENTITY),
-                direction,
-                max_distance,
-                seen,
-            )
-        })
+        let origin = query_pose(origin, Quat::IDENTITY);
+        self.sweep(&capsule(height, radius), origin, direction, max_distance, filter)
+    }
+
+    /// A [`cast`](Self::cast) that meets zones too, for a filter that shoots.
+    fn sweep(
+        &self,
+        shape: &dyn rp::Shape,
+        pose: Option<rp::Pose>,
+        direction: Vec3,
+        max_distance: f32,
+        filter: QueryFilter3D,
+    ) -> Option<Hit3D> {
+        let hit = self.seen(filter, |seen| self.cast(shape, pose, direction, max_distance, seen));
+        let dir = direction.normalize_or_zero();
+        match pose {
+            Some(pose) if filter.shots && dir != Vec3::ZERO && in_range(max_distance) => {
+                self.or_zone(hit, &Probe::Cast(shape, pose, dir), max_distance, filter)
+            }
+            _ => hit,
+        }
     }
 
     fn overlap(&self, shape: &dyn rp::Shape, pose: Option<rp::Pose>, filter: QueryFilter3D, out: &mut Vec<Entity>) {
@@ -483,6 +546,7 @@ impl Physics3D {
                 out.extend(self.entity_of(handle));
             }
         });
+        self.zones_met(&Probe::Overlap(shape, pose), 0.0, filter, |hit| out.push(hit.entity));
     }
 
     /// Every entity whose collider overlaps the ball, into `out` (cleared first).
@@ -560,6 +624,7 @@ impl Physics3D {
                 out.extend(self.entity_of(handle));
             }
         });
+        self.zones_met(&Probe::Point(point), 0.0, filter, |hit| out.push(hit.entity));
     }
 
     /// The nearest collider to `point` within `max_distance`, and its

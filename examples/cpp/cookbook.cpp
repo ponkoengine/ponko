@@ -2090,6 +2090,52 @@ static void a_guard_stands_walks_waves_and_takes_a_hit() {
     check(std::count_if(seen.begin(), seen.end(), [](const auto& s) { return s[3]; }) == 1, "character: it finished once");
 }
 
+// ANCHOR: head_shot
+// What an enemy can still take.
+struct Toughness { float left; };
+
+// Once for each enemy: `body` has the character's model attached, or is it.
+static void can_be_shot(ponko::ctx& ctx, ponko::entity body) {
+    ctx.set_hit_zones(body, ponko::hit_zones::humanoid()); // head, torso, arms, legs
+    ctx.world().set(body, Toughness{100});
+}
+
+// A shot from the eyes of `shooter`: one in the head is enough.
+static void shoot(ponko::ctx& ctx, ponko::entity shooter, ponko::vec3 eye, ponko::vec3 ahead) {
+    const auto filter = ponko::filter3d::shots().exclude_tree(shooter);
+    const auto hit = ctx.cast_ray3d(eye, ahead, 100, filter);
+    if (!hit) return;
+    const std::string zone = ctx.hit_zone(*hit);
+    const float damage = zone == "head" ? 100.0f : zone == "torso" ? 34.0f : 20.0f;
+    const ponko::entity target = ponko::bits(hit->entity);
+    if (ctx.world().has<Toughness>(target))
+        ctx.edit<Toughness>(target, [&](Toughness& enemy) { enemy.left -= damage; });
+}
+// ANCHOR_END: head_shot
+
+static void one_shot_in_the_head_is_enough() {
+    ponko::entity guard = 0;
+    float left = -1, before = -1;
+    ponko::game("head shot", 64, 64)
+        .physics3d({0, 0, 0})
+        .sim_system([&](ponko::ctx& ctx) {
+            if (ctx.sim_tick() != 5) return;
+            const ponko::entity me = ctx.world().spawn(ponko::transform3d_at({0, 1, 9}));
+            const auto toughness = [&] { return ctx.world().get<Toughness>(guard).left; };
+            // From the ground up until something else than the legs is hit, then the top.
+            for (float y = 0.9f; y < 1.3f && toughness() == 100; y += 0.05f) shoot(ctx, me, {0, y, 9}, {0, 0, -1});
+            before = toughness();
+            for (float y = 3.0f; y > 1.3f && toughness() == before; y -= 0.05f) shoot(ctx, me, {0, y, 9}, {0, 0, -1});
+            left = toughness();
+        })
+        .run_headless(8, [&](ponko::ctx& ctx) {
+            guard = spawn_guard(ctx, {0, 0, 0});
+            can_be_shot(ctx, guard);
+        });
+    check(before < 100 && before > 0, "head shot: the body takes more than one");
+    check(left == before - 100, "head shot: the head doesn't");
+}
+
 // ---- Prefabs and footsteps
 // ANCHOR: prefab
 // What the prefab file `prefabs/crab.json` says about a crab.
@@ -2612,6 +2658,7 @@ int main() {
     clicking_marks_what_the_pointer_is_over();
     the_hero_walks_where_the_camera_looks_and_the_camera_stays_behind();
     a_guard_stands_walks_waves_and_takes_a_hit();
+    one_shot_in_the_head_is_enough();
     the_puddle_sheet_is_made_over_the_ground_and_asks_for_the_map();
     three_crabs_from_one_prefab_file_share_a_speed_and_differ_in_heading();
     walking_two_hundred_pixels_takes_five_steps();
