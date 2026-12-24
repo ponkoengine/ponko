@@ -741,6 +741,49 @@ fn a_state_screen_is_up_exactly_while_its_state_lasts_and_its_nodes_go_with_it()
 }
 
 #[test]
+fn a_state_hud_stays_under_the_pause_menu_and_leaves_escape_to_the_game() {
+    use ponko::actions::InputEvent;
+    use ponko::scenario::InputScenario;
+    const HUD: &str = "menus/hud.json";
+    /// The state, and whether the HUD is up, after each frame.
+    #[derive(Default)]
+    struct Seen(Vec<(Screen, bool)>);
+    let scenario = InputScenario::new()
+        .at(4, InputEvent::Key(Key::Escape, true))
+        .at(6, InputEvent::Key(Key::Escape, false))
+        .duration(20);
+    let (world, _) = screens_game(Screen::Title)
+        .state_hud(Screen::Playing, HUD)
+        .system(|ctx: &mut Ctx| {
+            let now = *ctx.state::<Screen>();
+            let hud = ctx.ui.file_screen(HUD);
+            assert!(hud.is_none_or(|hud| ctx.ui.is_hud(hud)));
+            ctx.world.resource_mut::<Seen>().0.push((now, hud.is_some()));
+            if now == Screen::Playing && ctx.input.key_pressed(Key::Escape) {
+                ctx.push_state(Screen::Paused);
+            }
+        })
+        .sim_system(|ctx: &mut Ctx| match ctx.time.sim_tick() {
+            1 => ctx.set_state(Screen::Playing),
+            10 => ctx.set_state(Screen::Title),
+            _ => {}
+        })
+        .run_headless_scenario_with(scenario, |ctx| {
+            ctx.world.insert_resource(Shown::default());
+            ctx.world.insert_resource(Seen::default());
+        });
+    let mut seen = world.resource::<Seen>().0.clone();
+    seen.dedup();
+    let expected = [
+        (Screen::Title, false),
+        (Screen::Playing, true),
+        (Screen::Paused, true),
+        (Screen::Title, false),
+    ];
+    assert_eq!(seen, expected);
+}
+
+#[test]
 fn closing_a_pushed_state_screen_pops_the_state() {
     use ponko::actions::InputEvent;
     use ponko::scenario::InputScenario;

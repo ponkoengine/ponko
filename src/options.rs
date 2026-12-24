@@ -58,7 +58,8 @@ const READY: [(&str, &str); 9] = [
 
 /// The text of a UI file that the engine has and the game doesn't.
 pub(crate) fn ready_file(path: &str) -> Option<&'static str> {
-    READY.iter().find(|(name, _)| *name == path).map(|(_, text)| *text)
+    let mut ready = READY.iter().chain(&crate::captions::READY);
+    ready.find(|(name, _)| *name == path).map(|(_, text)| *text)
 }
 
 /// A part of the [options page](OptionsPage).
@@ -79,7 +80,7 @@ pub enum OptionsTab {
     Controls,
     /// The language and the size of the text.
     Language,
-    /// Less movement on the screen.
+    /// Captions and less movement on the screen.
     Accessibility,
     /// One of the game's own, by its name or the name's key in the
     /// [string tables](crate::locale::Strings).
@@ -162,6 +163,9 @@ pub struct OptionsPage {
     actions: Vec<(String, String)>,
     without_actions: Vec<String>,
     without_volumes: Vec<String>,
+    captions: bool,
+    /// Actions to hold, or to press once.
+    held: Vec<String>,
 }
 
 impl OptionsPage {
@@ -194,6 +198,22 @@ impl OptionsPage {
     #[must_use]
     pub fn rename_action(mut self, action: &str, label: &str) -> Self {
         self.actions.push((action.to_string(), label.to_string()));
+        self
+    }
+
+    /// The game has [captions](crate::captions): the player can turn them off.
+    #[must_use]
+    pub fn captions(mut self) -> Self {
+        self.captions = true;
+        self
+    }
+
+    /// The player holds the button of `action` (run, crouch, aim), or presses
+    /// it once to start and again to stop, as they like
+    /// ([`Settings::set_press_once`]).
+    #[must_use]
+    pub fn hold_or_press(mut self, action: &str) -> Self {
+        self.held.push(action.to_string());
         self
     }
 

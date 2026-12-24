@@ -40,8 +40,9 @@ impl Asking {
         self.rename = Some((old, new, code));
     }
 
-    /// The menu for tables that go out and come back.
-    pub fn table_button(&mut self, ui: &mut Ui, book: &Book) {
+    /// The menu for tables that go out and come back; `asks` whether it may
+    /// ask the system for a file.
+    pub fn table_button(&mut self, ui: &mut Ui, book: &Book, asks: bool) {
         let button = widgets::button(ui, icons::TABLE, "CSV");
         let button = button.on_hover_text("A table for translators, as every spreadsheet opens it");
         let mut wish = None;
@@ -68,7 +69,7 @@ impl Asking {
                 wish = Some(Wish::Read);
             }
         });
-        if let Some(wish) = wish {
+        if let Some(wish) = wish.filter(|_| asks) {
             self.ask(ui.ctx(), wish);
         }
     }

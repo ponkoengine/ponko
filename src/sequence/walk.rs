@@ -136,20 +136,19 @@ impl Walk {
     }
 
     fn go(&self, ctx: &mut Ctx, way: Vec3, dt: f32) {
-        let world = &mut ctx.world;
         #[cfg(feature = "physics3d")]
-        if let Some(c) = world.get_mut::<crate::d3::Character>(self.who) {
+        if let Some(c) = ctx.world.get_mut::<crate::d3::Character>(self.who) {
             c.velocity = Vec3::new(way.x / dt, c.velocity.y, way.z / dt);
             return;
         }
         #[cfg(feature = "3d")]
-        if let Some(t) = world.get_mut::<crate::d3::Transform>(self.who) {
+        if let Some(t) = ctx.world.get_mut::<crate::d3::Transform>(self.who) {
             t.position += way;
-            crate::tween::draw_smoothly(world, self.who);
+            crate::tween::draw_smoothly(&mut ctx.world, self.who);
             return;
         }
         #[cfg(feature = "physics")]
-        if world.has::<d2::Character>(self.who) {
+        if ctx.world.has::<d2::Character>(self.who) {
             let falls = falls(ctx, self.who);
             if let Some(c) = ctx.world.get_mut::<d2::Character>(self.who) {
                 let velocity = way.truncate() / dt;
@@ -161,10 +160,9 @@ impl Walk {
             }
             return;
         }
-        let world = &mut ctx.world;
-        if let Some(t) = world.get_mut::<d2::Transform>(self.who) {
+        if let Some(t) = ctx.world.get_mut::<d2::Transform>(self.who) {
             t.position += way.truncate();
-            crate::tween::draw_smoothly(world, self.who);
+            crate::tween::draw_smoothly(&mut ctx.world, self.who);
         }
         let _ = dt;
     }

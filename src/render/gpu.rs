@@ -1154,7 +1154,7 @@ impl Renderer {
     /// The window's renderer drawing every frame into a picture of `size` that
     /// is never shown, on the high-performance adapter, with the device
     /// features and limits a window asks for and 4x multisampling. What
-    /// [`Game::draw_offscreen`](crate::Game::draw_offscreen) draws with. `Err`
+    /// [`Game::draw_offscreen`](crate::game::Game::draw_offscreen) draws with. `Err`
     /// says why there is no GPU.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn without_window(size: (u32, u32)) -> Result<Self, String> {

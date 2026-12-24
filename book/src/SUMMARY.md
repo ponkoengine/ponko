@@ -97,6 +97,7 @@
 - [Saves and settings](storage.md)
   - [Player settings](player-settings.md)
   - [Options page](options-page.md)
+  - [Captions](captions.md)
 - [Reflection: components as JSON](reflection.md)
 - [Randomness, determinism and saving](determinism.md)
 

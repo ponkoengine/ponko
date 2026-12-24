@@ -9,6 +9,7 @@ use super::{AnimationGraph, AnimationLayer, AnimationState, Animator, JointMask,
 use crate::anim::graph::{AnimationEvent, AnimationParameter, ParamId, StateId};
 use crate::error::{Error, ErrorKind, OrPanic};
 use crate::gfx::Graphics;
+use crate::three::pose::Joints;
 use crate::three::{AnimationClip, Mesh, Model, Skeleton};
 
 /// Seconds a change of clips takes, unless [`CharacterAnimator::with_fade`]
@@ -274,10 +275,9 @@ impl Library {
     }
 
     /// `joint` and everything below; every joint if there is no such one.
-    fn mask(&self, skeleton: &Skeleton, joint: &str) -> Option<JointMask> {
-        let joints = skeleton.joints();
+    fn mask(&self, joints: &Joints, joint: &str) -> Option<JointMask> {
         match find(joints.iter().map(|j| j.name.as_str()), joint) {
-            Some(i) => JointMask::descendants(skeleton, &joints[i].name),
+            Some(i) => Some(JointMask::below(joints, i)),
             None => {
                 let names: Vec<String> = joints.iter().map(|j| j.name.clone()).collect();
                 self.tell("joint", joint, &names);
@@ -619,7 +619,8 @@ impl CharacterAnimator {
                 *rate = r.rate;
             }
         }
-        looping.update(dt, skeleton);
+        let (joints, ops) = skeleton.start_pose();
+        looping.advance_all(dt, joints, ops);
         let mut root = looping.root_delta;
         // How much of the body the clips played once hide.
         let mut hidden = 0.0_f32;
@@ -639,7 +640,7 @@ impl CharacterAnimator {
                 if layer.animator.time > 0.0 {
                     layer.animator.entered = None; // its start was reported
                 }
-                layer.mask = o.only.as_deref().and_then(|joint| library.mask(skeleton, joint));
+                layer.mask = o.only.as_deref().and_then(|joint| library.mask(joints, joint));
                 (index, layer)
             });
             let animator = &mut *layer.animator;
@@ -674,7 +675,7 @@ impl CharacterAnimator {
             }
             o.weight = o.weight.clamp(0.0, 1.0);
             layer.weight = o.weight;
-            layer.apply(dt, skeleton);
+            layer.apply(dt, joints, ops);
             if o.only.is_none() {
                 let turned = layer.animator.root_delta;
                 root.position = root.position.lerp(turned.position, o.weight);

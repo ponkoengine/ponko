@@ -791,7 +791,7 @@ pub(crate) fn state_screen<S: States>(
             let machine = ctx.world.get_resource::<State<S>>();
             if machine.is_some_and(|m| m.get() == &state && !m.below().is_empty()) {
                 ctx.pop_state::<S>();
-            } else {
+            } else if let Some(mode) = mode {
                 // Nothing to go back to: the screen lasts as long as its state.
                 ctx.ui.push_screen_with_mode(root, mode);
             }
@@ -1053,6 +1053,7 @@ pub fn in_stack<S: States>(state: S) -> Condition {
 
 // ---- Ctx shortcuts -----------------------------------------------------------
 
+/// # Screens (states) of the game
 impl Ctx {
     /// The current state of the game's state machine `S`
     /// ([`Game::state`]).

@@ -433,7 +433,7 @@ impl PixelPerfect2D {
 
     /// Where in a window of `window` pixels exactly the
     /// [`resolution`](Self::resolution) shows, at the whole scale, centered.
-    /// [`Game::with_bars`](crate::Game::with_bars) shows nothing more.
+    /// [`Game::with_bars`](crate::game::Game::with_bars) shows nothing more.
     ///
     /// ```
     /// # use ponko::prelude::*;
