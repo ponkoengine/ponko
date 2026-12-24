@@ -1,127 +1,56 @@
-//! What the derives write down of a type for tools: its help, where it is in
-//! the code, and the `#[field(..)]` of each field.
+//! Reads what the derives wrote down of a type for tools
+//! ([`ponko_base::notes`]).
 
-use serde::Serialize;
+use ponko_base::notes::{FieldNote, TypeNotes};
 use serde_json::Value;
 
 use crate::schema::FieldNotes;
 
-/// The notes of one type, made by `#[derive(Component)]` or
-/// `#[derive(Describe)]`.
-#[doc(hidden)]
-pub struct TypeNotes {
-    /// With its path; empty for a generic type.
-    pub type_name: fn() -> &'static str,
-    /// What serde calls it.
-    pub name: &'static str,
-    pub help: &'static str,
-    /// The package it is in, its file there and the line.
-    pub package: &'static str,
-    pub file: &'static str,
-    pub line: u32,
-    /// The type's `Default` as JSON.
-    pub default: fn() -> Option<Value>,
-    /// The fields of a struct, in order.
-    pub fields: &'static [FieldNote],
-    /// The variants of an enum, in order.
-    pub variants: &'static [VariantNote],
-}
-
-#[doc(hidden)]
-#[derive(PartialEq)]
-pub struct VariantNote {
-    pub name: &'static str,
-    pub help: &'static str,
-    pub fields: &'static [FieldNote],
-}
-
-#[doc(hidden)]
-#[derive(PartialEq)]
-pub struct FieldNote {
-    /// As it is saved; empty for the one part of a `struct Speed(f32)`.
-    pub name: &'static str,
-    pub help: &'static str,
-    pub range: Option<(f64, f64)>,
-    pub limit: Option<(f64, f64)>,
-    pub unit: &'static str,
-    pub angle: bool,
-    pub asset: &'static str,
-    pub handle: &'static str,
-    pub layers: bool,
-    pub read_only: bool,
-    /// It has a `#[serde(default)]` of its own.
-    pub optional: bool,
-    pub not_saved: bool,
-    pub flatten: bool,
-}
-
-impl FieldNote {
-    /// Nothing but a name: the derives fill in what there is.
-    pub const NONE: Self = Self {
-        name: "",
-        help: "",
-        range: None,
-        limit: None,
-        unit: "",
-        angle: false,
-        asset: "",
-        handle: "",
-        layers: false,
-        read_only: false,
-        optional: false,
-        not_saved: false,
-        flatten: false,
-    };
-
-    pub(super) fn owned(&self) -> FieldNotes {
-        FieldNotes {
-            help: text(self.help),
-            range: self.range,
-            limit: self.limit,
-            unit: text(self.unit),
-            angle: self.angle,
-            asset: text(self.asset),
-            handle: text(self.handle),
-            layers: self.layers,
-            read_only: self.read_only,
-            ..FieldNotes::default()
-        }
+/// What a schema says of the field.
+pub(super) fn field(note: &FieldNote) -> FieldNotes {
+    FieldNotes {
+        help: text(note.help),
+        range: note.range,
+        limit: note.limit,
+        unit: text(note.unit),
+        angle: note.angle,
+        asset: text(note.asset),
+        handle: text(note.handle),
+        layers: note.layers,
+        read_only: note.read_only,
+        ..FieldNotes::default()
     }
 }
 
-impl TypeNotes {
-    /// What is said of the one part of a `struct Speed(f32)`: it is saved
-    /// as that part, so this is about the whole.
-    pub(super) fn whole(&self) -> FieldNotes {
-        let part = self.fields.iter().find(|f| f.name.is_empty());
-        let notes = part.map(FieldNote::owned).unwrap_or_default();
-        FieldNotes {
-            help: self.help().or(notes.help),
-            ..notes
-        }
+/// What is said of the one part of a `struct Speed(f32)`: it is saved
+/// as that part, so this is about the whole.
+pub(super) fn whole(notes: &TypeNotes) -> FieldNotes {
+    let part = notes.fields.iter().find(|f| f.name.is_empty());
+    let of_part = part.map(field).unwrap_or_default();
+    FieldNotes {
+        help: help(notes).or(of_part.help),
+        ..of_part
     }
+}
 
-    pub(super) fn help(&self) -> Option<String> {
-        text(self.help)
-    }
+pub(super) fn help(notes: &TypeNotes) -> Option<String> {
+    text(notes.help)
+}
 
-    /// Where the type is in the code, as the schema file says it.
-    pub(super) fn source(&self) -> Value {
-        let mut source = serde_json::json!({ "package": self.package });
-        // Not in release builds: a shipped game doesn't name its files.
-        if !self.file.is_empty() {
-            source["file"] = self.file.into();
-            source["line"] = self.line.into();
-        }
-        source
+/// Where the type is in the code, as the schema file says it.
+pub(super) fn source(notes: &TypeNotes) -> Value {
+    let mut source = serde_json::json!({ "package": notes.package });
+    // Not in release builds: a shipped game doesn't name its files.
+    if !notes.file.is_empty() {
+        source["file"] = notes.file.into();
+        source["line"] = notes.line.into();
     }
+    source
 }
 
 fn text(text: &str) -> Option<String> {
     (!text.is_empty()).then(|| text.to_string())
 }
-
-::inventory::collect!(TypeNotes);
 
 /// The notes of the type with this path.
 pub(super) fn notes_of_type(type_name: &str) -> Option<&'static TypeNotes> {
@@ -148,35 +77,4 @@ pub(super) fn notes_of_shape(name: &str, parts: &[&str]) -> Option<&'static Type
     let first = found.next()?;
     let one = found.all(|n| (n.help, n.fields, n.variants) == (first.help, first.fields, first.variants));
     one.then_some(first)
-}
-
-/// How a derive learns whether a type has a `Default` that can be written:
-/// `(&&DefaultOf::<T>::NEW).json()`, as `Probe` does for serde.
-#[doc(hidden)]
-pub struct DefaultOf<T>(std::marker::PhantomData<fn() -> T>);
-
-impl<T> DefaultOf<T> {
-    pub const NEW: Self = Self(std::marker::PhantomData);
-}
-
-#[doc(hidden)]
-pub trait HasDefault {
-    fn json(&self) -> Option<Value>;
-}
-
-impl<T: Default + Serialize> HasDefault for &DefaultOf<T> {
-    fn json(&self) -> Option<Value> {
-        super::to_json(&T::default()).ok()
-    }
-}
-
-#[doc(hidden)]
-pub trait NoDefault {
-    fn json(&self) -> Option<Value>;
-}
-
-impl<T> NoDefault for DefaultOf<T> {
-    fn json(&self) -> Option<Value> {
-        None
-    }
 }

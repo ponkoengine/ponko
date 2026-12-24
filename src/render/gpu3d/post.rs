@@ -611,7 +611,7 @@ impl PostChain {
     pub(super) fn prepare(
         &mut self,
         (device, queue): (&wgpu::Device, &wgpu::Queue),
-        post: &crate::render::Post,
+        post: &crate::d3::Post,
         lut: Option<(u32, u32)>,
         (size, window): ((u32, u32), (u32, u32)),
         camera: (f32, f32),
@@ -657,7 +657,7 @@ impl PostChain {
     fn prepare_auto_exposure(
         &mut self,
         device: &wgpu::Device,
-        post: &crate::render::Post,
+        post: &crate::d3::Post,
         size: (u32, u32),
         reset: bool,
     ) -> bool {

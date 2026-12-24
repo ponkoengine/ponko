@@ -344,7 +344,8 @@ impl Ctx {
     }
 
     fn wipe_counts_frames(&self) -> bool {
-        self.time.is_paused() || self.time.speed() <= 0.0 || self.net.rollback.is_some()
+        let ticks = self.headless && self.time.paused_by_state();
+        (self.time.is_paused() && !ticks) || self.time.speed() <= 0.0 || self.net.rollback.is_some()
     }
 
     fn advance_wipe(&mut self, dt: f32, tick: bool) {

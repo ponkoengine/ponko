@@ -859,16 +859,16 @@ pub use crate::three::bake_lighting_gpu;
 #[cfg(feature = "3d")]
 pub use crate::three::{
     AmbientOcclusion, AntiAliasing, AutoExposure, AutoExposureResponse, BatchCulling, Blend, Compute, ComputePass,
-    Crowd, CrowdAnimation, CrowdClip, CrowdInstance, CrowdLevel, CrowdOptions, DepthOfField, Effect, EnvironmentMap,
+    Crowd, CrowdAnimation, CrowdClip, CrowdInstance, CrowdLevel, CrowdOptions, DepthOfField, EnvironmentMap,
     FarCellBuilder, GlobalIllumination, GpuBuffer, GraphicsQuality, Icon, IconPart, InstanceBatch,
     InstanceBatchOptions, InstanceLevel, InstancePath, LightShaftMode, Lighting, LodFadeTime, LodGroup, LodHysteresis,
     LodLevel, LodPick, LodRenderer, LodSettings, LodShadow, MAX_CROWD_INSTANCES, MAX_CROWD_LEVELS, MAX_INSTANCE_PATHS,
     Material, MaterialDesc, MaterialInputs, Mesh, MeshCost, MeshData, MeshLevel, MeshLevels, Model, ModelCamera,
     ModelEmissive, ModelFade, ModelLight, ModelLightKind, ModelMaterial, ModelMaterials, ModelPart, ModelProjection,
-    PathEnd, PathMotion, Post, PostVolume, Readback, ReceivesDecals, RenderPasses, RenderTarget, SceneSettings,
-    ScreenEffect, Shader, ShadowFilter, ShadowMesh, ShadowOnly, Sky, SkyShader, SplitToning, Stencil, StencilCompare,
-    StencilFace, StencilOp, StreamedLod, SweepFrame, SweepOptions, TargetCamera, TargetEffect, TextureMap,
-    TextureTransform, TextureTransformOverrides, Tonemap,
+    PathEnd, PathMotion, PostVolume, Readback, ReceivesDecals, RenderPasses, RenderTarget, SceneSettings, Shader,
+    ShadowFilter, ShadowMesh, ShadowOnly, Sky, SkyShader, SplitToning, Stencil, StencilCompare, StencilFace, StencilOp,
+    StreamedLod, SweepFrame, SweepOptions, TargetCamera, TargetEffect, TextureMap, TextureTransform,
+    TextureTransformOverrides, Tonemap,
 };
 #[cfg(feature = "3d")]
 pub use crate::three::{

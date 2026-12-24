@@ -8,12 +8,12 @@ use ponko_macros::Describe;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::floats::{from_json, read_json, to_json};
 use super::hash::{self, Words};
 use super::{ByFile, Registry, TextureNames, add_by_file};
 use crate::import::ClipFiles;
 use crate::sheet::{Animation, Place, SpriteAnimator, SpriteSheet};
 use crate::texture::Texture;
+use ponko_base::floats::{from_json, read_json, to_json};
 
 /// The reflected name.
 pub(crate) const NAME: &str = "Animation";

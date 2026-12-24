@@ -1053,9 +1053,7 @@ fn too_large(field: &str) -> crate::error::Error {
 fn lost_number(given: &Value, stored: &Value, at: &str) -> Option<String> {
     match (given, stored) {
         (Value::Number(_), Value::Null) => Some(at.to_string()),
-        (Value::Number(_), Value::Object(_)) if crate::reflect::floats::json_f64(stored).is_some() => {
-            Some(at.to_string())
-        }
+        (Value::Number(_), Value::Object(_)) if ponko_base::floats::json_f64(stored).is_some() => Some(at.to_string()),
         (Value::Object(given), Value::Object(stored)) => given
             .iter()
             .find_map(|(k, v)| stored.get(k).and_then(|s| lost_number(v, s, &format!("{at}.{k}")))),

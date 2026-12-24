@@ -81,10 +81,8 @@ changes right away:
   `Phase::Input`, so that tick runs in the new state from its start.
 - The **last request wins**: asking for `Playing` and then for `Title` in
   one tick goes to `Title`.
-- While the **simulation is paused** (`ctx.time.pause()`) no tick runs, so
-  no change applies either. A pause menu is a state of the game, not a
-  paused clock: push `Paused` and let the systems that move things run
-  only in `Playing`.
+- While the **simulation is paused** no tick runs. A change asked for then
+  applies in the same frame, before the frame systems.
 - `ctx.state::<S>()` reads the current state; `State<S>::next()` shows the
   change waiting to apply.
 
@@ -174,6 +172,38 @@ the pause menu, `set_state(Title)` leaves `Paused`, then `Playing`. A pop
 with nothing below is dropped.
 
 `State<S>::below()` lists the states under the current one.
+
+What should stand still under a menu is one line, `pause_in`:
+
+<div class="lang-pair">
+<div>
+
+```rust
+# use serde::{Deserialize, Serialize};
+# #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+# enum Screen { Playing, Paused, Lost }
+let game = Game::new("Pause", 800, 600)
+    .state(Screen::Playing)
+    .pause_in(Screen::Paused)
+    .pause_in(Screen::Lost);
+# let _ = game;
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:pause_in}}
+```
+
+</div>
+</div>
+
+As long as one of these states is on the stack, the game's clock is paused, as with
+`ctx.time.pause()`: simulation systems, physics, timers, animations, particles and the
+world's sounds wait, and [everything of the player's side goes on](sim-clock.md#what-a-pause-stops).
+The key that pauses is read in a frame system (`.system`), for no simulation system runs
+under the menu. In a network session the others play on, so the clock does too.
 
 ## A screen for a state
 

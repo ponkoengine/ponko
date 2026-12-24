@@ -10,6 +10,7 @@ use std::sync::Arc;
 /// [`SkeletonGraph`](crate::skeleton2d::SkeletonGraph)): its position in the
 /// graph's state list, from 0.
 /// ```
+/// # use ponko_anim::ponko;
 /// let walk = ponko::anim::StateId(1);
 /// assert_eq!(walk.0, 1);
 /// ```
@@ -19,6 +20,7 @@ pub struct StateId(pub usize);
 /// A parameter of an animation graph (3D or 2D): its position in the
 /// graph's parameter list, from 0.
 /// ```
+/// # use ponko_anim::ponko;
 /// let speed = ponko::anim::ParamId(0);
 /// assert_eq!(speed.0, 0);
 /// ```
@@ -31,6 +33,7 @@ pub struct ParamId(pub usize);
 /// refused a command. More variants can arrive in a minor release, so a
 /// `match` needs a `_` arm.
 /// ```
+/// # use ponko_anim::ponko;
 /// use ponko::anim::{AnimationGraphError, StateId};
 /// use ponko::skeleton2d::SkeletonGraph;
 /// let err = SkeletonGraph::new(vec![], vec![], vec![], StateId(0)).unwrap_err();
@@ -112,13 +115,13 @@ impl fmt::Display for AnimationGraphError {
 
 impl std::error::Error for AnimationGraphError {}
 
-/// Only an unknown state is [`NotFound`](crate::error::ErrorKind::NotFound).
-impl From<AnimationGraphError> for crate::error::Error {
+/// Only an unknown state is [`NotFound`](ponko_base::error::ErrorKind::NotFound).
+impl From<AnimationGraphError> for ponko_base::error::Error {
     fn from(e: AnimationGraphError) -> Self {
         use AnimationGraphError as A;
         let kind = match e {
-            A::UnknownState(_) => crate::error::ErrorKind::NotFound,
-            _ => crate::error::ErrorKind::Invalid,
+            A::UnknownState(_) => ponko_base::error::ErrorKind::NotFound,
+            _ => ponko_base::error::ErrorKind::Invalid,
         };
         Self::new(kind, e.to_string())
     }
@@ -127,6 +130,7 @@ impl From<AnimationGraphError> for crate::error::Error {
 /// Parameter defaults; a [`ParamId`] (the position in the graph's list)
 /// identifies each.
 /// ```
+/// # use ponko_anim::ponko;
 /// use ponko::anim::AnimationParameter;
 /// let speed = ponko::anim::AnimationParameter::Float(0.0);
 /// ```
@@ -146,6 +150,7 @@ pub enum AnimationParameter {
 /// New fields may be added in any release: build one with
 /// [`new`](Self::new).
 /// ```
+/// # use ponko_anim::ponko;
 /// use ponko::anim::AnimationEvent;
 /// let step = AnimationEvent::new(0.5, "step");
 /// assert_eq!((step.time, &*step.name), (0.5, "step"));
@@ -164,6 +169,7 @@ impl AnimationEvent {
     /// An event called `name` at normalized `time` (0 up to, not including, 1).
     /// Graphs refuse a time outside that range.
     /// ```
+    /// # use ponko_anim::ponko;
     /// use ponko::anim::AnimationEvent;
     /// let land = AnimationEvent::new(0.0, "land");
     /// assert_eq!(&*land.name, "land");
@@ -179,6 +185,7 @@ impl AnimationEvent {
 
 /// Transition predicates, all of which must hold.
 /// ```
+/// # use ponko_anim::ponko;
 /// use ponko::anim::{AnimationCondition, ParamId};
 /// let moving = AnimationCondition::Greater(ParamId(0), 0.05);
 /// ```
@@ -204,6 +211,7 @@ pub enum AnimationCondition {
 /// [`new`](Self::new) or [`from_any`](Self::from_any) and the `with_*`
 /// methods.
 /// ```
+/// # use ponko_anim::ponko;
 /// use ponko::anim::{AnimationCondition, AnimationTransition, ParamId, StateId};
 /// let t = AnimationTransition::new(StateId(0), StateId(1))
 ///     .with_condition(AnimationCondition::Greater(ParamId(0), 0.5))
@@ -232,6 +240,7 @@ impl AnimationTransition {
     /// A transition from state `from` to `to`, with no conditions (it always
     /// matches), no exit time, no crossfade and no offset.
     /// ```
+    /// # use ponko_anim::ponko;
     /// use ponko::anim::{AnimationTransition, StateId};
     /// let t = AnimationTransition::new(StateId(0), StateId(1));
     /// assert_eq!((t.duration, t.exit_time), (0.0, None));
@@ -247,6 +256,7 @@ impl AnimationTransition {
     /// A transition from any state to `to` (not reentering `to` itself),
     /// otherwise as [`new`](Self::new).
     /// ```
+    /// # use ponko_anim::ponko;
     /// use ponko::anim::{AnimationTransition, StateId};
     /// assert_eq!(AnimationTransition::from_any(StateId(2)).from, None);
     /// ```
@@ -293,13 +303,15 @@ impl AnimationTransition {
 }
 
 /// Events kept until the game reads them; later ones are dropped.
-pub(crate) const MAX_EVENTS: usize = 64;
+#[doc(hidden)]
+pub const MAX_EVENTS: usize = 64;
 
 /// The stretch of a clip one update played, in normalized time that counts
 /// whole loops. Shared by the 3D animator and 2D skeletons, so events mean the
 /// same in both.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Played {
+#[doc(hidden)]
+pub struct Played {
     pub from: f64,
     pub to: f64,
     pub looping: bool,
@@ -351,7 +363,8 @@ impl Played {
 }
 
 /// `Ok` when parameter `p` exists and is of kind `expected`.
-pub(crate) fn expect_kind(
+#[doc(hidden)]
+pub fn expect_kind(
     parameters: &[AnimationParameter],
     p: ParamId,
     expected: &'static str,
@@ -370,11 +383,8 @@ pub(crate) fn expect_kind(
 }
 /// Sets float parameter `p`, or why not: not a float (or not in the list),
 /// or a NaN or infinite `value`. Nothing changes on an error.
-pub(crate) fn set_float(
-    parameters: &mut [AnimationParameter],
-    p: ParamId,
-    value: f32,
-) -> Result<(), AnimationGraphError> {
+#[doc(hidden)]
+pub fn set_float(parameters: &mut [AnimationParameter], p: ParamId, value: f32) -> Result<(), AnimationGraphError> {
     let Some(AnimationParameter::Float(v)) = parameters.get_mut(p.0) else {
         return Err(AnimationGraphError::WrongParameterKind {
             parameter: p,
@@ -388,11 +398,8 @@ pub(crate) fn set_float(
     Ok(())
 }
 /// Sets bool parameter `p`, or why not (not a bool, or not in the list).
-pub(crate) fn set_bool(
-    parameters: &mut [AnimationParameter],
-    p: ParamId,
-    value: bool,
-) -> Result<(), AnimationGraphError> {
+#[doc(hidden)]
+pub fn set_bool(parameters: &mut [AnimationParameter], p: ParamId, value: bool) -> Result<(), AnimationGraphError> {
     match parameters.get_mut(p.0) {
         Some(AnimationParameter::Bool(v)) => {
             *v = value;
@@ -405,11 +412,8 @@ pub(crate) fn set_bool(
     }
 }
 /// Sets trigger `p`, or why not (not a trigger, or not in the list).
-pub(crate) fn set_trigger(
-    parameters: &mut [AnimationParameter],
-    p: ParamId,
-    value: bool,
-) -> Result<(), AnimationGraphError> {
+#[doc(hidden)]
+pub fn set_trigger(parameters: &mut [AnimationParameter], p: ParamId, value: bool) -> Result<(), AnimationGraphError> {
     match parameters.get_mut(p.0) {
         Some(AnimationParameter::Trigger(v)) => {
             *v = value;
@@ -423,12 +427,8 @@ pub(crate) fn set_trigger(
 }
 /// `Ok` when `state` is below `states` and the command's duration and
 /// normalized offset are finite and nonnegative.
-pub(crate) fn check_command(
-    states: usize,
-    state: StateId,
-    duration: f32,
-    offset: f32,
-) -> Result<(), AnimationGraphError> {
+#[doc(hidden)]
+pub fn check_command(states: usize, state: StateId, duration: f32, offset: f32) -> Result<(), AnimationGraphError> {
     if state.0 >= states {
         return Err(AnimationGraphError::UnknownState(state));
     }
@@ -437,7 +437,8 @@ pub(crate) fn check_command(
     }
     Ok(())
 }
-pub(crate) fn float_parameter(p: &[AnimationParameter], i: ParamId) -> f32 {
+#[doc(hidden)]
+pub fn float_parameter(p: &[AnimationParameter], i: ParamId) -> f32 {
     match p.get(i.0) {
         Some(AnimationParameter::Float(v)) => *v,
         _ => panic!("AnimationGraph: expected float parameter; use a Float parameter in Blend1D"),
@@ -445,7 +446,8 @@ pub(crate) fn float_parameter(p: &[AnimationParameter], i: ParamId) -> f32 {
 }
 
 /// `Ok` when every float parameter's default is finite.
-pub(crate) fn check_parameters(parameters: &[AnimationParameter]) -> Result<(), AnimationGraphError> {
+#[doc(hidden)]
+pub fn check_parameters(parameters: &[AnimationParameter]) -> Result<(), AnimationGraphError> {
     for (i, p) in parameters.iter().enumerate() {
         if let AnimationParameter::Float(v) = p
             && !v.is_finite()
@@ -458,7 +460,8 @@ pub(crate) fn check_parameters(parameters: &[AnimationParameter]) -> Result<(), 
 
 /// `Ok` when every transition names states below `states`, has finite,
 /// nonnegative clocks and conditions on parameters of the right kind.
-pub(crate) fn check_transitions(
+#[doc(hidden)]
+pub fn check_transitions(
     parameters: &[AnimationParameter],
     transitions: &[AnimationTransition],
     states: usize,
@@ -492,7 +495,8 @@ pub(crate) fn check_transitions(
 }
 
 /// Whether condition `c` holds for `parameters` (a checked graph's).
-pub(crate) fn condition_holds(parameters: &[AnimationParameter], c: &AnimationCondition) -> bool {
+#[doc(hidden)]
+pub fn condition_holds(parameters: &[AnimationParameter], c: &AnimationCondition) -> bool {
     match *c {
         AnimationCondition::Greater(i, v) => float_parameter(parameters, i) > v,
         AnimationCondition::Less(i, v) => float_parameter(parameters, i) < v,
@@ -504,7 +508,8 @@ pub(crate) fn condition_holds(parameters: &[AnimationParameter], c: &AnimationCo
 /// The first transition out of `state` whose conditions hold: any-state
 /// transitions that don't reenter their target, or transitions from
 /// `state` whose exit time `exit_reached` accepts.
-pub(crate) fn select_transition(
+#[doc(hidden)]
+pub fn select_transition(
     transitions: &[AnimationTransition],
     parameters: &[AnimationParameter],
     state: usize,
@@ -518,7 +523,8 @@ pub(crate) fn select_transition(
 }
 
 /// Clears the triggers transition `t` consumed.
-pub(crate) fn consume_triggers(parameters: &mut [AnimationParameter], t: &AnimationTransition) {
+#[doc(hidden)]
+pub fn consume_triggers(parameters: &mut [AnimationParameter], t: &AnimationTransition) {
     for c in &t.conditions {
         if let AnimationCondition::Trigger(p) = *c {
             parameters[p.0] = AnimationParameter::Trigger(false);
