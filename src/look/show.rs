@@ -15,7 +15,7 @@ use super::{LevelLook, WholeLook};
 use crate::color::Color;
 use crate::ctx::Ctx;
 #[cfg(feature = "3d")]
-use crate::render::{Precipitation, PrecipitationKind, SkyKit, Tonemap};
+use crate::render::{Precipitation, PrecipitationKind, SceneSettings, SkyKit, Tonemap, Wind};
 #[cfg(feature = "3d")]
 use crate::texture::Texture;
 
@@ -167,8 +167,8 @@ shown! { c, v;
     #[cfg(feature = "3d")]
     beams: f32 { c.scene3d.sky.light_shafts } { c.scene3d.sky.light_shafts = v }
     #[cfg(feature = "3d")]
-    weather: WeatherShown { WeatherShown::of(c.scene3d.precipitation.as_ref()) }
-        { v.write(&mut c.scene3d.precipitation) }
+    weather: WeatherShown { WeatherShown::of(&c.scene3d) }
+        { v.write(&mut c.scene3d) }
     #[cfg(feature = "3d")]
     exposure: f32 { c.scene3d.post.exposure } { c.scene3d.post.exposure = v }
     #[cfg(feature = "3d")]
@@ -412,16 +412,19 @@ struct WeatherShown {
     kind: WeatherKind,
     strength: f32,
     wind: Vec2,
+    gusts: f32,
 }
 
 #[cfg(feature = "3d")]
 impl WeatherShown {
-    fn of(falls: Option<&Precipitation>) -> Self {
-        falls.map_or(
+    fn of(scene: &SceneSettings) -> Self {
+        let gusts = scene.wind.gusts;
+        scene.precipitation.as_ref().map_or(
             Self {
                 kind: WeatherKind::Dry,
                 strength: 1.0,
-                wind: Vec2::ZERO,
+                wind: scene.wind.velocity,
+                gusts,
             },
             |p| Self {
                 kind: match p.kind {
@@ -430,11 +433,14 @@ impl WeatherShown {
                 },
                 strength: p.intensity,
                 wind: p.wind,
+                gusts,
             },
         )
     }
 
-    fn write(self, falls: &mut Option<Precipitation>) {
+    fn write(self, scene: &mut SceneSettings) {
+        scene.wind = Wind::new(self.wind).with_gusts(self.gusts);
+        let falls = &mut scene.precipitation;
         let (fresh, kind) = match self.kind {
             WeatherKind::Dry => {
                 *falls = None;
@@ -472,6 +478,7 @@ impl Blend for WeatherShown {
                 kind: b.kind,
                 strength: f32::blend(a.strength, b.strength, t),
                 wind: a.wind.lerp(b.wind, t),
+                gusts: f32::blend(a.gusts, b.gusts, t),
             };
         }
         if a.kind == WeatherKind::Dry {
@@ -583,6 +590,7 @@ impl Shown {
             kind: Some(self.weather.kind),
             strength: Some(self.weather.strength),
             wind: Some(self.weather.wind),
+            gusts: Some(self.weather.gusts),
         };
         look.picture = PictureLook {
             exposure: Some(self.exposure),
@@ -675,6 +683,7 @@ impl Shown {
         set(&mut self.weather.kind, weather.kind);
         set(&mut self.weather.strength, weather.strength);
         set(&mut self.weather.wind, weather.wind);
+        set(&mut self.weather.gusts, weather.gusts);
 
         set(&mut self.exposure, picture.exposure);
         set(&mut self.auto_exposure, picture.auto_exposure);

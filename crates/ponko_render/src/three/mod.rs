@@ -124,6 +124,7 @@ pub mod post;
 #[doc(hidden)]
 pub mod precipitation;
 pub(crate) mod projected;
+mod wind;
 pub use projected::{Decal3D, ReceivesDecals};
 #[doc(hidden)]
 pub mod probe;
@@ -271,6 +272,7 @@ pub use target::{RenderTarget, TargetCamera};
 pub use terrain::{Heightfield, TERRAIN_LODS, TerrainMaterialDesc, TerrainTile, TerrainTileData};
 pub use terrain_height::TerrainHeightMapDesc;
 pub use texture_array::{TextureArray, TextureKind};
+pub use wind::Wind;
 
 use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
 

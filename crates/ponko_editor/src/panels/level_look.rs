@@ -114,7 +114,7 @@ impl Page {
             ("sky", "above" | "around" | "below") => sky == "flat",
             ("sky", "haze" | "sun_size_degrees" | "stars" | "night_light" | "land" | "light_tint") => sky != "flat",
             ("fog", "color") => sky == "flat",
-            ("weather", "strength" | "wind") => self.get("weather", "kind") != "dry",
+            ("weather", "strength") => self.get("weather", "kind") != "dry",
             _ => true,
         }
     }

@@ -55,6 +55,8 @@ pub(crate) struct Files3D {
     pub loaded_placed: HashMap<Origin, (Vec<ModelLight>, Vec<ModelCamera>)>,
     /// The ground made from terrain files (see `terrain_file::follow_files`).
     pub(crate) terrain_files: super::terrain_file::FileGrounds,
+    /// The grass that grows, its shader and the trail through it.
+    pub(crate) grass: super::grass::GrassState,
     /// What each water body made, for `water::update_water` to free when
     /// the body is gone.
     pub(crate) water_parts: Vec<crate::water::WaterParts>,

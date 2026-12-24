@@ -152,6 +152,9 @@ pub struct SceneSettings {
     /// # }
     /// ```
     pub precipitation: Option<super::Precipitation>,
+    /// The wind across the ground, which bends grass: see
+    /// [`Wind`](super::Wind). A light breeze by default.
+    pub wind: super::Wind,
     /// What the [`precipitation`](Self::precipitation) has done so far: how
     /// hard it falls now and how wet and snowy things are (see
     /// [`Weather`](super::Weather)). The engine advances it once a frame;
@@ -190,6 +193,7 @@ impl SceneSettings {
             roofs: Vec::new(),
             view_model: None,
             precipitation: None,
+            wind: super::Wind::default(),
             weather: super::Weather::default(),
             autotune: AutotuneSettings::default(),
         }

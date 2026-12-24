@@ -265,9 +265,14 @@ part! {
         /// How hard it falls.
         #[field(limit = 0.0..=1.0)]
         strength: f32,
-        /// The wind across the ground, along x and z.
+        /// The wind across the ground, along x and z: it drives the rain and
+        /// bends the grass. 2 is a breeze, 15 a storm.
         #[field(range = -20.0..=20.0, unit = "m/s")]
         wind: Vec2,
+        /// How uneven the wind is: 0 blows steadily, 1 in gusts that run
+        /// over the grass.
+        #[field(limit = 0.0..=1.0)]
+        gusts: f32,
     }
 
     /// The picture of a [`LevelLook`]: what happens to the image last, as a

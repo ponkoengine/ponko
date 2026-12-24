@@ -367,6 +367,11 @@ pub(in crate::reflect) mod tests {
                 crate::three::TerrainFile,
                 crate::three::TerrainFile::new("terrain/hill.json")
             );
+            check!(
+                crate::three::Grass,
+                crate::three::Grass::default().on_layer("grass").picture("flowers.png")
+            );
+            check!(crate::three::PushesGrass, crate::three::PushesGrass::default());
         }
         check!(crate::camera::RenderLayers, crate::camera::RenderLayers::layer(1));
         check!(crate::camera::CameraTarget, crate::camera::CameraTarget);
