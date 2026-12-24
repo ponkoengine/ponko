@@ -2,6 +2,10 @@
 //! time, in one line. A coin pops and fades, a door slides open, a lamp
 //! comes on.
 //!
+//! **Maturity: tested**, from the guide chapter `tweens.md`. Game: none of the reference games; the
+//! 2D template uses it. Tests: `tests/tweens.rs`. Platforms: Linux, macOS and Windows, headless
+//! (the workspace tests in the list of checks). Graphics: not covered by an image test of its own.
+//!
 //! ```
 //! use ponko::prelude::*;
 //!

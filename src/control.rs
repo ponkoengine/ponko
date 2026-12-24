@@ -2144,7 +2144,7 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
         }
         "texts.language" => {
             let strings = ctx.world.get_resource_mut::<crate::locale::Strings>();
-            let strings = strings.ok_or("this game has loaded no texts (see `Assets::load_strings`)")?;
+            let strings = strings.expect("refused by `unavailable` above");
             if let Some(language) = params.get("language").filter(|v| !v.is_null()) {
                 let code = language.as_str().ok_or("`language` must be a code like \"de\"")?;
                 if !strings.set_language(code) {
@@ -2535,6 +2535,7 @@ mod tests {
         let mut ctx = ctx();
         // Exercise the console handlers. The capabilities tests cover their disabled replies.
         ctx.console.enabled = Some(true);
+        ctx.world.insert_resource(crate::locale::Strings::default());
         for (name, _) in METHODS {
             if *name == "game.quit" || *name == "screenshot" {
                 continue;

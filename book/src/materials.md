@@ -102,7 +102,8 @@ pillars work too. It is measured from the middle of the world, along the
 thing's own axes. For a door, a crate or a lift that would make the stones
 swim as it moves: give those a material with `"tile_follows_model": true`,
 which measures from the thing itself (a [variant](#variants) is enough). In
-code: `MaterialDesc::with_tile_size` and `with_tile_follows_model`.
+code: `MaterialDesc::with_tile_size` and `with_tile_follows_model` (in C and
+C++ `tile_size` and `tile_follows_model` of `PonkoMaterialDescEx`).
 
 ## Variants
 

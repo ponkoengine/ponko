@@ -9,9 +9,8 @@
 #   <Name>.<field>  <C field | C function | ->  # reason
 # `<Name>` is the public name (the Rust-only list uses it too). A C field or
 # function names the counterpart when it is called something else; `-` means
-# C can't reach the field: it needs a line `<Name>::<field>` on
-# scripts/rust-only.txt, with its row in the "Still Rust-only" table of
-# book/src/c-cpp.md.
+# C can't reach the field: it needs a row `<Name>::<field>` in the "Still
+# Rust-only" table of book/src/c-cpp.md.
 
 struct Post Post src/three/post.rs PonkoPost,PonkoPostEx
 Post.ambient_occlusion      ao_enabled              # AmbientOcclusion's fields are the ao_* fields
@@ -21,6 +20,8 @@ Post.auto_exposure_response auto_exposure_neutral_band # AutoExposureResponse's 
 Post.motion_blur            -                       # not bound yet: C pictures have no motion blur
 Post.film_grain             -                       # not bound yet: C pictures have no film grain
 Post.film_grain_response    -                       # not bound yet: as film_grain
+Post.anisotropic_filtering  ponko_ctx_set_graphics_quality # a field of PonkoGraphicsQuality
+Post.cloud_quality          ponko_ctx_set_graphics_quality # same
 
 struct AmbientOcclusion AmbientOcclusion src/three/post.rs PonkoPost
 AmbientOcclusion.enabled    ao_enabled              # prefixed in the flat C struct
@@ -145,3 +146,4 @@ struct WindowSettings WindowSettings src/window.rs PonkoWindowPropertiesEx,Ponko
 WindowSettings.mode ponko_ctx_window_set_mode_ex # fullscreen choice has its own versioned descriptor
 WindowSettings.physical_position ponko_ctx_window_set_physical_position # integer physical desktop coordinates
 WindowSettings.title ponko_ctx_window_set_title # copied UTF-8 title
+WindowSettings.resizable - # not bound yet: C sets it in ponko.toml, or uses the resize limits

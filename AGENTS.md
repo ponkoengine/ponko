@@ -20,7 +20,7 @@ Rules for any coding agent (Claude Code, Codex, Cursor, ...) working in this rep
    - Merge with `gh pr merge --squash --delete-branch` once the checks pass, then `git switch main && git pull`. A PR doesn't have to be rebased on the newest `main` to merge.
    - `main` is protected: a pull request is required and history stays linear (squash merges). Never bypass protection, even as admin.
    - If a check fails, fix it on the branch and push again; don't merge red. If something on `main` is found broken, fixing it comes first: open a fix PR right away.
-   - **Don't edit `CHANGELOG.md` in a PR.** Add a fragment, `changelog.d/<pr-or-topic>.md`, with `### Added` / `### Changed` / `### Fixed` sections and bullets (see `changelog.d/README.md`). The release folds them in with `python3 scripts/changelog.py`.
+   - **Don't edit `CHANGELOG.md` in a PR.** The release writes its section from the merged pull requests, so a pull request's title and description say what a user will notice.
 4. Don't rewrite published history (`push --force` on shared branches, rebasing `main`).
 
 ## Tests
@@ -54,11 +54,21 @@ For docs-only changes, check Markdown, links and the book when affected; no
 workspace rebuild is needed unless executable examples or code changed.
 
 For code changes, maintainers and coding agents run the relevant full checks
-before declaring the PR ready to merge. Use the local inventory runner.
+before declaring the PR ready to merge. Always run the quick checks: one
+command runs them all at the same time, takes seconds, and prints only what
+failed.
+
+```sh
+python3 scripts/run-checks.py --quick
+```
+
+They are the formatting, the inventories (C and C++ coverage, unsafe code,
+panics, features, maturity levels, reference images), the generated C header,
+the links and the scripts' own tests; what one of them wants is in its message.
+The rest compiles and runs code: pick the jobs your change touches.
 
 ```sh
 python3 scripts/run-checks.py --list
-python3 scripts/run-checks.py --quick
 python3 scripts/run-checks.py --job test --job test-features
 python3 scripts/run-checks.py
 ```
@@ -72,15 +82,12 @@ for nightly scheduling.
 If you add or change a Cargo feature or a web smoke runner, give it its lines
 in `scripts/checks.yml` and run `python3 scripts/check-feature-coverage.py`.
 Run the feature's own commands locally. `book/src/contributing.md`, "Adding
-a cargo feature", has the details. Use the relevant inventory checks for
-changes to the panic audit, maturity levels, unsafe code and C pointer
-ownership.
+a cargo feature", has the details.
 
-`collect-panics.py --check` fails for a new or changed `panic!`, `assert!`,
-`unwrap` or `expect` in the engine or ECS production code. Review the site
-(`--help`, and "Panics" in `book/src/contributing.md`): a message that names
-the misuse and the fix, an `Error`, or an `invariant` recorded with its reason.
-Don't bless a site without looking at it.
+The quick checks refuse a new `unwrap`, `panic!` or `assert!`
+without a message in the engine or ECS production code: say what the caller
+did and how to fix it, why it can't happen (`expect("set just above")`), or
+return an `Error`.
 
 If you touched unsafe code in `crates/ponko_ecs`, also run the ECS tests under Miri:
 
@@ -123,9 +130,10 @@ UndefinedBehaviorSanitizer: the commands are in `book/src/contributing.md`,
 - When writing a paired guide example, use `<div class="lang-pair">` and pull
   the C++ snippet from `examples/cpp/guide.cpp` so the native check compiles it. A
   Rust-only guide example is acceptable; label native coverage gaps honestly.
-- Preserve existing Rust/C/C++ compatibility. If a change touches existing
-  bindings or layouts, maintainers must verify them before merging. New Rust
-  features may land before new bindings; record the coverage gap and owner.
+- Ponko is 0.x: when a better shape needs a rename, a move or a removal, do it
+  and change every use in the repository. No aliases, shims, migration notes or
+  readers for old engine formats. New Rust features may land before new
+  bindings; record the coverage gap and owner.
 - Keep documentation accurate: correct claims invalidated by the change or
   clearly note the limitation, with maintainer-owned follow-up for broader
   guide coverage. Run `mdbook build book` when editing the guide. Reuse tested
@@ -170,9 +178,7 @@ future work, not proof that an API exists. Discuss major design changes in an
 issue before implementing them, and deliver small, independently verifiable steps.
 
 - Preserve the integrated public workflow (`Game::new()`, `.sim_system()`,
-  `.physics()`, `.run()`) and current compatibility promises: Rust APIs, C ABI,
-  saved worlds, determinism and MCP contracts. Document conflicts separately;
-  prefer additive designs rather than weakening stability guarantees.
+  `.physics()`, `.run()`) and determinism.
 - Keep ownership and dependencies explicit within each subsystem. Change the
   narrowest responsible module; avoid unrelated ECS, renderer, networking or UI
   rewrites. Separate internal responsibilities before extracting public crates.
