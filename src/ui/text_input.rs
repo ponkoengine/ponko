@@ -9,6 +9,9 @@ impl Ui {
     /// to write in it ("Your name"). They go when the player types, are never
     /// part of [`Ui::text`], and are the field's name for a screen reader
     /// unless it has one of its own. An empty text takes them away.
+    ///
+    /// A [key-binding field](Ui::key_binding) shows them while it waits for a
+    /// key, instead of "Press a key".
     /// ```
     /// use ponko::ui::Ui;
     /// let mut ui = Ui::default();

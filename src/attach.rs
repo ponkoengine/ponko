@@ -204,44 +204,8 @@ impl Attached3D {
     }
 }
 
-/// `rotation` as it turns seen through a space scaled by `scale`: where that
-/// mirrors (negative scales), it turns the other way round (a door ajar in
-/// a mirrored house). Its own inverse.
 #[cfg(feature = "3d")]
-fn mirrored3d(rotation: glam::Quat, scale: glam::Vec3) -> glam::Quat {
-    let sign = |s: f32| if s < 0.0 { -1.0 } else { 1.0 };
-    let [x, y, z] = scale.to_array().map(sign);
-    glam::Quat::from_xyzw(rotation.x * y * z, rotation.y * x * z, rotation.z * x * y, rotation.w)
-}
-
-/// `local`, given in `parent`'s space, as a world transform.
-#[cfg(feature = "3d")]
-pub(crate) fn compose3d(parent: &crate::d3::Transform, local: &crate::d3::Transform) -> crate::d3::Transform {
-    crate::d3::Transform {
-        position: parent.position + parent.rotation * (parent.scale * local.position),
-        rotation: (parent.rotation * mirrored3d(local.rotation, parent.scale)).normalize(),
-        scale: parent.scale * local.scale,
-    }
-}
-
-/// `world` in `parent`'s space: the inverse of [`compose3d`] (exact unless
-/// a scale is zero, or non-uniform and rotated).
-#[cfg(feature = "3d")]
-pub(crate) fn relative3d(parent: &crate::d3::Transform, world: &crate::d3::Transform) -> crate::d3::Transform {
-    let divide = |a: glam::Vec3, b: glam::Vec3| {
-        glam::Vec3::new(
-            if b.x == 0.0 { a.x } else { a.x / b.x },
-            if b.y == 0.0 { a.y } else { a.y / b.y },
-            if b.z == 0.0 { a.z } else { a.z / b.z },
-        )
-    };
-    let inverse = parent.rotation.inverse();
-    crate::d3::Transform {
-        position: divide(inverse * (world.position - parent.position), parent.scale),
-        rotation: mirrored3d((inverse * world.rotation).normalize(), parent.scale),
-        scale: divide(world.scale, parent.scale),
-    }
-}
+pub(crate) use ponko_base::transform::{compose3d, relative3d};
 
 /// Where `a` puts its entity: from the root of the chain down. `None` if
 /// something up the chain is gone (or the chain loops).

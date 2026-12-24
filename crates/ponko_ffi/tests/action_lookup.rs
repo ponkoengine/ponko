@@ -211,3 +211,52 @@ fn set_action_changes_one_action_and_keeps_its_id_and_held_state_without_an_edge
         ponko_action_map_free(map);
     });
 }
+
+#[test]
+fn saved_bindings_lie_over_the_defaults() {
+    use PonkoActionSource::*;
+    let one = |code| [binding(PONKO_ACTION_KEY, key(code))];
+    let (space, k, j) = (
+        one(PonkoKey::PONKO_KEY_SPACE),
+        one(PonkoKey::PONKO_KEY_K),
+        one(PonkoKey::PONKO_KEY_J),
+    );
+    unsafe {
+        let (map, saved, defaults) = (ponko_action_map_new(), ponko_action_map_new(), ponko_action_map_new());
+        for m in [map, defaults] {
+            assert_eq!(
+                ponko_action_map_set(m, c"jump".as_ptr(), 0, space.as_ptr(), 1),
+                PONKO_OK
+            );
+            assert_eq!(ponko_action_map_set(m, c"dash".as_ptr(), 0, k.as_ptr(), 1), PONKO_OK);
+        }
+        assert_eq!(
+            ponko_action_map_set(saved, c"jump".as_ptr(), 0, j.as_ptr(), 1),
+            PONKO_OK
+        );
+        assert_eq!(ponko_action_map_set(saved, c"fly".as_ptr(), 0, j.as_ptr(), 1), PONKO_OK);
+        let mut n = 9;
+        assert_eq!(ponko_action_map_apply_saved(map, saved, &mut n), PONKO_OK);
+        assert_eq!(n, 1, "`fly` is gone");
+        assert_eq!(
+            ponko_action_map_using(map, k.as_ptr(), 0, null_mut(), 0, &mut n),
+            PONKO_OK
+        );
+        assert_eq!(n, "dash".len());
+        assert_eq!(
+            ponko_action_map_using(map, k.as_ptr(), 1, null_mut(), 0, &mut n),
+            PONKO_NOT_FOUND
+        );
+        assert_eq!(
+            ponko_action_map_using(map, space.as_ptr(), 0, null_mut(), 0, &mut n),
+            PONKO_NOT_FOUND
+        );
+        assert_eq!(ponko_action_map_keep_changes(map, defaults), PONKO_OK);
+        assert_eq!(ponko_action_map_count(map, &mut n), PONKO_OK);
+        assert_eq!(n, 1, "only `jump` is changed");
+        assert_eq!(ponko_action_map_apply_saved(map, map, &mut n), PONKO_INVALID_ARGUMENT);
+        for m in [map, saved, defaults] {
+            ponko_action_map_free(m);
+        }
+    }
+}

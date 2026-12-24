@@ -132,11 +132,22 @@ impl Ctx {
         read
     }
 
+    /// Key-binding fields show what the player's devices call their keys.
+    fn name_bindings(&mut self) {
+        let strings = self.world.get_resource::<crate::locale::Strings>();
+        if let Some(names) = self.ui_state.names.follow(&self.input, strings) {
+            self.ui_state.names = std::sync::Arc::new(names);
+        }
+        let names = self.ui_state.names.clone();
+        self.ui.set_binding_names(&names);
+    }
+
     /// Keyed UI text follows the string tables (`Ui::localize`): the fonts
     /// tables name are loaded first, falling back to the built-in font.
     /// What open UI files name is loaded, too.
     pub(crate) fn localize_ui(&mut self) {
         super::load_ui_files(&mut self.gfx, &mut self.audio, &mut self.ui);
+        self.name_bindings();
         let Some(strings) = self.world.get_resource_mut::<crate::locale::Strings>() else {
             return;
         };
@@ -668,9 +679,9 @@ impl Ctx {
             words
         } else if is_input {
             &shown
-        } else if ui.is_capturing(id) {
+        } else if let Some(words) = ui.listening_text(id) {
             // A key-binding field listening for a key.
-            LISTENING
+            words
         } else {
             &n.text
         };
@@ -1204,9 +1215,6 @@ fn edge_reach(ui: &crate::ui::Ui, id: UiId, n: &Node) -> f32 {
     text_edges(ui, id, n).edge_reach()
 }
 
-/// What a key-binding field shows while it listens.
-const LISTENING: &str = "Press a key";
-
 /// The depth of the `order`th visible node: each one 4 above the last, room
 /// for its parts in between.
 pub(super) fn node_z(order: usize) -> f32 {
@@ -1338,7 +1346,7 @@ fn shown_text(ui: &crate::ui::Ui, n: &Node, out: &mut String) {
         n.shown_text(out);
     } else {
         out.clear();
-        out.push_str(if ui.is_capturing(n.id) { LISTENING } else { &n.text });
+        out.push_str(ui.listening_text(n.id).unwrap_or(&n.text));
     }
 }
 

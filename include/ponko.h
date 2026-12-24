@@ -11549,6 +11549,20 @@ enum PonkoStatus ponko_action_map_get(const struct PonkoActionMap *map,
                                       size_t capacity,
                                       size_t *out_count);
 
+enum PonkoStatus ponko_action_map_apply_saved(struct PonkoActionMap *map,
+                                              const struct PonkoActionMap *saved,
+                                              size_t *out_left_out);
+
+enum PonkoStatus ponko_action_map_keep_changes(struct PonkoActionMap *map,
+                                               const struct PonkoActionMap *defaults);
+
+enum PonkoStatus ponko_action_map_using(const struct PonkoActionMap *map,
+                                        const struct PonkoActionBinding *binding,
+                                        size_t index,
+                                        char *buffer,
+                                        size_t capacity,
+                                        size_t *out_len);
+
 enum PonkoStatus ponko_ctx_set_action(struct PonkoCtx *ctx,
                                       const char *name,
                                       uint32_t kind,

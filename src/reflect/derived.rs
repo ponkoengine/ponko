@@ -24,6 +24,7 @@ pub mod __derive_reflect {
 pub struct DerivedComponent {
     type_name: fn() -> &'static str,
     described: fn() -> Described,
+    register: fn(&mut World),
 }
 
 impl DerivedComponent {
@@ -33,6 +34,7 @@ impl DerivedComponent {
         Self {
             type_name: std::any::type_name::<T>,
             described: T::__described,
+            register: super::register::<T>,
         }
     }
 }
@@ -90,6 +92,14 @@ pub(crate) fn reflect_derived(world: &mut World) {
     for (_, add) in types {
         add(world);
     }
+}
+
+/// What registers the derived component with Rust type name `type_name`.
+pub(super) fn register_of(type_name: &str) -> Option<fn(&mut World)> {
+    ::inventory::iter::<DerivedComponent>
+        .into_iter()
+        .find(|c| (c.type_name)() == type_name)
+        .map(|c| c.register)
 }
 
 /// The name component `T` is reflected under unless the game says

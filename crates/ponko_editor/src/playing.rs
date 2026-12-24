@@ -127,6 +127,14 @@ impl Editor {
             settings::write_file(&folder.join(&level.name), &text).map_err(|e| e.to_string())?;
             any = true;
         }
+        let assets = self.project.as_ref().map(crate::project::Project::assets_folder);
+        let files = self.levels().flat_map(|level| level.doc.maps()).cloned().collect();
+        for (file, text) in crate::maps::unsaved(&files) {
+            if let Some(name) = assets.as_ref().and_then(|assets| file.strip_prefix(assets).ok()) {
+                settings::write_file(&folder.join(name), &text).map_err(|e| e.to_string())?;
+                any = true;
+            }
+        }
         Ok(any.then(|| folder.to_path_buf()))
     }
 
@@ -164,6 +172,7 @@ impl Editor {
             Event::Components(list) => {
                 self.catalog.forget_game();
                 self.catalog.add(&list, true);
+                self.know_project();
             }
             Event::GameStarted => {
                 self.log.game_started();
