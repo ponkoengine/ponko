@@ -573,6 +573,9 @@ pub struct PonkoUiPaint {
     pub texture: PonkoTexture,
     /// Source border in pixels for nine-slice drawing; 0 stretches the image.
     pub slice: f32,
+    /// The image, or with a `slice` what is between its corners, repeats
+    /// instead of being stretched.
+    pub tiled: bool,
     /// How round the corners are, clockwise from the top left; below zero
     /// takes the theme's radius.
     pub radius: [f32; 4],
@@ -1183,6 +1186,7 @@ fn paint_to_c(p: &UiPaint) -> PonkoUiPaint {
         has_texture,
         texture,
         slice: p.slice,
+        tiled: p.tiled,
         radius: p
             .radius
             .map_or([-1.0; 4], |r| [r.top_left, r.top_right, r.bottom_right, r.bottom_left]),
@@ -1211,6 +1215,7 @@ fn paint_from_c(p: &PonkoUiPaint) -> Result<UiPaint, Failure> {
         align: pick(&TEXT_ALIGNS, p.align, "unknown UI text alignment")?,
         texture: p.has_texture.then(|| texture_from_c(p.texture)),
         slice,
+        tiled: p.tiled,
         radius: corners_from_c(p.radius)?,
         text_outline,
         text_shadow,

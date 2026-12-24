@@ -137,6 +137,22 @@ struct sprite_flips {
     bool x = false;
     bool y = false;
 };
+/// The built-in `SpriteSlice` component (Rust `d2::SpriteSlice`): an entity's sprite is `size` big, its corners as
+/// drawn and what is between them stretched or repeated; see slice_of. Same layout as Rust, so it is a query column.
+using sprite_slice = PonkoSpriteSlice;
+/// A sprite slice of this size (in pixels of the picture) with a border `border` pixels wide; `tiled` repeats what is
+/// between the corners instead of stretching it.
+inline sprite_slice slice_of(vec2 size, float border = 0.0f, bool tiled = false) {
+    return {size, border, border, border, border, tiled};
+}
+/// The built-in `Parallax` component (Rust `tilemap::Parallax`): an entity's sprite follows only `factor` of the
+/// camera's movement ({1, 1}: moves with the world, {0, 0}: stays on the screen). Same layout as Rust, so it is a
+/// query column.
+using parallax = PonkoParallax;
+/// A parallax of `factor`; at the camera center `origin` the sprite is drawn at its own position.
+inline parallax parallax_of(vec2 factor, vec2 origin = {0.0f, 0.0f}) { return {factor, origin}; }
+/// One frame of an animated tile: the frame of the sheet, and how many seconds it stays.
+using tile_frame = PonkoTileFrame;
 // ---- 2D lights (Rust `d2::PointLight`, `d2::SpotLight`, `d2::DirectionalLight`, `d2::Occluder`).
 /// The built-in `PointLight2D` component: light from the entity's 2D transform, fading to nothing at
 /// `range` pixels; `shadows` makes occluders in reach cast shadows. Start from point_light2d_default().
@@ -2483,6 +2499,8 @@ protected:
         PonkoStatus status;
         if constexpr (std::is_same<T, transform2d>::value) status = ponko_transform_component(world, &id);
         else if constexpr (std::is_same<T, sprite>::value) status = ponko_sprite_component(world, &id);
+        else if constexpr (std::is_same<T, sprite_slice>::value) status = ponko_sprite_slice_component(world, &id);
+        else if constexpr (std::is_same<T, parallax>::value) status = ponko_parallax_component(world, &id);
         else if constexpr (std::is_same<T, sprite_blend>::value) status = ponko_blend_mode_component(world, &id);
         else if constexpr (std::is_same<T, sprite_material>::value) status = ponko_sprite_material_component(world, &id);
         else if constexpr (std::is_same<T, attached>::value) status = ponko_attached_component(world, &id);
@@ -5147,6 +5165,8 @@ public:
     paint& align(text_align a) { c_.align = static_cast<std::uint32_t>(a); return *this; }
     /// An image or background texture; with `slice` > 0 it is drawn as nine patches with this many pixels of border.
     paint& image(ponko::texture t, float slice = 0.0f) { c_.has_texture = true; c_.texture = t; c_.slice = slice; return *this; }
+    /// Its image repeats instead of being stretched: all of it, or with a slice what is between the corners.
+    paint& tiled(bool on = true) { c_.tiled = on; return *this; }
     /// The C paint.
     PonkoUiPaint raw() const { return c_; }
 };
@@ -14392,6 +14412,20 @@ inline sprite aseprite_frame(ctx& c, const char* path, std::uint32_t frame,
     sprite s{};
     detail::check(ponko_ctx_aseprite_frame(c.raw(), path, split_layers, frame, layer, &s));
     return s;
+}
+/// What the slice `name` of an Aseprite file holds, as a sprite, and the border drawn in Aseprite. The sprite slice
+/// starts as big as it was drawn: set its `size`.
+inline std::pair<sprite, sprite_slice> aseprite_slice(ctx& c, const char* path, const char* name,
+                                                      std::uint32_t frame = 0, const char* layer = nullptr,
+                                                      bool split_layers = false) {
+    std::pair<sprite, sprite_slice> r{};
+    detail::check(ponko_ctx_aseprite_slice(c.raw(), path, split_layers, name, frame, layer, &r.first, &r.second));
+    return r;
+}
+/// The entity's sprite plays these frames of `sheet` in a loop, in step with every other tile that does (Rust
+/// `AnimatedTile`). With no frames it stops.
+inline void animate_tile(ctx& c, entity e, const sprite_sheet& sheet, const std::vector<tile_frame>& frames) {
+    detail::check(ponko_ctx_animate_tile(c.raw(), e, sheet, frames.data(), frames.size()));
 }
 /// Plays a named clip of a sprite: of an image that the `import.json` beside
 /// it cuts into clips, or a tag of an Aseprite file ("" is all of it). Call it

@@ -503,6 +503,8 @@ impl Ctx {
         crate::reflect::WorldReflect::reflect::<crate::pointer::Draggable>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::timers::Lifetime>(&mut world);
         crate::reflect::reflect_sprite(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::sprite_slice::SpriteSlice>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::tilemap::Parallax>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::light2d::PointLight2D>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::light2d::SpotLight2D>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::light2d::DirectionalLight2D>(&mut world);
@@ -1176,6 +1178,7 @@ impl Ctx {
             Without<SpriteMaterial>,
             Without<RenderLayers>,
             Without<Parallax>,
+            Without<crate::sprite_slice::SpriteSlice>,
             Without<Hidden>,
         )>();
         let n = query.count();
@@ -1195,6 +1198,7 @@ impl Ctx {
         self.draw_styled_sprites();
         self.draw_layered_sprites();
         self.draw_parallax_sprites();
+        self.draw_sliced_sprites();
         crate::skeleton2d::draw_skeletons(self);
     }
 
@@ -1215,6 +1219,7 @@ impl Ctx {
             )>()
             .filter::<(
                 ponko_ecs::Without<crate::tilemap::Parallax>,
+                ponko_ecs::Without<crate::sprite_slice::SpriteSlice>,
                 ponko_ecs::Without<crate::hierarchy::Hidden>,
             )>();
         if layered.count() == 0 {
@@ -1251,7 +1256,10 @@ impl Ctx {
                     Option<&BlendMode>,
                     Option<&SpriteMaterial>,
                 )>()
-                .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>();
+                .filter::<(
+                    ponko_ecs::Without<crate::sprite_slice::SpriteSlice>,
+                    ponko_ecs::Without<crate::hierarchy::Hidden>,
+                )>();
             if query.count() == 0 {
                 return;
             }
@@ -1264,6 +1272,50 @@ impl Ctx {
                     ..*t
                 };
                 draw_list.push_styled(s.texture.id, style, s.z, sprite_instance(resized, &shown, s));
+            });
+            draw_list.set_layers(before);
+        }
+        self.gfx.draw_list.set_views(crate::render::batch::ALL_VIEWS);
+    }
+
+    /// The sprites with a [`SpriteSlice`](crate::sprite_slice::SpriteSlice),
+    /// with any look: for each camera the parts it sees, at their place for
+    /// it. Most games have few.
+    #[inline(never)]
+    fn draw_sliced_sprites(&mut self) {
+        use crate::sprite_material::{BlendMode, SpriteMaterial, style_key};
+        use crate::sprite_slice::SpriteSlice;
+        use crate::tilemap::Parallax;
+        let before = self.gfx.draw_list.layers();
+        let mut index = 0;
+        while let Some((views, camera)) = self.view2d(index) {
+            index += 1;
+            let seen = camera.visible_rect();
+            let (draw_list, resized) = (&mut self.gfx.draw_list, &self.gfx.resized);
+            let mut query = self
+                .world
+                .query::<(
+                    &Transform2D,
+                    &Sprite,
+                    &SpriteSlice,
+                    Option<&Parallax>,
+                    Option<&RenderLayers>,
+                    Option<&BlendMode>,
+                    Option<&SpriteMaterial>,
+                )>()
+                .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>();
+            if query.count() == 0 {
+                return;
+            }
+            draw_list.set_views(views);
+            query.for_each(|(t, s, slice, parallax, layers, blend, material)| {
+                draw_list.set_layers(layers.map_or(before, |l| l.0));
+                let style = style_key(blend.copied().unwrap_or_default(), material.copied());
+                let shown = Transform2D {
+                    position: t.position + parallax.map_or(Vec2::ZERO, |p| p.shift(seen.center())),
+                    ..*t
+                };
+                crate::sprite_slice::push(draw_list, resized, (&shown, s, slice), style, seen);
             });
             draw_list.set_layers(before);
         }
@@ -1285,6 +1337,7 @@ impl Ctx {
                 Or<(With<BlendMode>, With<SpriteMaterial>)>,
                 Without<crate::camera::RenderLayers>,
                 Without<crate::tilemap::Parallax>,
+                Without<crate::sprite_slice::SpriteSlice>,
                 Without<crate::hierarchy::Hidden>,
             )>();
         let n = styled.count();
