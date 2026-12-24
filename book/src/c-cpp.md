@@ -225,6 +225,26 @@ since the engine stores sprites in a Rust layout; the compiler tells you).
 {{#include ../../examples/cpp/main.cpp:cpp_world}}
 ```
 
+## Resources
+
+A [resource](ecs.md#resources), the score or the player's settings, is a plain
+struct too. `ctx.edit` changes it, `ctx.resource` reads a copy:
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:resources}}
+```
+
+`ctx.edit<Health>(enemy, [](Health& h) { h.value -= 10; })` changes a component
+of one entity the same way. If the function throws, nothing changes; if there
+is nothing to change, `edit` throws and `try_edit` returns `false`.
+
+Text goes into a `char` array: `ponko::set_text(door.to, "cellar")`.
+
+The usual helpers are there for `ponko::vec2`, `vec3` and `color`: `length`,
+`distance`, `dot`, `normalize_or`, `lerp`, `clamp`, `clamp_length`,
+`move_towards`, and `ponko::hex(0xE8D5A3)`, `parse_color("#e8d5a3")`,
+`with_alpha`.
+
 ## Queries and threads
 
 `world.each(fn)` calls your function for every entity with the components
@@ -629,7 +649,7 @@ and Arabic. It is three files:
 The rules plugin shows the pattern the port follows: the screens are game
 states (a `uint32_t` enum), every resource is a plain struct, and the two
 resources tools care about are reflected, so the control endpoint and
-scenario checks read them by name:
+scenario checks read them by name, and `storage_load` keeps one in a file:
 
 ```cpp
 {{#include ../../examples/cpp/coin_dash/game.hpp:rules_plugin}}
@@ -714,7 +734,6 @@ binding arrives:
 | `SaveFormat`, `Ctx::save_world_in_background` | [Saves and settings](storage.md#large-worlds) | Not bound yet: save slots are JSON, written on the game's thread by `ponko_ctx_save_world`; `ponko_ctx_load_world` reads binary slots too |
 | `UiAccessAdapter::for_ns_view` | [Retained game UI](ui.md#the-screen-reader-adapter) | It needs a Rust `Ui`; the engine's own window gets the adapter, and `ponko_ui_access_*` give a snapshot for one of your own |
 | `NavObstacleShape` | [3D navigation meshes](navigation3d.md#obstacle-shapes) | Obstacles are unturned boxes: `ponko_ctx_set_nav_obstacle` and `ponko_ctx_set_nav_carve_obstacle` |
-| `Color::hex_rgba`, `Color::lerp` (and parsing a color from hex text, writing a color as hex text) | [Colors](drawing.md#colors) | `PonkoColor` is four floats: set the channels, mix, parse and write them in your own code |
 | `SkyShader` | [A sky of your own](3d.md#a-sky-of-your-own) | The built-in atmosphere or the flat sky (`PonkoSky`); sky shaders have no C binding yet |
 | `Graphics::stream_instance_cell` | [Streaming instance cells](3d.md#streaming-instance-cells) | Build a cell's matrices on your own threads, then `ponko_ctx_add_instance_cell` (`ctx::add_instance_cell`) on the game's |
 | `InstanceCellData` | [Streaming instance cells](3d.md#streaming-instance-cells) | The same: matrices and colours go straight to `ponko_ctx_add_instance_cell` |

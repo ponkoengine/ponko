@@ -1116,6 +1116,50 @@ inline float length_squared(vec2 v) { return v.x * v.x + v.y * v.y; }
 inline float dot(vec2 a, vec2 b) { return a.x * b.x + a.y * b.y; }
 /// `v` scaled to length 1, or `fallback` when `v` is zero or not finite.
 inline vec2 normalize_or(vec2 v, vec2 fallback) { float l = length(v); return l > 0 && std::isfinite(l) ? v / l : fallback; }
+/// How far `a` is from `b` (Rust `Vec2::distance`).
+inline float distance(vec2 a, vec2 b) { return length(a - b); }
+/// `v` held between `lo` and `hi` on each axis (Rust `Vec2::clamp`).
+inline vec2 clamp(vec2 v, vec2 lo, vec2 hi) { return {std::clamp(v.x, lo.x, hi.x), std::clamp(v.y, lo.y, hi.y)}; }
+/// `v` made shorter if it is longer than `max` (Rust `Vec2::clamp_length_max`): a diagonal of two keys that isn't
+/// faster than one key.
+inline vec2 clamp_length(vec2 v, float max) { const float l = length(v); return l > max ? v * (max / l) : v; }
+/// The length of `v`.
+inline float length(vec3 v) { return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z); }
+/// The squared length of `v` (cheaper than length, for comparisons).
+inline float length_squared(vec3 v) { return v.x * v.x + v.y * v.y + v.z * v.z; }
+/// The dot product of `a` and `b`.
+inline float dot(vec3 a, vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+/// The cross product of `a` and `b`: at right angles to both.
+inline vec3 cross(vec3 a, vec3 b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
+/// `v` scaled to length 1, or `fallback` when `v` is zero or not finite.
+inline vec3 normalize_or(vec3 v, vec3 fallback) { const float l = length(v); return l > 0 && std::isfinite(l) ? v / l : fallback; }
+/// How far `a` is from `b` (Rust `Vec3::distance`).
+inline float distance(vec3 a, vec3 b) { return length(a - b); }
+/// `v` held between `lo` and `hi` on each axis (Rust `Vec3::clamp`).
+inline vec3 clamp(vec3 v, vec3 lo, vec3 hi) { return {std::clamp(v.x, lo.x, hi.x), std::clamp(v.y, lo.y, hi.y), std::clamp(v.z, lo.z, hi.z)}; }
+/// `v` made shorter if it is longer than `max` (Rust `Vec3::clamp_length_max`).
+inline vec3 clamp_length(vec3 v, float max) { const float l = length(v); return l > max ? v * (max / l) : v; }
+/// The value `t` of the way from `a` to `b`: 0 is `a`, 1 is `b`, and past them it goes on (Rust `f32::lerp`).
+///@{
+constexpr float lerp(float a, float b, float t) { return a + (b - a) * t; }
+inline vec2 lerp(vec2 a, vec2 b, float t) { return a + (b - a) * t; }
+inline vec3 lerp(vec3 a, vec3 b, float t) { return a + (b - a) * t; }
+///@}
+/// `from` moved towards `to` by at most `step`, never past it (Rust `Vec2::move_towards`).
+///@{
+inline float move_towards(float from, float to, float step) { return std::fabs(to - from) <= step ? to : from + std::copysign(step, to - from); }
+inline vec2 move_towards(vec2 from, vec2 to, float step) { const float d = distance(from, to); return d <= step ? to : from + (to - from) * (step / d); }
+inline vec3 move_towards(vec3 from, vec3 to, float step) { const float d = distance(from, to); return d <= step ? to : from + (to - from) * (step / d); }
+///@}
+/// Puts `text` into the char array of a component or resource, which can't hold a std::string:
+/// `ponko::set_text(door.to, "cellar")`. Read it as `door.to`. Throws std::length_error if it has no room.
+template<std::size_t N> void set_text(char (&to)[N], std::string_view text) {
+    if (text.size() >= N) {
+        throw std::length_error("\"" + std::string(text) + "\" has " + std::to_string(text.size()) + " bytes, and the field has room for " +
+                                std::to_string(N - 1) + ": make the array longer");
+    }
+    std::fill(std::copy(text.begin(), text.end(), to), to + N, '\0');
+}
 /// The unit vector at `radians` (clockwise from +X in a y-down 2D world).
 inline vec2 from_angle(float radians) { return {std::cos(radians), std::sin(radians)}; }
 /// The angle of `v` in radians, as from_angle takes it.
@@ -1172,6 +1216,29 @@ inline polygon polygon_collider(std::initializer_list<vec2> corners) {
 inline color rgb(float r, float g, float b) { return {r, g, b, 1}; }
 /// A color with alpha `a` (0 transparent, 1 opaque), each channel 0..1.
 inline color rgba(float r, float g, float b, float a) { return {r, g, b, a}; }
+/// An opaque color from a `0xRRGGBB` number, as picture editors show it (Rust `Color::hex`): `hex(0xE8D5A3)`.
+constexpr color hex(std::uint32_t rgb) {
+    return {float((rgb >> 16) & 0xFF) / 255.0f, float((rgb >> 8) & 0xFF) / 255.0f, float(rgb & 0xFF) / 255.0f, 1};
+}
+/// A color from a `0xRRGGBBAA` number, its alpha last (Rust `Color::hex_rgba`).
+constexpr color hex_rgba(std::uint32_t rgba) {
+    return {float(rgba >> 24) / 255.0f, float((rgba >> 16) & 0xFF) / 255.0f, float((rgba >> 8) & 0xFF) / 255.0f, float(rgba & 0xFF) / 255.0f};
+}
+/// `c` with alpha `a`, 0 transparent and 1 opaque (Rust `Color::with_alpha`).
+constexpr color with_alpha(color c, float a) { return {c.r, c.g, c.b, a}; }
+/// The color `t` of the way from `a` to `b`, `t` held to 0..1 (Rust `Color::lerp`).
+inline color lerp(color a, color b, float t) {
+    t = std::clamp(t, 0.0f, 1.0f);
+    const auto mix = [t](float x, float y) { return x * (1 - t) + y * t; };
+    return {mix(a.r, b.r), mix(a.g, b.g), mix(a.b, b.b), mix(a.a, b.a)};
+}
+/// `c` as text, `#rrggbb`, or `#rrggbbaa` if it isn't opaque: what parse_color reads.
+inline std::string to_string(color c) {
+    const auto byte = [](float x) { return static_cast<unsigned>(std::lround(std::clamp(x, 0.0f, 1.0f) * 255)); };
+    char out[10];
+    std::snprintf(out, sizeof out, "#%02x%02x%02x%02x", byte(c.r), byte(c.g), byte(c.b), byte(c.a));
+    return byte(c.a) == 255 ? std::string(out, 7) : std::string(out);
+}
 /// Named colors, including the engine's dark background `ponko_dark`.
 namespace colors {
 /// Opaque basics, fully transparent, and the engine's dark background.
@@ -2175,6 +2242,34 @@ public:
     PonkoErrorKind kind() const noexcept { return error_ ? error_->kind() : PONKO_ERROR_NONE; }
 };
 
+/// The color in `text`: `#rgb`, `#rrggbb` or `#rrggbbaa`, with the `#` or without. From a file or a text
+/// field; in code write hex(0xE8D5A3).
+inline result<color> parse_color(std::string_view text) {
+    const std::string_view digits = !text.empty() && text[0] == '#' ? text.substr(1) : text;
+    std::uint32_t n = 0;
+    bool valid = digits.size() == 3 || digits.size() == 6 || digits.size() == 8;
+    for (const char c : digits) {
+        const int digit = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+        if (digit < 0) valid = false;
+        else n = digits.size() == 3 ? n << 8 | std::uint32_t(digit * 17) : n << 4 | std::uint32_t(digit);
+    }
+    if (!valid) {
+        const std::string message = "\"" + std::string(text) + "\" is not a color: write #rgb, #rrggbb or #rrggbbaa";
+        return error(message.c_str(), PONKO_ERROR_INVALID);
+    }
+    return digits.size() == 8 ? hex_rgba(n) : hex(n);
+}
+
+/// What ctx::storage_load found.
+enum class stored {
+    /// There is no such file, as on the first start (or the game keeps no files: no game::app_id).
+    missing,
+    /// The file was read.
+    loaded,
+    /// The file is damaged or doesn't fit: it is kept as `<name>.bad`, and the resource is as it was.
+    recovered,
+};
+
 /// The outcome of the latest input scenario run (Rust's `ScenarioReport`):
 /// the C fields, plus `passed()`. See `world_view::scenario_report`.
 struct scenario_report : PonkoScenarioReport {
@@ -2302,6 +2397,29 @@ template<class C, class R, class... A> struct params<R (C::*)(A...)> { using typ
 template<class C, class R, class... A> struct params<R (C::*)(A...) const> { using type = std::tuple<A...>; static constexpr bool changes = false; };
 template<class C, class R, class... A> struct params<R (C::*)(A...) noexcept> { using type = std::tuple<A...>; static constexpr bool changes = true; };
 template<class C, class R, class... A> struct params<R (C::*)(A...) const noexcept> { using type = std::tuple<A...>; static constexpr bool changes = false; };
+
+/// The edit() calls that are running, so that one inside another can't lose its change.
+class editing {
+    static const editing*& innermost() { static thread_local const editing* e = nullptr; return e; }
+    const void* type_;
+    entity entity_;
+    const editing* outer_;
+public:
+    static constexpr entity resource = ~entity(0);
+    editing(const void* type, entity e, const std::string& name) : type_(type), entity_(e), outer_(innermost()) {
+        for (const editing* o = outer_; o; o = o->outer_) {
+            if (o->type_ == type && o->entity_ == e) {
+                throw std::logic_error("edit<" + name + "> inside of an edit of the same value: change the outer one's");
+            }
+        }
+        innermost() = this;
+    }
+    ~editing() { innermost() = outer_; }
+    editing(const editing&) = delete;
+    editing& operator=(const editing&) = delete;
+};
+/// One address for each type.
+template<class T> inline constexpr char type_tag = 0;
 
 template<class M> struct field_type;
 template<> struct field_type<float> { static constexpr PonkoFieldType value = PONKO_FIELD_F32; };
@@ -3398,6 +3516,31 @@ public:
     template<class T> void set(entity e, const T& component) {
         detail::check(ponko_set(raw_, e, id<T>(), &component, sizeof(T)));
     }
+    /// Changes `e`'s `T`: `world.edit<Health>(enemy, [](Health& h) { h.value -= 10; })`. `fn` gets a copy, which
+    /// replaces the component afterwards and counts as a change (changed<T>); if `fn` throws, nothing changes.
+    /// Throws ponko::error (kind PONKO_ERROR_NOT_FOUND) if `e` is dead or has no `T` (see try_edit). A collider
+    /// keeps its layer, corners and one-way side.
+    template<class T, class F> void edit(entity e, F&& fn) {
+        if (!try_edit<T>(e, std::forward<F>(fn))) {
+            const std::string message = "entity " + std::to_string(e) + " has no " + detail::type_name<T>() + " to edit, or is gone";
+            throw ponko::error(message.c_str(), PONKO_ERROR_NOT_FOUND);
+        }
+    }
+    /// The same if `e` is alive and has a `T`; false if not.
+    template<class T, class F> bool try_edit(entity e, F&& fn) {
+        const detail::editing guard(&detail::type_tag<T>, e, detail::type_name<T>());
+        auto value = try_get<T>(e);
+        if (!value) return false;
+        if constexpr (std::is_same<T, ponko::collider>::value) {
+            collider_ex whole = get_collider_ex(e);
+            fn(whole.collider);
+            set(e, whole);
+        } else {
+            fn(*value);
+            set(e, *value);
+        }
+        return true;
+    }
     /// Removes `e`'s `T` (nothing if it has none). Throws ponko::error if `e` is dead.
     template<class T> void remove(entity e) { detail::check(ponko_remove(raw_, e, id<T>())); }
     /// Gives `e` a polygon collider (see polygon_collider).
@@ -3463,6 +3606,21 @@ public:
         if (status == PONKO_NOT_FOUND) return std::nullopt;
         detail::check(status);
         return result;
+    }
+    /// Changes the world's `T`: `world.edit<Score>([](Score& s) { s.points += 1; })`. `fn` gets a copy, which
+    /// replaces the resource afterwards; if `fn` throws, nothing changes. Throws if the world has no `T` (see
+    /// try_edit).
+    template<class T, class F> void edit(F&& fn) {
+        if (!try_edit<T>(std::forward<F>(fn))) throw std::runtime_error("the world has no " + detail::type_name<T>() + " resource to edit: set_resource it first");
+    }
+    /// The same if the world has a `T`; false if it hasn't.
+    template<class T, class F> bool try_edit(F&& fn) {
+        const detail::editing guard(&detail::type_tag<T>, detail::editing::resource, detail::type_name<T>());
+        auto value = try_resource<T>();
+        if (!value) return false;
+        fn(*value);
+        set_resource(*value);
+        return true;
     }
     /// Removes the world's `T`; returns whether it had one.
     template<class T> bool remove_resource() {
@@ -8730,6 +8888,18 @@ public:
     PonkoCtx* raw() const noexcept { return raw_; }
     /// The game's world (Rust `ctx.world`): entities and components.
     world_view world() const { return world_view(ponko_ctx_world(raw_), owner_); }
+    /// A copy of the world's resource `T`, `ctx.world().resource<T>()`; throws if it has none.
+    template<class T> T resource() const { return world().template resource<T>(); }
+    /// Adds or replaces the world's resource `T`, `ctx.world().set_resource(value)`.
+    template<class T> void set_resource(const T& value) { world().set_resource(value); }
+    /// Changes the world's resource `T`: `ctx.edit<Score>([](Score& s) { s.points += 1; })` (see world_view::edit).
+    template<class T, class F> void edit(F&& fn) { world().template edit<T>(std::forward<F>(fn)); }
+    /// Changes `e`'s component `T`: `ctx.edit<Health>(enemy, [](Health& h) { h.value -= 10; })` (see world_view::edit).
+    template<class T, class F> void edit(entity e, F&& fn) { world().template edit<T>(e, std::forward<F>(fn)); }
+    /// edit, or false if the world has no `T`.
+    template<class T, class F> bool try_edit(F&& fn) { return world().template try_edit<T>(std::forward<F>(fn)); }
+    /// edit, or false if `e` is gone or has no `T`.
+    template<class T, class F> bool try_edit(entity e, F&& fn) { return world().template try_edit<T>(e, std::forward<F>(fn)); }
 
     // Clock (safe from query_par callbacks).
     /// Seconds this system covers: the fixed step in sim systems, the frame time otherwise.
@@ -9955,6 +10125,48 @@ public:
         if (!text) return false;
         world().set_resource_json<T>(*text);
         return true;
+    }
+    /// Loads the stored JSON file `name` into the world's resource `T`, for the start of a game: a damaged file
+    /// never stops it. What `T` is now (or `T{}`) are the defaults for the fields the file doesn't have.
+    ///
+    ///     switch (ctx.storage_load<Progress>("progress.json")) {
+    ///     case ponko::stored::missing:   break;  // the first start
+    ///     case ponko::stored::loaded:    break;
+    ///     case ponko::stored::recovered: break;  // damaged: kept as progress.json.bad, the defaults are in use
+    ///     }
+    ///
+    /// `valid`, if given, looks at what was read: false counts as damaged. Describe `T` with
+    /// world().reflect_resource first; throws ponko::error if it isn't.
+    template<class T> stored storage_load(const char* name, const std::function<bool(const T&)>& valid = {}) {
+        world_view w = world();
+        const T defaults = w.template try_resource<T>().value_or(T{});
+        w.set_resource(defaults);
+        (void)w.template resource_json<T>(); // throws if it isn't reflected
+        const stored found = storage_load(name, [&](const std::string& text) {
+            w.template set_resource_json<T>(text);
+            if (valid && !valid(w.template resource<T>())) throw std::invalid_argument("not valid");
+        });
+        if (found == stored::recovered) w.set_resource(defaults);
+        return found;
+    }
+    /// The same for a file that isn't a resource: `read` gets its text and throws if that doesn't fit, which
+    /// counts as damaged (an action_map::from_json, a level of the player's own).
+    stored storage_load(const char* name, const std::function<void(const std::string& text)>& read) {
+        if (!storage_is_available()) return stored::missing;
+        std::optional<std::string> text;
+        try {
+            text = storage_read_text(name);
+        } catch (const ponko::error&) {
+            return stored::recovered; // it is there and can't be read: nothing to keep a copy of
+        }
+        if (!text) return stored::missing;
+        try {
+            read(*text);
+            return stored::loaded;
+        } catch (const std::exception&) {
+            try { storage_write((std::string(name) + ".bad").c_str(), *text); } catch (const ponko::error&) {} // a full disk: go on without
+            return stored::recovered;
+        }
     }
     /// Whether the game can keep files at all (Rust `storage.is_available`): false without an app id or
     /// data folder, when every other storage call throws.
