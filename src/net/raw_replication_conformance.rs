@@ -73,17 +73,11 @@ fn declarations() -> Replication {
         .raw_component("RPos", pos, 12, pos_fields)
         .raw_input("RStick", 8, xy(1.0))
         .raw_predicted("RBody", walk)
-        .raw_interpolated(
-            "RPos",
-            SnapshotConfig {
-                max_extrapolation: 0.0,
-                ..SnapshotConfig::default()
-            },
-        )
+        .raw_interpolated("RPos", SnapshotConfig::default().with_max_extrapolation(0.0))
         .raw_event("RShout")
 }
 
-fn session(script: impl FnOnce(&mut super::scripted::Network)) -> Session {
+fn session(script: impl FnOnce(&mut ponko_net::scripted::Network)) -> Session {
     let mut s = Session::scripted(2, declarations, script);
     for side in &mut s.sides {
         assert_eq!(register(&mut side.world), ids(), "the same ids on every side");

@@ -1517,10 +1517,7 @@ impl Replication {
     /// ```
     #[must_use]
     pub fn interpolated<T: Replicate + Component + Copy>(self) -> Self {
-        self.interpolated_with::<T>(SnapshotConfig {
-            max_extrapolation: 0.0,
-            ..SnapshotConfig::default()
-        })
+        self.interpolated_with::<T>(SnapshotConfig::default().with_max_extrapolation(0.0))
     }
 
     /// [`interpolated`](Self::interpolated) with your own delay, buffer

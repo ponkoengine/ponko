@@ -64,75 +64,49 @@
 //! Plain UDP on std sockets (and WebSocket for browser players), polled
 //! from the game thread: no async runtime, no extra thread.
 
+// The protocols and transports are the crate `ponko_net` (crates/ponko_net),
+// which knows nothing of the engine. Here is what needs the engine:
+// replication, the players' list, sessions in `ctx.net`, and rollback of a
+// whole game.
+
 #![deny(missing_docs)]
 
+mod engine_world;
 #[cfg(any(test, fuzzing))]
 pub(crate) mod fuzz;
-mod link;
-#[cfg(test)]
-mod lockstep_conformance;
-#[cfg(test)]
-mod message_conformance;
-mod messages;
-pub mod parts;
+mod game_rollback;
 mod player_key;
 mod players;
-mod quality;
+pub(crate) mod poses;
 #[cfg(test)]
 mod raw_replication_conformance;
+mod replicate;
 #[cfg(test)]
 mod replication_conformance;
-#[cfg(test)]
-mod scripted;
-#[cfg(test)]
-mod test_world;
-pub use link::LinkQuality;
-pub use messages::{Lane, MAX_MESSAGE_BYTES, MessageEvent, MessageStats, NetMessages, PeerId};
-pub use quality::PeerQuality;
-
-mod bind;
-mod desync;
-mod engine;
-mod engine_world;
-mod game_rollback;
-mod gate;
-mod interest;
-mod join;
-#[cfg(feature = "lobby")]
-pub mod lobby;
-mod lockstep;
-mod prediction;
-mod replicate;
-mod rollback;
-#[cfg(feature = "webrtc")]
-pub mod rtc;
-#[cfg(all(feature = "webrtc", target_arch = "wasm32"))]
-mod rtc_browser;
-#[cfg(all(feature = "webrtc", not(target_arch = "wasm32")))]
-mod rtc_native;
-#[cfg(all(test, feature = "webrtc", not(target_arch = "wasm32")))]
-mod rtc_tests;
-mod sequence;
-mod served;
 mod service;
-pub(crate) mod snapshots;
+
+#[cfg(feature = "lobby")]
+pub use ponko_net::lobby;
+#[cfg(feature = "webrtc")]
+pub use ponko_net::rtc;
 #[cfg(any(feature = "lobby", feature = "webrtc"))]
-pub mod stun;
-#[cfg(all(feature = "webrtc", not(target_arch = "wasm32")))]
-mod turn;
-mod websocket;
-pub use websocket::WebPeer;
-#[cfg(target_arch = "wasm32")]
-mod websocket_browser;
-pub use desync::{StateHash, StateSections};
+pub use ponko_net::stun;
+pub use ponko_net::{
+    Advance, Desync, DropReason, InterestConfig, InterestTier, Interpolate, JoinProgress, JoinState, JoinStats, Lane,
+    LinkQuality, Lockstep, LockstepState, LockstepStats, MAX_INPUT_BYTES, MAX_INTEREST_TIERS, MAX_MESSAGE_BYTES,
+    MAX_PLAYERS, MAX_SERVED_INPUT_BYTES, MAX_SERVED_PLAYERS, MessageEvent, MessageStats, NetMessages, PeerId,
+    PeerQuality, PendingInput, PlayerChange, PlayerDrop, PlayerLink, Rollback, RollbackDesync, RollbackGame,
+    RollbackStats, ServeOptions, SnapshotConfig, StateHash, StateSections, WebPeer,
+};
+#[cfg(feature = "steam")]
+pub use ponko_net::{
+    SteamClient, SteamLobby, SteamLobbyId, SteamLobbyVisibility, SteamUserId, steam_lobby_from_args,
+    steam_wait_for_invite, unstable_steamworks,
+};
+
 pub(crate) use engine_world::{EngineWorld, load as load_join};
 pub use game_rollback::GameRollback;
 pub(crate) use game_rollback::{GameState, Runner, Session as RollbackSession};
-pub use interest::{InterestConfig, InterestTier, MAX_INTEREST_TIERS};
-pub use join::{JoinState, JoinStats};
-pub use lockstep::{
-    Desync, JoinProgress, Lockstep, LockstepState, LockstepStats, MAX_INPUT_BYTES, MAX_PLAYERS, PlayerChange,
-};
 pub use players::{DEFAULT_PORT, HostOptions, NetPlayer, PlayerJoined, PlayerLeft, SpawnPlayer};
 #[cfg(feature = "physics")]
 pub use replicate::Mover2D;
@@ -143,34 +117,24 @@ pub use replicate::{
     NetId, PeerStats, Quantize, RawEvent, RawField, RawType, Replica, Replicate, ReplicateField, Replicated,
     Replication, ReplicationRole, ResendStats, Shared, on_server, replicated_bits,
 };
-pub use rollback::{Advance, Rollback, RollbackDesync, RollbackGame, RollbackStats};
-pub use served::{
-    DropReason, MAX_SERVED_INPUT_BYTES, MAX_SERVED_PLAYERS, PendingInput, PlayerDrop, PlayerLink, ServeOptions,
-};
 pub use service::{NetFeel, NetStatus, Networking};
-pub use snapshots::{Interpolate, SnapshotConfig};
 
-#[cfg(feature = "steam")]
-mod steam_client;
-#[cfg(feature = "steam")]
-mod steam_messages;
-#[cfg(feature = "steam")]
-#[path = "net/steam.rs"]
-mod steam_transport;
-#[cfg(feature = "steam")]
-pub use steam_client::{SteamClient, SteamLobbyId, SteamUserId};
-#[cfg(feature = "steam")]
-pub use steam_messages::{SteamLobby, SteamLobbyVisibility};
-#[cfg(feature = "steam")]
-pub use steam_transport::{steam_lobby_from_args, steam_wait_for_invite};
+pub mod parts {
+    //! The pieces [`Replication`](super::Replication) is built from, for a game
+    //! that writes its own protocol over [`NetMessages`](super::NetMessages).
+    //!
+    //! **Experimental**: these may change in any release (`STABILITY.md`). An
+    //! ordinary game declares what to replicate and needs none of them; see
+    //! [Parts for your own protocol](https://ponko.dev/guide/net-parts.html).
+    //!
+    //! | Part | For |
+    //! |---|---|
+    //! | [`SnapshotStream`], [`NetSnapshots`], [`ClockSync`] | Show remote entities a little in the past, smoothly |
+    //! | [`Prediction`], [`InputQueue`], [`Smoothing`] | Move the player's own entity at once and correct it |
+    //! | [`Interest`] | Send each peer only what is near it |
+    //! | [`Authority`], [`UpdateStamp`], [`LatestWins`] | Who may change what, and which update is newer |
 
-/// The `steamworks` crate behind the Steam transports, for the parts of Steam
-/// that Ponko doesn't wrap (feature `steam`).
-///
-/// **Unstable**: a Ponko release may move to another `steamworks` version,
-/// patch releases too, so code that names these types may stop compiling.
-/// Ponko's own Steam API ([`SteamClient`], [`SteamLobbyId`], [`SteamUserId`],
-/// [`SteamLobby`]) doesn't change with it. Reach the client underneath with
-/// [`SteamClient::unstable_steamworks`].
-#[cfg(feature = "steam")]
-pub use steamworks as unstable_steamworks;
+    #[cfg(feature = "3d")]
+    pub use super::poses::NetPose;
+    pub use ponko_net::parts::*;
+}
