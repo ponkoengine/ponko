@@ -1452,6 +1452,40 @@ static void rng_matches_rust() {
         std::memcpy(&got[1], &v.y, 4);
         CHECK(got[0] == want[0] && got[1] == want[1]);
     }
+    // The helpers: the same bits too.
+    ponko::rng h(42);
+    std::vector<int> deck{0, 1, 2, 3, 4, 5, 6, 7};
+    h.shuffle(deck);
+    CHECK((deck == std::vector<int>{4, 7, 5, 1, 3, 0, 2, 6}));
+    CHECK((h.pick_many(deck, 3) == std::vector<int>{5, 6, 7}));
+    CHECK(*h.pick(deck) == 7);
+    CHECK(*h.weighted(std::vector<std::pair<int, float>>{{10, 6.0f}, {20, 3.0f}, {30, 1.0f}}) == 10);
+    CHECK(h.int_between(1, 6) == 1);
+    std::vector<float> numbers;
+    const auto add = [&](std::initializer_list<float> more) { numbers.insert(numbers.end(), more); };
+    add({h.range(-3.1f, 7.7f)});
+    add({h.around(1.0f, 0.1f)});
+    add({h.normal(1.75f, 0.07f)});
+    const ponko::vec3 way = h.unit_vec3();
+    add({way.x, way.y, way.z});
+    const ponko::vec2 disk = h.in_circle(40.0f), box = h.in_rect({{10, 20}, {10.0f + 33.3f, 20.0f + 44.4f}});
+    add({disk.x, disk.y, box.x, box.y});
+    const ponko::vec3 ball = h.in_sphere(3.0f), pellet = h.in_cone({1, 2, -3}, 0.3f);
+    add({ball.x, ball.y, ball.z, pellet.x, pellet.y, pellet.z});
+    const ponko::color near = h.color_near({0.2f, 0.7f, 0.3f, 1.0f}, 0.05f);
+    add({near.r, near.g, near.b});
+    const std::vector<std::uint32_t> pinned{
+        0x4085058du, 0x3f863388u, 0x3fde8dd7u, 0x3e42b598u, 0x3e9e53a6u, 0xbf6e895au, 0x4144d56bu, 0x41e1ba19u,
+        0x4216fd12u, 0x41acc28bu, 0xbfa476b6u, 0xc01e5e59u, 0x3f0e1dd4u, 0x3ebc91deu, 0x3f176234u, 0xbf37a7d1u,
+        0x3e545fbdu, 0x3f2a8867u, 0x3ea00083u};
+    CHECK(numbers.size() == pinned.size());
+    for (std::size_t i = 0; i < std::min(numbers.size(), pinned.size()); ++i) {
+        std::uint32_t bits;
+        std::memcpy(&bits, &numbers[i], 4);
+        CHECK(bits == pinned[i]);
+    }
+    CHECK(h.pick(std::vector<int>{}) == nullptr);
+    CHECK(h.weighted(std::vector<std::pair<int, float>>{{1, 0.0f}, {2, NAN}, {3, -1.0f}}) == nullptr);
 }
 
 static void attachments() {

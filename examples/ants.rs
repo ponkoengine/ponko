@@ -340,7 +340,7 @@ fn spawn_ant(cmds: &mut Commands, sprite: Option<Texture>, home: Entity, at: Vec
 fn spawn_food(cmds: &mut Commands, rng: &mut Rng, bounds: Vec2, nests: &[Vec2]) {
     // Not too close to any nest, so trails have to form.
     let p = loop {
-        let p = vec2(rng.range(20.0, bounds.x - 20.0), rng.range(20.0, bounds.y - 20.0));
+        let p = rng.in_rect(Rect::new(0.0, 0.0, bounds.x, bounds.y).expand(-20.0));
         if nests.iter().all(|n| p.distance(*n) > 180.0) {
             break p;
         }

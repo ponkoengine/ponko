@@ -1095,7 +1095,7 @@ inline void new_round(ponko::ctx& c) {
     w.spawn(ponko::transform_at(ARENA / 2.0f, 0, {PLAYER_RADIUS / 16, PLAYER_RADIUS / 16}),
             ponko::sprite_of(art.disc, hex(0x3a86ff)), Player{});
     for (std::uint32_t i = 0; i < COINS; ++i) {
-        const vec2 at{rng.range(40.0f, ARENA.x - 40.0f), rng.range(40.0f, ARENA.y - 40.0f)};
+        const vec2 at = rng.in_rect({{40, 40}, ARENA - vec2{40, 40}});
         w.spawn(ponko::transform_at(at, 0, {COIN_RADIUS / 16, COIN_RADIUS / 16}), ponko::sprite_of(art.coin), Coin{});
     }
     w.set_resource(Round{0, ROUND_SECONDS, number, false});
