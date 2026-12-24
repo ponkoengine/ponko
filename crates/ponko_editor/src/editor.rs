@@ -21,7 +21,7 @@ use crate::palette::Palette;
 use crate::placing::Placer;
 use crate::preview::Preview;
 use crate::problems::Place;
-use crate::project::{AssetKind, Project};
+use crate::project::{AssetKind, PROJECT, Project};
 use crate::rearrange;
 use crate::runner::Runner;
 use crate::schema::Catalog;
@@ -157,6 +157,8 @@ pub struct Editor {
     pub found: Option<Vec<Id>>,
     /// The search of the hierarchy is to have the keys.
     pub finding: bool,
+    /// The search of the settings is to have the keys.
+    pub find_setting: bool,
     /// The last entities copied, and text the system just pasted.
     pub copied: Option<String>,
     pub paste_text: Option<String>,
@@ -227,6 +229,7 @@ impl Editor {
             renaming: None,
             found: None,
             finding: false,
+            find_setting: false,
             copied: None,
             paste_text: None,
             after_typing: None,
@@ -616,10 +619,28 @@ impl Editor {
                 self.layers.chosen.clone_from(&self.workspace.layer);
                 self.texts = crate::texts::Texts::default();
                 self.project = Some(project);
+                self.know_project();
                 rearrange::opened(self);
             }
             Err(error) => self.toast(Weight::Error, error),
         }
+    }
+
+    /// Learns what the project file says, as it is on its page.
+    pub fn know_project(&mut self) {
+        let Some(project) = &mut self.project else { return };
+        let text = live::read(&project.file(PROJECT)).ok();
+        let text = text.and_then(|bytes| String::from_utf8(bytes).ok());
+        let Some((file, _)) = text.and_then(|text| ponko::project::ProjectFile::parse(&text).ok()) else {
+            return;
+        };
+        project.solid |= matches!(file.physics.gravity, Some(ponko::project::Gravity::Solid(_)));
+        if let Some(size) = file.window.size {
+            project.window = Some(size.as_vec2().to_array());
+        }
+        let list = |of: &Option<Vec<String>>| of.clone().unwrap_or_default();
+        self.catalog
+            .take_layers(&list(&file.physics.layers), &file.physics.apart.unwrap_or_default());
     }
 
     fn close_project(&mut self) {
@@ -711,9 +732,12 @@ impl Editor {
             let about = said.flat_map(|file| asset_settings::assets_of(project, file).cloned());
             let about: Vec<String> = about.collect();
             touched.extend(about);
-            if touched.iter().any(|name| name == "project.json") {
+            if touched.iter().any(|name| name == PROJECT) {
                 self.layers.read(&project.root);
             }
+        }
+        if touched.iter().any(|name| name == PROJECT) {
+            self.know_project();
         }
         if let Some(project) = self.project.as_ref().filter(|_| !touched.is_empty()) {
             self.thumbnails.forget(&project.index.affected(&touched));

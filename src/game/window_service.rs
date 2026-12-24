@@ -223,6 +223,7 @@ pub(super) fn first_window_attributes(
         .with_maximized(settings.maximized && fullscreen.is_none())
         .with_fullscreen(fullscreen)
         .with_decorations(settings.decorations)
+        .with_resizable(settings.resizable)
         .with_window_level(if settings.always_on_top {
             WindowLevel::AlwaysOnTop
         } else {
@@ -317,6 +318,7 @@ impl WindowBackend for Backend {
                 WindowLevel::Normal
             }),
             WindowRequest::Decorations(v) => w.set_decorations(*v),
+            WindowRequest::Resizable(v) => w.set_resizable(*v),
             WindowRequest::Settings(s) => {
                 let fullscreen = self.fullscreen(&s.mode)?;
                 let windowed = fullscreen.is_none();
@@ -339,6 +341,7 @@ impl WindowBackend for Backend {
                     WindowLevel::Normal
                 });
                 w.set_decorations(s.decorations);
+                w.set_resizable(s.resizable);
                 if windowed {
                     w.set_maximized(s.maximized);
                 }
