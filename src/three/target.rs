@@ -383,7 +383,7 @@ impl TargetCamera {
     ///         return vec3<f32>(0.0, dot(p.color, vec3<f32>(0.3, 0.6, 0.1)) * 4.0, 0.0);
     ///     }");
     /// let camera = ponko::render::TargetCamera::new(ctx.scene3d.camera, screen)
-    ///     .with_effect(ponko::render::ScreenEffect::new(green));
+    ///     .with_effect(ponko::d3::ScreenEffect::new(green));
     /// ctx.scene3d.passes.target_cameras.push(camera);
     /// # }
     /// ```

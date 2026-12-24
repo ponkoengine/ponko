@@ -26,9 +26,9 @@ use std::mem::{offset_of, size_of};
 use ponko::camera::{RenderLayers, Viewport};
 use ponko::d2::Camera as Camera2D;
 use ponko::d2::View as View2D;
+use ponko::d3::Post;
 use ponko::d3::View as View3D;
 use ponko::prelude::{Color, Ctx, Vec2};
-use ponko::render::Post;
 
 use crate::ctx::{ctx_access, out};
 use crate::descriptors::{Versioned, read_desc, write_desc};

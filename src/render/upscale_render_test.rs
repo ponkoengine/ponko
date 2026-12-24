@@ -90,7 +90,7 @@ impl Method {
     }
 
     /// Sets the rig's post settings for this method.
-    fn apply(self, post: &mut crate::render::Post) {
+    fn apply(self, post: &mut crate::d3::Post) {
         post.bloom = 0.0;
         post.anti_aliasing = AntiAliasing::None;
         post.upscaler = Upscaler::Bilinear;
@@ -523,7 +523,7 @@ fn fsr_leaves_no_trail_behind_a_box_crossing_fine_stripes() {
 
 #[test]
 fn the_temporal_upscaler_runs_only_with_taa_and_a_scale_below_one() {
-    let draw = |method: Method, change: &dyn Fn(&mut crate::render::Post)| {
+    let draw = |method: Method, change: &dyn Fn(&mut crate::d3::Post)| {
         let (mut rig, movers) = rig(Scene::Pan, method, (96, 64), false)?;
         change(&mut rig.ctx.scene3d.post);
         let mut image = None;
