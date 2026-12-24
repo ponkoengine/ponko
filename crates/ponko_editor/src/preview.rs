@@ -326,7 +326,7 @@ impl Scene {
     /// Goes on loading; whether all of it is there.
     pub fn is_loaded(&mut self) -> bool {
         let table = &mut self.table;
-        table.stage.sync(&mut table.doc, &std::collections::HashSet::new());
+        table.stage.sync(&mut table.doc, &crate::ids::Ids::default());
         let look = look(Color32::BLACK);
         table.stage.draw(&table.camera, [8, 8], 1.0, &look, Vec::new());
         table.stage.progress().is_none()
