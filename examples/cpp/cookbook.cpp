@@ -58,13 +58,12 @@ static void bind_move(ponko::ctx& ctx) {
     ponko::action_map bindings;
     bindings.move2d("move"); // WASD, arrow keys, left stick and d-pad
     ctx.set_actions(bindings);
-    ctx.world().set_resource(Move{ctx.action_id("move")});
+    ctx.set_resource(Move{ctx.action_id("move")});
 }
 
 // Diagonals must not be faster: a stick or two keys, at most length 1.
 static void walk(ponko::ctx& ctx) {
-    ponko::vec2 stick = ctx.action_axis2(ctx.world().resource<Move>().id);
-    if (ponko::length(stick) > 1) stick = ponko::normalize_or(stick, {0, 0});
+    const ponko::vec2 stick = ponko::clamp_length(ctx.action_axis2(ctx.resource<Move>().id), 1);
     ctx.world().each([&](ponko::transform2d& t, const Player&) { t.position += stick * 200.0f * ctx.dt(); });
 }
 // ANCHOR_END: wasd
@@ -92,7 +91,7 @@ static void bind_move_with_a_stick(ponko::ctx& ctx) {
     bindings.axis2("move", {ponko::action_binding::keys2(PONKO_KEY_A, PONKO_KEY_D, PONKO_KEY_W, PONKO_KEY_S),
                             ponko::stick::left});
     ctx.set_actions(bindings);
-    ctx.world().set_resource(Move{ctx.action_id("move")});
+    ctx.set_resource(Move{ctx.action_id("move")});
 }
 // ANCHOR_END: gamepad
 
@@ -156,7 +155,7 @@ static void the_player_walks_to_the_clicked_point() {
         });
     ponko::vec2 at{};
     world.each([&](const ponko::transform2d& t, const Player&) { at = t.position; });
-    check(ponko::length(at - ponko::vec2{300, 200}) < 1.0f, "click_to_move: arrived at the point under the pointer");
+    check(ponko::distance(at, ponko::vec2{300, 200}) < 1.0f, "click_to_move: arrived at the point under the pointer");
 }
 
 // ANCHOR: face_mouse
@@ -225,13 +224,9 @@ static void pick_up_coins(ponko::ctx& ctx) {
     ctx.world().each([&](const ponko::transform2d& t, const Player&) { player_at = t.position; });
     int picked = 0;
     ctx.world().each([&](ponko::entity e, const ponko::transform2d& t, const Coin&) {
-        if (ponko::length(t.position - player_at) < 24) { ctx.despawn_later(e); ++picked; }
+        if (ponko::distance(t.position, player_at) < 24) { ctx.despawn_later(e); ++picked; }
     });
-    if (picked > 0) {
-        auto coins = ctx.world().resource<Coins>();
-        coins.count += picked;
-        ctx.world().set_resource(coins);
-    }
+    if (picked > 0) ctx.edit<Coins>([&](Coins& c) { c.count += picked; });
 }
 // ANCHOR_END: pickup
 
@@ -239,7 +234,7 @@ static void touching_a_coin_picks_it_up_once() {
     auto world = ponko::game("pickup", 640, 480)
         .sim_system(pick_up_coins, "pickup")
         .run_headless(5, [](ponko::ctx& ctx) {
-            ctx.world().set_resource(Coins{0});
+            ctx.set_resource(Coins{0});
             ctx.world().spawn(ponko::transform_at({100, 100}), Player{});
             ctx.world().spawn(ponko::transform_at({110, 100}), Coin{});
             ctx.world().spawn(ponko::transform_at({90, 110}), Coin{});
@@ -259,11 +254,8 @@ struct Died { ponko::entity who; ponko::vec2 at; }; // where, since the entity i
 // Anything that hurts sends a Damage event; one system keeps the books.
 static void apply_damage(ponko::ctx& ctx) {
     for (const Damage& hit : ctx.read<Damage>()) {
-        auto health = ctx.world().try_get<Health>(hit.target);
-        if (!health) continue; // already gone
-        Health updated = *health;
-        updated.hp = std::max(0, updated.hp - hit.amount);
-        ctx.world().set(hit.target, updated);
+        // Nothing happens if the target is already gone.
+        ctx.try_edit<Health>(hit.target, [&](Health& h) { h.hp = std::max(0, h.hp - hit.amount); });
     }
 }
 
@@ -311,7 +303,7 @@ static void an_enemy_closes_in_and_stops_at_arms_length() {
             ctx.world().spawn(ponko::transform_at({100, 100}), Enemy{120});
         });
     float distance = 0;
-    world.each([&](const ponko::transform2d& t, const Enemy&) { distance = ponko::length(ponko::vec2{400, 100} - t.position); });
+    world.each([&](const ponko::transform2d& t, const Enemy&) { distance = ponko::distance(ponko::vec2{400, 100}, t.position); });
     check(distance > 15 && distance <= 20.1f, "chase: stopped near 20 pixels away");
 }
 
@@ -393,7 +385,7 @@ static void use_things(ponko::ctx& ctx) {
             if (door->open) world.set(thing, ponko::rect_collider({40, 10}));
             else world.remove<ponko::collider>(thing); // walk through
         } else if (const auto chest = world.try_get<Chest>(thing)) {
-            world.set_resource(Purse{world.resource<Purse>().coins + chest->coins});
+            world.edit<Purse>([&](Purse& p) { p.coins += chest->coins; });
             ctx.remove_usable(thing); // empty: nothing to do here any more
         } else if (const auto villager = world.try_get<Villager>(thing)) {
             world.set_resource(Speech{villager->says});
@@ -410,19 +402,19 @@ static void a_door_a_chest_and_a_villager_are_used_one_after_the_other() {
         .sim_system([](ponko::ctx& ctx) {
             const std::uint64_t tick = ctx.sim_tick();
             const float x = 200.0f + 100.0f * static_cast<float>(std::min<std::uint64_t>(tick / 60, 2));
-            ctx.world().set(ctx.world().resource<Hero>().e, ponko::transform_at({x, 130}));
+            ctx.world().set(ctx.resource<Hero>().e, ponko::transform_at({x, 130}));
             const bool down = tick % 60 >= 10 && tick % 60 < 50;
-            if (tick >= 120) ctx.uses_press(ctx.world().resource<Hero>().e, down); // as for a bot, without a key
+            if (tick >= 120) ctx.uses_press(ctx.resource<Hero>().e, down); // as for a bot, without a key
             else if (tick % 60 == 10 || tick % 60 == 50) ctx.feed_input(ponko::input_event::key(PONKO_KEY_E, down));
         }, "hero")
         .run_headless(180, [](ponko::ctx& ctx) {
             ponko::action_map bindings;
             bindings.button("interact", {PONKO_KEY_E});
             ctx.set_actions(bindings);
-            ctx.world().set_resource(Purse{0});
-            ctx.world().set_resource(Speech{""});
+            ctx.set_resource(Purse{0});
+            ctx.set_resource(Speech{""});
             const auto hero = ctx.world().spawn(ponko::transform_at({200, 130}));
-            ctx.world().set_resource(Hero{hero});
+            ctx.set_resource(Hero{hero});
             furnish(ctx, hero);
         });
     check(world.resource<Purse>().coins == 20, "interact: the chest gave its coins once");
@@ -624,7 +616,7 @@ static void zooming_keeps_the_world_point_under_the_cursor_where_it_was() {
         zoom_at_cursor(ctx, 3);
         const ponko::vec2 after = ctx.screen_to_world(ctx.mouse_pos());
         check(near(ctx.camera().zoom, std::pow(1.1f, 3.0f), 1e-4f), "zoom: three notches in");
-        check(ponko::length(after - before) < 1e-3f, "zoom: the same world point under the cursor");
+        check(ponko::distance(after, before) < 1e-3f, "zoom: the same world point under the cursor");
         zoom_at_cursor(ctx, 0);
         check(near(ctx.camera().zoom, std::pow(1.1f, 3.0f), 1e-4f), "zoom: no wheel, no zoom");
     });
@@ -652,8 +644,8 @@ struct Hazard { int damage; };
 static void hazards_hurt(ponko::ctx& ctx) {
     auto world = ctx.world();
     for (const auto& [hazard, victim] : ctx.touches<Hazard, Health>()) {
-        const auto health = world.get<Health>(victim);
-        world.set(victim, Health{health.hp - world.get<Hazard>(hazard).damage, health.max});
+        const int damage = world.get<Hazard>(hazard).damage;
+        world.edit<Health>(victim, [&](Health& h) { h.hp -= damage; });
         world.despawn(hazard); // a spent hazard hits nobody else
     }
 }
@@ -780,18 +772,18 @@ static void go_to(ponko::ctx& ctx, const std::string& path) {
     if (auto here = ctx.world().try_resource<Room>()) ponko::leave_level(ctx, here->root);
     ponko::level_options options;
     options.forgets = {"Bat"}; // the bats are back each time
-    ctx.world().set_resource(Room{ponko::enter_level(ctx, path.c_str(), {0, 0}, options)});
+    ctx.set_resource(Room{ponko::enter_level(ctx, path.c_str(), {0, 0}, options)});
 }
 
 // E at a door goes through it. The hero comes out of the door that leads back.
 static void use_doors(ponko::ctx& ctx) {
     if (!ctx.key_pressed(PONKO_KEY_E)) return;
-    const std::string from = ponko::level_name(ctx, ctx.world().resource<Room>().root);
+    const std::string from = ponko::level_name(ctx, ctx.resource<Room>().root);
     ponko::vec2 hero{};
     ctx.world().each([&](const Hero&, const ponko::transform2d& t) { hero = t.position; });
     std::string to;
     ctx.world().each([&](const Doorway& door, const ponko::transform2d& t) {
-        if (ponko::length(t.position - hero) < 24) to = door.to;
+        if (ponko::distance(t.position, hero) < 24) to = door.to;
     });
     if (to.empty()) return;
     go_to(ctx, to);
@@ -832,7 +824,7 @@ static void rooms_are_as_they_were_left_also_in_a_save() {
         return open == 1;
     };
     const auto in = [](ponko::ctx& ctx, const char* path) {
-        const Room room = ctx.world().resource<Room>();
+        const Room room = ctx.resource<Room>();
         return ponko::level_name(ctx, room.root) == path && ponko::entered_level(ctx, path) == room.root;
     };
     const auto to_the_door = [](ponko::ctx& ctx) {
@@ -1085,7 +1077,7 @@ struct Dash { double ready_at; }; // simulation time, in seconds
 static void dash(ponko::ctx& ctx) {
     if (!ctx.key_pressed(PONKO_KEY_LEFT_SHIFT)) return;
     const double now = ctx.sim_time();
-    const ponko::vec2 aim = ponko::normalize_or(ctx.action_axis2(ctx.world().resource<Move>().id), {0, 0});
+    const ponko::vec2 aim = ponko::normalize_or(ctx.action_axis2(ctx.resource<Move>().id), {0, 0});
     ctx.world().each([&](Dash& d, ponko::transform2d& t) {
         if (now < d.ready_at) return;
         t.position += aim * 120.0f;
@@ -1119,13 +1111,13 @@ static void a_dash_is_ready_again_after_its_cooldown() {
 struct Rebinding { bool open; }; // true while the "press a key for jump" prompt is open
 
 static void rebind_jump(ponko::ctx& ctx) {
-    if (!ctx.world().resource<Rebinding>().open) return;
+    if (!ctx.resource<Rebinding>().open) return;
     for (const ponko::pressed_input& pressed : ctx.pressed_this_frame()) { // the first thing pressed
         if (pressed.is_gamepad_axis()) continue; // an axis binds with action::axis
         auto bindings = ctx.actions();
         bindings.set("jump", ponko::action::button({pressed.binding()}).for_pad(ponko::any_gamepad));
         ctx.set_actions(bindings);
-        ctx.world().set_resource(Rebinding{false});
+        ctx.set_resource(Rebinding{false});
         return;
     }
 }
@@ -1136,10 +1128,10 @@ static void the_next_key_pressed_becomes_the_jump_key() {
         ponko::action_map bindings;
         bindings.set("jump", ponko::action::button({ponko::action_binding::key(PONKO_KEY_SPACE)}));
         ctx.set_actions(bindings);
-        ctx.world().set_resource(Rebinding{true});
+        ctx.set_resource(Rebinding{true});
         ctx.feed_input(ponko::input_event::key(PONKO_KEY_J, true));
         rebind_jump(ctx);
-        check(!ctx.world().resource<Rebinding>().open, "rebind: the prompt closed");
+        check(!ctx.resource<Rebinding>().open, "rebind: the prompt closed");
         ctx.feed_input(ponko::input_event::key(PONKO_KEY_J, false));
         ctx.feed_input(ponko::input_event::key(PONKO_KEY_SPACE, true));
         check(!ctx.action_pressed("jump"), "rebind: Space no longer jumps");
@@ -1157,8 +1149,8 @@ static void spawn_waves(ponko::ctx& ctx) {
     std::size_t enemies = 0;
     ctx.world().each([&](const Enemy&) { ++enemies; });
     if (enemies > 0) return;
-    const std::uint32_t number = ctx.world().resource<Wave>().number + 1;
-    ctx.world().set_resource(Wave{number});
+    const std::uint32_t number = ctx.resource<Wave>().number + 1;
+    ctx.set_resource(Wave{number});
     const ponko::vec2 centre = ctx.window_size() / 2.0f;
     ponko::rng random(number); // the same waves in every run
     for (std::uint32_t i = 0; i < number + 2; ++i)
@@ -1174,7 +1166,7 @@ static void each_wave_has_one_more_enemy_than_the_last() {
             std::size_t n = 0;
             ctx.world().each([&](const Enemy&) { ++n; });
             if (!sizes.empty() && n == 0) return;
-            if (sizes.size() < ctx.world().resource<Wave>().number) sizes.push_back(n);
+            if (sizes.size() < ctx.resource<Wave>().number) sizes.push_back(n);
             // Defeat everyone on tick 5 and 10.
             if (ctx.sim_tick() == 5 || ctx.sim_tick() == 10) {
                 std::vector<ponko::entity> all;
@@ -1182,7 +1174,7 @@ static void each_wave_has_one_more_enemy_than_the_last() {
                 for (ponko::entity e : all) ctx.despawn_later(e);
             }
         }, "defeat")
-        .run_headless(14, [](ponko::ctx& ctx) { ctx.world().set_resource(Wave{0}); });
+        .run_headless(14, [](ponko::ctx& ctx) { ctx.set_resource(Wave{0}); });
     check(sizes.size() == 3 && sizes[0] == 3 && sizes[1] == 4 && sizes[2] == 5, "waves: 3, then 4, then 5 enemies");
 }
 
@@ -1195,12 +1187,12 @@ static void guard_ai(ponko::ctx& ctx) {
     ctx.world().each([&](const ponko::transform2d& t, const Player&) { player = t.position; });
     const float step = 60.0f * ctx.dt();
     ctx.world().each([&](Guard& g, ponko::transform2d& t) {
-        const bool near_player = ponko::length(player - t.position) < 100;
+        const bool near_player = ponko::distance(player, t.position) < 100;
         if (!g.chasing && near_player) g.chasing = true;
         else if (g.chasing && !near_player) g = {false, t.position, t.position + ponko::vec2{150, 0}, true};
         if (g.chasing) { t.position += ponko::normalize_or(player - t.position, {0, 0}) * step * 1.5f; return; }
         const ponko::vec2 goal = g.going_to_b ? g.b : g.a;
-        if (ponko::length(goal - t.position) <= step) g.going_to_b = !g.going_to_b; // turn round at the end
+        if (ponko::distance(goal, t.position) <= step) g.going_to_b = !g.going_to_b; // turn round at the end
         t.position += ponko::normalize_or(goal - t.position, {0, 0}) * step;
     });
 }
@@ -1345,10 +1337,10 @@ struct CoinSound { ponko::sound sound; double quiet_until; }; // simulation time
 static void coin_sound(ponko::ctx& ctx) {
     const double now = ctx.sim_time();
     if (ctx.read<Picked>().empty()) return;
-    auto coin = ctx.world().resource<CoinSound>();
+    auto coin = ctx.resource<CoinSound>();
     if (now < coin.quiet_until) return;
     coin.quiet_until = now + 0.05;
-    ctx.world().set_resource(coin);
+    ctx.set_resource(coin);
     ctx.play_sound(coin.sound);
 }
 // ANCHOR_END: sound_on_event
@@ -1364,7 +1356,7 @@ static void ten_pickups_in_a_tick_make_one_sound() {
         .sim_system([&](ponko::ctx& ctx) { for (std::size_t i = 0; i < ctx.sounds_started().size(); ++i) played.push_back(ctx.sim_tick()); }, "listen")
         .run_headless(30, [](ponko::ctx& ctx) {
             const std::vector<float> silence(1000, 0.0f);
-            ctx.world().set_resource(CoinSound{ctx.create_sound(22050, silence.data(), silence.size()), 0});
+            ctx.set_resource(CoinSound{ctx.create_sound(22050, silence.data(), silence.size()), 0});
         });
     check(played == std::vector<std::uint64_t>({1, 20}), "sound_on_event: tick 2 was inside the 50 ms, tick 20 was not");
 }
@@ -1583,10 +1575,8 @@ enum class game_mode : std::uint32_t { playing, game_over };
 struct Chances { std::uint32_t count; };
 
 static void lose_a_life(ponko::ctx& ctx) {
-    Chances chances = ctx.world().resource<Chances>();
-    chances.count = chances.count > 0 ? chances.count - 1 : 0;
-    ctx.world().set_resource(chances);
-    if (chances.count == 0) ctx.set_state(game_mode::game_over); // applies at the end of the tick
+    ctx.edit<Chances>([](Chances& c) { if (c.count > 0) c.count -= 1; });
+    if (ctx.resource<Chances>().count == 0) ctx.set_state(game_mode::game_over); // applies at the end of the tick
 }
 
 // On the game over screen, Enter plays again.
@@ -1598,7 +1588,7 @@ static void play_again(ponko::ctx& ctx) {
 
 static void add_rounds(ponko::game& game) {
     game.state(game_mode::playing)
-        .on_enter(game_mode::playing, [](ponko::ctx& ctx) { ctx.world().set_resource(Chances{3}); })
+        .on_enter(game_mode::playing, [](ponko::ctx& ctx) { ctx.set_resource(Chances{3}); })
         .add_in_state(ponko::phase::after_physics, game_mode::game_over, play_again, "play again");
 }
 // ANCHOR_END: game_over
@@ -1614,7 +1604,7 @@ static void losing_every_life_ends_the_round_and_enter_starts_a_new_one() {
             if (ctx.sim_tick() >= 4 && ctx.sim_tick() <= 6 && ctx.state<game_mode>() == game_mode::playing) lose_a_life(ctx);
         }, "hits")
         .sim_system([&](ponko::ctx& ctx) {
-            seen.push_back({ctx.sim_tick(), ctx.state<game_mode>(), ctx.world().resource<Chances>().count});
+            seen.push_back({ctx.sim_tick(), ctx.state<game_mode>(), ctx.resource<Chances>().count});
         }, "record")
         .input_scenario(scenario)
         .run_headless(20);
@@ -1636,15 +1626,15 @@ static void build_hud(ponko::ctx& ctx) {
     const auto label = ui.add_label(corner, "Score: 0");
     ui.set_name(label, "hud.score");
     ui.show_hud(corner); // always shown, never takes clicks
-    ctx.world().set_resource(ScoreLabel{label});
+    ctx.set_resource(ScoreLabel{label});
 }
 
 struct Score { std::uint32_t points; };
 
 static void update_hud(ponko::ctx& ctx) {
     auto ui = ctx.ui_retained();
-    const std::string text = "Score: " + std::to_string(ctx.world().resource<Score>().points);
-    const auto label = ctx.world().resource<ScoreLabel>().label;
+    const std::string text = "Score: " + std::to_string(ctx.resource<Score>().points);
+    const auto label = ctx.resource<ScoreLabel>().label;
     if (ui.text(label) != text) ui.set_text(label, text.c_str());
 }
 // ANCHOR_END: hud
@@ -1656,11 +1646,11 @@ static void the_hud_label_follows_the_score() {
         .expect(8, scenario_check::ui("hud.score").text("Score: 30"))
         .duration(10);
     auto run = ponko::game("hud", 800, 600)
-        .sim_system([](ponko::ctx& ctx) { if (ctx.sim_tick() == 5) ctx.world().set_resource(Score{30}); }, "points")
+        .sim_system([](ponko::ctx& ctx) { if (ctx.sim_tick() == 5) ctx.set_resource(Score{30}); }, "points")
         .system(update_hud, "hud")
         .headless_frames(true)
         .run_headless_scenario(scenario, [](ponko::ctx& ctx) {
-            ctx.world().set_resource(Score{0});
+            ctx.set_resource(Score{0});
             build_hud(ctx);
         });
     check(run.report.passed(), "hud: the label showed the score");
@@ -1677,16 +1667,16 @@ static void build_volume_slider(ponko::ctx& ctx) {
     const auto slider = ui.add_slider(panel, 0.8f, u::row(24));
     ui.set_name(slider, "options.volume");
     ui.push_modeless(panel);
-    ctx.world().set_resource(VolumeSlider{slider});
+    ctx.set_resource(VolumeSlider{slider});
     // A named bus: everything played on it shares one volume.
-    ctx.world().set_resource(MusicBus{ctx.audio_bus("music")});
+    ctx.set_resource(MusicBus{ctx.audio_bus("music")});
 }
 
 // A frame system: the slider's value (0 to 1) is the bus's volume.
 static void apply_volume(ponko::ctx& ctx) {
     auto ui = ctx.ui_retained();
-    const auto slider = ctx.world().resource<VolumeSlider>().slider;
-    ctx.set_audio_bus_volume(ctx.world().resource<MusicBus>().bus, ui.value(slider));
+    const auto slider = ctx.resource<VolumeSlider>().slider;
+    ctx.set_audio_bus_volume(ctx.resource<MusicBus>().bus, ui.value(slider));
 }
 // ANCHOR_END: volume_slider
 
@@ -1697,7 +1687,7 @@ static void the_slider_sets_the_music_bus_volume() {
             if (ctx.frame() == 4) { auto ui = ctx.ui_retained(); ui.set_value(*ui.find("options.volume"), 0.25f); }
         }, "player")
         .system(apply_volume, "volume")
-        .system([&](ponko::ctx& ctx) { heard.push_back(ctx.audio_bus_volume(ctx.world().resource<MusicBus>().bus)); }, "listen")
+        .system([&](ponko::ctx& ctx) { heard.push_back(ctx.audio_bus_volume(ctx.resource<MusicBus>().bus)); }, "listen")
         .headless_frames(true)
         .run_headless_scenario(ponko::input_scenario().duration(8), build_volume_slider);
     check(run.report.passed() && heard.size() >= 8, "volume_slider: ran");
@@ -1715,19 +1705,17 @@ static void build_side_panel(ponko::ctx& ctx) {
     ui.set_name(ui.add_label(panel, "Inventory"), "side.title");
     ui.set_name(panel, "side.panel");
     ui.show_hud(panel);
-    ctx.world().set_resource(SidePanel{panel});
+    ctx.set_resource(SidePanel{panel});
 }
 
 // A frame system: 0.4 seconds to slide in from off the left edge, easing out.
 static void slide_in_panel(ponko::ctx& ctx) {
     namespace u = ponko::ui;
-    SlideIn slide = ctx.world().resource<SlideIn>();
-    slide.seconds += ctx.dt();
-    ctx.world().set_resource(slide);
-    const float t = std::fmin(slide.seconds / 0.4f, 1.0f);
+    ctx.edit<SlideIn>([&](SlideIn& s) { s.seconds += ctx.dt(); });
+    const float t = std::fmin(ctx.resource<SlideIn>().seconds / 0.4f, 1.0f);
     const float x = -240.0f * std::pow(1.0f - t, 3.0f); // from -240 to 0, slowing down
     auto ui = ctx.ui_retained();
-    ui.set_layout(ctx.world().resource<SidePanel>().panel, u::fixed(240, 160).top(40).left(x));
+    ui.set_layout(ctx.resource<SidePanel>().panel, u::fixed(240, 160).top(40).left(x));
 }
 // ANCHOR_END: slide_in
 
@@ -1742,7 +1730,7 @@ static void the_panel_slides_in_from_the_left_and_stops_at_the_edge() {
         }, "measure")
         .headless_frames(true)
         .run_headless_scenario(ponko::input_scenario().duration(60), [](ponko::ctx& ctx) {
-            ctx.world().set_resource(SlideIn{0});
+            ctx.set_resource(SlideIn{0});
             build_side_panel(ctx);
         });
     check(run.report.passed() && left.size() >= 60, "slide_in: ran");
@@ -1768,7 +1756,7 @@ struct Dot { ponko::texture texture; };
 
 // A frame system. `screen` puts a sprite in window pixels, ignoring the camera.
 static void draw_minimap(ponko::ctx& ctx) {
-    const ponko::texture dot = ctx.world().resource<Dot>().texture; // a 1 x 1 white texture, made once in setup
+    const ponko::texture dot = ctx.resource<Dot>().texture; // a 1 x 1 white texture, made once in setup
     const ponko::vec2 window = ctx.window_size();
     auto screen = ponko::draw_defaults();
     screen.screen = true;
@@ -1797,7 +1785,7 @@ static void units_land_on_the_minimap_in_proportion_and_the_map_draws_in_a_frame
         .headless_frames(true)
         .run_headless_scenario(ponko::input_scenario().duration(3), [](ponko::ctx& ctx) {
             const std::uint8_t white[4] = {255, 255, 255, 255};
-            ctx.world().set_resource(Dot{ctx.create_texture(1, 1, white, 4)});
+            ctx.set_resource(Dot{ctx.create_texture(1, 1, white, 4)});
             ctx.world().spawn(ponko::transform_at({100, 100}), Marker{ponko::colors::red});
             ctx.world().spawn(ponko::transform_at({3000, 900}), Marker{ponko::colors::green});
         });
@@ -1809,16 +1797,16 @@ static void units_land_on_the_minimap_in_proportion_and_the_map_draws_in_a_frame
 // The player has a collider and a character2d. Runs before the physics step,
 // which moves it.
 static void platformer_controls(ponko::ctx& ctx) {
-    const float run = ctx.action_axis2(ctx.world().resource<Move>().id).x; // `move`, resolved once
+    const float run = ctx.action_axis2(ctx.resource<Move>().id).x; // `move`, resolved once
     const bool pressed = ctx.key_pressed(PONKO_KEY_SPACE), held = ctx.key_down(PONKO_KEY_SPACE);
     std::vector<ponko::entity> heroes;
     ctx.world().each([&](ponko::entity me, const Player&) { heroes.push_back(me); });
     for (const auto me : heroes) {
-        auto hero = ctx.world().get<ponko::character2d>(me);
-        hero.velocity.x = run * 200.0f;            // the step adds gravity to y
-        if (pressed) ponko::jump(hero, 450.0f);    // now, or when it lands in a moment
-        if (!held && hero.velocity.y < 0) hero.velocity.y *= 0.8f; // let go early: a short hop
-        ctx.world().set(me, hero);
+        ctx.edit<ponko::character2d>(me, [&](ponko::character2d& hero) {
+            hero.velocity.x = run * 200.0f;            // the step adds gravity to y
+            if (pressed) ponko::jump(hero, 450.0f);    // now, or when it lands in a moment
+            if (!held && hero.velocity.y < 0) hero.velocity.y *= 0.8f; // let go early: a short hop
+        });
     }
 }
 // ANCHOR_END: platformer
@@ -1965,7 +1953,7 @@ static void the_puddle_sheet_is_made_over_the_ground_and_asks_for_the_map() {
 // relative to the camera, which follows from behind and comes in front of walls.
 static void walk_and_follow(ponko::ctx& ctx, ponko::third_person_camera& rig) {
     const float dt = ctx.dt();
-    const ponko::vec2 stick = ctx.action_axis2(ctx.world().resource<Move>().id); // y is down: W is -1
+    const ponko::vec2 stick = ctx.action_axis2(ctx.resource<Move>().id); // y is down: W is -1
     ctx.world().each([&](ponko::entity me, const Hero&, ponko::transform3d& t) {
         const ponko::vec3 wish = rig.walk_direction(stick);
         t.position += wish * 5.0f * dt;
@@ -2063,9 +2051,7 @@ static void spawn_crabs(ponko::ctx& ctx) {
     ponko::rng random = ctx.random().stream(1);
     for (int i = 0; i < 3; ++i) {
         const ponko::entity crab = ctx.spawn_prefab("prefabs/crab.json", {100.0f + 80.0f * static_cast<float>(i), 200});
-        auto walker = ctx.world().get<Walker>(crab);
-        walker.heading = random.angle(); // this copy only
-        ctx.world().set(crab, walker);
+        ctx.edit<Walker>(crab, [&](Walker& w) { w.heading = random.angle(); }); // this copy only
     }
 }
 // ANCHOR_END: prefab
@@ -2090,10 +2076,10 @@ struct Stride {
 };
 
 static void footsteps(ponko::ctx& ctx) {
-    const ponko::sound step = ctx.world().resource<StepSound>().sound;
+    const ponko::sound step = ctx.resource<StepSound>().sound;
     ponko::rng random = ctx.random().stream(ctx.sim_tick());
     ctx.world().each([&](Stride& stride, const ponko::transform2d& t) {
-        stride.walked += ponko::length(t.position - stride.last);
+        stride.walked += ponko::distance(t.position, stride.last);
         stride.last = t.position;
         if (stride.walked < 40) return;
         stride.walked -= 40;
@@ -2109,7 +2095,7 @@ static void load_step_sound(ponko::ctx& ctx) {
     std::vector<float> thump(2000);
     for (std::size_t i = 0; i < thump.size(); ++i)
         thump[i] = std::sin(static_cast<float>(i) * 0.05f) * (1.0f - static_cast<float>(i) / 2000.0f);
-    ctx.world().set_resource(StepSound{ctx.create_sound(22050, thump.data(), thump.size())});
+    ctx.set_resource(StepSound{ctx.create_sound(22050, thump.data(), thump.size())});
 }
 // ANCHOR_END: footsteps
 
@@ -2283,7 +2269,7 @@ static void pick_up(ponko::ctx& ctx) {
     ctx.world().each([&](const Hero&, const ponko::transform2d& t) { hero = t.position; });
     std::vector<std::pair<ponko::entity, Loot*>> near; // one loop over the world at a time: add() has its own
     ctx.world().each([&](ponko::entity e, Loot& loot, const ponko::transform2d& t) {
-        if (hero && ponko::length(t.position - *hero) < 20) near.push_back({e, &loot});
+        if (hero && ponko::distance(t.position, *hero) < 20) near.push_back({e, &loot});
     });
     for (const auto& [e, loot] : near) {
         loot->count = add(ctx, loot->item, loot->count);
@@ -2319,7 +2305,7 @@ static void use_things(ponko::ctx& ctx) {
     for (const auto& [by, thing] : ctx.used()) {
         const bool met = has(ctx, met_smith);
         if (ctx.world().has<Smith>(thing)) {
-            ctx.world().set_resource(Speech{met ? "Still here?" : "The gate? Slimes sit on it."});
+            ctx.set_resource(Speech{met ? "Still here?" : "The gate? Slimes sit on it."});
             set(ctx, met_smith);
         } else if (ctx.world().has<Gate>(thing) && met && take(ctx, "key", 1)) {
             set(ctx, gate_open);
@@ -2479,7 +2465,7 @@ static void a_key_a_step_and_a_flag_come_back_from_a_save() {
         if (now++ % 20 != 19) return;
         std::uint32_t step = 9, kills = 9;
         ctx.world().each([&](const Progress& at) { step = at.step; kills = at.kills; });
-        seen.push_back(std::to_string(step) + "." + std::to_string(kills) + " " + ctx.world().resource<Speech>().text);
+        seen.push_back(std::to_string(step) + "." + std::to_string(kills) + " " + ctx.resource<Speech>().text);
         switch (seen.size()) {
             case 1: walk(ctx, 600); break;       // the gate stays shut
             case 2: ctx.send(Died{"slime"}); break; // before its step: it doesn't count

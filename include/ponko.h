@@ -7669,7 +7669,8 @@ enum PonkoStatus ponko_tilemap_autotile(struct PonkoWorld *world,
                                         const uint16_t *frames,
                                         size_t frames_len,
                                         bool outside_filled,
-                                        const bool *filled);
+                                        const bool *filled,
+                                        size_t filled_len);
 
 enum PonkoStatus ponko_tilemap_paint_autotile(struct PonkoWorld *world,
                                               uint64_t entity,
