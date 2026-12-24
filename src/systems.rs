@@ -176,7 +176,8 @@ pub fn update_camera_rigs(ctx: &mut Ctx) {
 /// Draws every 2D [`ParticleEmitter`](crate::d2::ParticleEmitter)'s
 /// particles as sprites, at the emitter's `z` with its blend mode and
 /// material. [`Game`](crate::game::Game) runs it every frame after
-/// [`draw_sprites`] ([`Systems::DRAW_PARTICLES`](crate::game::Systems::DRAW_PARTICLES)).
+/// [`draw_sprites`] ([`Systems::DRAW_PARTICLES`](crate::game::Systems::DRAW_PARTICLES)),
+/// and leaves out what no camera sees, as that does.
 pub fn draw_particles(ctx: &mut Ctx) {
     ctx.draw_particles2d();
 }

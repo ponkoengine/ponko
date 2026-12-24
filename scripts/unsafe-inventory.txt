@@ -27,7 +27,9 @@ crates/ponko_base/src/alloc_count.rs | CountingAllocator::realloc | crates/ponko
 # Sprites written into the draw list from many threads.
 src/ctx.rs | Ctx::draw_world_sprites | src/ctx.rs::many_sprites_are_queued_once_each_from_many_threads | miri
 src/ctx.rs | Ctx::draw_styled_sprites | src/ctx.rs::many_sprites_are_queued_once_each_from_many_threads | miri
+src/render/batch.rs | DrawList::close_gaps | src/render/batch.rs::slots_left_out_leave_no_gap_and_take_their_entities_along | miri
 src/render/batch.rs | DrawList::extend | src/render/batch.rs::extend_fills_from_many_threads | miri
+src/render/batch.rs | Slots::leave_out | src/render/batch.rs::slots_left_out_leave_no_gap_and_take_their_entities_along | miri
 src/render/batch.rs | Slots::write | src/render/batch.rs::extend_fills_from_many_threads | miri
 src/render/batch.rs | Slots::write_styled | src/render/batch.rs::styled_writes_from_many_threads_keep_their_looks | miri
 src/render/batch.rs | impl Send for Slots | src/render/batch.rs::extend_fills_from_many_threads | miri
