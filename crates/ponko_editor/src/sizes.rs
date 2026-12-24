@@ -66,10 +66,6 @@ impl Size {
         })
     }
 
-    pub fn text(&self) -> String {
-        text(self.own, self.solid)
-    }
-
     /// How many sides it has.
     pub fn sides(&self) -> usize {
         if self.solid { 3 } else { 2 }
@@ -169,12 +165,17 @@ pub fn resize(level: &mut Level, catalog: &Catalog, key: u64, label: String, to:
             };
             for (i, side) in scale.iter_mut().enumerate().take(size.sides()) {
                 if let (Some(by), Some(now)) = (by[i], side.as_f64()) {
-                    *side = crate::json::num((now * f64::from(by)) as f32);
+                    *side = crate::json::num(neat(now * f64::from(by)));
                 }
             }
             components::write(tx, *id, name, value, false);
         }
     });
+}
+
+/// `v` with six digits, so that the scale reads 3.75 and not 3.7500002.
+fn neat(v: f64) -> f32 {
+    format!("{v:.5e}").parse().unwrap_or(v as f32)
 }
 
 /// By how much the scale has to change along each side.
@@ -206,4 +207,37 @@ pub fn make_tall(level: &mut Level, catalog: &Catalog, ids: &[Id]) {
     let label = format!("Resize {}", entities::describe(&level.doc, ids));
     resize(level, catalog, 0, label, &to);
     level.doc.seal();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::document::Entity;
+    use serde_json::json;
+
+    #[test]
+    fn a_platform_gets_exactly_as_wide_as_was_typed() {
+        let mut doc = Document::new();
+        // Turned over, and changed since it was measured at a scale of 5.
+        let scale = json!({ "Transform2D": { "scale": [-6.25, 0.3] } });
+        let id = doc.edit("Add", |tx| tx.spawn(Entity::new(scale)));
+        let size = Size {
+            solid: false,
+            own: vec3(640.0, 38.4, 0.0),
+            around: vec3(640.0, 38.4, 0.0),
+            scale: vec3(5.0, 0.3, 1.0),
+        };
+        let by = factors(&doc, id, &size, &[Some(480.0), None, None]).unwrap();
+        assert_eq!((neat(-6.25 * f64::from(by[0].unwrap())), by[1]), (-3.75, None));
+        let flat = Size {
+            own: Vec3::ZERO,
+            ..size
+        };
+        assert_eq!(
+            factors(&doc, id, &flat, &[Some(1.0); 3]),
+            Some([None; 3]),
+            "nothing to scale"
+        );
+        assert_eq!(text(vec3(2.0, 0.3, 4.0), true), "2 × 0.3 × 4 m");
+    }
 }

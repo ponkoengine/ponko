@@ -8,7 +8,7 @@ use ponko::prelude::*;
 use super::gizmo::Ray;
 use super::{Tool, ToolDef, View, handles, pick};
 use crate::fields::number::short;
-use crate::{icons, placing};
+use crate::icons;
 
 inventory::submit! {
     ToolDef {
@@ -178,7 +178,12 @@ impl Tool for Ruler {
         }
         match self.line.filter(|(.., of)| *of == solid) {
             Some((from, to, _)) => Self::draw(view, from, to),
-            None => placing::note(view, "Drag from one point to another to measure", true),
+            // Beside the pointer: on top of the view are the buttons.
+            None => {
+                if let Some(at) = view.response.hover_pos().map(|at| view.local(at)) {
+                    handles::readout(view, at, "Drag to another point to measure", None);
+                }
+            }
         }
         if !self.drags && view.response.hovered() {
             view.ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
