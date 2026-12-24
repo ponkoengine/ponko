@@ -450,7 +450,7 @@ impl AssetEditor for Model {
         {
             let at = crate::transform::read_3d(at).position + Vec3::Y * 0.2;
             if let Some(at) = view::project(shown.scene.stage.lens(), at) {
-                let at = rect.min + vec2(at.x, at.y);
+                let at = rect.min + vec2(at.x, at.y.max(16.0));
                 let painter = ui.painter().with_clip_rect(rect);
                 painter.text(
                     at,

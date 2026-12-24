@@ -690,9 +690,11 @@ fn progress(ui: &mut Ui, editor: &mut Editor) {
             }
         });
         ui.add_space(10.0);
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+        let room = egui::vec2(ui.available_width(), crate::theme::space::ROW + 4.0);
+        let layout = egui::Layout::right_to_left(egui::Align::Center);
+        ui.allocate_ui_with_layout(room, layout, |ui| {
             closes = widgets::main_button(ui, "", "Close").clicked();
-            if ui.button("Copy the List").clicked() {
+            if widgets::button(ui, icons::COPY, "Copy the list").clicked() {
                 ui.ctx().copy_text(failed.join("\n"));
             }
         });
