@@ -694,7 +694,7 @@ impl Ctx {
 
     /// The cells noted since [`log_level_tiles`](Self::log_level_tiles), with
     /// their layers' names.
-    pub(crate) fn changed_level_tiles(&self, root: Entity) -> Vec<(String, [i32; 2], Option<LevelTile>)> {
+    pub(crate) fn changed_level_tiles(&self, root: Entity) -> ChangedTiles {
         let Some(cells) = self.level_cells(root) else {
             return Vec::new();
         };
@@ -712,7 +712,7 @@ impl Ctx {
 
     /// Puts `tiles` back that [`changed_level_tiles`](Self::changed_level_tiles)
     /// gave.
-    pub(crate) fn bring_level_tiles(&mut self, root: Entity, tiles: &[(String, [i32; 2], Option<LevelTile>)]) {
+    pub(crate) fn bring_level_tiles(&mut self, root: Entity, tiles: &ChangedTiles) {
         for layer in tiles.chunk_by(|a, b| a.0 == b.0) {
             if let Some(index) = self.level_layer(root, &layer[0].0) {
                 let cells: Vec<_> = layer
@@ -798,6 +798,9 @@ impl Ctx {
     }
 }
 
+/// The cells of a level that aren't as its file has them: layer, cell, tile.
+pub(crate) type ChangedTiles = Vec<(String, [i32; 2], Option<LevelTile>)>;
+
 /// A map that a [`TileMapFile`] had spawned.
 struct PlacedMap {
     file: TileMapFile,
@@ -807,13 +810,39 @@ struct PlacedMap {
     failed: Option<(f64, String)>,
 }
 
-/// The maps of the entities with a [`TileMapFile`].
+/// The maps of the entities with a [`TileMapFile`], and the cells that maps
+/// get back once they are there ([`Ctx::enter_level`]).
 #[derive(Default)]
-pub(crate) struct PlacedMaps(HashMap<Entity, PlacedMap>);
+pub(crate) struct PlacedMaps(HashMap<Entity, PlacedMap>, Vec<(Entity, ChangedTiles)>);
 
 /// The world was replaced by another: its maps went with it.
 pub(crate) fn forget_maps(ctx: &mut Ctx) {
-    ctx.placed_maps.0.clear();
+    ctx.placed_maps = PlacedMaps::default();
+}
+
+/// The cells of the map of `e` that aren't as in its file.
+pub(crate) fn changed_map_tiles(ctx: &Ctx, e: Entity) -> ChangedTiles {
+    match ctx.placed_maps.1.iter().find(|(of, _)| *of == e) {
+        Some((_, tiles)) => tiles.clone(),
+        None => ctx.changed_level_tiles(e),
+    }
+}
+
+/// The map of `e` gets these cells as soon as it is there.
+pub(crate) fn expect_map_tiles(ctx: &mut Ctx, e: Entity, tiles: &ChangedTiles) {
+    ctx.placed_maps.1.retain(|(of, _)| *of != e);
+    ctx.placed_maps.1.push((e, tiles.clone()));
+}
+
+/// Gives the maps that are there now the cells they wait for.
+fn bring_expected_tiles(ctx: &mut Ctx) {
+    for (e, tiles) in std::mem::take(&mut ctx.placed_maps.1) {
+        if ctx.world.get::<LevelRoot>(e).is_some() {
+            ctx.bring_level_tiles(e, &tiles);
+        } else if ctx.world.get::<TileMapFile>(e).is_some() {
+            ctx.placed_maps.1.push((e, tiles));
+        }
+    }
 }
 
 /// The step that keeps maps with their entities, run at the start of every
@@ -860,6 +889,7 @@ pub(crate) fn follow_maps(ctx: &mut Ctx) {
                 map.entities.clone_from(&root.entities);
             }
         }
+        bring_expected_tiles(ctx);
         return;
     }
     let mut gone: Vec<Entity> = ctx.placed_maps.0.keys().copied().collect();
@@ -909,7 +939,9 @@ pub(crate) fn follow_maps(ctx: &mut Ctx) {
                 failed,
             },
         );
+        ctx.log_level_tiles(e);
     }
+    bring_expected_tiles(ctx);
 }
 
 // Made again from the entity's [`TileMapFile`]: a save needn't have them.

@@ -679,7 +679,7 @@ ctx.level_memory().forget("rooms/crypt.tmx"); // it starts over; forget_all() fo
 |---|---|
 | objects that are gone, by the id the file gives them | what the file has and nobody changed: change the level in its editor and players see it |
 | reflected components that aren't as the file made them | components without `Serialize` and `Deserialize` |
-| tiles changed with `set_level_tile` | tiles written into the `TileMap` directly |
+| tiles changed with `set_level_tile` or `paint_level_terrain`, also of a [map in a level file](#a-map-in-a-level-file) | tiles written into the `TileMap` directly |
 | what has `BelongsToLevel(room)`, also in an LDtk or glTF level | what else the game spawned: it stays in the world when the room goes |
 
 Take `BelongsToLevel` off an object to carry it out: it is gone in its room
@@ -836,8 +836,9 @@ ctx.world.spawn((d2::Transform::at(vec2(0.0, 0.0)), TileMapFile::new("maps/meado
 # }
 ```
 
-A world save holds only that entity, not the tiles. Neither of the two is in
-the C API yet.
+A world save holds only that entity, not the tiles; in a level that was
+[entered](#levels-that-remember) the changed tiles are remembered and saved.
+Neither of the two is in the C API yet.
 
 ## Autotiling and colliders for maps built in code
 
