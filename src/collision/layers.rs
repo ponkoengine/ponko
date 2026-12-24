@@ -200,9 +200,6 @@ fn id_in(groups: CollisionGroups) -> Option<u32> {
 }
 
 impl CollisionLayer {
-    /// What serde calls it.
-    pub(crate) const NAME: &str = crate::schema::LAYER_TYPE;
-
     fn numbered(id: u32) -> Self {
         Self(if id == DEFAULT_ID {
             CollisionGroups::ALL
