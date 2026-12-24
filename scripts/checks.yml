@@ -995,7 +995,7 @@ jobs:
         run: |
           cargo test -p ponko_net --no-fail-fast --features steam --lib
           cargo test -p ponko --no-fail-fast --features steam --lib steam::tests
-          cargo test -p ponko --no-fail-fast --features steam --test steam_services
+          cargo test -p ponko --no-fail-fast --features steam --test steam_services --test onscreen_keyboard
           cargo test -p ponko_ffi --no-fail-fast --features steam --test steam_messages --test steam_services
       # Experimental DLSS: off Windows it builds without the SDK and answers
       # "Windows only". On Windows it needs PONKO_DLSS_SDK (the developer's

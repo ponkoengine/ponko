@@ -48,8 +48,10 @@ fn play(language: &'static str, steps: Vec<Step>, check: impl FnOnce(&mut Ctx, F
                 Some(Step::Key(name)) => {
                     let key = key(ctx, name);
                     assert!(ctx.ui.set_focus(key), "{name} can't have the focus");
-                    ctx.input.feed(InputEvent::GamepadButton(pad(), GamepadButton::South, true));
-                    ctx.input.feed(InputEvent::GamepadButton(pad(), GamepadButton::South, false));
+                    ctx.input
+                        .feed(InputEvent::GamepadButton(pad(), GamepadButton::South, true));
+                    ctx.input
+                        .feed(InputEvent::GamepadButton(pad(), GamepadButton::South, false));
                 }
                 Some(Step::Do(act)) => act(ctx, form),
                 None => {
@@ -67,7 +69,11 @@ fn play(language: &'static str, steps: Vec<Step>, check: impl FnOnce(&mut Ctx, F
             let ui = &mut ctx.ui;
             let root = ui.root().layout(UiLayout::fill().padding(20.0)).id();
             ui.panel(root).layout(UiLayout::row(400.0));
-            let name = ui.text_input(root).layout(UiLayout::fixed(300.0, 36.0)).max_length(8).id();
+            let name = ui
+                .text_input(root)
+                .layout(UiLayout::fixed(300.0, 36.0))
+                .max_length(8)
+                .id();
             let age = ui.number_field(root, 0.0).id();
             ui.set_number_range(age, 0.0, 120.0, 1.0);
             ui.push_modeless(root);
@@ -110,7 +116,10 @@ fn a_name_is_typed_with_a_controller_alone() {
             let covered = ctx.window.keyboard_inset();
             let field = ctx.ui.rect(form.name).expect("it is laid out");
             assert!(covered > 100.0, "{covered}");
-            assert!(field.max.y < WINDOW.1 as f32 - covered && field.min.y >= 0.0, "{field:?}");
+            assert!(
+                field.max.y < WINDOW.1 as f32 - covered && field.min.y >= 0.0,
+                "{field:?}"
+            );
         }),
         // An empty field starts with a capital.
         Key("A"),
@@ -127,7 +136,11 @@ fn a_name_is_typed_with_a_controller_alone() {
         assert_eq!(ctx.ui.text(form.name), Some("Ann B"));
         assert_eq!(told(ctx, UiEvent::Submitted(form.name)), 1);
         assert_eq!(told(ctx, UiEvent::Changed(form.name)), 7);
-        assert_eq!(ctx.world.resource::<Told>().0.len(), 8, "its own keys tell the game nothing");
+        assert_eq!(
+            ctx.world.resource::<Told>().0.len(),
+            8,
+            "its own keys tell the game nothing"
+        );
         assert_eq!(ctx.ui.onscreen_keyboard_field(), None);
         assert_eq!(ctx.ui.focus(), Some(form.name));
         assert_eq!(ctx.window.keyboard_inset(), 0.0);
@@ -152,9 +165,13 @@ fn it_has_the_letters_of_the_language_and_east_closes_it() {
         assert_eq!(ctx.ui.onscreen_keyboard_field(), None);
         assert!(ctx.ui.top_screen().is_some(), "only the keyboard closed");
     });
-    play("ru", vec![Pad(South), Key("Ж"), Key("ABC"), Key("q"), Pad(Start)], |ctx, form| {
-        assert_eq!(ctx.ui.text(form.name), Some("Жq"));
-    });
+    play(
+        "ru",
+        vec![Pad(South), Key("Ж"), Key("ABC"), Key("q"), Pad(Start)],
+        |ctx, form| {
+            assert_eq!(ctx.ui.text(form.name), Some("Жq"));
+        },
+    );
 }
 
 #[test]
@@ -178,9 +195,13 @@ fn a_held_key_offers_its_accents() {
         Key("e"),
         Pad(Start),
     ];
-    play("en", steps.into_iter().chain(wait).chain(then).collect(), |ctx, form| {
-        assert_eq!(ctx.ui.text(form.name), Some("Rée"));
-    });
+    play(
+        "en",
+        steps.into_iter().chain(wait).chain(then).collect(),
+        |ctx, form| {
+            assert_eq!(ctx.ui.text(form.name), Some("Rée"));
+        },
+    );
 }
 
 #[test]
@@ -190,7 +211,15 @@ fn a_number_field_gets_digits() {
             ctx.ui.set_focus(form.age);
         }),
         Pad(South),
-        Do(|ctx, _| assert!(!ctx.ui.accessibility_tree().nodes().iter().any(|n| n.name == "a" || n.name == "-"))),
+        Do(|ctx, _| {
+            assert!(
+                !ctx.ui
+                    .accessibility_tree()
+                    .nodes()
+                    .iter()
+                    .any(|n| n.name == "a" || n.name == "-")
+            )
+        }),
         Key("4"),
         Key("2"),
         Pad(Start),
@@ -219,4 +248,36 @@ fn never_leaves_the_field_to_the_game_and_real_keys_close_it() {
         assert_eq!(ctx.ui.text(form.name), Some("Hi"));
         assert_eq!(ctx.ui.onscreen_keyboard_field(), None);
     });
+}
+
+/// On a Deck a controller that confirms a text field gets Steam's keyboard,
+/// and the engine's own stays away; elsewhere it is the other way round.
+#[cfg(feature = "steam")]
+#[test]
+fn a_deck_opens_steams_keyboard_for_a_text_field() {
+    for deck in [true, false] {
+        let (steam, fake) = ponko::steam::Steam::fake();
+        fake.set_steam_deck(deck);
+        let pad = pad();
+        Game::new("deck", 1280, 800)
+            .headless_frames(true)
+            .system(move |ctx: &mut Ctx| {
+                if ctx.time.frame() == 2 {
+                    ctx.input
+                        .feed(InputEvent::GamepadButton(pad, GamepadButton::South, true));
+                }
+                if ctx.time.frame() == 5 {
+                    assert_eq!(ctx.ui.onscreen_keyboard_field().is_some(), !deck);
+                }
+            })
+            .run_headless_with(6, move |ctx| {
+                let root = ctx.ui.root().layout(UiLayout::fill()).id();
+                let name = ctx.ui.text_input(root).layout(UiLayout::fixed(300.0, 40.0)).id();
+                ctx.ui.push_modeless(root);
+                ctx.ui.set_focus(name);
+                ctx.input.feed(InputEvent::GamepadConnected(pad));
+                ctx.world.insert_resource(steam);
+            });
+        assert_eq!(fake.keyboard_open(), deck);
+    }
 }

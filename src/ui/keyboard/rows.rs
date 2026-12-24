@@ -165,6 +165,9 @@ mod tests {
     fn a_capital_is_one_letter() {
         assert_eq!(capital('ä', "de"), 'Ä');
         assert_eq!(capital('ß', "de"), 'ß');
-        assert_eq!((capital('i', "tr"), capital('ı', "tr"), capital('i', "en")), ('İ', 'I', 'I'));
+        assert_eq!(
+            (capital('i', "tr"), capital('ı', "tr"), capital('i', "en")),
+            ('İ', 'I', 'I')
+        );
     }
 }

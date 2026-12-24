@@ -358,36 +358,3 @@ fn the_guide_game_syncs_saves_tracks_the_overlay_and_unlocks() {
     assert_eq!(fake.rich_presence("status").as_deref(), Some("Level 3"));
     let _ = std::fs::remove_dir_all(dir);
 }
-
-/// On a Deck a controller that confirms a text field gets Steam's keyboard,
-/// and the engine's own stays away; elsewhere it is the other way round.
-#[test]
-fn a_deck_opens_steams_keyboard_for_a_text_field() {
-    use ponko::actions::InputEvent;
-    use ponko::input::{Gamepad, GamepadButton};
-    for deck in [true, false] {
-        let (steam, fake) = Steam::fake();
-        fake.set_steam_deck(deck);
-        let pad = Gamepad::from_slot(0).expect("the first slot");
-        Game::new("deck", 1280, 800)
-            .headless_frames(true)
-            .system(move |ctx: &mut Ctx| {
-                if ctx.time.frame() == 2 {
-                    ctx.input
-                        .feed(InputEvent::GamepadButton(pad, GamepadButton::South, true));
-                }
-                if ctx.time.frame() == 5 {
-                    assert_eq!(ctx.ui.onscreen_keyboard_field().is_some(), !deck);
-                }
-            })
-            .run_headless_with(6, move |ctx| {
-                let root = ctx.ui.root().layout(UiLayout::fill()).id();
-                let name = ctx.ui.text_input(root).layout(UiLayout::fixed(300.0, 40.0)).id();
-                ctx.ui.push_modeless(root);
-                ctx.ui.set_focus(name);
-                ctx.input.feed(InputEvent::GamepadConnected(pad));
-                ctx.world.insert_resource(steam);
-            });
-        assert_eq!(fake.keyboard_open(), deck);
-    }
-}

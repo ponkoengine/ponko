@@ -11,7 +11,6 @@ mod rows;
 use glam::{Vec2, vec2};
 
 use super::{Ui, UiEvent, UiId, UiInput, UiLayout, UiPaint, UiWidget};
-use crate::camera::Rect;
 use crate::color::Color;
 use crate::ctx::Ctx;
 use crate::input::{GamepadButton, Glyph, Key, MouseButton};
@@ -99,6 +98,9 @@ struct Strip {
 #[derive(Debug)]
 pub(crate) struct Board {
     root: UiId,
+    /// The strip across the window that the keys lie on: it hides what the
+    /// lifted screen leaves empty.
+    back: UiId,
     card: UiId,
     keys: Vec<(UiId, Act)>,
     /// A number field's keyboard: digits alone.
@@ -267,13 +269,16 @@ impl Ui {
     }
 }
 
-/// `color`, darker, for a card whose keys have the panels' colour.
-fn darker(color: Color) -> Color {
+/// The colour of the card under the keys: the panels', darker, so that it is
+/// told from the menu above, which doesn't show through.
+fn card_color(panel: Color) -> Color {
+    let light = panel.r * 0.3 + panel.g * 0.6 + panel.b * 0.1 > 0.5;
+    let by = if light { 0.86 } else { 0.5 };
     Color {
-        r: color.r * 0.55,
-        g: color.g * 0.55,
-        b: color.b * 0.55,
-        a: color.a.max(0.96),
+        r: panel.r * by,
+        g: panel.g * by,
+        b: panel.b * by,
+        a: 1.0,
     }
 }
 
@@ -359,7 +364,7 @@ impl Ctx {
                 Some(UiWidget::NumberField) => SteamTextMode::Numeric,
                 _ => SteamTextMode::SingleLine,
             };
-            let pixels = self.window.scale_factor() as f32;
+            let pixels = self.gfx.scale_factor;
             let r = self.ui.rect(field).unwrap_or_default();
             let (at, size) = (r.min * pixels, r.size() * pixels);
             if steam.show_floating_keyboard(mode, at.x as i32, at.y as i32, size.x as i32, size.y as i32) {
@@ -412,20 +417,16 @@ impl Ctx {
             .root()
             .layout(UiLayout::fill().mirrored(false))
             .paint(clear)
-            .inside_safe_area()
             .name("ui.keyboard")
             .id();
-        let theme = ui.theme();
-        let background = if theme.control == theme.panel {
-            darker(theme.panel)
-        } else {
-            theme.panel
-        };
-        let card = ui.panel(root).background(background).id();
+        let color = card_color(ui.theme().panel);
+        let back = ui.panel(root).paint(clear).background(color).id();
+        let card = ui.panel(back).paint(clear).id();
         ui.push_modeless(root);
         ui.typing.field = Some(field);
         self.ui_state.keyboard = Some(Box::new(Board {
             root,
+            back,
             card,
             keys: Vec::new(),
             digits,
@@ -495,11 +496,17 @@ impl Ctx {
         );
         let step = key + Vec2::splat(GAP);
         let size = vec2(columns * step.x - GAP, rows * step.y - GAP) + Vec2::splat(2.0 * PADDING);
-        self.ui.set_layout(
-            board.card,
-            UiLayout::fixed(size.x, size.y).pin(super::UiPin::Bottom).mirrored(false),
-        );
-        board.height = size.y * scale + (self.ui.viewport.y - self.window.safe_area().max.y).max(0.0);
+        // The keys stay in the safe area; the strip goes to the edges.
+        let area = self.window.safe_area();
+        let under = (self.ui.viewport.y - area.max.y).max(0.0);
+        board.height = size.y * scale + under;
+        let aside = (area.center().x - self.ui.viewport.x * 0.5) / scale;
+        let strip = UiLayout::fixed(whole.x, board.height / scale).padding(0.0);
+        self.ui.set_layout(board.back, strip.pin(super::UiPin::Bottom));
+        let keys = UiLayout::fixed(size.x, size.y)
+            .pin(super::UiPin::Top)
+            .offset(aside, 0.0);
+        self.ui.set_layout(board.card, keys.mirrored(false));
         let text_size = (key.y * 0.46).min(key.x * 0.62).min(22.0);
         // A word is as wide as one and a half keys allow.
         let word_size = text_size.min(key.x * 0.3).max(9.0);
@@ -541,15 +548,16 @@ impl Ctx {
                     .offset(x, PADDING + y as f32 * step.y)
                     .mirrored(false);
                 x += keys * step.x;
-                let made = self
-                    .ui
-                    .button(board.card, &text)
-                    .layout(layout)
-                    .size(if letter { text_size } else { word_size });
+                let made =
+                    self.ui
+                        .button(board.card, &text)
+                        .layout(layout)
+                        .size(if letter { text_size } else { word_size });
                 let made = if act == Act::Done { made.primary() } else { made };
                 let id = made.id();
                 if let Some(picture) = button {
-                    let shown = format!("[img={picture} alt=\"\"] {}", text.replace('[', "[["));
+                    let (side, text) = (word_size * 1.5, text.replace('[', "[["));
+                    let shown = format!("[size={side}][img={picture} alt=\"\"][/size] {text}");
                     self.ui.set_rich(id, true);
                     self.ui.set_text(id, shown);
                     self.ui.set_accessible_name(id, &text);
@@ -565,7 +573,7 @@ impl Ctx {
         // The focus stays on its key; a new keyboard starts in its middle.
         let first = had.unwrap_or(match board.keys.len() {
             _ if board.digits => Act::Type('5'),
-            _ => board.keys[board.keys.len() / 2 - 2].1,
+            _ => plan[2][plan[2].len() / 2].0,
         });
         let to = board.keys.iter().find(|k| k.1 == first).or(board.keys.last());
         if let Some(&(id, _)) = to {
@@ -677,6 +685,15 @@ impl Ctx {
         }
     }
 
+    /// Takes a letter away. The first of a text is a capital again.
+    fn delete_letter(&mut self, board: &mut Board, field: UiId) {
+        self.ui.type_text(field, "", true);
+        if board.shift == Shift::Off && self.ui.text(field) == Some("") {
+            board.shift = Shift::Once;
+            self.show_shift(board);
+        }
+    }
+
     /// Does what a key does; false when the player is done.
     fn press_key(&mut self, board: &mut Board, field: UiId, act: Act) -> bool {
         match act {
@@ -703,7 +720,7 @@ impl Ctx {
             Act::Space => self.ui.type_text(field, " ", false),
             Act::Left => self.ui.step_caret(field, -1.0),
             Act::Right => self.ui.step_caret(field, 1.0),
-            Act::Delete => self.ui.type_text(field, "", true),
+            Act::Delete => self.delete_letter(board, field),
             Act::Done => {
                 self.leave_keyboard(board);
                 self.ui.typing.quiet().confirm_asks = false;
@@ -724,13 +741,13 @@ impl Ctx {
         }
         if pressed(self, GamepadButton::West) {
             board.deleting = 0.0;
-            self.ui.type_text(field, "", true);
+            self.delete_letter(board, field);
         } else if pads.iter().any(|&p| self.input.gamepad_down(p, GamepadButton::West)) {
             let before = board.deleting;
             board.deleting += self.ui.widgets.dt;
             let steps = |t: f32| ((t - self.ui.navigation().repeat_delay) / REPEAT).ceil().max(0.0);
             if steps(board.deleting) > steps(before) {
-                self.ui.type_text(field, "", true);
+                self.delete_letter(board, field);
             }
         }
         if pressed(self, GamepadButton::North) && !board.digits {
@@ -746,7 +763,11 @@ impl Ctx {
         }
         let confirm = self.ui.navigation().confirm;
         let confirms = self.input.key_down(Key::Enter)
-            || self.input.gamepads().iter().any(|&p| self.input.gamepad_down(p, confirm));
+            || self
+                .input
+                .gamepads()
+                .iter()
+                .any(|&p| self.input.gamepad_down(p, confirm));
         let pointed = self.ui.pressed.filter(|_| self.input.mouse_down(MouseButton::Left));
         let held = match (board.held, pointed) {
             (Some((id, for_, true)), None) if confirms => Some((id, for_, true)),
@@ -755,7 +776,9 @@ impl Ctx {
             _ => None,
         };
         board.held = held;
-        let Some((id, time, typed)) = &mut board.held else { return };
+        let Some((id, time, typed)) = &mut board.held else {
+            return;
+        };
         *time += self.ui.widgets.dt;
         if *time < HOLD {
             return;
@@ -784,7 +807,7 @@ impl Ctx {
         let paint = self.ui.paint(over).unwrap_or_default();
         let ui = &mut self.ui;
         let theme = ui.theme();
-        let (background, border) = (darker(theme.panel), theme.accent);
+        let (background, border) = (card_color(theme.panel), theme.accent);
         let clear = UiPaint {
             background: Color::TRANSPARENT,
             border_width: 0.0,
@@ -795,6 +818,7 @@ impl Ctx {
             .layout(UiLayout::fill().mirrored(false))
             .paint(clear)
             .inside_safe_area()
+            .name("ui.keyboard.accents")
             .id();
         let card = ui
             .panel(root)

@@ -3627,13 +3627,7 @@ impl Ui {
     }
     /// Applies this frame's editing to text input `id`. With
     /// `ime_keys`, a composition owns the keys: only committed text goes in.
-    pub(super) fn edit(
-        &mut self,
-        id: UiId,
-        input: &UiInput,
-        steps: super::navigation::KeySteps,
-        ime_keys: bool,
-    ) {
+    pub(super) fn edit(&mut self, id: UiId, input: &UiInput, steps: super::navigation::KeySteps, ime_keys: bool) {
         let moves = input.select_all || input.home || input.end || steps.direction.x != 0.0;
         if !(moves || steps.backspace || steps.delete) && input.text.is_empty() {
             return;
