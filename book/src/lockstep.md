@@ -119,9 +119,10 @@ Lockstep only works if the simulation really is deterministic. The rules:
 - **No outside state**: no wall clock, no `HashMap` iteration order, no
   thread-dependent results. Use `ctx.random()` for randomness;
   `par_for_each` and the spatial grid are deterministic.
-- **Physics across platforms**: rapier gives the same result on the same
-  platform. Players on different OSes or CPUs need the
-  `physics-determinism` feature.
+- **Across platforms**: players on different systems or processors need the
+  `physics-determinism` feature. It covers physics and the engine's own
+  systems around it, and vectors in your code, but not `f32::sin` and its
+  like: [the list](determinism.md#between-a-mac-and-a-pc).
 
 When something slips through, Ponko tells you. Every `checksum_every`
 ticks (default 60) the peers compare a hash of every

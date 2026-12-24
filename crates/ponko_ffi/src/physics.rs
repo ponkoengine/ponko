@@ -147,6 +147,11 @@ pub struct PonkoCharacter2D {
     pub wall: f32,
     /// What it stands on, if `on_ground`.
     pub ground: u64,
+    /// The direction the ground faces there, if `on_ground`.
+    pub ground_normal: PonkoVec2,
+    /// What the ground is made of there (`ponko_surface_name`), 0 if nobody
+    /// said.
+    pub ground_surface: u32,
     /// How fast what it stands on moves.
     pub ground_velocity: PonkoVec2,
     /// Seconds left to jump after leaving the ground; the step counts it.
@@ -779,7 +784,11 @@ mod imp {
                 landed: c.landed,
                 jumped: c.jumped,
                 wall: c.wall,
-                ground: c.on_ground.then(|| Entity::from_bits(c.ground)),
+                ground: c.on_ground.then(|| ponko::d2::Ground {
+                    entity: Entity::from_bits(c.ground),
+                    normal: Vec2::new(c.ground_normal.x, c.ground_normal.y),
+                    surface: ponko::collision::SurfaceId::from_raw(c.ground_surface),
+                }),
                 ground_velocity: Vec2::new(c.ground_velocity.x, c.ground_velocity.y),
                 coyote_left: c.coyote_left,
                 jump_speed: c.jump_speed,
@@ -802,7 +811,9 @@ mod imp {
                 jumped: self.jumped,
                 on_ground: self.ground.is_some(),
                 wall: self.wall,
-                ground: self.ground.map_or(0, Entity::to_bits),
+                ground: self.ground.map_or(0, |g| g.entity.to_bits()),
+                ground_normal: to_c(self.ground.map_or(Vec2::ZERO, |g| g.normal)),
+                ground_surface: self.ground.map_or(0, |g| g.surface.to_raw()),
                 ground_velocity: to_c(self.ground_velocity),
                 coyote_left: self.coyote_left,
                 jump_speed: self.jump_speed,

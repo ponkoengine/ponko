@@ -81,8 +81,9 @@ dimensions, and `overlap_circle` (2D) or `overlap_sphere` (3D) with
 `(center, radius, filter, &mut hits)`, named like `Collider::circle`,
 `Collider::sphere` and the other 3D shape queries (`overlap_box`,
 `cast_sphere`). Filters default to solid colliders, can include sensors,
-and can exclude an entity. Both `Hit` types carry `entity`, `point`, `normal`
-and `distance`; vectors have the matching dimension. `apply_impulse` and `mass`
+and look through up to eight entities. Both `Hit` types carry `entity`, `point`, `normal`
+and `distance`, and `ctx.surface(&hit)` takes both; vectors have the matching
+dimension. `apply_impulse` and `mass`
 share the same convention.
 
 `Ctx::spawn_prefab(path, placement)` also accepts a `Vec3` or `d3::Transform`.

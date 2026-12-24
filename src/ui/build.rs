@@ -530,7 +530,7 @@ pub struct UiTheme {
     /// assert_ne!(theme.border, theme.accent);
     /// ```
     pub border: Color,
-    /// Text and image tint.
+    /// The color of text.
     /// ```
     /// use ponko::prelude::*;
     /// let _ = ponko::ui::UiTheme::default().text;
@@ -1066,7 +1066,8 @@ impl UiBuilder<'_> {
     pub fn size(self, font_size: f32) -> Self {
         self.paint_with(|p| p.font_size = font_size)
     }
-    /// Text and image tint.
+    /// The color of its text, and the tint of its picture, which is drawn as
+    /// it is without this: the theme's text color is for text.
     /// ```
     /// use ponko::prelude::*;
     /// let mut ui = ponko::ui::Ui::default();
@@ -1075,6 +1076,9 @@ impl UiBuilder<'_> {
     /// assert_eq!(ui.paint(id).unwrap().color, Color::RED);
     /// ```
     pub fn color(self, color: Color) -> Self {
+        if let Some(n) = self.ui.node_mut(self.id) {
+            n.own_color = true;
+        }
         self.paint_with(|p| p.color = color)
     }
     /// Sets a line in `color` around the letters, reaching `width` logical
@@ -1120,7 +1124,8 @@ impl UiBuilder<'_> {
     pub fn text_halo(self, halo: bool) -> Self {
         self.paint_with(|p| p.text_halo = halo)
     }
-    /// Normal background.
+    /// Normal background, in place of the one the theme gives it, be that a
+    /// color or a picture.
     /// ```
     /// use ponko::prelude::*;
     /// let mut ui = ponko::ui::Ui::default();
@@ -1128,8 +1133,13 @@ impl UiBuilder<'_> {
     /// assert_eq!(ui.paint(root).unwrap().background, Color::BLACK);
     /// ```
     pub fn background(self, color: Color) -> Self {
-        if let Some(n) = self.ui.node_mut(self.id) {
+        let ui = &mut *self.ui;
+        let themed = ui.node(self.id).and_then(|n| ui.styles.look(n.look).paint.texture);
+        if let Some(n) = ui.node_mut(self.id) {
             n.own_background = true;
+            if n.paint.texture == themed {
+                n.paint.texture = None;
+            }
         }
         self.paint_with(|p| p.background = color)
     }

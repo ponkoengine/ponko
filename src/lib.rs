@@ -137,6 +137,9 @@ pub mod gfx;
 #[cfg(feature = "3d")]
 mod three;
 
+/// For the editor.
+#[doc(hidden)]
+pub use ponko_base::csv;
 #[doc(hidden)]
 pub use ponko_base::profile_scope;
 pub(crate) use ponko_base::{alloc_count, frame_pool, scope};
@@ -196,6 +199,7 @@ pub mod embed;
 pub mod error;
 pub mod events;
 pub mod flow;
+pub mod fog;
 mod formation;
 /// Forces the engine's passes with a size threshold to share their work out
 /// or not, for threshold sweeps. Unstable (`bench-internals`).
@@ -419,6 +423,7 @@ mod suggest;
 pub use suggest::suggestions;
 pub mod system_view;
 pub mod systems;
+pub mod table;
 pub mod text;
 mod text2d;
 pub mod texture;

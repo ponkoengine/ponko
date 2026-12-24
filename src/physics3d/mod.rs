@@ -19,8 +19,8 @@ use rapier3d::prelude as rp;
 use serde::{Deserialize, Serialize};
 
 use crate::collision::{
-    BodyKind, CollisionGroups, CollisionLayer, CollisionLayers, CollisionStarted, CollisionStopped, Pair, Side,
-    capsule_half_line,
+    BodyKind, CollisionGroups, CollisionLayer, CollisionLayers, CollisionStarted, CollisionStopped, Kin, Pair, Side,
+    Surface, capsule_half_line,
 };
 use crate::d3::Transform as Transform3D;
 use crate::hierarchy::Disabled;
@@ -49,13 +49,15 @@ mod ragdoll;
 mod state;
 pub use state::Physics3DState;
 mod streaming;
+mod surfaces;
+pub(crate) use surfaces::Surfaces;
 mod vehicle;
 pub(crate) use ragdoll::parts_leaving as ragdoll_leaving;
 pub use ragdoll::{Ragdoll3D, RagdollBone};
 pub(crate) use ragdoll::{blend_back, pose_ragdolls};
 pub use streaming::{ColliderFocus, CollisionMeshData, SquareColliderFocus, TerrainCollider};
 
-pub use character::Character3D;
+pub use character::{Character3D, Ground3D};
 pub use query::{Hit3D, Penetration3D, PointHit3D, QueryFilter3D};
 pub use vehicle::{FrictionCurve, Vehicle3D, Wheel3D};
 
@@ -659,6 +661,20 @@ impl LinkKind {
         )
     }
 
+    /// With the friction and bounciness its `surface` says, if it does.
+    fn made_of(mut self, surface: Option<&Surface>) -> Self {
+        let (friction, restitution) = match &mut self {
+            LinkKind::Body(_, c) => (&mut c.friction, &mut c.restitution),
+            LinkKind::Terrain(t, _) => (&mut t.friction, &mut t.restitution),
+            LinkKind::Character(_) => return self,
+        };
+        if let Some(surface) = surface {
+            *friction = surface.friction.unwrap_or(*friction);
+            *restitution = surface.restitution.unwrap_or(*restitution);
+        }
+        self
+    }
+
     fn moves(self) -> bool {
         match self {
             LinkKind::Body(rigid, _) => rigid.kind != BodyKind::Fixed,
@@ -673,6 +689,7 @@ struct MeshSlot {
     /// From the entity's position to the shape's center (a heightfield is
     /// placed by its corner, rapier's by its center).
     offset: Vec3,
+    surfaces: Surfaces,
 }
 
 /// Collects collision events during a step, into a buffer that's reused.
@@ -740,6 +757,7 @@ pub struct Physics3D {
     world: rp::PhysicsWorld,
     /// The colliders models have by their settings.
     pub(crate) models: of_models::ModelColliders,
+    kin: Kin,
     joints: Vec<joints::Link>,
     /// Where each joint's entity is in `joints`, by entity index: made anew
     /// by the steps that need it, kept for its memory.
@@ -930,6 +948,7 @@ impl Physics3D {
         Self {
             world: rp::PhysicsWorld::new(),
             models: Default::default(),
+            kin: Kin::default(),
             joints: Vec::new(),
             joint_slots: Default::default(),
             links: LinkTable::default(),
@@ -1420,6 +1439,7 @@ impl Physics3D {
         self.meshes[slot] = MeshSlot {
             shape: Some(data.shape.clone()),
             offset: data.offset,
+            surfaces: data.surfaces.clone(),
         };
         self.scaled_meshes.retain(|(id, _), _| *id != mesh.id);
         for k in 0..self.links.iter().count() {
@@ -1534,12 +1554,13 @@ impl Physics3D {
         self.meshes.get(slot).filter(|s| s.shape.is_some())
     }
 
-    fn add_shape(&mut self, shape: rp::SharedShape, offset: Vec3) -> CollisionMesh {
+    fn add_shape(&mut self, shape: rp::SharedShape, offset: Vec3, surfaces: Surfaces) -> CollisionMesh {
         let id = self.mesh_ids.make(self.meshes.len(), "collision mesh");
         let slot = (id & ponko_base::slots::INDEX_MASK) as usize;
         let made = MeshSlot {
             shape: Some(shape),
             offset,
+            surfaces,
         };
         if slot == self.meshes.len() {
             self.meshes.push(made);
@@ -2075,6 +2096,7 @@ pub(crate) fn reflect(world: &mut World) {
     world.reflect::<RigidBody3D>();
     crate::reflect::reflect_collider(world);
     world.reflect::<Velocity3D>();
+    world.reflect::<Surface>();
     world.reflect::<Character3D>();
     world.reflect::<Vehicle3D>();
     world.reflect::<ColliderFocus>();
@@ -2154,6 +2176,9 @@ pub fn step_physics3d_access() -> crate::access::SystemAccess {
         .write::<Transform3D>()
         .read::<RigidBody3D>()
         .read::<Collider3D>()
+        .read::<Surface>()
+        .read::<crate::attach::Attached>()
+        .read::<crate::attach::Attached3D>()
         .read_resource::<CollisionLayers>()
         .write::<Velocity3D>()
         .write::<Character3D>()
@@ -2374,7 +2399,7 @@ fn start_move(body: &mut rp::RigidBody, to: Pose, own: Velocity3D, dt: f32) -> O
     // The short way round.
     let turn = if turn.w < 0.0 { -turn } else { turn };
     let axis = Vec3::new(turn.x, turn.y, turn.z);
-    let angle = 2.0 * axis.length().atan2(turn.w);
+    let angle = 2.0 * ponko_base::same_maths::atan2(axis.length(), turn.w);
     let far = to.position.distance(from_rp(from.translation));
     if !(dt > 0.0 && far <= FARTHEST_MOVE && angle <= std::f32::consts::FRAC_PI_2) {
         return None;
@@ -2405,6 +2430,7 @@ type BodyChanged = ponko_ecs::Or<(
     ponko_ecs::Changed<Velocity3D>,
     ponko_ecs::Changed<Character3D>,
     ponko_ecs::Changed<TerrainCollider>,
+    ponko_ecs::Changed<Surface>,
 )>;
 
 /// Turns on change tracking for the components bodies are made from.
@@ -2415,6 +2441,7 @@ fn track_body_changes(world: &mut World) {
     world.track_changes::<Velocity3D>();
     world.track_changes::<Character3D>();
     world.track_changes::<TerrainCollider>();
+    world.track_changes::<Surface>();
     world.track_changes::<Disabled>();
 }
 
@@ -2433,6 +2460,7 @@ fn sync_into(physics: &mut Physics3D, world: &mut World) {
         physics.changes_seen = None;
     }
     physics.sync_layers(world);
+    physics.kin.sync(world);
     track_body_changes(world);
     let since = physics.changes_seen.filter(|&t| t >= world.history_start());
     // Ends this tick: what changes from here on (this step's own writes
@@ -2476,10 +2504,17 @@ fn touched_of_all(physics: &mut Physics3D, world: &mut World, touched: &mut Vec<
         _ => touched.push(e),
     };
     world
-        .query::<(Entity, &Transform3D, &RigidBody3D, &Collider3D, Option<&Velocity3D>)>()
+        .query::<(
+            Entity,
+            &Transform3D,
+            &RigidBody3D,
+            &Collider3D,
+            Option<&Velocity3D>,
+            Option<&Surface>,
+        )>()
         .filter::<Without<Character3D>>()
-        .for_each(|(e, t, rigid, shape, velocity)| {
-            look(e, t, LinkKind::body(*rigid, *shape, t.scale), velocity);
+        .for_each(|(e, t, rigid, shape, velocity, surface)| {
+            look(e, t, LinkKind::body(*rigid, *shape, t.scale).made_of(surface), velocity);
         });
     world
         .query::<(Entity, &Transform3D, &Character3D)>()
@@ -2487,10 +2522,12 @@ fn touched_of_all(physics: &mut Physics3D, world: &mut World, touched: &mut Vec<
             look(e, t, LinkKind::Character(character::Capsule::of(c, t.scale)), None);
         });
     world
-        .query::<(Entity, &Transform3D, &TerrainCollider)>()
+        .query::<(Entity, &Transform3D, &TerrainCollider, Option<&Surface>)>()
         .filter::<Without<RigidBody3D>>()
         .filter::<Without<Character3D>>()
-        .for_each(|(e, t, terrain)| look(e, t, LinkKind::Terrain(*terrain, t.scale), None));
+        .for_each(|(e, t, terrain, surface)| {
+            look(e, t, LinkKind::Terrain(*terrain, t.scale).made_of(surface), None);
+        });
     // Despawned ones, ones that lost a physics component, and disabled ones,
     // which the queries skip.
     let rest = physics.links.iter().filter(|link| link.seen != step);
@@ -2505,6 +2542,7 @@ fn touched_since(world: &mut World, since: ponko_ecs::Tick, touched: &mut Vec<En
     touched.extend_from_slice(world.removed_since::<Velocity3D>(since));
     touched.extend_from_slice(world.removed_since::<Character3D>(since));
     touched.extend_from_slice(world.removed_since::<TerrainCollider>(since));
+    touched.extend_from_slice(world.removed_since::<Surface>(since));
     touched.extend_from_slice(world.removed_since::<Disabled>(since));
     // Only entities with a body component: a moved model without one is none
     // of the step's business.
@@ -2544,11 +2582,12 @@ fn kind_of(world: &World, e: Entity) -> Option<(&Transform3D, LinkKind, Option<V
         return Some((t, LinkKind::Character(character::Capsule::of(c, t.scale)), None));
     }
     if let (Some(rigid), Some(shape)) = (world.get::<RigidBody3D>(e), world.get::<Collider3D>(e)) {
-        let kind = LinkKind::body(*rigid, *shape, t.scale);
+        let kind = LinkKind::body(*rigid, *shape, t.scale).made_of(world.get(e));
         return Some((t, kind, world.get::<Velocity3D>(e).copied()));
     }
     let terrain = world.get::<TerrainCollider>(e)?;
-    (world.get::<RigidBody3D>(e).is_none()).then_some((t, LinkKind::Terrain(*terrain, t.scale), None))
+    let kind = LinkKind::Terrain(*terrain, t.scale).made_of(world.get(e));
+    (world.get::<RigidBody3D>(e).is_none()).then_some((t, kind, None))
 }
 
 /// Brings one entity's body up to date with its components, or removes it

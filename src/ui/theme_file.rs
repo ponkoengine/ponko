@@ -97,6 +97,8 @@ pub(super) struct Look {
     pub padding: Option<[f32; 4]>,
     /// The colours of its states tint its picture.
     pub tint: bool,
+    /// Its color is for the picture of an image.
+    pub ink_tints: bool,
     pub sound: Option<OwnSound>,
 }
 
@@ -107,6 +109,7 @@ impl Look {
             states: Default::default(),
             padding: None,
             tint: false,
+            ink_tints: false,
             sound: None,
         }
     }
@@ -536,6 +539,7 @@ impl Styles {
         }
         if let Some(ink) = color(keys, "color") {
             p.color = ink;
+            look.ink_tints = widget == UiWidget::Image;
         }
         if let Some(accent) = color(keys, "accent") {
             p.accent = accent;

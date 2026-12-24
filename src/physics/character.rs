@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use super::one_way::{self, Dropping};
 use super::query::scratch::contact;
 use super::{FARTHEST_MOVE, Link, Physics, RigidBody, from_rp, to_rp};
-use crate::collision::BodyKind;
+use crate::collision::{BodyKind, SurfaceId};
 use crate::physics_links::LinkTable;
 use glam::Vec2;
 use ponko_ecs::{Component, Entity, World};
@@ -112,9 +112,9 @@ pub struct Character2D {
     /// right, 0 none.
     #[field(read_only)]
     pub wall: f32,
-    /// What it stands on.
+    /// What it stands on, and what that is made of.
     #[serde(skip)]
-    pub ground: Option<Entity>,
+    pub ground: Option<Ground2D>,
     /// How fast what it stands on moves.
     #[field(read_only, unit = "px/s")]
     pub ground_velocity: Vec2,
@@ -127,6 +127,18 @@ pub struct Character2D {
     /// Seconds the jump asked for still counts; negative: none is.
     #[field(read_only, unit = "s")]
     pub jump_left: f32,
+}
+
+/// What a character stands on ([`Character2D::ground`]; `d2::Ground`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ground2D {
+    /// The entity whose collider is under its feet.
+    pub entity: Entity,
+    /// The direction the ground faces there.
+    pub normal: Vec2,
+    /// What it is made of, as [`Ctx::surface`](crate::ctx::Ctx::surface) tells
+    /// it: of a level's tiles, their class.
+    pub surface: SurfaceId,
 }
 
 impl Default for Character2D {
@@ -495,7 +507,7 @@ pub(super) fn walk(physics: &Physics, who: &Who, c: &mut Character2D, dt: f32, p
         rotation: start.rotation,
         at: from_rp(start.translation),
         up: Vec2::new(0.0, if gravity == 0.0 { 0.0 } else { -gravity.signum() }),
-        steepest: c.max_slope.min(std::f32::consts::FRAC_PI_2).cos(),
+        steepest: ponko_base::same_maths::cos(c.max_slope.min(std::f32::consts::FRAC_PI_2)),
         step_height: c.step_height,
     };
     let up = walker.up;
@@ -624,6 +636,7 @@ pub(super) fn walk(physics: &Physics, who: &Who, c: &mut Character2D, dt: f32, p
     }
     let before = std::mem::take(&mut c.ground_velocity);
     if let Some(hit) = ground {
+        let normal = walker.floor(walker.at, &hit).unwrap_or(hit.normal);
         // Take it along with what it stands on.
         let ride = walker.ride(hit.collider, hit.point, dt);
         let under = world.colliders.get(hit.collider).and_then(|c| c.parent());
@@ -643,10 +656,14 @@ pub(super) fn walk(physics: &Physics, who: &Who, c: &mut Character2D, dt: f32, p
             c.velocity.x -= c.ground_velocity.x;
         }
         c.coyote_left = c.coyote_time;
-        c.ground = world
-            .colliders
-            .get(hit.collider)
-            .map(|c| Entity::from_bits(c.user_data as u64));
+        c.ground = world.colliders.get(hit.collider).map(|c| {
+            let entity = Entity::from_bits(c.user_data as u64);
+            Ground2D {
+                entity,
+                normal,
+                surface: physics.surface(entity),
+            }
+        });
     } else {
         if stood {
             // It keeps the speed of what it leaves; a platform going down

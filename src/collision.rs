@@ -30,10 +30,13 @@ use crate::ctx::Ctx;
 
 mod joint;
 mod layers;
+mod surface;
 mod why;
 pub(crate) use joint::{HARD, MOTOR_DAMPING, distance_limits};
 pub use joint::{JointDrive, JointMotion};
 pub use layers::{CollisionGroups, CollisionLayer, CollisionLayers, SeenLayers};
+pub(crate) use surface::Kin;
+pub use surface::{Excluded, Surface, SurfaceAt, SurfaceId};
 pub(crate) use why::{Pair, Side};
 
 /// Half the straight part of a capsule that is `height` tall from end to end:

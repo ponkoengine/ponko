@@ -13,6 +13,8 @@ use ponko_ecs::{Component, Entity};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+#[cfg(feature = "physics3d")]
+use super::gltf::NodeMesh;
 use super::gltf::{LoadedNode, ReadNodes, load_nodes};
 use super::gltf_motion::{self, FileMotion, GltfMotion, Place, SavedPlay, SceneNode};
 use super::gltf_parts::{self, PartNode};
@@ -21,6 +23,8 @@ use super::gltf_props::NodeCollider;
 use super::gltf_props::{NodeBody, NodeProperties};
 use super::{Mesh, MeshData, ModelLight, ModelLightKind, Transform3D};
 use crate::attach::{Attached3D, compose3d};
+#[cfg(feature = "physics3d")]
+use crate::collision::SurfaceId;
 use crate::ctx::Ctx;
 use crate::error::{Error, ErrorKind};
 use crate::hot_reload::Asset;
@@ -1378,14 +1382,15 @@ impl Ctx {
         };
         let mut places = plan.places(&read.motion);
         #[cfg(feature = "physics3d")]
-        let (colliders, fresh_shapes) = match self.gltf_colliders(path, &plan, nodes, &places, &share.shapes) {
-            Ok(c) => c,
-            Err(e) => {
-                let made = Held::meshes(made);
-                self.release_gltf(path, made, except);
-                return Err(e);
-            }
-        };
+        let (colliders, fresh_shapes) =
+            match self.gltf_colliders(path, &plan, (nodes, &read.made_of), &places, &share.shapes) {
+                Ok(c) => c,
+                Err(e) => {
+                    let made = Held::meshes(made);
+                    self.release_gltf(path, made, except);
+                    return Err(e);
+                }
+            };
         #[cfg(not(feature = "physics3d"))]
         {
             let left_out = plan
@@ -1746,7 +1751,7 @@ impl Ctx {
         &mut self,
         path: &str,
         plan: &Plan,
-        nodes: &[LoadedNode],
+        (nodes, materials): (&[LoadedNode], &[SurfaceId]),
         places: &[SceneNode],
         made: &HashMap<ShapeKey, crate::d3::Collider>,
     ) -> Result<(Vec<ColliderPlan>, HashMap<ShapeKey, crate::d3::Collider>), Error> {
@@ -1766,7 +1771,7 @@ impl Ctx {
             // A clip moves it: it has to push what is in its way.
             let by_clip = places[i].place == Place::Body;
             if kind == NodeCollider::Children {
-                match self.join_parts(plan, i, nodes, made, &mut fresh) {
+                match self.join_parts(plan, i, nodes, materials, made, &mut fresh) {
                     Ok(shape) => out.push(ColliderPlan::new(i, shape, &node.props, by_clip)),
                     Err((part, message)) => return Err(fail(self, &fresh, &plan.nodes[part].path, message)),
                 }
@@ -1796,7 +1801,7 @@ impl Ctx {
                 None => {
                     let fit_scale = if fits_unscaled(kind) { Vec3::ONE } else { scale };
                     let to_node = Mat4::from_scale(fit_scale) * level_matrix(&level);
-                    match self.fit_collider(kind, &mesh.data, to_node) {
+                    match self.fit_collider(kind, mesh, materials, to_node) {
                         Ok(shape) if fits_unscaled(kind) => *fresh.entry(key).or_insert(shape),
                         Ok(shape) => *fresh.entry(key).or_insert(without_scale(shape, scale)),
                         Err(message) => return Err(fail(self, &fresh, &node.path, message)),
@@ -1816,6 +1821,7 @@ impl Ctx {
         plan: &Plan,
         i: usize,
         nodes: &[LoadedNode],
+        materials: &[SurfaceId],
         made: &HashMap<ShapeKey, crate::d3::Collider>,
         fresh: &mut HashMap<ShapeKey, crate::d3::Collider>,
     ) -> Result<crate::d3::Collider, (usize, &'static str)> {
@@ -1829,7 +1835,12 @@ impl Ctx {
             let kind = plan.nodes[part].props.collider.unwrap_or(NodeCollider::Hull);
             let source = nodes[part].same_mesh_as.unwrap_or(part);
             keys.push(ShapeKey::new(source, kind, Vec3::ONE, &at));
-            shapes.push((kind, at, &*mesh.data));
+            shapes.push(gltf_parts::Shape {
+                kind,
+                at,
+                mesh: &mesh.data,
+                surfaces: gltf_parts::surfaces(&mesh.parts, materials),
+            });
         }
         let key = ShapeKey::joined(keys);
         if let Some(&shape) = made.get(&key).or_else(|| fresh.get(&key)) {
@@ -1848,10 +1859,12 @@ impl Ctx {
     fn fit_collider(
         &mut self,
         kind: NodeCollider,
-        mesh: &MeshData,
+        node: &NodeMesh,
+        materials: &[SurfaceId],
         to_node: Mat4,
     ) -> Result<crate::d3::Collider, &'static str> {
-        use crate::d3::Collider;
+        use crate::d3::{Collider, CollisionMeshData};
+        let mesh = &node.data;
         let corners: Vec<Vec3> = mesh.positions.iter().map(|&p| to_node.transform_point3(p)).collect();
         if let Some(shape) = fit_primitive(kind, &corners) {
             return Ok(shape);
@@ -1859,8 +1872,11 @@ impl Ctx {
         Ok(match kind {
             NodeCollider::Trimesh => {
                 let triangles: Vec<[u32; 3]> = mesh.indices.as_chunks::<3>().0.to_vec();
-                match self.physics3d.trimesh(&corners, &triangles) {
-                    Some(shape) => Collider::mesh(shape),
+                match CollisionMeshData::trimesh(&corners, &triangles) {
+                    Some(shape) => {
+                        let shape = shape.made_of(gltf_parts::surfaces(&node.parts, materials));
+                        Collider::mesh(self.physics3d.add_mesh(&shape))
+                    }
                     None => return Err("its mesh has no triangles to collide with"),
                 }
             }

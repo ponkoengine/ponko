@@ -241,7 +241,8 @@ pub struct UiPaint {
     /// let _ = ponko::ui::UiPaint::default().border_width;
     /// ```
     pub border_width: f32,
-    /// Text and image tint.
+    /// The color of the text. With [`set_paint`](Ui::set_paint), one other than
+    /// the theme's also tints the node's picture.
     /// ```
     /// use ponko::prelude::*;
     /// let _ = ponko::ui::UiPaint::default().color;
@@ -761,6 +762,9 @@ pub(super) struct Node {
     /// background tween): a full-window HUD root draws it
     /// ([`Ui::show_hud`]).
     pub own_background: bool,
+    /// A color was given to it (`color`, `set_paint`, a color tween, the
+    /// `color` of an image in a menu file): it tints its picture.
+    pub own_color: bool,
     pub enabled: bool,
     pub clip_children: bool,
     pub pointer_events: bool,
@@ -1274,6 +1278,7 @@ impl Ui {
             text: String::new(),
             paint,
             own_background: false,
+            own_color: false,
             enabled: true,
             clip_children: false,
             turn: 0.0,
@@ -1444,8 +1449,11 @@ impl Ui {
     /// ui.set_paint(id, ponko::ui::UiPaint::default());
     /// ```
     pub fn set_paint(&mut self, id: UiId, paint: UiPaint) {
+        let look = self.node(id).map(|n| self.styles.look(n.look).paint.color);
+        let own_color = self.node(id).is_some_and(|n| n.own_color) || look.is_some_and(|c| c != paint.color);
         self.nodes.set(id, |n| &mut n.paint, paint);
         self.nodes.set(id, |n| &mut n.own_background, true);
+        self.nodes.set(id, |n| &mut n.own_color, own_color);
     }
     /// Set label or input text. Input control characters are discarded.
     /// A node that held a string table key ([`Ui::set_text_key`]) lets go of it.
@@ -2032,7 +2040,8 @@ impl Ui {
     /// edge of its own unless a background was given to it: with the builder's
     /// [`background`](super::UiBuilder::background) (any color, the theme's
     /// [`panel`](super::UiTheme::panel) included), [`set_paint`](Self::set_paint)
-    /// or a background tween. Its children and texture draw as usual. A
+    /// or a background tween. A picture the theme has for panels isn't drawn
+    /// either, one of its own is, and its children draw as usual. A
     /// smaller HUD root (a box in a corner) and every screen keep the theme's
     /// panel.
     ///
@@ -2104,7 +2113,7 @@ impl Ui {
     pub(super) fn clear_hud_backdrop(&self, n: &Node) -> bool {
         n.parent.is_none()
             && !n.own_background
-            && n.paint.texture.is_none()
+            && n.paint.texture == self.styles.look(n.look).paint.texture
             && self.huds.contains(&n.id)
             && self.tree.style(n.layout).is_ok_and(|style| {
                 style.size.width == Dimension::percent(1.0) && style.size.height == Dimension::percent(1.0)

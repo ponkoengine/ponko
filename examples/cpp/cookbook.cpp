@@ -1353,6 +1353,30 @@ static void clicking_a_body_selects_it() {
     check(selected == 1 && at.x == 100, "click_body: the body under the pointer is selected");
 }
 
+// ANCHOR: unknown_land
+// 100 by 60 cells of 16 pixels that nobody has seen yet. Once seen, a place
+// stays as it is.
+static void unknown_land(ponko::ctx& ctx) {
+    ctx.fog_start(100, 60, 16);
+    auto stays = ponko_fog_look_default();
+    stays.remembered = stays.saturation = 1;
+    ctx.fog_show({0}, stays);
+}
+
+static void draw_the_map_in(ponko::ctx& ctx, ponko::entity hero) {
+    ctx.fog_reveal(0, ctx.world().get<ponko::transform2d>(hero).position, 120);
+}
+// ANCHOR_END: unknown_land
+
+static void the_map_fills_in_where_the_hero_has_been() {
+    ponko::game("map", 800, 600).run_headless(0, [](ponko::ctx& ctx) {
+        unknown_land(ctx);
+        draw_the_map_in(ctx, ctx.world().spawn(ponko::transform_at({200, 300})));
+        check(ctx.fog_at(0, {220, 300}).explored, "map: seen around the hero");
+        check(!ctx.fog_at(0, {800, 300}).explored, "map: dark farther away");
+    });
+}
+
 // ANCHOR: debug_draw
 struct Watcher { bool sees; ponko::vec2 target; };
 
@@ -2011,8 +2035,7 @@ static void walk_and_follow(ponko::ctx& ctx, ponko::third_person_camera& rig) {
         t.position += wish * 5.0f * dt;
         ponko::turn_towards(t, wish, 10 * dt); // the model's front, the shorter way round
         auto not_me = ponko::query_filter_ex_defaults();
-        not_me.exclude = true;
-        not_me.exclude_entity = me; // the camera looks through the hero's own collider
+        ponko_excluded_add(&not_me.exclude, me, true); // the camera looks through the hero and what they hold
         rig.update_physics(ctx, t.position, not_me, dt);
     });
 }
@@ -2579,6 +2602,7 @@ int main() {
     a_slide_arrives_exactly();
     midnight_is_dark_and_noon_is_bright();
     clicking_a_body_selects_it();
+    the_map_fills_in_where_the_hero_has_been();
     the_ai_draws_its_reach_its_target_and_its_mood();
     ten_pickups_in_a_tick_make_one_sound();
     a_fuse_goes_off_once_after_its_time();

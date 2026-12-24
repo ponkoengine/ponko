@@ -99,7 +99,11 @@ impl Buoyancy {
             Vec3::Y * r * 0.5,
             -Vec3::Y * r * 0.5,
         ];
-        Self::points(points, 4.0 / 3.0 * std::f32::consts::PI * radius.powi(3), radius * 2.0)
+        Self::points(
+            points,
+            4.0 / 3.0 * std::f32::consts::PI * (radius * radius * radius),
+            radius * 2.0,
+        )
     }
 
     /// Sample `points` (body space) sharing `volume` m³, each standing for

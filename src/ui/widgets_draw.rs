@@ -96,8 +96,20 @@ impl Ui {
 
     /// The picture behind node `n`, in the state it is in.
     pub(super) fn backdrop(&self, n: &super::retained::Node) -> Option<super::UiImage> {
+        if self.clear_hud_backdrop(n) {
+            return None;
+        }
         self.state_change(n, self.paint_state(n.id), |s| s.texture)
             .or(n.paint.texture)
+    }
+
+    /// What the picture of node `n` is multiplied by: a color that was meant
+    /// for it. The theme's text color is not.
+    pub(super) fn picture_tint(&self, n: &super::retained::Node) -> Color {
+        match n.own_color || self.styles.look(n.look).ink_tints {
+            true => n.paint.color,
+            false => Color::WHITE,
+        }
     }
 
     /// Where a slider's knob goes from and how far, in window pixels: its

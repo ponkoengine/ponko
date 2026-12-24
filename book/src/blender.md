@@ -153,6 +153,7 @@ same keys, without the prefix, in one object under the key `ponko`
 | `ponko:body` | `fixed` (default), `dynamic`, `kinematic` | the collider's `RigidBody`. Moving bodies aren't attached to their parent: the physics moves them |
 | `ponko:sensor` | true / false | a sensor collider: reports overlaps, blocks nothing |
 | `ponko:collision_layer` | the name of a layer | what the collider is ([collision layers](physics.md#collision-layers)); the add-on offers the game's names |
+| `ponko:surface` | a word: `wood`, `metal` | [What it is made of](physics3d.md#what-things-are-made-of), for shots and steps, in place of its materials' names |
 | `ponko:layers` | a layer 0–31, or a list of them | `RenderLayers` for its model ([several cameras](viewports.md)) |
 | `ponko:hidden` | true / false | no `Model`: a collision or navigation stand-in |
 | `ponko:spawn` | a name, or true for the object's name | a `SpawnPoint` there instead of a model |

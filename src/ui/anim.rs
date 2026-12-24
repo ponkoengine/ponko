@@ -1169,7 +1169,10 @@ impl Ui {
                 n.paint.background = color;
                 n.own_background = true;
             }
-            UiProperty::TextColor => n.paint.color = color,
+            UiProperty::TextColor => {
+                n.paint.color = color;
+                n.own_color = true;
+            }
             UiProperty::Width | UiProperty::Height => {
                 let layout = n.layout;
                 let Ok(style) = self.tree.style(layout) else { return };

@@ -413,6 +413,9 @@ pub(super) fn key_order(key: &str) -> usize {
     other.map_or(usize::MAX, |at| at + CONDITIONS.len())
 }
 
+/// What is said about a node besides its text. The game's values go into it.
+pub(super) const SAID: [&str; 3] = ["tooltip", "accessible_name", "accessible_description"];
+
 /// The name in `"{name}"`.
 pub(super) fn bound_name(text: &str) -> Option<&str> {
     let name = text.strip_prefix('{')?.strip_suffix('}')?;
@@ -894,7 +897,7 @@ impl FileNode {
         }
         for (key, value) in &self.keys {
             let Value::String(text) = value else { continue };
-            if key == "text" {
+            if key == "text" || SAID.contains(&key.as_str()) {
                 crate::locale::placeholders(text, &mut names);
                 names.drain(..).for_each(&mut *f);
             } else if let Some(name) = bound_name(text)

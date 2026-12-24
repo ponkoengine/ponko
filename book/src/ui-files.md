@@ -368,7 +368,7 @@ word or a name, the menu follows when the theme changes.
 | `glides` | How many seconds its children take [to a new place](ui-animation.md#a-hand-of-cards). |
 | `clip`, `pointer_events` | What sticks out is cut off; `false` lets the pointer through. |
 | `sound`, `silent` | What is heard when it is used instead of [the sound of all](ui-themes.md#sounds), or `true` for none. |
-| `tooltip`, `accessible_name`, `accessible_description`, `live` | What is said about it, to everyone and to a screen reader. |
+| `tooltip`, `accessible_name`, `accessible_description`, `live` | What is said about it, to everyone and to a screen reader. Values of the game go into them as into a text: `"tooltip": "{name}"`. |
 
 `"style": "primary"` marks the one button a screen is about, without any theme
 file. `"theme": "ui/shop.theme.json"` at the top of the file gives this one

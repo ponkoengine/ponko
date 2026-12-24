@@ -416,7 +416,7 @@ impl Waves {
         let mut out = Vec3::new(p.x, 0.0, p.y);
         for w in &self.terms {
             let theta = w.k * w.dir.dot(p) - w.omega * t + w.phase;
-            let (s, c) = theta.sin_cos();
+            let (s, c) = ponko_base::same_maths::sin_cos(theta);
             out.x += w.dir.x * w.sway * c;
             out.z += w.dir.y * w.sway * c;
             out.y += w.amplitude * s;
@@ -443,7 +443,7 @@ impl Waves {
             let (mut jxx, mut jxz, mut jzz) = (1.0f32, 0.0f32, 1.0f32);
             for w in &self.terms {
                 let theta = w.k * w.dir.dot(p) - w.omega * t + w.phase;
-                let (s, c) = theta.sin_cos();
+                let (s, c) = ponko_base::same_maths::sin_cos(theta);
                 f += w.dir * (w.sway * c);
                 let d = -w.sway * w.k * s;
                 jxx += w.dir.x * w.dir.x * d;
@@ -504,7 +504,7 @@ impl Waves {
         let (mut jxx, mut jxz, mut jzz) = (1.0f32, 0.0f32, 1.0f32);
         for w in &self.terms {
             let theta = w.k * w.dir.dot(p) - w.omega * t + w.phase;
-            let (s, c) = theta.sin_cos();
+            let (s, c) = ponko_base::same_maths::sin_cos(theta);
             height += w.amplitude * s;
             n.x -= w.dir.x * w.k * w.amplitude * c;
             n.z -= w.dir.y * w.k * w.amplitude * c;
@@ -537,7 +537,7 @@ pub(crate) fn lit(v: f32) -> String {
 }
 
 fn rotate(v: Vec2, angle: f32) -> Vec2 {
-    let (s, c) = angle.sin_cos();
+    let (s, c) = ponko_base::same_maths::sin_cos(angle);
     Vec2::new(v.x * c - v.y * s, v.x * s + v.y * c)
 }
 

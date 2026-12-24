@@ -11,7 +11,7 @@ use crate::error::{Error, ErrorKind};
 use crate::reflect::{ColliderFiles, collider_file, collider_file_key, collider_file_parts};
 use glam::Vec3;
 
-use super::{CollisionMesh, CollisionMeshData};
+use super::{CollisionMesh, CollisionMeshData, Surfaces};
 use crate::hot_reload::Asset;
 use crate::render::MeshData;
 use crate::stand_in::Missing;
@@ -81,13 +81,20 @@ pub(crate) fn collect<'a>(json: &'a Value, out: &mut Vec<&'a Value>) {
     }
 }
 
-/// The shape of file `path`'s triangles `data`, scaled.
-fn shape_of(path: &str, data: &MeshData, scale: Vec3, convex: bool) -> Result<CollisionMeshData, Error> {
+/// The shape of file `path`'s triangles `data`, scaled, made of `surfaces`
+/// (a hull has no triangles of the file's).
+fn shape_of(
+    path: &str,
+    data: &MeshData,
+    surfaces: &Surfaces,
+    scale: Vec3,
+    convex: bool,
+) -> Result<CollisionMeshData, Error> {
     let points: Vec<Vec3> = data.positions.iter().map(|&p| p * scale).collect();
     let shape = if convex {
         CollisionMeshData::convex_hull(&points)
     } else {
-        CollisionMeshData::trimesh(&points, data.triangles())
+        CollisionMeshData::trimesh(&points, data.triangles()).map(|shape| shape.made_of(surfaces.clone()))
     };
     shape.ok_or_else(|| {
         let message = format!("{path}: no collision shape can be made of it");
@@ -208,8 +215,9 @@ impl Ctx {
         let path = path.ok_or_else(|| Error::new(ErrorKind::Json, "a mesh collider's \"file\" must be a string"))?;
         let mut stands_in = false;
         let mesh = match self.gfx.read_solid_data(path) {
-            Ok((data, origin, buffers)) => {
-                let mesh = self.physics3d.add_mesh(&shape_of(path, &data, scale, convex)?);
+            Ok((data, surfaces, origin, buffers)) => {
+                let shape = shape_of(path, &data, &surfaces, scale, convex)?;
+                let mesh = self.physics3d.add_mesh(&shape);
                 self.gfx.watch_model(path, &origin, Asset::CollisionMesh, &buffers, &[]);
                 mesh
             }
@@ -217,7 +225,7 @@ impl Ctx {
             Err(e) => {
                 // As large as the cube that is shown for a missing model.
                 ponko_base::say!(Error in path, "error: {e}");
-                let cube = shape_of(path, &MeshData::cube(1.0), scale, convex)?;
+                let cube = shape_of(path, &MeshData::cube(1.0), &Surfaces::Unknown, scale, convex)?;
                 if let Some(place) = self.gfx.place_of(path) {
                     self.assets.watcher.watch(path, place, Asset::CollisionMesh);
                 }
@@ -253,10 +261,10 @@ impl Ctx {
         if made.is_empty() {
             return Ok(false);
         }
-        let (data, origin, buffers) = self.gfx.read_solid_data(path)?;
+        let (data, surfaces, origin, buffers) = self.gfx.read_solid_data(path)?;
         let shapes = made
             .iter()
-            .map(|&(_, scale, convex)| shape_of(path, &data, scale, convex))
+            .map(|&(_, scale, convex)| shape_of(path, &data, &surfaces, scale, convex))
             .collect::<Result<Vec<_>, _>>()?;
         for ((mesh, ..), shape) in made.into_iter().zip(&shapes) {
             self.physics3d.replace_mesh(mesh, shape);
