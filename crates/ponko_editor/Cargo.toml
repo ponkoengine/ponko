@@ -34,6 +34,8 @@ inventory = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
+# The layers of tile maps are packed with it; the engine reads them so too.
+flate2 = "1.1.10"
 fontdue = "0.9.5"
 pollster = "1.0"
 

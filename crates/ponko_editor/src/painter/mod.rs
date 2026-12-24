@@ -1,0 +1,378 @@
+//! Painting tile maps: the tool in the view, the Tiles panel beside it, and
+//! what the two share. The maps themselves are in [`crate::maps`].
+
+mod areas;
+mod panel;
+mod sheet;
+pub mod start;
+mod tile;
+mod tool;
+
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
+use ponko::prelude::*;
+
+use crate::document::{Document, Id};
+use crate::editor::{Editor, Request};
+use crate::icons;
+use crate::level::Selection;
+use crate::maps::cells::{self, Stamp};
+use crate::maps::sets::{self, Set};
+use crate::maps::{self, Change, Kind, Layer, Map};
+use crate::stage::Stage;
+use crate::stage::maps::Focus;
+
+/// The tool and the panel have the same name.
+pub const TILES: &str = "tiles";
+
+/// What the left button does.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Mode {
+    #[default]
+    Brush,
+    Rectangle,
+    Line,
+    Fill,
+    Select,
+    Eraser,
+}
+
+impl Mode {
+    pub const ALL: [(Self, &'static str, &'static str, &'static str); 6] = [
+        (Self::Brush, icons::PENCIL_SIMPLE, "Brush", "B"),
+        (Self::Rectangle, icons::SQUARE, "Rectangle", "R"),
+        (Self::Line, icons::LINE_SEGMENT, "Line", "L"),
+        (Self::Fill, icons::PAINT_BUCKET, "Fill", "F"),
+        (Self::Select, icons::SELECTION, "Select", "S"),
+        (Self::Eraser, icons::ERASER, "Eraser", "E"),
+    ];
+}
+
+/// Tiles by the files of their tilesets, so they mean the same in any map.
+pub type Clip = (IVec2, Vec<(IVec2, Option<PathBuf>, u32)>);
+
+/// What the tool and the panel know.
+#[derive(Default)]
+pub struct Painter {
+    pub mode: Mode,
+    /// The map painted last, and its file.
+    map: Option<(Id, PathBuf)>,
+    /// The layer that is painted, by the file of its map.
+    layers: HashMap<PathBuf, u32>,
+    /// Layers that are hidden, and that are locked, in the editor alone.
+    pub hidden: HashMap<PathBuf, HashSet<u32>>,
+    pub locked: HashMap<PathBuf, HashSet<u32>>,
+    /// The tiles in hand, by their numbers in the map.
+    pub stamp: Stamp,
+    /// Those of the number keys.
+    pub kept: BTreeMap<u8, Stamp>,
+    /// Paints one of the tiles in hand at a time, whichever comes.
+    pub dice: bool,
+    /// The layers that aren't painted are seen as clearly as the one that is.
+    pub bright: bool,
+    /// A click selects all equal tiles that touch.
+    pub wand: bool,
+    pub chosen: HashSet<IVec2>,
+    pub clip: Option<Clip>,
+    /// The cell painted last: a line goes on from it.
+    last: Option<IVec2>,
+    /// The cell under the pointer.
+    pub over: Option<IVec2>,
+    /// Said for a while, and until when.
+    note: Option<(String, f64)>,
+    /// Whether the tool was in use a frame ago.
+    on: bool,
+}
+
+thread_local! {
+    /// Only the window's thread draws.
+    static PAINTER: RefCell<Painter> = RefCell::default();
+}
+
+/// Lets `with` have what the tool and the panel share.
+pub fn with<R>(with: impl FnOnce(&mut Painter) -> R) -> R {
+    PAINTER.with_borrow_mut(with)
+}
+
+/// A map that is painted.
+#[derive(Debug, Clone)]
+pub struct Target {
+    pub id: Id,
+    /// Its file, and as levels name it. Without one it isn't begun yet.
+    pub file: PathBuf,
+    pub name: String,
+    /// Where it stands.
+    pub at: Vec2,
+}
+
+/// The name of the file that entity `id` shows, if it is a tile map.
+pub fn file_of(doc: &Document, id: Id) -> Option<&str> {
+    doc.component(id, "TileMapFile")
+        .map(|file| file["path"].as_str().unwrap_or(""))
+}
+
+impl Painter {
+    /// The map to paint: the selected one, else the one painted last, else
+    /// the first there is.
+    pub fn target(&mut self, doc: &Document, selection: &Selection, stage: &Stage) -> Option<Target> {
+        let primary = selection.primary().filter(|&id| file_of(doc, id).is_some());
+        let last = self
+            .map
+            .as_ref()
+            .map(|map| map.0)
+            .filter(|&id| file_of(doc, id).is_some());
+        let first = || doc.ids().iter().copied().find(|&id| file_of(doc, id).is_some());
+        let id = primary.or(last).or_else(first)?;
+        let name = file_of(doc, id)?.to_string();
+        let file = stage.map_file(id).map(Path::to_path_buf).unwrap_or_default();
+        let at = stage
+            .spot(id)
+            .and_then(|spot| spot.flat)
+            .map_or(Vec2::ZERO, |at| at.position);
+        if self.map.as_ref().is_none_or(|map| map.1 != file) {
+            let before = self.map.take().map(|map| map.1);
+            self.bring(before.as_deref(), &file);
+            self.chosen.clear();
+            self.last = None;
+        }
+        self.map = Some((id, file.clone()));
+        Some(Target { id, file, name, at })
+    }
+
+    /// Has the tiles in hand mean the same in another map.
+    fn bring(&mut self, from: Option<&Path>, to: &Path) {
+        let Some((from, to_map)) = from.zip(maps::get(to).ok()) else {
+            return;
+        };
+        let Ok(from_map) = maps::get(from) else { return };
+        let (old, new) = (maps::sets(&from_map, from), maps::sets(&to_map, to));
+        let clip = |stamp: &Stamp| named(stamp, &old);
+        self.stamp = numbered(&clip(&self.stamp), &new).unwrap_or_default();
+        let kept = std::mem::take(&mut self.kept).into_iter();
+        self.kept = kept
+            .filter_map(|(key, stamp)| Some((key, numbered(&clip(&stamp), &new)?)))
+            .collect();
+    }
+
+    /// The layer of `map` that is painted.
+    pub fn layer(&self, file: &Path, map: &Map) -> Option<Layer> {
+        let layers = map.layers();
+        let tiles = |layer: &&Layer| layer.kind == Kind::Tiles;
+        let chosen = self.layers.get(file);
+        let chosen = layers.iter().filter(tiles).find(|layer| Some(&layer.id) == chosen);
+        chosen.or_else(|| layers.iter().rfind(tiles)).cloned()
+    }
+
+    pub fn choose_layer(&mut self, file: &Path, id: u32) {
+        if self.layers.insert(file.to_path_buf(), id) != Some(id) {
+            self.chosen.clear();
+        }
+    }
+
+    pub fn is_hidden(&self, file: &Path, layer: u32) -> bool {
+        self.hidden.get(file).is_some_and(|set| set.contains(&layer))
+    }
+
+    pub fn is_locked(&self, file: &Path, layer: u32) -> bool {
+        self.locked.get(file).is_some_and(|set| set.contains(&layer))
+    }
+
+    /// The layer above or below the painted one, for the wheel.
+    pub fn step_layer(&mut self, file: &Path, map: &Map, up: bool) -> Option<String> {
+        let now = self.layer(file, map)?.id;
+        let layers = map.layers();
+        let list: Vec<_> = layers.iter().filter(|layer| layer.kind == Kind::Tiles).collect();
+        let at = list.iter().position(|layer| layer.id == now)?;
+        let to = if up {
+            (at + 1).min(list.len() - 1)
+        } else {
+            at.saturating_sub(1)
+        };
+        self.choose_layer(file, list[to].id);
+        Some(list[to].name.clone())
+    }
+
+    /// What the stage shows less of while `target` is painted.
+    fn focus(&self, target: &Target, map: &Map) -> Focus {
+        let now = self.layer(&target.file, map);
+        let hidden = map
+            .layers()
+            .into_iter()
+            .filter(|layer| self.is_hidden(&target.file, layer.id));
+        Focus {
+            map: target.id,
+            layer: now.map(|layer| layer.index).filter(|_| !self.bright),
+            hidden: hidden.map(|layer| layer.index).collect(),
+        }
+    }
+
+    pub fn say(&mut self, now: f64, text: impl Into<String>) {
+        self.note = Some((text.into(), now + 4.0));
+    }
+
+    /// Takes tiles in hand, to paint with them.
+    pub fn take(&mut self, stamp: Stamp) {
+        self.stamp = stamp;
+        if matches!(self.mode, Mode::Eraser | Mode::Select) {
+            self.mode = Mode::Brush;
+        }
+    }
+
+    /// What cell `cell` gets of the tiles in hand, in an area painted from
+    /// `from` on. With dice, `chance` says which.
+    fn tile_for(&self, cell: IVec2, from: IVec2, sets: &[Set], chance: u64) -> u32 {
+        if !self.dice {
+            return self.stamp.repeated(cell - from);
+        }
+        let weight = |gid: u32| {
+            let set = sets.iter().rfind(|set| set.first <= cells::tile(gid));
+            set.map_or(1.0, |set| {
+                sets::weight(set.about(cells::tile(gid) - set.first)).max(0.0)
+            })
+        };
+        let all: f32 = self.stamp.tiles().map(|(_, gid)| weight(gid)).sum();
+        let mut left = part_of(cell, chance) * all;
+        let mut last = 0;
+        for (_, gid) in self.stamp.tiles() {
+            last = gid;
+            left -= weight(gid);
+            if left < 0.0 {
+                break;
+            }
+        }
+        last
+    }
+}
+
+/// A number from 0 to 1 that is always the same for a cell and a `seed`.
+fn part_of(cell: IVec2, seed: u64) -> f32 {
+    let mut x = (u64::from(cell.x as u32) << 32 | u64::from(cell.y as u32)) ^ seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    ((x ^ (x >> 31)) >> 40) as f32 / (1u32 << 24) as f32
+}
+
+/// The tiles of a stamp by the files of their tilesets.
+pub fn named(stamp: &Stamp, sets: &[Set]) -> Clip {
+    let tiles = stamp.tiles().map(|(at, gid)| {
+        let number = cells::tile(gid);
+        match sets.iter().rfind(|set| set.first <= number) {
+            Some(set) => (at, set.file.clone(), (number - set.first) | cells::flips(gid)),
+            None => (at, None, gid),
+        }
+    });
+    (stamp.size, tiles.collect())
+}
+
+/// The same with the numbers they have among `sets`; none if there are none
+/// of them.
+pub fn numbered(clip: &Clip, sets: &[Set]) -> Option<Stamp> {
+    let mut stamp = Stamp {
+        size: clip.0,
+        cells: vec![0; (clip.0.x * clip.0.y).max(0) as usize],
+    };
+    for (at, file, tile) in &clip.1 {
+        if let Some(set) = sets.iter().find(|set| set.file.is_some() && set.file == *file) {
+            stamp.cells[(at.y * clip.0.x + at.x) as usize] = (set.first + cells::tile(*tile)) | cells::flips(*tile);
+        }
+    }
+    (!stamp.is_empty()).then_some(stamp)
+}
+
+/// Has the engine show less of the layers that aren't painted, and brings
+/// the panel up when painting starts and the inspector when it ends.
+pub fn watch(editor: &mut Editor) {
+    let on = editor.tool == TILES;
+    let was = with(|p| std::mem::replace(&mut p.on, on));
+    if on != was {
+        editor.request(Request::Panel(if on { TILES } else { "inspector" }));
+    }
+    if on {
+        return;
+    }
+    if was {
+        with(|p| {
+            p.chosen.clear();
+            p.over = None;
+        });
+        if let Some(stage) = editor.level_mut().and_then(|level| level.at_hand().stage) {
+            stage.focus_on(None);
+        }
+    }
+}
+
+/// Whether Tab means painting now.
+pub fn can_start(editor: &Editor) -> bool {
+    editor.level().is_some_and(|level| {
+        level.camera.kind == crate::view::Kind::Flat
+            && (editor.tool == TILES
+                || level
+                    .selection
+                    .primary()
+                    .is_some_and(|id| file_of(&level.doc, id).is_some()))
+    })
+}
+
+/// The cells of `layer` that become other ones, as a change; what is
+/// outside of a map with an edge is left out, and `lost` says so.
+fn painted(map: &Map, file: &Path, layer: u32, new: impl IntoIterator<Item = (IVec2, u32)>) -> (Option<Change>, bool) {
+    let mut lost = false;
+    let Some(grid) = map.grids.get(&layer) else {
+        return (None, false);
+    };
+    let ends = !map.is_infinite();
+    let mut seen = HashSet::new();
+    let mut list = Vec::new();
+    for (cell, gid) in new {
+        if ends && !grid.contains(cell) {
+            lost |= gid != 0;
+            continue;
+        }
+        let before = grid.get(cell);
+        if before != gid && seen.insert(cell) {
+            list.push((cell, before, gid));
+        }
+    }
+    let change = (!list.is_empty()).then(|| Change::Cells {
+        map: file.to_path_buf(),
+        layer,
+        cells: list,
+    });
+    (change, lost)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chance_depends_on_the_cell_alone() {
+        let some: Vec<f32> = (0..1000).map(|x| part_of(ivec2(x, x / 7), 3)).collect();
+        assert!(some.iter().all(|v| (0.0..1.0).contains(v)));
+        let middle = some.iter().sum::<f32>() / 1000.0;
+        assert!((middle - 0.5).abs() < 0.05, "{middle}");
+        assert!((part_of(ivec2(4, 5), 1) - part_of(ivec2(4, 5), 1)).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn a_large_stamp_goes_on_in_its_own_pattern() {
+        let mut painter = Painter {
+            stamp: Stamp {
+                size: ivec2(2, 1),
+                cells: vec![1, 2],
+            },
+            ..Painter::default()
+        };
+        let row: Vec<u32> = (-2..3)
+            .map(|x| painter.tile_for(ivec2(x, 0), IVec2::ZERO, &[], 0))
+            .collect();
+        assert_eq!(row, [1, 2, 1, 2, 1]);
+        painter.dice = true;
+        let row: Vec<u32> = (0..64)
+            .map(|x| painter.tile_for(ivec2(x, 0), IVec2::ZERO, &[], 0))
+            .collect();
+        assert!(row.contains(&1) && row.contains(&2) && !row.contains(&0));
+    }
+}

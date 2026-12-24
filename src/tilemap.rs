@@ -47,6 +47,7 @@ pub use level::{
 pub(crate) use level::{TilePacking, repack};
 pub use placed::{LevelTile, TileMapFile};
 pub(crate) use placed::{PlacedMaps, follow_maps, forget_maps};
+pub use tiled::tiled_json;
 
 use std::cell::RefCell;
 
