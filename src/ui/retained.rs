@@ -3049,6 +3049,9 @@ impl Ui {
                     }
                     Drag::Item(id, start) => {
                         if (input.pointer - start).length() > 6.0 * self.scale {
+                            if self.widgets.dragging != Some(id) {
+                                self.widgets.taken_from = self.row_around(id);
+                            }
                             self.widgets.dragging = Some(id);
                             self.pressed = None;
                         }

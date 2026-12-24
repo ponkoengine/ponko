@@ -122,7 +122,7 @@ static void names_and_reflection() {
     throws([&] { n.reflect<Pos>("Position", {ponko::field("x", &Pos::x)}); });
 }
 
-namespace game { struct Score { std::uint32_t red, blue; }; struct Tally { std::uint32_t n; }; }
+namespace game { struct Score { std::uint32_t red, blue; }; struct Tally { std::uint32_t n; }; struct Item { char name[16]; std::uint32_t count; }; }
 static void resources() {
     ponko::world w;
     CHECK(!w.try_resource<game::Score>());
@@ -157,6 +157,16 @@ static void resources() {
     CHECK(w.resource<game::Score>().red == 4 && w.resource<game::Score>().blue == 6);
     // Not reflected: nothing to read or write it by.
     throws_kind([&] { w.set_resource_json<game::Tally>(R"({"n": 1})"); }, PONKO_ERROR_NOT_FOUND);
+    // A text in a char array is a string.
+    w.reflect_resource<game::Item>({ponko::field("name", &game::Item::name), ponko::field("count", &game::Item::count)});
+    w.set_resource(game::Item{"key", 2});
+    const std::string item = w.save();
+    CHECK(item.find("\"name\":\"key\"") != std::string::npos);
+    w.set_resource(game::Item{"another thing", 1});
+    w.load(item);
+    CHECK(std::string(w.resource<game::Item>().name) == "key" && w.resource<game::Item>().count == 2);
+    throws_kind([&] { w.set_resource_json<game::Item>(R"({"name": "sixteen letters."})"); }, PONKO_ERROR_JSON);
+    CHECK(std::string(w.resource<game::Item>().name) == "key");
 }
 
 namespace game { struct Progress { std::uint32_t best, wins; }; }
