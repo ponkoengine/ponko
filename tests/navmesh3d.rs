@@ -1251,3 +1251,53 @@ fn a_level_bakes_from_its_standing_colliders() {
             assert!(path.iter().any(|p| p.z.abs() > 6.0), "around the wall: {path:?}");
         });
 }
+
+#[cfg(feature = "physics3d")]
+#[test]
+fn agents_stand_while_the_physics_is_paused_and_walk_on_after() {
+    let agent = |ctx: &mut Ctx| {
+        ctx.world
+            .query::<(&Transform3D, &NavAgent3D)>()
+            .iter()
+            .next()
+            .unwrap()
+            .0
+            .position
+    };
+    let mut world = Game::new("pause", 1, 1)
+        .physics3d(Vec3::ZERO)
+        .setup(|ctx| {
+            ctx.world.insert_resource(floor_36m());
+            let walker = NavAgent3D {
+                destination: Some(vec3(9.0, 0.0, 0.0)),
+                ..Default::default()
+            };
+            ctx.world.spawn((Transform3D::default(), walker));
+        })
+        .sim_system(move |ctx: &mut Ctx| match ctx.time.sim_tick() {
+            10 => {
+                assert!(agent(ctx).x > 0.0, "it walks by itself");
+                ctx.physics3d.pause();
+                let here = agent(ctx);
+                ctx.world.insert_resource(Held(here));
+            }
+            40 => {
+                assert_eq!(agent(ctx), ctx.world.resource::<Held>().0, "it stands during the pause");
+                ctx.physics3d.resume();
+            }
+            _ => {}
+        })
+        .run_headless(60);
+    let held = world.resource::<Held>().0;
+    let end = world
+        .query::<(&Transform3D, &NavAgent3D)>()
+        .iter()
+        .next()
+        .unwrap()
+        .0
+        .position;
+    assert!(end.x > held.x, "it walks on after");
+}
+
+#[cfg(feature = "physics3d")]
+struct Held(Vec3);
