@@ -303,11 +303,16 @@ mod tests {
     #[test]
     fn the_2d_effect_is_the_engines() {
         let read = |name: &str| {
-            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src/render").join(name);
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../src/render")
+                .join(name);
             std::fs::read_to_string(path).unwrap()
         };
         let engine = [read("post2d_prelude.wgsl"), GAME.into(), read("post2d_effect.wgsl")].concat();
-        assert!(engine == EFFECT2D, "copy post2d_prelude.wgsl and post2d_effect.wgsl to effect2d.wgsl");
+        assert!(
+            engine == EFFECT2D,
+            "copy post2d_prelude.wgsl and post2d_effect.wgsl to effect2d.wgsl"
+        );
     }
 
     #[test]

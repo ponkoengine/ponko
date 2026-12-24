@@ -162,7 +162,10 @@ pub(crate) fn all_errors(
 fn offset(source: &str, line: u32, column: u32) -> usize {
     let start: usize = source.split_inclusive('\n').take(line as usize - 1).map(str::len).sum();
     let rest = &source[start..];
-    let within = rest.char_indices().nth(column as usize - 1).map_or(rest.len(), |(i, _)| i);
+    let within = rest
+        .char_indices()
+        .nth(column as usize - 1)
+        .map_or(rest.len(), |(i, _)| i);
     start + within
 }
 
@@ -175,7 +178,10 @@ fn without_error(source: &str, line: u32, column: u32, lost: &mut Vec<String>) -
     let all = functions(source, &tokens);
     let Some(of) = all.iter().find(|f| f.at <= token && token <= f.close) else {
         // Outside: up to its end.
-        let first = (0..token).rev().find(|&i| matches!(tokens[i].0, ";" | "}")).map_or(0, |i| i + 1);
+        let first = (0..token)
+            .rev()
+            .find(|&i| matches!(tokens[i].0, ";" | "}"))
+            .map_or(0, |i| i + 1);
         let last = (token..tokens.len()).find(|&i| tokens[i].0 == ";")?;
         lost.extend(names_in(&tokens[first..last]));
         return Some(blanked(source, tokens[first].1.start..tokens[last].1.end, ""));
@@ -184,7 +190,11 @@ fn without_error(source: &str, line: u32, column: u32, lost: &mut Vec<String>) -
     let stub = || Some(blanked(source, inside.clone(), &of.leaves()));
     if token <= of.open || token == of.close {
         // An empty one with an error has it in its head.
-        return if source[inside.clone()].trim() == of.leaves() { None } else { stub() };
+        return if source[inside.clone()].trim() == of.leaves() {
+            None
+        } else {
+            stub()
+        };
     }
     let (first, last) = statement(&tokens, of, token);
     if tokens[last].0 != ";" || first > last {
@@ -322,7 +332,9 @@ pub(crate) fn shown(
         .find(|f| f.open < token && token < f.close)
         .ok_or("Click it where it is used in a function")?;
     if matches!(of.name, "vertex" | "ponko_drawn_position") {
-        return Err("This is worked out for the corners of the model. Only what is worked out for a pixel can be shown".into());
+        return Err(
+            "This is worked out for the corners of the model. Only what is worked out for a pixel can be shown".into(),
+        );
     }
     // `value.uv` from its beginning up to the word.
     let mut from = token;

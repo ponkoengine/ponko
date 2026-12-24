@@ -595,7 +595,10 @@ fn check(kind: ShaderKind, name: &str, source: &str) -> Result<(), Box<ShaderDia
             crate::render::compose_shader(&read.source),
         ),
         #[cfg(feature = "3d")]
-        ShaderKind::Effect => (crate::render::EFFECT_VARIANT, crate::render::compose_effect(&read.source)),
+        ShaderKind::Effect => (
+            crate::render::EFFECT_VARIANT,
+            crate::render::compose_effect(&read.source),
+        ),
         #[cfg(feature = "3d")]
         ShaderKind::Sky => (crate::render::SKY_VARIANT, crate::render::compose_sky(&read.source)),
         #[cfg(feature = "3d")]

@@ -197,12 +197,20 @@ impl ShaderValue {
 }
 
 fn linear(c: f32) -> f32 {
-    if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
 }
 
 /// A linear part of a colour as it is chosen.
 pub(crate) fn on_screen(c: f32) -> f32 {
-    if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 }
+    if c <= 0.003_130_8 {
+        c * 12.92
+    } else {
+        1.055 * c.powf(1.0 / 2.4) - 0.055
+    }
 }
 
 impl ShaderValues {
@@ -247,7 +255,9 @@ impl ShaderValues {
             match what {
                 Declared::Image => {
                     if all.images.len() == 2 {
-                        return Err(fail(format!("`{name}` is the third image: a material has room for two")));
+                        return Err(fail(format!(
+                            "`{name}` is the third image: a material has room for two"
+                        )));
                     }
                     all.images.push(ShaderImage { name, help, line });
                 }
@@ -277,7 +287,9 @@ impl ShaderValues {
                 let name = &all.values[i].name;
                 return Err((
                     start..start + text.trim_end().len(),
-                    format!("no room for `{name}`: a material keeps 16 numbers in four groups of four, these values need {needed}"),
+                    format!(
+                        "no room for `{name}`: a material keeps 16 numbers in four groups of four, these values need {needed}"
+                    ),
                 ));
             };
             all.values[i].slot = (vector, 4 - free[vector]);
@@ -324,7 +336,9 @@ fn declared(code: &str) -> Result<(String, Declared), String> {
     let name = name.to_string();
     if kind == "texture_2d<f32>" {
         return if space || default.is_some() {
-            Err(format!("an image is written like `var {name}: texture_2d<f32>; // value`"))
+            Err(format!(
+                "an image is written like `var {name}: texture_2d<f32>; // value`"
+            ))
         } else {
             Ok((name, Declared::Image))
         };
@@ -346,9 +360,18 @@ fn declared(code: &str) -> Result<(String, Declared), String> {
         return Err(format!("write `var<private> {name}` for a value that isn't an image"));
     }
     let default = match default {
-        Some(text) => plain(text, kind)
-            .ok_or_else(|| format!("what `{name}` starts with has to be written in plain numbers, such as `= {}`", example(kind)))?,
-        None => return Err(format!("`{name}` needs something to start with, such as `= {}`", example(kind))),
+        Some(text) => plain(text, kind).ok_or_else(|| {
+            format!(
+                "what `{name}` starts with has to be written in plain numbers, such as `= {}`",
+                example(kind)
+            )
+        })?,
+        None => {
+            return Err(format!(
+                "`{name}` needs something to start with, such as `= {}`",
+                example(kind)
+            ));
+        }
     };
     Ok((name, Declared::Value(kind, default)))
 }
@@ -410,7 +433,9 @@ fn says_more(says: &str, kind: &mut ValueKind) -> Result<Option<(f32, f32)>, Str
     });
     match ends {
         Some(ends) => Ok(Some(ends)),
-        None => Err(format!("after `value` goes the range of its slider, such as `0 to 1`, or `color`, not {says:?}")),
+        None => Err(format!(
+            "after `value` goes the range of its slider, such as `0 to 1`, or `color`, not {says:?}"
+        )),
     }
 }
 
@@ -469,8 +494,11 @@ const NAMES: &str = "// ponko-image ";
 /// The engine's names of the images that [`expanded`] code declares, and its
 /// own for them.
 pub(crate) fn image_names(expanded: &str) -> Vec<(String, String)> {
-    let said = expanded.lines().filter_map(|line| line.strip_prefix(NAMES)?.split_once(' '));
-    said.map(|(engine, own)| (engine.to_string(), own.to_string())).collect()
+    let said = expanded
+        .lines()
+        .filter_map(|line| line.strip_prefix(NAMES)?.split_once(' '));
+    said.map(|(engine, own)| (engine.to_string(), own.to_string()))
+        .collect()
 }
 
 /// `code` with the engine's images called what the game's part calls them.
@@ -497,7 +525,11 @@ pub(crate) fn as_written(line: &str, column: u32) -> (String, u32) {
         return (line.to_string(), column);
     };
     let before = line[..at].chars().count() as u32;
-    let column = if column > before { column.saturating_sub(CALL.len() as u32).max(before) } else { column };
+    let column = if column > before {
+        column.saturating_sub(CALL.len() as u32).max(before)
+    } else {
+        column
+    };
     (line.replacen(CALL, "", 1), column)
 }
 

@@ -215,12 +215,12 @@ pub(crate) fn defines_function(source: &str, name: &str) -> bool {
         .windows(3)
         .any(|t| t[0].0 == "fn" && t[1].0 == name && t[2].0 == "(")
 }
+pub use crate::shader_api::{DeclaresValues, HasShaderValues};
 #[cfg(feature = "window")]
 #[doc(hidden)]
 pub use shader_edit::ShownValue;
 #[cfg(feature = "window")]
 pub(crate) use shader_edit::{all_errors, guarded, shown};
-pub use crate::shader_api::{DeclaresValues, HasShaderValues};
 pub(crate) use shader_values::Place as ValuePlace;
 
 /// A whole shader, with the images that its game part declares called what
@@ -229,8 +229,8 @@ pub(crate) fn with_image_names(composed: String) -> String {
     let names = shader_values::image_names(&composed);
     shader_values::renamed(composed, &names)
 }
-pub use shader_values::{ShaderImage, ShaderValue, ShaderValues, ValueKind};
 pub use shader_status::{ShaderDiagnostic, ShaderKind, ShaderOutcome, ShaderStatus};
+pub use shader_values::{ShaderImage, ShaderValue, ShaderValues, ValueKind};
 
 /// Frame generation's counts (`Graphics::frame_generation_stats`).
 ///

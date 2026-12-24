@@ -117,6 +117,7 @@ impl Graphics {
     /// for invalid image data or non-finite radiance, or [`Invalid`](ErrorKind::Invalid)
     /// for an image whose aspect ratio isn't 2:1.
     pub fn try_load_environment(&self, path: &str) -> Result<EnvironmentMap, Error> {
+        let _loading = crate::slow_frames::loading("load_environment", path);
         let image = self.read_environment_image(path)?;
         if image.width() != image.height().saturating_mul(2) || image.height() == 0 {
             return Err(Error::new(ErrorKind::Invalid, "environment image must have 2:1 aspect ratio").with_path(path));

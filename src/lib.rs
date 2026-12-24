@@ -319,11 +319,11 @@ mod light2d;
 mod logs;
 mod material_file;
 mod material_load;
-mod shader_api;
 mod nav2d;
 #[cfg(feature = "navmesh")]
 mod nav3d;
 pub mod net;
+mod shader_api;
 /// Entry points for the fuzz targets in `fuzz/` that reach internals (built
 /// with `--cfg fuzzing`, as `cargo fuzz` does). Not part of the API.
 #[cfg(fuzzing)]
@@ -382,6 +382,7 @@ pub mod shown;
 #[cfg(all(feature = "window", not(feature = "embed"), not(target_arch = "wasm32")))]
 mod shown;
 pub mod skeleton2d;
+mod slow_frames;
 pub mod spatial;
 mod sprite_mask;
 mod sprite_material;

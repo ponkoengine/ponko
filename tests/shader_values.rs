@@ -83,7 +83,11 @@ fn a_declaration_that_cant_be_read_is_an_error_at_its_line() {
             ("var<private> a: f32 = b * 2.0; // value", "plain numbers"),
         ] {
             let source = format!("// first\n{line}\nfn fragment(p: SpritePixel) -> vec4<f32> {{ return p.color; }}");
-            let error = ctx.gfx.try_create_sprite_shader("bad", &source).unwrap_err().to_string();
+            let error = ctx
+                .gfx
+                .try_create_sprite_shader("bad", &source)
+                .unwrap_err()
+                .to_string();
             assert!(error.contains("bad:2:1") && error.contains(says), "{error}");
         }
     });
@@ -105,7 +109,12 @@ fn seventeen_numbers_have_no_room() {
     let mut source: String = (0..4).map(four).collect();
     assert!(ShaderValues::read(&source).is_ok());
     source.push_str("var<private> last: f32 = 0.0; // value\n");
-    assert!(ShaderValues::read(&source).unwrap_err().1.contains("no room for `last`"));
+    assert!(
+        ShaderValues::read(&source)
+            .unwrap_err()
+            .1
+            .contains("no room for `last`")
+    );
 }
 
 #[cfg(feature = "3d")]

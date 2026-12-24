@@ -108,7 +108,10 @@ impl CustomExtras {
             Some(other) => return Err(format!("\"{PARAMS_KEY}\" must be a list (got {other})")),
         };
         if list.len() > 16 {
-            return Err(format!("\"{PARAMS_KEY}\" has {} values; a material has room for 16", list.len()));
+            return Err(format!(
+                "\"{PARAMS_KEY}\" has {} values; a material has room for 16",
+                list.len()
+            ));
         }
         let params = list
             .iter()
@@ -117,7 +120,6 @@ impl CustomExtras {
             .collect::<Result<_, _>>()?;
         Ok(Some(Self { shader, params }))
     }
-
 }
 
 /// The values as `MaterialDesc::custom` has them, for a shader that declares
@@ -130,7 +132,10 @@ pub(crate) fn custom(params: &[Param], values: &crate::render::ShaderValues) -> 
             *to = p.value;
         }
         if params.len() > 4 {
-            problems.push(format!("a shader that declares no values reads four, this has {}", params.len()));
+            problems.push(format!(
+                "a shader that declares no values reads four, this has {}",
+                params.len()
+            ));
         }
         return (out, problems);
     }

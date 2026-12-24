@@ -1404,6 +1404,7 @@ impl Graphics {
     /// });
     /// ```
     pub fn try_load_character(&mut self, path: &str) -> Result<CharacterAnimator, Error> {
+        let _loading = crate::slow_frames::loading("load_character", path);
         let mut character = CharacterAnimator::new(path);
         character.attach(self.character_library(&character.files, &character.events, None)?);
         Ok(character)
