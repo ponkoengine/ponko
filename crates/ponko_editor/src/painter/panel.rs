@@ -10,7 +10,9 @@ use eframe::egui::{
 };
 use ponko::prelude::{IVec2, ivec2};
 
+use super::decor::Decorations;
 use super::sheet;
+use super::terrain::Terrains;
 use super::tile::{Tile, row};
 use super::{TILES, Target, start};
 use crate::editor::{Editor, Request};
@@ -19,7 +21,7 @@ use crate::level::Level;
 use crate::maps::cells::{self, Stamp};
 use crate::maps::guess::Cuts;
 use crate::maps::sets::{self, Set};
-use crate::maps::{self, Change, Kind as Holds, Layer, Map};
+use crate::maps::{self, Change, Kind as Holds, Layer, Map, decor, terrain};
 use crate::panels::files::DraggedFile;
 use crate::panels::{Panel, PanelDef, Place, sections};
 use crate::project::AssetKind;
@@ -63,6 +65,8 @@ struct TilesPanel {
     /// Shows what is solid over the tiles.
     marks: bool,
     tile: Tile,
+    terrains: Terrains,
+    decorations: Decorations,
     /// The parts that were closed or opened.
     open: BTreeMap<String, bool>,
     /// The layer whose name is typed.
@@ -384,6 +388,7 @@ impl TilesPanel {
         let y = rect.center().y;
         let [hidden, locked] = super::with(|p| [p.is_hidden(file, layer.id), p.is_locked(file, layer.id)]);
         let icon = match layer.kind {
+            Holds::Tiles if layer.decorates.is_some() => icons::FLOWER,
             Holds::Tiles => icons::GRID_NINE,
             Holds::Objects => icons::SHAPES,
             Holds::Image => icons::IMAGE,
@@ -555,6 +560,35 @@ impl TilesPanel {
             sections::hint(ui, "Drop a picture with tiles here, or press the plus above.");
             return;
         };
+        let ids = chosen_in(set, &stamp);
+        let part = sections::Part {
+            key: "tiles.terrains",
+            icon: icons::MOUNTAINS,
+            title: "Terrains",
+            about: "",
+            reset: None,
+            open: true,
+        };
+        if sections::head(ui, &mut self.open, &part).open {
+            ui.add_space(6.0);
+            self.terrains.list(ui, editor, &list, set, &ids);
+        }
+        if list.iter().any(|set| !terrain::of(set).is_empty()) {
+            let rules = list.iter().map(|set| decor::rules(set).len()).sum::<usize>();
+            let about = if rules == 0 { String::new() } else { rules.to_string() };
+            let part = sections::Part {
+                key: "tiles.decorations",
+                icon: icons::FLOWER,
+                title: "Decorations",
+                about: &about,
+                reset: None,
+                open: rules > 0,
+            };
+            if sections::head(ui, &mut self.open, &part).open {
+                ui.add_space(6.0);
+                self.decorations.ui(ui, editor, target, &list, set);
+            }
+        }
         let part = sections::Part {
             key: "tiles.sheet",
             icon: icons::GRID_NINE,
@@ -569,9 +603,22 @@ impl TilesPanel {
                 self.tabs(ui, editor, target, &list);
             }
             self.tools(ui, editor, target, set);
-            self.picture(ui, set, &stamp);
+            self.picture(ui, editor, set, &stamp);
         }
-        let ids = chosen_in(set, &stamp);
+        if self.terrains.is_marking(set) {
+            let part = sections::Part {
+                key: "tiles.terrain",
+                icon: icons::MOUNTAINS,
+                title: "Terrain",
+                about: "",
+                reset: None,
+                open: true,
+            };
+            if sections::head(ui, &mut self.open, &part).open {
+                sections::body(ui, |ui| self.terrains.page(ui, editor, &list, set, &ids));
+            }
+            return;
+        }
         let title = if ids.len() > 1 {
             format!("{} Tiles", ids.len())
         } else {
@@ -729,7 +776,8 @@ impl TilesPanel {
     }
 
     /// The picture of the tiles, to choose from.
-    fn picture(&mut self, ui: &mut Ui, set: &Set, stamp: &Stamp) {
+    fn picture(&mut self, ui: &mut Ui, editor: &mut Editor, set: &Set, stamp: &Stamp) {
+        let marking = self.terrains.is_marking(set);
         let t = theme(ui);
         let whole = set.image_size().max(IVec2::ONE).as_vec2();
         let wide = ui.available_width() - 12.0;
@@ -775,6 +823,14 @@ impl TilesPanel {
                 self.lines(ui, set, seen, &at, &place);
                 let pointer = response.interact_pointer_pos().or(response.hover_pos());
                 let cell = pointer.map(at);
+                if marking {
+                    let tiles: Vec<(u32, Rect)> = cells::area(at(seen.min), at(seen.max))
+                        .filter_map(|at| set.id_at(at))
+                        .map(|id| (id, place(id)))
+                        .collect();
+                    self.terrains.mark(ui, editor, set, &response, &tiles);
+                    return response.contains_pointer();
+                }
                 if ui.input(|i| i.pointer.primary_pressed()) && response.is_pointer_button_down_on() {
                     self.from = cell;
                 }
@@ -813,6 +869,9 @@ impl TilesPanel {
         let by = ui.input(egui::InputState::zoom_delta);
         if shown.inner && (by - 1.0).abs() > 1e-4 {
             self.zoom = (zoom * by).clamp(0.2, 40.0);
+        }
+        if marking {
+            return;
         }
         sections::hint(
             ui,

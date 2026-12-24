@@ -105,6 +105,46 @@ keyboard, mouse and gamepad input updates the same action state automatically.
 A press or a release is seen in one frame by frame systems and in one tick by
 simulation systems ([Presses in simulation systems](input.md#presses-in-simulation-systems)).
 
+### Actions in a file
+
+The editor has [a page for the controls](new-editor.md#controls) that writes
+them to a file, `assets/input.json`. A game that starts with
+[`Game::from_project`](project.md) loads the one that `"input"` in
+`project.json` names before its setup; any other game calls
+`ctx.load_actions("input.json")`. While the game runs in a debug build, a
+change of the file counts at once. What the code binds after the file was
+loaded, and [what the player changed](player-settings.md), stays on top.
+
+### Held, twice, together
+
+A button binding can ask for more than a press. Each wraps another binding,
+and the wrapped one can be a key, a mouse button or a button of a controller:
+
+```rust
+# use ponko::prelude::*;
+# let mut map = ActionMap::default();
+// Down once E was held for half a second.
+map.button("open", ButtonBinding::Hold { button: Box::new(Key::E.into()), seconds: 0.5 });
+// The second of two quick presses.
+map.button("dash", ButtonBinding::DoubleTap(Box::new(Key::D.into())));
+// S while Ctrl is held.
+map.button("save", ButtonBinding::Together {
+    hold: Box::new(Key::LeftCtrl.into()),
+    press: Box::new(Key::S.into()),
+});
+```
+
+They don't take the plain key away from others: an action on `S` alone is
+pressed too. C and C++ load maps with these from JSON, but can't make such
+bindings by hand yet.
+
+### Groups
+
+`map.group("Menu", ["confirm", "back"])` says which actions belong together.
+A key may do one thing in each group, so `shared_bindings` only names keys that
+two actions of the same group have. Groups are for lists and for this check:
+they don't switch actions off while a menu is open.
+
 ## Input scenarios
 
 To replay input by simulation tick, build an `InputScenario` with
@@ -476,7 +516,7 @@ would leave every new action without a key.
 `map.actions_using(Key::K)` names the actions a key belongs to, also as part of
 a movement action: ask it before a rebinding page gives the key away.
 `map.shared_bindings()` lists every key, button and stick that several actions
-use, for instance a new default on the key a player chose for something else.
+of a [group](#groups) use, for instance a new default on the key a player chose for something else.
 C++ has `actions_using`; C `ponko_action_map_apply_saved`,
 `ponko_action_map_keep_changes` and `ponko_action_map_using`.
 
@@ -493,7 +533,7 @@ Save follows the standard two-call buffer convention: query the length,
 allocate length + 1 bytes, then save again. Context queries are named
 `ponko_ctx_action_down`, `pressed`, `released`, `axis` and `axis2`.
 
-This map has no chords, action contexts, smoothing, interactive binding UI,
+This map has no action contexts, smoothing, interactive binding UI,
 or device-specific profiles. Each gamepad binding names a stable controller
 slot, the same slot used by the raw gamepad API.
 

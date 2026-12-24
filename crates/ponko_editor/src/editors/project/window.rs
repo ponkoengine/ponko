@@ -45,9 +45,11 @@ pub fn sketch(ui: &mut Ui, values: &Values) {
     let window = &values.said["window"];
     let own = pair(&window["size"]).unwrap_or(Vec2::new(1280.0, 720.0));
     let art = pair(&window["pixel_art"]);
+    let bars = serde_json::from_value::<ponko::prelude::Color>(window["bars"].clone()).ok();
     let fit = match (art, window["fit"].as_str()) {
         (Some(_), _) => Fit::Steps,
         (None, Some("scale")) => Fit::Scale,
+        _ if bars.is_some() => Fit::Scale,
         _ => Fit::ShowMore,
     };
     let made_for = art.unwrap_or(own);
@@ -66,10 +68,17 @@ pub fn sketch(ui: &mut Ui, values: &Values) {
             let middle = Rect::from_min_size(eframe::egui::pos2(left, whole.top()), room).center();
             let rect = Rect::from_center_size(middle, screen * scale);
             let round = CornerRadius::same(3);
-            painter.rect_filled(rect, round, t.field);
+            let around = bars.map(|bars| {
+                let [r, g, b] = [bars.r, bars.g, bars.b].map(|c| (c.clamp(0.0, 1.0) * 255.0) as u8);
+                Color32::from_rgb(r, g, b)
+            });
+            painter.rect_filled(rect, round, around.unwrap_or(t.field));
             let inside = painter.with_clip_rect(rect.shrink(1.0).intersect(painter.clip_rect()));
             let grow = grows(made_for, screen, fit);
             let game = Rect::from_center_size(middle, made_for * grow * scale);
+            if around.is_some() {
+                inside.rect_filled(game, CornerRadius::ZERO, t.field);
+            }
             inside.rect_filled(game, CornerRadius::ZERO, t.accent.gamma_multiply(0.22));
             // Something in the middle of it, to see how large it gets: as big
             // for each screen as the game draws it.
@@ -93,6 +102,12 @@ pub fn sketch(ui: &mut Ui, values: &Values) {
     hint(
         ui,
         match fit {
+            Fit::Steps if bars.is_some() => {
+                "The picture grows by whole steps, so every pixel stays square, with the bars around it."
+            }
+            _ if bars.is_some() => {
+                "Exactly the coloured part is seen. It grows with the window, and the bars are around it."
+            }
             Fit::ShowMore => {
                 "Things stay as big as they are. Where a screen is larger than the coloured part, more of the world is \
                  seen; where it is smaller, less."

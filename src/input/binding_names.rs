@@ -12,6 +12,10 @@ use std::collections::BTreeMap;
 /// English.
 const LISTENING: (&str, &str) = ("ui.key_binding.listening", "Press a key");
 
+/// A button that is held, and one that is pressed twice.
+const HOLD: (&str, &str) = ("hold", "Hold {button}");
+const TWICE: (&str, &str) = ("twice", "{button} twice");
+
 /// The names of everything that can be bound: the keys of the player's
 /// layout, the buttons of their controllers, and the words of their language.
 #[derive(Debug, Clone, PartialEq)]
@@ -96,7 +100,8 @@ impl BindingNames {
         let text = |key: &str| strings.filter(|s| s.contains(key)).map(|s| s.get(key).into_owned());
         self.listening = text(LISTENING.0).unwrap_or_else(|| LISTENING.1.to_string());
         let gestures = super::Gesture::ALL.map(|g| gesture_name(g).0);
-        let others = ["button", "hat", "up", "right", "down", "left"].map(|name| format!("joystick.{name}"));
+        let sticks = ["button", "hat", "up", "right", "down", "left"].map(|name| format!("joystick.{name}"));
+        let others = sticks.into_iter().chain([HOLD.0, TWICE.0].map(String::from));
         for name in Glyph::all().map(Glyph::name).chain(gestures).chain(others) {
             if let Some(word) = text(&format!("input.{name}")) {
                 self.words.insert(name, word);
@@ -127,6 +132,15 @@ impl BindingNames {
     /// What `binding` is called.
     pub(crate) fn button(&self, binding: &ButtonBinding) -> String {
         match *binding {
+            ButtonBinding::Together { ref hold, ref press } => {
+                format!("{} + {}", self.button(hold), self.button(press))
+            }
+            ButtonBinding::Hold { ref button, .. } => {
+                self.word(HOLD.0, HOLD.1).replace("{button}", &self.button(button))
+            }
+            ButtonBinding::DoubleTap(ref button) => {
+                self.word(TWICE.0, TWICE.1).replace("{button}", &self.button(button))
+            }
             ButtonBinding::Key(key) => self.glyph(Glyph::Key(key)),
             ButtonBinding::Mouse(button) => self.glyph(Glyph::Mouse(button)),
             ButtonBinding::Wheel(step) => self.glyph(Glyph::Wheel(step)),

@@ -124,8 +124,8 @@ match ctx.settings.rebind("jump", Key::K) {
 # });
 ```
 
-- A key that another action has is refused, so nobody loses an action without
-  noticing. The game's own default is always allowed, also when two actions
+- A key that another action of the same [group](actions.md#groups) has is
+  refused, so nobody loses an action without noticing. The game's own default is always allowed, also when two actions
   share it.
 - `ctx.settings.reserve(..)` keeps keys for the game: none of them can be given
   to an action.

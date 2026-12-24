@@ -148,6 +148,7 @@ pub struct Editor {
     keys_at: Option<u64>,
     /// The frame in which the settings last waited for a key.
     pub captures: Option<u64>,
+    plain_keys_at: Option<u64>,
     /// Whether the keys of the tool in use are shown in the view.
     pub shows_keys: bool,
     /// Whether other programs are opened and sounds start by themselves:
@@ -232,6 +233,7 @@ impl Editor {
             placer: Placer::default(),
             keys_at: None,
             captures: None,
+            plain_keys_at: None,
             shows_keys: false,
             opens_programs: true,
             leaving: None,
@@ -293,6 +295,18 @@ impl Editor {
         self.keys_at = Some(ctx.cumulative_frame_nr());
     }
 
+    /// Letters and the like are a page's in this frame; shortcuts with Ctrl
+    /// or Cmd go on.
+    pub fn has_plain_keys(&mut self, ctx: &egui::Context) {
+        self.plain_keys_at = Some(ctx.cumulative_frame_nr());
+    }
+
+    /// Whether they are.
+    pub fn page_has_keys(&self) -> bool {
+        let now = self.ctx.cumulative_frame_nr();
+        self.plain_keys_at.is_some_and(|at| at + 1 >= now)
+    }
+
     /// Whether the next key that is pressed is to be somebody's shortcut.
     pub fn asks_for_key(&self) -> bool {
         let now = self.ctx.cumulative_frame_nr();
@@ -302,7 +316,7 @@ impl Editor {
     /// Whether the keys are the Files panel's, not the level's.
     pub fn panel_has_keys(&self) -> bool {
         let now = self.ctx.cumulative_frame_nr();
-        if self.asks_for_key() {
+        if self.asks_for_key() || self.page_has_keys() {
             return true;
         }
         self.keys_at.is_some_and(|at| at + 1 >= now)
