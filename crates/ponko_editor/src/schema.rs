@@ -14,8 +14,19 @@ pub struct Component {
     /// What a new one is, without the fields that have to be given; `None`
     /// if nothing is known.
     pub default: Option<Value>,
+    /// Whether a field of it is marked as something to drag in the view.
+    pub handles: bool,
     /// Of the game, not the engine.
     pub from_game: bool,
+}
+
+/// Whether a field somewhere in `schema` has a handle.
+fn has_handle(schema: &Value) -> bool {
+    match schema {
+        Value::Object(map) => map.contains_key("x-ponko-handle") || map.values().any(has_handle),
+        Value::Array(list) => list.iter().any(has_handle),
+        _ => false,
+    }
 }
 
 impl Component {
@@ -83,6 +94,7 @@ impl Catalog {
                 name: name.to_string(),
                 schema: known(&item["schema"]),
                 default: known(&item["default"]),
+                handles: has_handle(&item["schema"]),
                 from_game,
             };
             let to = if is_component {
@@ -95,6 +107,7 @@ impl Catalog {
                 Entry::Occupied(mut engine) => {
                     if component.schema.is_some() {
                         engine.get_mut().schema = component.schema;
+                        engine.get_mut().handles = component.handles;
                     }
                 }
             }
@@ -379,6 +392,7 @@ mod tests {
             "SpriteAnimator",
             "SpriteMaterial",
             "Transform2D",
+            "Tweens",
             "Usable",
             "Uses",
         ];

@@ -286,7 +286,7 @@ fn name(world: &World, e: Entity, ids: &[ComponentId]) -> String {
 /// What to call something without a name: by the component that says most
 /// about it, which is one of the game's own if it has any.
 fn kind(world: &World, ids: &[ComponentId]) -> String {
-    const DULL: [&str; 12] = [
+    const DULL: [&str; 14] = [
         "Transform2D",
         "Transform3D",
         "Attached",
@@ -296,6 +296,8 @@ fn kind(world: &World, ids: &[ComponentId]) -> String {
         "PrefabInstance",
         "EntityName",
         "SmoothMotion",
+        "RealTime",
+        "Tweens",
         "Hidden",
         "Disabled",
         "Lifetime",

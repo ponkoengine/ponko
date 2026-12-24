@@ -9,6 +9,7 @@
 
 use super::anim::Xf;
 use super::build::UiLayout;
+use super::still::{Marked, Nodes};
 use crate::{camera::Rect, color::Color, text::Font, texture::Texture};
 use glam::{Vec2, vec2};
 use taffy::prelude::*;
@@ -290,6 +291,15 @@ pub struct UiPaint {
     /// assert!(!ponko::ui::UiPaint::default().tiled);
     /// ```
     pub tiled: bool,
+    /// The node, and everything in it, shows only inside this picture, laid
+    /// over the whole node: a round portrait, a minimap in a frame. Where the
+    /// picture is see-through, so is the node. A node inside a masked one
+    /// that has a mask itself shows where both let it.
+    /// ```
+    /// use ponko::prelude::*;
+    /// assert_eq!(ponko::ui::UiPaint::default().mask, None);
+    /// ```
+    pub mask: Option<Texture>,
     /// How round its corners are, in logical units; `None` takes the
     /// theme's ([`UiTheme::radius`](super::UiTheme::radius); a label and a
     /// picture are square).
@@ -337,6 +347,7 @@ impl Default for UiPaint {
             texture: None,
             slice: 0.0,
             tiled: false,
+            mask: None,
             radius: None,
             text_outline: crate::text::TextOutline::NONE,
             text_shadow: crate::text::TextShadow::NONE,
@@ -735,6 +746,8 @@ pub struct UiInput {
 }
 
 pub(super) struct Node {
+    /// It was lent out to be changed since the last layout ([`Nodes`]).
+    pub lent: bool,
     /// The id this node was made under: an id naming its slot under an
     /// older generation is stale.
     pub id: UiId,
@@ -921,29 +934,29 @@ impl UiUsed {
 /// assert_ne!(ui.rect(title), Some(Rect::default())); // laid out by `frame`
 /// ```
 pub struct Ui {
-    pub(super) tree: TaffyTree<usize>,
+    pub(super) tree: Marked<TaffyTree<usize>>,
     /// Layout nodes of removed widgets that the layout still goes to, each
     /// after the one whose list it is in: see [`Ui::drop_layout`].
     leftovers: Vec<(NodeId, NodeId)>,
     /// Those of widgets that were moved out from under the one whose list
     /// they are in, in the same way.
     moved: Vec<(NodeId, NodeId)>,
-    pub(super) nodes: Vec<Option<Node>>,
+    pub(super) nodes: Nodes,
     /// Ids of removed nodes whose slots are used next, under a new
     /// generation (see [`SLOT_BITS`]).
     free_ids: Vec<UiId>,
-    pub(super) screens: Vec<Screen>,
+    pub(super) screens: Marked<Vec<Screen>>,
     /// The screens that belong to one player.
     pub(super) screen_players: Vec<(UiId, usize)>,
     /// What stays over something in the world.
-    pub(super) pins: super::pin::Pins,
+    pub(super) pins: Marked<super::pin::Pins>,
     /// The HUD roots ([`Ui::show_hud`]), drawn below every screen, bottom first.
-    pub(super) huds: Vec<UiId>,
+    pub(super) huds: Marked<Vec<UiId>>,
     /// Short messages, over every screen ([`Ui::toast`]).
-    pub(super) toasts: super::toast::Toasts,
+    pub(super) toasts: Marked<super::toast::Toasts>,
     pub(super) visible: Vec<UiId>,
     /// The nodes that fade as one image ([`Ui::set_fade_as_group`]).
-    pub(super) fade_groups: Vec<UiId>,
+    pub(super) fade_groups: Marked<Vec<UiId>>,
     pub(super) events: super::events::UiEvents,
     /// The screens the player closed in this frame (each also sent a
     /// `ScreenPopped`), kept apart from `events`, which systems drain.
@@ -958,21 +971,21 @@ pub struct Ui {
     pub(super) drag: Option<Drag>,
     /// The widget set's state: the open pop-up, the item being dragged, the
     /// key-binding field listening, the tooltip, the clock.
-    pub(super) widgets: super::widgets::WidgetState,
+    pub(super) widgets: Marked<super::widgets::WidgetState>,
     /// The animations: the UI clock, playing tracks, screens going off.
-    pub(super) motion: super::anim::Motion,
+    pub(super) motion: Marked<super::anim::Motion>,
     /// How keys and gamepads drive it ([`Ui::set_navigation`]).
     pub(super) navigation: super::UiNavigation,
     /// The keys held, and when they repeat.
     pub(super) key_repeat: super::navigation::KeyRepeat,
     /// The floating windows and their desks.
-    pub(super) windows: super::window::Windows,
+    pub(super) windows: Marked<super::window::Windows>,
     /// What it sounds like, and the sound to play now.
     pub(super) sounds: super::sounds::SoundState,
     /// The screens made from files.
     pub(super) files: super::file_tree::UiFiles,
     /// The colour pickers and colour buttons, and the recent colours.
-    pub(super) pickers: super::color_picker::Pickers,
+    pub(super) pickers: Marked<super::color_picker::Pickers>,
     pub(super) scale: f32,
     /// Physical pixels per window pixel where the tree is drawn (the
     /// window's scale factor; 1 for a world panel). Text is measured at
@@ -995,15 +1008,17 @@ pub struct Ui {
     pub(super) access_actions: Vec<super::UiAccessAction>,
     pub(super) theme: super::UiTheme,
     /// The named styles, and what each look is.
-    pub(super) styles: super::theme_file::Styles,
+    pub(super) styles: Marked<super::theme_file::Styles>,
     /// The theme of the node that is added.
     pub(super) adding: u8,
     /// The fonts and images rich text names ([`Ui::set_inline_font`]).
-    pub(super) rich_assets: super::rich::RichAssets,
+    pub(super) rich_assets: Marked<super::rich::RichAssets>,
     /// Scratch space for laying out rich text.
     pub(super) rich_layout: super::rich::RichLayout,
     /// What the last layout was computed for, and how many ran.
     pub(super) layout_cache: super::retained_layout::LayoutCache,
+    /// What need not be done again while nothing changes.
+    pub(super) still: super::still::Still,
     /// What the nodes' kept drawing was drawn for, and how many were drawn
     /// again ([`Ui::node_redraws`]).
     pub(super) draw_cache: super::retained_draw::DrawCache,
@@ -1068,18 +1083,18 @@ unsafe impl Sync for Ui {}
 impl Default for Ui {
     fn default() -> Self {
         Self {
-            tree: TaffyTree::new(),
+            tree: Marked::new(TaffyTree::new()),
             leftovers: Vec::new(),
             moved: Vec::new(),
-            nodes: Vec::new(),
+            nodes: Default::default(),
             free_ids: Vec::new(),
-            screens: Vec::new(),
+            screens: Default::default(),
             screen_players: Vec::new(),
             pins: Default::default(),
-            huds: Vec::new(),
+            huds: Default::default(),
             toasts: Default::default(),
             visible: Vec::new(),
-            fade_groups: Vec::new(),
+            fade_groups: Default::default(),
             events: Default::default(),
             closed: Vec::new(),
             ime: Default::default(),
@@ -1113,6 +1128,7 @@ impl Default for Ui {
             rich_assets: Default::default(),
             rich_layout: Default::default(),
             layout_cache: Default::default(),
+            still: Default::default(),
             draw_cache: Default::default(),
             names: std::collections::HashMap::new(),
             immediate: super::UiImmediate::default(),
@@ -1135,7 +1151,19 @@ impl Ui {
         self.nodes.get(id.slot())?.as_ref().filter(|n| n.id == id)
     }
     pub(super) fn node_mut(&mut self, id: UiId) -> Option<&mut Node> {
-        self.nodes.get_mut(id.slot())?.as_mut().filter(|n| n.id == id)
+        self.nodes.get_mut(id.slot()).filter(|n| n.id == id)
+    }
+    /// [`node_mut`](Self::node_mut) for what follows from the rest of the
+    /// tree: it doesn't count as a change ([`Nodes`]).
+    pub(super) fn node_quiet(&mut self, id: UiId) -> Option<&mut Node> {
+        self.nodes.quiet(id.slot()).filter(|n| n.id == id)
+    }
+    /// Changes a node's paint with `f`, when that changes it.
+    pub(super) fn repaint(&mut self, id: UiId, f: impl FnOnce(&mut UiPaint)) {
+        if let Some(mut paint) = self.paint(id) {
+            f(&mut paint);
+            self.nodes.set(id, |n| &mut n.paint, paint);
+        }
     }
     pub(super) fn paint_mut(&mut self, id: UiId) -> Option<&mut UiPaint> {
         Some(&mut self.node_mut(id)?.paint)
@@ -1157,8 +1185,7 @@ impl Ui {
                     self.nodes.len() < SLOT_MASK,
                     "ponko: more than {SLOT_MASK} UI nodes; remove nodes you no longer show"
                 );
-                self.nodes.push(None);
-                UiId(self.nodes.len() - 1)
+                UiId(self.nodes.add_slot())
             }
         };
         let fit = (!layout.fit.is_none()).then(|| layout.clone());
@@ -1166,14 +1193,15 @@ impl Ui {
             .tree
             .new_leaf_with_context(layout.style, id.slot())
             .expect("valid UI layout");
-        let look = self.styles.find(super::theme_file::Which {
+        let look = self.styles.quiet().find(super::theme_file::Which {
             theme: self.adding,
             style: super::theme_file::NONE,
             widget,
             base: super::theme_file::Base::Widget,
         });
         let paint = self.styles.look(look).paint;
-        self.nodes[id.slot()] = Some(Node {
+        self.nodes.put(Node {
+            lent: false,
             id,
             widget,
             layout,
@@ -1270,7 +1298,7 @@ impl Ui {
         while let Some(child) = self.node(id).and_then(|n| n.children.last().copied()) {
             self.remove(child);
         }
-        if let Some(n) = self.node(id).is_some().then(|| self.nodes[id.slot()].take()).flatten() {
+        if let Some(n) = self.node(id).is_some().then(|| self.nodes.take(id.slot())).flatten() {
             if (id.0 >> SLOT_BITS) + 1 < LAST_GENERATION {
                 self.free_ids.push(id);
             }
@@ -1349,10 +1377,8 @@ impl Ui {
     /// ui.set_paint(id, ponko::ui::UiPaint::default());
     /// ```
     pub fn set_paint(&mut self, id: UiId, paint: UiPaint) {
-        if let Some(n) = self.node_mut(id) {
-            n.paint = paint;
-            n.own_background = true;
-        }
+        self.nodes.set(id, |n| &mut n.paint, paint);
+        self.nodes.set(id, |n| &mut n.own_background, true);
     }
     /// Set label or input text. Input control characters are discarded.
     /// A node that held a string table key ([`Ui::set_text_key`]) lets go of it.
@@ -1362,9 +1388,14 @@ impl Ui {
     /// ui.set_text(id, "Shop"); assert_eq!(ui.text(id), Some("Shop"));
     /// ```
     pub fn set_text(&mut self, id: UiId, text: impl AsRef<str>) {
+        let text = text.as_ref();
+        let shows = |n: &Node| n.key.is_none() && n.text == text && [n.caret, n.anchor] == [text.len(); 2];
+        if self.node(id).is_none_or(shows) {
+            return;
+        }
         if let Some(n) = self.node_mut(id) {
             n.key = None;
-            n.put_text(text.as_ref());
+            n.put_text(text);
         }
         self.parse_rich_node(id);
     }
@@ -1384,9 +1415,7 @@ impl Ui {
     /// ui.set_enabled(id, false);
     /// ```
     pub fn set_enabled(&mut self, id: UiId, enabled: bool) {
-        if let Some(n) = self.node_mut(id) {
-            n.enabled = enabled;
-        }
+        self.nodes.set(id, |n| &mut n.enabled, enabled);
     }
     /// Clip descendants to this node's rectangle for drawing and hit tests.
     /// Scroll widgets already clip their descendants.
@@ -1398,9 +1427,7 @@ impl Ui {
     /// ui.set_clip_children(panel, true);
     /// ```
     pub fn set_clip_children(&mut self, id: UiId, clip: bool) {
-        if let Some(node) = self.node_mut(id) {
-            node.clip_children = clip;
-        }
+        self.nodes.set(id, |n| &mut n.clip_children, clip);
     }
 
     /// Draws the node turned about its middle by `angle` radians, clockwise:
@@ -1417,9 +1444,8 @@ impl Ui {
     /// ui.set_rotation(river, 0.0);
     /// ```
     pub fn set_rotation(&mut self, id: UiId, angle: f32) {
-        if let Some(node) = self.node_mut(id) {
-            node.turn = if angle.is_finite() { angle } else { 0.0 };
-        }
+        let angle = if angle.is_finite() { angle } else { 0.0 };
+        self.nodes.set(id, |n| &mut n.turn, angle);
     }
 
     /// How far the node is drawn turned, in radians
@@ -1448,33 +1474,26 @@ impl Ui {
     /// ui.set_pointer_events(panel, false);
     /// ```
     pub fn set_pointer_events(&mut self, id: UiId, enabled: bool) {
-        if let Some(node) = self.node_mut(id) {
-            node.pointer_events = enabled;
-        }
+        self.nodes.set(id, |n| &mut n.pointer_events, enabled);
     }
 
     /// Multiply a node's texture tint by its animated background color
     /// for its current state. Off by default.
     pub fn set_texture_state_tint(&mut self, id: UiId, enabled: bool) {
-        if let Some(node) = self.node_mut(id) {
-            node.texture_state_tint = enabled;
-        }
+        self.nodes.set(id, |n| &mut n.texture_state_tint, enabled);
     }
 
     /// Allow a plain label to shrink its text to fit its content box.
     /// `min_size` is the smallest permitted font size in logical units.
     /// `None` or a nonpositive or non-finite minimum disables fitting.
     pub fn set_label_fit(&mut self, id: UiId, min_size: Option<f32>) {
-        if let Some(node) = self.node_mut(id) {
-            node.label_fit = min_size.filter(|size| size.is_finite() && *size > 0.0);
-        }
+        let min_size = min_size.filter(|size| size.is_finite() && *size > 0.0);
+        self.nodes.set(id, |n| &mut n.label_fit, min_size);
     }
 
     /// Center a plain label's text vertically in its content box.
     pub fn set_label_vertical_center(&mut self, id: UiId, centered: bool) {
-        if let Some(node) = self.node_mut(id) {
-            node.label_vertical_center = centered;
-        }
+        self.nodes.set(id, |n| &mut n.label_vertical_center, centered);
     }
 
     /// Shows the node's text in italics: its font slanted to the right
@@ -1502,9 +1521,7 @@ impl Ui {
     /// assert!(ui.rect(note).unwrap().size().x > ui.rect(upright).unwrap().size().x);
     /// ```
     pub fn set_italic(&mut self, id: UiId, on: bool) {
-        if let Some(node) = self.node_mut(id) {
-            node.italic = on;
-        }
+        self.nodes.set(id, |n| &mut n.italic, on);
     }
 
     /// Whether the node's text is shown in italics ([`Ui::set_italic`]).
@@ -1520,9 +1537,8 @@ impl Ui {
     /// ui.set_value(id, 0.5); assert_eq!(ui.value(id), Some(0.5));
     /// ```
     pub fn set_value(&mut self, id: UiId, value: f32) {
-        if let Some(n) = self.node_mut(id) {
-            n.value = if value.is_finite() { value.clamp(0.0, 1.0) } else { 0.0 };
-        }
+        let value = if value.is_finite() { value.clamp(0.0, 1.0) } else { 0.0 };
+        self.nodes.set(id, |n| &mut n.value, value);
     }
     /// Read the current slider/toggle value.
     /// ```
@@ -1540,9 +1556,7 @@ impl Ui {
     /// ui.set_scroll(id, vec2(0.0,40.0));
     /// ```
     pub fn set_scroll(&mut self, id: UiId, offset: Vec2) {
-        if let Some(n) = self.node_mut(id) {
-            n.scroll = offset.max(Vec2::ZERO);
-        }
+        self.nodes.set(id, |n| &mut n.scroll, offset.max(Vec2::ZERO));
     }
     /// Current clamped offset, after layout.
     /// ```
@@ -1724,9 +1738,7 @@ impl Ui {
     /// assert_eq!(ui.focus(), Some(play));
     /// ```
     pub fn set_initial_focus(&mut self, id: UiId, on: bool) {
-        if let Some(n) = self.node_mut(id) {
-            n.initial_focus = on;
-        }
+        self.nodes.set(id, |n| &mut n.initial_focus, on);
     }
     /// Whether `id` is marked as the node its screen opens on
     /// ([`set_initial_focus`](Self::set_initial_focus)).
@@ -1763,9 +1775,7 @@ impl Ui {
     /// assert!(!ui.is_screen(dialog));
     /// ```
     pub fn set_closes_screen(&mut self, id: UiId, on: bool) {
-        if let Some(n) = self.node_mut(id) {
-            n.closes_screen = on;
-        }
+        self.nodes.set(id, |n| &mut n.closes_screen, on);
     }
     /// Whether pressing `id` closes its screen
     /// ([`set_closes_screen`](Self::set_closes_screen)).
@@ -1994,6 +2004,23 @@ impl Ui {
         self.hovered = None;
         self.screen_left(screen.root, screen.modal);
         Some(screen.root)
+    }
+    /// Puts screen `root` on top of the others that are up, as if it had been
+    /// pushed last.
+    pub(crate) fn raise_screen(&mut self, root: UiId) {
+        let Some(at) = self.screens.iter().position(|s| s.root == root) else {
+            return;
+        };
+        if at + 1 == self.screens.len() {
+            return;
+        }
+        let mut screen = self.screens.remove(at);
+        self.screens[at].saved_focus = std::mem::replace(&mut screen.saved_focus, self.focus.take());
+        self.screens.push(screen);
+        self.pressed = None;
+        self.drag = None;
+        self.hovered = None;
+        self.focus = self.initial_focus_in(root);
     }
     /// Takes screen `root` out of the stack, wherever in it it is.
     pub(super) fn take_out_screen(&mut self, root: UiId) {
@@ -2366,6 +2393,11 @@ impl Ui {
     /// ```
     pub fn layout(&mut self, viewport: Vec2) {
         self.viewport = viewport.max(Vec2::ZERO);
+        self.lay_out_changes(Self::layout_changes);
+    }
+    /// What [`layout`](Self::layout) does when something changed.
+    fn layout_changes(&mut self) {
+        let viewport = self.viewport;
         // State transitions start from what was shown when a state changed.
         self.update_states();
         // Split panes take their divider's place before Taffy runs.
@@ -2406,15 +2438,7 @@ impl Ui {
         // Taffy lays out again only what changed: a style or a child (it
         // sees those), a node's text measure (marked here), or everything
         // for another window size, scale or font set.
-        let key = super::retained_layout::LayoutKey {
-            viewport,
-            safe_area: self.safe_area,
-            scale: self.scale,
-            pixels: self.pixels,
-            external_fonts: self.external_fonts,
-            fonts: self.measure.revision(),
-            control: [self.control_height(), self.theme.spacing],
-        };
+        let key = self.layout_key(viewport);
         if self.mark_layout_changes(key) {
             self.layout_cache.passes += 1;
             self.run_taffy(viewport);
@@ -2639,6 +2663,7 @@ impl Ui {
     /// scrolling and animations put it.
     fn place_roots(&mut self, viewport: Vec2) {
         self.visible.clear();
+        self.layout_cache.placed += 1;
         // HUDs first: `visible` is drawing order, so they are under the
         // screens. A screen going off is drawn where it was on the stack.
         let window = Rect::new(0.0, 0.0, viewport.x, viewport.y);
@@ -2746,7 +2771,14 @@ impl Ui {
             max: pos + size,
         };
         let xf = self.node_xf(id, shown.0, rect);
-        let n = self.node_mut(id).unwrap();
+        let placed = self.layout_cache.placed;
+        let n = self.node_quiet(id).unwrap();
+        if n.motion.placed + 1 < placed {
+            // It wasn't shown: it comes on as its state is, with no
+            // transition from what it was when it went.
+            n.motion.restart_state();
+        }
+        n.motion.placed = placed;
         n.rect = rect;
         n.clip = clip;
         n.motion.xf = xf;
@@ -2800,7 +2832,7 @@ impl Ui {
     /// A hidden node and everything inside it: an empty rectangle at `pos`.
     fn place_hidden(&mut self, id: UiId, pos: Vec2) {
         let empty = Rect { min: pos, max: pos };
-        let n = self.node_mut(id).unwrap();
+        let n = self.node_quiet(id).unwrap();
         n.rect = empty;
         n.clip = empty;
         n.max_scroll = Vec2::ZERO;
@@ -2829,13 +2861,29 @@ impl Ui {
             self.consumed = false;
             self.files_frame();
         }
+        if again {
+            self.frame_with_sounds(viewport, input, true);
+        } else {
+            self.frame_changes(viewport, input, |ui| ui.frame_with_sounds(viewport, input, false));
+        }
+    }
+    fn frame_with_sounds(&mut self, viewport: Vec2, input: &UiInput, again: bool) {
         let before = self.before_sounds();
         self.frame_pass(viewport, input, again);
         self.after_sounds(before, input, if again { 0.0 } else { self.widgets.dt });
     }
+    /// A frame in which nothing happens: the clocks go on.
+    pub(super) fn rest_frame(&mut self, dt: f32) {
+        self.widgets.quiet().advance(dt);
+        let dt = self.widgets.dt;
+        self.advance_motion(dt);
+        self.sounds.rest(dt);
+        self.wheel_moved = false;
+        self.owner = PointerOwner::Nobody;
+    }
     fn frame_pass(&mut self, viewport: Vec2, input: &UiInput, again: bool) {
         self.pointer = input.pointer;
-        self.widgets.advance(if again { 0.0 } else { input.dt });
+        self.widgets.quiet().advance(if again { 0.0 } else { input.dt });
         self.advance_motion(self.widgets.dt);
         self.frame_toasts(self.widgets.dt);
         self.layout(viewport);
@@ -3223,8 +3271,9 @@ impl Ui {
         self.ime.scratch = shown;
         let most = (self.text_field_x(id, end) + CARET_ROOM - width).max(0.0);
         let x = if most > 0.0 { self.text_field_x(id, caret) } else { 0.0 };
-        if let Some(n) = self.node_mut(id) {
-            n.text_scroll = n.text_scroll.max(x + CARET_ROOM - width).min(x).clamp(0.0, most);
+        if let Some(at) = self.node(id).map(|n| n.text_scroll) {
+            let at = at.max(x + CARET_ROOM - width).min(x).clamp(0.0, most);
+            self.nodes.set(id, |n| &mut n.text_scroll, at);
         }
     }
     /// The nearest of `id` and the nodes around it that has something to
@@ -3260,6 +3309,10 @@ impl Ui {
     /// `ime_keys`, a composition owns the keys: only committed text goes in.
     fn edit(&mut self, input: &UiInput, steps: super::navigation::KeySteps, ime_keys: bool) {
         let id = self.focus.unwrap();
+        let moves = input.select_all || input.home || input.end || steps.direction.x != 0.0;
+        if !(moves || steps.backspace || steps.delete) && input.text.is_empty() {
+            return;
+        }
         let n = self.node_mut(id).unwrap();
         let mut changed = false;
         let keys = !ime_keys;

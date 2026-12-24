@@ -2,7 +2,7 @@
 //! going off, tweens and timelines, read back as values over time.
 
 use ponko::prelude::*;
-use ponko::skeleton2d::Bezier;
+use ponko::tween::Ease;
 use ponko::ui::{
     Ui, UiEvent, UiId, UiInput, UiLayout, UiRepeat, UiScreenTransition, UiTheme, UiTimeline, UiTransition, UiTween,
 };
@@ -46,7 +46,7 @@ fn close_color(a: Color, b: Color) -> bool {
 fn button_screen(seconds: f32) -> (Ui, UiId) {
     let mut ui = Ui::default();
     ui.set_theme(UiTheme {
-        transition: UiTransition::new(seconds).with_ease(Bezier::LINEAR),
+        transition: UiTransition::new(seconds).with_ease(Ease::LINEAR),
         ..UiTheme::dark()
     });
     let root = ui.root().layout(UiLayout::fill().padding(20.0)).id();
@@ -224,7 +224,7 @@ fn a_screen_fades_slides_and_scales_in_over_its_enter_transition() {
     let enter = UiScreenTransition::fade(0.4)
         .with_offset(vec2(0.0, 40.0))
         .with_scale(0.5)
-        .with_ease(Bezier::LINEAR);
+        .with_ease(Ease::LINEAR);
     ui.set_screen_transition(menu, enter, UiScreenTransition::NONE);
     ui.push_modeless(menu);
     tick(&mut ui, 0.0);
@@ -252,7 +252,7 @@ fn a_popped_screen_keeps_drawing_while_it_goes_and_takes_no_input() {
     ui.push_modeless(menu);
     let dialog = ui.root().layout(UiLayout::centered(200.0, 100.0)).id();
     let ok = ui.button(dialog, "OK").layout(UiLayout::row(40.0)).id();
-    let exit = UiScreenTransition::fade(0.2).with_ease(Bezier::LINEAR);
+    let exit = UiScreenTransition::fade(0.2).with_ease(Ease::LINEAR);
     ui.set_screen_transition(dialog, UiScreenTransition::NONE, exit);
     ui.push_modal(dialog);
     tick(&mut ui, 0.0);
@@ -285,7 +285,7 @@ fn a_popped_screen_keeps_drawing_while_it_goes_and_takes_no_input() {
 fn pushing_a_screen_back_while_it_goes_turns_it_round_without_a_jump() {
     let mut ui = Ui::default();
     let menu = ui.root().layout(UiLayout::centered(300.0, 200.0)).id();
-    let t = UiScreenTransition::slide(vec2(-100.0, 0.0), 0.2).with_ease(Bezier::LINEAR);
+    let t = UiScreenTransition::slide(vec2(-100.0, 0.0), 0.2).with_ease(Ease::LINEAR);
     ui.set_screen_transition(menu, t, t);
     ui.push_modeless(menu);
     run_for(&mut ui, 0.3, 0.05);
@@ -327,7 +327,7 @@ fn tweens_on_layout_and_paint_properties_reach_their_values() {
     let label = ui.label(root, "Gold").id();
     ui.push_modeless(root);
     tick(&mut ui, 0.0);
-    let linear = |t: UiTween| t.seconds(0.2).with_ease(Bezier::LINEAR);
+    let linear = |t: UiTween| t.seconds(0.2).ease(Ease::LINEAR);
     ui.animate(panel, linear(UiTween::height(80.0)));
     ui.animate(label, linear(UiTween::background(Color::RED).from(Color::BLACK)));
     ui.animate(label, linear(UiTween::text_color(Color::YELLOW)));
@@ -353,11 +353,11 @@ fn a_new_tween_takes_over_its_property_from_where_it_is() {
     let mut ui = Ui::default();
     let root = ui.root().id();
     ui.push_modeless(root);
-    ui.animate(root, UiTween::opacity(0.0).seconds(1.0).with_ease(Bezier::LINEAR));
+    ui.animate(root, UiTween::opacity(0.0).seconds(1.0).ease(Ease::LINEAR));
     let events = run_for(&mut ui, 0.5, 0.1);
     assert!(events.is_empty());
     assert!(close(ui.drawn(root).unwrap().opacity, 0.5));
-    ui.animate(root, UiTween::opacity(1.0).seconds(1.0).with_ease(Bezier::LINEAR));
+    ui.animate(root, UiTween::opacity(1.0).seconds(1.0).ease(Ease::LINEAR));
     tick(&mut ui, 0.0);
     assert!(close(ui.drawn(root).unwrap().opacity, 0.5), "no jump");
     tick(&mut ui, 0.5);
@@ -373,7 +373,7 @@ fn a_timeline_sequences_holds_start_values_and_reports_its_end_once() {
     let root = ui.root().id();
     let item = ui.label(root, "Item").id();
     ui.push_modeless(root);
-    let linear = |t: UiTween| t.seconds(0.2).with_ease(Bezier::LINEAR);
+    let linear = |t: UiTween| t.seconds(0.2).ease(Ease::LINEAR);
     let timeline = UiTimeline::new()
         .at(0.2, linear(UiTween::opacity(1.0).from(0.0)))
         .with(linear(UiTween::offset(Vec2::ZERO).from(vec2(0.0, 20.0))))
@@ -404,7 +404,7 @@ fn a_property_tweened_twice_on_a_timeline_hands_over_between_them() {
     let mut ui = Ui::default();
     let root = ui.root().id();
     ui.push_modeless(root);
-    let linear = |t: UiTween| t.seconds(0.5).with_ease(Bezier::LINEAR);
+    let linear = |t: UiTween| t.seconds(0.5).ease(Ease::LINEAR);
     let blink = UiTimeline::new()
         .then(linear(UiTween::opacity(0.0)))
         .then(linear(UiTween::opacity(1.0)));
@@ -425,7 +425,7 @@ fn looping_and_ping_pong_timelines_repeat_until_stopped() {
     let b = ui.label(root, "B").id();
     let c = ui.label(root, "C").id();
     ui.push_modeless(root);
-    let grow = UiTween::scale(2.0).from(1.0).seconds(1.0).with_ease(Bezier::LINEAR);
+    let grow = UiTween::scale(2.0).from(1.0).seconds(1.0).ease(Ease::LINEAR);
     let once = UiTimeline::new().then(grow);
     ui.play(a, &once.clone().repeat(UiRepeat::Loop));
     ui.play(b, &once.clone().repeat(UiRepeat::PingPong));
@@ -460,7 +460,7 @@ fn animations_are_frame_rate_independent() {
         let button = ui.button(menu, "Go").layout(UiLayout::fixed(160.0, 40.0)).id();
         ui.set_screen_transition(
             menu,
-            UiScreenTransition::zoom(0.5, 0.6).with_ease(Bezier::EASE_IN_OUT),
+            UiScreenTransition::zoom(0.5, 0.6).with_ease(Ease::IN_OUT),
             UiScreenTransition::NONE,
         );
         ui.push_modeless(menu);
@@ -468,7 +468,7 @@ fn animations_are_frame_rate_independent() {
         // Everything starts in one frame at time zero: input lands on
         // frames, so a state change waits for the next one.
         let at = ui.rect(button).unwrap().center();
-        ui.animate(button, UiTween::opacity(0.2).seconds(0.5).with_ease(Bezier::BACK_OUT));
+        ui.animate(button, UiTween::opacity(0.2).seconds(0.5).ease(Ease::BACK_OUT));
         hover(&mut ui, at, 0.0);
         let mut samples = Vec::new();
         // 0.1 s apart, each reached in whole frames.

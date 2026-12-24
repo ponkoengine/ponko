@@ -1,8 +1,6 @@
 //! How large things are in the world, in pixels or metres, and making them
 //! as large as somebody says.
 
-use std::collections::HashMap;
-
 use ponko::prelude::*;
 use ponko::{d2, d3};
 use serde_json::{Value, json};
@@ -11,6 +9,7 @@ use crate::components;
 use crate::document::{Document, Id};
 use crate::entities;
 use crate::fields::number::short;
+use crate::ids::ById;
 use crate::level::Level;
 use crate::places::{self, Spot};
 use crate::schema::Catalog;
@@ -137,12 +136,12 @@ pub fn of_all(stage: &Stage, ids: &[Id]) -> Option<(Vec3, bool)> {
 #[derive(Default)]
 pub struct Began {
     of: u64,
-    sizes: HashMap<Id, Size>,
+    sizes: ById<Size>,
 }
 
 impl Began {
     /// The sizes of `ids` as they were when `change` began.
-    pub fn at(&mut self, change: u64, stage: &Stage, ids: &[Id]) -> &HashMap<Id, Size> {
+    pub fn at(&mut self, change: u64, stage: &Stage, ids: &[Id]) -> &ById<Size> {
         if self.of != change || self.sizes.is_empty() {
             self.of = change;
             self.sizes = ids.iter().filter_map(|&id| Some((id, Size::of(stage, id)?))).collect();

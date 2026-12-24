@@ -115,6 +115,11 @@ impl Node {
         (empty && !words.is_empty()).then_some(words)
     }
 
+    /// Whether its placeholder comes from the string tables.
+    pub(super) fn has_placeholder_key(&self) -> bool {
+        self.extra.as_deref().is_some_and(|e| e.placeholder_key.is_some())
+    }
+
     /// Its placeholder in the current language.
     pub(super) fn localize_placeholder(&mut self, strings: &Strings) {
         if let Some(e) = self.extra.as_deref_mut()

@@ -434,6 +434,38 @@ static void controls(ponko::ctx& ctx) {
 // ponko::game("Explorer", 1280, 720).physics3d({0, -9.81f, 0}).sim_system(pause_menu3d);
 // ANCHOR_END: physics3d_pause
 
+// ---- Tweens ------------------------------------------------------------------
+// ANCHOR: tweens
+static void start_tweens(ponko::ctx& ctx, ponko::entity coin, ponko::entity platform, ponko::entity lamp) {
+    using ponko::tween;
+    // A pop and a fade, then gone.
+    auto pop = tween::scale(1.4f).seconds(0.08f).ease("back_out");
+    ctx.world().tween(coin, pop.then(tween::alpha(0).seconds(0.15f)).then_despawn());
+
+    // Up and down for ever.
+    auto up = tween::move_by(ponko::vec2{0, -80}).seconds(2).ease("in_out");
+    ctx.world().tween(platform, up.there_and_back().repeat());
+
+    // Any number of any component.
+    ctx.world().tween(lamp, tween::field("PointLight.intensity", 5).seconds(0.5f));
+}
+// ANCHOR_END: tweens
+
+static void tweens_run_headless() {
+    ponko::entity platform{};
+    auto world = ponko::game("Tweens", 1, 1).run_headless(120, [&](ponko::ctx& ctx) {
+        const auto coin = ctx.world().spawn(ponko::transform_at({0, 0}));
+        platform = ctx.world().spawn(ponko::transform_at({9, 0}));
+        start_tweens(ctx, coin, platform, platform);
+    });
+    float y = 0;
+    world.each([&](const ponko::transform2d& t) { y = t.position.y; });
+    if (world.size() != 1 || std::fabs(y + 80.0f) > 1e-2f || !world.is_tweening(platform)) {
+        std::fprintf(stderr, "tween guide\n");
+        std::abort();
+    }
+}
+
 // ---- Input -------------------------------------------------------------------
 // ANCHOR: gamepad
 struct Player { std::uint32_t slot; float spin; };   // one per connected pad
@@ -585,6 +617,14 @@ static void count_neighbors(ponko::ctx& ctx) {
     // ANCHOR_END: pixels
 }
 
+// ANCHOR: post2d
+static void neon_look(ponko::ctx& ctx, ponko::effect2d wave, float strength) {
+    auto shaken = ponko::screen_effect2d_of(wave);
+    ponko::set_param(shaken, 0, strength, 0, 0, 0);
+    ctx.set_post2d(ponko::post2d().bloom(0.6f).vignette(0.3f).effect(shaken));
+}
+// ANCHOR_END: post2d
+
 // ANCHOR: sprite_materials
 /// Burns a sprite away where its noise texture is below `material.params[0].x`.
 static const char* dissolve_shader = R"(
@@ -623,6 +663,7 @@ static void sprite_looks_run() {
     ponko::game("sprite material guide", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
         std::uint8_t white[4] = {255, 255, 255, 255};
         const auto pixel = ctx.create_texture(1, 1, white, sizeof white);
+        neon_look(ctx, ctx.create_effect2d("wave.wgsl", "fn effect(p: Pixel) -> vec4<f32> { return screen_color(p.uv + material.params[0].xy); }"), 0.01f);
         const auto dissolve = sprite_looks(ctx, pixel, pixel);
         burn(ctx, dissolve, 0.5f);
         const auto desc = ctx.sprite_material_desc_of(dissolve);
@@ -725,6 +766,14 @@ static void paint(ponko::ctx& ctx, ponko::entity map) {
     ctx.world().spawn(ponko::transform_at({0, 400}), stone, slice);
 }
 // ANCHOR_END: sprite_slices
+
+// ANCHOR: sprite_masks
+[[maybe_unused]] static void spawn_spotlight(ponko::ctx& ctx, ponko::texture circle, ponko::texture night) {
+    // Night everywhere but in a circle.
+    auto hole = ctx.world().spawn(ponko::transform_at({400, 300}), ponko::sprite_of(circle), ponko::sprite_mask{});
+    ctx.world().spawn(ponko::transform_at({400, 300}), ponko::sprite_of(night), ponko::outside_mask(hole));
+}
+// ANCHOR_END: sprite_masks
 
 // ANCHOR: sprite_layers
 [[maybe_unused]] static void spawn_scenery(ponko::ctx& ctx, ponko::texture cloud, ponko::sprite_sheet tiles) {
@@ -6038,6 +6087,7 @@ int main() {
     });
     ponko::game("filter guide", 1, 1).run_headless(0, ecs_filters);
     ponko::game("query cache guide", 1, 1).run_headless(0, ecs_query_cache);
+    tweens_run_headless();
     plugins_run_headless();
     declared_access_guide();
     parallel_systems_guide();

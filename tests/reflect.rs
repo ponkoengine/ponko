@@ -133,6 +133,51 @@ fn failed_spawn_json_leaves_nothing_behind() {
     assert_eq!(w.len(), before);
 }
 
+/// Like `Collider`: with it alone the message says which of its fields is wrong.
+#[derive(Debug, Default, PartialEq, Serialize, Deserialize, Component)]
+#[serde(default)]
+struct Shield {
+    shape: Shape,
+    facing: Option<Vec2>,
+    strength: f32,
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+enum Shape {
+    Round { radius: f32 },
+}
+
+impl Default for Shape {
+    fn default() -> Self {
+        Shape::Round { radius: 1.0 }
+    }
+}
+
+#[test]
+fn a_value_that_does_not_fit_names_its_field() {
+    let mut w = world();
+    w.reflect::<Shield>();
+    let mut error = |value| {
+        let text = w.spawn_json(json!({ "Shield": value })).unwrap_err().to_string();
+        text.strip_prefix("bad value for `Shield`: ")
+            .expect("names the component")
+            .to_owned()
+    };
+    let facing = error(json!({ "strength": 2.0, "facing": true }));
+    assert!(facing.starts_with("`facing`: invalid type: boolean `true`"), "{facing}");
+    let radius = error(json!({ "shape": { "Round": { "radius": "big" } }, "strength": 2.0 }));
+    assert!(radius.starts_with("`shape.Round.radius`: invalid type"), "{radius}");
+    let whole = error(json!("strong"));
+    assert!(whole.starts_with("invalid type: string"), "{whole}");
+    let radius = error(json!({ "shape": { "Round": {} } }));
+    assert_eq!(radius, "`shape.Round`: missing field `radius`");
+    let mut missing = |value| w.spawn_json(json!({ "Health": value })).unwrap_err().to_string();
+    assert_eq!(
+        missing(json!({ "current": 1.0 })),
+        "bad value for `Health`: missing field `max`"
+    );
+}
+
 #[test]
 fn errors_say_what_went_wrong() {
     let mut w = world();
@@ -157,7 +202,7 @@ fn errors_say_what_went_wrong() {
 fn a_level_with_bodies_loads_in_a_game_that_never_turns_physics_on() {
     let world = Game::new("Reef", 640, 360).run_headless(0);
     for name in ["RigidBody", "Collider"] {
-        assert!(world.reflected_components().iter().any(|c| *c == name), "{name}");
+        assert!(world.reflected_components().contains(&name), "{name}");
     }
 }
 
@@ -210,7 +255,7 @@ fn games_reflect_the_builtin_components_by_default() {
     });
     let mut names = world.reflected_components();
     // This file's own derive serde, so they are in too.
-    names.retain(|name| !["Follows", "Team"].contains(&name.as_ref()));
+    names.retain(|name| !["Follows", "Shield", "Team"].contains(name));
     names.sort();
     let mut expected = vec![
         "Animation",
@@ -219,17 +264,21 @@ fn games_reflect_the_builtin_components_by_default() {
         "Brain",
         "CameraTarget",
         "Children",
+        "Clickable",
         "DirectionalLight2D",
         "Disabled",
+        "Draggable",
         "EntityName",
         "Hidden",
         "Lifetime",
         "MovingPlatform",
         "Occluder2D",
+        "Parallax",
         "ParticleEmitter2D",
         "PointLight2D",
         "PrefabInstance",
         "PrefabParts",
+        "RealTime",
         "RenderLayers",
         "SaveRegion",
         "Shared",
@@ -237,10 +286,20 @@ fn games_reflect_the_builtin_components_by_default() {
         "SmoothMotion",
         "SpotLight2D",
         "Sprite",
+        "SpriteAnimator",
         "SpriteMaterial",
+        "SpriteSlice",
+        "TileMapFile",
         "Transform2D",
+        "Tweens",
         "Usable",
         "Uses",
+        "Clickable",
+        "Draggable",
+        "Parallax",
+        "RealTime",
+        "SpriteAnimator",
+        "SpriteSlice",
     ];
     if cfg!(feature = "physics") {
         expected.extend(["Character2D", "Collider", "RigidBody", "Velocity"]);
@@ -290,6 +349,7 @@ fn games_reflect_the_builtin_components_by_default() {
             "HeldLayers",
             "ParticleEmitter3D",
             "TerrainFile",
+            "Water",
         ]);
     }
     expected.sort();

@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::{Map, Value, json};
 
+use crate::ids::{ById, Ids};
 use crate::references::Step as Way;
 
 /// An entity's id: the one it has in the file, and in the drawn world.
@@ -226,7 +227,7 @@ pub enum Spot {
 #[derive(Debug, Default)]
 pub struct Tree {
     pub roots: Vec<Id>,
-    children: HashMap<Id, Vec<Id>>,
+    children: ById<Vec<Id>>,
 }
 
 impl Tree {
@@ -259,7 +260,7 @@ pub struct Given {
 #[derive(Debug, Default)]
 pub struct Document {
     format: Format,
-    entities: HashMap<Id, Arc<Entity>>,
+    entities: ById<Arc<Entity>>,
     order: Arc<Vec<Id>>,
     rest: Rest,
     undo: Vec<Step>,
@@ -272,12 +273,14 @@ pub struct Document {
     revision: u64,
     /// The revision that last changed more than values of components.
     outline: u64,
+    /// The revision that last had something at another place.
+    placed: u64,
     next_id: Id,
     /// What the prefabs in use give, by their file: a link's own components
     /// say only what is different. Not part of the level.
     given: HashMap<String, Arc<Given>>,
     /// Entities changed since the stage last asked.
-    dirty: HashSet<Id>,
+    dirty: Ids,
     /// Files the last steps want written, for [`take_files`](Self::take_files).
     to_write: Vec<FileChange>,
     tree: std::cell::RefCell<Option<(u64, Arc<Tree>)>>,
@@ -294,6 +297,7 @@ impl Document {
             saved: Some(0),
             revision,
             outline: revision,
+            placed: revision,
             ..Self::default()
         }
     }
@@ -428,7 +432,7 @@ impl Document {
         if lists.is_empty() {
             return;
         }
-        let at: HashMap<Id, usize> = self.order.iter().enumerate().map(|(i, id)| (*id, i)).collect();
+        let at: ById<usize> = self.order.iter().enumerate().map(|(i, id)| (*id, i)).collect();
         let order = Arc::make_mut(&mut self.order);
         for (parent, list) in lists {
             let hangs = |id: &Id| self.entities.get(id).is_some_and(|e| e.parent() == Some(parent));
@@ -551,14 +555,20 @@ impl Document {
     }
 
     /// Goes up when an entity or a component comes, goes, or gets another
-    /// place or name, but not when only another value of one changes.
+    /// name or parent, but not when only another value of one changes.
     pub fn outline(&self) -> u64 {
         self.outline
+    }
+
+    /// Goes up with [`outline`](Self::outline), and when something is moved.
+    pub fn placed(&self) -> u64 {
+        self.placed
     }
 
     fn changed(&mut self) {
         self.revision += 1;
         self.outline = self.revision;
+        self.placed = self.revision;
     }
 
     pub fn is_dirty(&self) -> bool {
@@ -630,7 +640,7 @@ impl Document {
     }
 
     /// The entities changed since the last call.
-    pub fn take_changes(&mut self) -> HashSet<Id> {
+    pub fn take_changes(&mut self) -> Ids {
         std::mem::take(&mut self.dirty)
     }
 
@@ -691,8 +701,9 @@ impl Document {
             rest: None,
             files: Vec::new(),
             before: Vec::new(),
-            seen: HashSet::new(),
+            seen: Ids::default(),
             only_values: true,
+            moved: false,
             doc: self,
         };
         let result = change(&mut tx);
@@ -702,6 +713,7 @@ impl Document {
             files,
             before,
             only_values,
+            moved,
             ..
         } = tx;
         // The engine loads no entity without components, so one whose last
@@ -735,6 +747,9 @@ impl Document {
         self.revision += 1;
         if !only_values || order.is_some() || rest.is_some() {
             self.outline = self.revision;
+        }
+        if moved || self.outline == self.revision {
+            self.placed = self.revision;
         }
         let redo = std::mem::take(&mut self.redo);
         self.serial += 1;
@@ -1150,8 +1165,14 @@ impl Step {
     /// Takes in `later`, a step that follows this one.
     fn join(&mut self, later: Step) {
         self.serial = later.serial;
-        let mut at: HashMap<Id, usize> = self.entities.iter().enumerate().map(|(i, e)| (e.0, i)).collect();
-        for (id, before, after) in later.entities {
+        let mut at: Option<ById<usize>> = None;
+        for (i, (id, before, after)) in later.entities.into_iter().enumerate() {
+            // A drag changes the same ones over and over.
+            if let Some(same) = self.entities.get_mut(i).filter(|e| e.0 == id) {
+                same.2 = after;
+                continue;
+            }
+            let at = at.get_or_insert_with(|| self.entities.iter().enumerate().map(|(i, e)| (e.0, i)).collect());
             match at.get(&id) {
                 Some(&i) => self.entities[i].2 = after,
                 None => {
@@ -1184,9 +1205,11 @@ pub struct Tx<'d> {
     rest: Option<Rest>,
     files: Vec<FileChange>,
     before: Vec<(Id, Option<Arc<Entity>>)>,
-    seen: HashSet<Id>,
+    seen: Ids,
     /// Nothing else changed so far; see [`Document::outline`].
     only_values: bool,
+    /// Something is at another place.
+    moved: bool,
 }
 
 impl Tx<'_> {
@@ -1218,12 +1241,14 @@ impl Tx<'_> {
 
     /// Gives `id` component `name`, or replaces it.
     pub fn set(&mut self, id: Id, name: &str, value: Value) {
-        let ties = name.starts_with("Transform")
-            || name.starts_with("Attached")
-            || matches!(name, "EntityName" | "Hidden" | "Disabled");
+        let hangs = name.starts_with("Attached");
         match self.doc.component(id, name) {
             Some(before) if *before == value => {}
-            Some(_) if !ties => {
+            Some(before)
+                if !matches!(name, "EntityName" | "Hidden" | "Disabled")
+                    && (!hangs || before.get("to") == value.get("to")) =>
+            {
+                self.moved |= hangs || name.starts_with("Transform");
                 self.keep(id);
                 let entity = self.doc.entities.get_mut(&id).map(Arc::make_mut);
                 if let Some(slot) = entity.and_then(|e| e.components.get_mut(name)) {
@@ -1292,7 +1317,7 @@ impl Tx<'_> {
     /// Removes `ids` with everything under them.
     pub fn despawn(&mut self, ids: &[Id]) {
         let tree = self.doc.tree();
-        let gone: HashSet<Id> = ids.iter().flat_map(|&id| tree.with_descendants(id)).collect();
+        let gone: Ids = ids.iter().flat_map(|&id| tree.with_descendants(id)).collect();
         for &id in &gone {
             self.note(id);
             self.doc.entities.remove(&id);
@@ -1304,7 +1329,7 @@ impl Tx<'_> {
     /// other. Whose children they are doesn't change.
     pub fn place(&mut self, ids: &[Id], spot: Spot) {
         let tree = self.doc.tree();
-        let moved: HashSet<Id> = ids.iter().flat_map(|&id| tree.with_descendants(id)).collect();
+        let moved: Ids = ids.iter().flat_map(|&id| tree.with_descendants(id)).collect();
         let spot = match spot {
             Spot::Before(id) | Spot::After(id) if moved.contains(&id) => {
                 // It goes along: what stays beside it says where that is.
@@ -1324,7 +1349,7 @@ impl Tx<'_> {
             }
             spot => spot,
         };
-        let mut blocks: HashMap<Id, Vec<Id>> = HashMap::new();
+        let mut blocks: ById<Vec<Id>> = ById::default();
         let mut rest = Vec::with_capacity(self.doc.order.len());
         // Which of them each of the moved goes with.
         let mut with = HashMap::new();
@@ -1343,7 +1368,7 @@ impl Tx<'_> {
         let at = match spot {
             Spot::Before(id) => find(id),
             Spot::After(id) => find(id).map(|at| {
-                let under: HashSet<Id> = tree.with_descendants(id).into_iter().collect();
+                let under: Ids = tree.with_descendants(id).into_iter().collect();
                 at + rest[at..].iter().take_while(|id| under.contains(id)).count()
             }),
             Spot::End => None,
@@ -1479,7 +1504,7 @@ mod tests {
     }
 
     #[test]
-    fn only_places_names_and_what_there_is_change_the_outline() {
+    fn only_names_and_what_there_is_change_the_outline() {
         let mut doc = Document::new();
         let id = doc.edit("Add", |tx| tx.spawn(sprite(1.0)));
         let mut changes = |name: &str, value: Value| {
@@ -1493,7 +1518,17 @@ mod tests {
         assert!(changes("Light", json!({})));
         assert!(!changes("Light", json!({ "radius": 3.0 })));
         assert!(changes("EntityName", json!("Lamp")));
-        assert!(changes("Transform2D", json!({ "position": [7.0, 0.0] })));
+        assert!(!changes("Transform2D", json!({ "position": [7.0, 0.0] })));
+        assert!(changes("Attached", json!({ "to": 5 })));
+        assert!(!changes("Attached", json!({ "to": 5, "offset": [1.0, 0.0] })));
+        assert!(changes("Attached", json!({ "to": 6, "offset": [1.0, 0.0] })));
+        let before = doc.placed();
+        doc.edit("Set", |tx| tx.set(id, "Sprite", json!({ "z": 3.0 })));
+        assert_eq!(doc.placed(), before);
+        doc.edit("Move", |tx| {
+            tx.set(id, "Transform2D", json!({ "position": [8.0, 0.0] }))
+        });
+        assert!(doc.placed() > before);
         let before = doc.outline();
         doc.undo();
         assert!(doc.outline() > before);
@@ -1530,7 +1565,7 @@ mod tests {
         doc.take_changes();
         doc.replace("Take the file's", other);
         assert_eq!(doc.text(), theirs);
-        assert_eq!(doc.take_changes(), HashSet::from([a, c]), "b is the same");
+        assert_eq!(doc.take_changes(), Ids::from_iter([a, c]), "b is the same");
         assert!(doc.entity(b).is_some());
         doc.undo().unwrap();
         assert_eq!(doc.text(), mine);

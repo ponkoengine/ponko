@@ -1441,26 +1441,6 @@ mod web_files {
             files.get_or_insert_with(HashMap::new).insert(name, bytes.into());
         }
     }
-
-    pub(super) fn remove(name: &str) {
-        #[cfg(not(target_feature = "atomics"))]
-        FILES.with(|files| files.borrow_mut().remove(name));
-        #[cfg(target_feature = "atomics")]
-        {
-            use std::sync::TryLockError;
-            // As in `insert`: spins instead of waiting.
-            let mut files = loop {
-                match FILES.try_write() {
-                    Ok(files) => break files,
-                    Err(TryLockError::Poisoned(files)) => break files.into_inner(),
-                    Err(TryLockError::WouldBlock) => std::hint::spin_loop(),
-                }
-            };
-            if let Some(files) = files.as_mut() {
-                files.remove(name);
-            }
-        }
-    }
 }
 
 /// Stores a fetched asset for later loads (web builds).

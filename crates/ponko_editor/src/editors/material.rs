@@ -77,7 +77,7 @@ const SECTIONS: [Section; 8] = [
         "images",
         icons::GRID_FOUR,
         "How the Images Lie",
-        &["tiling", "offset", "rotation"],
+        &["tile_size", "tile_follows_model", "tiling", "offset", "rotation"],
         true,
     ),
     (
@@ -125,6 +125,8 @@ fn label(key: &str) -> Option<&'static str> {
         "occlusion_texture" => "Shade image",
         "orm_texture" => "All in one",
         "emissive_strength" => "Strength",
+        "tile_size" => "Size in the world",
+        "tile_follows_model" => "It moves",
         "tiling" => "Repeat",
         "offset" => "Shift",
         "rotation" => "Turn",
@@ -252,7 +254,8 @@ impl Values {
         match key {
             "normal_strength" | "normal_directx" => self.has("normal_texture"),
             "emissive_strength" => self.has("emissive") || self.has("emissive_texture"),
-            "tiling" | "offset" | "rotation" => self.has_images(),
+            "tile_size" | "tiling" | "offset" | "rotation" => self.has_images(),
+            "tile_follows_model" => self.has_images() && self.has("tile_size"),
             "alpha_cutoff" => self.whole["blend"] == "cutout",
             "transmission" | "clearcoat" | "sheen" => !self.has("shader"),
             "ior" => self.has("transmission") && !self.has("shader"),

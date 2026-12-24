@@ -1084,29 +1084,22 @@ static void a_guard_patrols_until_the_player_comes_near() {
 }
 
 // ANCHOR: tween
-struct Slide { ponko::vec2 from, to; float seconds, elapsed; };
-
-// 0 to 1, fast at first and gentle at the end. Swap in your favourite curve.
-static float ease_out_cubic(float t) { return 1.0f - std::pow(1.0f - t, 3.0f); }
-
-static void slide(ponko::ctx& ctx) {
-    const float dt = ctx.dt();
-    ctx.world().each([&](Slide& s, ponko::transform2d& t) {
-        s.elapsed = std::fmin(s.elapsed + dt, s.seconds);
-        const float progress = ease_out_cubic(s.elapsed / s.seconds);
-        t.position = s.from + (s.to - s.from) * progress;
-    });
+// Slides a crate to `place`, slowing down as it arrives, and settles it.
+static void slide(ponko::ctx& ctx, ponko::entity it, ponko::vec2 place) {
+    using ponko::tween;
+    auto there = tween::move_to(place).seconds(1.0f).ease("cubic_out");
+    auto settle = tween::scale(1.0f).from(ponko::vec2{1.2f, 0.8f}).seconds(0.3f).ease("back_out");
+    ctx.world().tween(it, there.then(settle));
 }
 // ANCHOR_END: tween
 
 static void a_slide_arrives_exactly() {
     auto world = ponko::game("slide", 640, 480)
-        .sim_system(slide, "slide")
         .run_headless(100, [](ponko::ctx& ctx) {
-            ctx.world().spawn(ponko::transform_at({0, 0}), Slide{{0, 0}, {300, 100}, 1.0f, 0});
+            slide(ctx, ctx.world().spawn(ponko::transform_at({0, 0})), {300, 100});
         });
     ponko::vec2 at{};
-    world.each([&](const Slide&, const ponko::transform2d& t) { at = t.position; });
+    world.each([&](const ponko::transform2d& t) { at = t.position; });
     check(at.x == 300 && at.y == 100, "tween: ended on the target");
 }
 

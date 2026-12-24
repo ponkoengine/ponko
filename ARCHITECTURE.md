@@ -26,7 +26,7 @@ flowchart TD
 | Boundary | Current responsibility and source |
 |---|---|
 | `ponko` | Public facade and integrated game services: [src/lib.rs](src/lib.rs), [src/ctx.rs](src/ctx.rs), [src/game.rs](src/game.rs). Feature flags select windowing, audio, inspector, physics, navigation and 3D. |
-| `ponko_base` | What every part shares and nothing else: `Error`, `Color`, the vector types (`glam`), random numbers, near names for typos, the clock. Knows nothing of the engine; `ponko` re-exports each under its own path ([src/error.rs](src/error.rs)): [crates/ponko_base](crates/ponko_base/README.md). |
+| `ponko_base` | What every part shares and nothing else: `Error`, `Color`, the vector types (`glam`), easing curves, random numbers, near names for typos, the clock. Knows nothing of the engine; `ponko` re-exports each under its own path ([src/error.rs](src/error.rs)): [crates/ponko_base](crates/ponko_base/README.md). |
 | `ponko_ecs` | Entities, column storage, queries, commands and resources: [crates/ponko_ecs/src](crates/ponko_ecs/src). It does not own the window or GPU. |
 | `ponko_net` | The network protocols and transports: lockstep, messages, lobbies and their relay, rollback, and the pieces for a protocol of your own, over UDP, WebSocket, WebRTC and Steam. Knows the ECS and nothing else of the engine; `ponko::net` re-exports it and adds what needs the engine (replication, the players' list, `ctx.net`): [crates/ponko_net](crates/ponko_net/README.md). |
 | `ponko_macros` | Derive macros (`#[derive(Component)]`) re-exported by `ponko_ecs` and `ponko`: [crates/ponko_macros](crates/ponko_macros). |
