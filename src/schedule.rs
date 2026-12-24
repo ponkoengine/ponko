@@ -238,6 +238,12 @@ impl fmt::Display for OrderError {
 
 impl std::error::Error for OrderError {}
 
+impl From<OrderError> for crate::error::Error {
+    fn from(e: OrderError) -> Self {
+        Self::new(crate::error::ErrorKind::Invalid, e.to_string())
+    }
+}
+
 /// One system of a [`SchedulePlan`].
 ///
 /// ```

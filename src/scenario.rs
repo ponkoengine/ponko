@@ -855,6 +855,12 @@ impl std::fmt::Display for ScenarioError {
 
 impl std::error::Error for ScenarioError {}
 
+impl From<ScenarioError> for crate::error::Error {
+    fn from(e: ScenarioError) -> Self {
+        Self::new(crate::error::ErrorKind::Json, e.to_string())
+    }
+}
+
 // ------------------------------------------------------------------ report
 
 /// How a scenario run stands.

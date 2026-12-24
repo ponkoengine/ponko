@@ -83,7 +83,9 @@ fn set_time(stage: &mut Stage, hour: f32, mut kit: SkyKit) {
     kit.clouds.wind = Vec2::ZERO;
     kit.clouds.offset += CLOUD_OFFSET;
     stage.ctx.scene3d.sky.kit = Some(kit);
-    DayNight::new(hour).apply(&mut stage.ctx.scene3d);
+    let mut day = DayNight::new(hour);
+    day.looks = false;
+    day.apply(&mut stage.ctx.scene3d);
 }
 
 /// Points the camera from `eye` along compass direction `toward` (only its
@@ -240,6 +242,7 @@ fn sky_kit_at_night_matches_reference() {
         return;
     }
     let mut day = DayNight::new(23.0);
+    day.looks = false;
     day.first_phase = 0.6;
     stage.ctx.scene3d.sky.kit = Some({
         let mut kit = SkyKit::default().with_coverage(0.35);

@@ -73,19 +73,7 @@ impl Page {
     fn schema_of(&self, part: &str, name: &str) -> Value {
         let schema = self.fields(part)[name].clone();
         let open = PLACES.contains(&part) || part.is_empty() || matches!(name, "around" | "colors");
-        let Some(inner) = fields::optional(&schema).filter(|_| !open) else {
-            return schema;
-        };
-        let mut out = inner.clone();
-        for (key, value) in schema
-            .as_object()
-            .into_iter()
-            .flatten()
-            .filter(|(key, _)| *key != "anyOf")
-        {
-            out[key.as_str()] = value.clone();
-        }
-        out
+        if open { schema } else { crate::schema::always(&schema) }
     }
 
     fn part(&self, part: &str) -> &Value {
@@ -124,7 +112,7 @@ impl Page {
         match (part, name) {
             ("sky", "clouds" | "cloud_height" | "cloud_wind" | "moon") => sky == "clouds",
             ("sky", "above" | "around" | "below") => sky == "flat",
-            ("sky", "haze" | "sun_size_degrees" | "stars" | "night_light" | "land") => sky != "flat",
+            ("sky", "haze" | "sun_size_degrees" | "stars" | "night_light" | "land" | "light_tint") => sky != "flat",
             ("fog", "color") => sky == "flat",
             ("weather", "strength" | "wind") => self.get("weather", "kind") != "dry",
             _ => true,
@@ -156,7 +144,7 @@ impl Page {
     }
 }
 
-/// What a look is called: "Noon" for `look:noon`, "Storm" for
+/// What a look is called: "Sunny day" for `look:sunny_day`, "Storm" for
 /// `looks/storm.json`.
 fn look_title(name: &str) -> String {
     let title = name.rsplit([':', '/']).next().unwrap_or(name);
@@ -167,8 +155,10 @@ fn look_title(name: &str) -> String {
 fn label(part: &str, name: &str) -> Option<&'static str> {
     Some(match (part, name) {
         ("sun", "turn") => "Direction",
+        ("sun", "softness_degrees") => "Soft shadows",
         ("sky", "kind") => "Sky",
         ("sky", "light") => "Brightness",
+        ("sky", "light_tint") => "Blue in the shade",
         ("sky", "sun_size_degrees") => "Sun size",
         ("sky", "clouds") => "Cloud cover",
         ("sky", "above") => "Light from above",
@@ -782,7 +772,7 @@ mod tests {
 
     #[test]
     fn a_look_file_names_others_from_where_it_is() {
-        assert_eq!(seen_from("looks/storm.json", "look:noon"), "look:noon");
+        assert_eq!(seen_from("looks/storm.json", "look:sunny_day"), "look:sunny_day");
         assert_eq!(seen_from("looks/storm.json", "looks/rain.json"), "rain.json");
         assert_eq!(seen_from("looks/storm.json", "art/warm.png"), "../art/warm.png");
         assert_eq!(seen_from("storm.json", "art/warm.png"), "art/warm.png");
@@ -790,7 +780,7 @@ mod tests {
 
     #[test]
     fn looks_have_names_for_people() {
-        assert_eq!(look_title("look:noon"), "Noon");
+        assert_eq!(look_title("look:sunny_day"), "Sunny day");
         assert_eq!(look_title("looks/red-storm.json"), "Red storm");
     }
 }

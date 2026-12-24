@@ -12,6 +12,7 @@ mod layers;
 mod level_look;
 mod log;
 pub mod sections;
+mod settings;
 mod size_row;
 mod uses;
 
@@ -28,12 +29,14 @@ pub trait Panel {
     fn ui(&mut self, ui: &mut Ui, editor: &mut Editor);
 }
 
-/// Where a panel is in the first layout.
+/// Where a panel is in the first layout. One in the middle is opened by a
+/// command, among the levels, and can be closed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Place {
     Left,
     Right,
     Bottom,
+    Middle,
 }
 
 pub struct PanelDef {
