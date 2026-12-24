@@ -77,8 +77,10 @@ EXAMPLES = {
     "boids": {"keys": ["Num2", "Num1"], "pause": "Space"},
     "bunnymark": {"keys": []},
     "bunnymark_ecs": {"keys": []},
+    "aseprite": {"keys": ["C", "Space", "S", "Right", "Left"]},
     "coin_dash": {"keys": ["Enter", "Right", "Up", "P", "P", "R"], "quit": "control"},
     "compute": {"keys": []},
+    "console": {"keys": ["F8", "F8"]},
     "crowd": {"keys": []},
     "dlss_probe": {"mode": "cli", "timeout": 120},
     "ecs": {"keys": ["Num2", "Num1", "Mouse:Left"], "pause": "Space", "keys_at": 300},
@@ -95,6 +97,7 @@ EXAMPLES = {
     "joystick": {"keys": [], "picture": False},  # prints readings to the terminal; its window stays empty
     "large_terrain": {"keys": ["Left", "W", "Q", "E", "S"]},
     "legions": {"keys": ["A", "H", "Num2", "Num1"], "pause": "Space"},
+    "mods": {"keys": ["Num1", "Num2", "Num3", "Num3", "Enter"]},
     "level": {"keys": ["Right", "Space", "Left"]},
     "light_shafts": {"keys": ["Num2", "Num3", "Num0", "Num1", "T"]},
     "lights": {"keys": []},
