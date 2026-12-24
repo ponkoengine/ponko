@@ -79,7 +79,10 @@ or a colour:
 
 [`ponko schema`](cli.md#ponko-schema) writes every key with its help and range
 under `"files"`, for tools. To write a material from Rust, fill a
-`ponko::assets::MaterialFile` and save its `to_json()`.
+`ponko::assets::MaterialFile` and save its `to_json()`. `filled()` has the
+defaults of what a file leaves out, and `ctx.reload_material(path)` shows a file
+that a tool changed at once. The [editor](new-editor.md#materials) has a page for
+all of it.
 
 ## Variants
 

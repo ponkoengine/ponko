@@ -29,6 +29,7 @@ mod text;
 mod transform;
 pub mod vector;
 
+pub use asset::title as asset_title;
 pub use choice::fit;
 pub use color::by_keys;
 pub use entity::{picked, picking};

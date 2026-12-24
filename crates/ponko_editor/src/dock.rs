@@ -142,11 +142,17 @@ pub fn open_asset(editor: &mut Editor, dock: &mut DockState<Tab>, name: &str) {
     editor.workspace.files.used(name);
     match kind(editor, name) {
         AssetKind::Level | AssetKind::Prefab => match editor.load_level(name) {
-            Ok(()) => show(dock, Tab::Level(name.to_string())),
+            Ok(()) => {
+                editor.sheets.front = None;
+                show(dock, Tab::Level(name.to_string()));
+            }
             Err(error) => editor.toast(crate::log::Level::Error, format!("Can't open {name}: {error}")),
         },
-        kind if editors::for_kind(kind).is_some() => show(dock, Tab::Asset(name.to_string())),
-        AssetKind::Model | AssetKind::Material | AssetKind::Terrain => {
+        kind if editors::for_kind(kind).is_some() => {
+            editor.sheets.front = Some(name.to_string());
+            show(dock, Tab::Asset(name.to_string()));
+        }
+        AssetKind::Model | AssetKind::Terrain => {
             editor.request(Request::Preview(name.to_string()));
         }
         // What the system has for it.
@@ -203,6 +209,20 @@ struct Tabs<'a> {
     open: &'a mut Open,
 }
 
+impl Tabs<'_> {
+    /// `tab` was clicked: undo is for the page in it, or for the level.
+    fn undo_is_for(&mut self, tab: &Tab) {
+        match tab {
+            Tab::Asset(name) => self.editor.sheets.front = Some(name.clone()),
+            Tab::Level(_) => self.editor.sheets.front = None,
+            Tab::Panel(id) if matches!(id.as_str(), "hierarchy" | "inspector" | "layers") => {
+                self.editor.sheets.front = None;
+            }
+            _ => {}
+        }
+    }
+}
+
 impl TabViewer for Tabs<'_> {
     type Tab = Tab;
 
@@ -241,6 +261,9 @@ impl TabViewer for Tabs<'_> {
     }
 
     fn ui(&mut self, ui: &mut Ui, tab: &mut Tab) {
+        if ui.rect_contains_pointer(ui.max_rect()) && ui.input(|i| i.pointer.any_pressed()) {
+            self.undo_is_for(tab);
+        }
         match tab {
             Tab::Panel(id) => {
                 let Some(def) = panels::find(id) else {
@@ -289,9 +312,11 @@ impl TabViewer for Tabs<'_> {
     }
 
     fn on_tab_button(&mut self, tab: &mut Tab, response: &egui::Response) {
-        if let Tab::Level(name) = tab
-            && response.clicked()
-        {
+        if !response.clicked() {
+            return;
+        }
+        self.undo_is_for(tab);
+        if let Tab::Level(name) = tab {
             self.editor.set_active(name);
         }
     }
@@ -300,7 +325,12 @@ impl TabViewer for Tabs<'_> {
         // `tidy` takes the tab away, once what it shows is really closed.
         match tab {
             Tab::Level(name) => self.editor.leave(Leaving::Level(name.clone())),
-            Tab::Asset(name) => self.open.closed.push(name.clone()),
+            Tab::Asset(name) => {
+                self.open.closed.push(name.clone());
+                if self.editor.sheets.front.as_ref() == Some(name) {
+                    self.editor.sheets.front = None;
+                }
+            }
             Tab::Panel(id) => {
                 self.open.panels.remove(id.as_str());
                 return OnCloseResponse::Close;
