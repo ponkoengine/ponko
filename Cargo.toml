@@ -101,6 +101,9 @@ fontdue = "0.9.5"
 # UTF-16 (fontdue decodes it unchecked; `text.rs`, `check_font_name`).
 ttf-parser = { version = "0.25.1", default-features = false }
 epaint_default_fonts = "0.37.0"
+# File names with accents are written two ways (`é`, or `e` and a mark), and
+# macOS mixes them: assets are looked up in one (NFC). std has no tables.
+unicode-normalization = "0.1.25"
 # Text shaping (feature `text-shaping`): the HarfBuzz project's Rust port
 # (the shaper egui's inspector already brings in), Unicode bidirectional
 # ordering, line-break opportunities and scripts. fontdue keeps rasterizing.
