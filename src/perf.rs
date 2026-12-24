@@ -689,15 +689,10 @@ impl Perf {
 }
 
 // Detailed reports live beside the frame service.
-#[doc(inline)]
-pub use crate::alloc_count::{
-    AllocCounts, CountingAllocator, alloc_counts, net_alloc_bytes, note_allocation, note_deallocation,
-    thread_alloc_counts, thread_net_alloc_bytes,
-};
 pub use crate::perf_report::*;
 pub use crate::profiler::{FrameStats, GpuPass};
 #[doc(inline)]
-pub use crate::scope::{ProfileScope, ScopeGuard, ScopeTiming, scope_named};
+pub use ponko_base::perf::*;
 
 /// Named profiling scopes.
 pub use crate::profile_scope;

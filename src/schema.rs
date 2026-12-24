@@ -599,6 +599,7 @@ impl ValueSchema {
                         FieldType::Vec2 => Self::Vec2,
                         FieldType::Color => Self::Color,
                         FieldType::Entity => Self::Entity,
+                        FieldType::Text(_) => Self::String,
                     };
                     (f.name.clone(), s.with(f.notes.clone()))
                 })

@@ -697,7 +697,7 @@ mod backend {
         sounds: Vec<Clip>,
         /// Each slot's length and loop points.
         meta: Vec<Meta>,
-        ids: crate::handle::SlotIds,
+        ids: ponko_base::slots::SlotIds,
         playing: HashMap<u64, Voice>,
         /// Where [`chance`](Self::chance) is.
         chances: u64,
@@ -1016,7 +1016,7 @@ mod backend {
         /// Puts `clip` in a freed slot or a new one; returns its id.
         fn push(&mut self, clip: Clip, seconds: f64, rate: f64) -> u32 {
             let id = self.ids.make(self.sounds.len(), "sound");
-            let slot = (id & crate::handle::INDEX_MASK) as usize;
+            let slot = (id & ponko_base::slots::INDEX_MASK) as usize;
             let meta = Meta {
                 seconds,
                 made: seconds as f32,
@@ -1706,7 +1706,7 @@ mod backend {
     #[derive(Default)]
     pub struct Audio {
         /// Sound ids: a freed sound's slot goes to the next one made.
-        ids: crate::handle::SlotCounter,
+        ids: ponko_base::slots::SlotCounter,
         /// Sounds made and not freed (`Ctx::free` frees each id once).
         live: u32,
         next: u64,
@@ -2053,7 +2053,7 @@ pub struct Audio {
     /// The mixer: kira, or the silent stand-in without the `audio` feature.
     pub(crate) backend: Backend,
     /// The game's sounds, by id, live or freed.
-    pub(crate) sounds_live: crate::handle::SlotLiveSet,
+    pub(crate) sounds_live: ponko_base::slots::SlotLiveSet,
     /// Sounds and streams loaded from files, by origin: loading one again
     /// returns the same handle.
     pub(crate) loaded: crate::asset_cache::AssetCache<Sound>,

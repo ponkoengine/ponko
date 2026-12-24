@@ -312,6 +312,90 @@ fn the_focus_goes_through_the_rows_and_stays_on_its_item() {
     assert!(rows.is_sorted() && rows[3] > 95, "{seen:?}");
 }
 
+/// A slot of a bag: what is in it can be dragged onto another one.
+const SLOT: &str = r#"{ "kind": "button", "name": "slot", "action": "use", "draggable": "{full}", "drop_target": true,
+  "layout": { "height": 50 }, "children": [ { "kind": "label", "text": "{what}" } ] }"#;
+
+#[test]
+fn what_is_dragged_from_row_to_row_says_which() {
+    let folder = Folder::new("drag");
+    folder.file("slot.json", SLOT);
+    let path = folder.file(
+        "bag.json",
+        r#"{ "kind": "column", "children": [
+        { "kind": "list", "name": "bag", "row": "./slot.json", "columns": 4, "layout": { "height": 100 } },
+        { "kind": "list", "name": "chest", "row": "./slot.json", "columns": 4, "layout": { "height": 100 } } ] }"#,
+    );
+    let mut ui = Ui::default();
+    let screen = ui.open(&path, ScreenMode::Modal);
+    assert_eq!(ui.file_problems(&path), [""; 0]);
+    // The first six places of forty are full.
+    for list in ["bag", "chest"] {
+        ui.fill(screen, list, 0..40, |i, row| {
+            row.set("full", i < 6).set("what", i);
+        });
+    }
+    frame(&mut ui, UiInput::default());
+    let slot = |ui: &mut Ui, list: &str, item: usize| {
+        let list = ui.find_in(screen, list).unwrap();
+        let (row, _) = ui.list_rows(list).find(|r| r.1 == item).unwrap();
+        *inside(ui, row).iter().find(|&&n| ui.name(n) == Some("slot")).unwrap()
+    };
+    // A press scrolls its slot into view, and rows show others then: the
+    // nodes are looked up anew.
+    let drag = |ui: &mut Ui, from: (&str, usize), to: (&str, usize)| {
+        for (at, x, pressed, held, released) in [
+            (from, 0.0, true, true, false),
+            (from, 10.0, false, true, false),
+            (to, 0.0, false, true, false),
+            (to, 0.0, false, false, true),
+        ] {
+            let node = slot(ui, at.0, at.1);
+            let input = UiInput {
+                pointer: ui.rect(node).unwrap().center() + vec2(x, 0.0),
+                pressed,
+                held,
+                released,
+                ..Default::default()
+            };
+            frame(ui, input);
+        }
+    };
+    drag(&mut ui, ("bag", 1), ("bag", 7));
+    assert_eq!(ui.dropped_row(screen, "bag", "bag"), Some((1, 7)));
+    assert_eq!(ui.dropped_row(screen, "bag", "chest"), None);
+    assert_eq!(ui.action_row(screen, "bag/use"), None, "a drag is no press");
+    drag(&mut ui, ("bag", 1), ("chest", 2));
+    assert_eq!(ui.dropped_row(screen, "bag", "chest"), Some((1, 2)));
+    // An empty place has nothing to drag, until it has.
+    drag(&mut ui, ("bag", 7), ("bag", 5));
+    assert_eq!(ui.dropped_row(screen, "bag", "bag"), None);
+    ui.fill(screen, "bag", 0..40, |i, row| {
+        row.set("full", i == 7).set("what", i);
+    });
+    frame(&mut ui, UiInput::default());
+    drag(&mut ui, ("bag", 5), ("bag", 7));
+    assert_eq!(ui.dropped_row(screen, "bag", "bag"), None);
+    drag(&mut ui, ("bag", 7), ("bag", 5));
+    assert_eq!(ui.dropped_row(screen, "bag", "bag"), Some((7, 5)));
+
+    // With a controller: confirm, arrows down until the list has scrolled,
+    // confirm. The row it was picked up from shows another item by then.
+    let confirm = || UiInput {
+        confirm: true,
+        ..Default::default()
+    };
+    let seven = slot(&mut ui, "bag", 7);
+    ui.set_focus(seven);
+    frame(&mut ui, confirm());
+    for _ in 0..5 {
+        arrow(&mut ui, 0.0, 1.0);
+        frame(&mut ui, UiInput::default());
+    }
+    frame(&mut ui, confirm());
+    assert_eq!(ui.dropped_row(screen, "bag", "bag"), Some((7, 27)));
+}
+
 #[test]
 fn a_frame_goes_around_anything() {
     let folder = Folder::new("slot");

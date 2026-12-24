@@ -2,7 +2,7 @@
 
 use crate::color::Color;
 use crate::error::OrPanic as _;
-use crate::handle::INDEX_MASK;
+use ponko_base::slots::INDEX_MASK;
 use std::ops::Range;
 
 use glam::Vec3;

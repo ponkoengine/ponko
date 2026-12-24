@@ -259,6 +259,17 @@ impl FieldLayout {
                         h.word(unsafe { word_at(p, f.offset + channel * 4, 4) });
                     }
                 }
+                FieldType::Text(n) => {
+                    // What is behind the end of the text is no part of it.
+                    let bytes = unsafe { std::slice::from_raw_parts(p.add(f.offset), n as usize) };
+                    let text = super::text_in(bytes);
+                    h.word(text.len() as u64);
+                    for part in text.chunks(8) {
+                        let mut word = [0; 8];
+                        word[..part.len()].copy_from_slice(part);
+                        h.word(u64::from_le_bytes(word));
+                    }
+                }
                 ty => h.word(unsafe { word_at(p, f.offset, ty.size()) }),
             }
         }

@@ -12,8 +12,8 @@ use super::shader_checks::{self, Swap, end_scope, rejected};
 use super::{
     EFFECT_VARIANT, PassTimer, Renderer3D, Targets, build_effect, compose_effect, effect_pipeline, for_samples, passes,
 };
-use crate::handle::{INDEX_MASK, write_slot};
 use crate::three::{ShaderDiagnostic, ShaderKind};
+use ponko_base::slots::{INDEX_MASK, write_slot};
 
 /// Every effect's pipelines, and the effects this frame runs.
 #[derive(Default)]

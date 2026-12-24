@@ -6,8 +6,8 @@ use super::Material;
 use super::target::RenderTarget;
 use crate::error::OrPanic as _;
 use crate::gfx::Graphics;
-use crate::handle::INDEX_MASK;
 use glam::Vec3;
+use ponko_base::slots::INDEX_MASK;
 
 /// A compute pass shader, made with [`Graphics::load_compute`](crate::gfx::Graphics::load_compute) or
 /// [`Graphics::create_compute`](crate::gfx::Graphics::create_compute); a cheap handle. Run it by adding a

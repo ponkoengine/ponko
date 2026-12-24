@@ -678,7 +678,7 @@ pub(crate) fn default_packs() -> &'static [PackSource] {
 #[cfg(all(target_arch = "wasm32", feature = "window"))]
 pub(crate) fn set_web_pack(pack: PackSource) {
     if DEFAULT_PACKS.set(vec![pack]).is_err() {
-        crate::web::log_error("ponko: the asset pack arrived after assets were loaded; it is not read");
+        ponko_base::log::error("ponko: the asset pack arrived after assets were loaded; it is not read");
     }
 }
 

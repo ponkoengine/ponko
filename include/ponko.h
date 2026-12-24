@@ -1169,6 +1169,7 @@ enum PonkoFieldType
   PONKO_FIELD_VEC2 = 11,
   PONKO_FIELD_COLOR = 12,
   PONKO_FIELD_ENTITY = 13,
+  PONKO_FIELD_TEXT = 65536,
 };
 #ifndef __cplusplus
 typedef uint32_t PonkoFieldType;
@@ -10948,6 +10949,14 @@ enum PonkoStatus ponko_ctx_ui_action_row(struct PonkoCtx *ctx,
                                          uint64_t screen,
                                          const char *name,
                                          int64_t *out_row);
+
+enum PonkoStatus ponko_ctx_ui_dropped_row(struct PonkoCtx *ctx,
+                                          uint64_t target,
+                                          uint64_t screen,
+                                          const char *from,
+                                          const char *to,
+                                          int64_t *out_from,
+                                          int64_t *out_to);
 
 enum PonkoStatus ponko_ctx_ui_set_focus(struct PonkoCtx *ctx, uint64_t target, uint64_t id);
 

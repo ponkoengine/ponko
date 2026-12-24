@@ -13,6 +13,8 @@ use std::sync::Mutex;
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 
+use ponko_base::log;
+
 use super::memory::{Change, MemoryFiles};
 use crate::error::{Error, ErrorKind};
 
@@ -141,7 +143,7 @@ fn store(db: &web_sys::IdbDatabase, name: &str, id: u64, changes: Vec<Change>) -
             None => "the browser aborted the write".to_string(),
         };
         let error = failed(&name, &JsValue::from_str(&reason));
-        log_error(&error.to_string());
+        log::error(&error.to_string());
         files(|f| f.rejected(id));
         super::keep_latest(
             &mut REJECTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner),
@@ -176,7 +178,7 @@ pub(crate) async fn preload() {
     };
     match load(&name).await {
         Ok(db) => DB.with(|cell| *cell.borrow_mut() = Some(db)),
-        Err(e) => log_error(&format!(
+        Err(e) => log::error(&format!(
             "ponko: browser storage {name:?} is unavailable, files last only until the page closes: {}",
             describe(&e)
         )),
@@ -194,7 +196,7 @@ async fn load(name: &str) -> Result<web_sys::IdbDatabase, JsValue> {
         if let Ok(db) = request.result() {
             let db: web_sys::IdbDatabase = db.unchecked_into();
             if let Err(e) = db.create_object_store(STORE) {
-                log_error(&format!("ponko: could not create browser storage: {}", describe(&e)));
+                log::error(&format!("ponko: could not create browser storage: {}", describe(&e)));
             }
         }
     });
@@ -235,8 +237,4 @@ fn describe(e: &JsValue) -> String {
     e.as_string()
         .or_else(|| e.dyn_ref::<js_sys::Error>().map(|e| String::from(e.message())))
         .unwrap_or_else(|| format!("{e:?}"))
-}
-
-fn log_error(message: &str) {
-    web_sys::console::error_1(&JsValue::from_str(message));
 }
