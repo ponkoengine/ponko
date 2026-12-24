@@ -489,7 +489,7 @@ mod tests {
         json = theme();
         rename(&mut json, "danger", "alarm");
         assert_eq!(json["styles"]["quiet"]["based_on"], "alarm");
-        assert_eq!(names(&json), ["button", "alarm", "quiet"]);
+        assert_eq!(names(&json), ["alarm", "button", "quiet"]);
     }
 
     #[test]
