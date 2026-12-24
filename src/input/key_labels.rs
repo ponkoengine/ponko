@@ -507,6 +507,22 @@ impl Input {
     }
 }
 
+/// What a key that went down types without Shift and the like, to label it
+/// in prompts (Z for `Key::W` on a French keyboard).
+#[cfg(feature = "window")]
+pub(crate) fn typed(event: &winit::event::KeyEvent) -> Option<char> {
+    if !event.state.is_pressed() {
+        return None;
+    }
+    #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+    {
+        use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
+        typed_char(&event.key_without_modifiers(), false)
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+    typed_char(&event.logical_key, true)
+}
+
 /// The character a key event says its key types, to label it with: the
 /// character the key types without modifiers (`unmodified`, from winit's
 /// `key_without_modifiers` on the desktop), a dead key's own character

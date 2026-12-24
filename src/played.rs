@@ -9,6 +9,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use crate::control::ENV_CONTROL_HONORED;
+#[cfg(feature = "window")]
+use crate::ctx::Ctx;
+#[cfg(feature = "window")]
+use crate::input::{Key, MouseButton};
 use crate::window::{Monitor, WindowMode, WindowSettings};
 
 /// The level the game's first [`load_scene`](crate::ctx::Ctx::load_scene)
@@ -114,39 +118,52 @@ fn side_by_side(settings: WindowSettings, monitor: &Monitor, n: u32, of: u32) ->
 
 /// Does what a key or a click asks for that is the editor's. Whether it was one.
 #[cfg(feature = "window")]
-pub(crate) fn key(ctx: &mut crate::ctx::Ctx, event: &winit::event::WindowEvent) -> bool {
-    use winit::event::{MouseButton, WindowEvent};
-    use winit::keyboard::{KeyCode, PhysicalKey};
-    if let WindowEvent::MouseInput { state, button, .. } = event {
-        let alt = ctx.input.key_down(crate::input::Key::LeftAlt) || ctx.input.key_down(crate::input::Key::RightAlt);
-        let picks = ctx.live.picking || (alt && asked(KEYS).is_some());
-        if !picks || *button != MouseButton::Left || !state.is_pressed() {
-            return false;
+pub(crate) fn key(ctx: &mut Ctx, event: &winit::event::WindowEvent) -> bool {
+    use winit::event::WindowEvent;
+    use winit::keyboard::PhysicalKey;
+    match event {
+        WindowEvent::MouseInput { state, button, .. } => {
+            MouseButton::from_winit(*button).is_some_and(|button| clicked(ctx, button, state.is_pressed()))
         }
+        WindowEvent::KeyboardInput { event, .. } if event.state.is_pressed() => {
+            let PhysicalKey::Code(code) = event.physical_key else {
+                return false;
+            };
+            Key::from_winit(code).is_some_and(|key| pressed(ctx, key, event.repeat))
+        }
+        _ => false,
+    }
+}
+
+/// Picks what is under the mouse, if this click is for that.
+#[cfg(feature = "window")]
+pub(crate) fn clicked(ctx: &mut Ctx, button: MouseButton, down: bool) -> bool {
+    if button != MouseButton::Left || !down {
+        return false;
+    }
+    let alt = ctx.input.key_down(Key::LeftAlt) || ctx.input.key_down(Key::RightAlt);
+    let picks = ctx.live.picking || (alt && asked(KEYS).is_some());
+    if picks {
         crate::control::live::Live::pick(ctx, ctx.input.mouse_pos());
-        return true;
     }
-    let WindowEvent::KeyboardInput { event, .. } = event else {
-        return false;
-    };
+    picks
+}
+
+/// Ends the game, pauses it or lets it go one tick on, if `key` is for that.
+#[cfg(feature = "window")]
+pub(crate) fn pressed(ctx: &mut Ctx, key: Key, again: bool) -> bool {
     // With Shift they are the game's: F8 opens its console.
-    let shift = ctx.input.key_down(crate::input::Key::LeftShift) || ctx.input.key_down(crate::input::Key::RightShift);
-    let PhysicalKey::Code(code) = event.physical_key else {
-        return false;
-    };
-    if !event.state.is_pressed() || shift || !matches!(code, KeyCode::F7 | KeyCode::F8 | KeyCode::F10) {
+    let shift = ctx.input.key_down(Key::LeftShift) || ctx.input.key_down(Key::RightShift);
+    if shift || !matches!(key, Key::F7 | Key::F8 | Key::F10) || asked(KEYS).is_none() {
         return false;
     }
-    if asked(KEYS).is_none() {
-        return false;
-    }
-    match code {
-        KeyCode::F8 => ctx.quit(),
-        KeyCode::F10 => {
+    match key {
+        Key::F8 => ctx.quit(),
+        Key::F10 => {
             ctx.time.pause();
             ctx.time.step_by(1);
         }
-        _ if event.repeat => {}
+        _ if again => {}
         _ if ctx.time.is_paused() => ctx.time.resume(),
         _ => ctx.time.pause(),
     }
