@@ -126,6 +126,10 @@ pub(super) enum Takes {
     Color,
     /// One of these words.
     Word(&'static [&'static str]),
+    /// A list of these words.
+    Words(&'static [&'static str]),
+    /// The names of nodes by the directions they are in.
+    Neighbors,
     /// A number, a share of the parent, `fill` or `auto`.
     Length,
     /// `[x, y]`.
@@ -229,6 +233,9 @@ const PINS: &[&str] = &[
     "bottom_right",
     "fill",
 ];
+/// The directions of `neighbors`, as [`UiDirection`](super::UiDirection) has
+/// them.
+pub(super) const WAYS: &[&str] = &["up", "down", "left", "right"];
 const ALIGNS: &[&str] = &["start", "center", "end", "stretch"];
 
 /// The keys of a node, in the order they are written.
@@ -251,6 +258,8 @@ pub(super) const NODE_KEYS: &[Key] = {
         "sound" File("sound"), false, acts, "What is heard when it is used, instead of the sound that the theme has for all.";
         "silent" Flag, false, drawn, "Whether it, and what is in it, makes no sound.";
         "closes_screen" Flag, false, |k| k == Kind::Button, "Pressing it closes the screen, as Escape does.";
+        "neighbors" Neighbors, false, acts,
+            "Which node has the focus next, up, down, left or right of it, with the arrow keys or a controller: `{ \"down\": \"quit\" }`. The nearest one where it says nothing.";
         "shown" Flag, true, placed, "Whether it is there. One that isn't takes no room.";
         "enabled" Flag, true, acts, "Whether it can be used.";
         "value" Value, true, Kind::has_value,
@@ -310,6 +319,7 @@ pub(super) const NODE_KEYS: &[Key] = {
         "accessible_name_key" Text, false, all, "The same by its name in the string tables.";
         "accessible_description" Text, false, all, "What a screen reader says after the name.";
         "live" Word(&["off", "polite", "assertive"]), false, all, "Whether a screen reader says when it changes.";
+        "fine" Words(super::check::WORDS), false, all, "What a check of the screen finds here and is meant to be so.";
         "children" Children, false, Kind::holds, "What is in it.";
     }
 };
@@ -411,6 +421,21 @@ impl Takes {
                 let hint = near(given, words);
                 return Some(format!("one of {}{hint}", words.join(", ")));
             }
+            Takes::Words(words) => {
+                let list = value.as_array().map(Vec::as_slice).unwrap_or_default();
+                let known = |v: &Value| v.as_str().is_some_and(|word| words.contains(&word));
+                if value.is_array() && list.iter().all(known) {
+                    return None;
+                }
+                return Some(format!("a list of {}", words.join(", ")));
+            }
+            Takes::Neighbors => (
+                value.as_object().is_some_and(|o| {
+                    o.iter()
+                        .all(|(way, name)| WAYS.contains(&way.as_str()) && name.is_string())
+                }),
+                "the names of nodes, { \"up\": \"play\", \"down\": \"quit\" }, or \"left\" and \"right\"",
+            ),
             Takes::Length => (
                 positive(value) || value.as_str().is_some_and(|s| length(s).is_some()),
                 "a number, \"50%\", \"fill\" or \"auto\"",
@@ -480,6 +505,8 @@ impl Takes {
             Takes::File(kind) => ValueSchema::String.with(FieldNotes::new().asset(kind)),
             Takes::Color => ValueSchema::String.with(FieldNotes::new().unit("color")),
             Takes::Word(list) => words(list),
+            Takes::Words(list) => ValueSchema::array(words(list)),
+            Takes::Neighbors => ValueSchema::map(ValueSchema::String),
             Takes::Length => ValueSchema::any_of([ValueSchema::Number, ValueSchema::String]),
             Takes::Pair => ValueSchema::Vec2,
             Takes::OneOrTwo | Takes::Sides | Takes::Corners => ValueSchema::any_of([ValueSchema::Number, numbers()]),
@@ -797,6 +824,13 @@ impl FileNode {
         Some(self.keys.get(key)?.as_f64()? as f32)
     }
 
+    /// The names of the nodes it says are beside it, and where.
+    pub fn neighbors(&self) -> impl Iterator<Item = (&str, &str)> {
+        let named = self.keys.get("neighbors").and_then(Value::as_object);
+        let named = named.into_iter().flatten();
+        named.filter_map(|(way, name)| Some((way.as_str(), name.as_str()?)))
+    }
+
     /// Goes through it and what is in it.
     pub fn each(&self, f: &mut dyn FnMut(&FileNode)) {
         f(self);
@@ -929,7 +963,28 @@ impl ReadFile {
         if !read.focus.as_ref().is_some_and(|name| name.contains('/')) {
             read.find_focus();
         }
+        read.find_neighbors();
         read
+    }
+
+    /// Checks that the neighbours that nodes name are there. One in a part
+    /// is looked for once the part is in its place.
+    fn find_neighbors(&mut self) {
+        let mut names = Vec::new();
+        self.root.each(&mut |n| names.extend(n.text("name").map(String::from)));
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let problems = &mut self.problems;
+        self.root.each(&mut |node| {
+            for (way, name) in node.neighbors() {
+                if !name.contains('/') && !names.contains(&name) {
+                    let hint = near(name, &names);
+                    problems.push(format!(
+                        "line {}: {}: \"neighbors\": no node is named \"{name}\", for \"{way}\"{hint}",
+                        node.line, node.place
+                    ));
+                }
+            }
+        });
     }
 
     /// Checks that the node with the focus is there.

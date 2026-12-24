@@ -28,6 +28,9 @@ use crate::{Load, MAX_BYTES, rgba_len, tiles::Tileset};
 /// How many files deep a tileset may link to another file's tileset.
 const MAX_LINKS: usize = 8;
 
+/// The flag of a reference layer (`LayerFlags::REFERENCE` has other bits).
+const REFERENCE_LAYER: u16 = 64;
+
 struct Node<'a> {
     layer: &'a LayerChunk<'a>,
     visible: bool,
@@ -65,7 +68,10 @@ impl<'a> Renderer<'a> {
                     for group in groups.drain(level..) {
                         nodes[group].end = index;
                     }
-                    let mut visible = layer.flags.contains(LayerFlags::VISIBLE);
+                    // Reference layers are there to draw over; Aseprite leaves
+                    // them out of what it exports.
+                    let mut visible =
+                        layer.flags.contains(LayerFlags::VISIBLE) && layer.flags.bits() & REFERENCE_LAYER == 0;
                     if let Some(&parent) = groups.last() {
                         nodes[parent].children.push(index);
                         visible &= nodes[parent].visible;
@@ -184,7 +190,31 @@ impl<'a> Renderer<'a> {
     }
 
     pub(super) fn render(&mut self, frame: usize, selected: Option<usize>, canvas: &mut [u8]) -> Result<(), String> {
-        self.draw_layers(frame, self.roots.clone(), selected, canvas, 1)
+        let layers = self.drawing_order(frame, &self.roots);
+        self.draw_layers(frame, layers, selected, canvas, 1)
+    }
+
+    /// `layers` as `frame` draws them, bottom to top: a cel's z-index moves
+    /// it up or down by that many layers. Groups are opened, so a cel can
+    /// leave its group, unless the file blends each group on its own.
+    fn drawing_order(&self, frame: usize, layers: &[usize]) -> Vec<usize> {
+        let mut order = Vec::with_capacity(layers.len());
+        self.open_groups(layers, &mut order);
+        let z_index = |i: &usize| self.cels[frame].get(i).map_or(0, |cel| i64::from(cel.z_index));
+        order.sort_by_key(|i| (*i as i64 + z_index(i), z_index(i)));
+        order
+    }
+
+    fn open_groups(&self, layers: &[usize], order: &mut Vec<usize>) {
+        let isolated = self.header.flags & 2 != 0;
+        for &i in layers {
+            let node = &self.nodes[i];
+            if node.layer.layer_type == LayerType::Group && !isolated {
+                self.open_groups(&node.children, order);
+            } else {
+                order.push(i);
+            }
+        }
     }
 
     fn draw_layers(
@@ -203,10 +233,9 @@ impl<'a> Renderer<'a> {
             }
             match layer.layer_type {
                 LayerType::Group => {
-                    let children = node.children.clone();
-                    if self.header.flags & 2 == 0 {
-                        self.draw_layers(frame, children, selected, canvas, surfaces)?;
-                    } else if layer.opacity > 0 && !children.is_empty() {
+                    // Only files whose groups are blended on their own.
+                    let children = self.drawing_order(frame, &node.children);
+                    if layer.opacity > 0 && !children.is_empty() {
                         if surfaces >= MAX_BYTES / canvas.len() {
                             return Err("isolated groups exceed the 256 MiB compositing limit".into());
                         }

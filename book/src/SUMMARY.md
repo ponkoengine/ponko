@@ -96,6 +96,7 @@
 - [Importing from Unity](unity.md)
 - [Saves and settings](storage.md)
   - [Player settings](player-settings.md)
+  - [Options page](options-page.md)
 - [Reflection: components as JSON](reflection.md)
 - [Randomness, determinism and saving](determinism.md)
 

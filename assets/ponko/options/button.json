@@ -1,0 +1,12 @@
+{
+  "format": "ponko-ui",
+  "version": 1,
+  "examples": { "label": "Credits" },
+  "root": {
+    "kind": "button",
+    "name": "control",
+    "text": "{label}",
+    "action": "change",
+    "layout": { "align_self": "start" }
+  }
+}

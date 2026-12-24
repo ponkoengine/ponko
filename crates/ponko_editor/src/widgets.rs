@@ -1,7 +1,8 @@
 //! Small pieces of interface that several panels share.
 
 use eframe::egui::{
-    self, Align, Align2, Color32, CornerRadius, Layout, Rect, Response, RichText, Sense, Stroke, TextEdit, Ui, Vec2,
+    self, Align, Align2, Color32, CornerRadius, Frame, Layout, Margin, Panel, Rect, Response, RichText, Sense, Stroke,
+    TextEdit, Ui, Vec2,
 };
 
 use crate::commands::{self, Command};
@@ -262,6 +263,22 @@ pub fn modal(ctx: &egui::Context, id: &str, width: f32, add: impl FnOnce(&mut Ui
     !menu && (shade.inner.clicked() || ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)))
 }
 
+/// A question or a notice as a bar under the top, with its buttons at the
+/// right.
+pub fn bar(ui: &mut Ui, id: &'static str, add: impl FnOnce(&mut Ui)) {
+    let frame = Frame::new()
+        .fill(theme(ui).selected)
+        .inner_margin(Margin::symmetric(14, 8));
+    Panel::top(id).frame(frame).show_separator_line(false).show(ui, |ui| {
+        // As high as its highest button from the start, or what comes before
+        // that stands too high.
+        let row = Vec2::new(ui.available_width(), MAIN_BUTTON);
+        ui.allocate_ui_with_layout(row, Layout::left_to_right(Align::Center), add);
+    });
+}
+
+const MAIN_BUTTON: f32 = space::ROW + 4.0;
+
 /// The one button of a place that stands out.
 pub fn main_button(ui: &mut Ui, icon: &str, text: &str) -> Response {
     let t = theme(ui);
@@ -274,7 +291,7 @@ pub fn main_button(ui: &mut Ui, icon: &str, text: &str) -> Response {
     let button = egui::Button::new(text)
         .fill(t.accent)
         .stroke(Stroke::NONE)
-        .min_size(Vec2::new(0.0, space::ROW + 4.0));
+        .min_size(Vec2::new(0.0, MAIN_BUTTON));
     ui.add(button)
 }
 

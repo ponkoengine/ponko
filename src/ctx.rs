@@ -475,6 +475,8 @@ pub struct Ctx {
     /// # }
     /// ```
     pub settings: crate::settings::Settings,
+    /// The options page, while it is open.
+    pub(crate) options: Option<Box<crate::options::Open>>,
 }
 
 impl Ctx {
@@ -685,6 +687,7 @@ impl Ctx {
             debug: crate::debug::DebugDraw::default(),
             storage: crate::storage::Storage::default(),
             settings: Default::default(),
+            options: None,
         };
         ctx.gfx.ui_files.lend(&mut ctx.ui);
         ctx.window.set_logical_size(window_size);

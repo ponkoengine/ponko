@@ -583,31 +583,25 @@ pub fn bar(ui: &mut Ui, editor: &mut Editor) {
         ),
     };
     let mut answer = None;
-    let frame = Frame::new().fill(t.selected).inner_margin(Margin::symmetric(14, 8));
-    egui::Panel::top("moved files")
-        .frame(frame)
-        .show_separator_line(false)
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(widgets::icon(icons::FOLDER_OPEN).color(t.accent));
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let verb = if places == 0 {
-                        "Go on with it"
-                    } else {
-                        "Use the new place"
-                    };
-                    if widgets::main_button(ui, "", verb).clicked() {
-                        answer = Some(true);
-                    }
-                    if ui.button("Not now").clicked() {
-                        answer = Some(false);
-                    }
-                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                        ui.add(Label::new(text).truncate());
-                    });
-                });
+    widgets::bar(ui, "moved files", |ui| {
+        ui.label(widgets::icon(icons::FOLDER_OPEN).color(t.accent));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let verb = if places == 0 {
+                "Go on with it"
+            } else {
+                "Use the new place"
+            };
+            if widgets::main_button(ui, "", verb).clicked() {
+                answer = Some(true);
+            }
+            if ui.button("Not now").clicked() {
+                answer = Some(false);
+            }
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                ui.add(Label::new(text).truncate());
             });
         });
+    });
     match answer {
         Some(true) => {
             editor.files.moved = None;

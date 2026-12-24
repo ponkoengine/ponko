@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use glam::{Affine2, Vec2};
+use glam::{Affine2, Mat2, Vec2};
 use ponko_ecs::{Component, Entity};
 
 use super::clip::{sample, sample_deform, step};
@@ -152,6 +152,9 @@ pub struct Skeleton {
     springs: Vec<Spring>,
     /// Seconds the physics constraints step at the next solve.
     physics_delta: f32,
+    /// Turns a direction of the world into the skeleton's space: the other
+    /// way round than the entity is turned and flipped.
+    to_skeleton: Mat2,
     /// Where the engine's last update found it, and on which entity (a
     /// clone on another one didn't move from there).
     placed: Option<(Entity, Transform)>,
@@ -203,6 +206,7 @@ impl Skeleton {
             bend: Vec::new(),
             springs: Vec::new(),
             physics_delta: 0.0,
+            to_skeleton: Mat2::IDENTITY,
             placed: None,
             path_scratch: PathScratch::default(),
             speed: 1.0,
@@ -1070,6 +1074,9 @@ impl Skeleton {
             {
                 self.moved(from, *to);
             }
+            if let Some(at) = at {
+                self.stand(at);
+            }
             self.placed = at.map(|t| (entity, *t));
         }
         self.update(dt);
@@ -1079,7 +1086,9 @@ impl Skeleton {
     /// `from` to `to`, so their bones lag at the next
     /// [`update`](Self::update), as much as
     /// [`physics_movement`](Self::physics_movement) says. The engine does this
-    /// with the entity's transform before its own updates; a
+    /// with the entity's transform before its own updates, and wind and
+    /// gravity push the same way in the world however it is turned or
+    /// flipped; a
     /// [`manual`](Self::manual) skeleton calls it before each update. A flip or
     /// another change of scale isn't movement and swings nothing. For a
     /// teleport, leave it out or call [`reset_physics`](Self::reset_physics).
@@ -1101,6 +1110,7 @@ impl Skeleton {
     /// assert!(hero.bone_position(cape).x < -4.0, "the cape stayed behind");
     /// ```
     pub fn moved(&mut self, from: Transform, to: Transform) {
+        self.stand(&to);
         let share = self.physics_movement;
         if self.springs.is_empty() || !(share.is_finite() && share > 0.0) {
             return;
@@ -1116,6 +1126,16 @@ impl Skeleton {
             for s in &mut self.springs {
                 s.moved(by);
             }
+        }
+    }
+
+    /// The skeleton is turned and flipped as `at` is: its physics
+    /// constraints' wind and gravity keep their direction in the world.
+    fn stand(&mut self, at: &Transform) {
+        let flip = Vec2::ONE.copysign(at.scale);
+        let turned = Mat2::from_diagonal(flip) * Mat2::from_angle(-at.rotation);
+        if turned.is_finite() {
+            self.to_skeleton = turned;
         }
     }
 
@@ -1546,7 +1566,15 @@ impl Skeleton {
                     v.copy_from_slice(&self.values[0][o..o + PHYSICS_VALUES]);
                     let mut m = self.world[c.bone];
                     let length = data.bones[c.bone].length;
-                    super::physics::apply(c, v, length, self.physics_delta, &mut self.springs[i], &mut m);
+                    super::physics::apply(
+                        c,
+                        v,
+                        length,
+                        self.physics_delta,
+                        self.to_skeleton,
+                        &mut self.springs[i],
+                        &mut m,
+                    );
                     self.world[c.bone] = m;
                     self.settle(std::slice::from_ref(&c.bone));
                 }

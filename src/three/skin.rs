@@ -8,6 +8,7 @@ use glam::{Mat4, Vec3};
 use super::AnimatedProperty;
 use super::collect::Instance3D;
 use super::{Assets3D, LodGroup, LodShadow, MeshData, Model, ModelMaterial, ModelMaterials, Transform3D, linear};
+use crate::attach::Attached3D;
 use crate::hierarchy::{Disabled, Hidden};
 use ponko_ecs::{Component, Entity, Without, World};
 
@@ -763,6 +764,8 @@ pub(crate) struct SkinFrame {
     /// What hangs from joints, and how many attachments up its skeleton's own
     /// place is settled.
     attached: Vec<(usize, Entity, AttachToJoint)>,
+    /// Space for the children of what hangs from joints.
+    carried: Vec<Entity>,
     /// Whether attachments that hang from each other were reported.
     warned_loop: bool,
     links: JointLinks,
@@ -939,25 +942,33 @@ impl SkinFrame {
 
     /// Moves what is attached to joints: first what hangs from a skeleton that
     /// is attached to nothing, then what hangs from those, and so on, so a
-    /// whole chain is in this frame's place.
+    /// whole chain is in this frame's place. Children of what moved
+    /// ([`Attached3D`]) go with it, also where a chain goes on from one.
     fn attach(&mut self, world: &mut World) {
         self.attached.clear();
         world
             .query::<(Entity, &AttachToJoint)>()
             .for_each(|(e, a)| self.attached.push((0, e, *a)));
-        let count = self.attached.len();
+        // No chain without a loop has more links than this.
+        let most = self.attached.len() + world.len();
         let mut looped = None;
         self.attached.retain_mut(|(depth, e, a)| {
-            let mut up = a.skeleton;
-            while let Some(next) = world.get::<AttachToJoint>(up) {
-                *depth += 1;
-                if *depth > count {
+            let (mut up, mut links) = (a.skeleton, 0);
+            loop {
+                up = if let Some(next) = world.get::<AttachToJoint>(up) {
+                    *depth += 1;
+                    next.skeleton
+                } else if let Some(next) = world.get::<Attached3D>(up) {
+                    next.to
+                } else {
+                    return true;
+                };
+                links += 1;
+                if links > most {
                     looped = Some(*e);
                     return false;
                 }
-                up = next.skeleton;
             }
-            true
         });
         if let Some(e) = looped
             && !std::mem::replace(&mut self.warned_loop, true)
@@ -994,6 +1005,7 @@ impl SkinFrame {
                     scale,
                 };
             }
+            crate::hierarchy::carry_children(world, *e, &mut self.carried);
         }
     }
 
@@ -1353,6 +1365,28 @@ mod tests {
             frame.collect(&mut world, &assets);
             assert_eq!(*world.get::<Transform3D>(lance).unwrap(), before);
             assert!(frame.warned_loop);
+        }
+    }
+
+    #[test]
+    fn what_hangs_from_a_thing_on_a_joint_moves_in_the_same_frame() {
+        let assets = Assets3D::default();
+        let mut world = World::new();
+        let mut frame = SkinFrame::default();
+        let body = world.spawn((Transform3D::default(), arm()));
+        let helmet = world.spawn((Transform3D::default(), AttachToJoint::new(body, 1)));
+        // Hair on the helmet, a bow in the hair, and a bird on the bow's tip.
+        let up = Transform3D::at(vec3(0.0, 1.0, 0.0));
+        let hair = world.spawn((Transform3D::default(), Attached3D { to: helmet, offset: up }));
+        let bow = world.spawn((Transform3D::default(), arm(), Attached3D { to: hair, offset: up }));
+        let bird = world.spawn((Transform3D::default(), AttachToJoint::new(bow, 1)));
+        crate::hierarchy::update(&mut world, crate::hierarchy::Mode::Tick);
+        for x in [0.0, 5.0, 7.0] {
+            world.get_mut::<Transform3D>(body).unwrap().position.x = x;
+            frame.collect(&mut world, &assets);
+            for (e, y) in [(helmet, 1.0), (hair, 2.0), (bow, 3.0), (bird, 4.0)] {
+                assert_eq!(world.get::<Transform3D>(e).unwrap().position, vec3(x, y, 0.0));
+            }
         }
     }
 

@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use eframe::egui::{self, Align, Layout, Margin, Panel, RichText, Ui};
+use eframe::egui::{self, Align, Layout, RichText, Ui};
 use ponko::prelude::{vec2, vec3};
 use ponko::project::Gravity;
 use ponko::reflect::feature_of;
@@ -230,38 +230,30 @@ pub fn bar(ui: &mut Ui, editor: &mut Editor) {
         return;
     };
     let t = theme(ui);
-    let frame = egui::Frame::new()
-        .fill(t.selected)
-        .inner_margin(Margin::symmetric(14, 8));
-    Panel::top("needs")
-        .frame(frame)
-        .show_separator_line(false)
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(widgets::icon(icons::WARNING_CIRCLE).color(t.accent));
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let mut play = false;
-                    if widgets::main_button(ui, "", "Turn on and play").clicked() {
-                        editor.provide(&question.needs);
-                        play = true;
-                    }
-                    if ui.button("Play anyway").clicked() {
-                        // Not asked again until something else is missing.
-                        editor.waived.clone_from(&question.needs);
-                        play = true;
-                    }
-                    if play {
-                        editor.request(Request::Command("play.start"));
-                    }
-                    if play || ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                        editor.question = None;
-                    }
-                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                        ui.add(egui::Label::new(RichText::new(&question.text)).truncate());
-                    });
-                });
+    widgets::bar(ui, "needs", |ui| {
+        ui.label(widgets::icon(icons::WARNING_CIRCLE).color(t.accent));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let mut play = false;
+            if widgets::main_button(ui, "", "Turn on and play").clicked() {
+                editor.provide(&question.needs);
+                play = true;
+            }
+            if ui.button("Play anyway").clicked() {
+                // Not asked again until something else is missing.
+                editor.waived.clone_from(&question.needs);
+                play = true;
+            }
+            if play {
+                editor.request(Request::Command("play.start"));
+            }
+            if play || ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                editor.question = None;
+            }
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                ui.add(egui::Label::new(RichText::new(&question.text)).truncate());
             });
         });
+    });
 }
 
 #[cfg(test)]
