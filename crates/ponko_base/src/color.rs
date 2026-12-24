@@ -372,8 +372,7 @@ impl<'de> serde::Deserialize<'de> for Color {
                 }
             }
             fn visit_str<E: Error>(self, text: &str) -> Result<Color, E> {
-                text.parse()
-                    .map_err(|e: crate::error::Error| E::custom(e.message()))
+                text.parse().map_err(|e: crate::error::Error| E::custom(e.message()))
             }
             fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Color, A::Error> {
                 <Parts as serde::Deserialize>::deserialize(MapAccessDeserializer::new(map)).map(Color::from)
@@ -456,7 +455,11 @@ mod tests {
     #[test]
     fn json_colors_are_hex_text_or_four_parts() {
         let orange = Color::hex(0xFF8800);
-        for text in [r##""#ff8800""##, r##""#f80""##, &serde_json::to_string(&orange).unwrap()] {
+        for text in [
+            r##""#ff8800""##,
+            r##""#f80""##,
+            &serde_json::to_string(&orange).unwrap(),
+        ] {
             assert_eq!(serde_json::from_str::<Color>(text).unwrap(), orange, "{text}");
             let value: serde_json::Value = serde_json::from_str(text).unwrap();
             assert_eq!(serde_json::from_value::<Color>(value).unwrap(), orange, "{text}");
