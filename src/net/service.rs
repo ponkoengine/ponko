@@ -150,6 +150,8 @@ pub struct Networking {
     /// Corrections counted when the last second began, when that was on the
     /// game's clock, and how many the second before had.
     corrections: (u64, f64, f32),
+    /// The games on the local network.
+    pub(crate) nearby: super::nearby::Nearby,
     /// What the engine's last poll of `messages` returned, if it failed.
     message_error: Option<Error>,
     /// The game's rollback session ([`start_rollback`](Self::start_rollback)).
@@ -219,6 +221,49 @@ impl Networking {
         self.leave();
         let begun = self.session.join(to, name);
         self.begin_session(begun)
+    }
+
+    /// Starts or stops looking for games on the local network, for
+    /// [`games_nearby`](Self::games_nearby). Turn it on while the list is on
+    /// the screen: it asks everybody on the network once a second.
+    ///
+    /// ```
+    /// use ponko::net::HostOptions;
+    /// use ponko::prelude::*;
+    ///
+    /// fn join_screen(ctx: &mut Ctx) {
+    ///     let _ = ctx.net.look_for_games(true);
+    ///     let games = ctx.net.games_nearby().to_vec();
+    ///     for (row, game) in games.iter().enumerate() {
+    ///         let line = format!("{}  {}/{}", game.name, game.players, game.max_players);
+    ///         ctx.gfx.draw_text(&line, vec2(0.0, row as f32 * 20.0), 16.0, Color::WHITE);
+    ///     }
+    ///     if let Some(game) = games.iter().find(|g| g.can_join())
+    ///         && ctx.input.key_pressed(Key::Enter)
+    ///     {
+    ///         let _ = ctx.net.join(&game.address, "Jo");
+    ///         let _ = ctx.net.look_for_games(false);
+    ///     }
+    /// }
+    /// # let _ = Game::new("t", 1, 1).system(join_screen);
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// In a browser, which can't, or if this machine has no network.
+    pub fn look_for_games(&mut self, on: bool) -> Result<(), Error> {
+        self.nearby.look(on)
+    }
+
+    /// The games on the local network that others host with
+    /// [`host`](Self::host), while this machine
+    /// [looks for them](Self::look_for_games): the first ones are there within
+    /// a second, and one that ended goes after three or four. Only hosts of
+    /// this game are in it, told apart by [`Game::app_id`](crate::game::Game::app_id),
+    /// or by the title of a game without one.
+    #[must_use]
+    pub fn games_nearby(&self) -> &[super::NearbyGame] {
+        self.nearby.games()
     }
 
     fn begin_session(&mut self, begun: Result<Option<NetMessages>, Error>) -> Result<(), Error> {
@@ -640,6 +685,8 @@ impl Networking {
             }
             self.session.place_players(&mut self.replication, world, events);
         }
+        self.nearby
+            .update(self.messages.as_ref(), &self.replication, &self.session);
         let connected = self.messages.as_ref().is_some_and(|m| m.is_connected(PeerId::HOST));
         self.replication.hold(self.session.is_moving(), connected);
         // Also while the game is paused: leaving from a pause menu clears
