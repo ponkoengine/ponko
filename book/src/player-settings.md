@@ -1,6 +1,6 @@
 # Player settings
 
-> **Maturity: [experimental](maturity.md).** Game: none. Tests:
+> **Maturity: [experimental](maturity.md).** Game: Coin Dash uses them. Tests:
 > `tests/player_settings.rs`. Platforms: macOS, headless. Graphics: not
 > involved. Missing: a recorded run in a window and in a browser. Rust only.
 

@@ -99,7 +99,7 @@ Chapters: 0 proven, 94 tested, 12 experimental.
 | [From Blender to the game](blender.md) | **tested** | Shard Grove's glTF level and characters, headless only | Shard Grove's package played on each OS |
 | [Importing from Unity](unity.md) | **tested** | none | a game built from an imported project |
 | [Saves and settings](storage.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) (their saves and progress files, from the package) | browser storage is not part of a recorded browser run. Also missing: a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
-| [Player settings](player-settings.md) | **experimental** | none | a recorded run in a window and in a browser. Rust only |
+| [Player settings](player-settings.md) | **experimental** | Coin Dash uses them | a recorded run in a window and in a browser. Rust only |
 | [Options page](options-page.md) | **experimental** | Coin Dash uses it | a recorded run with a controller, a phone and a screen reader. Rust only |
 | [Reflection: components as JSON](reflection.md) | **tested** | none | a reference game that uses it |
 | [Randomness, determinism and saving](determinism.md) | **tested** | Ember Hop's autopilot gives the same result on Linux, macOS and Windows with `physics-determinism` | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |

@@ -22,9 +22,9 @@
 //!
 //! See [Player settings](https://ponko.dev/guide/player-settings.html) in the guide.
 //!
-//! **Maturity: experimental**, from the guide chapter `player-settings.md`. Game: none. Tests:
-//! `tests/player_settings.rs`. Platforms: macOS, headless. Graphics: not involved. Missing: a
-//! recorded run in a window and in a browser. Rust only.
+//! **Maturity: experimental**, from the guide chapter `player-settings.md`. Game: Coin Dash uses
+//! them. Tests: `tests/player_settings.rs`. Platforms: macOS, headless. Graphics: not involved.
+//! Missing: a recorded run in a window and in a browser. Rust only.
 
 #![deny(missing_docs)]
 
