@@ -11156,7 +11156,7 @@ public:
     /// there (Rust `SkinOf`), binding joints by name.
     void set_skin_of(entity e, entity skeleton) { detail::check(ponko_ctx_set_skin_of(raw_, e, skeleton)); }
     /// Keeps `e`'s transform on joint `j` of `skeleton`, moved by `offset`
-    /// in the joint's space (Rust `AttachToJoint`).
+    /// along the joint's axes, in the units of `skeleton`'s entity (Rust `AttachToJoint`).
     void attach_to_joint(entity e, entity skeleton, std::size_t j, const transform3d& offset) {
         detail::check(ponko_ctx_attach_to_joint(raw_, e, skeleton, j, &offset));
     }
