@@ -43,6 +43,8 @@
     "settings.smaller": "واجهة أصغر",
     "settings.larger": "واجهة أكبر",
     "settings.volume": "مستوى الصوت",
+    "settings.frame_rate": "معدل الإطارات",
+    "settings.no_limit": "بلا حد",
     "settings.language": "اللغة",
     "settings.hint": "اضغط زرًا ثم المفتاح الجديد. Escape وTab وEast وأزرار الاتجاه محجوزة للقوائم، وزر الاستعادة يعيد Escape إلى الإيقاف المؤقت.",
     "settings.left_stick": "العصا اليسرى",
