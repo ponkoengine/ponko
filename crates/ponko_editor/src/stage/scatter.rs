@@ -5,10 +5,12 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use ponko::prelude::*;
+use ponko::terrain::ScatterPiece;
 
 use super::Stage;
 use crate::document::Id;
 use crate::scatter::store;
+use crate::tools::gizmo::Ray;
 
 /// A scatter that an entity shows.
 struct Shown {
@@ -33,6 +35,16 @@ impl Stage {
         let seen = store::now();
         self.scatters.shown.insert(id, Shown { file, seen });
         Ok(())
+    }
+
+    /// How many pieces entity `id` shows.
+    pub fn scatter_count(&mut self, id: Id) -> usize {
+        self.game.ctx().scatter_count(Entity::from_bits(id))
+    }
+
+    /// The first scattered piece that `ray` meets, and how far away.
+    pub fn scatter_hit(&mut self, ray: &Ray) -> Option<(f32, ScatterPiece)> {
+        self.game.ctx().scatter_hit(ray.from, ray.dir)
     }
 
     /// Puts what was painted since the last time into the scatters.

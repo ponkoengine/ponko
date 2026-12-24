@@ -465,6 +465,38 @@ A **+** at every edge makes more ground there, which goes on with the heights an
 the paint of what it touches. Terrains of the same size and detail that lie side
 by side are shaped as one: a stroke goes on over the edge, without a seam.
 
+## Scatter
+
+`Y` paints forests, rocks and grass over the ground, as does `Tab` with a scatter
+selected. The panel **Scatter** begins one: trees, rocks or grass, with models and
+prefabs of the project that sound like it. Drag others onto the panel, and say
+how often each comes.
+
+| | |
+|---|---|
+| drag | paints: it grows as dense as **Density** says |
+| **Shift** and drag | erases, for a clearing |
+| `[` and `]` | make the brush smaller and larger, with **Shift** thinner and denser |
+| `2` | single pieces: a click puts the chosen one, a drag moves one |
+| the wheel, meanwhile | turns the piece, with **Shift** it grows |
+| **Shift** and click, or **Delete** | takes the piece away |
+| right click | chooses the kind under the pointer |
+| `1` | paints again |
+
+A stroke is one step to undo. What you paint is only how dense it is; where each
+tree stands follows from the **Rules**, which you can change at any time: how far
+apart, how steep the ground may be, on which of its layers, how large. The trees
+follow while you shape the ground, and [paths](#paths) and roads keep their way
+free. What you put, moved or took away by hand stays as it is when the rules
+change.
+
+A stroke that begins on a model paints on models: moss on a rock, a garden on a
+roof. It keeps the heights the model has then, so paint again after you move it.
+
+The pieces are no entities: a forest is one line in the hierarchy, however many
+trees it has. [The game](3d.md#forests-rocks-and-grass) can ask for the pieces
+near a place and fell a tree, and a save remembers that.
+
 ## Light and sky
 
 With nothing selected, the inspector shows the level itself. In 3D, pick a

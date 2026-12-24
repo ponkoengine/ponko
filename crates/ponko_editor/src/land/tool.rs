@@ -202,7 +202,7 @@ impl Tool for Shape {
     }
 }
 
-fn percent(ui: &mut Ui, value: &mut f32, name: &str, wide: f32, hint: &str) {
+pub fn percent(ui: &mut Ui, value: &mut f32, name: &str, wide: f32, hint: &str) {
     let mut part = *value * 100.0;
     let field = DragValue::new(&mut part).prefix(name).suffix(" %");
     let field = field.speed(0.5).range(0.0..=100.0).max_decimals(0);
@@ -252,13 +252,13 @@ fn keys(view: &View, land: &mut Land) {
 }
 
 /// A length without more than two digits that count: 14, not 13.992.
-fn plain(v: f32) -> f32 {
+pub fn plain(v: f32) -> f32 {
     let step = 10f32.powf(v.max(0.01).log10().floor() - 1.0);
     (v / step).round() * step
 }
 
 /// How far the wheel went, in notches.
-fn wheel(ui: &Ui) -> f32 {
+pub fn wheel(ui: &Ui) -> f32 {
     ui.input(|i| {
         let by = |event: &Event| match event {
             Event::MouseWheel { unit, delta, .. } => Some(match unit {
@@ -643,10 +643,10 @@ fn ring(view: &View, field: &Field, land: &Land, mode: Mode, back: bool, at: Vec
     let t = view.theme;
     let color = if back { t.warn } else { t.accent };
     if mode == Mode::Ramp {
-        circle(view, field, at, land.width / 2.0, color, 1.8);
+        circle(view, &|p| field.height(p), at, land.width / 2.0, color, 1.8);
         return;
     }
-    circle(view, field, at, land.brush.radius, color, 1.8);
+    circle(view, &|p| field.height(p), at, land.brush.radius, color, 1.8);
     if mode == Mode::Stamp {
         // Which way it is turned.
         let to = Vec2::from_angle(land.turn.to_radians()) * land.brush.radius;
@@ -663,18 +663,19 @@ fn ring(view: &View, field: &Field, land: &Land, mode: Mode, back: bool, at: Vec
     }
     let inner = land.brush.radius * (1.0 - land.brush.edge);
     if inner > land.brush.radius * 0.05 && inner < land.brush.radius * 0.97 {
-        circle(view, field, at, inner, color.gamma_multiply(0.55), 1.0);
+        circle(view, &|p| field.height(p), at, inner, color.gamma_multiply(0.55), 1.0);
     }
     if let Some(at) = view.project_point(at) {
         view.painter().circle_filled(view.on_screen(at), 2.0, color);
     }
 }
 
-fn circle(view: &View, field: &Field, at: Vec3, radius: f32, color: Color32, wide: f32) {
+/// A ring of `radius` around `at`, as high as `height` says everywhere.
+pub fn circle(view: &View, height: &dyn Fn(Vec3) -> Option<f32>, at: Vec3, radius: f32, color: Color32, wide: f32) {
     let point = |i: usize| {
         let turn = Vec2::from_angle(i as f32 / RING as f32 * std::f32::consts::TAU) * radius;
         let there = at + vec3(turn.x, 0.0, turn.y);
-        let there = there.with_y(field.height(there)?);
+        let there = there.with_y(height(there)?);
         Some(view.on_screen(view.project_point(there)?))
     };
     let points: Vec<_> = (0..=RING).map(point).collect();
@@ -700,7 +701,7 @@ fn show_ramp(view: &View, field: &Field, ramp: &Ramp) {
         }
     }
     for end in [ramp.from, ramp.to] {
-        circle(view, field, end, ramp.width / 2.0, color.gamma_multiply(0.6), 1.0);
+        circle(view, &|p| field.height(p), end, ramp.width / 2.0, color.gamma_multiply(0.6), 1.0);
         if let Some(at) = on(end) {
             view.painter().circle_filled(at, 4.0, color);
         }

@@ -771,6 +771,7 @@ impl Editor {
         painter::watch(self);
         crate::blocks::watch(self);
         crate::land::watch(self);
+        crate::scatter::watch(self);
         self.write_files();
         self.go_on_with_sheets();
         self.share_prefabs();

@@ -55,7 +55,7 @@ pub enum AssetKind {
 }
 
 impl AssetKind {
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 23] = [
         Self::Level,
         Self::Prefab,
         Self::Effect,

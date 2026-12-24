@@ -5,6 +5,7 @@
 pub mod land;
 pub mod maps;
 mod rooms;
+mod scatter;
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};

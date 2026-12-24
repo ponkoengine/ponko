@@ -157,7 +157,7 @@ pub fn number(ui: &mut Ui, env: &mut Env, value: &mut f32, wide: f32, span: Span
     changed
 }
 
-fn part(ui: &mut Ui, env: &mut Env, name: &str, hint: &str, value: &mut f32) {
+pub fn part(ui: &mut Ui, env: &mut Env, name: &str, hint: &str, value: &mut f32) {
     row(ui, name, hint, |ui| {
         let mut part = (*value * 100.0).round();
         let wide = ui.available_width();
