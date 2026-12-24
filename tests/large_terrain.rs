@@ -81,6 +81,19 @@ fn drawn_tiles_cover_the_world_once_along_a_flight() {
     });
 }
 
+/// The camera, the tools and a map all ask the same ground.
+#[test]
+fn a_terrain_can_be_kept_in_a_resource() {
+    struct Ground(LargeTerrain);
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
+        let material = ctx.gfx.default_material();
+        let mut terrain = LargeTerrain::new(desc(), material, fill);
+        settle(&mut terrain, ctx, vec3(0.0, 200.0, 0.0));
+        ctx.world.insert_resource(Ground(terrain));
+        assert!(ctx.world.resource::<Ground>().0.finest_tile_at(0.0, 0.0).is_some());
+    });
+}
+
 /// The largest screen error, in pixels, of `desc`'s drawn ground against
 /// the full-resolution heights, seen from a low, a middle and a high eye.
 fn worst_screen_error(ctx: &mut Ctx, desc: LargeTerrainDesc) -> f32 {

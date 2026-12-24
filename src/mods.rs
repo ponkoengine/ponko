@@ -1115,6 +1115,10 @@ impl AssetSource for ModSource {
         self.mods[slot].files.size(name)
     }
 
+    fn names(&self) -> Vec<String> {
+        self.files.keys().cloned().collect()
+    }
+
     fn read(&self, name: &str) -> Result<Vec<u8>, crate::error::Error> {
         match self.files.get(name) {
             Some(&slot) => self.mods[slot].files.read(name),
