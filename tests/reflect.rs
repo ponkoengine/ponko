@@ -249,7 +249,6 @@ fn games_reflect_the_builtin_components_by_default() {
         "Tweens",
         "Usable",
         "Uses",
-        "Water",
     ];
     if cfg!(feature = "physics") {
         expected.extend(["Character2D", "Collider", "RigidBody", "Velocity"]);
