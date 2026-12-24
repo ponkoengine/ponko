@@ -3192,6 +3192,7 @@ impl Ctx {
     /// passed and poses their skeletons.
     pub(crate) fn advance_animators(&mut self, passed: Passed) {
         self.load_characters();
+        self.follow_characters(passed);
         #[cfg(feature = "physics3d")]
         let mut finished: Vec<ponko_ecs::Entity> = Vec::new();
         #[cfg(feature = "physics3d")]

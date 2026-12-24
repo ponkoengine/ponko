@@ -196,7 +196,7 @@ pub(crate) mod view_model;
 pub use view_model::{VIEW_MODEL_LAYER, ViewModel};
 
 pub(crate) use animator::character;
-pub use animator::character::{CharacterAnimator, PlayOnce};
+pub use animator::character::{CharacterAnimator, GraphNow, GraphValue, PlayOnce};
 pub use animator::{
     AnimationGraph, AnimationLayer, AnimationState, Animator, JointMask, LayerBlend, LayerId, Motion, MotionChild,
     RootMotion,

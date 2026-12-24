@@ -1826,6 +1826,12 @@ impl Ctx {
                 #[cfg(feature = "physics3d")]
                 Asset::CollisionMesh => continue,
                 #[cfg(feature = "3d")]
+                Asset::Graph => {
+                    let applied = self.reload_graph(&name).map_err(|e| e.message().to_string());
+                    self.assets.report_reload(name, applied);
+                    continue;
+                }
+                #[cfg(feature = "3d")]
                 Asset::Shader(id) => {
                     let applied =
                         assets::read_to_string(&file).and_then(|text| self.gfx.reload_shader(id, &name, &text));
