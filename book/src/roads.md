@@ -195,20 +195,21 @@ use ponko::roads::*;
 struct Bus { way: RoadWay, driven: f32, to: JointId }
 
 fn drive(ctx: &mut Ctx) {
-    let dt = ctx.dt();
-    let roads = ctx.world.resource::<RoadNetwork>();
-    ctx.world.query::<(&mut Bus, &mut Transform)>().for_each(|(bus, at)| {
-        if !roads.still_goes(&bus.way) {
-            // Somebody has built or removed a road on its way.
-            let Some(way) = roads.way_from(at.position, at.forward(), bus.to) else {
-                return; // It waits until there is one.
-            };
-            (bus.way, bus.driven) = (way, 0.0);
-        }
-        bus.driven = (bus.driven + 14.0 * dt).min(bus.way.length());
-        if let Some(spot) = roads.on(&bus.way, bus.driven) {
-            *at = spot.spot.transform();
-        }
+    let dt = ctx.time.sim_dt();
+    ctx.world.resource_scope::<RoadNetwork, _>(|world, roads| {
+        world.query::<(&mut Bus, &mut Transform)>().for_each(|(bus, at)| {
+            if !roads.still_goes(&bus.way) {
+                // Somebody has built or removed a road on its way.
+                let Some(way) = roads.way_from(at.position, at.forward(), bus.to) else {
+                    return; // It waits until there is one.
+                };
+                (bus.way, bus.driven) = (way, 0.0);
+            }
+            bus.driven = (bus.driven + 14.0 * dt).min(bus.way.length());
+            if let Some(spot) = roads.on(&bus.way, bus.driven) {
+                *at = spot.spot.transform();
+            }
+        });
     });
 }
 # let _ = drive;
