@@ -239,6 +239,9 @@ pub struct Graphics {
     pub(crate) masked: Vec<ponko_ecs::Entity>,
     /// 2D lighting: the ambient light, normal maps and this frame's lights.
     pub(crate) lights2d: crate::light2d::Lighting2D,
+    /// What the 2D cameras see, noted before the world's sprites, skeletons
+    /// and particles are drawn (`Ctx::note_seen2d`).
+    pub(crate) seen2d: crate::camera2d::Seen2D,
     pub(crate) backdrops: BackdropView,
     /// The latest compile of each of the game's shaders (`Graphics::shader_status`).
     pub(crate) shader_statuses: Vec<crate::render::ShaderStatus>,
@@ -1690,7 +1693,7 @@ impl Graphics {
 
     /// How many sprites have been drawn so far this frame, in the world and
     /// on the screen. Shapes such as [`draw_rect`](Self::draw_rect) count
-    /// as one sprite each.
+    /// as one sprite each; entities that no camera sees don't count.
     ///
     /// ```
     /// use ponko::prelude::*;
@@ -1799,6 +1802,7 @@ impl Graphics {
             masks: Default::default(),
             masked: Vec::new(),
             lights2d: Default::default(),
+            seen2d: Default::default(),
             backdrops: Default::default(),
             shader_statuses: Vec::new(),
             screenshots: Vec::new(),
