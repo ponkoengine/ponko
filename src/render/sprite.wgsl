@@ -24,7 +24,12 @@ struct VertexOut {
     @location(1) color: vec4<f32>,
     // The part of the texture the sprite shows; no size: a mesh's vertex.
     @location(2) @interpolate(flat) frame: vec4<f32>,
+    // How dark a letter is, from 0 for white (and all that is no letter).
+    @location(3) @interpolate(flat) ink: f32,
 };
+
+// The pivot of a letter's quad (`batch::LETTER`): 0, as near as matters.
+const LETTER: f32 = 0.00006103515625;
 
 fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
     let low = c / 12.92;
@@ -59,6 +64,9 @@ fn vs_main(@builtin(vertex_index) vi: u32, inst: Instance) -> VertexOut {
     out.uv = inst.uv.xy + corner * inst.uv.zw;
     out.color = vec4<f32>(srgb_to_linear(inst.color.rgb), inst.color.a);
     out.frame = inst.uv;
+    let light = dot(out.color.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+    let letter = inst.pivot.x == LETTER && inst.size.x != 0.0;
+    out.ink = select(0.0, 1.0 - sqrt(clamp(light, 0.0, 1.0)), letter);
     return out;
 }
 
@@ -87,8 +95,17 @@ fn in_frame(uv: vec2<f32>, frame: vec4<f32>) -> vec2<f32> {
     return select(inside / texels, uv, frame.zw == vec2<f32>(0.0));
 }
 
+// Colors blend in linear light, where a pixel half covered by black still
+// looks light: dark letters would come out thinner than white ones. Their
+// edges cover more, the more the darker they are.
+fn letter_cover(cover: f32, ink: f32) -> f32 {
+    let open = 1.0 - cover;
+    return mix(cover, 1.0 - open * open * open, ink);
+}
+
 fn sprite_color(in: VertexOut) -> vec4<f32> {
-    return textureSample(sprite_texture, sprite_sampler, in_frame(in.uv, in.frame));
+    let texel = textureSample(sprite_texture, sprite_sampler, in_frame(in.uv, in.frame));
+    return vec4<f32>(texel.rgb, letter_cover(texel.a, in.ink));
 }
 
 @fragment

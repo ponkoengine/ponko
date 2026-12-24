@@ -736,6 +736,21 @@ fn the_json_format_reads_bones_slots_skins_meshes_ik_clips_and_the_graph() {
 }
 
 #[test]
+fn a_skeleton_knows_how_large_it_is() {
+    let mut data = SkeletonData::new();
+    let root = data.add_bone("root", None, BonePose::IDENTITY, 0.0);
+    let arm = data.add_bone("arm", Some(root), BonePose::at(vec2(10.0, 0.0)), 0.0);
+    let slot = data.add_slot("arm", arm);
+    assert_eq!(Skeleton::new(Arc::new(data.clone())).bounds(), None);
+    data.add_attachment(slot, "arm", SpritePart::new(pixel()));
+    let mut skeleton = Skeleton::new(Arc::new(data));
+    let bounds = skeleton.bounds().unwrap();
+    assert_eq!((bounds.min, bounds.max), (vec2(8.0, -2.0), vec2(12.0, 2.0)));
+    skeleton.set_bone_pose(arm, BonePose::at(vec2(0.0, 20.0)));
+    assert_eq!(skeleton.bounds().unwrap().max, vec2(2.0, 22.0));
+}
+
+#[test]
 fn bad_skeleton_files_are_errors_that_say_what_is_wrong() {
     let base: serde_json::Value = serde_json::from_str(FILE).unwrap();
     type Patch = Box<dyn Fn(&mut serde_json::Value)>;

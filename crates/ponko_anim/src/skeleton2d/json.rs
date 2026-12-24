@@ -21,7 +21,8 @@ use super::data::{
 use super::graph::{SkeletonGraph, SkeletonMotion, SkeletonState};
 use super::path::{PathConstraint, PathPosition, PathRotate, PathShape, PathSpacing};
 use super::physics::PhysicsConstraint;
-use crate::graph::{AnimationCondition, AnimationEvent, AnimationParameter, AnimationTransition, StateId};
+use crate::graph::file::{Blend1DJson, ConditionJson, GraphFile, ParameterJson, Plays, StateJson, TransitionJson};
+use crate::graph::{AnimationCondition, AnimationEvent, AnimationParameter, StateId};
 use ponko_base::color::Color;
 use ponko_base::rect::Rect;
 use ponko_base::texture::Texture;
@@ -54,7 +55,7 @@ struct FileJson {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     clips: Vec<ClipJson>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    graph: Option<GraphJson>,
+    graph: Option<GraphFile>,
 }
 
 fn one() -> f32 {
@@ -638,82 +639,6 @@ struct EventJson {
     /// Seconds; f64 so a time written and read back is the same.
     time: f64,
     name: String,
-}
-
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct GraphJson {
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    parameters: Vec<ParameterJson>,
-    states: Vec<StateJson>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    transitions: Vec<TransitionJson>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    initial: Option<String>,
-    /// Where a graph editor draws each state's node (and "Any
-    /// state"), by name: `[x, y]` from the canvas's top-left corner. The
-    /// runtime reads past it; states without one are laid out in rows.
-    #[serde(default, skip_serializing)]
-    #[allow(dead_code)]
-    layout: Option<serde_json::Map<String, serde_json::Value>>,
-}
-
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct ParameterJson {
-    name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    float: Option<f32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    bool: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    trigger: Option<bool>,
-}
-
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct StateJson {
-    name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    clip: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    blend1d: Option<Blend1DJson>,
-    #[serde(default = "one", skip_serializing_if = "is_one")]
-    speed: f32,
-    #[serde(default = "yes", rename = "loop", skip_serializing_if = "is_true")]
-    looping: bool,
-}
-
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct Blend1DJson {
-    parameter: String,
-    clips: Vec<(f32, String)>,
-}
-
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct TransitionJson {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    from: Option<String>,
-    to: String,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    when: Vec<ConditionJson>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    exit_time: Option<f32>,
-    #[serde(default, skip_serializing_if = "is_zero")]
-    duration: f32,
-    #[serde(default, skip_serializing_if = "is_zero")]
-    offset: f32,
-}
-
-#[derive(Deserialize, Serialize)]
-#[serde(rename_all = "lowercase", deny_unknown_fields)]
-enum ConditionJson {
-    Greater(String, f32),
-    Less(String, f32),
-    Bool(String, bool),
-    Trigger(String),
 }
 
 /// Whether `value` is a Spine JSON export (its `skeleton.spine` version).
@@ -1418,84 +1343,55 @@ fn clip(data: &SkeletonData, influences: &Influences, c: &ClipJson) -> Result<Cl
     Ok(clip)
 }
 
-fn graph(data: &SkeletonData, g: &GraphJson) -> Result<Arc<SkeletonGraph>, SkeletonError> {
-    let mut parameters = Vec::new();
-    for p in &g.parameters {
-        let value = match (p.float, p.bool, p.trigger) {
-            (Some(v), None, None) => AnimationParameter::Float(v),
-            (None, Some(v), None) => AnimationParameter::Bool(v),
-            (None, None, Some(v)) => AnimationParameter::Trigger(v),
-            _ => {
-                return Err(err(format!(
-                    "parameter \"{}\" needs exactly one of \"float\", \"bool\" or \"trigger\"",
-                    p.name
-                )));
-            }
-        };
-        parameters.push((p.name.as_str(), value));
+fn graph(data: &SkeletonData, g: &GraphFile) -> Result<Arc<SkeletonGraph>, SkeletonError> {
+    let wrong = |e: String| err(format!("graph: {e}"));
+    let read = g.read().map_err(wrong)?;
+    if let Some(layer) = read.layers.first() {
+        let e = format!(
+            "the layer \"{}\" can't be: a 2D skeleton's graph has no layers",
+            layer.name
+        );
+        return Err(wrong(e));
     }
-    let param = |name: &str| {
-        parameters
-            .iter()
-            .position(|(n, _)| *n == name)
-            .map(crate::graph::ParamId)
-            .ok_or_else(|| err(format!("no parameter named \"{name}\"")))
-    };
-    let clip = |name: &str| index(data.clip(name), "clip", name);
-    let mut states = Vec::new();
-    for s in &g.states {
-        let motion = match (&s.clip, &s.blend1d) {
-            (Some(c), None) => SkeletonMotion::Clip(clip(c)?),
-            (None, Some(b)) => SkeletonMotion::Blend1D {
-                parameter: param(&b.parameter)?,
-                children: b
-                    .clips
+    if read.follows.iter().any(Option::is_some) {
+        return Err(wrong(
+            "its values can't follow how it moves: that is for 3D characters".into(),
+        ));
+    }
+    let states = read.base.states.iter().map(|s| {
+        let clip = |name: &str| {
+            let of = |e| wrong(format!("state \"{}\": {e}", s.name));
+            index(data.clip(name), "clip", name).map_err(|e| of(e.to_string()))
+        };
+        let motion = match &s.plays {
+            Plays::Clip(c) => SkeletonMotion::Clip(clip(c)?),
+            Plays::Blend1D { parameter, clips } => SkeletonMotion::Blend1D {
+                parameter: *parameter,
+                children: clips
                     .iter()
                     .map(|(t, c)| Ok((*t, clip(c)?)))
                     .collect::<Result<_, SkeletonError>>()?,
             },
-            _ => {
-                return Err(err(format!(
-                    "state \"{}\" needs exactly one of \"clip\" or \"blend1d\"",
-                    s.name
-                )));
+            Plays::Nothing => return Err(wrong(format!("state \"{}\" plays no clip", s.name))),
+            Plays::Blend2D { .. } => {
+                let e = format!("state \"{}\" mixes by two values: a 2D skeleton can by one", s.name);
+                return Err(wrong(e));
             }
         };
+        if !s.events.is_empty() || s.speed_by.is_some() {
+            let e = format!(
+                "state \"{}\" has events or \"speed_by\": those are for 3D characters",
+                s.name
+            );
+            return Err(wrong(e));
+        }
         let mut state = SkeletonState::new(&s.name, motion).with_speed(s.speed);
-        state.looping = s.looping;
-        states.push(state);
-    }
-    let state = |name: &str| {
-        states
-            .iter()
-            .position(|s: &SkeletonState| &*s.name == name)
-            .map(StateId)
-            .ok_or_else(|| err(format!("no state named \"{name}\"")))
-    };
-    let mut transitions = Vec::new();
-    for t in &g.transitions {
-        let mut transition = match &t.from {
-            Some(from) => AnimationTransition::new(state(from)?, state(&t.to)?),
-            None => AnimationTransition::from_any(state(&t.to)?),
-        }
-        .with_exit_time(t.exit_time)
-        .with_duration(t.duration)
-        .with_offset(t.offset);
-        for c in &t.when {
-            transition = transition.with_condition(match c {
-                ConditionJson::Greater(p, v) => AnimationCondition::Greater(param(p)?, *v),
-                ConditionJson::Less(p, v) => AnimationCondition::Less(param(p)?, *v),
-                ConditionJson::Bool(p, v) => AnimationCondition::Bool(param(p)?, *v),
-                ConditionJson::Trigger(p) => AnimationCondition::Trigger(param(p)?),
-            });
-        }
-        transitions.push(transition);
-    }
-    let initial = match &g.initial {
-        Some(name) => state(name)?,
-        None => StateId(0),
-    };
-    SkeletonGraph::new(parameters, states, transitions, initial).map_err(|e| err(format!("graph: {e}")))
+        state.looping = s.looping.unwrap_or(true);
+        Ok(state)
+    });
+    let states = states.collect::<Result<_, _>>()?;
+    let parameters = read.names.iter().map(|n| &**n).zip(read.parameters).collect();
+    SkeletonGraph::new(parameters, states, read.base.transitions, read.base.initial).map_err(|e| wrong(e.to_string()))
 }
 
 // ---- writing ---------------------------------------------------------------------
@@ -1905,11 +1801,11 @@ fn clip_json(data: &SkeletonData, c: &Clip) -> Result<ClipJson, SkeletonError> {
     })
 }
 
-fn graph_json(data: &SkeletonData, g: &SkeletonGraph) -> GraphJson {
+fn graph_json(data: &SkeletonData, g: &SkeletonGraph) -> GraphFile {
     let param = |p: crate::graph::ParamId| g.names[p.0].to_string();
     let state = |s: StateId| g.states[s.0].name.to_string();
     let clip = |c: usize| data.clips[c].name.to_string();
-    GraphJson {
+    GraphFile {
         parameters: g
             .names
             .iter()
@@ -1920,6 +1816,8 @@ fn graph_json(data: &SkeletonData, g: &SkeletonGraph) -> GraphJson {
                     float: None,
                     bool: None,
                     trigger: None,
+                    range: None,
+                    from: None,
                 };
                 match *p {
                     AnimationParameter::Float(v) => json.float = Some(v),
@@ -1947,8 +1845,11 @@ fn graph_json(data: &SkeletonData, g: &SkeletonGraph) -> GraphJson {
                     name: s.name.to_string(),
                     clip: clip_name,
                     blend1d,
+                    blend2d: None,
                     speed: s.speed,
-                    looping: s.looping,
+                    speed_by: None,
+                    looping: (!s.looping).then_some(false),
+                    events: Vec::new(),
                 }
             })
             .collect(),
@@ -1974,6 +1875,6 @@ fn graph_json(data: &SkeletonData, g: &SkeletonGraph) -> GraphJson {
             })
             .collect(),
         initial: (g.initial != 0).then(|| g.states[g.initial].name.to_string()),
-        layout: None,
+        ..GraphFile::default()
     }
 }

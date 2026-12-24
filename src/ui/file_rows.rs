@@ -743,7 +743,7 @@ impl Ui {
             }
             UiDirection::Up => item.checked_sub(columns),
             UiDirection::Right => (item % columns + 1 < columns && item + 1 < len).then_some(item + 1),
-            UiDirection::Left => (item % columns > 0).then(|| item.saturating_sub(1)),
+            UiDirection::Left => (!item.is_multiple_of(columns)).then(|| item.saturating_sub(1)),
         };
         let Some(next) = next else { return false };
         self.scroll_to_item(list, next);
