@@ -525,6 +525,21 @@ pub fn of_tool(ctx: &Context, id: &str, solid: bool) -> Vec<(String, &'static st
             ]);
             return rows;
         }
+        crate::blocks::BLOCKS => {
+            rows.extend([
+                ("1 to 5".into(), "Brush to eraser, as in the bar"),
+                ("Right click".into(), "Go on with the block there"),
+                ("R, Shift R".into(), "Turn it"),
+                ("Q E".into(), "One level down, or up"),
+                ("H".into(), "Hide what is over the level"),
+                ("Shift".into(), "In place of the block there"),
+                ("Shift drag".into(), "Straight, or a square"),
+                (format!("{command} click"), "Take away, with any tool"),
+                ("Right drag".into(), "Look around; W A S D fly"),
+                ("Esc".into(), "Stop building"),
+            ]);
+            return rows;
+        }
         crate::tools::path::PATH => {
             rows.extend([
                 ("Click".into(), "One more point"),

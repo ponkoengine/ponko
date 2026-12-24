@@ -32,6 +32,9 @@ opens on the right of the window. It shows the game as it runs:
   press **Pick** and then click a unit in the world.
 - **Why don't they touch?**, with two entities selected: what keeps their
   colliders apart, in words ([`why_no_contact`](physics.md#why-dont-they-touch)).
+- **Why it can't be seen**: an entity that isn't on the screen says so under its
+  name, with every reason and a button where one helps (**Go there**, **Bring it
+  here**, **Show it**; [the list](troubleshooting.md#i-spawned-it-and-i-cant-see-it)).
 - **Resources**: reflected resources, editable the same way.
 - **Systems**: each system's average time per frame, slowest bars longest.
   Sim systems are marked `(sim)`.

@@ -29,7 +29,7 @@ are written in `STABILITY.md`; here they are again:
   `python3 scripts/maturity.py` fails when a chapter or a top-level module
   has no level, and regenerates the list and the module docs (`--write`).
 
-Chapters: 0 proven, 98 tested, 14 experimental.
+Chapters: 0 proven, 100 tested, 14 experimental.
 
 ## Chapters
 
@@ -88,6 +88,7 @@ Chapters: 0 proven, 98 tested, 14 experimental.
 | [The project file](project.md) | **tested** | Coin Dash and Ember Hop take their title, window and package from it | a reference game with a first level, layers and languages in it |
 | [The look of a level](looks.md) | **tested** | none | a reference game that uses it |
 | [3D physics: bodies, terrain, characters and vehicles](physics3d.md) | **tested** | Shard Grove (character controller), headless only | Shard Grove's package played on each OS |
+| [Block maps: levels to walk in, built of blocks](blocks.md) | **tested** | none yet | — |
 | [3D navigation meshes](navigation3d.md) | **tested** | Shard Grove (crawlers on the navmesh), headless only | Shard Grove's package played on each OS |
 | [Crowds: thousands of animated characters](crowds.md) | **tested** | none | a reference game that uses it |
 | [Water: lakes, rivers and seas](water.md) | **tested** | none | a reference game that uses it |
@@ -163,6 +164,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::assets` | **tested** | [Asset sources: assets that don't live in `assets/`](asset-sources.md) |
 | `ponko::attach` | **tested** | [Attachments: things that follow things](attachments.md) |
 | `ponko::audio` | **tested** | [Sound](audio.md) |
+| `ponko::blocks` | **tested** | [Block maps: levels to walk in, built of blocks](blocks.md) |
 | `ponko::camera` | **tested** | [Several cameras: split screen and minimaps](viewports.md) |
 | `ponko::captions` | **experimental** | [Captions](captions.md) |
 | `ponko::collision` | **tested** | [3D physics: bodies, terrain, characters and vehicles](physics3d.md) |
@@ -231,6 +233,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::tween` | **tested** | [Tweens: things on their way](tweens.md) |
 | `ponko::ui` | **tested** | [Retained game UI](ui.md) |
 | `ponko::video` | **tested** | [Video: intros and screens in the world](video.md) |
+| `ponko::visibility` | **experimental** | its own rustdoc |
 | `ponko::water` | **tested** | [Water: lakes, rivers and seas](water.md) |
 | `ponko::web` | **tested** | [Web builds: games in the browser](web.md) |
 | `ponko::window` | **tested** | [Window service](window.md) |
@@ -243,6 +246,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 - [Key concepts](key-concepts.md): An overview of the ideas the other chapters build on; each feature it names carries its level on its own chapter.
 - [Conventions: units, axes, names](conventions.md): What names and numbers mean everywhere.
 - [Platformer](kit-platformer.md): One of the starter kits; "Starter kits" has their level.
+- [Top-down](kit-top-down.md): One of the starter kits; "Starter kits" has their level.
 - [Cookbook: small recipes](cookbook/index.md): An index of recipes; each recipe page carries its level.
 - [Troubleshooting](troubleshooting.md): The first problems people hit and their fixes; the features involved carry their own levels.
 - [Coming from Bevy](from-bevy.md): A translation table for Bevy users; the features it maps to carry their own levels.
