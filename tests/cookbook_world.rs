@@ -5,6 +5,7 @@
 #![allow(clippy::type_complexity)]
 
 use ponko::actions::InputEvent;
+use ponko::assets::AssetGroup;
 use ponko::d2::*;
 use ponko::prelude::*;
 use ponko::scenario::InputScenario;
@@ -230,6 +231,51 @@ fn rooms_are_as_they_were_left_also_in_a_save_and_the_bats_are_back() {
         .1
         .assert_passed();
     let _ = std::fs::remove_dir_all(&folder);
+}
+
+// ANCHOR: loading_screen
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+enum Stage {
+    Loading,
+    Playing,
+}
+
+fn behind_a_loading_screen(game: Game) -> Game {
+    game.state(Stage::Loading)
+        // The level file and all it names: prefabs, pictures, models, sounds.
+        .loading_state(
+            Stage::Loading,
+            |_| AssetGroup::new("level").scene("levels/cave.json"),
+            Stage::Playing,
+        )
+        .add(Phase::Frame, loading_bar.run_if(in_state(Stage::Loading)))
+        .on_enter(Stage::Playing, |ctx: &mut Ctx| {
+            // Everything is there: no file is read here.
+            ctx.load_scene("levels/cave.json").expect("the level loads");
+        })
+}
+
+fn loading_bar(ctx: &mut Ctx) {
+    let Some(group) = ctx.assets.group("level") else { return };
+    let done = ctx.assets.group_progress(group).fraction();
+    ctx.gfx.draw_rect(Rect::new(100.0, 280.0, 600.0, 40.0), Color::GRAY);
+    ctx.gfx
+        .draw_rect(Rect::new(100.0, 280.0, 600.0 * done, 40.0), Color::WHITE);
+    if let Some(error) = ctx.assets.group_error(group) {
+        ctx.gfx
+            .draw_text(&error.to_string(), vec2(100.0, 340.0), 20.0, Color::RED);
+    }
+}
+// ANCHOR_END: loading_screen
+
+#[test]
+fn the_level_opens_once_all_of_it_is_loaded() {
+    let mut world = behind_a_loading_screen(Game::new("loading", 800, 600))
+        // Headless ticks take no time; this gives the workers some to read.
+        .sim_system(|_: &mut Ctx| std::thread::sleep(std::time::Duration::from_millis(2)))
+        .run_headless(500);
+    assert_eq!(world.resource::<ponko::state::State<Stage>>().get(), &Stage::Playing);
+    assert_eq!(world.query::<&Sprite>().count(), 2, "the crabs of the level");
 }
 
 // ANCHOR: prefab

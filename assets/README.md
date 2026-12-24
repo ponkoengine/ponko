@@ -24,6 +24,7 @@ crate; `branding/` does not.
 | `shard_grove/music/grove.ogg` | Its music | [Forest Whisper Theme](https://opengameart.org/content/forest-whisper-theme) by Cleyton Kauffman, CC0 |
 | `CC0-1.0.txt` | The text of Creative Commons CC0 1.0 Universal, which the reference games' CC0 content is under; shipped in their packages | [Creative Commons](https://creativecommons.org/publicdomain/zero/1.0/legalcode.txt) |
 | `levels/beach.json`, `prefabs/*.json` | A scene and prefabs for the scenes chapter | Written for the engine (#50) |
+| `levels/cave.json` | Two crabs, for the cookbook's loading screen | Written for the engine (#1174) |
 | `levels/meadow.tmx`, `levels/meadow.tsx`, `levels/meadow.png` | A Tiled map, its tileset and the tileset's image, for the `level` example and the tilemaps chapter | Written for the engine (#381); the image drawn by a script |
 | `tutorial_2d/cove.tmx`, `tutorial_2d/cove.tsx`, `tutorial_2d/tiles.png`, `tutorial_2d/crab.png` | The level, tileset and crab of the 2D tutorial (`tutorial_2d` example) | Made for the engine (#372); the images drawn and the level laid out by a script |
 | `rooms/hall.tmx`, `rooms/crypt.tmx` | Two rooms with a door between them, for the cookbook; they use the 2D tutorial's tileset | Laid out by a script for the engine (#1502) |

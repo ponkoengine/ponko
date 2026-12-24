@@ -82,6 +82,7 @@ A recipe is a system or two and the components they use. Add the system with `.s
 
 - [Load a level from a Tiled map](world.md#load-a-level-from-a-tiled-map)
 - [Two rooms and a door](world.md#two-rooms-and-a-door)
+- [Load a level behind a loading screen](world.md#load-a-level-behind-a-loading-screen)
 - [Spawn a prefab](world.md#spawn-a-prefab)
 - [Attach one thing to another](world.md#attach-one-thing-to-another)
 - [Draw what the AI is thinking](world.md#draw-what-the-ai-is-thinking)
