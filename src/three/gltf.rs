@@ -514,7 +514,8 @@ impl Walk {
         } else {
             None
         };
-        let stack = scene.nodes().map(|n| (n.index(), Mat4::IDENTITY, None)).collect();
+        let mut stack: Vec<_> = scene.nodes().map(|n| (n.index(), Mat4::IDENTITY, None)).collect();
+        stack.reverse(); // the last is taken first
         let authored = {
             let count = gltf.nodes().len();
             let mut parents = vec![None; count];
@@ -584,7 +585,7 @@ impl Walk {
                 let (index, children, tag) = (node.index, node.children, node.tag);
                 self.node = None;
                 if let Some(n) = gltf.nodes().nth(index) {
-                    self.stack.extend(n.children().map(|c| (c.index(), children, tag)));
+                    push_children(&mut self.stack, &n, children, tag);
                 }
                 continue;
             };
@@ -703,7 +704,7 @@ impl Walk {
         );
         self.cameras.extend(gltf_ext::camera_of(&node, matrix));
         let Some(mesh) = node.mesh() else {
-            self.stack.extend(node.children().map(|c| (c.index(), children, tag)));
+            push_children(&mut self.stack, &node, children, tag);
             return Ok(());
         };
         // A skinned mesh is in the space it was bound in, whatever its
@@ -1927,6 +1928,19 @@ struct Part<'a> {
     /// Which texture coordinates its material's textures use, and how
     /// they're moved.
     mapping: UvMapping,
+}
+
+/// Puts a node's children on the stack so that they are visited in the order
+/// of the file.
+fn push_children(
+    stack: &mut Vec<(usize, Mat4, gltf_levels::Tag)>,
+    node: &gltf::Node,
+    space: Mat4,
+    tag: gltf_levels::Tag,
+) {
+    let at = stack.len();
+    stack.extend(node.children().map(|c| (c.index(), space, tag)));
+    stack[at..].reverse();
 }
 
 /// Adds one primitive's triangles to `out`, moved by its part's matrix.
@@ -3457,6 +3471,13 @@ mod tests {
         }
     }
 
+    /// The nodes that move a corner, with their weights.
+    fn influences(skin: &LoadedSkin, data: &MeshData, corner: usize) -> Vec<(u16, f32)> {
+        let slots = data.joints[corner].map(|slot| skin.slots[slot as usize]);
+        let all = slots.into_iter().zip(data.weights[corner]);
+        all.filter(|&(_, weight)| weight != 0.0).collect()
+    }
+
     #[test]
     fn skinned_files_keep_their_nodes_as_joints() {
         let loaded = load(
@@ -3476,24 +3497,24 @@ mod tests {
         let parents: Vec<Option<usize>> = skin.joints.iter().map(|j| j.parent).collect();
         assert_eq!(parents, [None, Some(0), Some(1), Some(2), None]);
         assert_eq!(skin.joints[2].rest.position, Vec3::Y);
-        // Slots: root and tip from the skin, then cup's own node for the
-        // plain triangle, bound where cup sits at rest (scaled by 2, up 2).
-        assert_eq!(skin.slots, [1, 2, 3]);
-        assert_eq!(skin.inverse_binds[1], Mat4::from_translation(-Vec3::Y));
+        // Slots: cup's own node for the plain triangle, which comes first in
+        // the file, bound where cup sits at rest (scaled by 2, up 2), then
+        // root and tip from the skin.
+        assert_eq!(skin.slots, [3, 1, 2]);
+        assert_eq!(skin.inverse_binds[2], Mat4::from_translation(-Vec3::Y));
         let cup_rest = Mat4::from_scale(Vec3::splat(2.0)) * Mat4::from_translation(Vec3::Y);
-        assert!(skin.inverse_binds[2].abs_diff_eq(cup_rest.inverse(), 1e-6));
+        assert!(skin.inverse_binds[0].abs_diff_eq(cup_rest.inverse(), 1e-6));
         let data = &loaded.data;
         assert_eq!(data.joints.len(), 6);
+        // The plain one is placed by its node, all on its own slot.
+        assert!(data.positions[1].abs_diff_eq(Vec3::new(2.0, 2.0, 0.0), 1e-6));
+        assert_eq!(data.joints[..3], [[0; 4]; 3]);
+        assert_eq!(data.weights[..3], [[1.0, 0.0, 0.0, 0.0]; 3]);
         // The skinned triangle stays where it was bound (its node's move
         // is ignored, as glTF says); weights add up to 1.
-        assert_eq!(data.positions[..3], [Vec3::ZERO, Vec3::X, Vec3::Y]);
-        assert_eq!(data.joints[0], [0, 1, 0, 0]);
-        assert_eq!(data.weights[0], [0.5, 0.5, 0.0, 0.0]);
-        assert_eq!(data.joints[2], [1, 0, 0, 0]);
-        // The plain one is placed by its node, all on its own slot.
-        assert!(data.positions[4].abs_diff_eq(Vec3::new(2.0, 2.0, 0.0), 1e-6));
-        assert_eq!(data.joints[3..], [[2, 0, 0, 0]; 3]);
-        assert_eq!(data.weights[3..], [[1.0, 0.0, 0.0, 0.0]; 3]);
+        assert_eq!(data.positions[3..], [Vec3::ZERO, Vec3::X, Vec3::Y]);
+        assert_eq!(influences(&skin, data, 3), [(1, 0.5), (2, 0.5)]);
+        assert_eq!(influences(&skin, data, 5), [(2, 1.0)]);
     }
 
     #[test]
@@ -3536,17 +3557,17 @@ mod tests {
                 { "bufferView": 5, "componentType": 5126, "count": 3, "type": "VEC4" },
                 { "bufferView": 6, "componentType": 5121, "count": 3, "type": "VEC4" }"#,
             );
-        let data = load("eight.gltf", text.as_bytes(), &mut |f| Err(f.into()), &|_| false)
-            .unwrap()
-            .data;
+        let loaded = load("eight.gltf", text.as_bytes(), &mut |f| Err(f.into()), &|_| false).unwrap();
+        let (skin, data) = (loaded.skin.unwrap(), loaded.data);
+        // The skinned triangle is the second one of the file.
         // 0.4 (set 1), 0.3, 0.2 and a 0.1 stay; the other 0.1 and 0.05 go.
-        assert_eq!(data.joints[0], [1, 0, 1, 0]);
-        for (got, want) in data.weights[0].iter().zip([0.4, 0.3, 0.2, 0.1]) {
-            assert!((got - want).abs() < 1e-6, "{:?}", data.weights[0]);
+        let first = influences(&skin, &data, 3);
+        assert_eq!(first.len(), 4);
+        for ((node, got), (joint, want)) in first.iter().zip([(2, 0.4), (1, 0.3), (2, 0.2), (1, 0.1)]) {
+            assert!(*node == joint && (got - want).abs() < 1e-6, "{first:?}");
         }
-        assert_eq!((data.joints[1], data.weights[1]), ([0; 4], [1.0, 0.0, 0.0, 0.0]));
-        assert_eq!(data.weights[2], [0.75, 0.25, 0.0, 0.0]);
-        assert_eq!(data.joints[2], [0, 1, 0, 0]);
+        assert_eq!(influences(&skin, &data, 4), [(1, 1.0)]);
+        assert_eq!(influences(&skin, &data, 5), [(1, 0.75), (2, 0.25)]);
     }
 
     #[test]
