@@ -137,14 +137,19 @@ pub fn slice_size(slice: &Value) -> Vec2 {
     pair(slice, "size").unwrap_or(d2::SpriteSlice::default().size)
 }
 
-/// The sprite of an entity at `at` showing `region` of its image, `size` big
+/// The corners of a sprite at `at` showing `region` of its image, `size` big
 /// if a slice says so.
-pub fn quad(sprite: &Value, at: &d2::Transform, region: [Vec2; 2], size: Option<Vec2>) -> Quad {
+pub fn corners(sprite: &Value, at: &d2::Transform, region: [Vec2; 2], size: Option<Vec2>) -> [Vec2; 4] {
     let pivot = pair(sprite, "pivot").unwrap_or(Vec2::splat(0.5));
     let (turn, size) = (Vec2::from_angle(at.rotation), size.unwrap_or(region[1] - region[0]));
     let corners = [Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::Y];
+    corners.map(|c| at.position + turn.rotate((c - pivot) * size * at.scale))
+}
+
+/// The sprite of an entity with these [`corners`].
+pub fn quad(sprite: &Value, at: &d2::Transform, region: [Vec2; 2], size: Option<Vec2>) -> Quad {
     Quad {
-        corners: corners.map(|c| at.position + turn.rotate((c - pivot) * size * at.scale)),
+        corners: corners(sprite, at, region, size),
         z: sprite.get("z").and_then(Value::as_f64).unwrap_or(0.0) as f32,
         region,
         image: sprite

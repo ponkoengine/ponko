@@ -22,6 +22,7 @@ mod fit;
 mod folders;
 mod from_model;
 mod icons;
+mod ids;
 mod import;
 mod index;
 mod inside;

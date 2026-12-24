@@ -47,7 +47,7 @@ pub struct Marks {
     from: Option<From>,
     /// Which entities have one.
     ids: Vec<Id>,
-    seen: Option<(Camera, Vec2)>,
+    seen: Option<(Camera, Vec2, u64)>,
     list: Arc<Vec<Mark>>,
 }
 
@@ -75,8 +75,9 @@ impl Marks {
             self.from = Some(from);
             self.ids = wanted(level, camera.kind, options);
         }
-        if moved || self.seen != Some((*camera, size)) {
-            self.seen = Some((*camera, size));
+        let seen = Some((*camera, size, level.doc.placed()));
+        if moved || self.seen != seen {
+            self.seen = seen;
             let there = self
                 .ids
                 .iter()
