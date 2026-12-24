@@ -243,6 +243,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 - [Key concepts](key-concepts.md): An overview of the ideas the other chapters build on; each feature it names carries its level on its own chapter.
 - [Conventions: units, axes, names](conventions.md): What names and numbers mean everywhere.
 - [Platformer](kit-platformer.md): One of the starter kits; "Starter kits" has their level.
+- [Top-down](kit-top-down.md): One of the starter kits; "Starter kits" has their level.
 - [Cookbook: small recipes](cookbook/index.md): An index of recipes; each recipe page carries its level.
 - [Troubleshooting](troubleshooting.md): The first problems people hit and their fixes; the features involved carry their own levels.
 - [Coming from Bevy](from-bevy.md): A translation table for Bevy users; the features it maps to carry their own levels.

@@ -63,6 +63,9 @@ not measured again.
 | `conventions.md` | — | | | | |
 | `tutorial-2d.md` | — | | | | |
 | `tutorial-3d.md` | — | | | | |
+| `kits.md` | — | | | | |
+| `kit-platformer.md` | — | | | | |
+| `kit-top-down.md` | — | | | | |
 | `cookbook/index.md` | — | | | | |
 | `cookbook/moving.md` | — | | | | |
 | `cookbook/gameplay.md` | — | | | | |
@@ -160,6 +163,7 @@ not measured again.
 | `new-editor.md` | — | | | | |
 | `debug-draw.md` | — | | | | |
 | `hot-patching.md` | — | | | | |
+| `screen-messages.md` | — | | | | |
 | `profiling.md` | 0.2.1 | `9ea329d7` | an agent | profiler history (1,800 / 50,000 frames), mesh arena quarter headroom, GPU memory count twice a second, `system.every`, `turns`, MSAA field match |  |
 | `control.md` | — | | | | |
 | `agents.md` | 0.2.1 | `9ea329d7` | an agent | `dependencies` capped at 1000, screenshot `max_size` 1024, image diff `edge` 0 to 16 and eight regions match; `cargo test -p ponko_mcp --test agent_suite` run (see PR) |  |

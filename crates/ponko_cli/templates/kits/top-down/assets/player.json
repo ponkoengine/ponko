@@ -1,0 +1,13 @@
+{
+  "walk_speed": 92,
+  "acceleration": 900,
+  "dash_speed": 290,
+  "dash_seconds": 0.15,
+  "dash_again_seconds": 0.6,
+  "shot_speed": 240,
+  "shot_damage": 1,
+  "shots_a_second": 5,
+  "rapid": 2.2,
+  "book_seconds": 8,
+  "safe_seconds": 1.2
+}
