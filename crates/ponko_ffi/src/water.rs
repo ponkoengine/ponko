@@ -30,7 +30,7 @@ use crate::types::{PonkoColor, PonkoVec2, to_c};
 use crate::{Failure, PonkoCtx, PonkoGame, PonkoStatus, boundary, engine_error, error, invalid};
 
 /// The version of `PonkoWaterDesc` this header describes.
-pub const PONKO_WATER_DESC_VERSION: u32 = 3;
+pub const PONKO_WATER_DESC_VERSION: u32 = 4;
 /// How many waves a `PonkoWaterDesc` holds.
 pub const PONKO_WATER_MAX_WAVES: usize = 8;
 const _: () = assert!(PONKO_WATER_MAX_WAVES == MAX_WAVES);
@@ -178,8 +178,10 @@ fn spectrum_from_c(s: &PonkoWaveSpectrum) -> Result<WaveSpectrum, Failure> {
 /// `has_spectrum` and `spectrum` (a program built against version 1 gets
 /// Gerstner waves, as before). Version 3 adds `glint` and `glint_sharpness`,
 /// the strength and width of the sun's glint (a program built against an
-/// older version gets the default look). As with every field, fill the
-/// descriptor from a preset first: a zeroed `glint` is no glint.
+/// older version gets the default look). Version 4 adds
+/// `wind_ripple_strength` (an older program gets the usual ripples). As with
+/// every field, fill the descriptor from a preset first: a zeroed `glint` is
+/// no glint, and a zeroed `wind_ripple_strength` no wind ripples.
 /// ```
 /// use ponko_ffi::*;
 /// let mut d: PonkoWaterDesc = unsafe { std::mem::zeroed() };
@@ -255,6 +257,10 @@ pub struct PonkoWaterDesc {
     /// default; lower is wider and dimmer, higher narrower and brighter.
     /// Finite and above 0 (the engine holds it between 1 and 20000).
     pub glint_sharpness: f32,
+    /// Version 4: how strong the fine wind ripples of the surface are (Rust
+    /// `WaterDesc::wind_ripple_strength`): 1 the usual ones, 0 none. Waves
+    /// and contact ripples stay as they are. Finite and not negative.
+    pub wind_ripple_strength: f32,
 }
 
 const _: () = assert!(offset_of!(PonkoWaterDesc, struct_size) == 0 && offset_of!(PonkoWaterDesc, version) == 4);
@@ -266,6 +272,7 @@ impl Versioned for PonkoWaterDesc {
             1 => Some(offset_of!(Self, underwater) + size_of::<bool>()),
             2 => Some(offset_of!(Self, spectrum) + size_of::<PonkoWaveSpectrum>()),
             3 => Some(offset_of!(Self, glint_sharpness) + size_of::<f32>()),
+            4 => Some(offset_of!(Self, wind_ripple_strength) + size_of::<f32>()),
             _ => None,
         }
     }
@@ -399,6 +406,7 @@ fn desc_to_c(d: &WaterDesc) -> PonkoWaterDesc {
         spectrum: d.waves.spectrum_settings().map(spectrum_to_c).unwrap_or_default(),
         glint: WaterGlint::default().strength,
         glint_sharpness: WaterGlint::default().sharpness,
+        wind_ripple_strength: d.wind_ripple_strength,
     }
 }
 
@@ -441,6 +449,9 @@ unsafe fn desc_from_c(c: &PonkoWaterDesc) -> Result<WaterDesc, Failure> {
         return Err(invalid(
             "glint must be finite and not negative and glint_sharpness finite and above 0",
         ));
+    }
+    if !(c.wind_ripple_strength.is_finite() && c.wind_ripple_strength >= 0.0) {
+        return Err(invalid("wind_ripple_strength must be finite and not negative"));
     }
     let count = c.wave_count as usize;
     if count > PONKO_WATER_MAX_WAVES {
@@ -503,6 +514,7 @@ unsafe fn desc_from_c(c: &PonkoWaterDesc) -> Result<WaterDesc, Failure> {
     // default until the C descriptor has it.
     let mut desc = WaterDesc::lake(to_c(c.center), to_c(c.size), c.level);
     desc.follow_camera = c.follow_camera;
+    desc.wind_ripple_strength = c.wind_ripple_strength;
     desc.waves = if c.has_spectrum {
         Waves::spectrum(spectrum_from_c(&c.spectrum)?)
     } else {
