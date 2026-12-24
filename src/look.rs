@@ -562,7 +562,11 @@ impl Mood {
         });
         let LevelLook { sun, sky, picture, .. } = whole.look;
         Self {
-            sun: if look == Look::Night { 1.0 } else { sun.strength.unwrap_or(3.2) / 3.2 },
+            sun: if look == Look::Night {
+                1.0
+            } else {
+                sun.strength.unwrap_or(3.2) / 3.2
+            },
             softness: sun.softness_degrees.unwrap_or(0.53),
             light: sky.light.unwrap_or(1.0),
             light_tint: sky.light_tint.unwrap_or(1.0),

@@ -62,9 +62,6 @@ fn kind(field: &Field) -> Option<AssetKind> {
     }
 }
 
-/// The looks that come with the engine, beside those in files.
-const LOOKS: [&str; 4] = ["look:sunny_day", "look:evening", "look:night", "look:overcast"];
-
 /// Whether it comes with the engine instead of being a file.
 fn is_built_in(name: &str) -> bool {
     name.starts_with("shape:") || name.starts_with("look:")
@@ -146,7 +143,7 @@ fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
         .iter()
         .any(|s| s["x-ponko-asset"] == "look")
     {
-        list.splice(0..0, LOOKS.map(String::from));
+        list.splice(0..0, ponko::look::BUILT_IN_LOOKS.map(String::from));
     }
     if may_be_empty {
         list.insert(0, String::new());
