@@ -256,7 +256,9 @@ impl Shared {
 
     /// Only the thread that finishes pictures writes, one slot at a time.
     fn write(&self, at: usize, bytes: &[u8]) {
-        assert!(at + bytes.len() <= self.memory.len(), "a picture lies in its slot");
+        if at.checked_add(bytes.len()).is_none_or(|end| end > self.memory.len()) {
+            return;
+        }
         // SAFETY: inside the mapping (above), which is writable. The slot is
         // this process's until the host hears that it is finished, and no
         // reference into the mapping exists on this side.

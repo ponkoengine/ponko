@@ -335,6 +335,11 @@ impl Shown {
         });
     }
 
+    /// The pointer is no longer over the picture.
+    pub fn pointer_left(&self) {
+        self.feed(Fed::Left);
+    }
+
     /// Text that was typed, or pasted.
     pub fn text(&self, text: &str) {
         self.feed(Fed::Text(text.into()));

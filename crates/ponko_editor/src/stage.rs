@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use eframe::egui;
@@ -37,6 +37,10 @@ pub struct Gpu {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
     pub renderer: Arc<egui::mutex::RwLock<egui_wgpu::Renderer>>,
+    /// Of the window.
+    format: wgpu::TextureFormat,
+    /// What draws the running game, once there was one.
+    pictures: Arc<OnceLock<Arc<wgpu::RenderPipeline>>>,
 }
 
 impl Gpu {
@@ -45,13 +49,26 @@ impl Gpu {
         device: wgpu::Device,
         queue: wgpu::Queue,
         renderer: Arc<egui::mutex::RwLock<egui_wgpu::Renderer>>,
+        format: wgpu::TextureFormat,
     ) -> Self {
         Self {
             engine: embed::Gpu::new(adapter, device.clone(), queue.clone()),
             queue,
             device,
             renderer,
+            format,
+            pictures: Arc::default(),
         }
+    }
+
+    /// The device as the engine has it.
+    pub fn engine(&self) -> &embed::Gpu {
+        &self.engine
+    }
+
+    pub fn pictures(&self) -> Arc<wgpu::RenderPipeline> {
+        let make = || Arc::new(crate::game_view::pipeline(&self.device, self.format));
+        self.pictures.get_or_init(make).clone()
     }
 }
 

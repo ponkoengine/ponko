@@ -22,6 +22,7 @@ mod find;
 mod fit;
 mod folders;
 mod from_model;
+mod game_view;
 mod icons;
 mod ids;
 mod import;
@@ -66,6 +67,7 @@ mod rearrange;
 mod recovery;
 mod references;
 mod remote;
+mod router;
 mod runner;
 mod running;
 mod schema;
@@ -89,14 +91,21 @@ mod turntable;
 mod view;
 mod widgets;
 
+use std::cell::RefCell;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::rc::Rc;
 use std::sync::Arc;
 
-use eframe::egui;
+use eframe::{UserEvent, egui};
+use ponko::shown::winit::application::ApplicationHandler;
+use ponko::shown::winit::event::{DeviceEvent, DeviceId, StartCause, WindowEvent};
+use ponko::shown::winit::event_loop::{ActiveEventLoop, EventLoop};
+use ponko::shown::winit::window::WindowId;
 
 use crate::app::App;
 use crate::editor::Request;
+use crate::router::Router;
 use crate::settings::Settings;
 use crate::stage::Gpu;
 
@@ -172,7 +181,8 @@ fn main() -> ExitCode {
 struct Window(App);
 
 impl eframe::App for Window {
-    fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        self.0.editor.game.router.borrow_mut().in_window(frame.winit_window());
         self.0.frame(ui);
     }
 
@@ -195,11 +205,16 @@ fn window(project: Option<PathBuf>, open: Option<String>) -> eframe::Result {
             .with_min_inner_size([800.0, 520.0]),
         ..Default::default()
     };
+    // A picture of the running game is on the screen with the next refresh,
+    // not after others that wait.
+    options.wgpu_options.surface.desired_maximum_frame_latency = Some(1);
     // The device the engine wants; egui is content with less.
     if let egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
         setup.device_descriptor = Arc::new(ponko::embed::device_descriptor);
         setup.power_preference = egui_wgpu::wgpu::PowerPreference::HighPerformance;
     }
+    let router: Rc<RefCell<Option<Rc<RefCell<Router>>>>> = Rc::default();
+    let made = router.clone();
     let make =
         move |cc: &eframe::CreationContext| -> Result<Box<dyn eframe::App>, Box<dyn std::error::Error + Send + Sync>> {
             let state = cc.wgpu_render_state.as_ref().ok_or("no graphics card to draw with")?;
@@ -208,9 +223,11 @@ fn window(project: Option<PathBuf>, open: Option<String>) -> eframe::Result {
                 state.device.clone(),
                 state.queue.clone(),
                 state.renderer.clone(),
+                state.target_format,
             );
             let size = egui::vec2(1440.0, 900.0);
             let mut app = App::new(&cc.egui_ctx, Some(gpu), Settings::load(), size);
+            *made.borrow_mut() = Some(app.editor.game.router.clone());
             if let Some(project) = project {
                 app.editor.request(Request::OpenProject(project));
             }
@@ -219,5 +236,71 @@ fn window(project: Option<PathBuf>, open: Option<String>) -> eframe::Result {
             }
             Ok(Box::new(Window(app)))
         };
-    eframe::run_native("Ponko", options, Box::new(make))
+    let events = EventLoop::with_user_event().build()?;
+    let app = eframe::create_native("Ponko", options, Box::new(make), &events);
+    events.run_app(&mut First { router, app })?;
+    Ok(())
+}
+
+/// The window's events, which a game that is shown in it may have for itself.
+struct First<'a> {
+    router: Rc<RefCell<Option<Rc<RefCell<Router>>>>>,
+    app: eframe::EframeWinitApplication<'a>,
+}
+
+impl First<'_> {
+    /// Whether the editor doesn't hear of it.
+    fn takes(&self, what: impl FnOnce(&mut Router) -> bool) -> bool {
+        let router = self.router.borrow();
+        router.as_ref().is_some_and(|router| what(&mut router.borrow_mut()))
+    }
+}
+
+impl ApplicationHandler<UserEvent> for First<'_> {
+    fn resumed(&mut self, events: &ActiveEventLoop) {
+        self.app.resumed(events);
+    }
+
+    fn window_event(&mut self, events: &ActiveEventLoop, window: WindowId, event: WindowEvent) {
+        if !self.takes(|router| router.window_event(&event)) {
+            self.app.window_event(events, window, event);
+        }
+    }
+
+    fn device_event(&mut self, events: &ActiveEventLoop, device: DeviceId, event: DeviceEvent) {
+        let caught = match event {
+            DeviceEvent::MouseMotion { delta: (x, y) } => {
+                let by = ponko::prelude::vec2(x as f32, y as f32);
+                self.takes(|router| router.mouse_motion(by))
+            }
+            _ => false,
+        };
+        if !caught {
+            self.app.device_event(events, device, event);
+        }
+    }
+
+    fn new_events(&mut self, events: &ActiveEventLoop, cause: StartCause) {
+        self.app.new_events(events, cause);
+    }
+
+    fn user_event(&mut self, events: &ActiveEventLoop, event: UserEvent) {
+        self.app.user_event(events, event);
+    }
+
+    fn about_to_wait(&mut self, events: &ActiveEventLoop) {
+        self.app.about_to_wait(events);
+    }
+
+    fn suspended(&mut self, events: &ActiveEventLoop) {
+        self.app.suspended(events);
+    }
+
+    fn exiting(&mut self, events: &ActiveEventLoop) {
+        self.app.exiting(events);
+    }
+
+    fn memory_warning(&mut self, events: &ActiveEventLoop) {
+        self.app.memory_warning(events);
+    }
 }

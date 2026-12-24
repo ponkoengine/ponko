@@ -457,10 +457,11 @@ impl Backend {
 
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
     fn clipboard(&mut self) -> Result<&mut arboard::Clipboard, Error> {
-        if self.clipboard.is_none() {
-            self.clipboard = Some(arboard::Clipboard::new().map_err(super::super::window_service::clipboard_error)?);
-        }
-        Ok(self.clipboard.as_mut().expect("made above"))
+        let clipboard = match self.clipboard.take() {
+            Some(clipboard) => clipboard,
+            None => arboard::Clipboard::new().map_err(super::super::window_service::clipboard_error)?,
+        };
+        Ok(self.clipboard.insert(clipboard))
     }
 }
 

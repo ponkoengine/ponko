@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::commands;
 use crate::document::{Document, Id};
 use crate::editor::{Editor, Request};
+use crate::game_view::{Crashed, Size};
 use crate::level::Level;
 use crate::log::{Level as Weight, Page};
 use crate::problems::{Fix, Place};
@@ -31,6 +32,14 @@ pub struct Options {
     pub link: Option<String>,
     /// Builds when the code changes, not only at Play.
     pub background: bool,
+    /// The game has a window of its own, not one in the editor's.
+    pub own_window: bool,
+    /// The size of its screen in here.
+    pub size: Size,
+    /// Its picture has a pixel for each of the game's, not the tab's size.
+    pub true_pixels: bool,
+    /// Nothing of it is heard.
+    pub quiet: bool,
     /// How many seconds the last build took.
     pub build_took: Option<f32>,
 }
@@ -43,6 +52,10 @@ impl Default for Options {
             program: None,
             link: None,
             background: true,
+            own_window: false,
+            size: Size::default(),
+            true_pixels: false,
+            quiet: false,
             build_took: None,
         }
     }
@@ -98,13 +111,16 @@ impl Editor {
         let level = (from != From::Beginning)
             .then(|| self.level_to_play().map(|l| l.name.clone()))
             .flatten();
+        let players = self.workspace.play.players.clamp(1, MOST);
+        let shown = self.await_games(players);
         let options = &self.workspace.play;
         let args = options.args.iter().cloned().chain(std::iter::repeat(String::new()));
         Some(Plan {
             level,
             edits,
             link: options.link.clone().filter(|_| options.players > 1),
-            players: args.take(options.players.clamp(1, MOST)).collect(),
+            players: args.take(players).collect(),
+            shown,
         })
     }
 
@@ -169,14 +185,22 @@ impl Editor {
                 self.log.game_started();
                 self.log.page = Page::Game;
                 self.running_began();
+                self.game_view_began();
             }
             Event::Looked(player, answer) => self.take_look(player, answer),
             Event::Times(player, times) => self.take_times(player, &times),
             Event::Refused(why) => self.toast(Weight::Warn, why),
             Event::GameLine(player, line) => self.log.print(player, &line),
-            Event::Ended(None) => self.running_ended(),
+            Event::Ended(None) => {
+                self.running_ended();
+                self.game_view_ended(None);
+            }
             Event::Ended(Some(crash)) => {
                 self.running_ended();
+                self.game_view_ended(Some(Crashed {
+                    player: crash.player,
+                    text: crash.text.clone(),
+                }));
                 if self.log.crash.is_none() {
                     self.log.crash = Some(crash);
                 }
@@ -445,6 +469,7 @@ fn more(ui: &mut Ui, editor: &mut Editor) {
                 }
             }
             ui.separator();
+            let mut elsewhere = None;
             let mut play = editor.workspace.play.clone();
             play.args.resize(MOST, String::new());
             ui.horizontal(|ui| {
@@ -487,11 +512,26 @@ fn more(ui: &mut Ui, editor: &mut Editor) {
                         });
                 });
             }
+            ui.horizontal(|ui| {
+                ui.label("Plays");
+                for (own, name, hint) in [
+                    (false, "In here", "In a tab beside the level"),
+                    (true, "In its own window", "For a second screen, and to measure"),
+                ] {
+                    let on = play.own_window == own;
+                    if ui.selectable_label(on, name).on_hover_text(hint).clicked() && !on {
+                        elsewhere = Some(own);
+                    }
+                }
+            });
             ui.checkbox(&mut play.background, "Build when the code changes")
                 .on_hover_text("So that Play starts at once. Not on battery.");
             if play != editor.workspace.play {
                 editor.runner.program.clone_from(&play.program);
                 editor.workspace.play = play;
+            }
+            if let Some(own) = elsewhere {
+                editor.play_where(own);
             }
         });
 }

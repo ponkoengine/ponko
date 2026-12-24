@@ -2688,6 +2688,11 @@ impl Renderer {
 
     #[cfg(feature = "3d")]
     pub(crate) fn log_window_render_sizes(&mut self, window: &crate::window::WindowService) {
+        // Another program shows the picture at whatever size it likes, and
+        // changes that as often: there is no display to say something of.
+        if self.window_surface.is_none() {
+            return;
+        }
         let Some(sizes) = self.window_render_sizes(window) else {
             return;
         };

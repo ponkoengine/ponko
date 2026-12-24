@@ -6,6 +6,7 @@
 
 mod check;
 pub mod files;
+pub mod game;
 pub mod hierarchy;
 mod history;
 mod inspector;
