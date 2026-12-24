@@ -579,9 +579,9 @@ jobs:
           else
             cargo test --workspace --features ponko/gpu-tests --no-fail-fast --lib --bins --tests
           fi
-      # The renderer's doc examples are games: they compile with the engine,
-      # which the renderer's own doctests can't use.
-      - name: Tests, the renderer's doc examples
+      # The doc examples of the renderer and reflection are games: they compile
+      # with the engine, which the doctests of those crates can't use.
+      - name: Tests, the doc examples of the renderer and reflection
         if: ${{ !cancelled() && runner.os == 'Linux' }}
         run: python3 scripts/check-render-docs.py
       - name: Build examples
@@ -1080,7 +1080,7 @@ jobs:
       - name: Docs with every public feature
         run: |
           cargo doc -p ponko --no-deps --features physics,physics3d,physics-determinism,steam,3d,navmesh,accessibility,control-env,profiling,video,lobby,webrtc,mods-wasm,mesh-simplify,embed
-          cargo doc -p ponko_ecs -p ponko_anim -p ponko_net -p ponko_render -p ponko_ffi --no-deps --all-features
+          cargo doc -p ponko_ecs -p ponko_anim -p ponko_net -p ponko_reflect -p ponko_render -p ponko_ffi --no-deps --all-features
       # Every published crate as docs.rs builds it: the features of its
       # [package.metadata.docs.rs] table, warnings denied, one crate at a
       # time, so a broken intra-doc link in any of them fails here and not

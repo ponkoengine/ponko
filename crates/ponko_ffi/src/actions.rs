@@ -66,11 +66,15 @@ pub enum PonkoActionSource {
 
 /// One source: initialize unused fields to zero. `pad` is a controller slot.
 /// ```
-/// let binding = ponko_ffi::PonkoActionBinding { kind: 0, pad: 0, first: 0, second: 0, third: 0, fourth: 0, deadzone: 0.0 };
-/// assert_eq!(binding.kind, 0);
+/// let dash = ponko_ffi::PonkoActionBinding {
+///     first: ponko_ffi::PonkoKey::PONKO_KEY_D as u32,
+///     press: ponko_ffi::PonkoPress::PONKO_PRESS_TWICE as u32,
+///     ..Default::default()
+/// };
+/// assert_eq!((dash.kind, dash.together), (0, false));
 /// ```
 #[repr(C)]
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Default)]
 pub struct PonkoActionBinding {
     /// PonkoActionSource.
     pub kind: u32,
@@ -87,6 +91,114 @@ pub struct PonkoActionBinding {
     pub fourth: u32,
     /// Gamepad deadzone in `0..1`; for gesture amounts, drags, the wheel and mouse movement, the scale.
     pub deadzone: f32,
+    /// How a key, mouse button or gamepad button is pressed: a PonkoPress.
+    pub press: u32,
+    /// For `PONKO_PRESS_HELD`: how long it must be down, in seconds.
+    pub press_seconds: f32,
+    /// Whether it only counts while a second button is down, such as Ctrl
+    /// for Ctrl and S. What is bound to the first alone is down too.
+    pub together: bool,
+    /// The second button's PonkoActionSource (a digital one).
+    pub with_kind: u32,
+    /// The second button's gamepad, as `pad`.
+    pub with_pad: u32,
+    /// The second button, as `first`.
+    pub with_first: u32,
+}
+
+/// How the button of a `PonkoActionBinding` is pressed (Rust's
+/// `ButtonBinding::Hold` and `DoubleTap`).
+/// ```
+/// assert_eq!(ponko_ffi::PonkoPress::PONKO_PRESS_ONCE as u32, 0);
+/// ```
+#[allow(non_camel_case_types)] // C names
+#[repr(u32)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PonkoPress {
+    /// Down while it is down.
+    PONKO_PRESS_ONCE = 0,
+    /// Down once it has been held for `press_seconds`, until it is let go.
+    PONKO_PRESS_HELD = 1,
+    /// Down at the second of two quick presses, until it is let go.
+    PONKO_PRESS_TWICE = 2,
+}
+
+/// A digital source with no word on how it is pressed.
+fn digital(kind: u32, pad: u32, first: u32) -> Result<ButtonBinding, Failure> {
+    Ok(match kind {
+        0 => ButtonBinding::Key(key(first)?),
+        1 => ButtonBinding::Mouse(mouse(first)?),
+        2 => ButtonBinding::Gamepad {
+            pad: pads(pad)?,
+            button: button(first)?,
+        },
+        7 => ButtonBinding::Gesture(gesture_from_c(first)?),
+        12 => ButtonBinding::Wheel(wheel_step(first)?),
+        _ => return Err(invalid("source does not match action kind")),
+    })
+}
+
+/// The button `b` describes, with how it is pressed.
+pub(crate) fn binding_button(b: &PonkoActionBinding) -> Result<ButtonBinding, Failure> {
+    let button = digital(b.kind, b.pad, b.first)?;
+    let button = match b.press {
+        0 => button,
+        1 if b.press_seconds.is_finite() && b.press_seconds >= 0.0 => ButtonBinding::Hold {
+            button: Box::new(button),
+            seconds: b.press_seconds,
+        },
+        1 => return Err(invalid("press_seconds must be finite and not negative")),
+        2 => ButtonBinding::DoubleTap(Box::new(button)),
+        _ => return Err(invalid("unknown PonkoPress")),
+    };
+    if !b.together {
+        return Ok(button);
+    }
+    Ok(ButtonBinding::Together {
+        hold: Box::new(digital(b.with_kind, b.with_pad, b.with_first)?),
+        press: Box::new(button),
+    })
+}
+
+/// `b` as a description, if one can say it: a button, held or pressed
+/// twice, with one other held meanwhile.
+pub(crate) fn button_to_c(b: &ButtonBinding) -> Option<PonkoActionBinding> {
+    use PonkoActionSource::*;
+    let source = |kind: PonkoActionSource, first: u32| PonkoActionBinding {
+        kind: kind as u32,
+        first,
+        ..Default::default()
+    };
+    Some(match b {
+        ButtonBinding::Key(k) => source(PONKO_ACTION_KEY, *k as u32),
+        ButtonBinding::Mouse(m) => source(PONKO_ACTION_MOUSE, *m as u32),
+        ButtonBinding::Gamepad { pad, button } => PonkoActionBinding {
+            pad: pads_to_c(*pad)?,
+            ..source(PONKO_ACTION_GAMEPAD_BUTTON, *button as u32)
+        },
+        ButtonBinding::Gesture(g) => source(PONKO_ACTION_GESTURE, crate::touch::gesture_to_c(*g)),
+        ButtonBinding::Wheel(step) => source(PONKO_ACTION_WHEEL, *step as u32),
+        ButtonBinding::Hold { button, seconds } => PonkoActionBinding {
+            press: PonkoPress::PONKO_PRESS_HELD as u32,
+            press_seconds: *seconds,
+            ..button_to_c(button).filter(|b| b.press == 0 && !b.together)?
+        },
+        ButtonBinding::DoubleTap(button) => PonkoActionBinding {
+            press: PonkoPress::PONKO_PRESS_TWICE as u32,
+            ..button_to_c(button).filter(|b| b.press == 0 && !b.together)?
+        },
+        ButtonBinding::Together { hold, press } => {
+            let with = button_to_c(hold).filter(|b| b.press == 0 && !b.together)?;
+            PonkoActionBinding {
+                together: true,
+                with_kind: with.kind,
+                with_pad: with.pad,
+                with_first: with.first,
+                ..button_to_c(press).filter(|b| !b.together)?
+            }
+        }
+        _ => return None,
+    })
 }
 
 unsafe fn text<'a>(ptr: *const c_char) -> Result<&'a str, Failure> {
@@ -242,12 +354,10 @@ pub(crate) unsafe fn action_from_c(
     let mut vectors = Vec::new();
     for b in bindings {
         match (kind, b.kind) {
-            (0, 0) => buttons.push(ButtonBinding::Key(key(b.first)?)),
-            (0, 1) => buttons.push(ButtonBinding::Mouse(mouse(b.first)?)),
-            (0, 2) => buttons.push(ButtonBinding::Gamepad {
-                pad: pads(b.pad)?,
-                button: button(b.first)?,
-            }),
+            (0, _) => buttons.push(binding_button(b)?),
+            (1 | 2, _) if b.press != 0 || b.together => {
+                return Err(invalid("only buttons can be held, pressed twice or together"));
+            }
             (1, 3) => axes.push(AxisBinding::Keys {
                 negative: key(b.first)?,
                 positive: key(b.second)?,
@@ -272,7 +382,6 @@ pub(crate) unsafe fn action_from_c(
                 },
                 deadzone: b.deadzone,
             }),
-            (0, 7) => buttons.push(ButtonBinding::Gesture(gesture_from_c(b.first)?)),
             (1, 8) => axes.push(AxisBinding::Gesture {
                 axis: gesture_axis_from_c(b.first)?,
                 scale: scale_from_c(b.deadzone)?,
@@ -292,7 +401,6 @@ pub(crate) unsafe fn action_from_c(
                 up: button(b.third)?,
                 down: button(b.fourth)?,
             }),
-            (0, 12) => buttons.push(ButtonBinding::Wheel(wheel_step(b.first)?)),
             (1, 13) => axes.push(AxisBinding::Wheel {
                 axis: match b.first {
                     0 => WheelAxis::Vertical,

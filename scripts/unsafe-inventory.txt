@@ -41,17 +41,17 @@ src/hot.rs | apply | src/hot.rs::a_patch_that_cannot_be_loaded_is_refused_and_no
 
 # Components registered at run time (from C), read and written as bytes.
 src/events.rs | Events::collect_feed | src/events.rs::feeds_collect_reflected_rust_and_c_events | miri
-src/reflect.rs | raw_json | src/events.rs::feeds_collect_reflected_rust_and_c_events | miri
-src/reflect.rs | FieldLayout::read | tests/reflect.rs::described_components_read_as_json_objects | miri
-src/reflect.rs | macro num! | tests/reflect.rs::described_components_read_as_json_objects | miri
-src/reflect.rs | FieldLayout::bytes | tests/reflect.rs::described_components_spawn_and_add_with_missing_fields_zeroed | miri
-src/reflect.rs | FieldLayout::default_json | crates/ponko_ffi/tests/schema.rs::a_c_component_has_its_notes_and_default_in_the_schema_file | sanitizers
-src/reflect.rs | World::reflect_default | tests/reflect.rs::described_components_start_from_the_default_they_were_given | miri
-src/reflect.rs | World::reflect_fields | tests/reflect.rs::described_components_spawn_and_add_with_missing_fields_zeroed | miri
-src/reflect.rs | World::reflect_resource_fields | tests/reflect.rs::field_described_resources_read_write_and_save | miri
-src/reflect/hash.rs | of_layout | tests/world_hash.rs::described_c_components_hash_their_fields_only | miri
-src/reflect/hash.rs | FieldLayout::hash | tests/world_hash.rs::described_c_components_hash_their_fields_only | miri
-src/reflect/hash.rs | word_at | tests/world_hash.rs::described_c_components_hash_their_fields_only | miri
+crates/ponko_reflect/src/lib.rs | raw_json | src/events.rs::feeds_collect_reflected_rust_and_c_events | miri
+crates/ponko_reflect/src/lib.rs | FieldLayout::read | tests/reflect.rs::described_components_read_as_json_objects | miri
+crates/ponko_reflect/src/lib.rs | macro num! | tests/reflect.rs::described_components_read_as_json_objects | miri
+crates/ponko_reflect/src/lib.rs | FieldLayout::bytes | tests/reflect.rs::described_components_spawn_and_add_with_missing_fields_zeroed | miri
+crates/ponko_reflect/src/lib.rs | FieldLayout::default_json | crates/ponko_ffi/tests/schema.rs::a_c_component_has_its_notes_and_default_in_the_schema_file | sanitizers
+crates/ponko_reflect/src/lib.rs | World::reflect_default | tests/reflect.rs::described_components_start_from_the_default_they_were_given | miri
+crates/ponko_reflect/src/lib.rs | World::reflect_fields | tests/reflect.rs::described_components_spawn_and_add_with_missing_fields_zeroed | miri
+crates/ponko_reflect/src/lib.rs | World::reflect_resource_fields | tests/reflect.rs::field_described_resources_read_write_and_save | miri
+crates/ponko_reflect/src/hash.rs | of_layout | tests/world_hash.rs::described_c_components_hash_their_fields_only | miri
+crates/ponko_reflect/src/hash.rs | FieldLayout::hash | tests/world_hash.rs::described_c_components_hash_their_fields_only | miri
+crates/ponko_reflect/src/hash.rs | word_at | tests/world_hash.rs::described_c_components_hash_their_fields_only | miri
 src/net/replicate/kinds.rs | Raw::schema | tests/net_replication.rs::more_than_64_component_types_are_refused | miri
 src/net/replicate/kinds.rs | Raw::visit | src/net/replication_conformance.rs::raw_components_declared_from_c_replicate_every_field_type | miri
 src/net/replicate/kinds.rs | Raw::read | src/net/replication_conformance.rs::raw_components_declared_from_c_replicate_every_field_type | miri
@@ -321,6 +321,7 @@ crates/ponko_ffi/src/asset_sources.rs | CSource::read | crates/ponko_ffi/tests/a
 crates/ponko_ffi/src/asset_sources.rs | CSource::contains | crates/ponko_ffi/tests/asset_sources.rs::a_contains_callback_locates_gltf_images_without_reading_them | sanitizers
 crates/ponko_ffi/src/scene_lighting.rs | write_list | examples/cpp/tests.cpp::model_lights_and_cameras | sanitizers
 crates/ponko_ffi/src/dimensions.rs | spawn_scene | examples/cpp/tests.cpp::levels_and_tilemaps | sanitizers
+crates/ponko_ffi/src/lists.rs | read_list | examples/cpp/tests.cpp::data_files | sanitizers
 crates/ponko_ffi/src/levels.rs | enter | examples/cpp/cookbook.cpp::rooms_are_as_they_were_left_also_in_a_save | sanitizers
 crates/ponko_ffi/src/states.rs | ExitCall::drop | crates/ponko_ffi/tests/states.rs::what_belongs_to_a_state_goes_with_it | sanitizers
 crates/ponko_ffi/src/physics3d_stream.rs | impl Send for Rebuild | crates/ponko_ffi/tests/physics3d_streaming.rs::a_c_terrain_rebuild_makes_loaded_tiles_solid_where_they_were | sanitizers

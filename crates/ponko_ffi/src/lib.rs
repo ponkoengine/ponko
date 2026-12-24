@@ -88,6 +88,7 @@ mod queries2d;
 mod queries3d;
 mod rtc;
 mod states;
+mod surfaces;
 mod wipe;
 // After `physics3d`: it uses the collision mesh struct, which the header defines there.
 mod collision_files;
@@ -105,6 +106,7 @@ mod resources;
 mod save_migrations;
 mod saves;
 pub use dimensions::*;
+pub use surfaces::*;
 mod interact;
 mod large_terrain;
 mod origin;
@@ -162,6 +164,7 @@ mod action_lookup;
 mod audio_curves;
 mod builtins;
 mod diagnostics;
+mod lists;
 mod lod;
 mod scene_passes;
 mod storage_slots;
@@ -298,6 +301,7 @@ pub use keys::*;
 pub use large_terrain::*;
 pub use levels::*;
 pub use lights2d::*;
+pub use lists::*;
 pub use loaders::*;
 pub use lobby::*;
 pub use lod::*;
@@ -875,6 +879,7 @@ pub(crate) fn component(world: &World, id: u32) -> Result<(ComponentId, Kind), F
         // repr(C), layout checked against PonkoTerrainTile; unknown meshes
         // draw nothing and every level index is clamped.
         Some(t) if t == TypeId::of::<ponko::terrain::TerrainTile>() => Kind::Plain,
+        Some(t) if t == TypeId::of::<ponko::collision::Surface>() => Kind::Mirror(&crate::surfaces::SURFACE),
         Some(t) => match crate::physics::kind(t)
             .or_else(|| crate::physics3d::kind3d(t))
             .or_else(|| crate::physics3d_stream::stream_kind(t))

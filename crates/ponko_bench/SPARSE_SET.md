@@ -309,7 +309,7 @@ storage would have to change; nothing here is implemented.
   (writes would be lost), or gain a new per-row API. `ponko_get` works
   unchanged through `get_dynamic`. C and C++ tests in `examples/cpp` for all
   of it.
-- **Saved worlds** (`src/reflect.rs`). The format is per entity, by
+- **Saved worlds** (`crates/ponko_reflect/src/lib.rs`). The format is per entity, by
   component name, independent of storage, so the save version and the
   compatibility fixtures stay. `entity_json` reads through the registry's
   getters (`World::get`), which would work once `get` dispatches; `save`

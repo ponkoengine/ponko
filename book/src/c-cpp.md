@@ -751,7 +751,6 @@ bound nor listed here:
 | `Game::player_settings`, `Settings::set_volume`, `Settings::rebind` | [Player settings](player-settings.md) | Not bound yet: write the settings to `ponko_ctx_storage_write` yourself and apply them before the first frame |
 | `Ctx::caption`, `Caption` | [Captions](captions.md) | Not bound yet: a text of your own in a menu, for as long as the sound plays |
 | `Settings::set_press_once` | [Player settings](player-settings.md) | Not bound yet: keep whether the action goes on, and change it at each press |
-| `Ctx::save_slot`, `Storage::slots` | [Saves and settings](storage.md#a-load-menu) | Not bound yet: `world_slots` lists the names |
 | `Ctx::open_options`, `Ctx::close_options`, `Ctx::options_open`, `OptionsPage` | [Options page](options-page.md) | Not bound yet: a page of your own, from a [menu file](ui-files.md) or widgets |
 | `Ctx::level_layer`, `Ctx::level_shape`, `Ctx::level_cell_at`, `Ctx::level_cell_center`, `Ctx::level_tile`, `Ctx::level_tile_info`, `Ctx::set_level_tile`, `Ctx::set_level_tiles` | [Maps](tiles.md#tiles-that-change-while-the-game-runs) | Not bound yet: change the `TileMap` itself (`ponko_tilemap_paint_autotile`, `world.tilemap`); the level doesn't remember that |
 | `Ctx::level_terrain`, `Ctx::paint_level_terrain` | [Maps](tiles.md#terrains) | Not bound yet: keep which tile is what ground yourself |
@@ -763,6 +762,7 @@ bound nor listed here:
 | `Ctx::set_window_mode` | [Player settings](player-settings.md) | Not bound yet: `ponko_ctx_window_set_mode_ex` sets it for the window; saving the choice is up to the game |
 | `Ctx::save_world_by_region` | [Saves and settings](storage.md#saving-by-region) | Not bound yet: `ponko_ctx_save_world` writes the whole world each time |
 | `Ctx::reload_material` | [Materials in files](materials.md) | Not bound yet: a changed file is read again by itself in a debug build |
+| `Game::problem_reports`, `Ctx::report_problem` | [Problem reports](problem-reports.md) | Not bound yet: `ponko_crash_report` writes a [crash report](crash-reports.md) with a message of yours |
 | `Ctx::load_collision_mesh_with` | [3D physics](physics3d.md) | Not bound yet: scale the vertices and build it with `ponko_collision_mesh_data_trimesh` or `ponko_collision_mesh_data_convex_hull` |
 | `Ctx::asset_inventory` | [Handles](handles.md#finding-a-leak) | Not bound yet: the control endpoint's `perf.get` gives the same counts under `assets` |
 | `Game::run_server` | [Dedicated servers](servers.md) | Not bound yet: `ponko_game_run_headless` runs a number of ticks as fast as it can |
@@ -776,7 +776,6 @@ bound nor listed here:
 | `GltfScene::nav_source` | [From Blender to the game](blender.md#navigation-meshes) | Read the nodes and their places with `ponko_ctx_load_gltf_scene`, and bake from mesh data of your own (`ponko_nav_sources_add_mesh`, `ponko_ctx_bake_navmesh_ex`) |
 | `Graphics::set_camera_relative` | [Camera-relative rendering](3d.md#camera-relative-rendering) | Not bound yet: C and C++ games draw from zero; shift the origin (`ponko_ctx_keep_origin_near`) to stay precise |
 | `WaterGlint::low_sun` | [Water](water.md#a-low-sun) | Not bound yet: C and C++ glints are the same at every sun height (the default) |
-| `WindowSettings::resizable` | [The project file](project.md) | Not bound yet: set `window.resizable` in `ponko.toml`, or give the window equal smallest and largest sizes |
 | `TargetCamera::cull_rect` | [3D](3d.md#what-a-target-camera-has-of-its-own) | Not bound yet: C and C++ target cameras cull with their whole view (the default) |
 | `TargetCamera::mesh_swaps` | [3D](3d.md#what-a-target-camera-has-of-its-own) | Not bound yet: C and C++ target cameras draw every model with its own mesh (the default) |
 | `TargetCamera::layer_reach` | [3D](3d.md#what-a-target-camera-has-of-its-own) | Not bound yet: C and C++ target cameras draw models out to their far plane (the default) |

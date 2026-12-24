@@ -14,6 +14,7 @@ Ctx::immediate_ui                  # ponko_ctx_ui_panel and the other immediate 
 Ctx::level_memory                  # ponko_ctx_forget_level and ponko_ctx_remembers_level
 Ctx::load_scene_assets             # ponko_ctx_load_scene and the prefab calls load what a file names
 Ctx::reload_graph                  # hot reload does it; for tools that make a graph in memory
+Ctx::reload_shader                 # hot reload does it for a changed file
 Ctx::seconds_in_state              # ponko_ctx_state_ticks times the fixed step
 Ctx::spawn_level_with              # ponko_ctx_spawn_level_ex
 Ctx::timers_held                   # the game set it itself with ponko_ctx_hold_timers

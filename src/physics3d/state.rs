@@ -142,6 +142,7 @@ impl Physics3D {
         // The restored bodies may differ from the components as they are
         // now: the next step looks at every entity again.
         self.changes_seen = None;
+        self.kin.forget();
         self.moving.clone_from(&from.moving);
         self.moving_dirty = from.moving_dirty;
         self.statics.clone_from(&from.statics);

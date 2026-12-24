@@ -26,7 +26,8 @@ use crate::schema::{FieldNotes, ValueSchema};
 /// What tools are told of a reflected type, asked of it when somebody wants
 /// to know.
 #[derive(Clone, Copy)]
-pub(crate) struct Form {
+#[doc(hidden)]
+pub struct Form {
     type_name: fn() -> &'static str,
     /// Of what is written: another type for a component that holds handles.
     json_name: fn() -> &'static str,
@@ -35,7 +36,8 @@ pub(crate) struct Form {
 }
 
 impl Form {
-    pub(crate) fn of<T: Serialize + DeserializeOwned>() -> Self {
+    #[doc(hidden)]
+    pub fn of<T: Serialize + DeserializeOwned>() -> Self {
         Self {
             type_name: type_name::<T>,
             json_name: type_name::<T>,
@@ -45,19 +47,22 @@ impl Form {
     }
 
     /// The form of another type that is written as this one.
-    pub(super) fn named(mut self, type_name: fn() -> &'static str) -> Self {
+    #[doc(hidden)]
+    pub fn named(mut self, type_name: fn() -> &'static str) -> Self {
         self.type_name = type_name;
         self
     }
 
     /// With a shape made by hand.
-    pub(super) fn shaped(mut self, shape: fn() -> ValueSchema) -> Self {
+    #[doc(hidden)]
+    pub fn shaped(mut self, shape: fn() -> ValueSchema) -> Self {
         self.shape = shape;
         self
     }
 
     /// The shape. A type is asked once; the answer is kept.
-    pub(crate) fn shape(self) -> ValueSchema {
+    #[doc(hidden)]
+    pub fn shape(self) -> ValueSchema {
         static KNOWN: Mutex<BTreeMap<&str, ValueSchema>> = Mutex::new(BTreeMap::new());
         let name = (self.type_name)();
         let known = || KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
@@ -78,7 +83,8 @@ impl Form {
     }
 
     /// Its `Default`, else what it is when a file says nothing of it.
-    pub(super) fn default(self) -> Option<Value> {
+    #[doc(hidden)]
+    pub fn default(self) -> Option<Value> {
         // Tools write it into files: 1.8, not 1.7999999523162842.
         super::with_short_floats(|| {
             let own = notes_of_type((self.json_name)()).and_then(|n| (n.default)());
@@ -86,7 +92,8 @@ impl Form {
         })
     }
 
-    pub(super) fn source(self) -> Option<Value> {
+    #[doc(hidden)]
+    pub fn source(self) -> Option<Value> {
         notes_of_type((self.type_name)()).map(notes::source)
     }
 }
@@ -105,7 +112,8 @@ const RUNS: usize = 20_000;
 const DEEP: usize = 32;
 
 /// The shape of `T`, with the notes on it and on the types inside it.
-pub(crate) fn shape_of<T: DeserializeOwned>() -> ValueSchema {
+#[doc(hidden)]
+pub fn shape_of<T: DeserializeOwned>() -> ValueSchema {
     let notes = notes_of_type(type_name::<T>());
     let mut root = Node::New;
     for _ in 0..RUNS {
@@ -590,7 +598,6 @@ impl<'de> Deserializer<'de> for Look<'_> {
             if name == "ColorCode" {
                 return self.leaf(ValueSchema::ColorCode, || Err(Stop::Seen));
             }
-            #[cfg(any(feature = "physics", feature = "physics3d"))]
             if name == crate::schema::LAYER_TYPE {
                 return self.leaf(ValueSchema::CollisionLayer, || Err(Stop::Seen));
             }

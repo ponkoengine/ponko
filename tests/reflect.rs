@@ -254,7 +254,7 @@ fn games_reflect_the_builtin_components_by_default() {
         ctx.world.spawn((Transform2D::default(),));
     });
     // What a build without features has. What only some builds have is in
-    // `FEATURE_COMPONENTS` of src/reflect.rs.
+    // `FEATURE_COMPONENTS` of crates/ponko_reflect/src/lib.rs.
     const EVERY: &[&str] = &[
         "Animation",
         "Attached",
@@ -317,7 +317,7 @@ fn games_reflect_the_builtin_components_by_default() {
     assert!(
         new.is_empty(),
         "new engine components {new:?}: add each to EVERY in tests/reflect.rs, or to FEATURE_COMPONENTS in \
-         src/reflect.rs if a Cargo feature has it"
+         crates/ponko_reflect/src/lib.rs if a Cargo feature has it"
     );
     let gone: Vec<_> = EVERY.iter().filter(|n| !names.contains(n)).collect();
     assert!(
