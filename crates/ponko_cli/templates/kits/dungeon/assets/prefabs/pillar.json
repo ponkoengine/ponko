@@ -6,7 +6,7 @@
       "Transform3D": {"position": [0.0, 0.0, 0.0]},
       "Model": {"mesh": "models/pillar.glb"},
       "RigidBody3D": {"kind": "Fixed"},
-      "Collider3D": {"shape": {"Cylinder": {"height": 4, "radius": 0.75}}, "offset": [0, 2.0, 0]}
+      "Collider3D": {"shape": {"Cuboid": {"size": [1.35, 4, 1.35]}}, "offset": [0, 2.0, 0]}
     } }
   ]
 }

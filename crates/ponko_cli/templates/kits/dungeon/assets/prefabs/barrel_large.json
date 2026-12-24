@@ -6,7 +6,7 @@
       "Transform3D": {"position": [0.0, 0.0, 0.0]},
       "Model": {"mesh": "models/barrel_large.glb"},
       "RigidBody3D": {"kind": "Fixed"},
-      "Collider3D": {"shape": {"Cylinder": {"height": 2, "radius": 0.9}}, "offset": [0, 1.0, 0]}
+      "Collider3D": {"shape": {"Cuboid": {"size": [1.62, 2, 1.62]}}, "offset": [0, 1.0, 0]}
     } }
   ]
 }

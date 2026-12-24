@@ -12,7 +12,7 @@
         "layout": { "pin": "bottom", "offset": [0, -30], "width": 760, "gap": 10 },
         "children": [
           { "kind": "label", "text": "{name}", "color": "title" },
-          { "kind": "label", "text": "{line}", "layout": { "min_height": 60 } },
+          { "kind": "label", "text": "{line}", "wrap": true, "layout": { "min_height": 60 } },
           { "kind": "button", "name": "next", "text": "Go on", "action": "next", "style": "primary", "layout": { "width": 160 } }
         ]
       }

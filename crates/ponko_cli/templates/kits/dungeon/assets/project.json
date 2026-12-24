@@ -7,5 +7,9 @@
   "window": {
     "size": [1280, 720]
   },
+  "physics": {
+    "gravity": [0, -20, 0],
+    "layers": ["player"]
+  },
   "input": "input.json"
 }

@@ -122,7 +122,7 @@ fn control(ctx: &mut Ctx) {
     let wish = ctx.world.resource::<ThirdPersonCamera>().walk_direction(stick);
     let (time, dt) = (&ctx.time, ctx.time.dt());
 
-    let mut players = ctx.world.query::<(&mut Player, &mut Character, &mut Transform)>();
+    let players = ctx.world.query::<(&mut Player, &mut Character, &mut Transform)>();
     let Ok((player, body, t)) = players.single() else {
         return;
     };
@@ -214,7 +214,8 @@ fn swing(ctx: &mut Ctx) {
 /// Some hearts less, unless it was hurt a moment ago or rolls just now.
 pub fn hurt(ctx: &mut Ctx, from: Vec3, hearts: u32) {
     let numbers = ctx.world.resource::<Numbers>().clone();
-    let mut players = ctx.world.query::<(&mut Player, &mut Character, &Transform, &mut CharacterAnimator)>();
+    let left = ctx.world.resource::<Run>().hearts.saturating_sub(hearts);
+    let players = ctx.world.query::<(&mut Player, &mut Character, &Transform, &mut CharacterAnimator)>();
     let Ok((player, body, t, anim)) = players.single() else {
         return;
     };
@@ -227,16 +228,17 @@ pub fn hurt(ctx: &mut Ctx, from: Vec3, hearts: u32) {
     let away = (t.position - from).with_y(0.0).normalize_or_zero();
     body.velocity = away * 7.0 + Vec3::Y * 2.0;
     let at = t.position + Vec3::Y * 1.2;
-
-    let sounds = *ctx.world.resource::<Sounds>();
-    let run = ctx.world.resource_mut::<Run>();
-    run.hearts = run.hearts.saturating_sub(hearts);
-    if run.hearts == 0 {
+    if left == 0 {
         anim.play_once("die").hold();
-        ctx.audio.play(sounds.lose);
-        ctx.push_state(Screen::Lost);
     } else {
         anim.play_once("hurt");
+    }
+
+    ctx.world.resource_mut::<Run>().hearts = left;
+    let sounds = *ctx.world.resource::<Sounds>();
+    if left == 0 {
+        ctx.audio.play(sounds.lose);
+        ctx.push_state(Screen::Lost);
     }
     effects::sparkle(ctx, at, Color::hex(0xff5a4a), 18);
     ctx.shake_camera(0.5);

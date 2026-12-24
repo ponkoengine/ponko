@@ -1,6 +1,7 @@
 //! Things to take and to use: keys, potions, hearts and coins, chests and
 //! doors.
 
+use ponko::attach::Attached3D;
 use ponko::d3::*;
 use ponko::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -68,7 +69,7 @@ fn jump_out(ctx: &mut Ctx, prefab: &str, from: Vec3, way: Vec3) {
             let down = Tween::move_by(way * 0.6 - Vec3::Y * 1.1).seconds(0.3).ease(Ease::BOUNCE_OUT);
             ctx.world.tween(e, up.then(down));
         }
-        Err(e) => eprintln!("{e}"),
+        Err(e) => ponko::error!("{e}"),
     }
 }
 
@@ -83,6 +84,7 @@ pub fn drop_coins(ctx: &mut Ctx, enemy: Entity, at: Vec3, count: u32) {
 fn take(ctx: &mut Ctx) {
     let Some((_, player)) = player::find(ctx) else { return };
     let dt = ctx.time.dt();
+    let healthy = ctx.world.resource::<Run>().hearts == HEARTS;
     let mut taken = Vec::new();
     for (e, t, pickup) in ctx.world.query::<(Entity, &mut Transform, &Pickup)>().iter() {
         let far = t.position.distance(player);
@@ -90,7 +92,7 @@ fn take(ctx: &mut Ctx) {
         if pickup.kind == Kind::Coin && far < 3.0 {
             t.position = t.position.move_towards(player, 7.0 * dt);
         }
-        let full = pickup.kind == Kind::Heart && ctx.world.resource::<Run>().hearts == HEARTS;
+        let full = pickup.kind == Kind::Heart && healthy;
         if far < 1.1 && !full {
             taken.push((e, t.position, pickup.kind));
         }

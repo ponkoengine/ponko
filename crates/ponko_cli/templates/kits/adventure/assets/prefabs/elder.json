@@ -9,7 +9,7 @@
       "Model": {"mesh": "models/elder.glb"},
       "Usable": {"text": "Talk", "within": 3.0, "height": 2.9},
       "RigidBody3D": {"kind": "Fixed"},
-      "Collider3D": {"shape": {"Cylinder": {"height": 2.0, "radius": 0.5}}, "offset": [0, 1.0, 0]}
+      "Collider3D": {"shape": {"Capsule": {"height": 2, "radius": 0.5}}, "offset": [0, 1.0, 0]}
     } }
   ]
 }

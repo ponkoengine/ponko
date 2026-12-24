@@ -106,7 +106,7 @@ fn find_ways(ctx: &mut Ctx) {
     let settings = NavBakeSettings::default().with_agent_radius(0.6);
     match NavMesh::bake_level(ctx, settings) {
         Ok(mesh) => ctx.world.insert_resource(mesh),
-        Err(e) => eprintln!("the enemies can't walk here: {e}"),
+        Err(e) => ponko::error!("the enemies can't walk here: {e}"),
     }
 }
 

@@ -2,7 +2,6 @@
 //! the skeletons in the old crypt. The levels, prefabs, menus and numbers
 //! are files in `assets`; `ponko editor` opens them.
 
-use ponko::d3::*;
 use ponko::prelude::*;
 use ponko::ui::touch::TouchControls;
 use ponko::ui::{Ui, UiId};

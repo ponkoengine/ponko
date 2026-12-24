@@ -40,7 +40,7 @@ impl Plugin for Talking {
         game.state_screen_file(Screen::Talking, TALK, ScreenMode::Modal)
             .pause_in(Screen::Talking)
             .add(Phase::AfterPhysics, begin.run_if(in_state(Screen::Playing)))
-            .system(show.run_if(in_state(Screen::Talking)))
+            .add(Phase::Frame, show.run_if(in_state(Screen::Talking)))
     }
 
     fn setup(&self, ctx: &mut Ctx) {

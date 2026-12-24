@@ -69,7 +69,7 @@ impl Plugin for Bosses {
 fn think(ctx: &mut Ctx) {
     let Some((_, target)) = player::find(ctx) else { return };
     let dt = ctx.time.dt();
-    let mut captains = ctx
+    let captains = ctx
         .world
         .query::<(&mut Transform, &mut NavAgent, &mut CharacterAnimator, &mut Captain, &Enemy)>();
     let Ok((t, agent, anim, captain, enemy)) = captains.single() else {
@@ -156,7 +156,7 @@ fn think(ctx: &mut Ctx) {
             let place = at + vec3(side, 0.0, 0.0);
             effects::dust(ctx, place, 12);
             if let Err(e) = ctx.spawn_prefab(&help, place) {
-                eprintln!("{e}");
+                ponko::error!("{e}");
             }
         }
     }

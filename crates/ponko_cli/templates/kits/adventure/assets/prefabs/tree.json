@@ -6,7 +6,7 @@
       "Transform3D": {"position": [0.0, 0.0, 0.0], "scale": [5.0, 5.0, 5.0]},
       "Model": {"mesh": "models/tree_single_A.glb"},
       "RigidBody3D": {"kind": "Fixed"},
-      "Collider3D": {"shape": {"Cylinder": {"height": 1.0, "radius": 0.07}}, "offset": [0, 0.5, 0]}
+      "Collider3D": {"shape": {"Capsule": {"height": 1.2, "radius": 0.17}}, "offset": [0, 0.5, 0]}
     } }
   ]
 }
