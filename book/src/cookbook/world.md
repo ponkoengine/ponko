@@ -5,7 +5,7 @@
 > Windows, headless (the workspace tests in the list of checks). Graphics: not
 > involved.
 
-Loading a level, spawning a prefab, attaching one entity to another and drawing debug shapes.
+Loading a level, two rooms and a door, spawning a prefab, attaching one entity to another and drawing debug shapes.
 
 ## Load a level from a Tiled map
 
@@ -23,6 +23,27 @@ Loading a level, spawning a prefab, attaching one entity to another and drawing 
 
 ```cpp
 {{#include ../../../examples/cpp/cookbook.cpp:load_level}}
+```
+
+</div>
+</div>
+
+## Two rooms and a door
+
+`enter_level` spawns a level that remembers what happens in it, and `leave_level` takes it away: whoever comes back finds the taken coin gone and the chest open. What is remembered is what is reflected, `Chest` here (in Rust `Serialize` and `Deserialize` are enough). World saves hold the memory of every room and which one is open, so [save and load](sound-and-saves.md) need nothing more. Something the game drops in a room stays there when it gets `BelongsToLevel(room)` (C++ `set_level`).
+
+<div class="lang-pair">
+<div>
+
+```rust
+{{#include ../../../tests/cookbook_world.rs:rooms}}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../../examples/cpp/cookbook.cpp:rooms}}
 ```
 
 </div>
