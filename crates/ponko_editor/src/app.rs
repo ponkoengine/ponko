@@ -64,6 +64,10 @@ impl App {
         self.size = ui.max_rect().size();
         self.editor.update();
         self.editor.menus.busy = false;
+        // What a press begins is never a part of what was typed before.
+        if ctx.input(|i| i.pointer.any_pressed()) {
+            self.editor.seal();
+        }
         import::update(&ctx, &mut self.editor);
         let close = ctx.input(|i| i.viewport().close_requested());
         if (close || std::mem::take(&mut self.editor.closes)) && !self.editor.quit {
@@ -172,11 +176,13 @@ impl App {
     }
 
     /// A drag or a typed number is one undo step: it ends when the mouse
-    /// button or the keyboard focus goes.
+    /// button or the keyboard focus goes. The press that begins a drag takes
+    /// the focus from what had it, a moment later: that ends nothing.
     fn end_joined_edits(&mut self, ctx: &egui::Context) {
         let focus = ctx.memory(|m| m.focused());
-        if ctx.input(|i| i.pointer.any_released()) || focus != self.focus {
-            self.focus = focus;
+        let moved = std::mem::replace(&mut self.focus, focus) != focus;
+        let (released, down) = ctx.input(|i| (i.pointer.any_released(), i.pointer.any_down()));
+        if released || (moved && !down) {
             self.editor.seal();
         }
     }

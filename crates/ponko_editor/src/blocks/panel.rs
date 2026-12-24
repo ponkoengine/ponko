@@ -182,7 +182,7 @@ impl BlocksPanel {
             .project
             .as_ref()
             .map_or_else(Vec::new, |project| project.of_kind(AssetKind::Model));
-        models.retain(|name| pieces::split(name).1.is_none());
+        models.retain(|name| pieces::split(name).1.is_none() && !name.starts_with("shape:"));
         egui::Popup::menu(&button).show(|ui| {
             ui.set_width(260.0);
             ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
@@ -221,10 +221,11 @@ impl BlocksPanel {
             let same = |grey: &String| grey.eq_ignore_ascii_case(name);
             !grey.iter().any(same)
         });
-        let list: Vec<(String, bool)> = grey
+        // Each with what the file calls it, if it has it.
+        let list: Vec<(String, Option<String>)> = grey
             .iter()
-            .map(|name| (name.clone(), own.iter().any(|o| o.eq_ignore_ascii_case(name))))
-            .chain(more.map(|name| (name.clone(), true)))
+            .map(|name| (name.clone(), own.iter().find(|o| o.eq_ignore_ascii_case(name)).cloned()))
+            .chain(more.map(|name| (name.clone(), Some(name.clone()))))
             .collect();
         let gap = 5.0;
         let columns = ((ui.available_width() + gap) / (TILE.x + gap)).floor().max(1.0);
@@ -236,7 +237,7 @@ impl BlocksPanel {
                 if !ui.is_rect_visible(rect) {
                     continue;
                 }
-                self.tile(ui, editor, target, name, *of_file, rect, &response);
+                self.tile(ui, editor, target, name, of_file.as_deref(), rect, &response);
                 let about = ABOUT.iter().find(|(n, _)| n == name).map(|(_, about)| *about);
                 if response.clicked() {
                     super::with(|b| b.take(name));
@@ -256,7 +257,7 @@ impl BlocksPanel {
         editor: &mut Editor,
         target: &Target,
         name: &str,
-        of_file: bool,
+        of_file: Option<&str>,
         rect: Rect,
         response: &egui::Response,
     ) {
@@ -279,7 +280,7 @@ impl BlocksPanel {
         let room = Rect::from_min_max(rect.min + Vec2::new(8.0, 7.0), rect.max - Vec2::new(8.0, 23.0));
         let stage = editor.level_mut().and_then(|level| level.at_hand().stage);
         let piece = stage.map(|stage| super::with(|b| b.piece(stage, &target.map, name)));
-        let small = piece.filter(|p| !of_file && p.mesh.indices.len() <= 3 * look::MOST);
+        let small = piece.filter(|p| of_file.is_none() && p.mesh.indices.len() <= 3 * look::MOST);
         if let Some(piece) = small {
             let mut size = target.map.cell_size();
             if plan::is_floor(name) {
@@ -294,7 +295,7 @@ impl BlocksPanel {
             };
             look::draw(ui.painter(), room, &piece.mesh, size, color);
         } else if let Some(project) = &editor.project {
-            let picture = format!("{}#{name}", target.map.set_file());
+            let picture = format!("{}#{}", target.map.set_file(), of_file.unwrap_or(name));
             if let Some(picture) = editor.thumbnails.get(ui.ctx(), project, &picture) {
                 picture.paint(ui.painter(), room, t.text_dim);
             }
