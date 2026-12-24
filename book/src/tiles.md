@@ -44,7 +44,8 @@ A sprite never takes color from the frames around its own, at any zoom, so
 a sheet needs no border between frames.
 
 For pixel art, turn smoothing off for the whole game with
-[`Game::pixel_art`](camera-ui.md#pixel-art), or for one texture:
+[`Game::pixel_art`](camera-ui.md#pixel-art), for some images in [a file beside
+them](import.md#images), or for one texture:
 
 <div class="lang-pair">
 <div>

@@ -44,6 +44,8 @@ pub struct Facts {
     pub solid: bool,
     /// Of a level or a prefab.
     pub entities: usize,
+    /// It has the texts of a language.
+    pub language: bool,
     /// Why it can't be used.
     pub broken: Option<String>,
     /// Tells files apart by what is in them; 0 for one that can't be read.
@@ -529,6 +531,9 @@ fn read(path: &Path, file: &Asset) -> Facts {
     {
         facts.broken = Some(format!("Its JSON is wrong: {error}"));
     }
+    if file.kind == AssetKind::Text && file.name.ends_with(".json") {
+        facts.language = is_language(&text);
+    }
     // What is said of a file is no use of it.
     if is_settings(&file.name) {
         return facts;
@@ -556,6 +561,18 @@ fn read(path: &Path, file: &Asset) -> Facts {
         }
     }
     facts
+}
+
+/// Whether a JSON file is a table of texts: it names its language.
+fn is_language(text: &[u8]) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Table {
+        #[serde(rename = "language")]
+        _language: String,
+        #[serde(rename = "strings")]
+        _strings: HashMap<String, IgnoredAny>,
+    }
+    serde_json::from_slice::<Table>(text).is_ok()
 }
 
 /// How a file begins, and a number for its size, its beginning and its end.

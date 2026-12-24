@@ -241,6 +241,9 @@ pub struct Stage {
     frames: u32,
     /// Seconds that pass with the next frame drawn; in a level, none.
     passing: f32,
+    /// The font that is shown, and what is written with it.
+    written: Option<(String, Font)>,
+    words: Vec<Words>,
     /// The triangles and names of the parts of models, once asked for.
     parts: HashMap<String, Vec<(std::ops::Range<u32>, String)>>,
     /// The sound that plays, and its file.
@@ -295,6 +298,8 @@ impl Stage {
             drawn: None,
             frames: 0,
             passing: 0.0,
+            written: None,
+            words: Vec::new(),
             parts: HashMap::new(),
             heard: None,
             around: None,
@@ -1169,6 +1174,20 @@ impl Stage {
             }
             None => {}
         }
+        if let Some((_, font)) = &self.written {
+            let font = *font;
+            for words in &self.words {
+                let params = TextParams::default()
+                    .with_font(font)
+                    .with_size(words.size)
+                    .with_color(words.color);
+                let mut at = words.at;
+                if words.from_right {
+                    at.x -= ctx.gfx.measure_text_ex(&words.text, font, words.size).x;
+                }
+                ctx.gfx.draw_text_ex(&words.text, at, params);
+            }
+        }
         self.game.frame(std::mem::take(&mut self.passing));
         let view = self.game.view()?;
         let mut renderer = self.gpu.renderer.write();
@@ -1178,6 +1197,21 @@ impl Stage {
             None => self.texture = Some(renderer.register_native_texture(&self.gpu.device, &view, filter)),
         }
         self.texture
+    }
+
+    /// Has all pictures from now on show `words` in font `name`.
+    pub fn write(&mut self, name: &str, words: Vec<Words>) -> Result<(), String> {
+        if self.written.as_ref().is_none_or(|(now, _)| now != name) {
+            let font = self.game.ctx().gfx.try_load_font(name).map_err(|e| e.to_string())?;
+            self.written = Some((name.to_string(), font));
+            self.words.clear();
+        }
+        if self.words != words {
+            self.words = words;
+            // Letters that are new may come a frame later.
+            self.frames = self.frames.max(2);
+        }
+        Ok(())
     }
 
     /// Plays the sound of file `name`, or stops it if it is what plays.
@@ -1452,6 +1486,18 @@ pub struct Look {
     pub options: Options,
     pub line: Color,
     pub axes: [Color; 3],
+}
+
+/// A line of text in the picture.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Words {
+    pub text: String,
+    /// Its top, and where it begins, in points.
+    pub at: Vec2,
+    pub size: f32,
+    pub color: Color,
+    /// It ends at `at` instead: what is read from the right.
+    pub from_right: bool,
 }
 
 /// The size of a square of the ground grid: the step things move by, or

@@ -26,6 +26,7 @@ mod import;
 mod index;
 mod inside;
 mod json;
+mod languages;
 mod layers;
 mod level;
 mod level_view;

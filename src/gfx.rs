@@ -2002,10 +2002,9 @@ impl Graphics {
             }
             crate::compressed::Decoded::Blocks(image) => {
                 let full = (image.width, image.height);
-                let image = match image.first_within(limit) {
-                    Some(level) => image.starting_at_level(level),
-                    None => image,
-                };
+                let small = image.first_within(limit).map(|level| image.starting_at_level(level));
+                let limited = small.is_some();
+                let image = small.unwrap_or(image);
                 if let Err(e) = self.fits_gpu(image.width, image.height, name) {
                     return Some(Err(e));
                 }
@@ -2017,6 +2016,11 @@ impl Graphics {
                     }
                     self.asset_ledger.textures.insert(texture.id, image.bytes());
                     self.compressed.insert(texture.id);
+                    if limited {
+                        self.limited.insert(texture.id);
+                    } else {
+                        self.limited.remove(&texture.id);
+                    }
                     if !self.headless {
                         self.renderer().replace_compressed_texture(texture.id, &image);
                     }

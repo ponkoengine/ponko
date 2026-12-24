@@ -599,10 +599,6 @@ impl Files {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     let small = |text: &str| RichText::new(text).size(size::SMALL);
                     let Some(project) = &editor.project else { return };
-                    if let Some((done, all)) = editor.import.progress() {
-                        ui.label(small(&format!("Copying {done} of {all} files…")).color(t.accent));
-                        return;
-                    }
                     let mut picked = self.items.iter().filter(|i| self.picked.contains(&i.name));
                     let (Some(item), None) = (picked.next().cloned(), picked.next()) else {
                         let count = |n: usize, one: &str| match n {

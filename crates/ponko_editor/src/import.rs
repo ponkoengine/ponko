@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 
 use eframe::egui::{self, Frame, Key, Margin, Panel, Pos2, Rect, Ui};
@@ -59,6 +59,8 @@ struct Done {
     names: Vec<String>,
     copied: usize,
     problems: Vec<String>,
+    /// It was cancelled before the end.
+    stopped: bool,
 }
 
 enum News {
@@ -74,7 +76,10 @@ struct Job {
     /// The answer of the thread that asks; `None` while it works.
     plan: Option<Plan>,
     done: Arc<AtomicUsize>,
+    stop: Arc<AtomicBool>,
     all: usize,
+    /// When it began, in seconds.
+    since: f64,
 }
 
 /// Files that came in and are to be placed in a level's view.
@@ -98,6 +103,8 @@ pub struct Import {
     dropped: Vec<PathBuf>,
     since: f64,
     jobs: Vec<Job>,
+    /// What of the last ones couldn't be added, until it was read.
+    failed: Vec<String>,
     pub arrived: Vec<Arrived>,
 }
 
@@ -139,6 +146,20 @@ impl Import {
 pub fn update(ctx: &egui::Context, editor: &mut Editor) {
     let import = &mut editor.import;
     import.before = std::mem::take(import.spots.get_mut());
+    let mut pasted = Vec::new();
+    ctx.input_mut(|i| {
+        i.events.retain(|event| {
+            if let egui::Event::PasteImage(image) = event {
+                pasted.push(image.clone());
+            }
+            !matches!(event, egui::Event::PasteImage(_))
+        });
+    });
+    // Not while a name is typed.
+    for image in pasted.into_iter().filter(|_| !ctx.text_edit_focused()) {
+        paste(ctx, editor, image);
+    }
+    let import = &mut editor.import;
     let (held, dropped, now, moved) = ctx.input(|i| {
         let files = i.raw.dropped_files.iter().map(|f| f.path().to_path_buf());
         let moved = i.events.iter().any(|e| matches!(e, egui::Event::PointerMoved(_)));
@@ -207,6 +228,7 @@ fn begin(ctx: &egui::Context, editor: &mut Editor, files: Vec<PathBuf>, target: 
     };
     let (send, news) = channel();
     let assets = project.assets_folder();
+    let now = ctx.input(|i| i.time);
     let ctx = ctx.clone();
     let look = move || {
         let _ = send.send(News::Plan(plan(&files, &folder, &assets)));
@@ -219,7 +241,9 @@ fn begin(ctx: &egui::Context, editor: &mut Editor, files: Vec<PathBuf>, target: 
             news,
             plan: None,
             done: Arc::default(),
+            stop: Arc::default(),
             all: 0,
+            since: now,
         });
     }
 }
@@ -251,13 +275,19 @@ fn hear(ctx: &egui::Context, editor: &mut Editor) {
         if let Some(project) = &mut editor.project {
             project.rescan();
         }
-        for problem in &done.problems {
-            editor.toast(Weight::Warn, problem.clone());
+        match done.problems.as_slice() {
+            [] => {}
+            [one] => editor.toast(Weight::Warn, one.clone()),
+            _ => editor.import.failed.extend(done.problems),
+        }
+        if done.stopped {
+            let text = format!("Cancelled: {} files were copied before that", done.copied);
+            editor.toast(Weight::Info, text);
         }
         let Some(first) = done.names.first().cloned() else {
             continue;
         };
-        if done.copied > 0 {
+        if done.copied > 0 && !done.stopped {
             let many = done.copied;
             let what = if many == 1 {
                 "1 file".to_string()
@@ -280,21 +310,29 @@ fn copy(ctx: &egui::Context, job: &mut Job, plan: Plan, answer: Answer, assets: 
     let (send, news) = channel();
     job.news = news;
     job.all = plan.bundles.iter().map(|b| b.files.len()).sum();
-    let (done, assets, ctx) = (job.done.clone(), assets.to_path_buf(), ctx.clone());
+    job.since = ctx.input(|i| i.time);
+    let (done, stop) = (job.done.clone(), job.stop.clone());
+    let (assets, ctx) = (assets.to_path_buf(), ctx.clone());
     let work = move || {
-        let _ = send.send(News::Done(carry_out(plan, answer, &assets, &done)));
+        let _ = send.send(News::Done(carry_out(plan, answer, &assets, &done, &stop)));
         ctx.request_repaint();
     };
     let _ = std::thread::Builder::new().name("import".into()).spawn(work);
 }
 
-fn carry_out(plan: Plan, answer: Answer, assets: &Path, count: &AtomicUsize) -> Done {
+fn carry_out(plan: Plan, answer: Answer, assets: &Path, count: &AtomicUsize, stop: &AtomicBool) -> Done {
     let mut done = Done {
         names: Vec::new(),
         copied: 0,
         problems: plan.refused,
+        stopped: false,
     };
     for bundle in plan.bundles {
+        // A model is copied with its images or not at all.
+        if stop.load(Ordering::Relaxed) && bundle.files.len() < MANY {
+            done.stopped = true;
+            break;
+        }
         let taken = bundle.files.iter().any(|(_, name)| plan.taken.contains(name));
         let bundle = if taken && answer == Answer::KeepBoth {
             beside(&bundle, assets)
@@ -303,6 +341,10 @@ fn carry_out(plan: Plan, answer: Answer, assets: &Path, count: &AtomicUsize) -> 
         };
         let mut whole = true;
         for (from, name) in &bundle.files {
+            if bundle.files.len() >= MANY && stop.load(Ordering::Relaxed) {
+                done.stopped = true;
+                return done;
+            }
             let to = assets.join(name);
             count.fetch_add(1, Ordering::Relaxed);
             if is_same(from, &to) {
@@ -551,8 +593,119 @@ fn is_same(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// The question what to do with files that are there already.
+/// More files than this are a folder of things of their own, which can be
+/// left half copied.
+const MANY: usize = 24;
+
+/// Adds an image from the clipboard: to the folder under the pointer, or
+/// placed in the level there.
+fn paste(ctx: &egui::Context, editor: &mut Editor, image: Arc<egui::ColorImage>) {
+    let at = ctx.input(|i| i.pointer.latest_pos());
+    let target = editor.import.target_at(at);
+    let Some(project) = &editor.project else { return };
+    let folder = match &target {
+        Target::Folder(folder) => folder,
+        Target::Level(_) => &editor.import.folder,
+    };
+    let name = project.free_name(folder, "pasted", ".png");
+    let (send, news) = channel();
+    let (file, now, ctx) = (project.file(&name), ctx.input(|i| i.time), ctx.clone());
+    let work = move || {
+        let wrote = png(&image).and_then(|bytes| crate::settings::write_bytes(&file, &bytes));
+        let (names, problems) = match wrote {
+            Ok(()) => (vec![name], Vec::new()),
+            Err(why) => (Vec::new(), vec![format!("The image wasn't added: {why}")]),
+        };
+        let _ = send.send(News::Done(Done {
+            copied: names.len(),
+            names,
+            problems,
+            stopped: false,
+        }));
+        ctx.request_repaint();
+    };
+    if std::thread::Builder::new().name("paste".into()).spawn(work).is_ok() {
+        editor.import.jobs.push(Job {
+            target,
+            at,
+            news,
+            plan: None,
+            done: Arc::default(),
+            stop: Arc::default(),
+            all: 1,
+            since: now,
+        });
+    }
+}
+
+fn png(image: &egui::ColorImage) -> std::io::Result<Vec<u8>> {
+    let pixels = image.pixels.iter().flat_map(|p| p.to_srgba_unmultiplied()).collect();
+    let [width, height] = image.size.map(|side| side as u32);
+    let image = image::RgbaImage::from_raw(width, height, pixels);
+    let image = image.ok_or_else(|| std::io::Error::other("it is damaged"))?;
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    let wrote = image.write_to(&mut bytes, image::ImageFormat::Png);
+    wrote.map_err(std::io::Error::other)?;
+    Ok(bytes.into_inner())
+}
+
+/// How far the copying is, if it takes a while, and what of it failed.
+fn progress(ui: &mut Ui, editor: &mut Editor) {
+    let now = ui.input(|i| i.time);
+    let slow = editor.import.jobs.iter().any(|j| j.all > 1 && now - j.since > 0.4);
+    if let Some((done, all)) = editor.import.progress().filter(|_| slow) {
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+        let t = theme(ui);
+        let frame = Frame::new().fill(t.selected).inner_margin(Margin::symmetric(14, 8));
+        let panel = Panel::top("import progress").frame(frame).show_separator_line(false);
+        panel.show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(format!("Copying {done} of {all} files"));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("Cancel").on_hover_text("What was copied stays").clicked() {
+                        for job in &editor.import.jobs {
+                            job.stop.store(true, Ordering::Relaxed);
+                        }
+                    }
+                    let bar = egui::ProgressBar::new(done as f32 / all.max(1) as f32);
+                    ui.add(bar.desired_height(4.0).fill(t.accent));
+                });
+            });
+        });
+    } else if editor.import.jobs.iter().any(|j| j.all > 1) {
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+    }
+    if editor.import.failed.is_empty() {
+        return;
+    }
+    let failed = &editor.import.failed;
+    let mut closes = false;
+    let away = widgets::modal(ui.ctx(), "import failed", 460.0, |ui| {
+        let t = theme(ui);
+        ui.label(egui::RichText::new(format!("{} files weren't added", failed.len())).font(crate::theme::medium(15.0)));
+        ui.add_space(6.0);
+        egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
+            for why in failed {
+                ui.label(egui::RichText::new(why).color(t.text_dim));
+            }
+        });
+        ui.add_space(10.0);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+            closes = widgets::main_button(ui, "", "Close").clicked();
+            if ui.button("Copy the List").clicked() {
+                ui.ctx().copy_text(failed.join("\n"));
+            }
+        });
+    });
+    if closes || away {
+        editor.import.failed.clear();
+    }
+}
+
+/// The question what to do with files that are there already, and how far
+/// the copying is.
 pub fn question(ui: &mut Ui, editor: &mut Editor) {
+    progress(ui, editor);
     let Some(at) = editor.import.jobs.iter().position(|j| j.plan.is_some()) else {
         return;
     };
@@ -657,7 +810,7 @@ mod tests {
         let drop = || plan(&files, "art", &assets);
         assert_eq!(drop().taken.iter().collect::<Vec<_>>(), ["art/crab.png"]);
         let count = AtomicUsize::new(0);
-        let done = carry_out(drop(), Answer::KeepBoth, &assets, &count);
+        let done = carry_out(drop(), Answer::KeepBoth, &assets, &count, &AtomicBool::new(false));
         assert_eq!((done.names, done.copied), (vec!["art/crab-2.png".to_string()], 1));
         let read = |name: &str| std::fs::read_to_string(assets.join(name)).unwrap();
         assert_eq!(
@@ -668,7 +821,7 @@ mod tests {
         std::fs::rename(assets.join("art/crab-2.png"), assets.join("art/crab.png")).unwrap();
         let again = drop();
         assert!(again.taken.is_empty(), "it is the same file");
-        assert_eq!(carry_out(again, Answer::Replace, &assets, &count).copied, 0);
+        assert_eq!(carry_out(again, Answer::Replace, &assets, &count, &AtomicBool::new(false)).copied, 0);
         // One of the project's own is only shown.
         let own = plan(&[assets.join("art/crab.png")], "", &assets);
         assert_eq!(
@@ -683,9 +836,9 @@ mod tests {
         let assets = root.join("assets");
         let drop = || plan(&[root.join("from/boat.gltf")], "", &assets);
         let count = AtomicUsize::new(0);
-        carry_out(drop(), Answer::Replace, &assets, &count);
+        carry_out(drop(), Answer::Replace, &assets, &count, &AtomicBool::new(false));
         crate::settings::write_file(&assets.join("boat.bin"), "changed").unwrap();
-        let done = carry_out(drop(), Answer::KeepBoth, &assets, &count);
+        let done = carry_out(drop(), Answer::KeepBoth, &assets, &count, &AtomicBool::new(false));
         assert_eq!(done.names, ["boat-2/boat.gltf"]);
         assert!(assets.join("boat-2/skins/wood.png").is_file());
     }

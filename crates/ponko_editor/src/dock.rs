@@ -133,6 +133,8 @@ pub fn rename(dock: &mut DockState<Tab>, open: &mut Open, from: &str, to: &str) 
 pub fn open_asset(editor: &mut Editor, dock: &mut DockState<Tab>, name: &str) {
     editor.workspace.files.used(name);
     match kind(editor, name) {
+        // A shape that is built in has nothing to set.
+        _ if name.contains(':') => editor.request(Request::Preview(name.to_string())),
         AssetKind::Level | AssetKind::Prefab => match editor.load_level(name) {
             Ok(()) => show(dock, Tab::Level(name.to_string())),
             Err(error) => editor.toast(crate::log::Level::Error, format!("Can't open {name}: {error}")),

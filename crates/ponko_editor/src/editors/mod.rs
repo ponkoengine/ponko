@@ -7,6 +7,7 @@
 //! below.
 
 mod contents;
+mod font;
 mod image;
 mod model;
 pub mod said;
