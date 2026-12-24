@@ -183,8 +183,8 @@ An enemy that chases the player needs no more than this:
 # #[derive(Component)]
 # struct Player;
 fn chase(ctx: &mut Ctx) {
-    let Some(player) = ctx.world.query::<&d3::Transform>().filter::<With<Player>>().iter().next() else { return };
-    let at = player.position;
+    let mut players = ctx.world.query::<&d3::Transform>().filter::<With<Player>>();
+    let Some(at) = players.iter().map(|t| t.position).next() else { return };
     ctx.world.query::<&mut d3::NavAgent>().for_each(|enemy| enemy.destination = Some(at));
 }
 ```
