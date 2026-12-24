@@ -674,6 +674,7 @@ impl Perf {
         if self.profiler.warmup_ends_now() {
             // A benchmark's report covers the measured frames only.
             self.state.collector.clear();
+            self.profiler.forget_frames();
         }
         if quit {
             let report = self.report();
