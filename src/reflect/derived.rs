@@ -134,7 +134,7 @@ pub(crate) fn report_clashes(world: &World) {
     let mut names: Vec<&String> = reg.clashes.keys().collect();
     names.sort_unstable();
     for error in names.into_iter().filter_map(|name| clash(reg, name)) {
-        log(&format!("ponko: {error}"));
+        ponko_base::log::error(&format!("ponko: {error}"));
     }
 }
 
@@ -163,7 +163,7 @@ pub(super) fn report_not_saved(world: &World, left_out: &[(ComponentId, usize)])
     }
     if !lines.is_empty() {
         lines.sort_unstable();
-        log(&format!(
+        ponko_base::log::error(&format!(
             "ponko: this save leaves out components that can't be saved: {}. Mark a component of yours that needn't be \
              saved with `#[component(no_reflect)]`; this is said once for each",
             lines.join(", ")
@@ -190,10 +190,3 @@ fn why_not_saved(info: &ComponentInfo) -> String {
 /// Components already named by [`report_not_saved`], by type name. Shared
 /// with the captures of a world, which save on other threads.
 pub(super) type Told = std::sync::Arc<std::sync::Mutex<BTreeSet<String>>>;
-
-fn log(message: &str) {
-    #[cfg(target_arch = "wasm32")]
-    crate::web::log_error(message);
-    #[cfg(not(target_arch = "wasm32"))]
-    eprintln!("{message}");
-}

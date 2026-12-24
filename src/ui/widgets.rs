@@ -159,6 +159,9 @@ pub(crate) struct WidgetState {
     pub dragging: Option<UiId>,
     /// The node picked up with the keyboard or a gamepad.
     pub carrying: Option<UiId>,
+    /// The list row that one of the two was in when it was picked up: the
+    /// list may scroll or change meanwhile.
+    pub taken_from: Option<(UiId, usize)>,
     /// The key-binding field listening for the next key.
     pub capturing: Option<UiId>,
     /// What keys and buttons are called.
@@ -1799,8 +1802,19 @@ impl Ui {
     pub(super) fn drop_at(&mut self, item: UiId, pointer: Vec2) {
         self.drag = None;
         if let Some(target) = self.drop_target_at(item, pointer) {
-            self.events.push(UiEvent::Dropped(item, target));
+            self.dropped(item, target);
         }
+    }
+
+    /// Whether the node of a picked up item still shows it: the rows of a
+    /// list that scrolled show others.
+    pub(super) fn is_where_taken(&self, item: UiId) -> bool {
+        self.widgets.taken_from == self.row_around(item)
+    }
+
+    fn dropped(&mut self, item: UiId, target: UiId) {
+        let rows = self.widgets.taken_from.take().zip(self.row_around(target));
+        self.events.push_drop(item, target, rows.map(|(from, to)| [from, to]));
     }
 
     /// The drop target under `pointer` that `item` can go to: not the item
@@ -1808,7 +1822,7 @@ impl Ui {
     pub(super) fn drop_target_at(&self, item: UiId, pointer: Vec2) -> Option<UiId> {
         let mut at = self.hit_test(pointer);
         while let Some(a) = at {
-            if a == item {
+            if a == item && self.is_where_taken(item) {
                 // The item itself, or under it: look past it.
                 at = self.parent(a);
                 continue;
@@ -1969,14 +1983,14 @@ impl Ui {
         }
         if let Some(item) = self.widgets.carrying {
             self.sound_used(id);
-            if id == item {
+            if id == item && self.is_where_taken(item) {
                 // Put it back where it was.
                 self.widgets.carrying = None;
                 return;
             }
             if self.is_drop_target(id) {
                 self.widgets.carrying = None;
-                self.events.push(UiEvent::Dropped(item, id));
+                self.dropped(item, id);
                 // The item may stop being focusable with its target.
                 return;
             }
@@ -1984,6 +1998,7 @@ impl Ui {
         if self.is_draggable(id) && self.widgets.carrying.is_none() {
             self.sound_used(id);
             self.widgets.carrying = Some(id);
+            self.widgets.taken_from = self.row_around(id);
             return;
         }
         self.activate(id);

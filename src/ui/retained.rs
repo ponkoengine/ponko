@@ -2222,7 +2222,7 @@ impl Ui {
     /// # }
     /// ```
     pub fn wants_pointer(&self) -> bool {
-        let modal = self.screens.last().is_some_and(|s| s.modal);
+        let modal = self.is_modal();
         match self.owner {
             PointerOwner::Ui | PointerOwner::Immediate => true,
             #[cfg(feature = "3d")]
@@ -2237,6 +2237,10 @@ impl Ui {
                     || self.pointer_on_ui(self.pointer)
             }
         }
+    }
+    /// Whether the screen on top leaves the game below it nothing.
+    pub(crate) fn is_modal(&self) -> bool {
+        self.screens.last().is_some_and(|s| s.modal)
     }
     /// The scroll wheel moved this frame and the UI takes it: the pointer
     /// is the UI's ([`wants_pointer`](Self::wants_pointer)), so a list,
@@ -3049,6 +3053,9 @@ impl Ui {
                     }
                     Drag::Item(id, start) => {
                         if (input.pointer - start).length() > 6.0 * self.scale {
+                            if self.widgets.dragging != Some(id) {
+                                self.widgets.taken_from = self.row_around(id);
+                            }
                             self.widgets.dragging = Some(id);
                             self.pressed = None;
                         }

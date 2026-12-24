@@ -1572,6 +1572,13 @@ unsafe fn a_list_is_filled_with_rows_from_a_file(ctx: Ctx) {
             PONKO_OK
         );
         assert_eq!(row, -1);
+        // Nothing was dragged from one row to another.
+        let (goods, mut from, mut to) = (c"goods".as_ptr(), 5, 5);
+        assert_eq!(
+            ponko_ctx_ui_dropped_row(ctx, UI, shop, goods, goods, &mut from, &mut to),
+            PONKO_OK
+        );
+        assert_eq!((from, to), (-1, -1));
         none.kind = 99;
         assert_eq!(fill(&[none, none]), PONKO_INVALID_ARGUMENT);
         std::fs::remove_dir_all(&folder).unwrap();

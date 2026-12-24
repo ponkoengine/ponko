@@ -645,7 +645,7 @@ impl Frame3D {
         }
         self.decals.records.clear();
         self.decals.lists.clear();
-        self.decal_array = assets.decal_array.map(|a| a.id & crate::handle::INDEX_MASK);
+        self.decal_array = assets.decal_array.map(|a| a.id & ponko_base::slots::INDEX_MASK);
         if assets.decals_supported && !self.models_only {
             self.decals.collect(
                 world,

@@ -245,6 +245,12 @@ Then the focus stays on its item when the list is sorted. The arrows and the
 D-pad go from row to row and scroll. In rows with nothing to press the list
 itself has the focus, and `ctx.ui.selected(list)` is the row that was chosen.
 
+What can be dragged says so in the row's file, `"draggable": true` or a value
+of the row, `"{full}"`. What it can be let go on says `"drop_target": true`.
+With a controller confirm picks it up, the arrows choose and confirm lets go.
+`ctx.ui.dropped_row(screen, "bag", "chest")` then gives the two rows, and the
+game moves the item.
+
 In C++:
 
 ```cpp

@@ -848,6 +848,10 @@ pub enum FieldType {
     Color,
     /// An entity id as 64 bits, a JSON number like a reflected [`Entity`].
     Entity,
+    /// A text in so many bytes, UTF-8 that ends at the first zero byte, as a
+    /// C `char name[24]` holds it; a string in JSON. One that needs all the
+    /// bytes or more is an error.
+    Text(u16),
 }
 
 impl FieldType {
@@ -867,8 +871,14 @@ impl FieldType {
             Self::F32 | Self::I32 | Self::U32 => 4,
             Self::F64 | Self::I64 | Self::U64 | Self::Entity | Self::Vec2 => 8,
             Self::Color => 16,
+            Self::Text(bytes) => bytes as usize,
         }
     }
+}
+
+/// The text in `bytes`, up to the first zero.
+fn text_in(bytes: &[u8]) -> &[u8] {
+    bytes.split(|&b| b == 0).next().unwrap_or_default()
 }
 
 /// One field of a component described with [`WorldReflect::reflect_fields`].
@@ -1002,6 +1012,11 @@ impl FieldLayout {
                     let [r, g, b, a] = [0, 4, 8, 12].map(|o| unsafe { p.add(o).cast::<f32>().read_unaligned() });
                     serde_json::json!({ "r": f32_json(r), "g": f32_json(g), "b": f32_json(b), "a": f32_json(a) })
                 }
+                FieldType::Text(n) => {
+                    // SAFETY: the caller's pointer covers the field (checked in `new`).
+                    let bytes = unsafe { std::slice::from_raw_parts(p, n as usize) };
+                    Value::from(String::from_utf8_lossy(text_in(bytes)))
+                }
             };
             out.insert(f.name.clone(), v);
         }
@@ -1088,6 +1103,17 @@ fn write_field(f: &Field, v: &Value, at: &mut [u8]) -> Result<(), String> {
             if let Some(k) = rgba.keys().find(|k| !["r", "g", "b", "a"].contains(&k.as_str())) {
                 return Err(format!("colors have r, g, b and a, not `{k}`"));
             }
+        }
+        FieldType::Text(_) => {
+            let text = v.as_str().ok_or_else(|| format!("expected a text, got {v}"))?;
+            if text.len() >= at.len() || text.contains('\0') {
+                return Err(format!(
+                    "{v} doesn't fit: there is room for {} bytes",
+                    at.len().saturating_sub(1)
+                ));
+            }
+            at.fill(0);
+            at[..text.len()].copy_from_slice(text.as_bytes());
         }
     }
     Ok(())

@@ -488,10 +488,11 @@ impl Ctx {
         let theme = *ui.theme();
         let ring = 2.0 * scale;
         if let Some(item) = ui.widgets.carrying {
-            if let Some(r) = ui.rect(item) {
+            let there = ui.is_where_taken(item);
+            if let Some(r) = ui.rect(item).filter(|_| there) {
                 outline(&mut self.gfx, r, ring, theme.accent, z);
             }
-            if let Some(target) = ui.focus().filter(|&t| t != item && ui.is_drop_target(t))
+            if let Some(target) = ui.focus().filter(|&t| (t != item || !there) && ui.is_drop_target(t))
                 && let Some(r) = ui.rect(target)
             {
                 outline(&mut self.gfx, r, ring, theme.accent, z);

@@ -40,7 +40,7 @@ pub(in crate::game) fn run(game: Game, by: &str) -> Result<(), Error> {
     while came && app.error.is_none() && shown.turn(&mut app) {}
     // What the host asked for is answered, and nothing more is asked of it.
     drop(shown);
-    app.ctx.save_settings();
+    app.ctx.before_leaving();
     if let Some(error) = &app.error {
         crate::crash::report_error(error);
     }
