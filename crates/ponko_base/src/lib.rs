@@ -10,6 +10,8 @@ pub mod alloc_count;
 pub mod clock;
 pub mod color;
 #[doc(hidden)]
+pub mod csv;
+#[doc(hidden)]
 pub mod curve;
 pub mod ease;
 pub mod error;
@@ -34,6 +36,8 @@ pub mod particle_noise;
 pub mod particles;
 #[doc(hidden)]
 pub mod path;
+#[doc(hidden)]
+pub mod plural;
 pub mod random;
 pub mod rect;
 #[doc(hidden)]

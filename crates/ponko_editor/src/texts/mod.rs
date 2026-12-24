@@ -9,7 +9,6 @@
 pub mod check;
 pub mod csv;
 pub mod names;
-mod patch;
 pub mod uses;
 
 use std::borrow::Cow;
@@ -18,6 +17,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::SystemTime;
 
 use ponko::locale::{PluralCategory, StringTable, Strings, plural_categories, plural_category};
+use ponko_cli::json_patch as patch;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
@@ -34,14 +34,7 @@ pub const NOTES: &str = "notes.json";
 const FORMAT: &str = "ponko-text-notes";
 
 /// All plural forms, as the Unicode CLDR lists them.
-pub const FORMS: [PluralCategory; 6] = [
-    PluralCategory::Zero,
-    PluralCategory::One,
-    PluralCategory::Two,
-    PluralCategory::Few,
-    PluralCategory::Many,
-    PluralCategory::Other,
-];
+pub const FORMS: [PluralCategory; 6] = PluralCategory::ALL;
 
 /// A text, or one for each plural form.
 #[derive(Debug, Clone, PartialEq)]

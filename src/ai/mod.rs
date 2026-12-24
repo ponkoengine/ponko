@@ -405,7 +405,7 @@ impl crate::assets::Assets {
         self.load_data(
             world,
             path,
-            Box::new(move |world: &mut World, text: &str| {
+            crate::assets::text_loader(move |world: &mut World, text: &str| {
                 let tree = BehaviorTree::from_json(text)?;
                 let mut found = Vec::new();
                 read_subtrees(world, &sources, &tree, &mut vec![name], &mut found)?;
