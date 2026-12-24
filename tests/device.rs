@@ -30,7 +30,10 @@ fn on_a_phone_the_mouse_is_a_finger_and_the_camera_covers_an_edge() {
             assert_eq!(ctx.window_size(), vec2(844.0, 390.0));
             assert_eq!(ctx.window.safe_area(), Rect::new(47.0, 0.0, 797.0, 369.0));
             ctx.input.feed(InputEvent::MouseMove(vec2(100.0, 50.0)));
-            assert!(ctx.input.touches().is_empty(), "a mouse that isn't pressed touches nothing");
+            assert!(
+                ctx.input.touches().is_empty(),
+                "a mouse that isn't pressed touches nothing"
+            );
             ctx.input.feed(InputEvent::Mouse(MouseButton::Left, true));
             ctx.input.feed(InputEvent::MouseMove(vec2(120.0, 60.0)));
             assert_eq!(ctx.input.touches()[0].position(), vec2(120.0, 60.0));

@@ -939,7 +939,11 @@ impl Input {
 
     pub(crate) fn set_mouse_button(&mut self, button: MouseButton, is_down: bool) {
         if self.mouse_is_a_finger() {
-            let phase = if is_down { TouchPhase::Started } else { TouchPhase::Ended };
+            let phase = if is_down {
+                TouchPhase::Started
+            } else {
+                TouchPhase::Ended
+            };
             if button == MouseButton::Left {
                 self.feed_touch(FINGER_OF_THE_MOUSE, phase, self.mouse_pos);
             }

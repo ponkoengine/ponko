@@ -1377,7 +1377,7 @@ impl SafeInsets {
     };
 
     /// Insets in CSS order: top, right, bottom, left.
-    pub fn new(top: f32, right: f32, bottom: f32, left: f32) -> Self {
+    pub const fn new(top: f32, right: f32, bottom: f32, left: f32) -> Self {
         Self {
             top,
             right,

@@ -2151,10 +2151,7 @@ impl Ui {
     }
     /// The screens on the stack from the bottom up, then the HUDs.
     pub(crate) fn open_screens(&self) -> impl Iterator<Item = UiId> + '_ {
-        self.screens
-            .iter()
-            .map(|s| s.root)
-            .chain(self.huds.iter().copied())
+        self.screens.iter().map(|s| s.root).chain(self.huds.iter().copied())
     }
     /// User scale, multiplied with the window's existing DPI handling. The
     /// [immediate widgets](Ui::immediate) are drawn at it too: their sizes

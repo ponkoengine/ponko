@@ -29,8 +29,8 @@ ponko: on a steam-deck:
 
 The game opens a window of that size. The keyboard goes on working, so that you
 can play without a controller at hand, but prompts show a controller's buttons,
-as they do on the device. It doesn't imitate how fast the device is, and a
-player's saved window settings can still change the window.
+as they do on the device. The size a player saved doesn't count here. It doesn't
+imitate how fast the device is.
 
 `Game::device(Device::STEAM_DECK)` does the same in code, and `Device::new`
 makes a device of your own.

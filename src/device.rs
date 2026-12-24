@@ -9,7 +9,7 @@
 
 use std::collections::HashSet;
 
-use crate::Ctx;
+use crate::ctx::Ctx;
 use crate::ui::{UiDevice, UiFlawKind, UiLimits};
 use crate::window::SafeInsets;
 
@@ -171,7 +171,7 @@ pub(crate) struct PlayedAs {
 }
 
 impl Ctx {
-    /// The device the game is played as ([`Game::device`](crate::Game::device),
+    /// The device the game is played as ([`Game::device`](crate::game::Game::device),
     /// `PONKO_DEVICE`), if it isn't this one.
     ///
     /// ```
