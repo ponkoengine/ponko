@@ -13,6 +13,8 @@ pub struct Layer {
     pub opacity: u8,
     /// Aseprite's blend mode number (0 normal, 1 multiply, ...).
     pub blend: u16,
+    /// To draw over, not part of the picture.
+    pub reference: bool,
 }
 
 impl Layer {
@@ -24,6 +26,7 @@ impl Layer {
             level: 0,
             opacity: 255,
             blend: 0,
+            reference: false,
         }
     }
 }
@@ -90,7 +93,7 @@ pub fn write(w: u16, h: u16, layers: &[Layer], frames: &[(u16, Vec<Cel>)], tags:
         if f == 0 {
             for l in layers {
                 let mut c = Vec::new();
-                c.extend((u16::from(l.visible) | 2).to_le_bytes());
+                c.extend((u16::from(l.visible) | 2 | (u16::from(l.reference) << 6)).to_le_bytes());
                 c.extend(u16::from(l.group).to_le_bytes());
                 c.extend(l.level.to_le_bytes());
                 c.extend([0u8; 4]);
@@ -792,4 +795,75 @@ fn only_a_file_with_tilesets_and_no_layer_is_tileset_only() {
             .unwrap_err()
             .contains("not a readable")
     );
+}
+
+/// Sets the z-index of `layer`'s first cel.
+fn set_z_index(file: &mut [u8], layer: u16, z: i16) {
+    let mut cel = 0x2005u16.to_le_bytes().to_vec();
+    cel.extend(layer.to_le_bytes());
+    let at = file.windows(4).position(|w| w == cel).expect("the layer has a cel");
+    // After the kind and layer: x, y, opacity and the type of the cel.
+    file[at + 11..at + 13].copy_from_slice(&z.to_le_bytes());
+}
+
+#[test]
+fn reference_layers_are_left_out() {
+    let layers = [
+        Layer::normal("body"),
+        Layer {
+            reference: true,
+            ..Layer::normal("photo")
+        },
+        Layer::normal("eye"),
+    ];
+    let cels = vec![
+        solid(0, (0, 0), (2, 1), RED),
+        solid(1, (0, 0), (2, 1), GREEN),
+        solid(2, (1, 0), (1, 1), BLUE),
+    ];
+    let file = write(2, 1, &layers, &[(100, cels)], &[], &[]);
+    let whole = export("hero.aseprite", &file, false).unwrap();
+    assert_eq!([pixel(&whole.png, 0, 0), pixel(&whole.png, 1, 0)], [RED, BLUE]);
+    let split = export("hero.aseprite", &file, true).unwrap();
+    let json = String::from_utf8_lossy(&split.json);
+    assert!(json.contains("body") && !json.contains("photo"), "{json}");
+}
+
+#[test]
+fn a_cels_z_index_moves_it_over_and_under_other_layers() {
+    let layers = [
+        Layer::normal("arm"),
+        Layer {
+            group: true,
+            ..Layer::normal("body")
+        },
+        Layer {
+            level: 1,
+            ..Layer::normal("shirt")
+        },
+        Layer {
+            level: 1,
+            ..Layer::normal("belt")
+        },
+    ];
+    let cels = vec![
+        solid(0, (0, 0), (1, 1), RED),
+        solid(2, (0, 0), (1, 1), GREEN),
+        solid(3, (0, 0), (1, 1), BLUE),
+    ];
+    let file = write(1, 1, &layers, &[(100, cels)], &[], &[]);
+    let top = |changes: &[(u16, i16)]| {
+        let mut file = file.clone();
+        for &(layer, z) in changes {
+            set_z_index(&mut file, layer, z);
+        }
+        pixel(&export("hero.aseprite", &file, false).unwrap().png, 0, 0)
+    };
+    assert_eq!(top(&[]), BLUE);
+    // Level with the shirt, the one that was moved is in front.
+    assert_eq!(top(&[(0, 2), (3, -3)]), RED);
+    // Over everything, out of and into the group.
+    assert_eq!(top(&[(0, 3)]), RED);
+    assert_eq!(top(&[(0, 1)]), BLUE);
+    assert_eq!(top(&[(3, -1)]), GREEN, "level with the shirt, moved down: behind it");
 }
