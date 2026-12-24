@@ -233,7 +233,9 @@ windows; `ctx.ui.wheel_consumed()` says the same of the wheel (see
 ```
 
 `ctx.ui.wants_keyboard()` is false on a desk while no window has the
-focus, so the game's own keys keep working beside open windows. Escape
+focus, so the game's own keys keep working beside open windows. A tool bar
+belongs on the desk as well, beside the windows: its buttons take clicks,
+which those of a HUD don't, and clicking one leaves the game its keys. Escape
 on a desk closes the focused window and never pops the desk.
 
 The built-in words ("Close", "Collapse", "Expand", the names screen
