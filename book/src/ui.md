@@ -876,6 +876,7 @@ align and shape together as one paragraph:
 | `[u]…[/u]` | underlined |
 | `[link=target]…[/link]` | a clickable range, underlined |
 | `[img=name]`, `[img=name alt="A"]` | an image named with `ui.set_inline_image(name, texture)`, as tall as the text; a screen reader reads `alt` (else the name) |
+| `[action=jump]` | the buttons that an action is bound to, on the device the player uses |
 | `[[` | a `[` |
 
 `[b]` and `[i]` work with one font file (the slant and `.italic()` below are
@@ -910,6 +911,29 @@ uses `Font::DEFAULT` unless you selected another font.
 Tags nest and close with `[/name]`. Anything in brackets that isn't markup
 (`[A]`, a color it can't read) is shown as it is, and an image that has no
 texture yet shows its `alt` text until `set_inline_image` names one.
+
+"Press E to open" is one tag:
+
+```rust
+# use ponko::prelude::*;
+# fn hints(ctx: &mut Ctx, root: ponko::ui::UiId, door: Entity) {
+ctx.ui.label(root, "Press [action=jump] to jump, hold [action=dash] to dash").rich();
+// A sign above a door.
+let sign = ctx.ui.label(ctx.ui.world_layer(), "[action=use] Open").rich();
+sign.pin_to(door, vec3(0.0, 2.4, 0.0));
+# }
+```
+
+The picture is the key of the player's keyboard or the button of their
+controller, and it changes in the frame in which they take the other device or
+bind another key. A stick is one picture, W, A, S and D are four. An action that
+has no button on this device shows those of another one, and its name if it has
+none or the player uses a touch screen. On a screen that belongs to one player
+(`set_screen_player`) they are that player's. It works in [string
+tables](localization.md) and in the `text` of a [menu's file](ui-files.md) with
+`"rich": true`, and an action that doesn't exist is told in the log, with the
+one that was probably meant. A screen reader says "Space" or "A". Text drawn as
+[`d3::Text`](3d.md) has no markup; pin a label as above, or use a panel.
 
 ```rust
 # use ponko::prelude::*;

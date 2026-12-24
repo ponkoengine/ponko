@@ -481,7 +481,7 @@ impl Input {
     }
 
     /// The glyphs of `action` on `device`, as everybody or one player has it bound.
-    pub(super) fn glyphs_on(&self, action: impl ActionRef, device: InputDevice, player: Option<usize>) -> Glyphs {
+    pub(crate) fn glyphs_on(&self, action: impl ActionRef, device: InputDevice, player: Option<usize>) -> Glyphs {
         let slot = action.slot(&self.actions);
         let Some(action) = slot.and_then(|slot| self.actions.binding_at(slot, player)) else {
             return Glyphs::default();
@@ -629,6 +629,38 @@ pub struct GlyphAtlas {
     key_labels: KeyLabels,
 }
 
+/// The font on the key caps.
+fn caps_font() -> &'static fontdue::Font {
+    static FONT: std::sync::OnceLock<fontdue::Font> = std::sync::OnceLock::new();
+    FONT.get_or_init(|| {
+        fontdue::Font::from_bytes(epaint_default_fonts::HACK_REGULAR, fontdue::FontSettings::default())
+            .expect("invariant: the built-in font is valid")
+    })
+}
+
+/// How large a picture of a button in a text is drawn, in pixels.
+const PICTURE: u32 = 48;
+
+impl Gfx {
+    /// The picture of `glyph` for a text, with the keys labelled as in
+    /// `labels`; made on the first call.
+    pub(crate) fn glyph_picture(&mut self, glyph: Glyph, labels: &KeyLabels) -> Texture {
+        let cap = match glyph {
+            Glyph::Key(key) => labels.cap(key),
+            _ => "",
+        };
+        let mut made = self.glyph_pictures.iter();
+        if let Some((.., texture)) = made.find(|(of, label, _)| *of == glyph && label == cap) {
+            return *texture;
+        }
+        let mut canvas = Canvas::new(PICTURE);
+        paint(&mut canvas, caps_font(), glyph, labels);
+        let texture = self.create_texture(PICTURE, PICTURE, &canvas.pixels);
+        self.glyph_pictures.push((glyph, cap.to_string(), texture));
+        texture
+    }
+}
+
 impl GlyphAtlas {
     /// Cells per row.
     pub const COLUMNS: u32 = 16;
@@ -661,13 +693,12 @@ impl GlyphAtlas {
 
     /// Draws `glyphs` into their cells.
     fn paint_cells(&mut self, glyphs: impl Iterator<Item = Glyph>) {
-        let font = fontdue::Font::from_bytes(epaint_default_fonts::HACK_REGULAR, fontdue::FontSettings::default())
-            .expect("invariant: the built-in font is valid");
+        let font = caps_font();
         let (cell, width) = (self.cell, self.width);
         let mut canvas = Canvas::new(cell);
         for glyph in glyphs {
             canvas.clear();
-            paint(&mut canvas, &font, glyph, &self.key_labels);
+            paint(&mut canvas, font, glyph, &self.key_labels);
             let i = glyph.index() as u32;
             let (x0, y0) = ((i % Self::COLUMNS) * cell, (i / Self::COLUMNS) * cell);
             for y in 0..cell {
