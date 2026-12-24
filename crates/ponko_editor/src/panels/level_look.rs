@@ -12,6 +12,7 @@ use ponko::prelude::{Vec2, Vec3};
 use serde_json::{Map, Value, json};
 
 use super::sections::{self, Part, body, chips, hint, note};
+use crate::bake::Age;
 use crate::commands;
 use crate::document::words;
 use crate::editor::{Editor, Request};
@@ -28,7 +29,7 @@ use crate::view::{Camera, Kind};
 use crate::{dots, entities, icons, index, widgets};
 
 /// What a level has for itself, whatever look it shares.
-const PLACES: [&str; 2] = ["camera", "camera_2d"];
+const PLACES: [&str; 4] = ["camera", "camera_2d", "baked", "baked_on"];
 
 /// The background of a game that doesn't say one: `Color::PONKO_DARK`.
 const DARK: &str = "#1c1f26";
@@ -183,6 +184,7 @@ fn label(part: &str, name: &str) -> Option<&'static str> {
         ("camera_2d", "center") => "Middle",
         ("camera_2d", "bounds") => "Edges",
         ("", "light_2d") => "Light",
+        ("", "baked_on") => "Up to quality",
         _ => return None,
     })
 }
@@ -268,13 +270,17 @@ impl LightAndSky {
             }
         });
         let parts: &[&str] = if solid {
-            &["sun", "sky", "fog", "weather", "picture", "camera"]
+            &["sun", "sky", "fog", "weather", "picture", "baked", "camera"]
         } else {
             &["", "camera_2d"]
         };
         if !page.said.is_null() || !solid {
             let mut cancel = false;
             for part in parts {
+                if *part == "baked" {
+                    change = baked_ui(ui, editor, level, kept, asks, &page).or(change.take());
+                    continue;
+                }
                 let done = part_ui(ui, editor, level, kept, asks, &page, part);
                 cancel |= done.1;
                 change = done.0.or(change.take());
@@ -659,6 +665,114 @@ fn part_ui(
         asks.append(&mut env.asks);
     });
     (change, cancel)
+}
+
+/// The baked light: the button that makes it, and how it stands to the level.
+fn baked_ui(
+    ui: &mut Ui,
+    editor: &mut Editor,
+    level: &mut Level,
+    kept: &mut Kept,
+    asks: &mut Vec<Ask>,
+    page: &Page,
+) -> Option<Change> {
+    let assets = editor.project.as_ref()?.assets_folder();
+    let file = page.whole["baked"].as_str();
+    let baking = editor.bakes.is_baking(&level.name);
+    let of = (level.name.as_str(), level.doc.revision());
+    let age = file.and_then(|file| {
+        editor
+            .bakes
+            .age(ui.ctx(), assets.clone(), of, file, || level.doc.text())
+    });
+    let about = match (baking, file, age) {
+        (true, ..) => "Baking…",
+        (_, None, _) => "None",
+        (.., Some(Age::Old)) => "Older than the level",
+        (.., Some(Age::Missing)) => "Missing",
+        _ => "",
+    };
+    let head = Part {
+        key: &format!("{LOOK}/baked"),
+        icon: icons::LIGHTBULB,
+        title: "Baked Light",
+        about,
+        reset: page.said["baked"].is_string().then_some("Take the baked light away"),
+        open: true,
+    };
+    let head = sections::head(ui, &mut kept.open, &head);
+    let mut change = None;
+    if head.reset {
+        let mut look = page.without("baked");
+        if let Some(map) = look.as_object_mut() {
+            map.remove("baked_on");
+        }
+        change = Some(Change::new("Take Baked Light Away", look));
+    }
+    if !head.open {
+        return change;
+    }
+    let t = theme(ui);
+    body(ui, |ui| {
+        match (file, age) {
+            (None, _) => hint(
+                ui,
+                "The light that walls and floors pass on, worked out once and kept in a file. Rooms look \
+                 lit with it on weak machines and in the browser, too.",
+            ),
+            (Some(file), Some(Age::Missing)) => note(ui, icons::WARNING, t.warn, &format!("{file} can't be read.")),
+            (_, Some(Age::Old)) if !baking => {
+                note(
+                    ui,
+                    icons::WARNING,
+                    t.warn,
+                    "The level changed since its light was baked.",
+                );
+            }
+            (Some(file), _) => {
+                let took = editor.bakes.took(&level.name);
+                let took = took.map_or(String::new(), |s| format!(", baked in {s:.1} s"));
+                hint(ui, &format!("{file}{took}"));
+            }
+        }
+        if file.is_some() {
+            let mut env = Env::new(Some(&level.doc), editor.project.as_ref(), &mut editor.thumbnails, kept);
+            env.line_up(ui);
+            let schema = page.schema_of("", "baked_on");
+            let mut value = page.whole["baked_on"].clone();
+            let base = page.base["baked_on"].clone();
+            let mut field = Field::new(LOOK, &schema, Some(&base), &mut env);
+            field.path = "baked_on".into();
+            field.label = label("", "baked_on").map(str::to_string);
+            if fields::show(ui, &mut field, &mut value) {
+                change = Some(Change {
+                    label: "Change Up to quality".into(),
+                    joins: Some(key("", "baked_on")),
+                    look: mood::with(&page.said, &page.base, "", "baked_on", &value),
+                });
+            }
+            asks.append(&mut env.asks);
+        }
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = space::S;
+            ui.add_space(14.0);
+            let text = match (baking, file) {
+                (true, _) => "Baking…",
+                (_, None) => "Bake the light",
+                _ => "Bake again",
+            };
+            let button = ui.add_enabled_ui(!baking, |ui| widgets::small_button(ui, text)).inner;
+            let help = "Takes the level as it is here. What moves is left out";
+            if button.on_hover_text(help).clicked() {
+                let text = level.doc.text();
+                editor.bakes.start(ui.ctx(), assets, &level.name, text);
+            }
+            if baking {
+                ui.add(egui::Spinner::new().size(size::BODY));
+            }
+        });
+    });
+    change
 }
 
 /// The sun to drag.

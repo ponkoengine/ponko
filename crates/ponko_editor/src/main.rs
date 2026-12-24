@@ -5,6 +5,7 @@ mod about;
 mod app;
 mod arrange;
 mod asset_settings;
+mod bake;
 mod blocks;
 mod cargo;
 mod changes;

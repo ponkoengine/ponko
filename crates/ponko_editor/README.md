@@ -93,6 +93,7 @@ The rest of this page is for people who work on it.
 | `dock.rs`, `settings.rs`, `recovery.rs` | Tabs and layout; what is remembered; unsaved work after a crash |
 | `about.rs` | One line of help for each of the engine's components, its group in the list to add, and what comes along with it |
 | `logo.rs` | The logo, from `assets/branding`, unchanged |
+| `bake.rs` | Baking the light of a level on a thread of its own, and whether a bake is older than its level |
 | `ids.rs` | Maps and sets of entities |
 | `theme.rs`, `icons.rs`, `widgets.rs` | Colours, sizes and fonts; icons; buttons, rows, empty states |
 | `shot.rs` | Pictures of the editor without a window |

@@ -466,6 +466,11 @@ on it takes that back.
 - The dots beside the title copy the light to paste into another level, put it
   back, or **Save as a Look**: a file in `looks/` that several levels can use.
   **Give Changes** puts what you changed in one level into that file, for all.
+- **Baked Light** works out how light goes on from wall to wall and keeps it in
+  a file beside the level, for [weak machines and the browser](3d.md#bake-a-level).
+  **Bake the light** takes a moment and says how long; when the level changed
+  since, it says so, and **Bake again** brings it up to date. **Up to quality**
+  keeps it for the graphics qualities that have no better light.
 - **Camera at Start** is what the player sees first. **Use this view** takes
   it from the view.
 

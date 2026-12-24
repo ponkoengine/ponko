@@ -525,18 +525,35 @@ impl LightBakeScene {
         use crate::three::Transform3D;
         for (t, light) in world
             .query::<(&Transform3D, &PointLight3D)>()
-            .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>()
+            .filter::<(
+                ponko_ecs::Without<crate::hierarchy::Hidden>,
+                ponko_ecs::Without<Unbaked>,
+            )>()
             .iter()
         {
             self.add_point_light(t.position, light);
         }
         for (t, light) in world
             .query::<(&Transform3D, &SpotLight3D)>()
-            .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>()
+            .filter::<(
+                ponko_ecs::Without<crate::hierarchy::Hidden>,
+                ponko_ecs::Without<Unbaked>,
+            )>()
             .iter()
         {
             self.add_spot_light(t.position, t.rotation * Vec3::NEG_Z, light);
         }
+    }
+
+    /// The box around every model, as its two corners.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn around(&self) -> (Vec3, Vec3) {
+        let corners = self.models.iter().flat_map(|m| m.positions.iter().copied());
+        corners
+            .map(|p| (p, p))
+            .reduce(|(low, high), (p, _)| (low.min(p), high.max(p)))
+            .unwrap_or_default()
     }
 
     /// The models added so far.
@@ -643,6 +660,21 @@ pub struct BakedLighting {
     /// hold what they decode to.
     #[doc(hidden)]
     pub blocks: Option<Vec<Vec<u8>>>,
+    /// Of which level file it is, if of one.
+    #[doc(hidden)]
+    pub level: Option<BakedLevel>,
+}
+
+/// What the bake of a level file knows of the level, to find its models
+/// again and to tell whether it changed since.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[doc(hidden)]
+pub struct BakedLevel {
+    /// Comes out different when something changed that the light depends on.
+    pub mark: u64,
+    /// The models with lightmaps: what each is known by, and its place in
+    /// the bake.
+    pub models: Vec<(u64, u32)>,
 }
 
 /// The most lightmap pages a bake makes.
@@ -656,7 +688,8 @@ const SIGNATURE: f32 = -1.0;
 const MAGIC: &[u8; 8] = b"PONKOLIT";
 /// Version 2 is version 1's data compressed with LZ4, its pages as BC6H
 /// blocks (and a bit per texel for which are baked) when the bake is.
-const VERSION: u32 = 2;
+/// Version 3 has the level it is of after that.
+const VERSION: u32 = 3;
 /// The most bytes a file's data may unpack to: 16 directional pages of
 /// 2048 x 2048 half floats (1 GiB), and its tables.
 const MAX_UNPACKED: usize = (1 << 30) + (1 << 28);
@@ -909,7 +942,18 @@ impl BakedLighting {
         let mut out = Vec::with_capacity(16);
         out.extend_from_slice(MAGIC);
         out.extend_from_slice(&VERSION.to_le_bytes());
-        out.extend_from_slice(&lz4_flex::block::compress_prepend_size(&self.body(true)));
+        let mut body = self.body(true);
+        let level = self.level.as_ref();
+        body.push(u8::from(level.is_some()));
+        if let Some(level) = level {
+            body.extend_from_slice(&level.mark.to_le_bytes());
+            body.extend_from_slice(&(level.models.len() as u32).to_le_bytes());
+            for (key, index) in &level.models {
+                body.extend_from_slice(&key.to_le_bytes());
+                body.extend_from_slice(&index.to_le_bytes());
+            }
+        }
+        out.extend_from_slice(&lz4_flex::block::compress_prepend_size(&body));
         out
     }
 
@@ -1030,7 +1074,7 @@ impl BakedLighting {
         }
         match r.u32()? {
             1 => Self::read_body(&mut r, false),
-            2 => {
+            version @ (2 | 3) => {
                 let packed = &bytes[r.at..];
                 let size = Reader { bytes: packed, at: 0 }.u32()? as usize;
                 // LZ4 packs at most 255 bytes into one.
@@ -1042,7 +1086,19 @@ impl BakedLighting {
                     .filter(|b| b.len() == size)
                     .ok_or_else(|| bad("its data is damaged"))?;
                 let mut r = Reader { bytes: &body, at: 0 };
-                let baked = Self::read_body(&mut r, true)?;
+                let mut baked = Self::read_body(&mut r, true)?;
+                if version == 3 && r.take(1)? != [0] {
+                    let mark = r.u64()?;
+                    let count = r.u32()?;
+                    if count as usize > baked.rects.len() {
+                        return Err(bad("it names more models than it has"));
+                    }
+                    let models = (0..count).map(|_| Ok((r.u64()?, r.u32()?)));
+                    baked.level = Some(BakedLevel {
+                        mark,
+                        models: models.collect::<Result<_, Error>>()?,
+                    });
+                }
                 if r.at != body.len() {
                     return Err(bad("it has data past its end"));
                 }
@@ -1181,6 +1237,7 @@ impl BakedLighting {
             probes,
             stats: BakeStats::default(),
             blocks,
+            level: None,
         })
     }
 }
@@ -1208,6 +1265,11 @@ impl<'a> Reader<'a> {
     pub fn u32(&mut self) -> Result<u32, Error> {
         let b = self.take(4)?;
         Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    }
+
+    #[doc(hidden)]
+    pub fn u64(&mut self) -> Result<u64, Error> {
+        Ok(u64::from(self.u32()?) | u64::from(self.u32()?) << 32)
     }
 
     #[doc(hidden)]
@@ -1553,6 +1615,7 @@ fn bake_with(
         probes,
         stats,
         blocks: None,
+        level: None,
     };
     if settings.compress {
         baked = baked.compress();
