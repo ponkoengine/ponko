@@ -596,8 +596,10 @@ fn toasts(ctx: &egui::Context, editor: &mut Editor) {
         .order(Order::Foreground)
         .anchor(Align2::RIGHT_BOTTOM, Vec2::new(-16.0, -36.0))
         .show(ctx, |ui| {
-            ui.with_layout(Layout::bottom_up(Align::Max), |ui| {
-                for (i, toast) in editor.toasts.iter().enumerate().rev().take(4) {
+            // From the top, so that one with several lines has room for them.
+            ui.with_layout(Layout::top_down(Align::Max), |ui| {
+                let first = editor.toasts.len().saturating_sub(4);
+                for (i, toast) in editor.toasts.iter().enumerate().skip(first) {
                     let (icon, color) = match toast.weight {
                         Weight::Info => (icons::CHECK_CIRCLE, t.ok),
                         Weight::Warn => (icons::WARNING, t.warn),
