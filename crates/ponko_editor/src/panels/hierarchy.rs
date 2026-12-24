@@ -1279,6 +1279,9 @@ fn add_menu(ui: &mut Ui, editor: &mut Editor, place: Option<stage::Place>) {
             entities::add_from_menu(editor, preset, place);
             ui.close();
         }
+        if preset.group == "Effects" {
+            crate::effects::bar::ready_item(ui, editor, place);
+        }
     }
     if !prefabs.is_empty() {
         ui.separator();

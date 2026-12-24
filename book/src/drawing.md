@@ -418,10 +418,11 @@ the engine stores sprites in a Rust layout. `d2::Transform` can.
 ### Built-in shapes
 
 Before you have art, load a shape the engine makes itself, by name like
-any file: `shape:square`, `shape:circle`, `shape:triangle` and `shape:glow`
+any file: `shape:square`, `shape:circle`, `shape:triangle`
 (`ponko::assets::BUILT_IN_TEXTURES`), white and 128 pixels a side, for the
-sprite's color and scale to change. `shape:glow` is a round dot that fades out
-towards its edge, for [particles](#particles). With the `3d` feature,
+sprite's color and scale to change. `shape:glow` (a round dot that fades out
+towards its edge), `shape:smoke`, `shape:flame`, `shape:spark`, `shape:star` and
+`shape:ring` are for [particles](#particles). With the `3d` feature,
 `ctx.gfx.load_mesh` reads `shape:cube`, `shape:sphere`, `shape:plane`,
 `shape:cylinder`, `shape:cone`, `shape:capsule` and `shape:torus` the same way. Saved
 scenes name them, so they load again without a file.
@@ -762,6 +763,17 @@ follows the mouse and confetti on click.
   outward), `Cone { angle }` (up to `angle` radians from up) or
   `Rect { size }`. "Up" is toward the top of the screen (`-Y`), turned
   by the transform's rotation.
+- **Which way**: as the shape says, or with `with_direction` along an axis
+  (`ParticleDirection::Axis(Vec2::Y)` for rain), any way (`Random`) or away from
+  the middle (`Outward`). `with_turbulence` bends the paths with swirls,
+  `with_speed_over_life` slows particles down or speeds them up, `with_spin`
+  turns them, and `with_stretch` draws them long along their way, like sparks
+  and rain.
+- **When**: a `rate`, a `burst`, a burst that comes again (`with_burst_every`),
+  a `with_delay` before it begins (smoke after a flash). `with_prewarm(true)`
+  starts a looping emitter as if it had run for a while.
+- **One by one**: `emitter.emit(ParticleSpawn::at(place).with_velocity(v))` adds
+  one particle with its own place, speed, size, turn and color.
 - **Drawing order**: every particle of an emitter is a sprite at the
   emitter's `z`, so emitters sort with sprites and tilemaps by `z`
   (higher on top), and within an emitter the newest particles draw on top.
@@ -769,8 +781,9 @@ follows the mouse and confetti on click.
   (`Additive` for fire and sparks), and `material` a `SpriteMaterial`; each
   emitter is one batch.
 - **Images**: without `texture`, particles are white squares tinted by the
-  gradient. `ctx.gfx.load_texture("shape:glow")` is a soft round dot for fire,
-  smoke and dust. `with_sheet(columns, rows)` plays a sprite sheet's frames over
+  gradient. `ctx.gfx.load_texture("shape:glow")` is a soft round dot, and there
+  is `shape:smoke`, `shape:flame`, `shape:spark`, `shape:star` and `shape:ring`.
+  `with_colors` gives each particle one of several colors. `with_sheet(columns, rows)` plays a sprite sheet's frames over
   each particle's life. `size` is the width; the height follows the image's
   (or frame's) shape.
 - **World or local**: in `ParticleSpace::World` (the default), a particle
@@ -794,7 +807,27 @@ follows the mouse and confetti on click.
 
 ### Effects that play once
 
-Dust on landing, sparks on a hit, a puff when an enemy goes:
+Dust on landing, sparks on a hit, a puff when an enemy goes. An effect is a
+file, made in [the editor](new-editor.md#effects) or by hand:
+
+```rust,no_run
+# use ponko::prelude::*;
+# fn f(ctx: &mut Ctx, feet: Vec2, wall: Vec2, normal: Vec2, torch: Entity) {
+ctx.play_effect("effects/dust.json", feet);
+ctx.play_effect("effects/sparks.json", wall).facing(normal); // up points along the normal
+ctx.play_effect("effects/glow.json", Vec2::ZERO).attached_to(torch); // follows it, at this offset
+# }
+```
+
+An effect file is an ordinary prefab whose entities have emitters: all of them
+play, each where the prefab has it. So a level or another prefab can hold it
+too, and `ctx.spawn_prefab` spawns one that goes on, like a fire. Only the
+emitters of the file are played, not its sprites or lights. The file is read
+the first time (`ctx.load_effect` reads it ahead), and again when it changes
+while the game runs. If it is missing, the console says so once and nothing is
+played.
+
+The same with settings made in code:
 
 ```rust
 # use ponko::prelude::*;

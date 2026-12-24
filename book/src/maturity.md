@@ -29,7 +29,7 @@ are written in `STABILITY.md`; here they are again:
   `python3 scripts/maturity.py` fails when a chapter or a top-level module
   has no level, and regenerates the list and the module docs (`--write`).
 
-Chapters: 0 proven, 96 tested, 13 experimental.
+Chapters: 0 proven, 97 tested, 13 experimental.
 
 ## Chapters
 
@@ -71,6 +71,7 @@ Chapters: 0 proven, 96 tested, 13 experimental.
 | [Camera, text and UI](camera-ui.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) (Ember Hop's following camera, both games' text) | a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
 | [Retained game UI](ui.md) | **tested** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) (Coin Dash's menus and settings) | screen readers are checked by hand (Screen reader records). Also missing: a run on Linux and Windows recorded under `check-results/` for this release (#500, #528); the level is tested until it lands (#474) |
 | [Menus as files](ui-files.md) | **tested** | Coin Dash (its pause menu) | — |
+| [One menu for every screen](ui-layout.md) | **tested** | none yet | — |
 | [Themes and styles](ui-themes.md) | **tested** | Shard Grove (its menus and HUD) | — |
 | [Widget gallery](ui-widgets.md) | **tested** | none | a reference game that uses it |
 | [UI animation](ui-animation.md) | **tested** | none | a reference game that uses it |
@@ -127,7 +128,7 @@ Chapters: 0 proven, 96 tested, 13 experimental.
 | [The inspector: look inside a running game](inspector.md) | **tested** | none | a recorded run of the overlay in a window |
 | [The editor](new-editor.md) | **experimental** | none | a game built with it, and recorded runs on Linux, macOS and Windows |
 | [Debug drawing](debug-draw.md) | **tested** | none | a reference game that uses it |
-| [Changing code while the game runs](hot-patching.md) | **experimental** | none | a patch applied by `dx` in the list of checks |
+| [Changing code while the game runs](hot-patching.md) | **experimental** | none | a patch applied in the list of checks; tried by hand on macOS only |
 | [Performance and profiling](profiling.md) | **tested** | none | a reference game that uses it |
 | [Tools and agents: the control endpoint](control.md) | **tested** | none | a reference game that uses it |
 | [Working with AI agents (MCP)](agents.md) | **tested** | none | a complete game produced with the tools |

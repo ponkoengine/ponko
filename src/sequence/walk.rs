@@ -181,7 +181,9 @@ impl Walk {
         }
         match agent.status() {
             NavAgentStatus::Arrived => self.stand(ctx),
-            NavAgentStatus::NoRoute | NavAgentStatus::InvalidSettings => self.arrive(ctx),
+            NavAgentStatus::AsNearAsPossible | NavAgentStatus::NoRoute | NavAgentStatus::InvalidSettings => {
+                self.arrive(ctx);
+            }
             NavAgentStatus::Moving | NavAgentStatus::Idle => return Some(false),
         }
         Some(true)

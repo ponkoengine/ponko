@@ -101,7 +101,9 @@ pub use crate::light2d::{
 };
 #[doc(inline)]
 pub use crate::particles2d::{
-    ParticleEmitter2D as ParticleEmitter, ParticleSettings2D as ParticleSettings, ParticleShape2D as ParticleShape,
+    ParticleDirection2D as ParticleDirection, ParticleEmitter2D as ParticleEmitter,
+    ParticleSettings2D as ParticleSettings, ParticleShape2D as ParticleShape,
+    ParticleTurbulence2D as ParticleTurbulence,
 };
 #[cfg(feature = "physics")]
 #[doc(inline)]

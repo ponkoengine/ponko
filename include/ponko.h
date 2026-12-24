@@ -35,7 +35,7 @@
  *
  * Enums (PonkoKey, PonkoMouseButton, PonkoGamepadButton, PonkoGamepadAxis,
  * PonkoControllerFamily, PonkoDeviceKind, PonkoGlyphKind, PonkoConsoleType,
- * PonkoTextAlign3D, PonkoBodyKind, PonkoShapeKind, PonkoShape3DKind, PonkoNetState, PonkoPhase, PonkoService, PonkoHandleKind, PonkoAssetClass, PonkoAssetOwner, PonkoResidencyKind, PonkoAssetState, PonkoAssetGroupState, PonkoAssetGroupKind, PonkoGpuTier, PonkoGpuFeature, PonkoScenarioStatus, PonkoWaterQuality, PonkoWaterReflection, PonkoHookKind, PonkoCloudQuality, PonkoJointChannel, PonkoEventTarget, PonkoCrashReportsMode, PonkoCrashKind, PonkoNavAgentStatus, PonkoNavPathResult, PonkoGltfPlay, PonkoToastKind, PonkoToastPlace, PonkoSequenceControl, PonkoPlayerAway, and the
+ * PonkoTextAlign3D, PonkoBodyKind, PonkoShapeKind, PonkoShape3DKind, PonkoNetState, PonkoPhase, PonkoService, PonkoHandleKind, PonkoAssetClass, PonkoAssetOwner, PonkoResidencyKind, PonkoAssetState, PonkoAssetGroupState, PonkoAssetGroupKind, PonkoGpuTier, PonkoGpuFeature, PonkoScenarioStatus, PonkoWaterQuality, PonkoWaterReflection, PonkoHookKind, PonkoCloudQuality, PonkoJointChannel, PonkoEventTarget, PonkoCrashReportsMode, PonkoCrashKind, PonkoNavAgentStatus, PonkoFlowStatus, PonkoNavPathResult, PonkoGltfPlay, PonkoToastKind, PonkoToastPlace, PonkoSequenceControl, PonkoPlayerAway, and the
  * PonkoUi* layout and paint enums) are passed as uint32_t.
  * Last-error text is thread-local, borrowed until the next failed call;
  * successful calls leave it unchanged.
@@ -512,6 +512,13 @@ typedef enum PonkoQuantize {
   PONKO_QUANTIZE_BEAT = 1,
   PONKO_QUANTIZE_BAR = 2,
 } PonkoQuantize;
+
+typedef enum PonkoFlowStatus {
+  PONKO_FLOW_NO_WAY = 0,
+  PONKO_FLOW_MOVING = 1,
+  PONKO_FLOW_ARRIVED = 2,
+  PONKO_FLOW_AS_NEAR_AS_POSSIBLE = 3,
+} PonkoFlowStatus;
 
 typedef enum PonkoHdrEncoding {
   PONKO_HDR_ENCODING_SDR = 0,
@@ -1809,6 +1816,7 @@ typedef enum PonkoNavAgentStatus {
   PONKO_NAV_AGENT_ARRIVED = 2,
   PONKO_NAV_AGENT_NO_ROUTE = 3,
   PONKO_NAV_AGENT_INVALID_SETTINGS = 4,
+  PONKO_NAV_AGENT_AS_NEAR_AS_POSSIBLE = 5,
 } PonkoNavAgentStatus;
 
 typedef enum PonkoNavPathResult {
@@ -7122,6 +7130,13 @@ enum PonkoStatus ponko_flow_compute(struct PonkoFlowField *flow,
                                     const struct PonkoNavGrid *nav,
                                     const struct PonkoVec2 *goals,
                                     size_t count);
+
+enum PonkoStatus ponko_flow_compute_exact(struct PonkoFlowField *flow,
+                                          const struct PonkoNavGrid *nav,
+                                          const struct PonkoVec2 *goals,
+                                          size_t count);
+
+enum PonkoFlowStatus ponko_flow_status(const struct PonkoFlowField *flow, struct PonkoVec2 pos);
 
 struct PonkoVec2 ponko_flow_direction(const struct PonkoFlowField *flow, struct PonkoVec2 pos);
 

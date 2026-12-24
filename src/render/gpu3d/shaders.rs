@@ -13,7 +13,7 @@
 //! built from the same prelude and layouts; who keeps the built pipelines
 //! is the renderer's business.
 
-use crate::render::shader_code::ShaderDevice as _;
+use crate::render::shader_code::{self, ShaderDevice as _};
 use std::sync::Arc;
 
 use super::pipeline_cache::{self, Features, MaterialCache, ModuleKey, TargetKey};
@@ -31,7 +31,9 @@ use crate::three::{Instance3D, ShaderDiagnostic, ShaderKind};
 
 pub(super) use super::vertex_motion::VertexPast;
 
+mod ahead;
 mod parts;
+pub(super) use ahead::Job as AheadJob;
 pub(super) use parts::{Companions, OffFrame, Wait};
 
 /// The most shader sets the first frame's parts are composed for inside
@@ -81,6 +83,8 @@ pub(super) struct Shaders {
     /// ask (`Renderer3D::build_parts_off_frame`), so what a frame draws
     /// doesn't depend on how fast a thread was.
     off_frame_parts: bool,
+    /// Builds what frames will draw with before they do.
+    ahead: ahead::Ahead,
 }
 
 impl Shaders {
@@ -146,6 +150,7 @@ impl Shaders {
             float_depth,
             parts: Default::default(),
             off_frame_parts: !cfg!(test),
+            ahead: Default::default(),
         }
     }
 
@@ -221,6 +226,12 @@ impl Shaders {
     #[cfg(test)]
     pub(super) fn build_parts_off_frame(&mut self, off_frame: bool) {
         self.off_frame_parts = off_frame;
+    }
+
+    /// Whether pipelines are built ahead of the frames that draw with them
+    /// (see `shaders/ahead.rs`): where there are threads.
+    pub(super) fn builds_ahead(&self) -> bool {
+        self.off_frame_parts && !cfg!(target_arch = "wasm32")
     }
 
     /// Every set's pipelines built again for `samples` and `depth`, at once.
@@ -833,19 +844,19 @@ fn load_arguments(source: &str, after: usize) -> Option<LoadCall> {
 pub(super) struct ShaderPipelines {
     /// [`Instancing::Plain`], one-sided and double-sided: built with the shader.
     pub(super) sides: [Pipelines; 2],
-    /// [`Instancing::Crossfade`], built when first drawn (or all at once by
+    /// [`Instancing::Crossfade`], built ahead of time (`ahead.rs`; or all at once by
     /// [`Renderer3D::warm_pipelines`]).
     pub(super) fade: [std::sync::OnceLock<Pipelines>; 2],
     /// [`Instancing::Shared`]: buffer-driven instances, which all share
     /// their entity's one instance record (a zero-stride instance buffer);
-    /// built when first drawn (or by [`Renderer3D::warm_pipelines`]).
+    /// built ahead of time (or by [`Renderer3D::warm_pipelines`]).
     pub(super) shared: [std::sync::OnceLock<Pipelines>; 2],
     /// [`Instancing::Custom`]: CPU-path instances with custom values, for
-    /// a shader that reads them; built when first drawn. A shader that
+    /// a shader that reads them; built ahead of time. A shader that
     /// doesn't read them draws such instances with its plain set.
     pub(super) custom: [std::sync::OnceLock<Pipelines>; 2],
     /// Draws whose transforms mirror the mesh, by [`Instancing`], one-sided
-    /// and double-sided: built when first drawn (the plain ones also by
+    /// and double-sided: built ahead of time (the plain ones also by
     /// [`Renderer3D::warm_pipelines`]).
     pub(super) mirrored: [[std::sync::OnceLock<Pipelines>; 2]; 4],
     /// The view model's cut-out held items (see `view_model.rs`), one per
@@ -862,6 +873,12 @@ pub(super) struct ShaderPipelines {
     /// The non-plain variants a frame drew, one bit per index in
     /// [`ShaderVariant::ALL`] (for the run's `PipelineManifest`).
     pub(super) drawn: std::sync::atomic::AtomicU16,
+    /// The variants frames asked for and did without (see
+    /// [`drawable`](Self::drawable)), one bit each as in `drawn`.
+    asked: std::sync::atomic::AtomicU16,
+    /// The crossfade variants this frame draws plain, one bit each: decided
+    /// before anything is recorded, so all of its passes agree.
+    undithered: std::sync::atomic::AtomicU16,
     /// The cache's counters: builds, misses, and the sets this one drops.
     pub(super) counters: Arc<pipeline_cache::Counters>,
     /// Whether shaders draw with it: sets built for code the GPU then
@@ -905,12 +922,57 @@ impl ShaderPipelines {
                 self.drawn.fetch_or(bit, std::sync::atomic::Ordering::Relaxed);
             }
         }
-        lazy.get_or_init(|| {
-            if drawing {
-                self.counters.missed();
-            }
-            self.builder.timed_build(variant, &self.counters)
-        })
+        if let Some(built) = lazy.get() {
+            return built;
+        }
+        // Built here, or waited for while another thread builds it.
+        if drawing {
+            self.counters.missed();
+        }
+        lazy.get_or_init(|| self.builder.timed_build(variant, &self.counters))
+    }
+
+    /// What this frame draws `variant` as: itself, or for a crossfade whose
+    /// pipelines are still being built, the same draw without the dither
+    /// (both levels then show whole for the few frames that takes).
+    pub(super) fn drawable(&self, variant: ShaderVariant) -> ShaderVariant {
+        use std::sync::atomic::Ordering::Relaxed;
+        if variant.instancing != Instancing::Crossfade {
+            return variant;
+        }
+        let bit = 1u16 << variant_index(variant);
+        if self.undithered.load(Relaxed) & bit == 0 {
+            return variant;
+        }
+        self.asked.fetch_or(bit, Relaxed);
+        ShaderVariant {
+            instancing: Instancing::Plain,
+            ..variant
+        }
+    }
+
+    /// Whether a frame asked for `variant` and did without.
+    fn asked(&self, variant: ShaderVariant) -> bool {
+        self.asked.load(std::sync::atomic::Ordering::Relaxed) & (1u16 << variant_index(variant)) != 0
+    }
+
+    /// Before a frame is recorded: the crossfade variants not built yet are
+    /// drawn plain in it (`plain`), or built when it draws them.
+    fn settle_crossfades(&self, plain: bool) {
+        let unbuilt = |v: &&ShaderVariant| {
+            // Its unmirrored or mirrored plain set stands in for it.
+            let stands_in = ShaderVariant {
+                instancing: Instancing::Plain,
+                ..**v
+            };
+            v.instancing == Instancing::Crossfade && !self.built(**v) && self.built(stands_in)
+        };
+        let bits = if plain {
+            (ShaderVariant::ALL.iter().filter(unbuilt)).fold(0, |bits, &v| bits | 1u16 << variant_index(v))
+        } else {
+            0
+        };
+        self.undithered.store(bits, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// The variant whose set draws `variant`: itself, or for custom values
@@ -953,6 +1015,8 @@ impl ShaderPipelines {
             view_model_cutout: Default::default(),
             prepass_normals: Default::default(),
             drawn: std::sync::atomic::AtomicU16::new(self.drawn.load(std::sync::atomic::Ordering::Relaxed)),
+            asked: std::sync::atomic::AtomicU16::new(self.asked.load(std::sync::atomic::Ordering::Relaxed)),
+            undithered: Default::default(),
             builder,
             counters: counters.clone(),
             in_use: true,
@@ -972,14 +1036,41 @@ impl ShaderPipelines {
     /// The view model's cut-out pipeline of `variant`, built now the
     /// first time (counted as a build).
     pub(super) fn view_model_cutout(&self, variant: ShaderVariant) -> &wgpu::RenderPipeline {
-        let at = ShaderVariant::ALL.iter().position(|&v| v == variant).unwrap_or(0);
-        self.view_model_cutout[at].get_or_init(|| {
+        if !self.view_model_cutout_built(variant) {
             self.counters.missed();
+        }
+        self.build_view_model_cutout(variant)
+    }
+
+    /// [`view_model_cutout`](Self::view_model_cutout), not for a frame.
+    fn build_view_model_cutout(&self, variant: ShaderVariant) -> &wgpu::RenderPipeline {
+        self.view_model_cutout[variant_index(variant)].get_or_init(|| {
             let start = crate::perf::Instant::now();
-            let pipeline = self.builder.build_view_model_cutout(variant, Default::default());
+            let pipeline = shader_code::apart(|| self.builder.build_view_model_cutout(variant, Default::default()));
             self.counters.built(start.elapsed());
             pipeline
         })
+    }
+
+    fn view_model_cutout_built(&self, variant: ShaderVariant) -> bool {
+        self.view_model_cutout[variant_index(variant)].get().is_some()
+    }
+
+    fn normals_built(&self, variant: ShaderVariant, cutout: bool) -> bool {
+        self.prepass_normals[variant_index(variant)][usize::from(cutout)]
+            .get()
+            .is_some()
+    }
+
+    /// Builds what [`prepass_normals`](Self::prepass_normals) gives a frame.
+    fn build_normals(&self, variant: ShaderVariant, cutout: bool) {
+        let role = if cutout {
+            PipelineRole::PrepassCutout
+        } else {
+            PipelineRole::Prepass
+        };
+        let slots = &self.prepass_normals[variant_index(variant)];
+        prepass_normals(slots, &self.builder, variant, role, (Some(&self.counters), false));
     }
 
     /// The prepass pipeline of `variant` and prepass `role` that also
@@ -992,7 +1083,7 @@ impl ShaderPipelines {
             &self.builder,
             variant,
             role,
-            Some(&self.counters),
+            (Some(&self.counters), true),
         )
     }
 
@@ -1109,18 +1200,21 @@ pub(super) fn prepass_normals<'a>(
     builder: &SideBuilder,
     variant: ShaderVariant,
     role: PipelineRole,
-    counters: Option<&pipeline_cache::Counters>,
+    (counters, drawing): (Option<&pipeline_cache::Counters>, bool),
 ) -> Option<&'a wgpu::RenderPipeline> {
     let cutout = match role {
         PipelineRole::Prepass => false,
         PipelineRole::PrepassCutout | PipelineRole::PrepassCoverage => true,
         _ => return None,
     };
-    Some(slots[usize::from(cutout)].get_or_init(|| {
+    let slot = &slots[usize::from(cutout)];
+    if let Some(counters) = counters.filter(|_| drawing && slot.get().is_none()) {
+        counters.missed();
+    }
+    Some(slot.get_or_init(|| {
         let start = crate::perf::Instant::now();
-        let pipeline = builder.build_prepass_normals(variant, cutout);
+        let pipeline = shader_code::apart(|| builder.build_prepass_normals(variant, cutout));
         if let Some(counters) = counters {
-            counters.missed();
             counters.built(start.elapsed());
         }
         pipeline
@@ -1812,6 +1906,8 @@ pub(super) fn build_pipelines(
         view_model_cutout: Default::default(),
         prepass_normals: Default::default(),
         drawn: Default::default(),
+        asked: Default::default(),
+        undithered: Default::default(),
         builder,
         counters: counters.clone(),
         in_use: false,
@@ -1861,7 +1957,7 @@ pub(super) struct SideBuilder {
 impl SideBuilder {
     /// Whether it builds off the frame now.
     fn off_frame(&self) -> bool {
-        self.off_frame.as_ref().is_some_and(|o| o.active())
+        self.off_frame.as_ref().is_some_and(|o| o.active()) || ahead::on_ahead_thread()
     }
 
     /// The vertex buffers `variant` draws from: the mesh's vertices, the
@@ -2119,7 +2215,7 @@ impl SideBuilder {
     pub(super) fn timed_build(&self, variant: ShaderVariant, counters: &pipeline_cache::Counters) -> Pipelines {
         crate::profile_scope!("render/pipeline_build");
         let start = crate::perf::Instant::now();
-        let pipelines = self.build(variant);
+        let pipelines = shader_code::apart(|| self.build(variant));
         counters.built(start.elapsed());
         crate::slow_frames::shader_built(&self.name);
         pipelines

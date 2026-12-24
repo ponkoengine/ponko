@@ -1745,15 +1745,17 @@ impl Graphics {
         self.frame3d.models
     }
 
-    /// Builds, now, the render pipelines the renderer would otherwise build
-    /// the first time a frame draws them: the variants of every material
-    /// shader for crossfading [`LodGroup`](crate::render::LodGroup) levels and for
-    /// buffer-driven instances, and the passes of screen effects a game may
-    /// turn on later ([`AutoExposure`](crate::render::AutoExposure)). Each takes several milliseconds, a visible
-    /// hitch if it happens mid-game (the first time a crossfade shows). Call
+    /// Builds, now, every render pipeline that is otherwise built in the
+    /// background once the loaded content can need it, or (on the web, or
+    /// for what is drawn in the frame it is made) by the frame that first
+    /// draws it: the variants of every material shader for crossfading
+    /// [`LodGroup`](crate::render::LodGroup) levels and for buffer-driven
+    /// instances, and the passes of screen effects a game may turn on later
+    /// ([`AutoExposure`](crate::render::AutoExposure)). Each takes several
+    /// milliseconds, a visible hitch if it happens mid-game. Call
     /// it at the end of loading; shaders made afterwards then build theirs
-    /// when they're made. Startup takes longer, so games that use neither
-    /// can skip it. [`RenderStats::pipelines_built`](crate::render::RenderStats)
+    /// when they're made. Startup takes longer, and most games can leave it
+    /// to the background. [`RenderStats::pipelines_built`](crate::render::RenderStats)
     /// counts the ones still built while drawing. Does nothing in headless runs.
     ///
     /// ```
@@ -3138,6 +3140,9 @@ impl Ctx {
         let any = self.advance_particles3d(passed) || self.world.query::<&super::Line3D>().count() > 0;
         if any && self.gfx.renderer.is_some() {
             self.gfx.default_material(); // also initializes a particle-only 3D renderer
+        }
+        if self.gfx.renderer.is_some() {
+            self.effects.models.follow(&self.world, &mut self.gfx);
         }
     }
 

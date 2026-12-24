@@ -145,8 +145,27 @@ impl View<'_> {
     /// The steps things move by. The command key turns them on or off for
     /// as long as it is held.
     pub fn steps(&self) -> Option<Steps> {
+        self.steps_when(self.ui.input(|i| i.modifiers.command))
+    }
+
+    /// The same in the middle of a drag, where the command key counts once the
+    /// pointer went on with it: to save meanwhile is no wish to leave the steps.
+    pub fn steps_of_drag(&self, switch: &mut Switch) -> Option<Steps> {
+        let command = self.ui.input(|i| i.modifiers.command);
+        if command == switch.command {
+            switch.since = None;
+        } else if let Some(at) = self.pointer() {
+            let since = *switch.since.get_or_insert(at);
+            if since.distance(at) >= Switch::FAR {
+                *switch = Switch { command, since: None };
+            }
+        }
+        self.steps_when(switch.command)
+    }
+
+    fn steps_when(&self, command: bool) -> Option<Steps> {
         let options = &self.options;
-        let on = options.snap != self.ui.input(|i| i.modifiers.command);
+        let on = options.snap != command;
         on.then(|| Steps {
             length: if self.is_solid() {
                 options.step_3d
@@ -162,6 +181,20 @@ impl View<'_> {
     pub fn painter(&self) -> Painter {
         self.ui.painter().with_clip_rect(self.rect)
     }
+}
+
+/// Whether the command key switches the steps in this drag.
+#[derive(Clone, Debug, Default)]
+pub struct Switch {
+    pub command: bool,
+    /// Where the pointer was when the key changed.
+    since: Option<Vec2>,
+}
+
+impl Switch {
+    /// How many points the pointer goes before the key counts: more than a
+    /// hand shakes that presses a shortcut.
+    const FAR: f32 = 4.0;
 }
 
 pub trait Tool {
