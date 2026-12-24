@@ -82,7 +82,6 @@ pub(crate) const DEFAULT_PACK: &str = "assets.pack";
 /// assert_eq!(strict.max_entries, 1000);
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct PackLimits {
     /// The most bytes one file may unpack to.
     pub max_entry_size: u64,

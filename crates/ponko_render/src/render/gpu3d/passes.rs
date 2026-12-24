@@ -34,7 +34,7 @@
 //!   resources that share memory aren't alive at the same time. `draw` runs
 //!   it in debug builds, so every offscreen render test checks the frames it
 //!   draws. It doesn't allocate.
-//! - [`check_recorded`] compares the steps a part really recorded (each
+//! - `check_recorded` compares the steps a part really recorded (each
 //!   calls [`mark`] where it is recorded) with the ones its pass declares
 //!   for the frame's features, in debug builds.
 //! - [`read_later`] tells whether a later step reads a resource: an

@@ -39,6 +39,13 @@ seconds, and offered when you open them again.
 **F** shows the selection, **Shift+F** follows it, **Home** shows everything.
 A click on an axis of the cross in the corner looks along it.
 
+In 3D the cube beside **Look** opens the rooms: the ceilings and walls between
+you and a room aren't drawn, and a click goes through them. The light stays as
+it is with them. Fly into a room and it closes around you; what is selected is
+always there. A thing is left out whole, so a house that is one model keeps its
+roof. The pictures of levels in **Files** are taken like this too, with more
+light if a level is dark.
+
 ## Settings and keys
 
 **Command+,** (Ctrl+,) opens the settings: they are yours, for all your games.
@@ -301,6 +308,18 @@ jump through from below), a slope or a shape you draw, how often chance takes
 them, an animation, a class and properties for your code. It holds for every
 such tile in every map, and in a running game at once, as does what you paint
 ([lockstep](lockstep.md) games aside).
+
+### Isometric maps and hexagons
+
+A picture with diamonds or hexagons starts a map of that shape. The editor
+looks at the tiles, and at names such as `iso` or `hex`. If it guessed wrong,
+the menu above the layers has the **Shape** of the cells and their size;
+hexagons there stand on a corner or lie on a side. Brush, rectangle, line,
+fill and selection follow the shape, and **Z** turns a tile on hexagons by a
+sixth. Tiles higher than their cell are drawn from the back to the front.
+Terrains, below, are for squares and isometric maps.
+
+![Painting on hexagons](images/new-editor-hexagons.jpg)
 
 ### Ground whose borders come by themselves
 

@@ -180,7 +180,7 @@ fn change_somewhere(dice: &mut Dice, schema: &Value, value: &mut Value, ids: &[I
 }
 
 /// What everything is drawn with, or why nothing can be.
-fn gpu() -> &'static Result<Gpu, String> {
+pub fn gpu() -> &'static Result<Gpu, String> {
     static GPU: OnceLock<Result<Gpu, String>> = OnceLock::new();
     GPU.get_or_init(|| {
         let instance = wgpu::Instance::default();
@@ -659,6 +659,7 @@ fn settle(stage: &mut Stage, doc: &mut Document, hidden: &Ids) -> Result<(), Str
     let look = stage::Look {
         background: Color::BLACK,
         night: false,
+        lamp: false,
         options: Options::default(),
         line: Color::WHITE,
         axes: [Color::RED; 3],

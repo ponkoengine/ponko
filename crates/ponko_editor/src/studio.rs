@@ -48,6 +48,8 @@ struct Job {
     step: Step,
     since: Instant,
     camera: Camera,
+    /// It came out too dark: it gets more light.
+    lamp: bool,
     /// A tilemap: what the engine made for it, and its size.
     map: Option<(ponko::prelude::Entity, Vec2)>,
 }
@@ -115,6 +117,7 @@ impl Studio {
             ask: ask.clone(),
             step: Step::Loading,
             since: Instant::now(),
+            lamp: false,
             camera: camera(solid, ask.kind == AssetKind::Terrain),
             map,
         });
@@ -132,7 +135,16 @@ impl Studio {
         if let Step::Copying(buffer, there) = &job.step {
             let _ = gpu.device.poll(wgpu::PollType::Poll);
             return match there.try_recv() {
-                Ok(true) => Some(read(buffer, side)),
+                Ok(true) => {
+                    let picture = read(buffer, side);
+                    let is_room = job.ask.kind == AssetKind::Level && job.camera.kind == Kind::Solid;
+                    let dim = is_room && !job.lamp && picture.as_ref().is_ok_and(is_dim);
+                    if dim {
+                        (job.lamp, job.step) = (true, Step::Drawing(3));
+                        return None;
+                    }
+                    Some(picture)
+                }
                 Ok(false) => Some(Err("the graphics card didn't give the picture".into())),
                 Err(_) => None,
             };
@@ -142,6 +154,7 @@ impl Studio {
             inset: None,
             background: job.ask.background,
             night: crate::effects::is_effect(&self.doc),
+            lamp: job.lamp,
             options: Options {
                 grid: false,
                 ..Options::default()
@@ -166,6 +179,12 @@ impl Studio {
                 };
                 if !seen {
                     return Some(Err("nothing in it can be seen".into()));
+                }
+                if job.ask.kind == AssetKind::Level && job.camera.kind == Kind::Solid {
+                    // Nearer, once the roof is off.
+                    stage.see_inside(Some(job.camera.eye()), &[], false);
+                    fit(&mut job.camera, stage, self.doc.ids(), size);
+                    stage.see_inside(Some(job.camera.eye()), &[], false);
                 }
                 job.step = Step::Drawing(3);
             }
@@ -193,6 +212,7 @@ impl Studio {
             stage.engine().despawn_level(root);
         }
         let ids = self.doc.ids().to_vec();
+        stage.see_inside(None, &[], false);
         self.doc.edit("Clear", |tx| {
             tx.despawn(&ids);
             // Else the next level with the same look had what `put_on` sets.
@@ -200,6 +220,18 @@ impl Studio {
         });
         stage.sync(&mut self.doc, &crate::ids::Ids::default());
     }
+}
+
+/// Whether hardly anything can be made out in the picture of a level.
+fn is_dim(picture: &image::RgbaImage) -> bool {
+    // Around the level is the background, as in the corner.
+    let around = picture.get_pixel(0, 0).0;
+    let light = |p: &image::Rgba<u8>| p.0[..3].iter().map(|c| u64::from(*c)).sum::<u64>() / 3;
+    let level = picture
+        .pixels()
+        .filter(|p| p.0.iter().zip(around).any(|(a, b)| a.abs_diff(b) > 4));
+    let (sum, count) = level.fold((0, 0), |(sum, count), p| (sum + light(p), count + 1));
+    sum < 55 * count
 }
 
 /// From the side and a little above, in 3D: more so for a ground.
@@ -433,4 +465,71 @@ fn read(buffer: &wgpu::Buffer, side: u32) -> Result<image::RgbaImage, String> {
         let at = (y * row + x * 4) as usize;
         image::Rgba([bytes[at], bytes[at + 1], bytes[at + 2], 255])
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A room of cubes, closed on all sides, with a red floor.
+    fn cellar(lamp: bool) -> String {
+        let part = |id: u64, at: [f32; 3], size: [f32; 3], color: &str| {
+            json!({ "entity": id, "components": {
+                "Transform3D": { "position": at, "scale": size },
+                "Model": { "mesh": "shape:cube" },
+                "ModelMaterial": { "texture": color },
+            } })
+        };
+        let mut all = vec![
+            part(1, [0.0, -0.1, 0.0], [8.0, 0.2, 6.0], "red.png"),
+            part(2, [0.0, 3.1, 0.0], [8.0, 0.2, 6.0], "blue.png"),
+            part(3, [3.9, 1.5, 0.0], [0.2, 3.0, 6.0], "blue.png"),
+            part(4, [-3.9, 1.5, 0.0], [0.2, 3.0, 6.0], "blue.png"),
+            part(5, [0.0, 1.5, 2.9], [7.6, 3.0, 0.2], "blue.png"),
+            part(6, [0.0, 1.5, -2.9], [7.6, 3.0, 0.2], "blue.png"),
+        ];
+        if lamp {
+            let lamp = json!({ "Transform3D": { "position": [0.0, 2.0, 0.0] }, "PointLight3D": { "range": 9.0 } });
+            all.push(json!({ "entity": 7, "components": lamp }));
+        }
+        json!({ "format": "ponko-world", "version": 1, "entities": all }).to_string()
+    }
+
+    #[test]
+    fn the_picture_of_a_closed_room_shows_what_is_in_it() {
+        let Ok(gpu) = crate::random::gpu() else {
+            eprintln!("skipped: there is no graphics card");
+            return;
+        };
+        let assets = crate::settings::folder().unwrap().join("rooms");
+        std::fs::create_dir_all(&assets).unwrap();
+        for (name, color) in [("red.png", [255, 40, 40]), ("blue.png", [40, 40, 255])] {
+            let picture = image::RgbImage::from_pixel(4, 4, image::Rgb(color));
+            picture.save(assets.join(name)).unwrap();
+        }
+        let mut studio = Studio::default();
+        for (name, lamp) in [("lit.json", true), ("dark.json", false)] {
+            std::fs::write(assets.join(name), cellar(lamp)).unwrap();
+            studio.ask(Ask {
+                name: name.into(),
+                kind: AssetKind::Level,
+                background: Color::rgb(0.1, 0.1, 0.1),
+                side: 64,
+            });
+        }
+        let mut done = 0;
+        while studio.is_busy() {
+            let Some((ask, picture)) = studio.work(gpu, &assets) else {
+                std::thread::sleep(std::time::Duration::from_millis(2));
+                continue;
+            };
+            done += 1;
+            let picture = picture.unwrap();
+            let red = |p: &&image::Rgba<u8>| p.0[0] > 60 && p.0[0] / 2 > p.0[2];
+            let floor = picture.pixels().filter(red).count();
+            assert!(floor > 64 * 64 / 12, "{}: {floor} pixels of the floor", ask.name);
+            assert!(!is_dim(&picture), "{}", ask.name);
+        }
+        assert_eq!(done, 2);
+    }
 }

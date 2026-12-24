@@ -550,6 +550,12 @@ enum PonkoStringArgKind
 typedef uint32_t PonkoStringArgKind;
 #endif // __cplusplus
 
+typedef enum PonkoJointMotionKind {
+  PONKO_JOINT_FREE = 0,
+  PONKO_JOINT_LOCKED = 1,
+  PONKO_JOINT_LIMITED = 2,
+} PonkoJointMotionKind;
+
 typedef enum PonkoLobbyEventKind {
   PONKO_LOBBY_CONNECTED = 0,
   PONKO_LOBBY_JOINED = 1,
@@ -610,12 +616,6 @@ typedef enum PonkoModValueKind {
   PONKO_MOD_F32 = 2,
   PONKO_MOD_F64 = 3,
 } PonkoModValueKind;
-
-typedef enum PonkoJointMotionKind {
-  PONKO_JOINT_FREE = 0,
-  PONKO_JOINT_LOCKED = 1,
-  PONKO_JOINT_LIMITED = 2,
-} PonkoJointMotionKind;
 
 typedef enum PonkoNetStatus {
   PONKO_NET_STATUS_OFFLINE,
@@ -2543,6 +2543,50 @@ typedef struct PonkoStringArg {
   double number;
 } PonkoStringArg;
 
+typedef struct PonkoJointMotion {
+  enum PonkoJointMotionKind kind;
+  float min;
+  float max;
+} PonkoJointMotion;
+
+typedef struct PonkoJointDrive {
+  bool enabled;
+  float target_position;
+  float target_velocity;
+  float stiffness;
+  float damping;
+  float max_force;
+} PonkoJointDrive;
+
+typedef struct PonkoJoint2D {
+  uint64_t body_a;
+  uint64_t body_b;
+  struct PonkoTransform2D frame_a;
+  struct PonkoTransform2D frame_b;
+  bool has_frame_a;
+  bool has_frame_b;
+  struct PonkoVec2 axis;
+  struct PonkoJointMotion axes[3];
+  struct PonkoJointDrive drives[3];
+  struct PonkoJointMotion distance;
+  bool contacts_enabled;
+} PonkoJoint2D;
+
+typedef struct PonkoJoint3D {
+  uint64_t body_a;
+  uint64_t body_b;
+  struct PonkoTransform3D frame_a;
+  struct PonkoTransform3D frame_b;
+  bool has_frame_a;
+  bool has_frame_b;
+  struct PonkoVec3 axis;
+  struct PonkoJointMotion axes[6];
+  struct PonkoJointDrive drives[6];
+  struct PonkoJointMotion distance;
+  bool contacts_enabled;
+  float swing_cone;
+} PonkoJoint3D;
+
 typedef struct PonkoJoystickBinding {
   uint32_t struct_size;
   uint32_t version;
@@ -3059,32 +3103,6 @@ typedef struct PonkoCollision {
   struct PonkoEntity b;
   bool sensor;
 } PonkoCollision;
-
-typedef struct PonkoJointMotion3D {
-  enum PonkoJointMotionKind kind;
-  float min;
-  float max;
-} PonkoJointMotion3D;
-
-typedef struct PonkoJointDrive3D {
-  bool enabled;
-  float target_position;
-  float target_velocity;
-  float stiffness;
-  float damping;
-  float max_force;
-} PonkoJointDrive3D;
-
-typedef struct PonkoJoint3D {
-  uint64_t body_a;
-  uint64_t body_b;
-  struct PonkoTransform3D frame_a;
-  struct PonkoTransform3D frame_b;
-  struct PonkoJointMotion3D axes[6];
-  struct PonkoJointDrive3D drives[6];
-  bool contacts_enabled;
-  float swing_cone;
-} PonkoJoint3D;
 
 typedef struct PonkoRigidBody3D {
   uint32_t kind;
@@ -7504,6 +7522,32 @@ enum PonkoStatus ponko_ctx_despawn_recursive_later(struct PonkoCtx *ctx, uint64_
 
 enum PonkoStatus ponko_update_hierarchy(struct PonkoWorld *world);
 
+struct PonkoJoint2D ponko_joint2d_generic(uint64_t body_a, uint64_t body_b);
+
+struct PonkoJoint2D ponko_joint2d_fixed(uint64_t body_a, uint64_t body_b);
+
+struct PonkoJoint2D ponko_joint2d_hinge(uint64_t body_a, uint64_t body_b);
+
+struct PonkoJoint2D ponko_joint2d_slider(uint64_t body_a, uint64_t body_b);
+
+struct PonkoJoint2D ponko_joint2d_distance(uint64_t body_a, uint64_t body_b);
+
+struct PonkoJoint2D ponko_joint2d_rope(uint64_t body_a, uint64_t body_b, float length);
+
+struct PonkoJoint3D ponko_joint3d_generic(uint64_t body_a, uint64_t body_b);
+
+struct PonkoJoint3D ponko_joint3d_fixed(uint64_t body_a, uint64_t body_b);
+
+struct PonkoJoint3D ponko_joint3d_ball(uint64_t body_a, uint64_t body_b);
+
+struct PonkoJoint3D ponko_joint3d_hinge(uint64_t body_a, uint64_t body_b);
+
+struct PonkoJoint3D ponko_joint3d_slider(uint64_t body_a, uint64_t body_b);
+
+struct PonkoJoint3D ponko_joint3d_distance(uint64_t body_a, uint64_t body_b);
+
+struct PonkoJoint3D ponko_joint3d_rope(uint64_t body_a, uint64_t body_b, float length);
+
 enum PonkoStatus ponko_joystick_binding_defaults(struct PonkoJoystickBinding *out_binding);
 
 enum PonkoStatus ponko_force_feedback_defaults(struct PonkoForceFeedback *out_request);
@@ -8113,6 +8157,12 @@ enum PonkoStatus ponko_nav_sources_add_mesh(struct PonkoNavSources *sources_,
                                             const struct PonkoMeshData *data,
                                             struct PonkoTransform3D transform);
 
+enum PonkoStatus ponko_ctx_navmesh_rebake(struct PonkoCtx *ctx,
+                                          const struct PonkoNavSources *sources,
+                                          struct PonkoVec3 center,
+                                          struct PonkoVec3 size,
+                                          size_t *out_tiles);
+
 enum PonkoStatus ponko_ctx_navmesh_to_bytes(struct PonkoCtx *ctx,
                                             uint8_t *buffer,
                                             size_t capacity,
@@ -8412,6 +8462,8 @@ enum PonkoStatus ponko_collider_component(struct PonkoWorld *world, uint32_t *ou
 
 enum PonkoStatus ponko_character2d_component(struct PonkoWorld *world, uint32_t *out_id);
 
+enum PonkoStatus ponko_joint2d_component(struct PonkoWorld *world, uint32_t *out_id);
+
 enum PonkoStatus ponko_velocity_component(struct PonkoWorld *world, uint32_t *out_id);
 
 enum PonkoStatus ponko_game_physics(struct PonkoGame *game, struct PonkoVec2 gravity);
@@ -8448,16 +8500,6 @@ enum PonkoStatus ponko_ctx_collisions(struct PonkoCtx *ctx,
                                       bool started,
                                       const struct PonkoCollision **out_data,
                                       size_t *out_count);
-
-struct PonkoJoint3D ponko_joint3d_generic(uint64_t body_a, uint64_t body_b);
-
-struct PonkoJoint3D ponko_joint3d_fixed(uint64_t body_a, uint64_t body_b);
-
-struct PonkoJoint3D ponko_joint3d_spherical(uint64_t body_a, uint64_t body_b);
-
-struct PonkoJoint3D ponko_joint3d_revolute(uint64_t body_a, uint64_t body_b);
-
-struct PonkoJoint3D ponko_joint3d_prismatic(uint64_t body_a, uint64_t body_b);
 
 struct PonkoCollisionGroups ponko_collision_groups_all(void);
 

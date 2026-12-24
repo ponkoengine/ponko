@@ -3619,21 +3619,30 @@ static void skinned_tentacle(ponko::ctx& ctx) {
     // ANCHOR_END: animator_layers
 }
 
+static void cart_on_joints(ponko::ctx& ctx) {
+    auto world = ctx.world();
+    // ANCHOR: joints2d
+    auto cart = world.spawn(ponko::transform_at({120, 450}), ponko::dynamic_body(), ponko::rect_collider({90, 24}));
+    for (float x : {-32.0f, 32.0f}) {
+        auto wheel = world.spawn(ponko::transform_at({120 + x, 468}), ponko::dynamic_body(), ponko::circle_collider(15));
+        // 20 radians a second; the hinge holds the wheel by its middle.
+        world.spawn(ponko::with_motor(ponko::hinge_joint2d(cart, wheel), 20));
+    }
+    // ANCHOR_END: joints2d
+}
+
 static void joints_and_dominance(ponko::ctx& ctx) {
     auto world = ctx.world();
     // ANCHOR: joints
-    auto a = world.spawn(ponko::transform3d_at({0, 0, 0}), ponko::fixed_body3d(), ponko::sphere_collider(0.1f));
-    auto b = world.spawn(ponko::transform3d_at({0, -1, 0}), ponko::dynamic_body3d(), ponko::sphere_collider(0.2f));
-    auto joint = ponko::spherical_joint3d(a, b);
-    joint = ponko::with_limits(joint, ponko::joint_axis::angular_x, -0.785f, 0.785f);
-    joint.swing_cone = 0.524f;
-    joint = ponko::with_drive(joint, ponko::joint_axis::angular_x, ponko::spring_drive(0, 100, 20));
-    joint.frame_b.position = {0, 1, 0};
-    joint.contacts_enabled = false;
-    auto connection = world.spawn(joint);
-    // Despawn `connection` to detach; either body's despawn also removes the joint.
+    auto post = world.spawn(ponko::transform3d_at({0, 1, 0}), ponko::box_collider({0.1f, 2, 0.1f}));
+    auto door = world.spawn(ponko::transform3d_at({0.55f, 1, 0}), ponko::dynamic_body3d(), ponko::box_collider({1, 1.9f, 0.05f}));
+    // At the door's edge, a quarter turn each way, and a spring that closes it.
+    auto hinge = ponko::with_axis(ponko::hinge_joint3d(post, door), {0, 1, 0});
+    hinge = ponko::with_spring(ponko::with_limits(hinge, -1.57f, 1.57f), 20, 5);
+    auto joint = world.spawn(hinge, ponko::transform3d_at({0.05f, 1, 0}));
+    // Despawn `joint` and the door falls.
     // ANCHOR_END: joints
-    (void)connection;
+    (void)joint;
     // ANCHOR: dominance
     auto pusher = ponko::with_dominance(ponko::dynamic_body3d(), 1);
     auto pushed = ponko::dynamic_body3d(); // group 0
@@ -4245,6 +4254,13 @@ static void navigation_guide() {
                 ctx.bake_navmesh(sources, settings); // damaged, or from another version of Ponko
             }
             // ANCHOR_END: nav_load
+            // ANCHOR: nav_rebake
+            // The gate falls: the level as it is now, and where it changed.
+            ponko::nav_sources open;
+            open.add_mesh(ponko::mesh_data::plane(30), ponko::transform3d_at({0, 0, 0}));
+            ctx.navmesh_rebake(open, {0, 2, 0}, {4, 4, 4});
+            // ANCHOR_END: nav_rebake
+            ctx.bake_navmesh(sources, settings);
             // ANCHOR: nav_query
             start = ctx.navmesh_sample_position({-8, 1, 0}, 2).value();
             auto corners = ctx.navmesh_find_path(start, destination);
@@ -6401,6 +6417,7 @@ int main() {
     ponko::game("skinning guide", 1, 1).run_headless(0, skinned_tentacle);
     ponko::game("morph guide", 1, 1).run_headless(0, morphed_sheet);
     ponko::game("joint guide", 1, 1).physics3d({0, 0, 0}).run_headless(5, joints_and_dominance);
+    ponko::game("2D joint guide", 1, 1).physics({0, 980}).run_headless(5, cart_on_joints);
     ponko::game("ragdoll guide", 1, 1).physics3d({0, -9.81f, 0}).run_headless(5, ragdoll);
     ponko::game("contacts guide", 1, 1).physics3d({0, -9.81f, 0}).run_headless(5, contacts);
     ponko::game("light guide", 64, 64).run_headless(0, punctual_lights);

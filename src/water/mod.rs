@@ -369,7 +369,6 @@ fn quantize(v: Vec2, max: f32) -> Vec2 {
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-#[non_exhaustive]
 pub struct WaterGlint {
     /// How strong the glint is: 1 is the default look, 0 removes it, a
     /// lower value softens it. Not negative (a negative value is 0, one
@@ -510,7 +509,6 @@ fn strength(v: f32) -> f32 {
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-#[non_exhaustive]
 pub struct LowSunGlint {
     /// The sun's elevation, in degrees above the horizon, below which the
     /// glint starts to change (held between 0 and 90; 0 or one that isn't
@@ -574,7 +572,6 @@ impl LowSunGlint {
 /// ```
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-#[non_exhaustive]
 pub struct WaterDesc {
     /// The rest height of the surface, in metres.
     pub level: f32,

@@ -88,6 +88,23 @@ fn relay_over_the_byte_rate_is_dropped() {
 }
 
 #[test]
+fn a_message_to_everyone_counts_for_each_who_gets_it() {
+    let mut l = limits();
+    l.relay_burst_bytes = 1000.0;
+    l.relay_bytes_per_second = 1.0;
+    let mut lobby = Lobby::new(4, l);
+    let room = lobby.create(0, 4);
+    lobby.join(&[1, 2, 3], &room.code);
+    (1..4).for_each(|i| drop(lobby.take(i)));
+    for _ in 0..3 {
+        lobby.clients[0].relay(None, Lane::Reliable, &[7; 150]).unwrap();
+    }
+    lobby.steps(5);
+    // 450 bytes each time: twice, and the third is over the 1000.
+    assert_eq!([1, 2, 3].map(|i| lobby.take(i).len()), [2; 3]);
+}
+
+#[test]
 fn connections_over_the_per_address_cap_are_refused_and_closed() {
     let mut l = limits();
     l.address_key = AddressKey::Ip;
@@ -317,10 +334,7 @@ fn default_limits_are_the_documented_ones() {
     assert_eq!(l.address_key, AddressKey::Ip);
     assert_eq!(l.connections_per_address, 16);
     assert_eq!((l.requests_per_second, l.request_burst), (10.0, 20.0));
-    assert_eq!(
-        (l.relay_bytes_per_second, l.relay_burst_bytes),
-        (1_310_720.0, 2_621_440.0)
-    );
+    assert_eq!((l.relay_bytes_per_second, l.relay_burst_bytes), (262_144.0, 524_288.0));
     assert_eq!((l.max_request_bytes, l.max_relay_bytes), (1024, 4096));
     assert_eq!((l.max_room_size, l.max_meta_bytes, l.max_rooms), (16, 256, 10_000));
     assert_eq!(l.idle_timeout, Duration::from_secs(60));
@@ -332,6 +346,8 @@ fn default_limits_are_the_documented_ones() {
 /// how many it told the host of.
 fn host_a_full_game(clients: usize, seconds: usize) -> (u64, u64) {
     let mut limits = limits();
+    limits.relay_bytes_per_second = 1024.0 * 1024.0;
+    limits.relay_burst_bytes = 2048.0 * 1024.0;
     limits.max_room_size = 64;
     let mut lobby = Lobby::new(clients + 1, limits);
     let room = lobby.create(0, clients as u16 + 1);
@@ -353,7 +369,7 @@ fn host_a_full_game(clients: usize, seconds: usize) -> (u64, u64) {
 }
 
 #[test]
-fn the_defaults_carry_a_full_budget_to_each_of_15_clients() {
+fn a_mebibyte_a_second_carries_a_full_budget_to_each_of_15_clients() {
     assert_eq!(host_a_full_game(15, 6), (0, 0));
 }
 

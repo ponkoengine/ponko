@@ -1,6 +1,8 @@
 #![doc = include_str!("../README.md")]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![warn(missing_docs)]
+// The docs of hidden modules are for who works on them.
+#![allow(rustdoc::private_intra_doc_links)]
 // Without a window nothing draws; what a scene is made of stays.
 #![cfg_attr(not(feature = "window"), allow(dead_code))]
 // Much is public only for the engine's own files, which ask for no more.

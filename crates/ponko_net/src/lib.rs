@@ -14,6 +14,7 @@ mod link;
 pub mod lobby;
 mod lockstep;
 mod messages;
+mod nearby;
 pub mod parts;
 mod prediction;
 mod quality;
@@ -96,7 +97,12 @@ pub mod internal {
     pub use crate::engine::{Engine, HashParts, Pending, Work, WorldCopy};
     pub use crate::identity::{Identity, PROOF, PlayerKey, World, player_key};
     pub use crate::join::{Arrival, Payload};
+    #[cfg(feature = "lobby")]
+    pub use crate::lobby::in_a_browser as lobby_in_a_browser;
     pub use crate::messages::{Estate, HostEnd, NextHost, is_near, one_line, secret};
+    pub mod nearby {
+        pub use crate::nearby::{Finder, Host, Offer, game_number};
+    }
     pub use crate::snapshots::turn;
 }
 

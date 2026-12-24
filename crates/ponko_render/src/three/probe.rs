@@ -7,7 +7,7 @@ use crate::texture::Texture;
 use glam::Vec3;
 use ponko_ecs::{Component, Entity};
 
-/// A local environment at an entity's [`Transform3D::position`].
+/// A local environment at an entity's `Transform3D::position`.
 ///
 /// Rotation and scale are ignored. Four baked environments can be resident;
 /// zero content falls back to sky lighting. Capture excludes transparent
@@ -143,7 +143,7 @@ pub enum ProbeRefresh {
 /// are in use) stays on the sky. Each refreshing probe keeps a 2.5 MiB copy
 /// of its maps on the GPU.
 /// `Graphics::bake_reflection_probe` and
-/// [`load_reflection_probe`](Graphics::load_reflection_probe) still replace
+/// `load_reflection_probe` still replace
 /// the content at once, cancelling a refresh in progress.
 ///
 /// ```

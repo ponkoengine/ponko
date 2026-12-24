@@ -178,7 +178,7 @@ impl Graphics {
         #[cfg(feature = "compressed-textures")]
         if !blocks.is_empty() {
             if images.is_empty()
-                && let Some(array) = self.compressed_array(paths, &mut blocks, kind)?
+                && let Some(array) = self.compressed_array(&mut blocks, kind)?
             {
                 return Ok(array);
             }
@@ -221,16 +221,12 @@ impl Graphics {
         self.try_create_texture_array(width, height, &layers, kind)
     }
 
-    /// Whether this game made `array`, as it is, and hasn't freed it (for
-    /// the C API, which takes ids and sizes): [`Ctx::is_live`](crate::ctx::Ctx::is_live), with the
-    /// size checked too.
     /// A texture array of block-compressed layers, if they share one
     /// size, format and color space; `None` to load them as RGBA8 instead.
     /// The array's `kind` decides sRGB decoding, as for RGBA8 arrays.
     #[cfg(feature = "compressed-textures")]
     fn compressed_array(
         &mut self,
-        paths: &[&str],
         layers: &mut [(usize, crate::compressed::CompressedImage)],
         kind: TextureKind,
     ) -> Result<Option<TextureArray>, crate::error::Error> {

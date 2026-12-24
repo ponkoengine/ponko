@@ -20,7 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "crates" / "ponko_render" / "src"
-FEATURES = "3d,physics,physics3d,navmesh,video,compressed-textures"
+FEATURES = "3d,physics,physics3d,navmesh,video,compressed-textures,mesh-simplify"
 DOC = re.compile(r"^\s*//[/!] ?(.*)$")
 FENCE = re.compile(r"^\s*```(.*)$")
 RUST = {"", "rust", "no_run", "should_panic", "compile_fail", "ignore"}

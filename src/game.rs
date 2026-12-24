@@ -406,7 +406,7 @@ fn builtin_id(name: &str) -> Option<(SystemId, &'static str)> {
 ///
 /// let world = Game::new("Counter", 320, 240)
 ///     .setup(|ctx| { ctx.world.insert_resource(0_u32); })
-///     .sim_system(|ctx| *ctx.world.resource_mut::<u32>() += 1)
+///     .sim_system(|ctx: &mut Ctx| *ctx.world.resource_mut::<u32>() += 1)
 ///     .run_headless(3);
 /// assert_eq!(*world.resource::<u32>(), 3);
 /// ```
@@ -470,6 +470,8 @@ pub struct Game {
     #[cfg(feature = "3d")]
     graphics_quality: Option<crate::render::GraphicsQuality>,
     fullscreen: bool,
+    /// The device it is played as.
+    device: Option<crate::device::Device>,
     /// From `player_settings`: the game's own part, until it starts.
     player_part: Option<crate::settings::OwnPart>,
     /// From `restore_window_settings`: open the first window with `window.json`.
@@ -1197,6 +1199,7 @@ impl Game {
             #[cfg(feature = "3d")]
             graphics_quality: None,
             fullscreen: false,
+            device: None,
             player_part: None,
             restore_window: false,
             first_window: None,
@@ -1741,7 +1744,7 @@ impl Game {
     /// let world = Game::new("t", 1, 1)
     ///     .setup(setup)
     ///     .setup(|ctx| *ctx.world.resource_mut::<u32>() += 1) // runs after the first
-    ///     .sim_system(|ctx| *ctx.world.resource_mut::<u32>() *= 10)
+    ///     .sim_system(|ctx: &mut Ctx| *ctx.world.resource_mut::<u32>() *= 10)
     ///     .run_headless(1);
     /// assert_eq!(*world.resource::<u32>(), 20);
     /// ```
@@ -2085,9 +2088,12 @@ impl Game {
 
     /// The lobby server that gives games a code to join with
     /// ([`HostOptions::code`](crate::net::HostOptions::code),
-    /// [`ctx.net.join`](crate::net::Networking::join)): its address, or a
-    /// `ws://` or `wss://` URL for a game that also runs in browsers. The
-    /// environment variable `PONKO_LOBBY` names another one, for a test on
+    /// [`ctx.net.join`](crate::net::Networking::join)): its address. A browser
+    /// can't use that port, so there the same game asks the one after it
+    /// (`ws://play.example.com:7701`), and from a page on `https`
+    /// `wss://play.example.com`, where a proxy stands in front of the server.
+    /// Give a `ws://` or `wss://` URL if yours is somewhere else. The
+    /// environment variable `PONKO_LOBBY` names another server, for a test on
     /// your own machine. Needs the `lobby` feature.
     ///
     /// ```
@@ -2288,7 +2294,7 @@ impl Game {
     ///         assert_eq!(ctx.state::<Screen>(), &Screen::Paused);
     ///         *ctx.world.resource_mut::<u32>() += 1;
     ///     })
-    ///     .sim_system(|ctx| match ctx.time.sim_tick() {
+    ///     .sim_system(|ctx: &mut Ctx| match ctx.time.sim_tick() {
     ///         0 => ctx.push_state(Screen::Paused),
     ///         1 => ctx.pop_state::<Screen>(),
     ///         _ => {}
@@ -2324,7 +2330,7 @@ impl Game {
     /// let world = Game::new("t", 1, 1)
     ///     .state(Screen::Playing)
     ///     .pause_in(Screen::Paused)
-    ///     .sim_system(|ctx| {
+    ///     .sim_system(|ctx: &mut Ctx| {
     ///         *ctx.world.resource_mut::<u32>() += 1;
     ///         if ctx.time.sim_tick() == 2 {
     ///             ctx.push_state(Screen::Paused);
@@ -2410,7 +2416,7 @@ impl Game {
     ///         ctx.ui.button(menu, "Resume").closes_screen();
     ///         menu
     ///     })
-    ///     .sim_system(|ctx| {
+    ///     .sim_system(|ctx: &mut Ctx| {
     ///         let menu = ctx.ui.find("pause.menu");
     ///         match ctx.time.sim_tick() {
     ///             0 => ctx.push_state(Screen::Paused),
@@ -2528,6 +2534,7 @@ impl Game {
         if let Some(messages) = self.messages.take() {
             ctx.net.messages = Some(messages);
         }
+        ctx.net.nearby.name(self.app_id.as_deref().unwrap_or(&self.title));
         ctx.net.session.lobby_addr = std::env::var("PONKO_LOBBY").ok().or_else(|| self.lobby.take());
         // A tool for whoever makes the game: a released one ignores it.
         #[cfg(debug_assertions)]
@@ -2551,20 +2558,21 @@ impl Game {
     /// Put game logic here so it behaves the same at any frame rate.
     ///
     /// Systems run in `Phase::AfterPhysics`, in registration order: this is
-    /// [`add`](Self::add)`(Phase::AfterPhysics, system)`. Use `add` for
-    /// another phase, or to give the system a name, an interval or a
-    /// declaration.
+    /// [`add`](Self::add)`(Phase::AfterPhysics, system)` and takes the same,
+    /// options included: `.sim_system(grow.every(30))`. Use `add` for
+    /// another phase.
     ///
     /// ```
     /// use ponko::prelude::*;
     ///
     /// let world = Game::new("Sim", 800, 600)
-    ///     .sim_system(|ctx| *ctx.world.resource_mut::<u32>() += 1)
-    ///     .sim_system(|ctx| *ctx.world.resource_mut::<u32>() *= 2)
+    ///     .sim_system(|ctx: &mut Ctx| *ctx.world.resource_mut::<u32>() += 1)
+    ///     .sim_system(|ctx: &mut Ctx| *ctx.world.resource_mut::<u32>() *= 2)
     ///     .run_headless_with(1, |ctx| { ctx.world.insert_resource(0_u32); });
     /// assert_eq!(*world.resource::<u32>(), 2);
     /// ```
-    pub fn sim_system<F: FnMut(&mut Ctx) + 'static>(self, system: F) -> Self {
+    #[track_caller]
+    pub fn sim_system<T>(self, system: impl IntoSystem<T>) -> Self {
         self.add(Phase::AfterPhysics, system)
     }
 
@@ -2737,7 +2745,8 @@ impl Game {
 
     /// Adds a frame system: it runs once per rendered frame, after the
     /// simulation systems. Use it for input, camera and drawing. This is
-    /// [`add`](Self::add)`(Phase::Frame, system)`. In headless runs, enable
+    /// [`add`](Self::add)`(Phase::Frame, system)` and takes the same,
+    /// options included: `.system(menu.run_if(..))`. In headless runs, enable
     /// [`headless_frames`](Self::headless_frames) to run frame systems too.
     ///
     /// ```
@@ -2745,11 +2754,12 @@ impl Game {
     ///
     /// let world = Game::new("Frames", 800, 600)
     ///     .headless_frames(true)
-    ///     .system(|ctx| *ctx.world.resource_mut::<u32>() += 1)
+    ///     .system(|ctx: &mut Ctx| *ctx.world.resource_mut::<u32>() += 1)
     ///     .run_headless_with(2, |ctx| { ctx.world.insert_resource(0_u32); });
     /// assert_eq!(*world.resource::<u32>(), 2);
     /// ```
-    pub fn system<F: FnMut(&mut Ctx) + 'static>(self, system: F) -> Self {
+    #[track_caller]
+    pub fn system<T>(self, system: impl IntoSystem<T>) -> Self {
         self.add(Phase::Frame, system)
     }
 
@@ -3381,8 +3391,18 @@ impl Game {
     /// the same way in both.
     fn build_ctx(&mut self, headless: bool) -> Box<Ctx> {
         let fixed_dt = Clock::new(self.fixed_hz).fixed_dt();
+        self.device = crate::device::asked().or(self.device);
+        let device = self.device;
+        if let Some(device) = device {
+            (self.width, self.height) = (device.width as u32, device.height as u32);
+            self.fullscreen = false;
+            self.restore_window = false;
+        }
         let mut ctx = Ctx::boxed(fixed_dt, Vec2::new(self.width as f32, self.height as f32));
         ctx.seed = self.seed;
+        if let Some(device) = device {
+            ctx.play_as(device);
+        }
         ctx.gfx.hdr_output = self.hdr_output;
         #[cfg(feature = "3d")]
         if let Some(quality) = self.graphics_quality {
@@ -3568,7 +3588,7 @@ impl Game {
     /// fn roll(seed: u64) -> f32 {
     ///     let world = Game::new("Dice", 1, 1)
     ///         .seed(seed)
-    ///         .sim_system(|ctx| {
+    ///         .sim_system(|ctx: &mut Ctx| {
     ///             let roll = ctx.random().stream(0).f32();
     ///             ctx.world.insert_resource(roll);
     ///         })
@@ -3627,6 +3647,26 @@ impl Game {
     /// ```
     pub fn max_sim_time_per_frame(mut self, time: Duration) -> Self {
         self.max_sim_time = time;
+        self
+    }
+
+    /// Plays the game as on another device: its screen, its safe area and its
+    /// input, whatever this machine has. The game says what a player there
+    /// would stumble over: letters too small to read, buttons that a
+    /// controller doesn't reach, things under a phone's camera. For a test,
+    /// or a game for one device; `PONKO_DEVICE=steam-deck` does it to any
+    /// game without a change (`phone`, `phone-upright`, `tablet`,
+    /// `television`), and wins over this.
+    ///
+    /// ```
+    /// use ponko::device::Device;
+    /// use ponko::prelude::*;
+    /// Game::new("Shop", 1920, 1080)
+    ///     .device(Device::PHONE)
+    ///     .run_headless_with(1, |ctx| assert_eq!(ctx.window.safe_area().min.x, 47.0));
+    /// ```
+    pub fn device(mut self, device: crate::device::Device) -> Self {
+        self.device = Some(device);
         self
     }
 
@@ -3860,6 +3900,10 @@ impl Game {
         headless: bool,
     ) -> crate::window::WindowSettings {
         let defaults = self.default_window_settings();
+        // Neither the player nor the game decides the size of another device.
+        if self.device.is_some() {
+            return defaults;
+        }
         let title = defaults.title.clone();
         let settings = if self.player_part.is_some() && (!headless || self.own_folder()) {
             let saved = crate::settings::Settings::window_over(storage, &defaults);
@@ -4386,7 +4430,7 @@ impl Game {
     /// use ponko::prelude::*;
     /// let world = Game::new("t", 1, 1)
     ///     .setup(|ctx| ctx.world.insert_resource(0_u64))
-    ///     .sim_system(|ctx| *ctx.world.resource_mut::<u64>() += 1)
+    ///     .sim_system(|ctx: &mut Ctx| *ctx.world.resource_mut::<u64>() += 1)
     ///     .run_headless(10);
     /// assert_eq!(*world.resource::<u64>(), 10);
     /// ```
@@ -5242,7 +5286,7 @@ mod tests {
         let entity = ctx.world.spawn((skeleton, animator));
         // Keeps the built-in animator system; it has nothing to draw.
         let mut game = Game::new("t", 1, 1)
-            .system(move |ctx| ctx.world.get_mut::<Skeleton>(entity).unwrap().pose[0].position.x = 7.0)
+            .system(move |ctx: &mut Ctx| ctx.world.get_mut::<Skeleton>(entity).unwrap().pose[0].position.x = 7.0)
             .add(Phase::Animate, move |ctx: &mut Ctx| {
                 // Before the built-in animators, although it was added after them.
                 assert_eq!(ctx.world.get::<Skeleton>(entity).unwrap().pose[0].position.x, 7.0);
@@ -5325,7 +5369,7 @@ mod tests {
             .add(Phase::Late, |ctx: &mut Ctx| log(ctx, "late"))
             .add(Phase::Animate, |ctx: &mut Ctx| log(ctx, "animate"))
             .add(Phase::Frame, |ctx: &mut Ctx| log(ctx, "frame1"))
-            .system(|ctx| log(ctx, "frame2"))
+            .system(|ctx: &mut Ctx| log(ctx, "frame2"))
             .add(Phase::SimLast, |ctx: &mut Ctx| log(ctx, "sim_last"))
             .add(Phase::AfterPhysics, |ctx: &mut Ctx| log(ctx, "after"))
             .add(Phase::Physics, |ctx: &mut Ctx| log(ctx, "physics"))

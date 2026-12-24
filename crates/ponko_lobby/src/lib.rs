@@ -100,7 +100,6 @@ pub enum AddressKey {
 /// limits.idle_timeout = Duration::from_secs(30);
 /// ```
 #[derive(Clone, Debug)]
-#[non_exhaustive]
 pub struct LobbyLimits {
     /// What counts as one address (default [`AddressKey::Ip`]).
     pub address_key: AddressKey,
@@ -125,11 +124,13 @@ pub struct LobbyLimits {
     /// [`LobbyError::RateLimited`].
     pub request_burst: f64,
     /// Relayed payload bytes per second per address, on average (default
-    /// 1.25 MiB: a host with 15 clients, each at replication's default
-    /// budget of 64 KiB a second). Over it, relay messages are dropped and
+    /// 256 KiB). A message to everyone in the room counts once for each of
+    /// them. A replication host knows the limit and shares it between its
+    /// clients; 1 MiB gives 15 of them their whole default budget of 64 KiB.
+    /// Over it, relay messages are dropped and
     /// the sender gets a [`LobbyEvent::RelayLimited`](ponko::net::lobby::LobbyEvent::RelayLimited).
     pub relay_bytes_per_second: f64,
-    /// Relayed bytes an address may send at once (default 2.5 MiB).
+    /// Relayed bytes an address may send at once (default 512 KiB).
     pub relay_burst_bytes: f64,
     /// The largest request, in bytes (default 1 KiB); larger ones are
     /// refused with [`LobbyError::TooLarge`].
@@ -167,8 +168,8 @@ impl Default for LobbyLimits {
             connections_per_address: 16,
             requests_per_second: 10.0,
             request_burst: 20.0,
-            relay_bytes_per_second: 1280.0 * 1024.0,
-            relay_burst_bytes: 2560.0 * 1024.0,
+            relay_bytes_per_second: 256.0 * 1024.0,
+            relay_burst_bytes: 512.0 * 1024.0,
             max_request_bytes: 1024,
             max_relay_bytes: 4096,
             max_room_size: 16,
@@ -851,8 +852,15 @@ impl LobbyServer {
         let Some(address) = self.addresses.get_mut(&addr) else {
             return;
         };
+        // What the server sends for it, so a message to everyone counts for each.
+        let everyone = to == protocol::EVERYONE;
+        let copies = if everyone {
+            room.info.members.len().max(2) - 1
+        } else {
+            1
+        };
         if !address.relay.take(
-            payload.len() as f64,
+            (payload.len() * copies) as f64,
             limits.relay_bytes_per_second,
             limits.relay_burst_bytes,
             self.now,
@@ -870,7 +878,6 @@ impl LobbyServer {
         }
         room.last_active = self.now;
         protocol::encode_relay(member.to_bits(), payload, &mut self.scratch);
-        let everyone = to == protocol::EVERYONE;
         if !everyone && (to == member.to_bits() || !room.info.members.contains(&MemberId::from_bits(to))) {
             self.stats.relay_dropped += 1;
             return;

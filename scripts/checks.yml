@@ -1477,8 +1477,9 @@ jobs:
           web/build.sh web_lifecycle
           web/build.sh lockstep
           cargo build --example lockstep
-          web/build.sh net_arena
-          cargo build --example net_arena
+          web/build.sh --features lobby net_arena
+          cargo build --features lobby --example net_arena
+          cargo build -p ponko_lobby --bin ponko-lobby
       # Each browser step has its own deadline (a few minutes per run; a run
       # takes seconds), on top of the runner's own (a deadline on every
       # browser call and --run-timeout per run, failing as "browser-hang"
@@ -1658,7 +1659,9 @@ jobs:
       - name: Chromium, replication (a tab joins a native dedicated server and sees entities move)
         timeout-minutes: 5
         if: ${{ !cancelled() }}
-        run: node web/smoke/replication.mjs --browser chromium
+        run: |
+          node web/smoke/replication.mjs --browser chromium
+          node web/smoke/replication.mjs --browser chromium --code --out target/web-smoke/replication-code
       # WebGPU: the headless shell, then the full browser's new headless mode
       # with software Vulkan (a WebGPU canvas is presented through its
       # compositor). Each passes only if it draws or is reported unsupported.

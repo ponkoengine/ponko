@@ -1,5 +1,5 @@
 //! The 3D text the renderer draws: glyph quads, laid out by
-//! [`text3d`](super::text3d).
+//! `text3d`.
 
 use crate::texture::Texture;
 

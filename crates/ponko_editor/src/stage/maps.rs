@@ -64,7 +64,8 @@ pub fn as_tile(gid: u32, firsts: &[u32]) -> Option<LevelTile> {
     let mut tile = LevelTile::new(set as u16, number - firsts[set]);
     tile.flip = bit(cells::FLIP_X, TileMap::FLIP_X)
         | bit(cells::FLIP_Y, TileMap::FLIP_Y)
-        | bit(cells::FLIP_D, TileMap::FLIP_DIAGONAL);
+        | bit(cells::FLIP_D, TileMap::FLIP_DIAGONAL)
+        | bit(cells::TURN_120, TileMap::TURN_120);
     Some(tile)
 }
 
@@ -150,7 +151,8 @@ impl Stage {
         let shown = self.maps.shown.get(&id)?;
         let map = maps::get(&shown.file).ok()?;
         let [lo, hi] = map.bounds()?;
-        let tile = map.tile();
+        let lay = map.lay();
+        let tile = lay.cell;
         let size = ((hi - lo) / tile).ceil().as_ivec2().max(IVec2::ONE);
         // A huge one is looked at in larger steps.
         let step = (size.max_element() / CELLS + 1).max(1);
@@ -161,6 +163,17 @@ impl Stage {
         let mut seen = RgbaImage::new((small.x * dots) as u32, (small.y * dots) as u32);
         for layer in map.layers() {
             let Some(grid) = map.grids.get(&layer.id) else { continue };
+            if !lay.shape.is_square() {
+                // Each dot by itself: those of a cell aren't a box.
+                let dot = (hi - lo) / vec2(seen.width() as f32, seen.height() as f32);
+                for (x, y, pixel) in seen.enumerate_pixels_mut() {
+                    let at = lo + (vec2(x as f32, y as f32) + 0.5) * dot - layer.offset;
+                    if grid.get(lay.cell_at(at)) != 0 {
+                        *pixel = Rgba([255; 4]);
+                    }
+                }
+                continue;
+            }
             for (cell, _) in grid.tiles() {
                 let at = ((cell.as_vec2() * tile + layer.offset - lo) / tile + 0.01)
                     .floor()
@@ -213,7 +226,8 @@ impl Stage {
         let shown = self.maps.shown.get(&id)?;
         let from = self.spot(id)?.flat?.position;
         let map = maps::get(&shown.file).ok()?;
-        let tile = map.tile();
+        let lay = map.lay();
+        let tile = lay.cell;
         let layers = map.layers();
         let near = layers
             .iter()
@@ -221,6 +235,15 @@ impl Stage {
             .filter_map(|layer| {
                 let grid = map.grids.get(&layer.id)?;
                 let origin = from + layer.offset;
+                if !lay.shape.is_square() {
+                    let cell = lay.cell_at(at - origin);
+                    let around = lay.shape.neighbours(cell).chain([cell]);
+                    let corners = around
+                        .filter(|cell| grid.get(*cell) != 0)
+                        .flat_map(|cell| lay.outline(cell));
+                    let near = corners.map(|corner| origin + corner);
+                    return near.min_by(|a, b| a.distance(at).total_cmp(&b.distance(at)));
+                }
                 let corner = ((at - origin) / tile).round();
                 let first = corner.as_ivec2() - 1;
                 let there = cells::area(first, first + 1).any(|cell| grid.get(cell) != 0);

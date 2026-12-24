@@ -1192,13 +1192,14 @@ impl Plugin for Presentation {
 /// It stays in front of the walls between them, and comes round behind the
 /// warden (its `CameraTarget`) some time after the player last turned it.
 pub fn chase_camera() -> ThirdPersonCamera {
-    let mut chase = ThirdPersonCamera::default();
-    chase.height = 1.4;
-    chase.distance = 6.0; // inside the walls when the warden starts at one
-    chase.pitch = -0.28; // looking down a little
-    chase.follow_smoothing = 0.07;
-    chase.behind = Some(Behind::default());
-    chase
+    ThirdPersonCamera {
+        height: 1.4,
+        distance: 6.0, // inside the walls when the warden starts at one
+        pitch: -0.28,  // looking down a little
+        follow_smoothing: 0.07,
+        behind: Some(Behind::default()),
+        ..default()
+    }
 }
 
 /// The camera circling the grove on the title. Not a rig resource of its
@@ -1472,6 +1473,13 @@ pub fn update_screens(ctx: &mut Ctx) {
     let records = ctx.world.resource::<Records>().clone();
     let settings = *ctx.world.resource::<Settings>();
     let quality = quality_name(ctx);
+    // The key or button of what the player holds; a finger has its own button.
+    let pulse_with = ctx.input.action_glyphs(ctx.world.resource::<Act>().pulse);
+    let pulse_ready = if ctx.input.touch_controls_shown() || pulse_with.is_empty() {
+        "Pulse ready".to_string()
+    } else {
+        format!("Pulse ready ({pulse_with})")
+    };
     let ui = &mut ctx.ui;
     ui.set_text(ids.health, format!("Health {} / {MAX_HEALTH}", run.health));
     ui.set_text(
@@ -1483,7 +1491,7 @@ pub fn update_screens(ctx: &mut Ctx) {
         if cooldown > 0.0 {
             format!("Pulse in {cooldown:.1} s")
         } else {
-            "Pulse ready (F)".to_string()
+            pulse_ready
         },
     );
     ui.set_enabled(ids.continue_game, has_save);

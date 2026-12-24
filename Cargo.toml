@@ -56,7 +56,7 @@ ponko_render = { path = "crates/ponko_render", version = "0.2.0" }
 siphasher = "1.0.4"
 ponko_aseprite = { path = "crates/ponko_aseprite", version = "0.2.0", optional = true }
 taffy = { version = "0.15.1", default-features = false, features = ["std", "taffy_tree", "flexbox", "grid", "content_size"] }
-navmesh-rs = { version = "0.2.6", optional = true, default-features = false, features = ["std", "libm", "recast", "detour", "crowd", "tilecache", "polyref64"] }
+navmesh-rs = { version = "0.2.6", optional = true, default-features = false, features = ["std", "libm", "recast", "detour", "crowd", "tilecache", "polyref64", "parallel"] }
 # Obstacle turns use the same platform-independent sin/cos as the navmesh backend.
 libm = { version = "0.2.16", optional = true }
 renet = "2.0.0"
@@ -191,10 +191,10 @@ rav1d = { package = "re_rav1d", version = "0.1.3", optional = true, default-feat
 # every other compressed texture and reports UASTC files as unsupported.
 basis-universal = { version = "0.3.1", optional = true }
 # meshoptimizer's decoder for glTF files with compressed geometry (feature
-# `gltf-meshopt`, `EXT_meshopt_compression`) and its simplifier (feature
-# `mesh-simplify`, `MeshData::simplified`): the C++ library, built with
+# `gltf-meshopt`, `EXT_meshopt_compression`): the C++ library, built with
 # the system's C++ compiler. Not on the web, like `basis-universal`: a web
 # build loads such files only when they carry uncompressed fallback data.
+# Its simplifier (feature `mesh-simplify`) is in `ponko_render`.
 meshopt = { version = "0.7.0", optional = true }
 
 # The system's fonts by family name and coverage (feature `system-fonts`):
@@ -559,7 +559,7 @@ gltf-meshopt = ["3d", "dep:meshopt"]
 # `gltf-meshopt` builds). Desktop and native only, like `gltf-meshopt`: on
 # the web the functions aren't there, and games load the levels
 # `ponko cook` made (`Graphics::load_mesh_levels`, no feature needed).
-mesh-simplify = ["3d", "dep:meshopt"]
+mesh-simplify = ["3d", "ponko_render/mesh-simplify"]
 # Video playback (`ponko::video::Video`): WebM files with AV1 pictures and
 # Vorbis sound into a texture, the sound through the mixer. Decoded by
 # rav1d on the desktop (converted to RGBA on the GPU), by the browser's own
@@ -591,6 +591,10 @@ required-features = ["gamepad-sdl"]
 
 [[example]]
 name = "physics"
+required-features = ["physics"]
+
+[[example]]
+name = "joints2d"
 required-features = ["physics"]
 
 [[example]]
@@ -647,6 +651,10 @@ required-features = ["3d"]
 
 [[example]]
 name = "terrain"
+required-features = ["3d"]
+
+[[example]]
+name = "builder"
 required-features = ["3d"]
 
 [[example]]

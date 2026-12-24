@@ -21,6 +21,7 @@ A game built on [replication](replication.md) doesn't need to touch the client
 at all: with the server's address in `Game::lobby`,
 `ctx.net.host(HostOptions::new().code())` opens a room and `ctx.net.join(code, name)`
 enters it ([A code instead of an address](replication.md#a-code-instead-of-an-address)).
+Browsers enter with the same codes: run the server with `LOBBY_WEB`, as below.
 The rest of this page is for running the server, and for games that want
 matchmaking or rooms of their own.
 
@@ -43,7 +44,7 @@ LOBBY_WEB=0.0.0.0:7701 cargo run -p ponko_lobby   # and browsers on ws://
 | `LOBBY_STUN` | empty: off | Answers STUN requests on this UDP address (usually `0.0.0.0:3478`), for [WebRTC peers](webrtc.md#stun-turn-and-nats) |
 | `LOBBY_TRUSTED_PROXIES` | empty: none | Reverse proxies in front of `LOBBY_WEB` (addresses or ranges, such as `127.0.0.1,10.0.0.0/8`) whose `X-Forwarded-For` header the server believes, so browsers' limits count per player (see [Behind a proxy](#behind-a-proxy)) |
 | `LOBBY_MAX_CLIENTS` | 1024 | Clients the UDP endpoint takes |
-| `LOBBY_RELAY_KIB` | 1280 | KiB a second one address may send through the relay, and twice that at once ([how much a game needs](#game-sessions-through-the-relay)) |
+| `LOBBY_RELAY_KIB` | 256 | KiB a second one address may send through the relay, and twice that at once ([how much a game needs](#game-sessions-through-the-relay)) |
 | `LOBBY_ADDRESS_CONNECTIONS` | 16 | Connections one address may hold; players behind the same router count together |
 | `LOBBY_ROOM_SIZE` | 16 | Members in the largest room |
 | `LOBBY_IDLE_SECS` | 60 | Closes a connection that is in no room and no queue for this long |
@@ -224,9 +225,9 @@ as over UDP. What that costs:
   (10 ms at `LOBBY_HZ=100`). Give a lockstep session a larger
   `input_delay` than on a local network.
 - **The relay budget**: session traffic counts towards the sender's relay
-  limit, 1.25 MiB a second per address by default (`LOBBY_RELAY_KIB`). The
-  host sends to everyone, so nearly all of it is the host's. With
-  replication that is
+  limit, 256 KiB a second per address by default (`LOBBY_RELAY_KIB`). The
+  host sends to everyone, so nearly all of it is the host's, and a message to
+  everyone counts once for each of them. With replication a host would like
 
   `clients × (budget + about 3 KiB)` a second:
 
@@ -238,7 +239,8 @@ as over UDP. What that costs:
 
   A replication host knows the server's limit and shares it: with more
   clients than it carries, each gets a smaller budget and nothing is
-  dropped. A lockstep host sends every input to every member: small, unless
+  dropped. Things far away are then sent less often. For larger rooms at the
+  full budget, set `LOBBY_RELAY_KIB=1024`. A lockstep host sends every input to every member: small, unless
   the inputs are large. Whoever sends too much anyway gets a
   `LobbyEvent::RelayLimited` with how much was dropped, and
   `LobbyClient::relay_dropped()` adds it up. For the server's own line, add
@@ -299,7 +301,7 @@ Every limit is a field of `LobbyLimits`; each one has a test in
 | Limit | Default | Over it |
 |---|---|---|
 | Requests per address (create, join, leave, queue, ...) | 10 a second, bursts of 20 | Refused with `RateLimited` (told at most once a second) |
-| Relay bytes per address (`LOBBY_RELAY_KIB`) | 1.25 MiB a second, bursts of 2.5 MiB | Dropped (counted in `relay_dropped`), and the sender told `RelayLimited` at most once a second |
+| Relay bytes per address (`LOBBY_RELAY_KIB`) | 256 KiB a second, bursts of 512 KiB; a message to everyone counts for each | Dropped (counted in `relay_dropped`), and the sender told `RelayLimited` at most once a second |
 | Connections per address (`LOBBY_ADDRESS_CONNECTIONS`) | 16 | Refused with `TooManyConnections`, then closed |
 | Request size | 1 KiB | Refused with `TooLarge` |
 | Relay payload | 4 KiB (the client checks it too) | Dropped |

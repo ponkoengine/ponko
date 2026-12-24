@@ -125,6 +125,9 @@ pub fn ui(ui: &mut Ui, editor: &mut Editor, name: &str, response: &Response, rec
             show_menu(ui, editor, kind);
             if kind == Kind::Solid {
                 look_menu(ui, editor);
+                let inside = editor.workspace.options.inside;
+                widgets::command_button(ui, editor, "view.inside", inside)
+                    .on_hover_text("Without the ceilings and walls that are before them");
             }
             language_menu(ui, editor);
             line(ui);
@@ -162,6 +165,7 @@ pub fn ui(ui: &mut Ui, editor: &mut Editor, name: &str, response: &Response, rec
         let top = if beside { left.bottom() } else { under };
         under = under.max(way(ui, editor, &level, row(top + space::S)).bottom());
     }
+    ui.data_mut(|data| data.insert_temp(under_bars(), under));
     let free = Rect::from_min_max(egui::pos2(inner.left(), under), inner.max);
     questions(ui, editor, &mut level, free);
     status(ui, editor, &level, response, rect);
@@ -170,6 +174,11 @@ pub fn ui(ui: &mut Ui, editor: &mut Editor, name: &str, response: &Response, rec
         keys_card(ui, editor, kind, free);
     }
     editor.put_level(level);
+}
+
+/// Where the height is kept at which the buttons over the view end.
+pub fn under_bars() -> egui::Id {
+    egui::Id::unique("under the bars of the view")
 }
 
 /// The way into the prefab that is edited: each step goes back there.

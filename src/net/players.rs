@@ -159,6 +159,7 @@ pub struct HostOptions {
     pub(crate) port: u16,
     pub(crate) web_port: Option<u16>,
     pub(crate) code: bool,
+    pub(crate) nearby: Option<bool>,
 }
 
 impl Default for HostOptions {
@@ -176,6 +177,7 @@ impl HostOptions {
             port: DEFAULT_PORT,
             web_port: None,
             code: false,
+            nearby: None,
         }
     }
 
@@ -210,6 +212,16 @@ impl HostOptions {
     /// feature.
     pub fn code(mut self) -> Self {
         self.code = true;
+        self
+    }
+
+    /// Whether others on the local network find the game in their
+    /// [`games_nearby`](super::Networking::games_nearby). A game joined by an
+    /// address is found unless this says `false`; one with a
+    /// [`code`](Self::code) only if this says `true`, and anybody on the
+    /// network can join it then, without knowing the code.
+    pub fn nearby(mut self, found: bool) -> Self {
+        self.nearby = Some(found);
         self
     }
 }
@@ -364,6 +376,8 @@ pub(crate) struct Session {
     pub(crate) dedicated: bool,
     failed: Option<String>,
     code: Option<String>,
+    /// Hosting: others on the local network may find it.
+    listed: bool,
     /// What was joined, for the sentences.
     target: String,
     /// The lobby server ([`Game::lobby`](crate::game::Game::lobby)).
@@ -431,6 +445,12 @@ impl Session {
         self.code.as_deref()
     }
 
+    /// Whether others on the local network may find the game this machine
+    /// hosts.
+    pub(crate) fn is_listed(&self) -> bool {
+        self.listed
+    }
+
     /// Whether no game runs here: between games, or while one is entered.
     pub(crate) fn is_away(&self) -> bool {
         #[cfg(feature = "lobby")]
@@ -478,6 +498,7 @@ impl Session {
         if let Some(me) = self.players.first_mut().filter(|_| !name.is_empty()) {
             me.name = name;
         }
+        self.listed = options.nearby.unwrap_or(!options.code);
         if options.code {
             self.open_room(Some(options.players), "")?;
             return Ok(None);
@@ -555,6 +576,11 @@ impl Session {
                 ErrorKind::Invalid,
                 "Playing with a code needs a lobby server: name it with Game::lobby(\"host:port\").",
             ));
+        };
+        #[cfg(target_arch = "wasm32")]
+        let addr = {
+            let page = web_sys::window().and_then(|w| w.location().protocol().ok());
+            internal::lobby_in_a_browser(&addr, page.as_deref() == Some("https:"))
         };
         let lobby = if addr.starts_with("ws://") || addr.starts_with("wss://") {
             LobbyClient::join_web(&addr)

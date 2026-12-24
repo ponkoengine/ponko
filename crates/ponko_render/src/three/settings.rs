@@ -130,7 +130,7 @@ pub struct SceneSettings {
     pub views: Vec<crate::d3::View>,
     /// First-person held items drawn with their own camera over the world,
     /// so they never clip into walls: see [`ViewModel`](crate::d3::ViewModel)
-    /// and [`HeldItem`](crate::d3::HeldItem). `None` by default, which
+    /// and `HeldItem`. `None` by default, which
     /// costs nothing.
     ///
     /// ```no_run
@@ -285,7 +285,6 @@ impl SceneSettings {
 /// target. On WebGL2, compatible texture compute passes run as fragment
 /// passes. Buffer compute passes need storage buffers and are skipped there.
 #[derive(Debug, Clone, Default, PartialEq)]
-#[non_exhaustive]
 pub struct RenderPasses {
     /// Compute passes run before anything is drawn: each updates a render
     /// target texel by texel, or a [`GpuBuffer`](crate::render::GpuBuffer).

@@ -242,15 +242,19 @@ pub fn list(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
 
 /// What the places of a list of fixed length are called.
 fn place_name(field: &Field, i: usize) -> String {
-    // The six ways a body can move against another.
+    // The ways a body can move against another.
     const WAYS: [&str; 6] = ["Move X", "Move Y", "Move Z", "Turn X", "Turn Y", "Turn Z"];
+    const FLAT_WAYS: [&str; 3] = ["Move along", "Move across", "Turn"];
     if let Some(name) = field.schema["x-ponko-names"][i].as_str() {
         return name.to_string();
     }
-    match WAYS.get(i) {
-        Some(way) if field.component == "Joint3D" => (*way).to_string(),
-        _ => (i + 1).to_string(),
-    }
+    let ways: &[&str] = match field.component.as_ref() {
+        "Joint3D" => &WAYS,
+        "Joint2D" => &FLAT_WAYS,
+        _ => &[],
+    };
+    ways.get(i)
+        .map_or_else(|| (i + 1).to_string(), |way| (*way).to_string())
 }
 
 /// The rows of a short list that always has the same number of them: each

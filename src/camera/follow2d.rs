@@ -39,7 +39,6 @@ use crate::camera2d::Camera2D;
 /// });
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct FollowCamera2D {
     /// The box in the middle of the view the target moves in without
     /// moving the camera, in world units (width and height). Default zero:
@@ -322,7 +321,6 @@ impl FollowCamera2D {
 /// });
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct PixelPerfect2D {
     /// The size, in art pixels, the game is drawn for. Default 320 x 180.
     pub resolution: Vec2,

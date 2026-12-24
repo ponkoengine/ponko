@@ -364,7 +364,7 @@ impl Lockstep {
     /// The session owns the lobby client from now on and polls it itself
     /// (also while a tick waits for inputs); read its events through
     /// [`relay_lobby`](Self::relay_lobby). The relay forwards within the
-    /// server's relay budget per address (1.25 MiB a second by default).
+    /// server's relay budget per address (256 KiB a second by default).
     ///
     /// ```
     /// # use ponko_net::ponko;

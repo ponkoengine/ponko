@@ -13,7 +13,7 @@ fn skeletons_shared(n: usize) -> bool {
     let shared = std::rc::Rc::new(std::cell::Cell::new(false));
     let seen = shared.clone();
     Game::new("t", 1, 1)
-        .sim_system(move |ctx| {
+        .sim_system(move |ctx: &mut Ctx| {
             let before = shared_runs();
             ctx.bench_skeleton2d_draw();
             ctx.bench_skeleton2d_finish();

@@ -284,6 +284,7 @@ impl UiLayout {
     /// ```
     pub fn padding(mut self, padding: f32) -> Self {
         self.style.padding = taffy::Rect::length(padding);
+        self.fit.bare = padding == 0.0;
         self
     }
     /// Take a `factor` share of the space the siblings leave free, along the
