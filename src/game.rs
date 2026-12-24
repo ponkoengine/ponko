@@ -448,6 +448,8 @@ pub struct Game {
     /// attachments, navigation agents.
     #[cfg(debug_assertions)]
     said_unmoved: (bool, bool),
+    #[cfg(debug_assertions)]
+    astray: crate::hierarchy::Astray,
     max_sim_time: Duration,
     /// `fixed_hz` was called: `physics3d` keeps that rate.
     fixed_hz_set: bool,
@@ -1145,6 +1147,8 @@ impl Game {
             fixed_hz: DEFAULT_FIXED_HZ,
             #[cfg(debug_assertions)]
             said_unmoved: (false, false),
+            #[cfg(debug_assertions)]
+            astray: Default::default(),
             max_sim_time: crate::time::MAX_SIM_TIME_PER_FRAME,
             fixed_hz_set: false,
             seed: crate::random::DEFAULT_SEED,
@@ -3592,7 +3596,7 @@ impl Game {
         };
         if !self.said_unmoved.0
             && !runs(Systems::FOLLOW_ATTACHMENTS)
-            && let Some(e) = crate::hierarchy::left_behind(&ctx.world)
+            && let Some(e) = crate::hierarchy::left_behind(&ctx.world, &mut self.astray)
         {
             self.said_unmoved.0 = true;
             eprintln!(

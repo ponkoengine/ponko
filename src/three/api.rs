@@ -3314,7 +3314,7 @@ impl Ctx {
         let scene = &mut self.scene3d;
         scene.weather.advance(scene.precipitation.as_ref(), passed.game);
         let any = self.advance_particles3d(passed) || self.world.query::<&super::Line3D>().count() > 0;
-        if any && !self.headless && self.gfx.renderer.is_some() {
+        if any && self.gfx.renderer.is_some() {
             self.gfx.default_material(); // also initializes a particle-only 3D renderer
         }
     }

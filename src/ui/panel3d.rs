@@ -428,7 +428,7 @@ impl Ctx {
     /// Draws every [`UiPanel3D`] into its own list for the renderer.
     pub(crate) fn draw_ui_panels(&mut self) {
         self.ui_state.panels.used = 0;
-        if self.headless {
+        if !self.draws_frames() {
             return;
         }
         let mut entities = std::mem::take(&mut self.ui_state.panels.entities);
