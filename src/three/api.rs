@@ -1,5 +1,6 @@
 //! The 3D methods on [`Ctx`]: making meshes and materials, loading models.
 
+use crate::color::Color;
 use crate::error::OrPanic as _;
 use crate::handle::INDEX_MASK;
 use std::ops::Range;
@@ -1207,6 +1208,60 @@ impl Graphics {
     #[track_caller]
     pub fn create_mesh(&mut self, data: &MeshData, material: Material) -> Mesh {
         self.try_create_mesh(data, material).or_panic()
+    }
+
+    /// A thing of one color to put in the world: `data` in a plain, matt
+    /// material of `color`, as the [`Model`](crate::render::Model) to spawn.
+    /// One that lets light through (an alpha below 1) is see-through.
+    ///
+    /// ```
+    /// use ponko::{prelude::*, render::MeshData};
+    ///
+    /// Game::new("Grey boxes", 1, 1).run_headless_with(0, |ctx| {
+    ///     let crate_box = ctx.gfx.shape(MeshData::cube(1.0), Color::hex(0xF29A4A));
+    ///     let hero = ctx.gfx.shape(MeshData::capsule(1.8, 0.35), Color::hex(0x5AA9E6));
+    ///     ctx.world.spawn((ponko::d3::Transform::at(vec3(2.0, 0.5, 0.0)), crate_box));
+    ///     ctx.world.spawn((ponko::d3::Transform::at(vec3(0.0, 0.9, 0.0)), hero));
+    /// });
+    /// ```
+    ///
+    /// Asked again for the same triangles and color it gives the same mesh,
+    /// and for the same color the same material, so a level of a hundred
+    /// boxes costs one of each. To change one of them later
+    /// ([`update_mesh`](Self::update_mesh),
+    /// [`update_material`](Self::update_material)), make it with
+    /// [`create_mesh`](Self::create_mesh) instead.
+    ///
+    /// # Panics
+    ///
+    /// If the data doesn't fit together (see [`MeshData::check`]).
+    #[track_caller]
+    pub fn shape(&mut self, data: MeshData, color: Color) -> crate::render::Model {
+        let paint = [color.r, color.g, color.b, color.a].map(f32::to_bits);
+        let key = data.shape_key(paint);
+        if let Some(mesh) = self.assets3d.shapes.get(&key).copied().filter(|m| self.is_live(*m)) {
+            return crate::render::Model::new(mesh);
+        }
+        let material = self.plain_material(color);
+        let mesh = self.create_mesh(&data, material);
+        self.assets3d.shapes.insert(key, mesh);
+        crate::render::Model::new(mesh)
+    }
+
+    /// The one matt material of `color`, made when first asked for.
+    pub(super) fn plain_material(&mut self, color: Color) -> Material {
+        let paint = [color.r, color.g, color.b, color.a].map(f32::to_bits);
+        let made = self.assets3d.shape_materials.get(&paint).copied();
+        if let Some(material) = made.filter(|m| self.is_live(*m)) {
+            return material;
+        }
+        let mut desc = MaterialDesc::color(color).with_roughness(0.8);
+        if color.a < 1.0 {
+            desc = desc.with_blend(crate::render::Blend::Transparent);
+        }
+        let material = self.create_material(desc);
+        self.assets3d.shape_materials.insert(paint, material);
+        material
     }
 
     /// [`create_mesh`](Self::create_mesh) with errors as values.

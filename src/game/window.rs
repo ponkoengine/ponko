@@ -112,6 +112,10 @@ pub(super) fn run(mut game: Game) -> Result<(), Error> {
         panic: CaughtPanic::default(),
     };
     let ran = event_loop.run_app(&mut guarded);
+    // Not after a panic: who knows what is in them.
+    if guarded.panic.0.is_none() {
+        guarded.app.ctx.save_settings();
+    }
     // A panic in a callback (a `load_*` in setup that found no file) goes
     // on from here, where it can unwind: the hook printed its message once.
     guarded.panic.resume();
@@ -362,6 +366,7 @@ impl App {
             }
         } else if self.lifecycle(crate::window::WindowEvent::Suspended) {
             self.frame(event_loop);
+            self.ctx.save_settings();
             if !self.ctx.audio.plays_while_hidden() {
                 self.ctx.audio.backend.pause_page(true);
             }
@@ -773,6 +778,7 @@ impl App {
             }
         }
         if !self.started {
+            self.ctx.start_settings(self.config.player_part.take(), true);
             self.ctx.set_in_setup(true);
             let ran = run_setups(std::mem::take(&mut self.config.setups), &mut self.ctx);
             self.ctx.set_in_setup(false);
@@ -855,7 +861,7 @@ impl ApplicationHandler<UserEvent> for App {
                 .iter()
                 .map(|m| super::window_service::monitor_info(m, primary.as_ref()))
                 .collect();
-            let settings = self.config.first_window_settings(&self.ctx.storage, &monitors);
+            let settings = self.config.first_window_settings(&self.ctx.storage, &monitors, false);
             let mut settings = crate::played::window(settings, &monitors);
             let fullscreen = super::window_service::fullscreen_on(&handles, &settings.mode).unwrap_or_else(|e| {
                 eprintln!("ponko: restoring window settings in windowed mode: {e}");
@@ -1008,6 +1014,8 @@ impl ApplicationHandler<UserEvent> for App {
         #[cfg(not(target_arch = "wasm32"))]
         if self.lifecycle(crate::window::WindowEvent::Suspended) {
             self.frame(event_loop);
+            // The system may end the app without another word.
+            self.ctx.save_settings();
         }
         #[cfg(target_arch = "wasm32")]
         let _ = event_loop;

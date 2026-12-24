@@ -98,6 +98,7 @@ mod model_reload;
 mod stencil;
 pub use stencil::{Stencil, StencilCompare, StencilFace, StencilOp};
 mod mesh;
+mod shapes;
 mod sweep;
 pub use lights::{LIGHT_SHADOW_ATLAS_SIZE, LIGHT_SHADOW_SIZE, MAX_LIGHT_SHADOW_VIEWS, PointLight3D, SpotLight3D};
 pub(crate) use lights::{MAX_LIGHT_SHADOW_RESOLUTION, MIN_LIGHT_SHADOW_RESOLUTION};
@@ -1954,6 +1955,10 @@ pub(crate) struct Assets3D {
     /// The id the next mesh made takes instead (a resident mesh reloaded
     /// after eviction; see `three::resident`).
     pub reuse_mesh_id: Option<u32>,
+    /// The meshes and materials [`Graphics::shape`](crate::gfx::Graphics::shape)
+    /// made, by their triangles and color, and by color.
+    pub shapes: std::collections::HashMap<u64, Mesh>,
+    pub shape_materials: std::collections::HashMap<[u32; 4], Material>,
     /// Each mesh's estimated GPU bytes (`asset_inventory`), by id; 0 once freed.
     pub mesh_bytes: Vec<u64>,
     /// The material of each mesh drawn with one material over all its

@@ -32,27 +32,26 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       docker-cli docker-buildx \
     && rm -rf /var/lib/apt/lists/*
 
-# Rust: stable for most jobs, 1.95 (the MSRV), 1.99.1 (the semver job), a
-# nightly for Miri and the threaded web build, and the API snapshots'
-# pinned nightly. The versions follow scripts/checks.yml and
-# scripts/api-snapshots.py; change them there first.
+# Rust: stable for most jobs, 1.95 (the MSRV), a nightly for Miri and the
+# threaded web build, and the pinned nightly of scripts/check-naming.py. The
+# versions follow scripts/checks.yml; change them there first.
 ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH=/opt/cargo/bin:$PATH
 RUN curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable \
       --component clippy,rustfmt \
-    && rustup toolchain install 1.95 1.99.1 --profile minimal \
+    && rustup toolchain install 1.95 --profile minimal \
     && rustup toolchain install nightly --profile minimal \
          --component miri,rust-src,clippy,rustfmt --target wasm32-unknown-unknown \
     && rustup toolchain install nightly-2026-11-06 --profile minimal \
     && rustup target add wasm32-unknown-unknown \
     && chmod -R a+rwX /opt/rustup /opt/cargo
 
-# The pinned tools (versions from scripts/checks.yml, Cargo.lock and
-# scripts/api-snapshots.py), prebuilt where cargo-binstall finds them.
+# The pinned tools (versions from scripts/checks.yml and Cargo.lock),
+# prebuilt where cargo-binstall finds them.
 RUN curl -L --proto '=https' --tlsv1.2 -sSf \
       https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.sh | bash \
     && cargo binstall -y --locked \
          mdbook@0.5.4 wasm-bindgen-cli@0.2.130 cbindgen@0.29.2 \
-         cargo-semver-checks@0.51.0 cargo-public-api@0.52.0 cargo-nextest \
+         cargo-nextest \
     && rm -rf /opt/cargo/registry /opt/cargo/git \
     && chmod -R a+rwX /opt/cargo
 

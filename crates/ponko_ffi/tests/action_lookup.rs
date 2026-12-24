@@ -260,3 +260,34 @@ fn saved_bindings_lie_over_the_defaults() {
         }
     }
 }
+
+#[test]
+fn the_wheel_and_the_mouses_movement_go_in_and_out() {
+    use PonkoActionSource::*;
+    unsafe {
+        let map = ponko_action_map_new();
+        let next = [binding(PONKO_ACTION_WHEEL, 0), binding(PONKO_ACTION_WHEEL, 3)];
+        let zoom = [PonkoActionBinding {
+            deadzone: -2.0,
+            ..binding(PONKO_ACTION_WHEEL_AXIS, 1)
+        }];
+        let aim = [PonkoActionBinding {
+            second: 1,
+            deadzone: 1.5,
+            ..binding(PONKO_ACTION_MOUSE_MOTION, 0)
+        }];
+        for (name, kind, sources) in [(c"next", 0, &next[..]), (c"zoom", 1, &zoom), (c"aim", 2, &aim)] {
+            let set = ponko_action_map_set(map, name.as_ptr(), kind, sources.as_ptr(), sources.len());
+            assert_eq!(set, PONKO_OK);
+            let (got_kind, got) = get(map, name);
+            assert_eq!(got_kind, kind);
+            assert_eq!(format!("{got:?}"), format!("{sources:?}"));
+        }
+        let unknown = [binding(PONKO_ACTION_WHEEL, 4)];
+        assert_ne!(
+            ponko_action_map_set(map, c"next".as_ptr(), 0, unknown.as_ptr(), 1),
+            PONKO_OK
+        );
+        ponko_action_map_free(map);
+    }
+}

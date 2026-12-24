@@ -232,6 +232,7 @@ impl Joining<'_> {
         }
         root.place = node.place.clone();
         root.line = node.line;
+        root.at.clone_from(&node.at);
         let given = !node.children.is_empty();
         let mut children = Some(node.children.clone());
         fill_slot(&mut root, &mut children);
@@ -388,6 +389,7 @@ impl Names<'_> {
     /// Gives the names in `node` and what is in it their place in the outer
     /// file. `place` is how messages call the part.
     fn put_in(&self, node: &mut FileNode, place: &str) {
+        node.at = None;
         node.place = match node.place.strip_prefix("root") {
             Some(rest) => format!("{place}{rest}"),
             None => format!("{place} > {}", node.place),

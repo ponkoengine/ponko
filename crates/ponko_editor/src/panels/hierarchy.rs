@@ -387,7 +387,7 @@ fn name_of(doc: &Document, shelves: &Shelves, item: Item) -> String {
 
 impl Panel for Hierarchy {
     fn ui(&mut self, ui: &mut Ui, editor: &mut Editor) {
-        if live::page(ui, editor) {
+        if live::page(ui, editor) || crate::menus::outline(ui, editor) {
             return;
         }
         let Some(name) = editor.level().map(|l| l.name.clone()) else {

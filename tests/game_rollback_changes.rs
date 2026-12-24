@@ -237,12 +237,7 @@ fn family(world: &mut World) -> (Vec<Entity>, Vec<(usize, Vec<Entity>, usize)>) 
 
 #[test]
 fn what_hangs_off_something_goes_and_stays_as_without_a_rollback() {
-    let game = || {
-        Game::new("bosses", 1, 1)
-            .headless_frames(true)
-            .sim_system(ponko::systems::follow_attachments)
-            .sim_system(fight)
-    };
+    let game = || Game::new("bosses", 1, 1).headless_frames(true).sim_system(fight);
     let setup = |ctx: &mut Ctx| (0..4).for_each(|number| spawn_boss(ctx, number));
     // The hash of the world at the start of ticks no late input changes.
     let hashes = || Arc::new(Mutex::new(std::collections::BTreeMap::new()));

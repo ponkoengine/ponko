@@ -122,9 +122,9 @@ and it is saved.
 
 ## Transforms
 
-`systems::follow_attachments` runs `update_hierarchy` once per tick: add
-it after the systems that move things (C++: `game::follow_attachments()`).
-Each update
+The engine runs `update_hierarchy` at the end of every tick
+(`systems::follow_attachments`; [attachments](attachments.md) says how to have
+it earlier). Each update
 
 - adds attachments made since the last one to their parents' children,
 - despawns entities whose parent is gone, with everything under them, and
@@ -219,7 +219,7 @@ group. In C++ the calls are `world.set_hidden(e, true)`,
 `world.is_disabled(e)`.
 
 Neither switch is sent to clients by itself; register `Hidden` or
-`Disabled` as a [replicated component](networking.md) to send it. A disabled
+`Disabled` as a [replicated component](replication.md) to send it. A disabled
 entity stays replicated.
 
 ## Cost
