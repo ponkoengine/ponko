@@ -1,0 +1,26 @@
+{
+  "format": "ponko-ui",
+  "version": 1,
+  "examples": { "empty": true },
+  "root": {
+    "kind": "panel",
+    "layout": { "width": "94%", "max_width": 760, "height": "94%", "max_height": 560, "gap": 12 },
+    "children": [
+      { "kind": "title", "text": "Load a game" },
+      { "kind": "label", "text": "Nothing is saved yet. Press F5 in the game.", "shown": "{empty}", "wrap": true },
+      {
+        "kind": "scroll",
+        "background": "#00000000",
+        "layout": { "height": "fill", "min_height": 0 },
+        "children": [{ "kind": "column", "name": "rows", "layout": { "gap": 10, "padding": [4, 4, 14, 4] } }]
+      },
+      {
+        "kind": "row",
+        "layout": { "spread": "end" },
+        "children": [
+          { "kind": "button", "text": "Back", "style": "primary", "closes_screen": true, "layout": { "min_width": 120 } }
+        ]
+      }
+    ]
+  }
+}

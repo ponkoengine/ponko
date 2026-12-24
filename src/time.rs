@@ -197,6 +197,8 @@ pub struct Time {
     timing: FrameTiming,
     fixed_dt: f32,
     elapsed: f64,
+    /// Seconds played.
+    playtime: f64,
     game: GameClock,
     frame: u64,
     fps: f32,
@@ -303,6 +305,7 @@ impl Time {
             },
             fixed_dt: fixed_dt as f32,
             elapsed: 0.0,
+            playtime: 0.0,
             game: GameClock::default(),
             frame: 0,
             fps: 0.0,
@@ -313,6 +316,9 @@ impl Time {
     pub(crate) fn begin_frame(&mut self, timing: FrameTiming) {
         self.timing = timing;
         self.elapsed += timing.seconds;
+        if !self.is_paused() {
+            self.playtime += timing.seconds;
+        }
         self.game.begin_frame(timing.game);
         self.frame += 1;
         if timing.dt > 0.0 {
@@ -324,6 +330,31 @@ impl Time {
                 self.fps + (instant - self.fps) * 0.05
             };
         }
+    }
+
+    /// How long the game was played: real time, without the
+    /// [pauses](Self::pause). A save keeps it and loading goes on from it, so
+    /// a load menu can show it ([`SaveSlot`](crate::storage::SaveSlot)). It
+    /// counts from the start of the program: set it to zero where a new game
+    /// begins.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// use std::time::Duration;
+    /// # fn new_game(ctx: &mut Ctx) {
+    /// ctx.time.set_playtime(Duration::ZERO);
+    /// assert_eq!(ctx.time.playtime(), Duration::ZERO);
+    /// # }
+    /// # Game::new("t", 1, 1).run_headless_with(0, |ctx| new_game(ctx));
+    /// ```
+    #[must_use]
+    pub fn playtime(&self) -> std::time::Duration {
+        std::time::Duration::try_from_secs_f64(self.playtime).unwrap_or_default()
+    }
+
+    /// Counts the [`playtime`](Self::playtime) from `played` on.
+    pub fn set_playtime(&mut self, played: std::time::Duration) {
+        self.playtime = played.as_secs_f64();
     }
 
     /// Engine side: how many of this frame's steps were asked for: they
