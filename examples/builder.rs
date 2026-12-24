@@ -20,7 +20,7 @@ use ponko::prelude::*;
 use ponko::random::Noise;
 use ponko::reflect::NotSaved;
 use ponko::render::{
-    DayNight, InFront, InstanceBatch, InstanceBatchOptions, InstanceCell, MaterialDesc, Mesh, MeshData, Model, SkyKit,
+    DayNight, InFront, InstanceBatchOptions, InstanceCell, MaterialDesc, Mesh, MeshData, Model, SkyKit,
 };
 use ponko::roads::*;
 use ponko::smooth::SmoothMotion;
@@ -140,6 +140,8 @@ struct Bus {
 // ANCHOR_END: state
 
 const BUS_PRICE: i64 = 24_000;
+/// What one passenger pays for a metre.
+const FARE: f32 = 0.2;
 const TICKS_A_MONTH: u64 = 60 * 30;
 
 /// What the rules need: for the game and for the tests.
@@ -288,7 +290,7 @@ fn drive(ctx: &mut Ctx) {
                 bus.driven += bus.speed * dt;
                 if left < 0.2 {
                     let company = world.resource_mut::<Company>();
-                    company.money += (bus.aboard as f32 * bus.ride * 0.03) as i64;
+                    company.money += (bus.aboard as f32 * bus.ride * FARE) as i64;
                     company.carried += bus.aboard;
                     world.get_mut::<Town>(towns[bus.town].2).expect("found above").served += bus.aboard;
                     (bus.aboard, bus.speed, bus.stands, bus.way) = (0, 0.0, 3.0, RoadWay::default());
@@ -413,7 +415,6 @@ struct Look {
     terrain: std::sync::Mutex<LargeTerrain>,
     earth: RoadEarth,
     roads: RoadView,
-    trees: InstanceBatch,
     cells: Vec<InstanceCell>,
     bus: Mesh,
     day: DayNight,
@@ -598,7 +599,6 @@ fn show_map(ctx: &mut Ctx) {
         terrain,
         earth,
         roads,
-        trees,
         cells,
         bus,
         day,
