@@ -649,6 +649,8 @@ mod oit_render_test;
 #[cfg(all(test, feature = "window", feature = "gpu-tests", feature = "compressed-textures"))]
 mod packaged_normals_render_test;
 #[cfg(all(test, feature = "window", feature = "gpu-tests"))]
+mod particle_kinds_render_test;
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod pass_timing_render_test;
 #[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod planet_render_test;

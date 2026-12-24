@@ -122,6 +122,8 @@ pub struct Editor {
     pub toasts: Vec<Toast>,
     pub palette: Option<Palette>,
     pub new_component: Option<crate::new_component::Form>,
+    /// The ready effects, while one can be chosen.
+    pub gallery: Option<crate::effects::gallery::Gallery>,
     /// To be opened once it is known which program is for code.
     pub code_wanted: Option<Place>,
     pub preview: Option<Preview>,
@@ -220,6 +222,7 @@ impl Editor {
             toasts: Vec::new(),
             palette: None,
             new_component: None,
+            gallery: None,
             code_wanted: None,
             preview: None,
             preview_among: Vec::new(),
@@ -286,6 +289,7 @@ impl Editor {
             || self.preview.is_some()
             || self.files.asking.is_some()
             || self.new_component.is_some()
+            || self.gallery.is_some()
             || self.code_wanted.is_some()
             || self.running.left.is_some()
             || self.menus.styles.asking.is_some()
