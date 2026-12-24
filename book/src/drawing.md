@@ -497,7 +497,9 @@ reads `.aseprite` files itself and writes the same export next to each:
 `hero.aseprite` becomes `hero.json` and `hero.png`, with every frame on a
 whole canvas, the tags (direction and repeats), slices and, with
 `"layers": true` for the file in `cook.json`, each visible layer under
-`{frame}:{layer}` names. The game can load `hero.json` as above.
+`{frame}:{layer}` names. The game can load `hero.json` as above. The example
+`aseprite` (`cargo run --example aseprite`) does this with a fox: tags to run
+and jump, a scarf that is a layer of its own, and a slice.
 
 **Loading the `.aseprite` file directly.** While you develop, turn on
 ponko's `aseprite-source` Cargo feature and load the source file itself:

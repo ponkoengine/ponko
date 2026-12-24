@@ -102,6 +102,10 @@ From then on every load by name (`ctx.spawn_prefab`, `ctx.gfx.load_texture`,
   game's own files with them.
 - `mods.fingerprint()`: see [Determinism](#determinism).
 
+The example `mods` (`cargo run --example mods`) is a small game with a menu
+of three mods: one adds an animal, one replaces the game's crab, and one with
+a mistake is refused with the reason.
+
 ## Load order and overrides
 
 Mods load in the order they were added, each moved only as far as its

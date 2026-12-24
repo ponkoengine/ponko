@@ -250,7 +250,7 @@ fn switches(ctx: &mut Ctx) {
 
     let lines = (1..).zip(NAMES).zip(walk.on);
     let lines = lines.map(|((key, name), on)| format!("{key}  {name}: {}", if on { "on" } else { "off" }));
-    ctx.ui.set_text(walk.list, &lines.collect::<Vec<_>>().join("\n"));
+    ctx.ui.set_text(walk.list, lines.collect::<Vec<_>>().join("\n"));
     ctx.world.insert_resource(walk);
 }
 
