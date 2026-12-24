@@ -42,7 +42,7 @@ struct Prowler;
 
 /// The cave: rock with rooms, pillars and passages in it.
 fn dig(map: &mut TileMap) {
-    let floor = |x: u32, y: u32| Some(FLOOR[usize::from((x * 7 + y * 13 + x * y) % 5 == 0)]);
+    let floor = |x: u32, y: u32| Some(FLOOR[usize::from((x * 7 + y * 13 + x * y).is_multiple_of(5))]);
     for i in 0..SIZE.element_product() {
         map.set(i % SIZE.x, i / SIZE.x, Some(WALL));
     }
