@@ -8,12 +8,9 @@ only").
 
 ## Which version the guide matches
 
-**This guide matches the engine's `main` branch.** The note under every page's
-title says which version `main` is at (the `version` in its `Cargo.toml`) and
-how many changes it has that no release has yet. While there are any, a page
-can describe an API that the reference on docs.rs, which is built per release,
-lacks. When there are none, the guide documents that release exactly, and the
-guide built from a release's own tag (`git switch --detach vX.Y.Z`,
+**This guide matches the engine's `main` branch**, so a page can describe
+something that the reference on docs.rs, which is built per release, lacks.
+The guide built from a release's own tag (`git switch --detach vX.Y.Z`,
 `mdbook build book`) is the one that goes with the crate you installed.
 
 To read the reference that goes with the guide, build it from a checkout of
@@ -33,8 +30,7 @@ list in `[package.metadata.docs.rs]` in `Cargo.toml` (it adds
 `physics-determinism`, `steam`, `accessibility`, `control-env` and
 `profiling`); pass that list to `--features` to get the same pages. The
 other crates have no features to choose: `cargo doc --workspace --no-deps
---open` builds them all. `api/ponko/docs-rs.txt` is a plain-text list of
-every public item of that build, one per line, which `grep` can search.
+--open` builds them all.
 
 Once a release has everything the guide describes, its docs.rs pages are this
 reference. The links below go to the newest release (`latest`); put a version

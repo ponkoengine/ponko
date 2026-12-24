@@ -344,7 +344,7 @@
 
 #define PONKO_QUERY_FILTER_EX_VERSION 1
 
-#define PONKO_MATERIAL_DESC_EX_VERSION 6
+#define PONKO_MATERIAL_DESC_EX_VERSION 7
 
 #define PONKO_TEXTURE_MAP_COUNT 21
 
@@ -874,6 +874,9 @@ enum PonkoActionSource
   PONKO_ACTION_DRAG = 9,
   PONKO_ACTION_GAMEPAD_BUTTONS = 10,
   PONKO_ACTION_GAMEPAD_BUTTONS2 = 11,
+  PONKO_ACTION_WHEEL = 12,
+  PONKO_ACTION_WHEEL_AXIS = 13,
+  PONKO_ACTION_MOUSE_MOTION = 14,
 };
 #ifndef __cplusplus
 typedef uint32_t PonkoActionSource;
@@ -1138,6 +1141,8 @@ enum PonkoGlyphKind
   PONKO_GLYPH_BUTTON = 2,
   PONKO_GLYPH_STICK = 3,
   PONKO_GLYPH_AXIS = 4,
+  PONKO_GLYPH_WHEEL = 5,
+  PONKO_GLYPH_MOUSE_MOTION = 6,
 };
 #ifndef __cplusplus
 typedef uint32_t PonkoGlyphKind;
@@ -4493,6 +4498,8 @@ typedef struct PonkoMaterialDescEx {
   struct PonkoTextureTransformOverrides texture_transform_overrides;
   bool has_custom_inputs;
   struct PonkoMaterialInputs custom_inputs;
+  float tile_size;
+  bool tile_follows_model;
 } PonkoMaterialDescEx;
 
 typedef struct PonkoNavBakeSettingsEx {
@@ -12765,6 +12772,8 @@ enum PonkoStatus ponko_ctx_screen_to_world_at(struct PonkoCtx *ctx,
                                               struct PonkoVec2 *out_world);
 
 enum PonkoStatus ponko_ctx_set_draw_layers(struct PonkoCtx *ctx, uint32_t layers);
+
+enum PonkoStatus ponko_ctx_set_y_sort(struct PonkoCtx *ctx, float z, bool on);
 
 enum PonkoStatus ponko_world_set_render_layers(struct PonkoWorld *world,
                                                uint64_t entity,
