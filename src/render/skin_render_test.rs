@@ -219,6 +219,7 @@ fn draw_bent(morph: bool, mixed: bool, downlevel: bool, grow: bool) {
 
     let mut draw = |ctx: &mut Ctx| -> Vec<u8> {
         let mut skins = SkinFrame::default();
+        crate::three::joints::pose_skeletons(&mut ctx.world, &mut skins, &ctx.gfx.assets3d);
         skins.collect(&mut ctx.world, &ctx.gfx.assets3d);
         let mut frame = Frame3D::default();
         frame.collect(

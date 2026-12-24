@@ -361,11 +361,11 @@ impl Graphics {
                 "that texture array wasn't made by this game; create or load it in this game",
             ));
         }
-        let shader = match self.assets3d.terrain_shader {
+        let shader = match self.files3d.terrain_shader {
             Some(shader) => shader,
             None => {
                 let shader = self.try_create_shader("terrain.wgsl (built in)", include_str!("terrain.wgsl"))?;
-                self.assets3d.terrain_shader = Some(shader);
+                self.files3d.terrain_shader = Some(shader);
                 shader
             }
         };

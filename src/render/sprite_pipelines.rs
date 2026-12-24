@@ -429,7 +429,7 @@ impl SpritePipelines {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         textures: &dyn TextureTable,
-        table: &crate::sprite_mask::MaskTable,
+        table: &super::masks::MaskTable,
     ) {
         if table.chains.is_empty() {
             return;

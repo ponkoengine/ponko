@@ -57,7 +57,6 @@ mod images;
 mod reload;
 
 pub(crate) use clips::ClipFiles;
-pub(crate) use images::halvings;
 
 /// The file of every folder.
 pub const FILE: &str = "import.json";

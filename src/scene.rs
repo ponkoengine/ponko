@@ -40,7 +40,7 @@ pub(crate) struct SceneAssetField {
     load: SceneAssetLoader,
 }
 
-pub(crate) const PREFAB_FORMAT: &str = "ponko-prefab";
+pub(crate) use crate::reflect::PREFAB_FORMAT;
 /// The prefab version of files of one entity.
 pub(crate) const PREFAB_VERSION: u64 = 1;
 /// The prefab version of files of several entities (a tree).

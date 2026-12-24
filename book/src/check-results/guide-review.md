@@ -73,6 +73,7 @@ not measured again.
 | `cookbook/three-d.md` | — | | | | |
 | `cookbook/world.md` | — | | | | |
 | `cookbook/sound-and-saves.md` | — | | | | |
+| `cookbook/systems.md` | — | | | | |
 | `troubleshooting.md` | — | | | | |
 | `from-bevy.md` | — | | | | |
 | `comparison.md` | — | | | | |

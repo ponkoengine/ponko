@@ -15,7 +15,7 @@ impl Graphics {
     pub(crate) fn shift_origin(&mut self, delta: Vec3) {
         self.world_origin.moved(delta);
         let a = &mut self.assets3d;
-        a.instance_cells.shift_pending(delta);
+        self.instance_cells.shift_pending(delta);
         let mut moved = false;
         for batch in a.instance_batches.iter_mut().flatten() {
             batch.shift_origin(delta);

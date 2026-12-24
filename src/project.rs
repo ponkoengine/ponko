@@ -25,11 +25,15 @@ use serde_json::{Map, Value};
 
 use crate::color::Color;
 use crate::error::{Error, ErrorKind};
+use crate::reflect::parts::Part;
+use crate::reflect::{Form, schema_item};
 use crate::window::WindowFit;
 
 /// What a file says first, to be known as a project.
 pub(crate) const FORMAT: &str = "ponko-project";
 const VERSION: u64 = 1;
+
+::inventory::submit! { Part::File(|| schema_item(FORMAT, None, Some(Form::of::<ProjectFile>()))) }
 
 /// Defines parts of the file: every key an [`Option`] that is left out when
 /// it is `None`.

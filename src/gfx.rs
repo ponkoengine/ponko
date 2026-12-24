@@ -70,6 +70,7 @@ use crate::ctx::region;
 use crate::hot_reload::Asset;
 use crate::render::Renderer;
 use crate::render::batch::{DrawList, SpriteInstance, uv_region};
+pub use crate::render::report::PresentSupport;
 use crate::text::{Font, Text, TextParams, TextShaping};
 use crate::texture::{DrawParams, Texture, TextureFilter};
 
@@ -229,7 +230,7 @@ pub struct Graphics {
     pub post2d: crate::post2d::Post2D,
     pub(crate) effects2d: crate::post2d::EffectAssets,
     /// What masks this frame's draws.
-    pub(crate) masks: crate::sprite_mask::MaskTable,
+    pub(crate) masks: crate::render::masks::MaskTable,
     /// Room for `follow_masks`.
     pub(crate) masked: Vec<ponko_ecs::Entity>,
     /// 2D lighting: the ambient light, normal maps and this frame's lights.
@@ -245,7 +246,7 @@ pub struct Graphics {
     pub(crate) ui_list: DrawList,
     /// This frame's 2D cameras when there are views (the main one first);
     /// empty while the main camera alone draws the whole window.
-    pub(crate) cameras2d: Vec<crate::camera::views::Camera2DFrame>,
+    pub(crate) cameras2d: Vec<crate::render::viewport::Camera2DFrame>,
     pub(crate) clear_color: Color,
     /// HDR output settings (`render/hdr.rs`).
     pub(crate) hdr_output: crate::render::HdrOutput,
@@ -265,6 +266,10 @@ pub struct Graphics {
     rings: std::collections::HashMap<(u16, u16), Texture>,
     #[cfg(feature = "3d")]
     pub(crate) assets3d: crate::three::Assets3D,
+    #[cfg(feature = "3d")]
+    pub(crate) files3d: crate::three::Files3D,
+    #[cfg(feature = "3d")]
+    pub(crate) instance_cells: crate::three::instance_cells::InstanceCells,
     #[cfg(feature = "3d")]
     pub(crate) frame3d: crate::three::Frame3D,
     /// Where the game's 3D coordinates sit in a larger world (see
@@ -301,19 +306,6 @@ pub struct Graphics {
     /// isn't in focus (`set_background_frame_limit`).
     pub(crate) frame_limit: Option<f32>,
     background_frame_limit: Option<f32>,
-}
-
-/// Which presentation modes the window's surface offers
-/// ([`Graphics::present_support`]).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct PresentSupport {
-    /// Adaptive vsync (relaxed FIFO): see [`Graphics::set_adaptive_vsync`].
-    pub adaptive: bool,
-    /// Frames shown at once, tearing (immediate): what vsync off uses.
-    pub immediate: bool,
-    /// The newest frame replaces a waiting one without tearing (mailbox).
-    pub mailbox: bool,
 }
 
 /// # Everyday drawing
@@ -988,7 +980,7 @@ impl Graphics {
         let texture = self.make_texture(width, height, rgba);
         self.add_game_texture(texture);
         #[cfg(feature = "3d")]
-        if let Some(sources) = self.assets3d.bake_sources.as_mut() {
+        if let Some(sources) = self.files3d.bake_sources.as_mut() {
             sources.texture_made(texture.id, width, height, rgba);
         }
         texture
@@ -1823,6 +1815,10 @@ impl Graphics {
             rings: Default::default(),
             #[cfg(feature = "3d")]
             assets3d: Default::default(),
+            #[cfg(feature = "3d")]
+            files3d: Default::default(),
+            #[cfg(feature = "3d")]
+            instance_cells: Default::default(),
             // The main view's frame looks only at the models that changed:
             // the game loop keeps the removal logs it reads.
             #[cfg(feature = "3d")]
@@ -2095,7 +2091,7 @@ impl Graphics {
         name: &str,
         limit: Option<u32>,
     ) -> Result<Texture, String> {
-        let halvings = crate::import::halvings(width, height, limit);
+        let halvings = crate::render::block_format::halvings(width, height, limit);
         self.fits_gpu(width >> halvings, height >> halvings, name)?;
         let was = self.resized.now(texture);
         let texture = Texture::new(texture.id, width, height);
@@ -2106,7 +2102,7 @@ impl Graphics {
             self.put_pixels(was, texture, rgba);
         }
         #[cfg(feature = "3d")]
-        if let Some(sources) = self.assets3d.bake_sources.as_mut() {
+        if let Some(sources) = self.files3d.bake_sources.as_mut() {
             sources.texture_made(texture.id, width, height, rgba);
         }
         Ok(texture)
@@ -2239,7 +2235,7 @@ impl Graphics {
         self.asset_ledger
             .made(crate::inventory::AssetClass::Texture, texture.id);
         self.textures_live.insert(texture.id);
-        if let Some(sources) = self.assets3d.bake_sources.as_mut() {
+        if let Some(sources) = self.files3d.bake_sources.as_mut() {
             sources.texture_made(texture.id, width, height, &chain[..full]);
         }
         texture
@@ -2322,7 +2318,7 @@ impl Graphics {
         #[cfg(feature = "3d")]
         {
             self.assets3d.render_targets.retain(|t| t.id != id);
-            self.assets3d.shared_images.retain(|_, t| t.id != id);
+            self.files3d.shared_images.retain(|_, t| t.id != id);
         }
         // The slot goes to the next texture made, under a new id.
         if self.headless {
