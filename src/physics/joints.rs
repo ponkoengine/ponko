@@ -261,7 +261,10 @@ impl Joint2D {
     /// allows.
     fn rapier(&self, push: bool) -> rp::GenericJoint {
         let mut j = rp::GenericJoint::new(rp::JointAxesMask::empty());
-        let turn = self.axis.try_normalize().map_or(0.0, |x| x.y.atan2(x.x));
+        let turn = self
+            .axis
+            .try_normalize()
+            .map_or(0.0, |x| ponko_base::same_maths::atan2(x.y, x.x));
         let pose = |t: Option<Transform2D>| {
             let t = t.unwrap_or_default();
             rp::Pose::new(to_rp(t.position), t.rotation + turn)

@@ -619,6 +619,10 @@ impl Ctx {
     }
 
     fn seen_in<F: ponko_ecs::QueryFilter>(&mut self, rect: Rect) -> Vec<Entity> {
+        crate::fog::without_hidden(self, |ctx| ctx.all_in::<F>(rect))
+    }
+
+    fn all_in<F: ponko_ecs::QueryFilter>(&mut self, rect: Rect) -> Vec<Entity> {
         let mut found = Vec::new();
         let middle = rect.center();
         let flat = *crate::d2::View::camera_at(&self.camera, &self.views2d, middle);
@@ -776,6 +780,10 @@ impl Ctx {
 
     /// What can be clicked under window point `at`, but not `skip`.
     fn under(&mut self, at: Vec2, skip: Option<Entity>) -> Option<Hit> {
+        crate::fog::without_hidden(self, |ctx| ctx.any_under(at, skip))
+    }
+
+    fn any_under(&mut self, at: Vec2, skip: Option<Entity>) -> Option<Hit> {
         if let Some((entity, point)) = self.top_sprite(at, false, skip) {
             return Some(Hit {
                 entity,
@@ -930,7 +938,8 @@ impl Ctx {
         let world = &self.world;
         let gone = world.get::<Draggable>(h.entity).is_none()
             || world.has::<Hidden>(h.entity)
-            || world.has::<Disabled>(h.entity);
+            || world.has::<Disabled>(h.entity)
+            || crate::fog::hides(world, h.entity);
         if gone {
             if world.is_alive(h.entity) {
                 self.let_go(&h, position(&self.world, h.entity).unwrap_or(h.start));

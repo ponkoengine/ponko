@@ -259,6 +259,9 @@ impl Systems {
     /// Moves the [`d2::NavAgent`](crate::d2::NavAgent)s, after physics
     /// ([`systems::step_nav2d`](crate::systems::step_nav2d)).
     pub const STEP_NAV2D: SystemId = SystemId(22);
+    /// Works out who sees what in a [`FogOfWar`](crate::fog::FogOfWar), at the
+    /// end of every tick ([`systems::step_fog`](crate::systems::step_fog)).
+    pub const STEP_FOG: SystemId = SystemId(23);
     #[cfg_attr(
         feature = "3d",
         doc = " Advances every [`Animator`](crate::anim::Animator) and poses its skeleton"
@@ -352,6 +355,7 @@ fn builtin_id(name: &str) -> Option<(SystemId, &'static str)> {
         (builtin!(play_real_time_tweens), Systems::PLAY_REAL_TIME_TWEENS),
         (builtin!(update_skeletons2d), Systems::UPDATE_SKELETONS2D),
         (builtin!(step_nav2d), Systems::STEP_NAV2D),
+        (builtin!(step_fog), Systems::STEP_FOG),
         (builtin!(update_camera_rigs), Systems::UPDATE_CAMERA_RIGS),
         (builtin!(spatial::rebuild_spatial_grid), Systems::REBUILD_SPATIAL_GRID),
         (builtin!(attach::follow_attachments), Systems::FOLLOW_ATTACHMENTS),
@@ -1279,6 +1283,7 @@ impl Game {
         });
         game.insert_system(Phase::SimLast, System::last(crate::systems::follow_attachments));
         game.insert_system(Phase::SimLast, System::last(crate::systems::expire_lifetimes));
+        game.insert_system(Phase::SimLast, System::last(crate::systems::step_fog));
         game.insert_system(Phase::Animate, System::last(crate::systems::play_real_time_tweens));
         #[cfg(feature = "3d")]
         game.insert_system(Phase::Animate, System::last(crate::systems::update_animators));

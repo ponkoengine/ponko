@@ -356,6 +356,15 @@ impl Step {
         })
     }
 
+    /// Whether it took `file` away, by itself or with its folder.
+    pub fn took_away(&self, file: &Path) -> bool {
+        let gone = |op: &Op| match op {
+            Op::Trashed(gone, _) | Op::Unmade(gone) | Op::Put(gone, _, None) => file.starts_with(gone),
+            _ => false,
+        };
+        self.ops.iter().any(gone) && !file.exists()
+    }
+
     /// Whether each of its new names stands for one old name: not where a
     /// file took the place of another.
     pub fn is_clear(&self) -> bool {

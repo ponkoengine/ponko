@@ -2400,7 +2400,7 @@ fn start_move(body: &mut rp::RigidBody, to: Pose, own: Velocity3D, dt: f32) -> O
     // The short way round.
     let turn = if turn.w < 0.0 { -turn } else { turn };
     let axis = Vec3::new(turn.x, turn.y, turn.z);
-    let angle = 2.0 * axis.length().atan2(turn.w);
+    let angle = 2.0 * ponko_base::same_maths::atan2(axis.length(), turn.w);
     let far = to.position.distance(from_rp(from.translation));
     if !(dt > 0.0 && far <= FARTHEST_MOVE && angle <= std::f32::consts::FRAC_PI_2) {
         return None;

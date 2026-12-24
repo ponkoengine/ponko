@@ -533,6 +533,21 @@ using nav_crowd_stats = PonkoNavCrowdStats;
 /// How a nav agent got on in the last navigation step (Rust `NavAgent::status` and its neighbours), from
 /// ctx::nav_state: a PonkoNavAgentStatus, its velocity and the distance left.
 using nav_agent_state = PonkoNavAgentState;
+/// How the fog of war looks (Rust `FogLook`): `ponko_fog_look_default()` is the usual one; see ctx::fog_show.
+using fog_look = PonkoFogLook;
+/// What an entity sees in the fog of war, and for whom (Rust `Sight` and `Team`): `range` world units far,
+/// `cone` degrees wide around where it faces, from `above` levels over the ground, for `team` (0 to 31).
+struct sight {
+    float range = 10;
+    float cone = 360;
+    std::uint32_t above = 0;
+    std::uint32_t team = 0;
+};
+/// What a team knows of a place in the fog of war: whether it sees it now, and whether it ever has.
+struct fog_known {
+    bool visible = true;
+    bool explored = true;
+};
 /// How a group goes to its places and stands there (Rust `Formation` and `Arrangement`), for ctx::order_move.
 struct arrangement {
     /// PONKO_FORMATION_LOOSE (around the target), PONKO_FORMATION_ROWS or PONKO_FORMATION_KEEP (as they stand).
@@ -11798,6 +11813,60 @@ public:
         bool done = false;
         detail::check(ponko_ctx_order_done(raw_, order, &done));
         return done;
+    }
+    /// Puts fog of war over a map of `width` by `height` cells (Rust `FogOfWar`), beginning at `origin`; with
+    /// `on_ground` they lie on the ground of a 3D world, and every place in the fog is an x and a z. `walls`
+    /// (empty: none) has a byte for each cell, row by row: other than 0, nobody sees through. `levels` (empty:
+    /// flat) has the height of each cell's ground in steps: one sees up to one's own height.
+    void fog_start(std::uint32_t width, std::uint32_t height, float cell_size, vec2 origin = {0, 0},
+                   bool on_ground = false, const std::vector<std::uint8_t>& walls = {},
+                   const std::vector<std::uint8_t>& levels = {}) {
+        const std::size_t cells = std::size_t(width) * height;
+        if ((!walls.empty() && walls.size() != cells) || (!levels.empty() && levels.size() != cells))
+            throw std::invalid_argument("fog_start: walls and levels have a byte for each cell");
+        detail::check(ponko_ctx_fog_start(raw_, width, height, cell_size, origin, on_ground,
+                                          walls.empty() ? nullptr : walls.data(),
+                                          levels.empty() ? nullptr : levels.data()));
+    }
+    /// Takes the fog away: nothing is dark or hidden any more.
+    void fog_stop() { detail::check(ponko_ctx_fog_stop(raw_)); }
+    /// Makes a cell of the fog's map a wall, or no longer one: a door.
+    void fog_set_wall(std::uint32_t x, std::uint32_t y, bool wall) {
+        detail::check(ponko_ctx_fog_set_wall(raw_, x, y, wall));
+    }
+    /// Gives `e` eyes in the fog, from where its transform is; std::nullopt takes them away.
+    void fog_set_sight(entity e, std::optional<sight> eyes) {
+        PonkoSight c{};
+        if (eyes) c = {eyes->range, eyes->cone, eyes->above, eyes->team};
+        detail::check(ponko_ctx_fog_set_sight(raw_, e, eyes ? &c : nullptr));
+    }
+    /// Draws `e`, of team `team`, only while the team on the screen sees it: an enemy (Rust `HiddenInFog`).
+    void fog_hide(entity e, std::uint32_t team, bool hidden = true) {
+        detail::check(ponko_ctx_fog_hide(raw_, e, team, hidden));
+    }
+    /// Draws `e`, of team `team`, as the team on the screen saw it last: a building that reaches `radius`
+    /// around its middle (Rust `RememberedInFog`). A negative radius stops it.
+    void fog_remember(entity e, std::uint32_t team, float radius = 0) {
+        detail::check(ponko_ctx_fog_remember(raw_, e, team, radius));
+    }
+    /// What `team` knows of a place as of the end of the last tick (Rust `FogOfWar::visible` and `explored`).
+    fog_known fog_at(std::uint32_t team, vec2 at) const {
+        fog_known known;
+        detail::check(ponko_ctx_fog_at(raw_, team, at, &known.visible, &known.explored));
+        return known;
+    }
+    /// Whether the fog on this screen hides `e`: ask before drawing something of your own over an enemy.
+    bool hidden_in_fog(entity e) const {
+        bool hidden = false; detail::check(ponko_ctx_hidden_in_fog(raw_, e, &hidden)); return hidden;
+    }
+    /// `team` has seen everything within `radius` of `at` from now on: a map that fills in.
+    void fog_reveal(std::uint32_t team, vec2 at, float radius) {
+        detail::check(ponko_ctx_fog_reveal(raw_, team, at, radius));
+    }
+    /// Whose fog this machine draws, and how (Rust `FogPicture`): what these teams see together. With no
+    /// teams everything is seen, for a replay or a player who is out.
+    void fog_show(const std::vector<std::uint32_t>& teams, const fog_look& look = ponko_fog_look_default()) {
+        detail::check(ponko_ctx_fog_show(raw_, teams.data(), teams.size(), &look));
     }
     /// How `e`'s agent got on in the last navigation step (Rust `NavAgent::status`, `velocity` and
     /// `remaining_distance`): its `status` is a PonkoNavAgentStatus. std::nullopt if `e` is not an agent.

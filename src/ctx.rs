@@ -571,6 +571,13 @@ impl Ctx {
         world.on_add::<crate::sheet::SpriteAnimator>(crate::sheet::dress);
         crate::reflect::reflect_sprite_material(&mut world);
         crate::reflect::WorldReflect::reflect_resource::<crate::look::LevelLook>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::fog::Sight>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::fog::Team>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::fog::HiddenInFog>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::fog::RememberedInFog>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::fog::Remembered>(&mut world);
+        crate::reflect::WorldReflect::reflect_resource::<crate::fog::FogOfWar>(&mut world);
+        world.snapshot_resource::<crate::fog::FogOfWar>();
         crate::reflect::reflect_skeleton2d(&mut world);
         crate::reflect::reflect_audio_source2d(&mut world);
         crate::reflect::reflect_text2d(&mut world);
@@ -754,6 +761,15 @@ impl Ctx {
 
     /// Engine side: draw everything queued this frame, then reset the queue.
     pub(crate) fn render_frame(&mut self) -> FrameStatus {
+        let fog = crate::fog::show(self);
+        let status = crate::fog::without_hidden(self, Self::render_seen_frame);
+        if fog {
+            crate::fog::shown(self);
+        }
+        status
+    }
+
+    fn render_seen_frame(&mut self) -> FrameStatus {
         crate::crash::note_frame(self);
         crate::problem_reports::follow(self);
         crate::interact::show_prompts(self);
