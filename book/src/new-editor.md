@@ -477,9 +477,9 @@ Them from the Game** fills them in with what it shows.
 **Always** beside them says where changes go: into the menu, for every screen.
 Its list has the menu's [rules](ui-layout.md#when-the-window-is-narrow) and new
 ones: for a narrow window, an upright screen, fingers, a controller. Choose one,
-and the menu is shown on a screen where it applies, with a green bar above it
+and the menu is shown on a screen where it applies, with a coloured bar above it
 that says when that is. Whatever you change now, by dragging or in the inspector,
-goes into the rule and leaves the other screens alone. A dot marks each value
+goes into the rule and leaves the other screens alone. A line marks each value
 that a rule changes, and a click on it takes the change back. **Done** goes back
 to all screens. A rule never adds or deletes anything; do that under **Always**.
 

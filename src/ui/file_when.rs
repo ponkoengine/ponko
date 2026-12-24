@@ -61,7 +61,7 @@ pub(super) struct Situation {
 }
 
 /// The conditions of a rule: a key, what it takes and what it says.
-const CONDITIONS: [(&str, bool, &str); 6] = [
+pub(super) const CONDITIONS: [(&str, bool, &str); 6] = [
     ("narrower_than", true, "The window is narrower than this, in UI units."),
     ("wider_than", true, "The window is this wide, in UI units, or wider."),
     ("shorter_than", true, "The window is lower than this, in UI units."),

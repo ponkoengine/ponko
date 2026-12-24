@@ -58,6 +58,8 @@ pub struct State {
     pub picked: Vec<Path>,
     /// What the pointer is over, in the tree or in the picture.
     pub over: Option<Path>,
+    /// The frame in which it last was.
+    over_at: u64,
     /// All that is where the menu of the right button was opened.
     pub here: Vec<Path>,
     /// The menu that this one is a part of, and was opened from.
@@ -110,6 +112,20 @@ impl State {
             None => self.picked.push(path),
         }
         self.pose = None;
+    }
+
+    /// The pointer is over `path` now.
+    pub fn points_at(&mut self, ui: &eframe::egui::Ui, path: Path) {
+        self.over = Some(path);
+        self.over_at = ui.cumulative_frame_nr();
+    }
+
+    /// Forgets what the pointer was over, unless something else said just now
+    /// that it still is.
+    pub fn points_no_more(&mut self, ui: &eframe::egui::Ui) {
+        if ui.cumulative_frame_nr() > self.over_at + 1 {
+            self.over = None;
+        }
     }
 
     pub fn placed(&self, path: &[usize]) -> Option<&Placed> {

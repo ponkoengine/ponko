@@ -664,15 +664,16 @@ fn changes(ui: &mut Ui, editor: &mut Editor, name: &str, json: &Value, at: usize
     });
 }
 
-/// A dot beside a value that a rule changes, at the left of a line that
-/// began at `top`. What a click on it asks for: the rule.
-pub fn dot(ui: &Ui, top: f32, left: f32, id: &str, hint: &str) -> bool {
+/// The mark of a value that a rule changes, at the left of a line that began
+/// at `top`, like that of what a prefab's instance changes. What a click on
+/// it asks for: the rule.
+pub fn mark(ui: &Ui, top: f32, left: f32, id: &str, hint: &str) -> bool {
     let t = theme(ui);
-    let at = pos2(left + 7.0, top + space::ROW / 2.0);
-    let place = Rect::from_center_size(at, vec2(13.0, 18.0));
-    let response = ui.interact(place, ui.scope_id().with(("rule dot", id)), Sense::click());
-    let large = if response.hovered() { 4.0 } else { 3.0 };
-    ui.painter().circle_filled(at, large, t.guide);
+    let place = Rect::from_min_size(pos2(left - 5.0, top), vec2(8.0, space::ROW));
+    let response = ui.interact(place, ui.scope_id().with(("rule mark", id)), Sense::click());
+    let wide = if response.hovered() { 5.0 } else { 3.0 };
+    let line = Rect::from_min_size(pos2(left - 4.0, top + 2.0), vec2(wide, space::ROW - 4.0));
+    ui.painter().rect_filled(line, 1.5, t.guide);
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(hint)

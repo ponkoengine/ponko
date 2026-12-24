@@ -245,15 +245,15 @@ struct Panel<'p, 'e> {
     /// What is to become of its look.
     look: Option<ForLook>,
     /// The file as it is without a rule, the rule that is chosen, and the
-    /// value of one whose dot was clicked.
+    /// value of one whose mark was clicked.
     base: &'p Value,
     rule: Option<usize>,
     ruled: Option<(usize, String)>,
 }
 
 impl Panel<'_, '_> {
-    /// A dot beside the line that began at `top` if a rule changes `key`.
-    fn dot(&mut self, ui: &Ui, top: f32, key: &str) {
+    /// A mark beside the line that began at `top` if a rule changes `key`.
+    fn mark(&mut self, ui: &Ui, top: f32, key: &str) {
         let Some(name) = self.node["name"].as_str() else { return };
         let by = rules::that_change(self.base, name, Some(key));
         let own = self.rule.filter(|at| by.contains(at));
@@ -267,7 +267,7 @@ impl Panel<'_, '_> {
         } else {
             format!("It has another value when: {}. Click to see it", titles.join("; "))
         };
-        if rules::dot(ui, top, ui.max_rect().left(), key, &hint) {
+        if rules::mark(ui, top, ui.max_rect().left(), key, &hint) {
             self.ruled = Some((at, key.to_string()));
         }
     }
@@ -676,7 +676,7 @@ fn place(ui: &mut Ui, panel: &mut Panel, path: &Path, parent: Option<&Value>, ow
             let now = usize::from(pin.is_some());
             let help =
                 "In the flow it follows the thing before it. Pinned, it keeps to a side or corner of its box.   P";
-            panel.dot(ui, ui.cursor().top(), "layout.pin");
+            panel.mark(ui, ui.cursor().top(), "layout.pin");
             let picked = row(ui, "Stands", pin.is_some(), help, |ui| {
                 segments(ui, &["In the Flow", "Pinned"], Some(now))
             });
@@ -699,7 +699,7 @@ fn place(ui: &mut Ui, panel: &mut Panel, path: &Path, parent: Option<&Value>, ow
             let old = [0, 1].map(|i| layout["offset"][i].as_f64().unwrap_or(0.0));
             let mut new = old;
             let help = "How far from there, to the right and down. Less than nothing is to the left and up.";
-            panel.dot(ui, ui.cursor().top(), "layout.offset");
+            panel.mark(ui, ui.cursor().top(), "layout.offset");
             row(ui, "Distance", old != [0.0; 2], help, |ui| {
                 ui.spacing_mut().item_spacing.x = space::S;
                 let wide = (ui.available_width() - space::S) / 2.0;
@@ -825,7 +825,7 @@ fn row_high(ui: &mut Ui, name: &str, help: &str, high: f32, add: impl FnOnce(&mu
 
 /// A width or height: as its content wants, all there is, or a number.
 fn length(ui: &mut Ui, panel: &mut Panel, key: &str, now: Option<f32>) {
-    panel.dot(ui, ui.cursor().top(), key);
+    panel.mark(ui, ui.cursor().top(), key);
     let value = tree::get(panel.node, key).cloned().unwrap_or_default();
     let which = match &value {
         Value::Null => 0,
@@ -883,7 +883,7 @@ fn length(ui: &mut Ui, panel: &mut Panel, key: &str, now: Option<f32>) {
 
 /// Where things are across the flow, or along it, as pictures.
 fn align(ui: &mut Ui, panel: &mut Panel, key: &str, sideways: bool, usual_align: &str) {
-    panel.dot(ui, ui.cursor().top(), key);
+    panel.mark(ui, ui.cursor().top(), key);
     let along = key == "layout.spread";
     // Across a column is from left to right.
     let level = sideways != along;
@@ -952,7 +952,7 @@ fn inside(ui: &mut Ui, panel: &mut Panel, own: Option<Rect>) {
             Flow::Grid => 2,
         };
         let help = "How the things in it follow each other";
-        panel.dot(ui, ui.cursor().top(), "layout.flow");
+        panel.mark(ui, ui.cursor().top(), "layout.flow");
         let picked = row(ui, "Goes", false, help, |ui| {
             segments(ui, &["Across", "Down", "Grid"], Some(now))
         });
@@ -1092,7 +1092,7 @@ fn key_row(ui: &mut Ui, panel: &mut Panel, key: &str) {
     if schema_for(panel, key).is_null() {
         return;
     }
-    panel.dot(ui, ui.cursor().top(), key);
+    panel.mark(ui, ui.cursor().top(), key);
     let value = tree::get(panel.node, key).cloned().unwrap_or_default();
     let bound = value
         .as_str()

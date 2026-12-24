@@ -515,6 +515,8 @@ impl Preview {
         }
         self.placed = nodes
             .into_iter()
+            // What isn't shown has no place to point at.
+            .filter(|(_, id)| ui.is_shown(*id))
             .map(|(path, id)| Placed {
                 rect: place(ui.rect(id)),
                 room: place(ui.inner_rect(id)),

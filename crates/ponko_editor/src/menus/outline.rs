@@ -200,7 +200,7 @@ fn draw(ui: &mut Ui, list: Id, editor: &mut Editor, name: &str, json: &Value, ro
     let over = state(editor, name).over.as_deref() == Some(&row.path[..]);
     let hot = response.contains_pointer() && !carried;
     if hot {
-        state(editor, name).over = Some(row.path.clone());
+        state(editor, name).points_at(ui, row.path.clone());
     }
     let inner = rect.shrink2(vec2(4.0, 0.5));
     let round = CornerRadius::same(space::ROUND);

@@ -7,7 +7,7 @@
 use serde_json::{Map, Value};
 
 use super::file_text::{self, Spot};
-use super::file_when::{self, Rule};
+use super::file_when::{self, CONDITIONS, Rule};
 use crate::color::Color;
 use crate::error::{Error, ErrorKind};
 use crate::reflect::parts::Part;
@@ -397,7 +397,8 @@ pub(super) fn key_order(key: &str) -> usize {
     let file = FILE_KEYS.iter().position(|(k, _)| *k == key);
     let node = || NODE_KEYS.iter().position(|k| k.name == key);
     let layout = || LAYOUT_KEYS.iter().position(|k| k.name == key);
-    file.or_else(node).or_else(layout).unwrap_or(usize::MAX)
+    let rule = || CONDITIONS.iter().position(|(k, ..)| *k == key);
+    file.or_else(node).or_else(layout).or_else(rule).unwrap_or(usize::MAX)
 }
 
 /// The name in `"{name}"`.
