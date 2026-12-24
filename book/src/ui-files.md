@@ -346,5 +346,10 @@ under `"files"`. `ponko::ui::UiFile` reads a file, tells its problems and the
 names code uses, and writes it back: what wasn't changed stays as it was
 written, and so do keys it doesn't know.
 
+[The editor](new-editor.md#menus) changes these files with the mouse. For a
+program of your own, `ponko::ui::patched_text` writes a changed file and keeps the
+rest of its text, and `Ui::file_nodes` says which node on the screen comes
+from where in the file.
+
 `ponko package` takes the files along like every other asset. `ponko cook`
 also reads them and the themes, and says when a picture or a font they name isn't there.

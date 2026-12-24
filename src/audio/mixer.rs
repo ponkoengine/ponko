@@ -84,11 +84,17 @@ pub(super) struct BusState {
     pub(super) state_pauses: u32,
     /// At most this many real voices play on it at once ([`Audio::set_bus_voice_limit`]).
     pub(super) voice_limit: Option<u32>,
+    /// How loud the player wants it, on top of the game's mix.
+    pub(super) player: f32,
 }
 impl BusState {
     /// Its own gain as heard: zero while muted.
     pub(super) fn gain(&self) -> f32 {
-        if self.muted { 0.0 } else { self.heard_volume }
+        if self.muted {
+            0.0
+        } else {
+            self.heard_volume * self.player
+        }
     }
     /// Paused by the game or by a game state (not counting its parents).
     pub(super) fn own_pause(&self) -> bool {
@@ -102,8 +108,21 @@ pub(super) struct BusRegistry {
     pub(super) snapshots: Vec<(String, MixerSnapshot)>,
     /// Started snapshots, in the order they were started (later ones win).
     pub(super) active: Vec<ActiveSnapshot>,
+    /// The player's volumes by bus name, also of buses that don't exist yet,
+    /// and that of everything.
+    player: Vec<(String, f32)>,
+    player_master: Option<f32>,
 }
 impl BusRegistry {
+    /// Gives each bus the player's volume for it; the ones at the end of the
+    /// chain take that of everything too.
+    fn follow_player(&mut self) {
+        for bus in &mut self.entries {
+            let own = self.player.iter().find(|(name, _)| *name == bus.name);
+            let master = self.player_master.filter(|_| bus.parent.is_none());
+            bus.player = own.map_or(1.0, |(_, volume)| *volume) * master.unwrap_or(1.0);
+        }
+    }
     pub(super) fn ensure_default(&mut self) {
         if self.entries.is_empty() {
             self.insert("sfx");
@@ -124,7 +143,9 @@ impl BusRegistry {
             paused: false,
             state_pauses: 0,
             voice_limit: None,
+            player: 1.0,
         });
+        self.follow_player();
         id
     }
     pub(super) fn named(&mut self, name: &str) -> AudioBus {
@@ -201,6 +222,7 @@ impl BusRegistry {
         if state.parent != parent {
             state.parent = parent;
             state.shape = state.shape.wrapping_add(1);
+            self.follow_player();
         }
         Ok(())
     }
@@ -351,6 +373,24 @@ impl Audio {
                 Err(Error::unknown_name("audio bus", name, names.chain(default)))
             }
         }
+    }
+
+    /// The player's volumes, by bus, with that of everything under `master`.
+    pub(crate) fn set_player_volumes(&mut self, volumes: &std::collections::BTreeMap<String, f32>, master: &str) {
+        let buses = &mut self.backend.buses;
+        let all = volumes.get(master).copied();
+        let same = buses.player_master == all
+            && buses.player.len() == volumes.len() - usize::from(all.is_some())
+            && buses.player.iter().all(|(name, v)| volumes.get(name) == Some(v));
+        if same {
+            return;
+        }
+        buses.ensure_default();
+        buses.player_master = all;
+        let own = volumes.iter().filter(|(name, _)| *name != master);
+        buses.player = own.map(|(name, volume)| (name.clone(), *volume)).collect();
+        buses.follow_player();
+        self.backend.sync_buses();
     }
 
     /// Changes a bus's linear gain, preserving its mute state. Negative or

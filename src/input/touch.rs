@@ -45,6 +45,19 @@ pub enum TouchPhase {
     Cancelled,
 }
 
+#[cfg(feature = "window")]
+impl TouchPhase {
+    pub(crate) fn from_winit(phase: winit::event::TouchPhase) -> Self {
+        use winit::event::TouchPhase as W;
+        match phase {
+            W::Started => Self::Started,
+            W::Moved => Self::Moved,
+            W::Ended => Self::Ended,
+            W::Cancelled => Self::Cancelled,
+        }
+    }
+}
+
 /// A finger on the screen, from [`Input::touches`].
 ///
 /// ```

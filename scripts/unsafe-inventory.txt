@@ -155,6 +155,13 @@ src/render/paced_present.rs | PacedPresent::acquire | src/render/paced_present.r
 src/render/paced_present.rs | PacedPresent::present | src/render/paced_present.rs::a_drawable_from_the_layer_is_drawn_into_and_presented | gpu
 src/render/hdr_metadata.rs | set_hdr_metadata | src/render/hdr_metadata.rs::a_dxgi_swap_chain_takes_hdr10_metadata | windows
 src/render/gpu3d/pipeline_cache.rs | DiskCache::open | src/render/gpu3d/pipeline_cache.rs::a_saved_pipeline_cache_is_loaded_by_the_next_open | gpu
+
+# The pictures of a game that another program shows: a mapped file that both
+# have, and on macOS surfaces of the system.
+src/shown/pictures.rs | Shared::map | tests/shown.rs::it_does_so_through_the_computers_memory_too | gpu
+src/shown/pictures.rs | Shared::write | tests/shown.rs::it_does_so_through_the_computers_memory_too | gpu
+src/shown/pictures.rs | surface | tests/shown.rs::another_program_shows_a_game_and_plays_it | gpu
+src/shown/pictures.rs | texture | tests/shown.rs::another_program_shows_a_game_and_plays_it | gpu
 src/render/metalfx/macos.rs | PlatformUpscale::make | src/render/upscale_render_test.rs::metalfx_spatial_scales_the_frame_where_it_runs_and_stretches_elsewhere | gpu
 src/render/metalfx/macos.rs | PlatformUpscale::record | src/render/upscale_render_test.rs::metalfx_spatial_scales_the_frame_where_it_runs_and_stretches_elsewhere | gpu
 src/render/metalfx/macos.rs | extern block in (top level) | src/render/upscale_render_test.rs::metalfx_spatial_scales_the_frame_where_it_runs_and_stretches_elsewhere | gpu

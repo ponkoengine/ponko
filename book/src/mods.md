@@ -98,7 +98,8 @@ From then on every load by name (`ctx.spawn_prefab`, `ctx.gfx.load_texture`,
   own.
 - `mods.files_under("enemies/")`: the mods' files under a folder, sorted:
   how a game finds what mods added, such as every enemy prefab, to spawn
-  them where its levels say.
+  them where its levels say. `ctx.assets.files_under("enemies/")` lists the
+  game's own files with them.
 - `mods.fingerprint()`: see [Determinism](#determinism).
 
 ## Load order and overrides

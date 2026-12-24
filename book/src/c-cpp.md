@@ -726,6 +726,7 @@ binding arrives:
 | `Ui::set_rich`, `Ui::set_inline_image`, `Ui::set_inline_font`, `Ui::link`, `UiEvent::LinkClicked` | [Retained game UI](ui.md#rich-text) | Not bound yet: several labels side by side, each with its own paint; a button for each link |
 | `Ui::table`, `UiEvent::Sorted` | [Widget gallery](ui-widgets.md#tables-and-charts) | Not bound yet: a list (`add_list`) whose rows hold a label for each column, with a button for each header; the game sorts its data either way |
 | `Ui::line_chart`, `Ui::bar_chart`, `Ui::sparkline` | [Widget gallery](ui-widgets.md#tables-and-charts) | Not bound yet: draw a chart's lines and bars with the immediate UI's rectangles |
+| `Game::player_settings`, `Settings::set_volume`, `Settings::rebind` | [Player settings](player-settings.md) | Not bound yet: write the settings to `ponko_ctx_storage_write` yourself and apply them before the first frame |
 | `Ui::set_italic` | [Retained game UI](ui.md#rich-text) | Not bound yet: load an italic font file and set it as the label's font |
 | `Ui::desk`, `Ui::window`, `UiWindowLayout` | [Floating windows](ui-widgets.md#floating-windows) | Not bound yet: modeless screens of panels that the game places itself |
 | `Ui::color_picker`, `Ui::color_button` | [Colour picker](ui-widgets.md#colour-picker) | Not bound yet: a picker built from sliders and a text field |

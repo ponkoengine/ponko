@@ -356,7 +356,12 @@ mod schema;
 mod scope;
 pub mod sequence;
 pub mod server;
+pub mod settings;
 pub mod sheet;
+#[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
+pub mod shown;
+#[cfg(all(feature = "window", not(feature = "embed"), not(target_arch = "wasm32")))]
+mod shown;
 pub mod skeleton2d;
 pub mod spatial;
 mod sprite_mask;

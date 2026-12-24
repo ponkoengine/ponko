@@ -2850,3 +2850,22 @@ fn a_shape_asked_for_again_is_the_same_mesh_in_the_same_material() {
         assert!(again.mesh != first.mesh && ctx.is_live(again.mesh));
     });
 }
+
+#[test]
+fn a_terrain_hangs_down_no_further_than_its_cracks_need() {
+    let depth = |heights: &[f32], step| {
+        let data = MeshData::heightfield(heights, 8.0, step);
+        -data.positions.iter().map(|p| p.y).fold(f32::INFINITY, f32::min)
+    };
+    // A hill inside a flat edge: only the seam is hidden.
+    let mut hill = [0.0; 9 * 9];
+    hill[4 * 9 + 4] = 5.0;
+    for step in [1, 2, 8] {
+        let deep = depth(&hill, step);
+        assert!(deep > 0.0 && deep < 0.2, "step {step}: {deep}");
+    }
+    // A bump on the edge: a coarser neighbour runs 3 below it.
+    let mut bump = [0.0; 9 * 9];
+    bump[3] = 3.0;
+    assert!(depth(&bump, 1) >= 3.0);
+}

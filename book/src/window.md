@@ -115,6 +115,9 @@ Game::new("Play", 800, 600)
 # let _ = std::fs::remove_dir_all(dir);
 ```
 
+A game with [player settings](player-settings.md) has all of this from one line,
+and needs nothing here.
+
 `restore_settings` changes a window that is already open, so for a moment the
 player sees it at its default size and place. To open the first window with
 the saved settings instead, turn on `Game::restore_window_settings(true)`:

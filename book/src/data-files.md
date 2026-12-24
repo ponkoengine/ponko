@@ -39,6 +39,9 @@ Rust has the same merging forms for reflected types, with the name taken from
 the type: `ctx.assets.load_reflected_resource_json::<T>(&mut ctx.world, path)` and
 `ctx.assets.load_reflected_component_json::<T>(&mut ctx.world, path, entity)`.
 
+- A `Color` is written `"#ff8800"` (`"#ff880080"` half see-through), or as its
+  four parts, `{ "r": 1.0, "g": 0.53, "b": 0.0, "a": 1.0 }`: also in the
+  components of a scene. (A C++ `ponko::color` takes the four parts.)
 - Loading fails with a clear message: a missing file lists the folders
   searched, and bad JSON says the line and column.
 - A file that doesn't parse while the game runs (often one caught halfway
@@ -52,6 +55,39 @@ the type: `ctx.assets.load_reflected_resource_json::<T>(&mut ctx.world, path)` a
 - Files can also come from somewhere other than `assets/` (embedded in the
   executable, say); see [Asset sources](asset-sources.md). Those are not
   hot reloaded.
+
+## A file for each thing
+
+Vehicles, buildings, items, waves: with one file for each, adding one is
+adding a file, without a change to the code. `ctx.assets.files_under(prefix)`
+gives their names, sorted, from `assets/`, the pack of a packaged game, the
+[mods](mods.md) and every other [asset source](asset-sources.md):
+
+```rust
+# use ponko::prelude::*;
+#[derive(serde::Deserialize)]
+struct Vehicle {
+    name: String,
+    paint: [f32; 3],
+}
+struct Vehicles(Vec<Vehicle>);
+
+fn load_vehicles(ctx: &mut Ctx) {
+    let mut all = Vec::new();
+    for file in ctx.assets.files_under("data/vehicles/") {
+        let read = |bytes: &[u8]| {
+            serde_json::from_slice(bytes).map_err(|e| Error::new(ErrorKind::Json, e.to_string()))
+        };
+        match ctx.assets.load_with::<Vehicle>(&file, read) {
+            Ok(vehicle) => all.push(vehicle),
+            Err(e) => eprintln!("{e}"), // a mod's mistake doesn't stop the game
+        }
+    }
+    ctx.world.insert_resource(Vehicles(all));
+}
+```
+
+Call it in setup, after mounting the mods.
 
 ## Loader failure policy
 

@@ -13,6 +13,7 @@ use serde_json::Value;
 
 use crate::document::Id;
 use crate::folders::Item;
+use crate::game_view::GameView;
 use crate::import::{Import, Target};
 use crate::layers::Layers;
 use crate::level::Level;
@@ -100,6 +101,8 @@ pub struct Editor {
     pub(crate) levels: Vec<Level>,
     /// The files that a page edits, such as materials.
     pub sheets: Sheets,
+    /// How the open menus are looked at.
+    pub menus: crate::menus::Menus,
     /// Goes up when an image, a model or a shader changed: what shows them
     /// is drawn anew.
     pub drawn: u64,
@@ -109,6 +112,8 @@ pub struct Editor {
     active: Option<String>,
     pub runner: Runner,
     pub running: crate::running::Running,
+    /// The running game in this window.
+    pub game: GameView,
     pub log: Log,
     pub thumbnails: Thumbnails,
     pub toasts: Vec<Toast>,
@@ -198,11 +203,13 @@ impl Editor {
             layers: Layers::default(),
             levels: Vec::new(),
             sheets: Sheets::default(),
+            menus: crate::menus::Menus::default(),
             drawn: 0,
             materials: 0,
             active: None,
             runner: Runner::new(ctx),
             running: crate::running::Running::default(),
+            game: GameView::new(ctx),
             log: Log::default(),
             thumbnails: Thumbnails::default(),
             toasts: Vec::new(),
@@ -258,8 +265,10 @@ impl Editor {
 
     /// Runs command `id` now, if it can run.
     pub fn run(&mut self, id: &str) {
-        if let Some(command) = commands::find(id).filter(|c| (c.enabled)(self)) {
-            (command.run)(self);
+        if let Some(command) = commands::find(id).filter(|c| c.can(self)) {
+            if !crate::menus::run(self, id) {
+                (command.run)(self);
+            }
             self.write_files();
             self.ctx.request_repaint();
         }
@@ -648,7 +657,9 @@ impl Editor {
     }
 
     fn close_project(&mut self) {
+        self.stop_playing();
         self.runner.close();
+        self.game.forget();
         self.sheets.seal();
         self.go_on_with_sheets();
         self.sheets = Sheets::default();
@@ -717,6 +728,7 @@ impl Editor {
             self.take_played(event);
         }
         self.update_running();
+        self.update_game();
         // Not in the middle of a drag, which it would hold up.
         let dragging = self.ctx.input(|i| i.pointer.any_down());
         if self.kept.elapsed().as_secs() >= u64::from(self.settings.keep_every()) && !dragging {
