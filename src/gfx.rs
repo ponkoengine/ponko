@@ -187,6 +187,9 @@ pub struct Graphics {
     pub(crate) watcher: crate::hot_reload::SharedWatcher,
     /// The same two for the UIs, which can't hold them.
     pub(crate) ui_files: crate::ui::UiFilesHome,
+    /// The buttons that text shows for actions, each with the label it was
+    /// drawn with.
+    pub(crate) glyph_pictures: Vec<(crate::input::Glyph, String, Texture)>,
     /// Textures loaded from files, by where they came from.
     pub(crate) loaded_textures: AssetCache<Texture>,
     /// The textures of level tilesets with a margin or spacing, by the
@@ -1772,6 +1775,7 @@ impl Graphics {
             repeating: Default::default(),
             limited: Default::default(),
             asset_ledger: Default::default(),
+            glyph_pictures: Vec::new(),
             ui_files: crate::ui::UiFilesHome::new(asset_sources.clone(), watcher.clone()),
             asset_sources,
             watcher,

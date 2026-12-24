@@ -62,6 +62,10 @@ and `ctx.input.action_glyphs("jump")` turns an action's binding into
 device, labelled for the pad's family. `last_device_changed()` says when to
 redraw.
 
+In a sentence it takes no code: `[action=jump]` in [rich text](ui.md#rich-text)
+is the picture of that button, in every language, and follows the device and the
+binding by itself.
+
 `GlyphAtlas::new(cell)` draws every glyph (all keys, the mouse buttons,
 each family's buttons, sticks and triggers) into one RGBA image with the
 engine's own simple shapes: keycaps, a mouse, round face buttons with
