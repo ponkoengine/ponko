@@ -58,6 +58,13 @@ renet = "2.0.0"
 # constant time.
 siphasher = "1.0.4"
 subtle = { version = "2.6.1", default-features = false }
+# Who a player is (`identity`): a key pair for each world, whose signature a
+# host can check but not reuse, over a key the two ends agree on. The dalek
+# crates are the audited pure Rust ones, and run in a browser too; sha2 is
+# already in the tree.
+ed25519-dalek = { version = "2.2.0", default-features = false, features = ["fast"] }
+x25519-dalek = { version = "2.0.1", default-features = false, features = ["static_secrets"] }
+sha2 = { version = "0.10.9", default-features = false }
 # `raw-bindings`: the SDK calls `steamworks` has no safe wrapper for
 # (inviting one user to a lobby), wrapped by `net::SteamLobby`.
 steamworks = { version = "0.13.1", optional = true, features = ["raw-bindings"] }

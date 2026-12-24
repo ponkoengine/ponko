@@ -1014,3 +1014,38 @@ fn ground_comes_when_its_file_is_repaired() {
     assert_eq!(like_a_fresh_one(&mut stage, &mut doc, &none, &assets), Ok(()));
     let _ = std::fs::remove_dir_all(assets);
 }
+
+/// Every level is drawn with its own look, also the second with the same.
+#[test]
+fn pictures_of_two_levels_that_are_the_same_are_the_same() {
+    let Ok(gpu) = gpu() else { return };
+    let assets = assets("pictures");
+    let level = json!({
+        "format": "ponko-world",
+        "version": 1,
+        "resources": { "LevelLook": { "based_on": "look:evening" } },
+        "entities": [{
+            "entity": 1,
+            "components": { "Transform3D": {}, "Model": { "mesh": "shape:cube" } },
+        }],
+    });
+    let mut studio = crate::studio::Studio::default();
+    let mut picture = |name: &str| {
+        std::fs::write(assets.join(name), level.to_string()).unwrap();
+        studio.ask(crate::studio::Ask {
+            name: name.into(),
+            kind: crate::project::AssetKind::Level,
+            background: ponko::prelude::Color::BLACK,
+            side: 32,
+        });
+        loop {
+            if let Some((_, picture)) = studio.work(gpu, &assets) {
+                return picture.unwrap();
+            }
+        }
+    };
+    let (first, second) = (picture("a.json"), picture("b.json"));
+    let apart = first.iter().zip(second.iter()).map(|(a, b)| a.abs_diff(*b)).max();
+    assert!(apart < Some(8), "{apart:?}");
+    let _ = std::fs::remove_dir_all(assets);
+}

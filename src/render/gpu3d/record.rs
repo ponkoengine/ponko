@@ -12,7 +12,7 @@
 //! passes are recorded by the post chain (`post.rs`).
 
 use super::*;
-use crate::three::MIRRORED;
+use crate::three::{InFront, MIRRORED};
 
 // Native command recording uses rayon; browser GPU handles stay on one thread.
 #[cfg(not(target_arch = "wasm32"))]
@@ -209,6 +209,12 @@ pub(super) enum Kind {
     /// The view model's see-through held items: as `Transparent`, but
     /// always writing the stencil, for they draw where it can be written.
     ViewModelBlended,
+    /// What something hides of the materials with [`InFront::Faint`]
+    /// (see [`Renderer3D::draw_in_front`]).
+    Covered,
+    /// The materials that show through what is before them: the part in
+    /// the open for `Faint` (after `Covered`), all of it for `Always`.
+    InFront,
     /// The main view's depth prepass with screen-space reflections: as
     /// `Prepass`, also writing each pixel's normal and roughness (see
     /// `fs_normals`) into a color target. GPU-path crowds write none, and
@@ -231,8 +237,13 @@ impl Kind {
             Kind::Velocity | Kind::VelocityStill => Pass::Velocity,
             Kind::Capture => Pass::Capture,
             Kind::ViewModel => Pass::Opaque,
-            Kind::ViewModelBlended => Pass::Transparent,
+            Kind::ViewModelBlended | Kind::Covered | Kind::InFront => Pass::Transparent,
         }
+    }
+
+    /// Whether it draws see-through surfaces of the scene, far to near.
+    pub(super) fn see_through(self) -> bool {
+        matches!(self, Kind::Transparent | Kind::Covered | Kind::InFront)
     }
 
     /// Whether this kind's pass also writes the reflections' normals.
@@ -262,6 +273,16 @@ impl Renderer3D {
     /// stencil materials skip the depth prepass and the motion vectors and
     /// write their own depth in the opaque pass (see `stencil.rs`).
     pub(super) fn draw_role(&self, kind: Kind, id: u32, m: &GpuMaterial) -> Option<PipelineRole> {
+        // Drawn after everything else (`draw_in_front`), not among it.
+        let shown = match kind {
+            Kind::Transparent => m.in_front == InFront::No,
+            Kind::Covered => matches!(m.in_front, InFront::Faint(_)),
+            Kind::InFront => m.in_front != InFront::No,
+            _ => true,
+        };
+        if !shown {
+            return None;
+        }
         let stencil_solid = !m.cutout && !m.transparent && self.stencil.has(id);
         if kind == Kind::ViewModel {
             // In no prepass: solid surfaces write their own depth, and so
@@ -294,6 +315,12 @@ impl Renderer3D {
     ) -> Option<&'a wgpu::RenderPipeline> {
         if kind.writes_normals() {
             return shader.prepass_normals(variant, role);
+        }
+        if kind == Kind::Covered {
+            return Some(shader.in_front(variant, false));
+        }
+        if kind == Kind::InFront && self.resources.material(id).in_front == InFront::Always {
+            return Some(shader.in_front(variant, true));
         }
         if kind == Kind::ViewModel && self.resources.material(id).cutout {
             return Some(match self.stencil.view_model_cutout(id, variant) {
@@ -2060,6 +2087,7 @@ impl Renderer3D {
                     n += self.draw_see_through_stretch(
                         pass,
                         &mut batches,
+                        Kind::Transparent,
                         batch as usize,
                         level as usize,
                         (start, count),
@@ -2106,9 +2134,75 @@ impl Renderer3D {
         }
         let e = self.particles.draw_text(pass, textures, &mut bound);
         (n, effects) = (n + e, effects + e);
+        if self.resources.in_front > 0 {
+            n += self.draw_in_front(pass);
+        }
         self.state_counters.add(&n);
         self.see_through_counters.add(&n);
         self.particle_counters.add(&effects);
+    }
+
+    /// What shows through the rest of the scene ([`crate::three::InFront`]):
+    /// the see-through list's models and batches with such a material, once
+    /// more in its order (far to near), over everything drawn so far. Of
+    /// each entry first what is hidden, then what is in the open.
+    fn draw_in_front(&self, pass: &mut wgpu::RenderPass<'_>) -> StateChanges {
+        use super::draw_order::SeeThrough;
+        let mut n = StateChanges::default();
+        pass.set_bind_group(0, &self.frame_bind_group, &[]);
+        n.bind_groups += 1;
+        for &entry in &self.lists.see_through {
+            match entry {
+                SeeThrough::Models(first, end) => {
+                    for &run in &self.lists.blended_runs[first as usize..end as usize] {
+                        if !self.shows_through(run.0) {
+                            continue;
+                        }
+                        let mut models = ModelBinds::new();
+                        for kind in [Kind::Covered, Kind::InFront] {
+                            let run = std::iter::once((run, None));
+                            n += self.record_model_parts_bound(pass, run, kind, &self.instances, &mut models);
+                        }
+                    }
+                }
+                SeeThrough::Batch {
+                    batch,
+                    level,
+                    start,
+                    count,
+                } => {
+                    let mut batches = super::instances::BatchBinds::default();
+                    for kind in [Kind::Covered, Kind::InFront] {
+                        n += self.draw_see_through_stretch(
+                            pass,
+                            &mut batches,
+                            kind,
+                            batch as usize,
+                            level as usize,
+                            (start, count),
+                        );
+                    }
+                }
+                SeeThrough::Unsorted => {
+                    for kind in [Kind::Covered, Kind::InFront] {
+                        n += self.draw_static_counted(pass, kind, 0, false);
+                    }
+                    n += self.draw_crowds_counted(pass, Kind::InFront, 0);
+                }
+                SeeThrough::Strips(..) | SeeThrough::Particles(..) => {}
+            }
+        }
+        n
+    }
+
+    /// Whether a run draws any part with a material that shows through
+    /// what is before it.
+    fn shows_through(&self, mesh: u32) -> bool {
+        self.resources.meshes[self.base(mesh) as usize]
+            .parts
+            .iter()
+            .enumerate()
+            .any(|(part, &(_, m))| self.resources.material(self.part_material(mesh, part, m)).in_front != InFront::No)
     }
 
     /// `ctx.debug`'s 3D lines, last in the pass that draws the particles.

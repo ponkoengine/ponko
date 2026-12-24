@@ -4,7 +4,7 @@
 use ponko_base::slots::INDEX_MASK;
 
 use super::texture_transforms::{TransformTable, uv_rows};
-use super::{Blend, MaterialDesc, OrmMaps, TextureMap, linear};
+use super::{Blend, InFront, MaterialDesc, OrmMaps, TextureMap, linear};
 
 /// A material as the GPU reads it (one uniform block).
 #[repr(C)]
@@ -23,7 +23,9 @@ pub(crate) struct MaterialUniform {
     pub custom: [[f32; 4]; 4],
     /// Layers (read only by the layered build of the built-in shader):
     /// which are on ([`super::layer_bits`]), each map's slot (two bits per
-    /// [`super::MapKind`]), which of the two slots are bound (bits 0 and 1),
+    /// [`super::MapKind`]), which of the two slots are bound (bits 0 and 1)
+    /// and how much shows where it is hidden (bits 8 to 15, of 255; read
+    /// with or without layers, see [`InFront::Faint`]),
     /// and alpha coverage for the transparent transmission pass.
     pub layer_info: [u32; 4],
     /// Clear coat (amount, roughness, normal map strength), how often the
@@ -80,6 +82,7 @@ pub(crate) struct GpuMaterialDesc {
     pub shader: u32,
     pub transparent: bool,
     pub refracts: bool,
+    pub in_front: InFront,
     pub cutout: bool,
     pub double_sided: bool,
     pub stencil: Option<super::Stencil>,
@@ -181,6 +184,10 @@ impl GpuMaterialDesc {
                 [cr, cg, cb, transmission.scatter],
             ];
             gpu.layered = true;
+        }
+        // `mesh_main.wgsl`'s `covered_color`.
+        if let InFront::Faint(share) = desc.in_front {
+            gpu.uniform.layer_info[2] |= ((share.clamp(0.0, 1.0) * 255.0).round() as u32) << 8;
         }
         gpu.set_uvs(desc, live);
         // `mesh.wgsl`'s `fog`: what the fog always leaves of the surface.
@@ -311,8 +318,9 @@ impl GpuMaterialDesc {
             }),
             shader: desc.shader.map_or(0, |s| (s.id & INDEX_MASK) + 1),
             refracts: false,
-            transparent: matches!(desc.blend, Blend::Transparent | Blend::Additive),
-            cutout: desc.blend == Blend::Cutout,
+            transparent: desc.in_front != InFront::No || matches!(desc.blend, Blend::Transparent | Blend::Additive),
+            in_front: desc.in_front,
+            cutout: desc.in_front == InFront::No && desc.blend == Blend::Cutout,
             double_sided: desc.double_sided,
             stencil: desc.stencil,
             linear_custom: [false; 2],

@@ -1156,7 +1156,7 @@ impl Graphics {
         if let Some(sources) = self.files3d.bake_sources.as_mut() {
             sources.material_set(id, &desc);
         }
-        self.assets3d.material_descs.insert(id, desc);
+        self.assets3d.keep_desc(id, desc);
         Ok(Material { id })
     }
 
@@ -1234,7 +1234,7 @@ impl Graphics {
         if let Some(sources) = self.files3d.bake_sources.as_mut() {
             sources.material_set(material.id, &desc);
         }
-        self.assets3d.material_descs.insert(material.id, desc);
+        self.assets3d.keep_desc(material.id, desc);
         let mut gpu = self.gpu_material(&desc);
         self.prepare_material_shader(&mut gpu);
         if let Some(renderer) = self.renderer.as_mut()
@@ -2004,7 +2004,9 @@ impl Graphics {
         }
         self.assets3d.material_ids.release(id);
         self.asset_ledger.freed(crate::inventory::AssetClass::Material, id);
-        self.assets3d.material_descs.remove(&id);
+        if let Some(old) = self.assets3d.material_descs.remove(&id) {
+            self.assets3d.in_front -= usize::from(old.in_front != super::InFront::No);
+        }
         self.files3d.animated_materials.remove(&id);
         self.files3d.material_factors.remove(&id);
         if self.assets3d.default_material == Some(Material { id }) {
@@ -2069,6 +2071,20 @@ impl Graphics {
                     "a material's texture transform must be finite and its alpha cutoff finite and not negative                      (got {:?} and {})",
                     desc.texture_transform, desc.alpha_cutoff
                 ),
+            ));
+        }
+        if let super::InFront::Faint(share) = desc.in_front
+            && !(0.0..=1.0).contains(&share)
+        {
+            return Err(Error::new(
+                ErrorKind::Invalid,
+                format!("a material's InFront::Faint goes from 0 to 1 (got {share})"),
+            ));
+        }
+        if desc.in_front != super::InFront::No && desc.stencil.is_some() {
+            return Err(Error::new(
+                ErrorKind::Invalid,
+                "a material that shows through what is before it (in_front) can't have a stencil too; leave one out",
             ));
         }
         if desc.custom_inputs.is_some() && desc.shader.is_none() {
@@ -3455,7 +3471,9 @@ impl Ctx {
         self.gfx.frame3d.lod = self.scene3d.lod;
         self.gfx.frame3d.lod_dt = Some(self.time.frame_dt());
         self.gfx.frame3d.motion.enabled = motion;
-        if !self.scene3d.camera.occlusion_culling {
+        // What shows through walls must be drawn behind them.
+        let occlusion = self.scene3d.camera.occlusion_culling && self.gfx.assets3d.in_front == 0;
+        if !occlusion {
             self.gfx.frame3d.occlusion = None;
         } else {
             renderer.replace_occlusion(&mut self.gfx.frame3d.occlusion);
@@ -3557,7 +3575,7 @@ impl Ctx {
             camera: self.scene3d.camera.position,
             post: &self.scene3d.post,
             time,
-            occlusion: self.scene3d.camera.occlusion_culling,
+            occlusion,
         };
         let prepared = if views_on {
             let clear = self.gfx.clear_color;

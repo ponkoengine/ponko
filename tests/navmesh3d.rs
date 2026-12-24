@@ -112,6 +112,7 @@ fn an_agent_takes_one_step_a_tick_whoever_runs_it() {
             ctx.world.insert_resource(bake(&[floor()]));
             let agent = NavAgent3D {
                 destination: Some(vec3(5.0, 0.0, 0.0)),
+                avoidance: false,
                 ..Default::default()
             };
             ctx.world.spawn((Transform3D::at(vec3(-5.0, 0.0, 0.0)), agent));
@@ -132,6 +133,7 @@ fn struct_update_agent_keeps_named_settings_and_defaults_the_rest() {
         speed: 2.0,
         radius: 0.25,
         destination: Some(vec3(5.0, 0.0, 0.0)),
+        avoidance: false,
         ..Default::default()
     };
     let default = NavAgent3D::default();
@@ -186,6 +188,7 @@ fn agent_built_from_a_walking_agent_plans_its_own_path() {
             ctx.world.insert_resource(bake(&[floor()]));
             let agent = NavAgent3D {
                 destination: Some(vec3(5.0, 0.0, -4.0)),
+                avoidance: false,
                 ..Default::default()
             };
             let walker = ctx.world.spawn((Transform3D::at(vec3(-5.0, 0.0, -4.0)), agent));
@@ -263,6 +266,7 @@ fn agent_follows_detour_without_entering_solid_box() {
                 .insert_resource(bake(&[floor(), source(MeshData::cube(4.0), vec3(0.0, 2.0, 0.0))]));
             let agent = NavAgent3D {
                 destination: Some(vec3(7.0, 0.0, 0.0)),
+                avoidance: false,
                 ..Default::default()
             };
             ctx.world.spawn((Transform3D::at(vec3(-7.0, 0.0, 0.0)), agent));
@@ -293,6 +297,7 @@ fn mesh_replacement_invalidates_an_existing_agent_path() {
             ctx.world.insert_resource(bake(&[floor()]));
             let agent = NavAgent3D {
                 destination: Some(vec3(7.0, 0.0, 0.0)),
+                avoidance: false,
                 ..Default::default()
             };
             ctx.world.spawn((Transform3D::at(vec3(-7.0, 0.0, 0.0)), agent));
@@ -335,6 +340,7 @@ fn obstacle_components_stop_agents_then_removal_replans_deterministically() {
                 ctx.world.insert_resource(State { tick: 0, obstacle });
                 let agent = NavAgent3D {
                     destination: Some(vec3(7.0, 0.0, 0.0)),
+                    avoidance: false,
                     ..Default::default()
                 };
                 ctx.world.spawn((Transform3D::at(vec3(-7.0, 0.0, 0.0)), agent));
@@ -981,6 +987,7 @@ fn agents_stay_on_a_hill_next_to_carved_shapes_and_repeat_exactly() {
                 ] {
                     let agent = NavAgent3D {
                         destination: Some(to.with_y(hill_height(to.x, to.z))),
+                        avoidance: false,
                         ..Default::default()
                     };
                     ctx.world
@@ -1049,6 +1056,7 @@ fn assert_routes_arrive(nav: NavMesh3D, routes: &[(Vec3, Vec3, f32)]) {
                         Transform3D::at(from),
                         NavAgent3D {
                             destination: Some(to),
+                            avoidance: false,
                             ..Default::default()
                         },
                     )),
@@ -1351,6 +1359,7 @@ fn agents_stand_while_the_physics_is_paused_and_walk_on_after() {
             ctx.world.insert_resource(floor_36m());
             let walker = NavAgent3D {
                 destination: Some(vec3(9.0, 0.0, 0.0)),
+                avoidance: false,
                 ..Default::default()
             };
             ctx.world.spawn((Transform3D::default(), walker));

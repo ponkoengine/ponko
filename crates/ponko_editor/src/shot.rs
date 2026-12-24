@@ -570,7 +570,7 @@ impl Studio {
 
     fn frame(&mut self, keep: bool) -> Result<Option<image::RgbaImage>, String> {
         self.frames += 1;
-        let size = Vec2::new(self.size[0] as f32, self.size[1] as f32) / self.scale;
+        let size = Vec2::new(self.size[0] as f32, self.size[1] as f32) / (self.scale * self.ctx.zoom_factor());
         let mut events = Vec::new();
         if self.pointed != Some(self.pointer) {
             let by = self.pointer - self.pointed.unwrap_or(self.pointer);
