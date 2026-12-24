@@ -291,6 +291,18 @@ impl Skeleton {
         m
     }
 
+    /// How large joint `joint` is at rest, in the entity's own space: 100 in
+    /// many models made in centimetres.
+    fn rest_scale(&self, joint: usize) -> Vec3 {
+        let mut m = Mat4::IDENTITY;
+        let mut at = Some(joint);
+        while let Some(j) = at {
+            m = self.joints[j].rest.matrix() * m;
+            at = self.joints[j].parent;
+        }
+        m.to_scale_rotation_translation().0
+    }
+
     fn local(&self, joint: usize) -> Mat4 {
         self.pose.get(joint).unwrap_or(&self.joints[joint].rest).matrix()
     }
@@ -410,8 +422,15 @@ impl Skeleton {
 pub struct SkinOf(pub Entity);
 
 /// Keeps this entity's [`d3::Transform`](crate::d3::Transform) on a joint of
-/// another entity's [`Skeleton`], moved by `offset` in the joint's space: a
+/// another entity's [`Skeleton`], moved by `offset` along the joint's axes: a
 /// gun in a hand, a hat on a head.
+///
+/// The offset and its scale are in the units of the skeleton's entity,
+/// whatever units the model's file was made in: many skeletons are in
+/// centimetres, with joints scaled by 100, and a cup keeps its size on those
+/// too. Scaling the entity scales what it holds. For something that stretches
+/// when an animation stretches the joint, see
+/// [`with_joint_stretch`](Self::with_joint_stretch).
 ///
 /// The engine sets it just before drawing, so systems see last frame's place;
 /// [`Skeleton::joint_matrix`] gives this frame's. Attachments can hang from
@@ -440,8 +459,12 @@ pub struct AttachToJoint {
     pub skeleton: Entity,
     /// Which of its joints.
     pub joint: usize,
-    /// Where this entity sits in the joint's space.
+    /// Where this entity sits, along the joint's axes, in the units of the
+    /// skeleton's entity.
     pub offset: Transform3D,
+    /// Whether this entity stretches with the joint. Off by default.
+    #[serde(default)]
+    pub joint_stretch: bool,
 }
 
 impl AttachToJoint {
@@ -459,13 +482,30 @@ impl AttachToJoint {
             skeleton,
             joint,
             offset: Transform3D::default(),
+            joint_stretch: false,
         }
     }
 
     with_fields! {
-        /// Sets [`offset`](Self::offset), where this entity sits in the
-        /// joint's space.
+        /// Sets [`offset`](Self::offset), where this entity sits on the joint.
         offset: Transform3D => with_offset;
+        /// Sets [`joint_stretch`](Self::joint_stretch): with `true`, an
+        /// animation that makes the joint twice as large as at rest makes
+        /// this entity and its offset twice as large too.
+        joint_stretch: bool => with_joint_stretch;
+    }
+
+    /// The place of the joint this hangs from, in the space of the skeleton's
+    /// entity and without the scale of the file's units.
+    fn holder(&self, skeleton: &Skeleton, joint: Mat4) -> Mat4 {
+        let (now, rotation, position) = joint.to_scale_rotation_translation();
+        let stretch = if self.joint_stretch {
+            let rest = skeleton.rest_scale(self.joint);
+            Vec3::select(rest.cmpeq(Vec3::ZERO), Vec3::ONE, now / rest)
+        } else {
+            Vec3::ONE
+        };
+        Mat4::from_scale_rotation_translation(stretch, rotation, position)
     }
 }
 
@@ -940,7 +980,7 @@ impl SkinFrame {
             // On a hidden joint, or a model hidden so itself: no size (and a
             // light no light) until it shows again.
             let hidden = *joint == Mat4::ZERO || t.scale == Vec3::ZERO;
-            let at = t.matrix() * *joint * a.offset.matrix();
+            let at = t.matrix() * a.holder(s, *joint) * a.offset.matrix();
             let Some(mine) = world.get_mut::<Transform3D>(*e) else {
                 continue;
             };
@@ -1485,6 +1525,49 @@ mod tests {
         // The cup: on the bent tip, then half a unit along the tip's up (now -x).
         let cup_at = world.get::<Transform3D>(cup).unwrap().position;
         assert!(cup_at.abs_diff_eq(vec3(8.5, 0.0, 0.0), 1e-5), "{cup_at}");
+    }
+
+    #[test]
+    fn what_a_hand_holds_keeps_its_size_on_a_skeleton_in_centimetres() {
+        let scaled = |by: f32| Transform3D {
+            scale: Vec3::splat(by),
+            ..Default::default()
+        };
+        let mut world = World::new();
+        // A model in centimetres: a hand 100 units up, a root that scales by
+        // 0.01, and one that also has a joint scaled back up by 100 below it.
+        for (root, hand, up) in [
+            (0.01, 1.0, 100.0),
+            (100.0, 1.0, 0.01),
+            (1.0, 1.0, 1.0),
+            (1.0, 100.0, 1.0),
+        ] {
+            let mut s = Skeleton::new(vec![
+                SkeletonJoint::new("root", None).with_rest(scaled(root)),
+                SkeletonJoint::new("hand", 0).with_rest(Transform3D {
+                    position: vec3(0.0, up, 0.0),
+                    ..scaled(hand)
+                }),
+            ]);
+            s.pose[1].scale *= 2.0;
+            let person = world.spawn((scaled(3.0), s));
+            let cup = AttachToJoint::new(person, 1).with_offset(Transform3D {
+                position: vec3(0.0, 0.05, 0.0),
+                ..scaled(0.1)
+            });
+            let held = world.spawn((Transform3D::default(), cup));
+            let stretched = world.spawn((Transform3D::default(), cup.with_joint_stretch(true)));
+            SkinFrame::default().collect(&mut world, &Assets3D::default());
+            let held = *world.get::<Transform3D>(held).unwrap();
+            assert!(held.position.abs_diff_eq(vec3(0.0, 3.15, 0.0), 1e-4), "{held:?}");
+            assert!(held.scale.abs_diff_eq(Vec3::splat(0.3), 1e-4), "{held:?}");
+            let stretched = *world.get::<Transform3D>(stretched).unwrap();
+            assert!(
+                stretched.position.abs_diff_eq(vec3(0.0, 3.3, 0.0), 1e-4),
+                "{stretched:?}"
+            );
+            assert!(stretched.scale.abs_diff_eq(Vec3::splat(0.6), 1e-4), "{stretched:?}");
+        }
     }
 
     #[test]
