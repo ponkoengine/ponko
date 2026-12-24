@@ -498,7 +498,9 @@ fn the_split_transparent_pass_reads_the_pass_too() {
     // Screen-space reflections on see-through surfaces draw them in the
     // transparent pass of their own, after a copy of the scene.
     // Drawn only in a game that has something smooth.
-    let _ = ctx.gfx.create_material(MaterialDesc::color(Color::WHITE).with_roughness(0.1));
+    let _ = ctx
+        .gfx
+        .create_material(MaterialDesc::color(Color::WHITE).with_roughness(0.1));
     ctx.scene3d.post.ssr = 1.0;
     ctx.scene3d.post.ssr_transparent = true;
     assert_matches_march(&mut ctx, 2, "the split transparent pass");

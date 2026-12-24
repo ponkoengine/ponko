@@ -719,7 +719,7 @@ static void sprite_looks_run() {
                      ctx.world().get<ponko::sprite_blend>(e) == ponko::sprite_blend::additive;
         ctx.world().each([&](const ponko::sprite_material& m) { burning += m.id == dissolve.id; });
         const auto status = ctx.shader_status();
-        if (glows != 1 || burning != 1 || status.size() != 1 || status[0].info.kind != PONKO_SHADER_SPRITE) {
+        if (glows != 1 || burning != 1 || status.size() != 2 || std::none_of(status.begin(), status.end(), [](const auto& s) { return s.info.kind == PONKO_SHADER_SPRITE; })) {
             std::fprintf(stderr, "sprite material guide: components or status\n");
             std::abort();
         }

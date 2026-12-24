@@ -535,7 +535,7 @@ fn post_volumes_blend_by_where_the_camera_is_and_the_later_volume_wins() {
             PONKO_INVALID_ARGUMENT
         );
         let mut broken = cave;
-        broken.msaa = 8;
+        broken.msaa = 3;
         let mut spoiled = volumes[0];
         spoiled.post = &broken;
         assert_eq!(

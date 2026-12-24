@@ -575,7 +575,10 @@ mod tests {
             assert!(a.msaa <= b.msaa && a.anisotropic_filtering <= b.anisotropic_filtering);
             assert!(a.cloud_quality.steps() <= b.cloud_quality.steps());
             for p in [a, b] {
-                assert!(p.msaa > 1 || p.anti_aliasing != AntiAliasing::None, "smooth edges at every level");
+                assert!(
+                    p.msaa > 1 || p.anti_aliasing != AntiAliasing::None,
+                    "smooth edges at every level"
+                );
             }
         }
     }

@@ -586,7 +586,10 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
             PonkoGraphicsQuality { shadow_filter: 7, ..q },
             PonkoGraphicsQuality { ssr: 2.0, ..q },
             PonkoGraphicsQuality { msaa: 3, ..q },
-            PonkoGraphicsQuality { anisotropic_filtering: 0, ..q },
+            PonkoGraphicsQuality {
+                anisotropic_filtering: 0,
+                ..q
+            },
             PonkoGraphicsQuality { cloud_quality: 9, ..q },
             PonkoGraphicsQuality {
                 shadow_distance: f32::NAN,

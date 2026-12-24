@@ -648,11 +648,10 @@ fn quality_autotune_uses_live_gpu_samples_and_resets_scaled_history() {
     }
 }
 
-/// The GPU time of a whole frame at each preset, and what single settings
-/// cost at the defaults, at 1920 x 1080 (`PONKO_QUALITY_SIZE=1280x720` for
-/// another): the numbers in [`GraphicsQuality`]'s docs and the guide. A
-/// field of 400 rough boxes in the sun, a smooth one among them and two
-/// lamps with shadows. Run by hand:
+/// The fastest frame's GPU time at each preset, at 1920 x 1080
+/// (`PONKO_QUALITY_SIZE=1280x720` for another): a field of 400 rough boxes
+/// in the sun, without and with smooth balls among them, and two lamps with
+/// shadows. Run by hand:
 /// `cargo test -p ponko --lib --features gpu-tests --release quality_presets_gpu_time -- --ignored --nocapture`
 #[test]
 #[ignore = "a measurement: run by hand (the command above); it asserts nothing"]
@@ -660,7 +659,10 @@ fn quality_presets_gpu_time() {
     use super::regression_stage::{Setup, Stage};
     let size = std::env::var("PONKO_QUALITY_SIZE")
         .ok()
-        .and_then(|s| s.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))))
+        .and_then(|s| {
+            s.split_once('x')
+                .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
+        })
         .unwrap_or((1920, 1080));
     let setup = |samples| Setup {
         size,
@@ -703,7 +705,9 @@ fn quality_presets_gpu_time() {
     };
     for smooth in [false, true] {
         for samples in [4, 1] {
-            let Some((mut stage, mut timer)) = field(samples, smooth) else { return };
+            let Some((mut stage, mut timer)) = field(samples, smooth) else {
+                return;
+            };
             // The presets take turns, so a GPU changing its clock favors none.
             let mut best: Vec<Vec<(&str, f32)>> = vec![Vec::new(); GraphicsQuality::ALL.len()];
             let total = |frame: &[(&str, f32)]| frame.iter().map(|p| p.1).sum::<f32>();

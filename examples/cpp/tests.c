@@ -293,7 +293,7 @@ static void setup(PonkoCtx* ctx, void* user) {
     CHECK(set_post(ctx, &post) == PONKO_INVALID_ARGUMENT);
     post.contact_shadows = 0.3f;
     CHECK(set_post(ctx, &post) == PONKO_OK);
-    CHECK(post.ssr == 0 && post.ssr_max_distance == 30); /* screen-space reflections: off */
+    CHECK(post.ssr == 1 && post.ssr_max_distance == 30); /* screen-space reflections: on */
     post.ssr = 2;
     CHECK(set_post(ctx, &post) == PONKO_INVALID_ARGUMENT);
     post.ssr = 0.5f;

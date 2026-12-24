@@ -2513,7 +2513,10 @@ mod render_test {
     ) -> Option<(String, Vec<usize>)> {
         // On one thread, so what recording a frame allocates is counted
         // whether or not it would be shared out over several cores.
-        let alone = rayon::ThreadPoolBuilder::new().num_threads(1).build().expect("a thread");
+        let alone = rayon::ThreadPoolBuilder::new()
+            .num_threads(1)
+            .build()
+            .expect("a thread");
         alone.install(|| counted_allocations(kind, scale, tweak))
     }
 

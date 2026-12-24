@@ -205,7 +205,9 @@ impl Ctx {
         if self.perf.profiler.benchmarking() {
             return;
         }
-        let Some(caps) = self.gfx.gpu_capabilities() else { return };
+        let Some(caps) = self.gfx.gpu_capabilities() else {
+            return;
+        };
         let mut auto = AutoQuality::new(caps);
         if let Ok(kept) = self.storage.read_json::<Kept>(FILE)
             && kept.gpu == auto.gpu
@@ -226,7 +228,9 @@ impl Ctx {
     /// Before each frame is drawn: counts the last one, and puts the level
     /// into `scene3d` (which the game may have replaced).
     pub(crate) fn follow_auto_quality(&mut self) {
-        let Some(mut auto) = self.gfx.auto_quality.take() else { return };
+        let Some(mut auto) = self.gfx.auto_quality.take() else {
+            return;
+        };
         if !self.scene3d.autotune.chosen {
             self.time_auto_quality(&mut auto);
             let was = self.scene3d.autotune.level.unwrap_or(START);
@@ -324,18 +328,16 @@ mod tests {
             ("Mesa Intel UHD 620", "integrated_gpu", "gl", GpuTier::Desktop, Q::Low),
             ("llvmpipe", "cpu", "vulkan", GpuTier::Desktop, Q::Minimal),
             ("old", "integrated_gpu", "vulkan", GpuTier::Baseline, Q::Low),
-            (
-                "Intel Iris Xe",
-                "integrated_gpu",
-                "vulkan",
-                GpuTier::Desktop,
-                Q::Medium,
-            ),
+            ("Intel Iris Xe", "integrated_gpu", "vulkan", GpuTier::Desktop, Q::Medium),
             ("Apple M2", "integrated_gpu", "metal", GpuTier::Desktop, Q::High),
             ("GeForce GTX 1650", "discrete_gpu", "dx12", GpuTier::Desktop, Q::High),
             ("", "other", "webgpu", GpuTier::Desktop, Q::Medium),
         ] {
-            assert_eq!(first_guess(&gpu(name, kind, backend, tier)), quality, "{name} on {backend}");
+            assert_eq!(
+                first_guess(&gpu(name, kind, backend, tier)),
+                quality,
+                "{name} on {backend}"
+            );
         }
     }
 
@@ -412,7 +414,10 @@ mod tests {
             ctx.gfx.auto_quality = Some(AutoQuality::new(&iris));
             ctx.scene3d.lighting.shadow_distance = 100.0;
             ctx.follow_auto_quality();
-            assert_eq!((ctx.scene3d.post.msaa, ctx.scene3d.lighting.shadow_distance), (1, 100.0));
+            assert_eq!(
+                (ctx.scene3d.post.msaa, ctx.scene3d.lighting.shadow_distance),
+                (1, 100.0)
+            );
             ctx.scene3d.lighting.shadow_distance = 50.0;
             assert_eq!(ctx.scene3d.quality(), Some(Q::Medium));
 

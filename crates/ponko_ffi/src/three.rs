@@ -3153,7 +3153,9 @@ fn quality_from_c(q: &PonkoGraphicsQuality, settings: &mut SceneSettings) -> Res
         return Err(invalid("ssr must be 0 to 1"));
     }
     if !matches!(q.msaa, 1 | 2 | 4 | 8) || !matches!(q.anisotropic_filtering, 1 | 2 | 4 | 8 | 16) {
-        return Err(invalid("msaa must be 1, 2, 4 or 8 and anisotropic_filtering 1, 2, 4, 8 or 16"));
+        return Err(invalid(
+            "msaa must be 1, 2, 4 or 8 and anisotropic_filtering 1, 2, 4, 8 or 16",
+        ));
     }
     let cloud_quality = crate::sky_kit::quality_from_c(q.cloud_quality)?;
     let (l, p) = (&mut settings.lighting, &mut settings.post);
