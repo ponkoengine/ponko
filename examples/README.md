@@ -140,7 +140,7 @@ Write your own protocol (an ordinary game takes [replication](../book/src/replic
 | Example | What it shows | Features |
 |---|---|---|
 | [inspector](inspector.rs) | A playground for the inspector: look into a running game, pause it, change values | – |
-| [hotpatch](hotpatch.rs) | Changing a system while the game runs, with `dx serve --hot-patch` and the `hotpatch` feature | – |
+| [hotpatch](hotpatch.rs) | Changing a system while the game runs, with `ponko run --hot --example hotpatch` | – |
 | [validation_bundle](../crates/ponko_mcp/examples/validation_bundle/) | Writes a validation bundle (`cargo run -p ponko_mcp --example validation_bundle`): a build, a scenario, what was observed and file hashes | – |
 
 ## Complete games and tutorials

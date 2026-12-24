@@ -80,6 +80,10 @@ fn names(project: Option<&Project>, kind: AssetKind) -> Vec<String> {
         let files = project.assets.iter().filter(|a| !a.folder);
         return files.map(|a| a.name.clone()).collect();
     }
+    if kind == AssetKind::Prefab {
+        let files = project.assets.iter().filter(|a| a.kind.is_prefab());
+        return files.map(|a| a.name.clone()).collect();
+    }
     project.of_kind(kind)
 }
 
@@ -112,7 +116,9 @@ fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     let fits = |file: &DraggedFile| {
         let of = project.map_or_else(|| kind_of(&file.0), |p| p.kind(&file.0));
         let whole = matches!(pieces::split(&file.0).1, None | Some(pieces::Piece::Object(_)));
-        whole && file.1.contains(&file.0) && (kind == AssetKind::Other || of == kind)
+        whole
+            && file.1.contains(&file.0)
+            && (kind == AssetKind::Other || of == kind || (kind == AssetKind::Prefab && of.is_prefab()))
     };
     // All fields that could take it, so nobody has to try.
     let dragged = egui::DragAndDrop::payload::<DraggedFile>(ui.ctx());

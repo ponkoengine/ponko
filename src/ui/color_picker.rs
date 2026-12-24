@@ -1174,7 +1174,10 @@ impl Ui {
         };
         for k in 0..self.pickers.list[i].rows.len() {
             let row = self.pickers.list[i].rows[k];
-            self.restyle_picker(row, |s| s.flex_direction = direction);
+            self.restyle_picker(row, |s| {
+                s.flex_direction = direction;
+                s.direction = taffy::Direction::Ltr;
+            });
         }
     }
 
