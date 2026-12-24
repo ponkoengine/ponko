@@ -98,7 +98,9 @@ pub mod internal {
     pub use crate::identity::{Identity, PROOF, PlayerKey, World, player_key};
     pub use crate::join::{Arrival, Payload};
     pub use crate::messages::{Estate, HostEnd, NextHost, is_near, one_line, secret};
-    pub use crate::nearby;
+    pub mod nearby {
+        pub use crate::nearby::{Finder, Host, Offer, game_number};
+    }
     pub use crate::snapshots::turn;
 }
 

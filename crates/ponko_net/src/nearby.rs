@@ -40,11 +40,15 @@ const PER_SECOND: u32 = 64;
 pub struct Offer {
     /// Which build: two that differ can't play together.
     pub version: u64,
+    /// Who plays now.
     pub players: u16,
+    /// The most players.
     pub max_players: u16,
+    /// What the host is called.
     pub name: String,
     /// The port to join, or the code instead.
     pub port: u16,
+    /// The room's code, or nothing.
     pub code: String,
 }
 
@@ -286,11 +290,12 @@ impl Finder {
             ip,
             heard: now,
         };
+        let room = self.games.len() < MAX_GAMES;
         match self.games.iter_mut().find(|g| g.host == host) {
             // It answers by every way it was asked: this machine's own first.
             Some(g) if g.ip.is_loopback() && !ip.is_loopback() => {}
             Some(g) => *g = found,
-            None if self.games.len() < MAX_GAMES => self.games.push(found),
+            None if room => self.games.push(found),
             None => {}
         }
     }
