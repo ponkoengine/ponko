@@ -181,8 +181,8 @@ impl Graphics {
 
     /// Loads images (PNG, JPEG, ...) from the [added asset
     /// sources](crate::assets::Assets::add_source) or `assets/` into a
-    /// [`TextureArray`], one layer each, in order. They must all be the
-    /// same size. Each call makes a new array.
+    /// [`TextureArray`], one layer each, in order. Smaller ones are scaled up
+    /// to the size of the largest. Each call makes a new array.
     ///
     /// ```no_run
     /// # use ponko::prelude::*;
@@ -193,8 +193,7 @@ impl Graphics {
     ///
     /// # Panics
     ///
-    /// With a clear message if a file is missing or not an image, or the
-    /// sizes differ.
+    /// With a clear message if a file is missing or not an image.
     #[track_caller]
     pub fn load_texture_array(&mut self, paths: &[&str], kind: TextureKind) -> TextureArray {
         self.try_load_texture_array(paths, kind).or_panic()
@@ -208,8 +207,7 @@ impl Graphics {
     /// missing, [`Io`](crate::error::ErrorKind::Io) if one can't be read,
     /// [`Decode`](crate::error::ErrorKind::Decode) if one isn't an image (each
     /// with that file as its path), and
-    /// [`Invalid`](crate::error::ErrorKind::Invalid) for no files or images of
-    /// different sizes.
+    /// [`Invalid`](crate::error::ErrorKind::Invalid) for no files.
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -268,20 +266,15 @@ impl Graphics {
                 "load_texture_array: no files given",
             ));
         };
-        let (width, height) = (first.width, first.height);
-        if let Some((i, other)) = images
-            .iter()
-            .enumerate()
-            .find(|(_, im)| (im.width, im.height) != (width, height))
-        {
-            return Err(crate::error::Error::new(
-                crate::error::ErrorKind::Invalid,
-                format!(
-                    "load_texture_array: {} is {} x {}, but {} is {width} x {height}; every layer must be the same size",
-                    paths[i], other.width, other.height, paths[0]
-                ),
-            )
-            .with_path(paths[i]));
+        // One size for all, the largest: a set of pictures from here and there
+        // seldom has one, and a grass of 512 pixels beside a rock of 1024 is
+        // no less a grass.
+        let larger = |(w, h): (u32, u32), image: &assets::Image| (image.width.max(w), image.height.max(h));
+        let (width, height) = images.iter().fold((first.width, first.height), larger);
+        for image in &mut images {
+            if (image.width, image.height) != (width, height) {
+                enlarge(image, width, height);
+            }
         }
         // The texture mip limit: image files drop their largest levels.
         // Arrays made from pixels in code (`create_texture_array`) keep
@@ -313,17 +306,11 @@ impl Graphics {
     ) -> Result<Option<TextureArray>, crate::error::Error> {
         let (_, first) = &layers[0];
         let (width, height, format) = (first.width, first.height, first.format);
-        if let Some((at, other)) = layers.iter().find(|(_, l)| (l.width, l.height) != (width, height)) {
-            return Err(crate::error::Error::new(
-                crate::error::ErrorKind::Invalid,
-                format!(
-                    "load_texture_array: {} is {} x {}, but {} is {width} x {height}; every layer must be the same size",
-                    paths[*at], other.width, other.height, paths[0]
-                ),
-            )
-            .with_path(paths[*at]));
-        }
-        if layers.iter().any(|(_, l)| l.format != format) {
+        // Blocks can't be scaled.
+        let differs = |layer: &crate::compressed::CompressedImage| {
+            layer.format != format || (layer.width, layer.height) != (width, height)
+        };
+        if layers.iter().any(|(_, layer)| differs(layer)) {
             return Ok(None);
         }
         let srgb = kind == TextureKind::Color && format.has_srgb();
@@ -497,4 +484,15 @@ impl Graphics {
     pub fn supports_decals(&self) -> bool {
         self.renderer.as_ref().is_some_and(|r| r.supports_decals())
     }
+}
+
+/// Scales `image` to `width` × `height`.
+fn enlarge(image: &mut assets::Image, width: u32, height: u32) {
+    let pixels = std::mem::take(&mut image.rgba);
+    let Some(pixels) = image::RgbaImage::from_raw(image.width, image.height, pixels) else {
+        return;
+    };
+    let smooth = image::imageops::FilterType::Triangle;
+    image.rgba = image::imageops::resize(&pixels, width, height, smooth).into_raw();
+    (image.width, image.height) = (width, height);
 }
