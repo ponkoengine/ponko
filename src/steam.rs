@@ -25,14 +25,12 @@
 //! let in_game = steam.clone();
 //! Game::new("Crabs", 1280, 720)
 //!     .app_id("com.example.crabs")
+//!     .pause_when_away(PauseWhenAway::default()) // also while the overlay is open
 //!     .setup(move |ctx| {
 //!         let _ = in_game.sync_cloud(&mut ctx.storage, &["saves/"]); // newest copy wins
 //!     })
 //!     .system(move |ctx| {
 //!         steam.update(); // the overlay's state and text input arrive here
-//!         if steam.overlay_open() {
-//!             ctx.time.pause();
-//!         }
 //!         if ctx.input.key_pressed(Key::Enter) {
 //!             steam.unlock_achievement("FIRST_WIN");
 //!             steam.store_stats();
@@ -117,6 +115,14 @@ struct Reports {
     text: Option<SteamText>,
 }
 type Shared = Arc<Mutex<Reports>>;
+
+/// The Steam this game started, to know whether its overlay is open.
+static STARTED: Mutex<std::sync::Weak<Inner>> = Mutex::new(std::sync::Weak::new());
+
+/// Whether the overlay is open, as of the last [`Steam::update`].
+pub(crate) fn overlay_covers_the_game() -> bool {
+    lock(&STARTED).upgrade().is_some_and(|steam| *lock(&steam.overlay_open))
+}
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
@@ -266,7 +272,9 @@ impl Steam {
     pub fn with_client(client: &SteamClient) -> Steam {
         let reports = Shared::default();
         let real = Real::new(client.clone(), reports.clone());
-        Self::with(Some(Box::new(real)), Some(client.clone()), reports, String::new())
+        let steam = Self::with(Some(Box::new(real)), Some(client.clone()), reports, String::new());
+        *lock(&STARTED) = Arc::downgrade(&steam.inner);
+        steam
     }
 
     /// A Steam that isn't there: every call does nothing. For a build that

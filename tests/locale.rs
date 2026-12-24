@@ -173,6 +173,26 @@ fn plural_rules_follow_cldr_for_the_built_in_languages() {
         ("lt", 12.0, Other),
         ("lv", 0.0, Zero),
         ("lv", 31.0, One),
+        ("sl", 1.0, One),
+        ("sl", 102.0, Two),
+        ("sl", 4.0, Few),
+        ("sl", 1.5, Few),
+        ("sl", 5.0, Other),
+        ("is", 21.0, One),
+        ("is", 11.0, Other),
+        ("is", 1.5, Other),
+        ("mk", 31.0, One),
+        ("mk", 0.1, One),
+        ("cy", 0.0, Zero),
+        ("cy", 6.0, Many),
+        ("cy", 4.0, Other),
+        ("ga", 6.0, Few),
+        ("ga", 10.0, Many),
+        ("ga", 11.0, Other),
+        ("mt", 0.0, Few),
+        ("mt", 110.0, Few),
+        ("mt", 12.0, Many),
+        ("mt", 20.0, Other),
         ("ja", 1.0, Other),
         ("zh-Hant", 1.0, Other),
     ];
@@ -183,13 +203,21 @@ fn plural_rules_follow_cldr_for_the_built_in_languages() {
 }
 
 #[test]
+fn a_text_of_the_reference_language_takes_its_plural_forms() {
+    let mut strings = tables();
+    strings.insert(StringTable::from_json(r#"{"language": "ja", "strings": {}}"#).unwrap());
+    strings.set_language("ja");
+    assert_eq!(strings.format("hud.coins", &count(1)), "1 coin");
+}
+
+#[test]
 fn missing_lists_keys_plural_forms_and_arguments_a_language_lacks() {
     let mut strings = tables();
     strings.insert(
         StringTable::from_json(
             r#"{"language": "ru", "strings": {
                 "menu.play": "Играть", "menu.quit": "Выйти",
-                "hud.coins": {"one": "{count} монета", "other": "{count} монет"},
+                "hud.coins": {"one": "{count} монета", "two": "{count} монеты", "other": "{count} монет"},
                 "hud.time": "Время"}}"#,
         )
         .unwrap(),
@@ -208,6 +236,7 @@ fn missing_lists_keys_plural_forms_and_arguments_a_language_lacks() {
         [
             ("hud.coins".to_string(), MissingKind::PluralForm(PluralCategory::Few)),
             ("hud.coins".to_string(), MissingKind::PluralForm(PluralCategory::Many)),
+            ("hud.coins".to_string(), MissingKind::UnusedForm(PluralCategory::Two)),
             ("hud.time".to_string(), MissingKind::Argument("seconds".into())),
         ]
     );
@@ -218,7 +247,7 @@ fn missing_lists_keys_plural_forms_and_arguments_a_language_lacks() {
         "{report}"
     );
     assert!(report.contains("ru: \"hud.time\" doesn't use {seconds}"), "{report}");
-    assert_eq!(report.lines().count(), 4);
+    assert_eq!(report.lines().count(), 5);
 }
 
 #[test]
@@ -236,6 +265,20 @@ fn the_pseudo_locale_accents_and_lengthens_the_reference_text() {
     assert_eq!(strings.get("menu.nothing"), "menu.nothing", "unknown keys stay plain");
     assert!(strings.set_language("en"));
     assert_eq!(strings.get("menu.play"), "Play");
+}
+
+#[test]
+fn the_other_pseudo_locale_runs_from_right_to_left() {
+    let mut strings = tables();
+    assert!(strings.set_language(Strings::PSEUDO_RTL));
+    assert!(strings.is_rtl());
+    let shown = |text: &str| text.chars().filter(char::is_ascii).collect::<String>();
+    let coins = strings.format("hud.coins", &count(21));
+    assert_eq!(shown(&coins), "21 coins");
+    assert!(
+        coins.starts_with("21 \u{200f}\u{202e}coins"),
+        "the number isn't turned: {coins:?}"
+    );
 }
 
 #[test]
@@ -440,4 +483,88 @@ fn a_table_built_in_code_has_plural_forms_by_category_name() {
     assert_eq!(coins(1), "1 moneta");
     assert_eq!(coins(3), "3 monety");
     assert_eq!(coins(5), "5 monet");
+}
+
+#[cfg(feature = "3d")]
+#[test]
+fn a_sign_in_a_level_keeps_its_key_and_the_name_of_its_font() {
+    let sign = ponko::prelude::json!({ "Text3D": {
+        "text": "shop.sign", "font": "no/such.ttf", "size": 0.5, "color": { "r": 1.0, "g": 0.5, "b": 0.0, "a": 1.0 },
+        "outline": { "r": 0.0, "g": 0.0, "b": 0.0, "a": 0.0 }, "outline_width": 0.0, "softness": 0.0,
+        "align": "center", "billboard": true,
+    } });
+    let level = ponko::prelude::json!({ "format": "ponko-world", "version": 1,
+        "entities": [{ "entity": 0, "components": sign }] });
+    ponko::prelude::Game::new("t", 1, 1).run_headless_with(1, |ctx| {
+        let files = ponko::assets::MemorySource::new("test").with("sign-level.json", level.to_string());
+        ctx.assets.add_source(files);
+        ctx.load_scene("sign-level.json").unwrap();
+        let saved = ctx.world.save().unwrap();
+        assert_eq!(saved["entities"][0]["components"], sign);
+        ctx.world.spawn((ponko::d3::Text::new("OPEN"),));
+        assert!(ctx.world.save().unwrap().to_string().contains(r#""font":null"#));
+    });
+}
+
+/// What the editor's menu "Language" does to a running game.
+#[test]
+fn a_running_game_changes_its_language_when_a_tool_asks() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::time::Duration;
+    let (send, addr) = std::sync::mpsc::channel();
+    let (say, said) = std::sync::mpsc::channel();
+    let game = std::thread::spawn(move || {
+        let mut last = String::new();
+        Game::new("languages", 1, 1)
+            .control_endpoint(true)
+            .sim_system(move |ctx| {
+                let now = ctx.world.resource::<Strings>().get("play").into_owned();
+                if now != last {
+                    last.clone_from(&now);
+                    let _ = say.send(now);
+                }
+            })
+            .run_headless_with(u64::MAX, move |ctx| {
+                let table = |code: &str, text: &str| {
+                    let mut table = StringTable::new(code);
+                    table.set("play", text);
+                    table
+                };
+                let mut strings = Strings::default();
+                strings.insert(table("en", "Play"));
+                strings.insert(table("de", "Spielen"));
+                ctx.world.insert_resource(strings);
+                send.send(ctx.control_addr().unwrap()).unwrap();
+            })
+    });
+    let addr = addr.recv_timeout(Duration::from_secs(10)).unwrap();
+    let folder = std::env::var_os("PONKO_INSTANCES_DIR").map_or_else(
+        || match std::env::var_os("LOCALAPPDATA").filter(|_| cfg!(windows)) {
+            Some(data) => PathBuf::from(data).join("ponko/instances"),
+            None => PathBuf::from(std::env::var_os("HOME").unwrap()).join(".ponko/instances"),
+        },
+        PathBuf::from,
+    );
+    let info = std::fs::read_to_string(folder.join(format!("{}-{}.json", std::process::id(), addr.port()))).unwrap();
+    let info: serde_json::Value = serde_json::from_str(&info).unwrap();
+    let mut stream = std::net::TcpStream::connect(addr).unwrap();
+    stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    let mut answers = BufReader::new(stream.try_clone().unwrap()).lines();
+    let mut ask = |method: &str, params: serde_json::Value| {
+        let ask = serde_json::json!({ "id": 1, "token": info["token"], "method": method, "params": params });
+        writeln!(stream, "{ask}").unwrap();
+        serde_json::from_str::<serde_json::Value>(&answers.next().unwrap().unwrap()).unwrap()
+    };
+    assert_eq!(said.recv_timeout(Duration::from_secs(10)).unwrap(), "Play");
+    let answer = ask("texts.language", serde_json::json!({ "language": "de" }));
+    assert_eq!(
+        answer["result"],
+        serde_json::json!({ "language": "de", "languages": ["en", "de"] })
+    );
+    assert_eq!(said.recv_timeout(Duration::from_secs(10)).unwrap(), "Spielen");
+    let answer = ask("texts.language", serde_json::json!({ "language": "fr" }));
+    assert!(answer["error"].as_str().unwrap().contains("en, de"), "{answer}");
+    ask("game.quit", serde_json::json!({}));
+    drop(said);
+    game.join().unwrap();
 }

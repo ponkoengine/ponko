@@ -31,6 +31,8 @@ pub(crate) enum Named {
     ModelTexture,
     #[cfg(feature = "3d")]
     Sound,
+    #[cfg(feature = "3d")]
+    Font,
 }
 
 /// What to do about a file that can't be loaded.
@@ -54,6 +56,8 @@ impl Ctx {
             Named::ModelTexture => self.gfx.texture_material(name).map(drop),
             #[cfg(feature = "3d")]
             Named::Sound => self.audio.try_load_sound(name).map(drop),
+            #[cfg(feature = "3d")]
+            Named::Font => self.gfx.try_load_font(name).map(drop),
         };
         match loaded {
             Err(e) if missing == Missing::StandsIn => self.stand_in(kind, name, &e),
@@ -94,6 +98,8 @@ impl Ctx {
             Named::ModelTexture => self.gfx.stand_in_material(name)?,
             #[cfg(feature = "3d")]
             Named::Sound => self.audio.stand_in_sound(name),
+            #[cfg(feature = "3d")]
+            Named::Font => self.gfx.stand_in_font(name),
         };
         if new {
             eprintln!("ponko: error: {e}");
@@ -134,6 +140,23 @@ impl crate::gfx::Graphics {
         self.stand_ins.textures.insert(name.to_string(), texture);
         if let Some(place) = self.place_of(name) {
             self.watcher.watch(name, place, Asset::Texture(texture));
+        }
+        true
+    }
+
+    /// Has the built-in font stand for font `name`; whether it is new.
+    #[cfg(feature = "3d")]
+    fn stand_in_font(&mut self, name: &str) -> bool {
+        if self.font_names.get(name).is_some() {
+            return false;
+        }
+        // Its own, so that the file can take its place.
+        let Ok(font) = self.text.add_font(epaint_default_fonts::UBUNTU_LIGHT) else {
+            return false;
+        };
+        self.font_names.set(font.0, name, font);
+        if let Some(place) = self.place_of(name) {
+            self.watcher.watch(name, place, Asset::Font(font.0));
         }
         true
     }

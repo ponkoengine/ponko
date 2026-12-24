@@ -32,7 +32,7 @@ use crate::overrides::{Difference, Files, What};
 use crate::palette::Palette;
 use crate::schema::{Catalog, guess};
 use crate::theme::{self, size, space, theme};
-use crate::{entities, fit, icons, overrides, similar, widgets};
+use crate::{entities, fit, icons, overrides, similar, texts, widgets};
 
 inventory::submit! {
     PanelDef {
@@ -194,6 +194,8 @@ struct Made {
     loading: bool,
     problems: usize,
     order: usize,
+    /// The language of the signs, which are as wide as their words.
+    speaks: Option<(u64, String)>,
 }
 
 /// What a click in a component's head or menu asks for.
@@ -695,6 +697,7 @@ impl Inspector {
 
     fn env<'e>(&self, doc: &'e Document, editor: &'e mut Editor, kept: &'e mut Kept) -> Env<'e> {
         let mut env = Env::new(Some(doc), editor.project.as_ref(), &mut editor.thumbnails, kept);
+        env.texts = Some(&editor.texts);
         env.size = self.shown.size;
         env.heard.clone_from(&self.shown.heard);
         env.model.clone_from(&self.shown.model);
@@ -1383,6 +1386,29 @@ fn add_buttons(ui: &mut Ui, editor: &mut Editor, level: &Level, ids: &[Id], todo
     });
 }
 
+/// Has the text at `path` of `component` stand among the translations; the
+/// field takes its key then.
+fn translate(editor: &mut Editor, level: &Level, component: String, path: String, text: &str) {
+    let id = level.selection.primary();
+    let name = id.map(|id| level.doc.label(id)).unwrap_or_default();
+    // `shop.door_sign`: the level, and what it is called there.
+    let title = crate::rearrange::title(&level.name).split('.').next().unwrap_or("");
+    let parts = [texts::part(title), texts::part(&name)];
+    let parts: Vec<&str> = parts.iter().map(String::as_str).filter(|p| !p.is_empty()).collect();
+    let wish = if parts.is_empty() {
+        "text".to_string()
+    } else {
+        parts.join(".")
+    };
+    let Some(key) = texts::translate(editor, text, &wish) else {
+        return;
+    };
+    editor.texts.go = Some((key.clone(), 1));
+    let said = format!("The text is {key} in the translations now");
+    editor.toast_with(Weight::Info, said, Some(("Show", "texts.open")));
+    editor.texts.keys.replace(Some((component, path, key)));
+}
+
 /// Does what the fields asked for; returns an entity that was gone to.
 fn answer(editor: &mut Editor, level: &mut Level, asks: Vec<Ask>) -> Option<Id> {
     let mut gone_to = None;
@@ -1406,6 +1432,11 @@ fn answer(editor: &mut Editor, level: &mut Level, asks: Vec<Ask>) -> Option<Id> 
             }
             Ask::Code(name) => editor.open_type(&name),
             Ask::Say(text) => editor.toast(Weight::Info, text),
+            Ask::Text(key) => {
+                editor.texts.go = Some((key, 0));
+                editor.request(Request::Panel("texts"));
+            }
+            Ask::Translate(component, path, text) => translate(editor, level, component, path, &text),
             // The panel does the first two; only the running game's has the last.
             Ask::Copy | Ask::Give(..) | Ask::Watch(..) => {}
         }
@@ -1429,6 +1460,7 @@ impl Shown {
             loading: stage.is_some_and(|s| s.progress().is_some()),
             problems: stage.map_or(0, |s| s.problems().count()),
             order: editor.workspace.fields.order.len(),
+            speaks: stage.and_then(|s| s.speaks.clone()),
         };
         let same = self.made.as_ref() == Some(&now);
         if same && self.settled {

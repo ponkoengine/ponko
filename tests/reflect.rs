@@ -271,6 +271,7 @@ fn games_reflect_the_builtin_components_by_default() {
         "EntityName",
         "Hidden",
         "Lifetime",
+        "MaskedBy",
         "MovingPlatform",
         "Occluder2D",
         "Parallax",
@@ -287,6 +288,7 @@ fn games_reflect_the_builtin_components_by_default() {
         "SpotLight2D",
         "Sprite",
         "SpriteAnimator",
+        "SpriteMask",
         "SpriteMaterial",
         "SpriteSlice",
         "TileMapFile",
@@ -343,6 +345,7 @@ fn games_reflect_the_builtin_components_by_default() {
             "HeldLayers",
             "ParticleEmitter3D",
             "TerrainFile",
+            "Text3D",
             "Water",
         ]);
     }

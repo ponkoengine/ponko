@@ -408,6 +408,40 @@ A double click opens a file in a tab:
 - **A font**, with a sample in every language of the project and the letters it
   lacks.
 
+### Translations
+
+**Translations…** in the View menu is a table of what the player reads: a line
+for each text, a column for each language, the original first. It reads and
+writes the [string tables](localization.md) in `assets/lang/`.
+
+![The texts of a game in four languages](images/new-editor-texts.jpg)
+
+- Click and type. **Enter** goes down, **Tab** to the right, **Shift+Enter**
+  starts a line. A column copied from a spreadsheet is pasted where the
+  selection is. Text from right to left is typed that way too.
+- **To do** shows only what is missing, wrong or older than the original. A
+  text is wrong if it lacks a `{name}` of the original or has one the original
+  hasn't, if it lacks a plural form, or if no font has its letters.
+- When an original changes, its translations are marked until someone changes
+  them too or says **Still Right**.
+- A text with a number in it has one line for each form the language uses, with
+  numbers that take it: `2, 3, 4 …`. A right click turns that on.
+- Under the table stands where the text is used, and a note and a picture for
+  the translator. A key that code puts together (`"item." + name`) counts as
+  used by how it begins.
+- **CSV** writes a table for translators and reads it back. It shows first what
+  would change.
+- A key gets another name with a double click. Levels, prefabs and menus follow,
+  lines of code are listed.
+
+In the inspector, the globe beside a text makes a key of it. **Language** in the
+view shows the level in any language, and the running game with it. **Longer
+Texts (Test)** and **Right to Left (Test)** show what won't fit before a
+translation is there.
+
+Notes, and what is out of date, are kept in `lang/notes.json`. The game never
+reads it and `ponko package` leaves it out.
+
 **Check Project** in the File menu lists what is missing, broken or unused,
 names that only work on some systems because of their capitals, and files that
 are too large for the web, with a way to put each right.
