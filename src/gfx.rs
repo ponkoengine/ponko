@@ -246,7 +246,7 @@ pub struct Graphics {
     pub(crate) ui_list: DrawList,
     /// This frame's 2D cameras when there are views (the main one first);
     /// empty while the main camera alone draws the whole window.
-    pub(crate) cameras2d: Vec<crate::camera::views::Camera2DFrame>,
+    pub(crate) cameras2d: Vec<crate::render::viewport::Camera2DFrame>,
     pub(crate) clear_color: Color,
     /// HDR output settings (`render/hdr.rs`).
     pub(crate) hdr_output: crate::render::HdrOutput,
@@ -2091,7 +2091,7 @@ impl Graphics {
         name: &str,
         limit: Option<u32>,
     ) -> Result<Texture, String> {
-        let halvings = crate::import::halvings(width, height, limit);
+        let halvings = crate::render::block_format::halvings(width, height, limit);
         self.fits_gpu(width >> halvings, height >> halvings, name)?;
         let was = self.resized.now(texture);
         let texture = Texture::new(texture.id, width, height);

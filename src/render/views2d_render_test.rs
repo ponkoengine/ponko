@@ -9,7 +9,6 @@ use super::lights2d::Lights2D;
 use super::regression_stage::REFERENCE;
 use super::render_test_support::*;
 use super::views::{SpriteView, ViewPipelines};
-use crate::camera::views::Camera2DFrame;
 use crate::camera::{Rect, RenderLayers, Viewport};
 use crate::ecs::Transform2D;
 use crate::light2d::{Occluder2D, PointLight2D};
@@ -90,8 +89,8 @@ impl Painter {
         let device = &self.gpu.device;
         ctx.place_cameras();
         ctx.collect_lights2d();
-        let mut cameras = vec![Camera2DFrame::of(&ctx.camera, None)];
-        cameras.extend(ctx.views2d.iter().map(|v| Camera2DFrame::of(&v.camera, v.clear)));
+        let mut cameras = vec![ctx.camera.frame(None)];
+        cameras.extend(ctx.views2d.iter().map(|v| v.camera.frame(v.clear)));
         let (world, world_batches) = ctx.gfx.draw_list.finish();
         let world = world.to_vec();
         let world_batches = world_batches.to_vec();

@@ -22,6 +22,7 @@
 #[cfg(feature = "window")]
 mod acquire;
 pub(crate) mod batch;
+pub(crate) mod block_format;
 #[cfg(all(feature = "window", feature = "compressed-textures"))]
 pub(crate) mod blocks;
 pub(crate) mod capabilities;
@@ -72,6 +73,8 @@ mod lights2d;
     any(test, feature = "bench-internals")
 ))]
 mod lights2d_bench;
+pub(crate) mod line_lists;
+pub(crate) mod masks;
 #[cfg(feature = "window")]
 pub(crate) mod memory;
 #[cfg(all(feature = "window", feature = "3d"))]
@@ -132,6 +135,7 @@ mod timer;
 pub(crate) mod traffic;
 #[cfg(feature = "window")]
 pub(crate) mod upload_timer;
+pub(crate) mod viewport;
 // A video frame's planes to RGBA on the GPU (the browser's decoder gives
 // RGBA itself).
 #[cfg(all(feature = "window", feature = "video", not(target_arch = "wasm32")))]

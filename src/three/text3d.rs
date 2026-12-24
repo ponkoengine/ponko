@@ -336,7 +336,7 @@ fn lay_out(
     frame: &mut TextFrame,
     world: &mut ponko_ecs::World,
     (camera, origin): (&Camera3D, Vec3),
-    (labels, on_top): (Option<&crate::debug::GpuLines>, bool),
+    (labels, on_top): (Option<&crate::render::line_lists::GpuLines>, bool),
     texts: bool,
     text: &mut Text,
 ) {

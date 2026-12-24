@@ -88,7 +88,6 @@ mod tests;
 pub use crate::draw_space::DrawSpace;
 pub use builtin::DebugView;
 #[cfg_attr(not(all(feature = "window", feature = "3d")), allow(unused_imports))]
-pub(crate) use flush::{GpuLines, LineInstance};
 
 /// Segments of a full circle.
 const CIRCLE_SEGMENTS: usize = 32;

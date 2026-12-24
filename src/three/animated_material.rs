@@ -56,7 +56,7 @@ pub(crate) struct AnimatedMaterial {
 
 /// sRGB from linear, as glTF factors become a [`Color`].
 fn srgb(linear: f32) -> f32 {
-    super::gltf::to_srgb(linear.max(0.0))
+    super::to_srgb(linear.max(0.0))
 }
 
 /// `property`'s value in `desc` (and `factors`), in the components the

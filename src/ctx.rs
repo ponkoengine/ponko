@@ -957,14 +957,13 @@ impl Ctx {
     /// alone draws the whole window on every layer (the frame is drawn as
     /// it always was), else the main one and every view.
     fn collect_cameras2d(&mut self) {
-        use crate::camera::views::Camera2DFrame;
         let cameras = &mut self.gfx.cameras2d;
         cameras.clear();
         if self.views2d.is_empty() && self.camera.window_part().is_full() && self.camera.layers == RenderLayers::ALL {
             return;
         }
-        cameras.push(Camera2DFrame::of(&self.camera, None));
-        cameras.extend(self.views2d.iter().map(|v| Camera2DFrame::of(&v.camera, v.clear)));
+        cameras.push(self.camera.frame(None));
+        cameras.extend(self.views2d.iter().map(|v| v.camera.frame(v.clear)));
     }
 
     /// Bars over what isn't the picture of a game that has them: over the world

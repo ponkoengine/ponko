@@ -196,6 +196,16 @@ impl Camera2D {
         pixels.then(|| 1.0 / (self.zoom * self.density).max(1e-6))
     }
 
+    /// What the renderer draws this camera with, clearing to `clear`.
+    pub(crate) fn frame(&self, clear: Option<crate::color::Color>) -> crate::render::viewport::Camera2DFrame {
+        crate::render::viewport::Camera2DFrame {
+            view_proj: self.view_proj(),
+            rect: self.window_part(),
+            layers: self.layers.0,
+            clear,
+        }
+    }
+
     /// Its part of the window, with bars counted.
     pub(crate) fn window_part(&self) -> Viewport {
         if self.picture().is_none() {

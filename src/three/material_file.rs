@@ -443,7 +443,7 @@ fn brighter(color: Color, times: f32) -> Color {
         } else {
             ((c + 0.055) / 1.055).powf(2.4)
         };
-        super::gltf::to_srgb(linear * times.max(0.0))
+        super::to_srgb(linear * times.max(0.0))
     };
     Color::rgb(part(color.r), part(color.g), part(color.b))
 }

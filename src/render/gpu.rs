@@ -2794,8 +2794,8 @@ impl Renderer {
     #[cfg(feature = "3d")]
     pub fn prepare_3d_views<'a>(
         &mut self,
-        main: (&crate::three::Scene3D<'a>, crate::camera::Viewport, Color),
-        views: impl ExactSizeIterator<Item = (crate::three::Scene3D<'a>, crate::camera::Viewport, Color)>,
+        main: (&crate::three::Scene3D<'a>, super::viewport::Viewport, Color),
+        views: impl ExactSizeIterator<Item = (crate::three::Scene3D<'a>, super::viewport::Viewport, Color)>,
         collect_ms: f32,
     ) -> bool {
         if self.compile_holding() {
@@ -3193,14 +3193,14 @@ impl Renderer {
 
     /// The block-compressed formats this device samples.
     #[cfg(feature = "compressed-textures")]
-    pub fn compressed_formats(&self) -> crate::compressed::GpuFormats {
+    pub fn compressed_formats(&self) -> super::block_format::GpuFormats {
         super::blocks::gpu_formats(self.device.features())
     }
 
     /// Uploads a block-compressed texture with its mipmaps and returns its
     /// id. It keeps its own mipmaps: none are made for 3D materials.
     #[cfg(feature = "compressed-textures")]
-    pub fn create_compressed_texture(&mut self, image: &crate::compressed::CompressedImage) -> u32 {
+    pub fn create_compressed_texture(&mut self, image: &super::block_format::CompressedImage) -> u32 {
         let timed = self.begin_created_upload();
         let texture = super::blocks::upload(
             &self.device,
@@ -3223,7 +3223,7 @@ impl Renderer {
     /// Replaces texture `id` with a block-compressed image (resolution
     /// streaming, hot reload), like [`replace_texture`](Self::replace_texture).
     #[cfg(feature = "compressed-textures")]
-    pub fn replace_compressed_texture(&mut self, id: u32, image: &crate::compressed::CompressedImage) {
+    pub fn replace_compressed_texture(&mut self, id: u32, image: &super::block_format::CompressedImage) {
         let Some(old) = self.textures.live(id) else {
             return;
         };
@@ -3257,7 +3257,7 @@ impl Renderer {
     /// Uploads a texture array of block-compressed layers (one size and
     /// format) with their mipmaps; returns its id among the 3D arrays.
     #[cfg(all(feature = "3d", feature = "compressed-textures"))]
-    pub fn create_compressed_texture_array(&mut self, slot: u32, layers: &[&crate::compressed::CompressedImage]) {
+    pub fn create_compressed_texture_array(&mut self, slot: u32, layers: &[&super::block_format::CompressedImage]) {
         let texture = super::blocks::upload(&self.device, &self.queue, "3d compressed texture array", layers, false);
         self.three().add_texture_array_at(slot, &texture);
     }
@@ -3947,9 +3947,9 @@ impl Renderer {
         ui_view: Mat4,
         capture: bool,
         lights: &crate::light2d::Lighting2D,
-        cameras2d: &[crate::camera::views::Camera2DFrame],
+        cameras2d: &[super::viewport::Camera2DFrame],
         (post2d, seconds): (&crate::post2d::Post2D, f32),
-        masks: &crate::sprite_mask::MaskTable,
+        masks: &super::masks::MaskTable,
     ) -> FrameStatus {
         // Nothing can be drawn any more: the game is told and stops
         // (`Ctx::notice_gpu_loss`).
@@ -4972,7 +4972,7 @@ impl Renderer {
         &mut self,
         post: (&crate::post2d::Post2D, f32),
         world_view: Mat4,
-        cameras: &[crate::camera::views::Camera2DFrame],
+        cameras: &[super::viewport::Camera2DFrame],
     ) {
         let size = [self.config.width, self.config.height];
         let whole = super::post2d::Part {

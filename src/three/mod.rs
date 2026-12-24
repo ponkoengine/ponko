@@ -49,7 +49,9 @@ pub use bake::{
 mod clip;
 pub(crate) mod collect;
 mod compute;
+mod day_night;
 mod effect;
+pub use day_night::DayNight;
 mod environment_map;
 #[cfg(any(test, feature = "bench-internals"))]
 mod extraction_bench;
@@ -220,11 +222,13 @@ pub use compute::{Compute, ComputePass, GpuBuffer};
 pub use effect::{Effect, ScreenEffect, TargetEffect};
 pub use environment_map::EnvironmentMap;
 pub(crate) use files::{Files3D, SharedImage};
-pub use gltf_ext::{ModelCamera, ModelLight, ModelLightKind, ModelProjection};
+pub use gltf_ext::{ModelCamera, ModelProjection};
+mod model_light;
 pub use gltf_motion::GltfAnimation;
 pub use gltf_props::{NodeBody, NodeCollider, NodeProperties, gltf_properties_schema};
 pub use gltf_scene::{GltfNode, GltfOptions, GltfRoot, GltfScene, GltfSceneNode, SpawnPoint};
 pub use mesh::{MeshData, MorphFrame, MorphTarget};
+pub use model_light::{ModelLight, ModelLightKind};
 pub use post::Upscaler;
 pub use post::{
     AmbientOcclusion, AntiAliasing, AutoExposure, AutoExposureResponse, DepthOfField, Post, PostVolume, SplitToning,
@@ -252,7 +256,7 @@ pub(crate) use sky::SkyLight;
 pub use sky::{LightShaftMode, Sky, SkyShader};
 #[cfg(feature = "window")]
 pub(crate) use sky_kit::CLOUD_SHADOW_TEXELS;
-pub use sky_kit::{CloudQuality, Clouds, DayNight, KitSun, Moon, SkyKit};
+pub use sky_kit::{CloudQuality, Clouds, KitSun, Moon, SkyKit};
 pub use sweep::{SweepFrame, SweepOptions};
 pub use target::{RenderTarget, TargetCamera};
 pub use terrain::{Heightfield, TERRAIN_LODS, TerrainMaterialDesc, TerrainTile, TerrainTileData};
@@ -2179,6 +2183,18 @@ pub(crate) fn linear(c: Color) -> [f32; 4] {
         }
     };
     [lin(c.r), lin(c.g), lin(c.b), c.a]
+}
+
+/// Linear light back to sRGB.
+pub(crate) fn to_srgb(linear: f32) -> f32 {
+    // Exact for white, which the formula misses by a rounding step.
+    if linear == 1.0 {
+        1.0
+    } else if linear <= 0.003_130_8 {
+        linear * 12.92
+    } else {
+        1.055 * linear.powf(1.0 / 2.4) - 0.055
+    }
 }
 
 #[cfg(test)]

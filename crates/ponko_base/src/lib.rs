@@ -16,6 +16,8 @@ pub mod floats;
 #[doc(hidden)]
 pub mod frame_pool;
 #[doc(hidden)]
+pub mod hierarchy;
+#[doc(hidden)]
 pub mod log;
 pub mod math;
 mod noise;
@@ -23,6 +25,8 @@ mod noise;
 pub mod notes;
 #[doc(hidden)]
 pub mod panics;
+#[doc(hidden)]
+pub mod particles;
 #[doc(hidden)]
 pub mod path;
 pub mod random;
