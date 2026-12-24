@@ -2531,6 +2531,7 @@ impl Game {
         if let Some(messages) = self.messages.take() {
             ctx.net.messages = Some(messages);
         }
+        ctx.net.nearby.name(self.app_id.as_deref().unwrap_or(&self.title));
         ctx.net.session.lobby_addr = std::env::var("PONKO_LOBBY").ok().or_else(|| self.lobby.take());
         // A tool for whoever makes the game: a released one ignores it.
         #[cfg(debug_assertions)]

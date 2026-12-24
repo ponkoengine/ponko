@@ -1,12 +1,14 @@
 use super::shape::{self, Footprint};
 use super::*;
+use rayon::prelude::*;
 
 /// The tile grid a bake produces, computed the way the backend's tile baker
 /// does so both bake paths agree on tile positions and polygon references.
 pub(super) struct TileGrid {
     origin: [f32; 3],
     tile_world: f32,
-    pub(super) count: usize,
+    /// How many along x and z.
+    pub(super) tiles: [i32; 2],
     /// The tile width in cells that was chosen.
     pub(super) tile_size: u32,
     border: u32,
@@ -50,10 +52,72 @@ impl TileGrid {
         Ok(Self {
             origin: min,
             tile_world: tile_size as f32 * s.cell_size,
-            count: (tw * th) as usize,
+            tiles: [tw as i32, th as i32],
             tile_size,
-            border: (s.agent_radius / s.cell_size).ceil() as u32 + 3,
+            border: border(s),
         })
+    }
+    /// The grid of a mesh that is there, `tiles` long and wide.
+    pub(super) fn of(mesh: &detour::NavMeshParams, tiles: [i32; 2], s: &NavBakeSettings) -> Self {
+        Self {
+            origin: mesh.orig,
+            tile_world: mesh.tile_width,
+            tiles,
+            tile_size: (mesh.tile_width / s.cell_size).round() as u32,
+            border: border(s),
+        }
+    }
+    pub(super) fn count(&self) -> usize {
+        self.tiles[0] as usize * self.tiles[1] as usize
+    }
+    /// Its corners across the ground.
+    pub(super) fn bounds(&self) -> (Vec2, Vec2) {
+        let start = Vec2::new(self.origin[0], self.origin[2]);
+        let size = Vec2::new(self.tiles[0] as f32, self.tiles[1] as f32) * self.tile_world;
+        (start, start + size)
+    }
+    /// The tiles whose ground can be another when something between `min` and
+    /// `max` is, in the order of a bake.
+    pub(super) fn touched(&self, min: Vec2, max: Vec2) -> Vec<(i32, i32)> {
+        let start = self.bounds().0;
+        let pad = self.pad();
+        let tile = |v: f32| (v / self.tile_world).floor();
+        let (lo, hi) = (min - pad - start, max + pad - start);
+        let range = |lo: f32, hi: f32, n: i32| tile(lo).max(0.0) as i32..=tile(hi).clamp(-1.0, n as f32 - 1.0) as i32;
+        let (xs, zs) = (range(lo.x, hi.x, self.tiles[0]), range(lo.y, hi.y, self.tiles[1]));
+        zs.flat_map(|z| xs.clone().map(move |x| (x, z))).collect()
+    }
+    /// The box around the heightfields of `keys`.
+    pub(super) fn reach(&self, keys: &[(i32, i32)]) -> (Vec2, Vec2) {
+        let start = self.bounds().0;
+        let mut all = (Vec2::INFINITY, Vec2::NEG_INFINITY);
+        for &(x, z) in keys {
+            let at = start + Vec2::new(x as f32, z as f32) * self.tile_world;
+            all = (all.0.min(at - self.pad()), all.1.max(at + self.tile_world + self.pad()));
+        }
+        // A cell more, for the rounding.
+        let cell = self.tile_world / self.tile_size as f32;
+        (all.0 - cell, all.1 + cell)
+    }
+    /// How far past a tile its heightfield reaches.
+    fn pad(&self) -> f32 {
+        self.border as f32 * self.tile_world / self.tile_size as f32
+    }
+    /// Bakes the tiles `keys` of a mesh without layers, as the backend bakes
+    /// them all. `heights`: how far down and up the level goes.
+    pub(super) fn bake(
+        &self,
+        input: &bake::Input<'_>,
+        config: &bake::BakeConfig,
+        keys: &[(i32, i32)],
+        (bottom, top): (f32, f32),
+    ) -> Result<Vec<bake::TileOutput>, bake::BakeError> {
+        let origin = [self.origin[0], bottom, self.origin[2]];
+        let layout = bake::GridLayout::new(origin, top, self.tiles[0], self.tiles[1], config)?;
+        let keys = keys.iter().map(|&(x, z)| bake::TileKey { x, z }).collect();
+        let mut job = bake::BakeJob::new(input, config, &layout, keys, bake::JobOptions::default())?;
+        job.run_parallel()?;
+        Ok(std::iter::from_fn(|| job.next_ready()).collect())
     }
     /// Cap on one tile's navmesh bytes. A tile has at most `(size + 2 * border)^2`
     /// cells and a polygon mesh needs well under 64 bytes per cell.
@@ -63,7 +127,7 @@ impl TileGrid {
     }
     /// The navmesh layout the backend's tile baker would choose for this grid.
     pub(super) fn layout(&self) -> detour::NavMeshParams {
-        let tile_bits = self.count.next_power_of_two().trailing_zeros();
+        let tile_bits = self.count().next_power_of_two().trailing_zeros();
         detour::NavMeshParams {
             orig: self.origin,
             tile_width: self.tile_world,
@@ -72,6 +136,11 @@ impl TileGrid {
             max_polys: 1 << (22 - tile_bits).min(20),
         }
     }
+}
+
+/// The cells around a tile that its heightfield has as well.
+fn border(s: &NavBakeSettings) -> u32 {
+    (s.agent_radius / s.cell_size).ceil() as u32 + 3
 }
 
 /// One cached heightfield layer: the walkable floor of one tile at one height
@@ -89,6 +158,9 @@ pub(super) struct CachedLayer {
     /// mesh's tile is the baked one.
     pub(super) baked: Option<Option<Vec<u8>>>,
 }
+
+/// A layer and the navmesh tile it makes (`None`: no polygons).
+pub(super) type LayerTile = (CachedLayer, Option<Vec<u8>>);
 
 /// What a layer rebuild needs from the bake.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -199,6 +271,58 @@ impl LayerCache {
         let p = &self.params;
         let (min, max) = shape::reach_bounds(f, p.agent_radius + p.cs, p.agent_height + p.ch);
         (min, max + Vec3::Y * p.ch)
+    }
+
+    /// Puts `layers`, each with its tile, in the place of those of the tiles
+    /// `keys`, and carves what `obstacles` carve there.
+    pub(super) fn replace(
+        &mut self,
+        mesh: &mut detour::NavMesh,
+        keys: &[(i32, i32)],
+        layers: Vec<LayerTile>,
+        obstacles: &[NavObstacle3D],
+    ) -> Result<(), NavBakeError> {
+        let old = std::mem::take(&mut self.layers).into_iter();
+        let old = old
+            .zip(std::mem::take(&mut self.rebuilds))
+            .zip(std::mem::take(&mut self.queued));
+        let mut all = Vec::new();
+        for ((layer, rebuilds), queued) in old {
+            if !keys.contains(&(layer.tx, layer.ty)) {
+                all.push((layer, rebuilds, queued));
+            } else if let Some(i) = mesh.tile_index_at(layer.tx, layer.ty, layer.tlayer) {
+                mesh.remove_tile(mesh.tile_ref(i)).map_err(error)?;
+            }
+        }
+        for (mut layer, tile) in layers {
+            replace_tile(mesh, &mut layer, tile, false)?;
+            all.push((layer, 0, false));
+        }
+        // In the order of a bake.
+        all.sort_by_key(|(l, _, _)| (l.ty, l.tx, l.tlayer));
+        (self.queue, self.head) = (Vec::new(), 0);
+        for (i, (layer, rebuilds, queued)) in all.into_iter().enumerate() {
+            if queued {
+                self.queue.push(i);
+            }
+            self.layers.push(layer);
+            self.rebuilds.push(rebuilds);
+            self.queued.push(queued);
+        }
+        for f in obstacles.iter().filter_map(Footprint::of) {
+            let (min, max) = self.reach(&f);
+            for (i, l) in self.layers.iter().enumerate() {
+                let fresh = keys.contains(&(l.tx, l.ty)) && !self.queued[i];
+                if fresh && l.max.cmpge(min).all() && l.min.cmple(max).all() {
+                    self.queued[i] = true;
+                    self.queue.push(i);
+                }
+            }
+        }
+        while self.pending() {
+            self.rebuild_next(mesh, obstacles)?;
+        }
+        Ok(())
     }
 
     /// Rebuilds the front queued layer into `mesh`, carving `obstacles`. On an
@@ -469,32 +593,48 @@ pub(super) fn bake_layers(
     input: &bake::Input<'_>,
     settings: &NavBakeSettings,
     config: &bake::BakeConfig,
-    layout: detour::NavMeshParams,
+    grid: &TileGrid,
+    heights: (f32, f32),
 ) -> Result<(detour::NavMesh, LayerCache), NavBakeError> {
-    let c = config.recast;
-    let (verts, tris) = (input.verts, input.tris);
-    let params = LayerParams::from_settings(settings);
+    let layout = grid.layout();
     let mut mesh = detour::NavMesh::new(&detour::NavMeshParams {
         max_tiles: slots(layout.max_tiles, true),
         ..layout
     })
     .map_err(error)?;
-    let mut ws = Workspace::new();
+    let [nx, nz] = grid.tiles;
+    let keys: Vec<_> = (0..nz).flat_map(|z| (0..nx).map(move |x| (x, z))).collect();
+    let mut layers = Vec::new();
+    for (mut layer, tile) in bake_tiles(input, settings, config, grid, &keys, heights)? {
+        replace_tile(&mut mesh, &mut layer, tile, false)?;
+        layers.push(layer);
+    }
+    Ok((mesh, LayerCache::new(settings, layers)))
+}
+
+/// The layers of the tiles `keys`, each with the navmesh tile it makes.
+/// `heights`: how far down and up the level goes.
+pub(super) fn bake_tiles(
+    input: &bake::Input<'_>,
+    settings: &NavBakeSettings,
+    config: &bake::BakeConfig,
+    grid: &TileGrid,
+    keys: &[(i32, i32)],
+    (bottom, top): (f32, f32),
+) -> Result<Vec<LayerTile>, NavBakeError> {
+    let c = config.recast;
+    let (verts, tris) = (input.verts, input.tris);
+    let params = LayerParams::from_settings(settings);
     let mut areas = vec![0; tris.len() / 3];
-    recast::mark_walkable_triangles(&mut ws, c.walkable_slope_angle, verts, tris, &mut areas).map_err(error)?;
+    recast::mark_walkable_triangles(&mut Workspace::new(), c.walkable_slope_angle, verts, tris, &mut areas)
+        .map_err(error)?;
     // Each floor as the kind of ground it is.
     for (area, kind) in areas.iter_mut().zip(input.areas.into_iter().flatten()) {
         *area = if *area == 0 { 0 } else { *kind };
     }
-    let max = verts
-        .as_chunks::<3>()
-        .0
-        .iter()
-        .fold(Vec3::splat(f32::NEG_INFINITY), |m, v| m.max(Vec3::from_slice(v)));
-    let origin = Vec3::from_array(layout.orig);
-    let nx = ((max.x - origin.x) / layout.tile_width).ceil() as i32;
-    let nz = ((max.z - origin.z) / layout.tile_height).ceil() as i32;
-    let border = c.walkable_radius + 3;
+    let origin = Vec3::from_array(grid.origin).with_y(bottom);
+    let [nx, nz] = grid.tiles;
+    let border = grid.border as i32;
     // Each tile rasterizes only the triangles that reach its heightfield
     // (the tile and its border), not the whole level's: the same spans,
     // far less work on big levels.
@@ -502,82 +642,83 @@ pub(super) fn bake_layers(
         verts,
         tris,
         origin,
-        (layout.tile_width, layout.tile_height),
+        (grid.tile_world, grid.tile_world),
         (nx, nz),
         border as f32 * c.cs,
     );
-    let (mut tile_tris, mut tile_areas) = (Vec::new(), Vec::new());
-    let mut layers = Vec::new();
-    // Layer rebuilds get the same per-tile memory and work budget as a bake.
-    let mut tile_ws = Workspace::with_limits(Limits {
-        max_bytes: config.tile_limits.max_bytes,
-        max_work: config.tile_limits.max_work,
-        ..Limits::default()
-    });
-    for z in 0..nz {
-        for x in 0..nx {
-            let mut lo = origin + Vec3::new(x as f32 * layout.tile_width, 0.0, z as f32 * layout.tile_height);
-            let mut hi = lo + Vec3::new(layout.tile_width, max.y - origin.y + c.ch, layout.tile_height);
-            lo -= Vec3::new(border as f32 * c.cs, 0.0, border as f32 * c.cs);
-            hi += Vec3::new(border as f32 * c.cs, 0.0, border as f32 * c.cs);
-            let size = c.tile_size + 2 * border;
-            let mut hf = recast::Heightfield::new(&mut ws, size, size, lo.to_array(), hi.to_array(), c.cs, c.ch)
-                .map_err(error)?;
-            tile_tris.clear();
-            tile_areas.clear();
-            for &t in &bins[(z * nx + x) as usize] {
-                let t = t as usize;
-                tile_tris.extend_from_slice(&tris[t * 3..t * 3 + 3]);
-                tile_areas.push(areas[t]);
-            }
-            hf.rasterize_triangles(&mut ws, verts, &tile_tris, &tile_areas, c.walkable_climb)
-                .map_err(error)?;
-            hf.filter_low_hanging_walkable_obstacles(&mut ws, c.walkable_climb)
-                .map_err(error)?;
-            hf.filter_ledge_spans(&mut ws, c.walkable_height, c.walkable_climb)
-                .map_err(error)?;
-            hf.filter_walkable_low_height_spans(&mut ws, c.walkable_height)
-                .map_err(error)?;
-            let mut chf =
-                recast::CompactHeightfield::build(&mut ws, c.walkable_height, c.walkable_climb, &hf).map_err(error)?;
-            recast::erode_walkable_area(&mut ws, c.walkable_radius, &mut chf).map_err(error)?;
-            for zone in input.volumes {
-                recast::mark_convex_poly_area(&mut ws, zone.verts, zone.hmin, zone.hmax, zone.area, &mut chf)
-                    .map_err(error)?;
-            }
-            let set = recast::HeightfieldLayerSet::build(&mut ws, &chf, border, c.walkable_height).map_err(error)?;
-            for (i, l) in set.layers.iter().enumerate() {
-                let mut h = tilecache::LayerHeader::new(l.width as u8, l.height as u8);
-                h.tx = x;
-                h.ty = z;
-                h.tlayer = i as i32;
-                h.bmin = l.bmin;
-                h.bmax = l.bmax;
-                h.hmin = l.hmin as u16;
-                h.hmax = l.hmax as u16;
-                h.minx = l.minx as u8;
-                h.maxx = l.maxx as u8;
-                h.miny = l.miny as u8;
-                h.maxy = l.maxy as u8;
-                let data =
-                    tilecache::build_layer(&mut ws, &tilecache::RawCompressor, &h, &l.heights, &l.areas, &l.cons)
-                        .map_err(error)?;
-                let mut layer = CachedLayer {
-                    tx: x,
-                    ty: z,
-                    tlayer: i as i32,
-                    min: Vec3::from_array(l.bmin),
-                    max: Vec3::from_array(l.bmax),
-                    data,
-                    baked: None,
-                };
-                let tile = build_tile(&mut tile_ws, &params, &layer.data, &[])?;
-                replace_tile(&mut mesh, &mut layer, tile, false)?;
-                layers.push(layer);
-            }
+    let bake = |&(x, z): &(i32, i32)| -> Result<Vec<_>, NavBakeError> {
+        let mut ws = Workspace::new();
+        let pad = Vec3::new(border as f32 * c.cs, 0.0, border as f32 * c.cs);
+        let lo = origin + Vec3::new(x as f32 * grid.tile_world, 0.0, z as f32 * grid.tile_world);
+        let hi = lo + Vec3::new(grid.tile_world, top - bottom + c.ch, grid.tile_world) + pad;
+        let lo = lo - pad;
+        let size = c.tile_size + 2 * border;
+        let mut hf =
+            recast::Heightfield::new(&mut ws, size, size, lo.to_array(), hi.to_array(), c.cs, c.ch).map_err(error)?;
+        let (mut tile_tris, mut tile_areas) = (Vec::new(), Vec::new());
+        for &t in &bins[(z * nx + x) as usize] {
+            let t = t as usize;
+            tile_tris.extend_from_slice(&tris[t * 3..t * 3 + 3]);
+            tile_areas.push(areas[t]);
         }
+        hf.rasterize_triangles(&mut ws, verts, &tile_tris, &tile_areas, c.walkable_climb)
+            .map_err(error)?;
+        hf.filter_low_hanging_walkable_obstacles(&mut ws, c.walkable_climb)
+            .map_err(error)?;
+        hf.filter_ledge_spans(&mut ws, c.walkable_height, c.walkable_climb)
+            .map_err(error)?;
+        hf.filter_walkable_low_height_spans(&mut ws, c.walkable_height)
+            .map_err(error)?;
+        let mut chf =
+            recast::CompactHeightfield::build(&mut ws, c.walkable_height, c.walkable_climb, &hf).map_err(error)?;
+        recast::erode_walkable_area(&mut ws, c.walkable_radius, &mut chf).map_err(error)?;
+        for zone in input.volumes {
+            recast::mark_convex_poly_area(&mut ws, zone.verts, zone.hmin, zone.hmax, zone.area, &mut chf)
+                .map_err(error)?;
+        }
+        let set = recast::HeightfieldLayerSet::build(&mut ws, &chf, border, c.walkable_height).map_err(error)?;
+        // Layer rebuilds get the same per-tile memory and work budget as a bake.
+        let mut tile_ws = Workspace::with_limits(Limits {
+            max_bytes: config.tile_limits.max_bytes,
+            max_work: config.tile_limits.max_work,
+            ..Limits::default()
+        });
+        let layers = set.layers.iter().enumerate().map(|(i, l)| {
+            let mut h = tilecache::LayerHeader::new(l.width as u8, l.height as u8);
+            h.tx = x;
+            h.ty = z;
+            h.tlayer = i as i32;
+            h.bmin = l.bmin;
+            h.bmax = l.bmax;
+            h.hmin = l.hmin as u16;
+            h.hmax = l.hmax as u16;
+            h.minx = l.minx as u8;
+            h.maxx = l.maxx as u8;
+            h.miny = l.miny as u8;
+            h.maxy = l.maxy as u8;
+            let data = tilecache::build_layer(&mut ws, &tilecache::RawCompressor, &h, &l.heights, &l.areas, &l.cons)
+                .map_err(error)?;
+            let layer = CachedLayer {
+                tx: x,
+                ty: z,
+                tlayer: i as i32,
+                min: Vec3::from_array(l.bmin),
+                max: Vec3::from_array(l.bmax),
+                data,
+                baked: None,
+            };
+            let tile = build_tile(&mut tile_ws, &params, &layer.data, &[])?;
+            Ok((layer, tile))
+        });
+        layers.collect()
+    };
+    // Each tile is baked by itself, so the threads make no difference to it.
+    let tiles: Vec<_> = keys.par_iter().map(bake).collect();
+    let mut all = Vec::new();
+    for tile in tiles {
+        all.extend(tile?);
     }
-    Ok((mesh, LayerCache::new(settings, layers)))
+    Ok(all)
 }
 
 impl NavState {
@@ -712,7 +853,7 @@ mod tests {
             config.recast.tile_size = grid.tile_size as i32;
             let baked = bake::tiles(&bake::Input::new(&verts, &tris), &config, &mut Workspace::new()).unwrap();
             assert_eq!(grid.layout(), baked.params, "{size} {tile_size} {cell_size}");
-            assert_eq!(grid.count, baked.tiles.len());
+            assert_eq!(grid.count(), baked.tiles.len());
         }
     }
     #[test]
@@ -747,7 +888,7 @@ mod tests {
         let s = NavBakeSettings::default();
         assert_eq!(grid_for(800.0, &s).unwrap().tile_size, 40);
         let grown = grid_for(1700.0, &s).unwrap();
-        assert!(grown.tile_size > 40 && grown.count <= MAX_TILES);
+        assert!(grown.tile_size > 40 && grown.count() <= MAX_TILES);
         assert_eq!(
             grid_for(1700.0, &NavBakeSettings { tile_size: 100, ..s })
                 .unwrap()
