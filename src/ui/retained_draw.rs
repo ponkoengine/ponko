@@ -89,7 +89,8 @@ impl Ctx {
         self.ui.safe_area = Some(self.window.safe_area());
         self.ui.touch_screen = self.input.touch_device();
         self.ui.frame_with_text(self.window_size(), &input, &mut self.gfx.text);
-        self.input.take_used(self.ui.used());
+        let scrolled = self.ui.wheel_consumed();
+        self.input.take_used(self.ui.used(), scrolled);
         if let Some(sound) = self.ui.sounds.now.take() {
             sound.play(&mut self.audio);
         }

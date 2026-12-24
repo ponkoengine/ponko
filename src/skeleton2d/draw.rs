@@ -204,6 +204,8 @@ pub(crate) fn draw_skeletons_with(ctx: &mut Ctx, spread: Spread) {
     };
     let threads = crate::frame_pool::threads();
     let per = match spread {
+        // Where each stands is only known one after the other.
+        Spread::Auto if ctx.gfx.draw_list.sorts_any_y() => None,
         Spread::Auto => crate::frame_pool::share(|| n >= PARALLEL_MIN && threads > 1).then(|| run_length(n, threads)),
         #[cfg(test)]
         Spread::Serial => None,
@@ -229,6 +231,7 @@ pub(crate) fn draw_skeletons_with(ctx: &mut Ctx, spread: Spread) {
             )>()
             .filter::<(ponko_ecs::Without<crate::hierarchy::Hidden>, ponko_ecs::Without<Masked>)>()
             .for_each(|(e, t, s, b, m)| items.push((e, *t, style(s, b, m))));
+        items.sort_unstable_by_key(|(e, ..)| e.index());
         let used = n.div_ceil(per);
         if d.chunks.len() < used {
             d.chunks.resize_with(used, Chunk::default);
@@ -259,9 +262,11 @@ pub(crate) fn draw_skeletons_with(ctx: &mut Ctx, spread: Spread) {
             merge(list, &chunks[..used], starts);
         });
         // The masked ones, few, one after the other.
+        list.start_tags();
         let scratch = &mut d.serial.scratch;
         ctx.world
             .query::<(
+                Entity,
                 &Transform2D,
                 &Skeleton,
                 Option<&BlendMode>,
@@ -269,14 +274,17 @@ pub(crate) fn draw_skeletons_with(ctx: &mut Ctx, spread: Spread) {
                 &Masked,
             )>()
             .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>()
-            .for_each(|(t, s, b, m, masked)| {
+            .for_each(|(e, t, s, b, m, masked)| {
+                list.tag(e);
                 list.set_mask(masked.chain);
                 draw(list, scratch, resized, t, s, style(s, b, m));
             });
     } else {
+        list.start_tags();
         let scratch = &mut d.serial.scratch;
         ctx.world
             .query::<(
+                Entity,
                 &Transform2D,
                 &Skeleton,
                 Option<&BlendMode>,
@@ -284,12 +292,15 @@ pub(crate) fn draw_skeletons_with(ctx: &mut Ctx, spread: Spread) {
                 Option<&Masked>,
             )>()
             .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>()
-            .for_each(|(t, s, b, m, masked)| {
+            .for_each(|(e, t, s, b, m, masked)| {
+                list.tag(e);
                 list.set_mask(masked.map_or(0, |masked| masked.chain));
                 draw(list, scratch, resized, t, s, style(s, b, m));
             });
     }
     list.set_mask(0);
+    let world = &ctx.world;
+    list.end_tags(|e| Some(crate::ctx::stands_at(world, resized, e)));
     *ctx.world.resource_mut::<DrawChunks>() = d;
 }
 
