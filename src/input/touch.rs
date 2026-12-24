@@ -1199,6 +1199,9 @@ impl Input {
 
     pub(crate) fn feed_trackpad(&mut self, gesture: Gesture, phase: TouchPhase, amount: f32) {
         self.record(crate::actions::InputEvent::Trackpad { gesture, phase, amount });
+        if self.muted.is_some() {
+            return;
+        }
         let at = self.mouse_pos();
         self.touch.trackpad(gesture, phase, amount, at);
         self.refresh_actions();
@@ -1210,6 +1213,9 @@ impl Input {
             phase,
             position: at,
         });
+        if self.muted.is_some() {
+            return;
+        }
         self.touch.feed(id, phase, at);
         self.refresh_actions();
     }

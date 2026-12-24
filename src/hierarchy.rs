@@ -584,36 +584,44 @@ impl WorldHierarchy for World {
     }
 }
 
-/// An entity that isn't where its attachment puts it, in a world whose
-/// hierarchy no tick has updated yet: nothing takes it along.
-#[cfg_attr(not(debug_assertions), allow(dead_code))] // only a debug build asks
-pub(crate) fn left_behind(world: &World) -> Option<Entity> {
+/// Attached entities that aren't where their attachment puts them, with where
+/// each stood and where it should have, when [`left_behind`] last looked.
+#[cfg(debug_assertions)] // only a debug build asks
+pub(crate) type Astray = std::collections::HashMap<Entity, (glam::Vec3, glam::Vec3)>;
+
+/// An entity that stood still since the last look while what it is attached
+/// to moved on, in a world whose hierarchy no tick has updated yet: nothing
+/// takes it along. One that walks by itself, such as an enemy of a level, is
+/// where its game wants it.
+#[cfg(debug_assertions)]
+pub(crate) fn left_behind(world: &World, seen: &mut Astray) -> Option<Entity> {
     if world.get_resource::<State>().is_some_and(|s| s.ticked) {
         return None;
     }
-    let off = world
-        .query_ref::<(Entity, &Attached, &T2)>()
-        .iter()
-        .find(|(_, a, t)| {
-            let parent = world.get::<T2>(a.to).filter(|_| world.get::<Attached>(a.to).is_none());
-            parent.is_some_and(|p| {
-                let at = a.place(p, t.scale).position;
-                at.distance_squared(t.position) > 1e-2
-            })
-        })
-        .map(|(e, ..)| e);
+    let mut left = None;
+    let mut look = |e: Entity, at: glam::Vec3, due: glam::Vec3| {
+        if due.distance_squared(at) > 1e-2
+            && let Some((was, was_due)) = seen.insert(e, (at, due))
+            && was == at
+            && was_due != due
+        {
+            left = left.or(Some(e));
+        }
+    };
+    for (e, a, t) in world.query_ref::<(Entity, &Attached, &T2)>().iter() {
+        let parent = world.get::<T2>(a.to).filter(|_| world.get::<Attached>(a.to).is_none());
+        if let Some(parent) = parent {
+            let due = a.place(parent, t.scale).position;
+            look(e, t.position.extend(0.0), due.extend(0.0));
+        }
+    }
     #[cfg(feature = "3d")]
-    let off = off.or_else(|| {
-        world
-            .query_ref::<(Entity, &Attached3D, &T3)>()
-            .iter()
-            .find(|(_, a, t)| {
-                let at = crate::attach::place3d(world, **a);
-                at.is_some_and(|at| at.position.distance_squared(t.position) > 1e-2)
-            })
-            .map(|(e, ..)| e)
-    });
-    off
+    for (e, a, t) in world.query_ref::<(Entity, &Attached3D, &T3)>().iter() {
+        if let Some(due) = crate::attach::place3d(world, *a) {
+            look(e, t.position, due.position);
+        }
+    }
+    left
 }
 
 /// The hierarchy's edits on [`Commands`], for systems that can't change the

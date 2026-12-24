@@ -147,6 +147,9 @@ struct Loop {
     asked: Option<u64>,
     /// When the next frame runs, if nobody asks for it.
     due: Instant,
+    /// With a frame rate limit (`Graphics::set_frame_limit`): when the next
+    /// picture may start.
+    limited: Option<Instant>,
     /// How much of what the person did has come.
     heard: u64,
     /// Whether the host has said all it knew before the game came.
@@ -182,6 +185,7 @@ impl Loop {
             number: 0,
             asked: None,
             due: Instant::now(),
+            limited: None,
             heard: 0,
             introduced: false,
         }
@@ -226,7 +230,9 @@ impl Loop {
     /// Waits for the next frame, and runs it. Whether there will be more.
     fn turn(&mut self, app: &mut App) -> bool {
         let slot = loop {
-            if let Some(slot) = self.asked.and_then(|held| self.free(held)) {
+            let slot = self.asked.and_then(|held| self.free(held));
+            let early = self.limited.filter(|at| *at > Instant::now());
+            if let Some(slot) = slot.filter(|_| early.is_none()) {
                 // All that has come, so that the picture has it.
                 match self.says.try_recv() {
                     Ok(message) => self.hear(app, message),
@@ -235,17 +241,22 @@ impl Loop {
                 }
                 continue;
             }
+            // The host waits for its turn then, and isn't hidden.
+            let until = early.filter(|_| slot.is_some()).unwrap_or(self.due);
             match self
                 .says
-                .recv_timeout(self.due.saturating_duration_since(Instant::now()))
+                .recv_timeout(until.saturating_duration_since(Instant::now()))
             {
                 Ok(message) => self.hear(app, message),
+                Err(RecvTimeoutError::Timeout) if slot.is_some() && early.is_some() => {}
                 Err(RecvTimeoutError::Timeout) => break None,
                 Err(RecvTimeoutError::Disconnected) => return false,
             }
         };
         self.fit(app);
         let since = Instant::now();
+        let limit = app.ctx.gfx.frame_limit_now(self.window.borrow().focused);
+        self.limited = limit.map(|rate| next_frame(self.limited, since, rate));
         let picture = slot.and_then(|slot| {
             let texture = self.canvas.as_ref()?.textures.get(slot)?;
             Some((slot, texture.clone()))

@@ -481,6 +481,14 @@ pub fn glob(pattern: &[u8], path: &[u8]) -> bool {
     }
 }
 
+/// `name` with its accents composed (`é`, not `e` and a mark), the one way
+/// packs and packages spell them: macOS programs write files the other way,
+/// which its disk takes for the same name and nothing else does.
+pub fn composed(name: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    name.nfc().collect()
+}
+
 /// The files under `folder` (hidden ones left out), as (name in the pack,
 /// path), sorted by name; `skip` is left out (the pack being written, when
 /// it is inside).
@@ -502,7 +510,7 @@ pub fn folder_files(folder: &Path, skip: Option<&Path>) -> Result<Vec<(String, P
                     .map(|c| c.as_os_str().to_string_lossy())
                     .collect::<Vec<_>>()
                     .join("/");
-                out.push((name, path));
+                out.push((composed(&name), path));
             }
         }
         Ok(())
@@ -705,6 +713,24 @@ mod tests {
 
     fn fixture() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/packs/sample.pack")
+    }
+
+    /// Folders made by a macOS program: `é` is an `e` and a mark there. The
+    /// pack has the one character a keyboard types.
+    #[test]
+    fn accents_in_file_names_are_composed_in_the_pack() {
+        let dir = temp("accents");
+        std::fs::create_dir_all(dir.join("cafe\u{301}")).unwrap();
+        std::fs::write(dir.join("cafe\u{301}/s\u{30c}uma.png"), [1]).unwrap();
+        let files = folder_files(&dir, None).unwrap();
+        assert_eq!(files[0].0, "caf\u{e9}/\u{161}uma.png");
+        assert!(files[0].1.is_file());
+        // A model names its image as the disk did, or in its own way.
+        assert_eq!(
+            crate::cook::normalize("cafe\u{301}/../cafe\u{301}/s\u{30c}uma.png"),
+            files[0].0
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -455,7 +455,6 @@ impl Networking {
     #[must_use]
     pub fn status(&self) -> NetStatus {
         match self.lockstep.state() {
-            LockstepState::Offline => {}
             LockstepState::Connecting => return NetStatus::Connecting,
             LockstepState::Running => {
                 return NetStatus::Online {
@@ -466,6 +465,8 @@ impl Networking {
                 let why = self.lockstep.error().unwrap_or("the connection to the host was lost");
                 return NetStatus::Failed(why.into());
             }
+            // Offline.
+            _ => {}
         }
         let replication = &self.replication;
         self.session.status(

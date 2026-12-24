@@ -49,19 +49,15 @@ rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
 ponko_base = { path = "crates/ponko_base", version = "0.2.0" }
+ponko_net = { path = "crates/ponko_net", version = "0.2.0" }
+# Player keys (src/net/player_key.rs): a keyed hash, as `ponko_net` uses.
+siphasher = "1.0.4"
 ponko_aseprite = { path = "crates/ponko_aseprite", version = "0.2.0", optional = true }
 taffy = { version = "0.15.1", default-features = false, features = ["std", "taffy_tree", "flexbox", "grid", "content_size"] }
 navmesh-rs = { version = "0.2.1", optional = true, default-features = false, features = ["std", "libm", "recast", "detour", "crowd", "tilecache", "polyref64"] }
 # Obstacle turns use the same platform-independent sin/cos as the navmesh backend.
 libm = { version = "0.2.16", optional = true }
 renet = "2.0.0"
-# The UDP message host's address cookies (book/src/security.md, "Forged
-# hellos"): SipHash-2-4 with a 128-bit tag is a keyed MAC made for short
-# inputs (Linux uses it for TCP SYN cookies), already in the tree through
-# AccessKit; `subtle` (already in the tree through WebRTC) compares tags in
-# constant time.
-siphasher = "1.0.4"
-subtle = { version = "2.6.1", default-features = false }
 ponko_ecs = { path = "crates/ponko_ecs", version = "0.2.0", features = ["serde", "derive"] }
 # `#[derive(Replicate)]` (exported as `ponko::net::Replicate`).
 ponko_macros = { path = "crates/ponko_macros", version = "0.2.0" }
@@ -105,6 +101,9 @@ fontdue = "0.9.5"
 # UTF-16 (fontdue decodes it unchecked; `text.rs`, `check_font_name`).
 ttf-parser = { version = "0.25.1", default-features = false }
 epaint_default_fonts = "0.37.0"
+# File names with accents are written two ways (`é`, or `e` and a mark), and
+# macOS mixes them: assets are looked up in one (NFC). std has no tables.
+unicode-normalization = "0.1.25"
 # Text shaping (feature `text-shaping`): the HarfBuzz project's Rust port
 # (the shaper egui's inspector already brings in), Unicode bidirectional
 # ordering, line-break opportunities and scripts. fontdue keeps rasterizing.
@@ -126,9 +125,6 @@ subsecond = { version = "0.7.10", optional = true }
 dioxus-devtools = { version = "0.7.10", default-features = false, optional = true }
 # `Instant` that also works in browsers; on desktop it is std's own type.
 web-time = "1.1.0"
-# `raw-bindings`: the SDK calls `steamworks` has no safe wrapper for
-# (inviting one user to a lobby), wrapped by `net::SteamLobby`.
-steamworks = { version = "0.13.1", optional = true, features = ["raw-bindings"] }
 gltf = { version = "1.4.1", default-features = false, features = ["utils", "names", "extras"], optional = true }
 # Level files from level editors (`ponko::tilemap`): `quick-xml` reads
 # Tiled's XML maps (`.tmx`) and tilesets; `flate2` unpacks their zlib and
@@ -194,31 +190,12 @@ rav1d = { package = "re_rav1d", version = "0.1.3", optional = true, default-feat
 # built for wasm32-unknown-unknown, so a web build of the feature reads
 # every other compressed texture and reports UASTC files as unsupported.
 basis-universal = { version = "0.3.1", optional = true }
-# Browser players over WebSocket (`Lockstep::accept_web`, `NetMessages::accept_web`,
-# and the desktop side of `join_web`): the RFC 6455 handshake and framing on
-# std sockets, polled from the game thread like the UDP transports (no async
-# runtime). Plain `ws://` only; put a TLS proxy in front for `wss://`. The
-# browser build uses the browser's own WebSocket instead.
-tungstenite = { version = "0.28.0", default-features = false, features = ["handshake"] }
 # meshoptimizer's decoder for glTF files with compressed geometry (feature
 # `gltf-meshopt`, `EXT_meshopt_compression`) and its simplifier (feature
 # `mesh-simplify`, `MeshData::simplified`): the C++ library, built with
 # the system's C++ compiler. Not on the web, like `basis-universal`: a web
 # build loads such files only when they carry uncompressed fallback data.
 meshopt = { version = "0.7.0", optional = true }
-# WebRTC data channels on the desktop (feature `webrtc`, `NetMessages::host_rtc`
-# and `join_rtc`): str0m is sans-IO (no threads, no async runtime: polled
-# from the game thread like the UDP transports) and speaks to browsers.
-# Its DTLS needs aws-lc (a C library built with the system's C compiler);
-# the guide's "Peer to peer" section compares the alternatives.
-str0m = { version = "0.25.0", optional = true, default-features = false, features = ["aws-lc-rs"] }
-# The desktop TURN client's message integrity (feature `webrtc`): TURN's
-# long-term credentials are an HMAC-SHA1 under an MD5 key (RFC 8489,
-# section 9.2.2), fixed by the protocol. sha1 is already in the tree
-# (tungstenite's handshake); md-5 is its RustCrypto sibling on the same
-# `digest` crate. aws-lc, which str0m brings, has no MD5.
-sha1 = { version = "0.10.7", optional = true, default-features = false }
-md-5 = { version = "0.10.6", optional = true, default-features = false }
 
 # The system's fonts by family name and coverage (feature `system-fonts`):
 # desktop only, the web has no font files to read.
@@ -492,7 +469,7 @@ physics3d = ["3d", "dep:rapier3d"]
 # and lobbies, so friends join from the overlay. Ponko's own Steam types;
 # the raw `steamworks` crate is `net::unstable_steamworks` (unstable).
 # Ship the Steamworks redistributable (libsteam_api) next to the game.
-steam = ["dep:steamworks"]
+steam = ["ponko_net/steam"]
 # NVIDIA DLSS Super Resolution (experimental, untested on supported
 # hardware): `Upscaler::Dlss` on Vulkan, detection on Direct3D 12. Needs
 # NVIDIA's DLSS SDK in PONKO_DLSS_SDK at build time, read by build/dlss.rs;
@@ -507,7 +484,7 @@ physics-determinism = ["physics", "rapier2d/enhanced-determinism", "rapier3d?/en
 # matchmaking queues, host migration and a relay, over the message
 # endpoint's UDP or WebSocket transport. The server is the `ponko_lobby`
 # crate. No dependencies of its own. Off: no lobby module in the build.
-lobby = []
+lobby = ["ponko_net/lobby"]
 # Peer-to-peer connections over WebRTC data channels for message endpoints
 # (`NetMessages::host_rtc`, `join_rtc`, `ponko::net::rtc`): browser to
 # browser, browser to desktop and desktop to desktop, through NATs with
@@ -515,26 +492,7 @@ lobby = []
 # lobby server's relay carries it. The desktop side is str0m (and aws-lc for
 # its DTLS), the browser side the browser's own RTCPeerConnection.
 # Off: no WebRTC code or crates in the build.
-webrtc = [
-    "dep:str0m",
-    "dep:sha1",
-    "dep:md-5",
-    "web-sys/RtcPeerConnection",
-    "web-sys/RtcConfiguration",
-    "web-sys/RtcIceServer",
-    "web-sys/RtcDataChannel",
-    "web-sys/RtcDataChannelInit",
-    "web-sys/RtcDataChannelEvent",
-    "web-sys/RtcDataChannelState",
-    "web-sys/RtcDataChannelType",
-    "web-sys/RtcPeerConnectionIceEvent",
-    "web-sys/RtcIceCandidate",
-    "web-sys/RtcIceCandidateInit",
-    "web-sys/RtcSessionDescription",
-    "web-sys/RtcSessionDescriptionInit",
-    "web-sys/RtcSdpType",
-    "web-sys/RtcPeerConnectionState",
-]
+webrtc = ["ponko_net/webrtc"]
 
 # 3D: meshes, materials, glTF models, a perspective camera and sun light,
 # drawn under the 2D layer (`Transform3D`, `Model`, `ctx.scene3d`).
@@ -792,7 +750,7 @@ name = "web_video"
 required-features = ["video"]
 
 [workspace]
-members = [".", "crates/ponko_base", "crates/ponko_image_diff", "crates/ponko_ecs", "crates/ponko_macros", "crates/ponko_bench", "crates/ponko_mcp", "crates/ponko_ffi", "crates/ponko_unity", "crates/ponko_cli", "crates/ponko_aseprite", "crates/ponko_lobby", "crates/ponko_editor"]
+members = [".", "crates/ponko_base", "crates/ponko_net", "crates/ponko_image_diff", "crates/ponko_ecs", "crates/ponko_macros", "crates/ponko_bench", "crates/ponko_mcp", "crates/ponko_ffi", "crates/ponko_unity", "crates/ponko_cli", "crates/ponko_aseprite", "crates/ponko_lobby", "crates/ponko_editor"]
 
 [workspace.package]
 edition = "2024"

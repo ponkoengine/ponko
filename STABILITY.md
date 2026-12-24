@@ -311,7 +311,7 @@ deprecated alias.
   `version mismatch` (its layout stays the same in every version, so any
   client can read it), and lockstep packets of another version are ignored
   until the join times out.
-- Checked by: the release protocol tests in `src/net` over the datagrams
+- Checked by: the release protocol tests in `crates/ponko_net` over the datagrams
   every release sent (`tests/fixtures/releases/`): a hello of this version
   is answered, any other version is refused or ignored, a release of the
   current minor speaks the current version, and every release's refusal is
@@ -728,7 +728,7 @@ make a test pass.
 | MCP tools and parameters | `crates/ponko_mcp/tests/fixtures/` | `crates/ponko_mcp/tests/contract.rs` |
 | Names in scope of a game's shaders ([Shaders](#shaders)) | `tests/fixtures/shaders/engine-names-0.2.0-rc.1.txt` | `src/render/gpu3d/shader_namespace_test.rs` |
 | Files every release wrote: saved worlds (JSON and binary), scenes, prefabs, asset packs | `tests/fixtures/releases/<tag>/` | `tests/release_compat.rs` |
-| Datagrams every release sent: message and lockstep hellos, a message host's version refusal | `tests/fixtures/releases/<tag>/*.bin` | `every_releases_*` tests in `src/net/messages.rs` and `src/net/lockstep_conformance.rs` |
+| Datagrams every release sent: message and lockstep hellos, a message host's version refusal | `tests/fixtures/releases/<tag>/*.bin` | `every_releases_*` tests in `messages.rs` and `lockstep_conformance.rs` of `crates/ponko_net` |
 | Rust API breaks, by branch and, from 1.0 on, by major | the newest release on crates.io | `scripts/semver-checks.py` (the `semver` job) |
 
 `scripts/release-fixtures.py generate <tag>` records a release's folder by

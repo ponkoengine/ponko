@@ -85,6 +85,7 @@ mod queries2d;
 mod queries3d;
 mod rtc;
 mod states;
+mod wipe;
 // After `physics3d`: it uses the collision mesh struct, which the header defines there.
 mod collision_files;
 mod players;
@@ -134,6 +135,7 @@ mod instance_cells;
 mod crowd;
 // After `three`: it uses the mesh data and vector types it defines.
 mod far_cells;
+mod sequences;
 mod tiles;
 mod tweens;
 mod types;
@@ -237,6 +239,7 @@ pub use sky_kit::*;
 pub use slice_loaders::*;
 pub use states::*;
 pub use video::*;
+pub use wipe::*;
 /// Counts the library's heap allocations while profiling is on (one atomic
 /// load per allocation otherwise), so a C or C++ game's reports show how many
 /// the engine makes. A Rust program that links this crate as a library and
@@ -327,6 +330,7 @@ pub use saves::*;
 pub use scenario::*;
 pub use scene::*;
 pub use scene_passes::*;
+pub use sequences::*;
 pub use shader_status::*;
 pub use skin::*;
 pub use sounds_ended::*;

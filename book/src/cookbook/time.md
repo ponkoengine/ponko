@@ -109,6 +109,14 @@ One line starts it, and the engine moves it on. [Tweens](../tweens.md) also turn
 </div>
 </div>
 
+## A cutscene
+
+A [sequence](../sequences.md) is a scene, step by step: the hero walks to the gate, the camera moves over, the gate opens with a sound, a line of text waits for a key. What the camera looks at is an entity of its own, so a tween can lead it. `skip` does the rest of the steps at once, so the gate is open and the controls are back whenever the player presses Escape.
+
+```rust
+{{#include ../../../tests/cookbook_time.rs:cutscene}}
+```
+
 ## A day and a night
 
 A cosine of the simulation clock gives the amount of light, 0 at midnight and 1 at noon; the world's tint is a mix of night blue and white. Because it reads the simulation clock, the time of day is the same in a replay.

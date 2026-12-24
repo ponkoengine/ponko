@@ -319,7 +319,7 @@ pub(crate) struct Renderer {
     #[cfg(all(feature = "3d", target_os = "macos"))]
     paced_hold: f64,
     /// The rate the game asked frames to be presented at
-    /// (`Graphics::set_present_rate`).
+    /// (`Graphics::set_frame_limit`).
     present_rate: Option<f32>,
     /// A generated frame is to be the next screenshot (debugging).
     #[cfg(feature = "3d")]
@@ -1907,9 +1907,9 @@ impl Renderer {
         self.generation_gpu_ms
     }
 
-    /// Follows `Graphics::set_present_rate`.
+    /// Follows `Graphics::set_frame_limit`.
     pub(crate) fn set_present_rate(&mut self, rate: Option<f32>) {
-        self.present_rate = rate.filter(|hz| hz.is_finite() && *hz > 0.0);
+        self.present_rate = rate;
     }
 
     /// macOS: how long this frame stays on screen at least with adaptive
