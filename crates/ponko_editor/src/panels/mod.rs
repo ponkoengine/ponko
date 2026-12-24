@@ -10,6 +10,7 @@ pub mod hierarchy;
 mod inspector;
 mod layers;
 mod log;
+mod size_row;
 mod uses;
 
 use eframe::egui::Ui;

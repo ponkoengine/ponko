@@ -235,7 +235,7 @@ pub fn one_field(given: Option<&Value>, path: &str) -> String {
     field.join(".")
 }
 
-fn depth(doc: &Document, id: Id) -> usize {
+pub fn depth(doc: &Document, id: Id) -> usize {
     let up = |id: &Id| doc.entity(*id).and_then(|e| e.parent());
     std::iter::successors(up(&id), up).take(256).count()
 }
@@ -271,7 +271,7 @@ pub fn put(tx: &mut Tx, catalog: &Catalog, id: Id, name: &str, new: Value) {
 }
 
 /// Sets component `name`; a transform through the entity's attachment.
-fn write(tx: &mut Tx, id: Id, name: &str, value: Value, world: bool) {
+pub fn write(tx: &mut Tx, id: Id, name: &str, value: Value, world: bool) {
     let attached = tx.doc().entity(id).is_some_and(|e| e.parent().is_some());
     match name {
         // Kept as it is otherwise: also what the editor doesn't know.

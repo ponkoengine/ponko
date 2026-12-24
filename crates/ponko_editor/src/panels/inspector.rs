@@ -13,6 +13,7 @@ use eframe::egui::{
 };
 use serde_json::{Map, Value};
 
+use super::size_row::{self, SizeRow};
 use super::{Panel, PanelDef, Place};
 use crate::about::{icon, title};
 use crate::changes::{Answer, Changes};
@@ -56,6 +57,7 @@ struct Inspector {
     /// The fields picked to be copied together: component and path.
     picked: Vec<(String, String)>,
     changes: Changes,
+    sizes: SizeRow,
 }
 
 struct Lock {
@@ -307,7 +309,9 @@ impl Inspector {
     }
 
     fn entities(&mut self, ui: &mut Ui, editor: &mut Editor, level: &mut Level, ids: &[Id], id: Id) {
-        self.shown.read(editor, level, ids, id);
+        if self.shown.read(editor, level, ids, id) {
+            self.sizes.read(level, ids, id);
+        }
         let mut todo = None;
         self.head(ui, editor, level, ids, id, &mut todo);
         let other = self.compare(ui, ids);
@@ -705,7 +709,10 @@ impl Inspector {
         let title = title(&section.name);
         let low = title.to_lowercase();
         let by_name = !search.is_empty() && search.iter().all(|word| low.contains(word));
-        if !search.is_empty() && !by_name && !fields::inside(&section.schema, &section.value, search, 0) {
+        let has_size = self.sizes.is_of(&section.name);
+        let size_found = has_size && size_row::is_found(search);
+        let inside = search.is_empty() || by_name || fields::inside(&section.schema, &section.value, search, 0);
+        if !inside && !size_found {
             return false;
         }
         let key = section.name.clone();
@@ -773,6 +780,9 @@ impl Inspector {
             self.picked = std::mem::take(&mut env.picked);
             asks.append(&mut env.asks);
             write_back(editor, level, ids, section, done, &mut self.writer, world);
+            if has_size && (search.is_empty() || by_name || size_found) {
+                self.sizes.ui(ui, editor, level, ids, kept);
+            }
         });
         true
     }
@@ -1401,8 +1411,8 @@ fn answer(editor: &mut Editor, level: &mut Level, asks: Vec<Ask>) -> Option<Id> 
 
 impl Shown {
     /// Reads what `ids` have, if it isn't what was read; `id` is the one
-    /// whose values are shown.
-    fn read(&mut self, editor: &Editor, level: &mut Level, ids: &[Id], id: Id) {
+    /// whose values are shown. Whether it did.
+    fn read(&mut self, editor: &Editor, level: &mut Level, ids: &[Id], id: Id) -> bool {
         let stage = level.stage_now();
         let now = Made {
             level: level.name.clone(),
@@ -1416,7 +1426,7 @@ impl Shown {
         };
         let same = self.made.as_ref() == Some(&now);
         if same && self.settled {
-            return;
+            return false;
         }
         // Thousands that are being dragged are read now and then, so that
         // the drag stays smooth.
@@ -1425,7 +1435,7 @@ impl Shown {
             let rest = (took * 10).saturating_sub(at.elapsed());
             if took > Duration::from_millis(2) && !rest.is_zero() {
                 editor.ctx.request_repaint_after(rest);
-                return;
+                return false;
             }
         }
         let begun = Instant::now();
@@ -1501,6 +1511,7 @@ impl Shown {
         let values = self.sections.iter().map(|s| (s.name.clone(), s.value.clone()));
         self.values = Arc::new(values.collect());
         self.took = Some((Instant::now(), begun.elapsed()));
+        true
     }
 }
 
