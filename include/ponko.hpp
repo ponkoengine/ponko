@@ -1059,6 +1059,9 @@ using joint2d = PonkoJoint2D;
 /// The built-in `Joint3D` component (Rust `d3::Joint`): holds two bodies together. Make one with hinge_joint3d
 /// and friends.
 using joint3d = PonkoJoint3D;
+/// The built-in `ContactModifier3D` component (Rust `ContactModifier3D`): changes how a body's contacts
+/// behave (one-way, conveyor, hook). Make one with default_contact_modifier3d and friends.
+using contact_modifier3d = PonkoContactModifier3D;
 /// What one axis of a joint lets the bodies do (Rust `JointMotion`).
 using joint_motion = PonkoJointMotion;
 /// A motor on one axis of a joint (Rust `JointDrive`): a spring toward `target_position` (`stiffness`) and
