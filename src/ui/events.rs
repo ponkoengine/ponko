@@ -15,9 +15,9 @@ struct Kept {
     event: Option<UiEvent>,
     frame: u64,
     tick: u64,
-    /// The item of the list row its node is in, once looked for: rows show
+    /// The items of the list rows its node is in, once looked for: rows show
     /// others later.
-    row: Option<Option<usize>>,
+    rows: Option<Vec<usize>>,
     /// The list rows a dropped item came from and went to.
     drop: Option<RowDrop>,
 }
@@ -72,7 +72,7 @@ impl UiEvents {
             event: Some(event),
             frame: self.frame,
             tick: self.clock.map_or(0, |c| c.0),
-            row: None,
+            rows: None,
             drop: None,
         });
     }
@@ -204,24 +204,24 @@ impl UiEvents {
         self.find_since_last_run(matches).is_some()
     }
 
-    /// The row of the first such event, if there is one.
-    fn find_since_last_run(&mut self, mut matches: impl FnMut(UiEvent) -> bool) -> Option<Option<usize>> {
+    /// The rows of the first such event, if there is one.
+    fn find_since_last_run(&mut self, mut matches: impl FnMut(UiEvent) -> bool) -> Option<&[usize]> {
         let r = *self.reader();
         let from = r.from.max(self.base) - self.base;
         let to = r.to.max(self.base) - self.base;
         self.items
             .range(from as usize..(to as usize).max(from as usize))
             .find(|k| k.event.is_some_and(&mut matches))
-            .map(|k| k.row.flatten())
+            .map(|k| k.rows.as_deref().unwrap_or_default())
     }
 
-    /// Notes for each new event in which row it was.
-    pub fn note_rows(&mut self, row_of: impl Fn(UiId) -> Option<usize>) {
+    /// Notes for each new event in which rows it was.
+    pub fn note_rows(&mut self, rows_of: impl Fn(UiId) -> Vec<usize>) {
         for kept in self.items.iter_mut().rev() {
-            if kept.row.is_some() {
+            if kept.rows.is_some() {
                 break;
             }
-            kept.row = Some(kept.event.and_then(|e| row_of(e.node())));
+            kept.rows = Some(kept.event.map_or_else(Vec::new, |e| rows_of(e.node())));
         }
     }
 }
@@ -349,11 +349,12 @@ impl Ui {
     /// assert!(!ui.action(shop, "sell"));
     /// ```
     pub fn action(&mut self, screen: UiId, name: &str) -> bool {
-        self.used_action(screen, name).is_some()
+        self.used_action(screen, name, |_| ()).is_some()
     }
 
-    /// Whether the action was used, and in which list row, if in one.
-    pub(super) fn used_action(&mut self, screen: UiId, name: &str) -> Option<Option<usize>> {
+    /// Whether the action was used; `rows` gets the list rows it was in, the
+    /// outer list's first.
+    pub(super) fn used_action<R>(&mut self, screen: UiId, name: &str, rows: impl FnOnce(&[usize]) -> R) -> Option<R> {
         // The queue is lent out so that the nodes can be looked at.
         let mut events = std::mem::take(&mut self.events);
         let found = events.find_since_last_run(|e| {
@@ -368,6 +369,7 @@ impl Ui {
                     }
             }) && self.is_inside(id, screen)
         });
+        let found = found.map(rows);
         self.events = events;
         found
     }
@@ -376,7 +378,7 @@ impl Ui {
     /// show other items.
     pub(super) fn note_event_rows(&mut self) {
         let mut events = std::mem::take(&mut self.events);
-        events.note_rows(|id| self.row_around(id).map(|r| r.1));
+        events.note_rows(|id| self.rows_around(id));
         self.events = events;
     }
 

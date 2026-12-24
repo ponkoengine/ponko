@@ -227,6 +227,29 @@ fn the_file_has_the_games_components_resources_and_events() {
     assert_eq!(caught["schema"]["properties"]["by"]["format"], "entity");
 }
 
+/// An editor writes a component's defaults into files people read.
+#[test]
+fn defaults_have_the_digits_the_code_has() {
+    #[derive(Component, Serialize, Deserialize)]
+    #[serde(default)]
+    struct Door {
+        slide: Vec3,
+        speed: f32,
+    }
+    impl Default for Door {
+        fn default() -> Self {
+            Self {
+                slide: vec3(0.0, 2.6, 0.0),
+                speed: 0.3,
+            }
+        }
+    }
+    let mut world = World::new();
+    world.reflect::<Door>();
+    let door = component(&list(&world), "Door");
+    assert_eq!(door["default"], json!({ "slide": [0.0, 2.6, 0.0], "speed": 0.3 }));
+}
+
 /// Every component that people edit says what it is, and so does each of its
 /// fields.
 #[test]

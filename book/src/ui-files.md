@@ -251,6 +251,26 @@ With a controller confirm picks it up, the arrows choose and confirm lets go.
 `ctx.ui.dropped_row(screen, "bag", "chest")` then gives the two rows, and the
 game moves the item: [a bag](cookbook/systems.md#the-bag-on-the-screen) to copy.
 
+A row can have a list itself, the quests of a day: `row.fill` fills it as
+`ctx.ui.fill` does the one around it, and `action_rows` gives both rows. Give it
+a `height`, as all rows of a list are equally high.
+
+```rust
+# use ponko::prelude::*;
+# struct Day { name: String, quests: Vec<String> }
+# fn f(ctx: &mut Ctx, log: ponko::ui::UiId, days: &[Day]) {
+ctx.ui.fill(log, "days", days, |day, row| {
+    row.set("day", &day.name);
+    row.fill("quests", &day.quests, |quest, row| {
+        row.set("title", quest);
+    });
+});
+if let Some([day, quest]) = ctx.ui.action_rows(log, "days/quests/claim").as_deref() {
+    println!("claimed: {}", days[*day].quests[*quest]);
+}
+# }
+```
+
 In C++:
 
 ```cpp

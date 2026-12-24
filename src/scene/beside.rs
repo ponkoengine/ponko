@@ -138,6 +138,8 @@ impl Ctx {
         #[cfg(feature = "3d")]
         self.load_characters();
         crate::tilemap::follow_maps(self);
+        #[cfg(feature = "3d")]
+        crate::blocks::follow(self);
         crate::hierarchy::settle(&mut self.world);
         self.report_missing(&path, level.missing);
         Ok(root)

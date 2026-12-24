@@ -305,6 +305,8 @@ pub struct Stage {
     around: Option<Around>,
     mood: Mood,
     maps: maps::Maps,
+    /// The block map that isn't shown over a level.
+    cut: Option<(Id, i32)>,
 }
 
 impl Stage {
@@ -367,6 +369,7 @@ impl Stage {
             around: None,
             mood: Mood::default(),
             maps: maps::Maps::default(),
+            cut: None,
         })
     }
 
@@ -924,10 +927,50 @@ impl Stage {
             // The engine only moves it.
             spot.body = Some(Body::new(d3::Transform::at(at.position), shape));
         }
+        if let (Some(at), Some(value)) = (&spot.solid, entity.get(crate::blocks::NAME)) {
+            spot.body = self.blocks(id, value).map(|shape| Body::new(*at, shape));
+        }
         if let Some(at) = spot.solid.filter(|_| entity.has("Text3D")) {
             spot.body = self.plate(id).map(|shape| Body::new(at, Arc::new(shape)));
         }
         self.spots.insert(id, spot);
+    }
+
+    /// Shows a block map only up to a level, to see into it; all of it with
+    /// `None`.
+    pub fn cut_blocks(&mut self, cut: Option<(Id, i32)>) {
+        let was = std::mem::replace(&mut self.cut, cut);
+        if was == cut {
+            return;
+        }
+        for (id, _) in was.into_iter().chain(cut) {
+            let value = self.applied.get(&id).and_then(|e| e.get(crate::blocks::NAME)).cloned();
+            let (Some(value), Some(at)) = (value, self.spots.get(&id).and_then(|spot| spot.solid)) else {
+                continue;
+            };
+            if let Ok(map) = crate::blocks::read(&value) {
+                self.game.ctx().world.insert(Entity::from_bits(id), map);
+            }
+            let shape = self.blocks(id, &value);
+            if let Some(spot) = self.spots.get_mut(&id) {
+                spot.body = shape.map(|shape| Body::new(at, shape));
+            }
+        }
+        self.frames = self.frames.max(2);
+    }
+
+    /// The shape of block map `id`, which `value` says, as far as it is
+    /// shown.
+    fn blocks(&mut self, id: Id, value: &Value) -> Option<Arc<Shape>> {
+        let entity = Entity::from_bits(id);
+        if let Some((_, level)) = self.cut.filter(|(cut, _)| *cut == id)
+            && let Ok(map) = crate::blocks::read(value)
+        {
+            let map = crate::blocks::plan::up_to(map, level);
+            self.game.ctx().world.insert(entity, map);
+        }
+        let surface = self.game.ctx().block_map_surface(entity)?;
+        Shape::new(&surface).map(Arc::new)
     }
 
     /// How large the letters of `id` are in a 2D world, and at which depth.
@@ -1106,6 +1149,7 @@ impl Stage {
                 "TileMapFile",
                 "Text2D",
                 "Text3D",
+                crate::blocks::NAME,
             ]
             .contains(&name.as_str())
         };

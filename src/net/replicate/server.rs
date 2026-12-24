@@ -454,6 +454,11 @@ pub(crate) struct Server {
 }
 
 impl Server {
+    /// What the last [`refresh`](Self::refresh) saw for the first time.
+    pub(crate) fn found(&self) -> &[Entity] {
+        &self.found
+    }
+
     /// Brings the ids up to date with the world: new replicated entities
     /// get ids, gone ones are marked dead, owners and priorities are read.
     pub(crate) fn refresh(&mut self, world: &mut World, arrived: &mut Vec<Entity>) {

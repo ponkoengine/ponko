@@ -346,8 +346,8 @@ through a small reverse proxy that adds the header.
   them, and one process is one lobby (no sharing between servers).
 - **No anti-cheat and no game rules.** The relay forwards bytes it never
   reads; the host's game decides what is true.
-- **No encryption or authentication.** Like the engine's UDP transports,
-  traffic is plain: run it on a trusted network or behind a secure tunnel,
+- **No encryption or accounts.** Like the engine's UDP transports,
+  traffic is readable: run it on a trusted network or behind a secure tunnel,
   and serve browsers through a TLS proxy.
 - **Room codes are not secrets.** Anyone may try codes (at the request
   rate); a private game needs a check of its own after joining.

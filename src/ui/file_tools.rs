@@ -111,13 +111,7 @@ impl Ui {
                     values.extend(json(var).map(|value| (name.to_string(), value)));
                 }
                 for list in self.files.fills.iter().filter(|f| f.screen() == open.root) {
-                    let rows = (0..list.len().min(ROWS)).map(|i| {
-                        let row = list
-                            .values(i)
-                            .filter_map(|(name, var)| Some((name.to_string(), json(var)?)));
-                        Value::Object(row.collect())
-                    });
-                    values.insert(list.name().to_string(), rows.collect());
+                    values.insert(list.name().to_string(), list.as_json(ROWS, &json));
                 }
                 serde_json::json!({ "file": open.path(), "values": values })
             })
