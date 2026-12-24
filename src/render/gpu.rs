@@ -213,7 +213,7 @@ pub(crate) struct Renderer {
     timer: Option<GpuTimer>,
     /// Why there is no `timer` (no timestamp queries, or the query-set
     /// budget refused one).
-    timer_refused: crate::perf::GpuUntimed,
+    timer_refused: super::report::GpuUntimed,
     /// Whether the GPU is lost, told by the device's callbacks.
     loss: Arc<super::gpu_loss::Loss>,
     /// When the window's surface is configured (see `acquire.rs`).
@@ -373,7 +373,7 @@ pub(crate) struct Renderer {
     /// The inspector's drawing for the next frame, and egui's renderer
     /// (made the first time the inspector opens).
     #[cfg(feature = "inspector")]
-    overlay: Option<crate::inspector::Overlay>,
+    overlay: Option<super::egui_overlay::Overlay>,
     #[cfg(feature = "inspector")]
     egui: Option<egui_wgpu::Renderer>,
     /// egui textures to free once the frame that last used them is submitted.
@@ -707,7 +707,7 @@ impl Renderer {
     }
 
     /// The GPU time of each pass, smoothed (empty without timestamp queries).
-    pub fn gpu_passes(&self) -> &[crate::profiler::GpuPass] {
+    pub fn gpu_passes(&self) -> &[super::report::GpuPass] {
         self.timer.as_ref().map_or(&[], |t| &t.passes)
     }
 
@@ -724,9 +724,9 @@ impl Renderer {
     }
 
     /// Why the latest frame has no usable GPU time, if it has none.
-    pub fn gpu_untimed(&self) -> Option<crate::perf::GpuUntimed> {
+    pub fn gpu_untimed(&self) -> Option<super::report::GpuUntimed> {
         if self.loss.is_lost() {
-            return Some(crate::perf::GpuUntimed::DeviceLost);
+            return Some(super::report::GpuUntimed::DeviceLost);
         }
         match &self.timer {
             Some(timer) => timer.untimed(),
@@ -801,7 +801,7 @@ impl Renderer {
     }
 
     /// The latest GPU frame's passes and how many frames the timer has read.
-    pub fn gpu_frame(&self) -> Option<(&[crate::profiler::PassSpan], u64)> {
+    pub fn gpu_frame(&self) -> Option<(&[super::report::PassSpan], u64)> {
         self.timer.as_ref().map(|t| (&t.last_frame[..], t.frames_read))
     }
 
@@ -885,12 +885,14 @@ impl Renderer {
         pollster::block_on(Self::new_async(window, display, vsync, msaa, hdr))
     }
 
+    /// `on_lost` hears of a WebGPU device the browser loses.
     pub async fn new_async(
         window: Arc<Window>,
         display: winit::event_loop::OwnedDisplayHandle,
         vsync: bool,
         msaa: u32,
         hdr: super::HdrOutput,
+        #[cfg(target_arch = "wasm32")] on_lost: fn(wgpu::DeviceLostReason, &str),
     ) -> Result<Self, Error> {
         // `PONKO_GPU_TIER` opens the device as a weaker GPU would be.
         let forced_tier = super::GpuTier::forced();
@@ -995,7 +997,7 @@ impl Renderer {
             device.set_device_lost_callback(move |reason, message| {
                 loss.mark();
                 if report_to_page {
-                    crate::web::device_lost(crate::web::DeviceLostReason::from_wgpu(reason), &message);
+                    on_lost(reason, &message);
                 }
             });
         }
@@ -1028,7 +1030,7 @@ impl Renderer {
         #[cfg(feature = "3d")]
         let tiled = adapter.get_info().backend == wgpu::Backend::Metal;
 
-        let size = crate::window::surface_size(&window);
+        let size = crate::render::surface_size(&window);
         let mut config = startup::config(surface.get_default_config(&adapter, size.width.max(1), size.height.max(1)))?;
         // Prefer an sRGB target so blending happens in linear light.
         let caps = surface.get_capabilities(&adapter);
@@ -1111,14 +1113,11 @@ impl Renderer {
         }
         // A WebGPU device the browser loses as the game's canvas takes it
         // (configured, the first resources made) can't fall back to WebGL2
-        // any more: wait for one round trip, and make that the startup's
-        // error rather than run setup on a dead device.
+        // any more: wait for one round trip, so `on_lost` has heard of it
+        // before setup would run on a dead device.
         #[cfg(target_arch = "wasm32")]
         if report_to_page {
             browser_gpu::round_trip(&renderer.queue).await;
-            if let Some(lost) = crate::web::take_device_lost_at_start() {
-                return Err(lost);
-            }
         }
         Ok(renderer.with_hdr(hdr_state, open_hdr.is_some()))
     }
@@ -1977,7 +1976,7 @@ impl Renderer {
             _ => {
                 let bounds = monitor
                     .as_ref()
-                    .and_then(crate::game::refresh_range::of_monitor)
+                    .and_then(super::refresh_range::of_monitor)
                     .map(|range| {
                         let min_hz = (range.min_millihertz.max(1) as f64) / 1000.0;
                         (1.0 / f64::from(range.frame_cap_hz()), 1.0 / min_hz)
@@ -2169,9 +2168,9 @@ impl Renderer {
     }
 
     /// Which presentation modes the window's surface offers.
-    pub(crate) fn present_support(&self) -> crate::gfx::PresentSupport {
+    pub(crate) fn present_support(&self) -> super::report::PresentSupport {
         let offered = self.window_surface.as_ref().map_or(&[][..], |s| &s.present_modes[..]);
-        crate::gfx::PresentSupport {
+        super::report::PresentSupport {
             adaptive: offered.contains(&wgpu::PresentMode::FifoRelaxed),
             immediate: offered.contains(&wgpu::PresentMode::Immediate),
             mailbox: offered.contains(&wgpu::PresentMode::Mailbox),
@@ -2721,32 +2720,32 @@ impl Renderer {
     }
 
     #[cfg(feature = "3d")]
-    pub(crate) fn follow_window_render_scale(&mut self, window: &crate::window::WindowService) {
-        self.window_render_scale_cap = window.render_scale_cap(UVec2::new(self.config.width, self.config.height));
+    pub(crate) fn follow_window_render_scale(&mut self, cap: impl FnOnce(UVec2) -> f32) {
+        self.window_render_scale_cap = cap(UVec2::new(self.config.width, self.config.height));
     }
 
     #[cfg(feature = "3d")]
-    pub(crate) fn window_render_sizes(&self, window: &crate::window::WindowService) -> Option<WindowRenderSizes> {
+    pub(crate) fn window_render_sizes(&self, panel: Option<UVec2>) -> Option<WindowRenderSizes> {
         Some(WindowRenderSizes {
             backing: UVec2::new(self.config.width, self.config.height),
-            panel: window.render_monitor_native_size(),
+            panel,
             scene: self.three.as_ref()?.scene_size()?,
         })
     }
 
     #[cfg(feature = "3d")]
-    pub(crate) fn log_window_render_sizes(&mut self, window: &crate::window::WindowService) {
+    pub(crate) fn log_window_render_sizes(&mut self, panel: Option<UVec2>, native_cap: bool) {
         // Another program shows the picture at whatever size it likes, and
         // changes that as often: there is no display to say something of.
         if self.window_surface.is_none() {
             return;
         }
-        let Some(sizes) = self.window_render_sizes(window) else {
+        let Some(sizes) = self.window_render_sizes(panel) else {
             return;
         };
         // Log display and preference changes. The HUD follows every 3D size,
         // including changes in render scale from automatic quality.
-        let key = (sizes.backing, sizes.panel, window.settings().cap_3d_to_native_pixels);
+        let key = (sizes.backing, sizes.panel, native_cap);
         if self.logged_window != Some(key) {
             self.logged_window = Some(key);
             eprintln!("ponko: {sizes}");
@@ -2795,8 +2794,8 @@ impl Renderer {
     #[cfg(feature = "3d")]
     pub fn prepare_3d_views<'a>(
         &mut self,
-        main: (&crate::three::Scene3D<'a>, crate::camera::Viewport, Color),
-        views: impl ExactSizeIterator<Item = (crate::three::Scene3D<'a>, crate::camera::Viewport, Color)>,
+        main: (&crate::three::Scene3D<'a>, super::viewport::Viewport, Color),
+        views: impl ExactSizeIterator<Item = (crate::three::Scene3D<'a>, super::viewport::Viewport, Color)>,
         collect_ms: f32,
     ) -> bool {
         if self.compile_holding() {
@@ -2857,9 +2856,9 @@ impl Renderer {
 
     /// What this renderer holds on the GPU, counted from its own tables
     /// (`Ctx::asset_inventory`).
-    pub fn residency(&self) -> Option<crate::inventory::GpuResidency> {
+    pub fn residency(&self) -> Option<super::report::GpuResidency> {
         #[cfg_attr(not(feature = "3d"), allow(unused_mut))]
-        let mut r = crate::inventory::GpuResidency {
+        let mut r = super::report::GpuResidency {
             textures: self.textures.len(),
             texture_bytes: self.textures.iter().map(|t| texture_bytes(&t.texture)).sum(),
             ..Default::default()
@@ -2874,11 +2873,11 @@ impl Renderer {
 
     /// The CPU memory kept about textures' alpha (see `texture_alpha`):
     /// `None` without the `3d` feature, which keeps none.
-    pub fn texture_alpha_memory(&self) -> Option<crate::inventory::TextureAlphaMemory> {
+    pub fn texture_alpha_memory(&self) -> Option<super::report::TextureAlphaMemory> {
         #[cfg(feature = "3d")]
         {
             let m = self.texture_alpha.memory();
-            Some(crate::inventory::TextureAlphaMemory {
+            Some(super::report::TextureAlphaMemory {
                 summaries: m.summaries,
                 masks: m.masks,
                 mask_bytes: m.mask_bytes,
@@ -2892,19 +2891,22 @@ impl Renderer {
     /// The GPU memory this renderer holds, by class, with the adapter's
     /// own figure where the platform reports one (see `memory.rs`). Built
     /// when asked for; never per frame.
-    pub fn gpu_memory(&self) -> Option<crate::perf::GpuMemory> {
+    pub fn gpu_memory(&self) -> Option<super::report::GpuMemory> {
         Some(self.gpu_memory_listed(false).0)
     }
 
     /// What the system says about this GPU's own memory for the game (see
     /// `memory::video_memory`). Asks the system each call.
-    pub fn video_memory(&self) -> Option<crate::perf::VideoMemory> {
+    pub fn video_memory(&self) -> Option<super::report::VideoMemory> {
         super::memory::video_memory(&self.device, &self.device.adapter_info())
     }
 
     /// [`gpu_memory`](Self::gpu_memory), and with `list`, every texture and
     /// buffer it counted, largest first (`perf.get`'s `gpu_allocations`).
-    pub(crate) fn gpu_memory_listed(&self, list: bool) -> (crate::perf::GpuMemory, Vec<super::memory::GpuAllocation>) {
+    pub(crate) fn gpu_memory_listed(
+        &self,
+        list: bool,
+    ) -> (super::report::GpuMemory, Vec<super::memory::GpuAllocation>) {
         use super::memory::{MemoryClass as C, MemoryTally};
         let mut t = if list {
             MemoryTally::listing()
@@ -3191,14 +3193,14 @@ impl Renderer {
 
     /// The block-compressed formats this device samples.
     #[cfg(feature = "compressed-textures")]
-    pub fn compressed_formats(&self) -> crate::compressed::GpuFormats {
+    pub fn compressed_formats(&self) -> super::block_format::GpuFormats {
         super::blocks::gpu_formats(self.device.features())
     }
 
     /// Uploads a block-compressed texture with its mipmaps and returns its
     /// id. It keeps its own mipmaps: none are made for 3D materials.
     #[cfg(feature = "compressed-textures")]
-    pub fn create_compressed_texture(&mut self, image: &crate::compressed::CompressedImage) -> u32 {
+    pub fn create_compressed_texture(&mut self, image: &super::block_format::CompressedImage) -> u32 {
         let timed = self.begin_created_upload();
         let texture = super::blocks::upload(
             &self.device,
@@ -3221,7 +3223,7 @@ impl Renderer {
     /// Replaces texture `id` with a block-compressed image (resolution
     /// streaming, hot reload), like [`replace_texture`](Self::replace_texture).
     #[cfg(feature = "compressed-textures")]
-    pub fn replace_compressed_texture(&mut self, id: u32, image: &crate::compressed::CompressedImage) {
+    pub fn replace_compressed_texture(&mut self, id: u32, image: &super::block_format::CompressedImage) {
         let Some(old) = self.textures.live(id) else {
             return;
         };
@@ -3255,7 +3257,7 @@ impl Renderer {
     /// Uploads a texture array of block-compressed layers (one size and
     /// format) with their mipmaps; returns its id among the 3D arrays.
     #[cfg(all(feature = "3d", feature = "compressed-textures"))]
-    pub fn create_compressed_texture_array(&mut self, slot: u32, layers: &[&crate::compressed::CompressedImage]) {
+    pub fn create_compressed_texture_array(&mut self, slot: u32, layers: &[&super::block_format::CompressedImage]) {
         let texture = super::blocks::upload(&self.device, &self.queue, "3d compressed texture array", layers, false);
         self.three().add_texture_array_at(slot, &texture);
     }
@@ -3945,9 +3947,9 @@ impl Renderer {
         ui_view: Mat4,
         capture: bool,
         lights: &crate::light2d::Lighting2D,
-        cameras2d: &[crate::camera::views::Camera2DFrame],
+        cameras2d: &[super::viewport::Camera2DFrame],
         (post2d, seconds): (&crate::post2d::Post2D, f32),
-        masks: &crate::sprite_mask::MaskTable,
+        masks: &super::masks::MaskTable,
     ) -> FrameStatus {
         // Nothing can be drawn any more: the game is told and stops
         // (`Ctx::notice_gpu_loss`).
@@ -4214,7 +4216,7 @@ impl Renderer {
             if i == self.panel_cameras.len() {
                 self.panel_cameras.push(self.make_camera("ui panel camera"));
             }
-            let view = crate::ctx::screen_projection(glam::Vec2::new(size[0] as f32, size[1] as f32));
+            let view = crate::render::screen_projection(glam::Vec2::new(size[0] as f32, size[1] as f32));
             self.queue.uploading(Upload::Uniforms).write_buffer(
                 &self.panel_cameras[i].0,
                 0,
@@ -4838,7 +4840,7 @@ impl Renderer {
     /// drawing that wasn't shown yet (the window was hidden) is replaced,
     /// but its texture changes are kept.
     #[cfg(feature = "inspector")]
-    pub fn set_overlay(&mut self, mut overlay: crate::inspector::Overlay) {
+    pub fn set_overlay(&mut self, mut overlay: super::egui_overlay::Overlay) {
         if let Some(older) = self.overlay.take() {
             overlay.merge_older(older);
         }
@@ -4970,7 +4972,7 @@ impl Renderer {
         &mut self,
         post: (&crate::post2d::Post2D, f32),
         world_view: Mat4,
-        cameras: &[crate::camera::views::Camera2DFrame],
+        cameras: &[super::viewport::Camera2DFrame],
     ) {
         let size = [self.config.width, self.config.height];
         let whole = super::post2d::Part {

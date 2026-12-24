@@ -230,7 +230,7 @@ fn the_gpu_timing_setting_alone_changes_which_frames_are_timed() {
 /// device once the device is lost; `None` while frames are timed.
 #[test]
 fn a_frame_without_gpu_time_says_why() {
-    use crate::perf::GpuUntimed;
+    use super::report::GpuUntimed;
     let Some(mut ctx) = timed_ctx() else {
         return;
     };

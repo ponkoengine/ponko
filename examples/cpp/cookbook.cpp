@@ -9,7 +9,9 @@
 #include <cstdio>
 #include <algorithm>
 #include <cstdlib>
+#include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <thread>
 #include <utility>
@@ -2171,6 +2173,351 @@ static void the_cookbook_console_runs_a_native_command() {
         .run_headless(2, [&](ponko::ctx& ctx) { press(ctx, PONKO_KEY_F8); });
 }
 
+// ---- Bigger systems: a bag, a quest log and flags ------------------------------
+namespace village {
+struct Hero {};
+
+// ANCHOR: bag
+struct Item { const char *name, *picture; std::uint32_t stack; }; // stack: how many go into one slot
+
+// What there is in the game, by its name in the code. The JSON library of your game can read it from a file.
+static const std::map<std::string, Item> items{
+    {"key", {"Rusty key", "village/key.png", 1}},
+    {"jelly", {"Slime jelly", "village/jelly.png", 5}},
+    {"coin", {"Coin", "coin_dash/coin.png", 50}},
+};
+
+// Each slot of the bag is an entity, and so part of a save. It has the item by its name: a save outlives a
+// changed list. An empty one has a count of 0.
+struct Slot { std::uint32_t place; char item[24]; std::uint32_t count; };
+
+static std::vector<Slot*> bag(ponko::ctx& ctx) {
+    std::vector<Slot*> slots;
+    ctx.world().each([&](Slot& s) { slots.push_back(&s); });
+    std::sort(slots.begin(), slots.end(), [](const Slot* a, const Slot* b) { return a->place < b->place; });
+    return slots;
+}
+
+static std::uint32_t count_of(ponko::ctx& ctx, const std::string& id) {
+    std::uint32_t count = 0;
+    for (const Slot* s : bag(ctx)) count += id == s->item ? s->count : 0;
+    return count;
+}
+
+// Puts as many as fit into one slot. Returns how many didn't.
+static std::uint32_t put(Slot& s, const std::string& id, std::uint32_t count) {
+    if (s.count && id != s.item) return count;
+    const auto item = items.find(id);
+    const std::uint32_t most = item == items.end() ? UINT32_MAX : item->second.stack;
+    const std::uint32_t some = std::min(count, most - std::min(most, s.count));
+    std::snprintf(s.item, sizeof s.item, "%s", id.c_str());
+    s.count += some;
+    return count - some;
+}
+
+// Fills up begun stacks, then empty slots. Returns what didn't fit.
+static std::uint32_t add(ponko::ctx& ctx, const std::string& id, std::uint32_t count) {
+    for (const bool begun : {true, false})
+        for (Slot* s : bag(ctx))
+            if ((s->count > 0) == begun) count = put(*s, id, count);
+    return count;
+}
+
+// Takes `count` out, or nothing if there are fewer.
+static bool take(ponko::ctx& ctx, const std::string& id, std::uint32_t count) {
+    if (count_of(ctx, id) < count) return false;
+    for (Slot* s : bag(ctx)) {
+        const std::uint32_t some = id == s->item ? std::min(count, s->count) : 0;
+        s->count -= some;
+        count -= some;
+    }
+    return true;
+}
+
+// Joins the same item as far as there is room, and swaps others.
+static void move_or_swap(Slot& from, Slot& to) {
+    if (&from == &to) return;
+    if (to.count && std::string(from.item) != to.item) {
+        std::swap(from.item, to.item);
+        std::swap(from.count, to.count);
+    } else {
+        from.count = put(to, std::string(from.item), from.count);
+    }
+}
+
+// Half of a stack goes into an empty slot, if there is one.
+static void split(ponko::ctx& ctx, Slot& from) {
+    for (Slot* s : bag(ctx))
+        if (!s->count) { from.count -= from.count / 2 - put(*s, from.item, from.count / 2); return; }
+}
+// ANCHOR_END: bag
+
+// ANCHOR: bag_screen
+// B opens the bag. A system of the frame, so that it also runs in a pause.
+static void bag_screen(ponko::ctx& ctx) {
+    auto ui = ctx.ui_retained();
+    const auto screen = ui.file_screen("village/bag.json");
+    if (!screen || !ui.is_shown(*screen)) {
+        if (ctx.key_pressed(PONKO_KEY_B)) ui.open("village/bag.json");
+        return;
+    }
+    const auto slots = bag(ctx);
+    if (const auto drop = ui.dropped_row(*screen, "slots", "slots")) move_or_swap(*slots[drop->first], *slots[drop->second]);
+    if (const auto slot = ui.action_row(*screen, "slots/split")) split(ctx, *slots[*slot]);
+    ui.fill(*screen, "slots", slots, [](const Slot* s, ponko::ui::list_row& row) {
+        const auto item = items.find(s->item);
+        const bool known = s->count && item != items.end();
+        row.set("full", s->count > 0).set("many", s->count > 1).set("count", s->count);
+        row.set("name", known ? item->second.name : "?"); // the game has it no more
+        row.set("picture", known ? item->second.picture : "");
+    });
+}
+// ANCHOR_END: bag_screen
+
+// ANCHOR: loot
+// Something that lies on the floor. What doesn't fit into the bag stays where it is.
+struct Loot { char item[24]; std::uint32_t count; };
+
+static void pick_up(ponko::ctx& ctx) {
+    std::optional<ponko::vec2> hero;
+    ctx.world().each([&](const Hero&, const ponko::transform2d& t) { hero = t.position; });
+    std::vector<std::pair<ponko::entity, Loot*>> near; // one loop over the world at a time: add() has its own
+    ctx.world().each([&](ponko::entity e, Loot& loot, const ponko::transform2d& t) {
+        if (hero && ponko::length(t.position - *hero) < 20) near.push_back({e, &loot});
+    });
+    for (const auto& [e, loot] : near) {
+        loot->count = add(ctx, loot->item, loot->count);
+        if (loot->count == 0) ctx.despawn_later(e);
+    }
+}
+// ANCHOR_END: loot
+
+// ANCHOR: flags
+// What the whole game remembers: an entity for each flag that is set. These are all of them, in one place.
+struct Flag { char name[24]; };
+static const char *const met_smith = "met_smith", *const gate_open = "gate_open";
+static const std::set<std::string> flags{met_smith, gate_open};
+
+static bool has(ponko::ctx& ctx, const std::string& name) {
+    bool found = false;
+    ctx.world().each([&](const Flag& f) { found |= name == f.name; });
+    return found;
+}
+
+static void set(ponko::ctx& ctx, const std::string& name) {
+    if (has(ctx, name)) return;
+    Flag flag{};
+    std::snprintf(flag.name, sizeof flag.name, "%s", name.c_str());
+    ctx.world().spawn(flag);
+}
+
+struct Smith {};
+struct Gate {};
+struct Speech { const char* text; }; // drawn by your UI
+
+static void use_things(ponko::ctx& ctx) {
+    for (const auto& [by, thing] : ctx.used()) {
+        const bool met = has(ctx, met_smith);
+        if (ctx.world().has<Smith>(thing)) {
+            ctx.world().set_resource(Speech{met ? "Still here?" : "The gate? Slimes sit on it."});
+            set(ctx, met_smith);
+        } else if (ctx.world().has<Gate>(thing) && met && take(ctx, "key", 1)) {
+            set(ctx, gate_open);
+            ctx.world().despawn(thing);
+        }
+    }
+}
+// ANCHOR_END: flags
+
+// ANCHOR: quests
+enum class goal { kill, have, flag };
+struct Step { const char* text; goal kind; const char* what; std::uint32_t count = 1; };
+struct Quest { const char *id, *title; std::vector<Step> steps; };
+
+static const std::vector<Quest> quests{{"gate", "The shut gate", {
+    {"Look for the key", goal::have, "key"},
+    {"Talk to the smith", goal::flag, met_smith},
+    {"Chase away the slimes", goal::kill, "slime", 2},
+    {"Open the gate", goal::flag, gate_open},
+}}};
+
+struct Died { const char* kind; };                                              // sent once for each that dies
+struct Progress { char quest[24]; std::uint32_t step, kills; };                 // an entity for each quest
+
+// Setup: a flag that nothing sets would be waited for in vain.
+static bool check_flags(const std::vector<Quest>& book) {
+    for (const Quest& quest : book)
+        for (const Step& step : quest.steps)
+            if (step.kind == goal::flag && !flags.count(step.what)) {
+                std::fprintf(stderr, "\"%s\" waits for the flag %s, which nothing sets\n", step.text, step.what);
+                return false;
+            }
+    return true;
+}
+
+static const Quest* quest_of(const Progress& at) {
+    for (const Quest& quest : quests)
+        if (std::string(quest.id) == at.quest) return &quest;
+    return nullptr; // the game has it no more
+}
+
+static void follow_quests(ponko::ctx& ctx) {
+    const auto died = ctx.read<Died>();
+    std::vector<Progress*> log;
+    ctx.world().each([&](Progress& at) { log.push_back(&at); });
+    for (Progress* at : log) {
+        const Quest* quest = quest_of(*at);
+        bool counted = false; // once, and not for the next step again
+        // A loop: what the player did long ago counts at once.
+        while (quest && at->step < quest->steps.size()) {
+            const Step& step = quest->steps[at->step];
+            if (step.kind == goal::kill && !std::exchange(counted, true))
+                for (const Died& d : died) at->kills += std::string(d.kind) == step.what;
+            const bool done = step.kind == goal::kill ? at->kills >= step.count
+                            : step.kind == goal::have ? count_of(ctx, step.what) >= step.count
+                                                      : has(ctx, step.what);
+            if (!done) break;
+            ++at->step;
+            at->kills = 0;
+        }
+    }
+}
+
+// The quest that isn't done, in a corner of the screen.
+static void quest_line(ponko::ctx& ctx) {
+    auto ui = ctx.ui_retained();
+    const auto open = ui.file_screen("village/quest.json");
+    const auto hud = open ? *open : ui.open_hud("village/quest.json");
+    std::string title, line;
+    ctx.world().each([&](const Progress& at) {
+        const Quest* quest = quest_of(at);
+        if (!quest || at.step >= quest->steps.size() || !line.empty()) return;
+        const Step& step = quest->steps[at.step];
+        title = quest->title;
+        line = step.text;
+        if (step.kind == goal::kill) line += " (" + std::to_string(at.kills) + " / " + std::to_string(step.count) + ")";
+    });
+    ui.set(hud, "quest", title);
+    ui.set(hud, "step", line);
+}
+// ANCHOR_END: quests
+
+// ANCHOR: village
+static void village(ponko::game& game) {
+    game.sim_system(pick_up, "pick_up")
+        .sim_system(use_things, "use_things")
+        .sim_system(follow_quests, "follow_quests") // after what it looks at
+        .system(bag_screen, "bag_screen")
+        .system(quest_line, "quest_line");
+}
+
+static void start(ponko::ctx& ctx) {
+    auto world = ctx.world();
+    check_flags(quests);
+    // What is described here goes into the save.
+    world.reflect<Slot>({ponko::field("place", &Slot::place), ponko::field("item", &Slot::item), ponko::field("count", &Slot::count)});
+    world.reflect<Loot>({ponko::field("item", &Loot::item), ponko::field("count", &Loot::count)});
+    world.reflect<Flag>({ponko::field("name", &Flag::name)});
+    world.reflect<Progress>({ponko::field("quest", &Progress::quest), ponko::field("step", &Progress::step), ponko::field("kills", &Progress::kills)});
+    world.reflect<Hero>({});
+    world.reflect<Smith>({});
+    world.reflect<Gate>({});
+    world.set_resource(Speech{""});
+    for (std::uint32_t place = 0; place < 12; ++place) world.spawn(Slot{place, "", 0});
+    for (const Quest& quest : quests) {
+        Progress at{};
+        std::snprintf(at.quest, sizeof at.quest, "%s", quest.id);
+        world.spawn(at);
+    }
+}
+// ANCHOR_END: village
+
+static std::string slots_of(ponko::ctx& ctx) {
+    std::string text;
+    for (const Slot* s : bag(ctx)) text += s->count ? s->item + std::to_string(s->count) + " " : std::string("- ");
+    return text;
+}
+
+static void a_bag_joins_swaps_and_splits() {
+    ponko::game("bag", 640, 480).run_headless(0, [](ponko::ctx& ctx) {
+        for (std::uint32_t place = 0; place < 3; ++place) ctx.world().spawn(Slot{place, "", 0});
+        auto slots = bag(ctx);
+        put(*slots[1], "jelly", 3);
+        check(add(ctx, "jelly", 4) == 0 && slots_of(ctx) == "jelly2 jelly5 - ", "bag: begun stacks first");
+        check(add(ctx, "key", 2) == 1, "bag: says what didn't fit");
+        check(add(ctx, "jelly", 9) == 6 && slots_of(ctx) == "jelly5 jelly5 key1 ", "bag: full");
+        check(!take(ctx, "jelly", 11) && take(ctx, "jelly", 6), "bag: all or nothing");
+        check(slots_of(ctx) == "- jelly4 key1 ", "bag: taken");
+        split(ctx, *slots[1]);
+        check(slots_of(ctx) == "jelly2 jelly2 key1 ", "bag: split");
+        split(ctx, *slots[1]);
+        move_or_swap(*slots[0], *slots[1]);
+        split(ctx, *slots[2]);
+        check(slots_of(ctx) == "- jelly4 key1 ", "bag: joined, and one can't be split");
+        move_or_swap(*slots[1], *slots[2]);
+        put(*slots[0], "lamp", 7);
+        move_or_swap(*slots[0], *slots[0]);
+        move_or_swap(*slots[0], *slots[1]);
+        check(slots_of(ctx) == "key1 lamp7 jelly4 ", "bag: swapped, also what the game has no more");
+    });
+    std::vector<Quest> book = quests;
+    book[0].steps[1].what = "met_smiht";
+    check(check_flags(quests) && !check_flags(book), "flags: a slip is said");
+}
+
+static void a_key_a_step_and_a_flag_come_back_from_a_save() {
+    const temp_folder dir("village");
+    std::vector<std::string> seen;
+    ponko::game game("village", 800, 600);
+    game.data_dir(dir.str().c_str()).headless_frames(true);
+    const auto walk = [](ponko::ctx& ctx, float x) {
+        ctx.world().each([&](const Hero&, ponko::transform2d& t) { t.position.x = x; });
+    };
+    village(game);
+    game.sim_system([&, now = 0](ponko::ctx& ctx) mutable {
+        if (now % 20 == 10 || now % 20 == 15) ctx.feed_input(ponko::input_event::key(PONKO_KEY_E, now % 20 == 10));
+        if (now++ % 20 != 19) return;
+        std::uint32_t step = 9, kills = 9;
+        ctx.world().each([&](const Progress& at) { step = at.step; kills = at.kills; });
+        seen.push_back(std::to_string(step) + "." + std::to_string(kills) + " " + ctx.world().resource<Speech>().text);
+        switch (seen.size()) {
+            case 1: walk(ctx, 600); break;       // the gate stays shut
+            case 2: ctx.send(Died{"slime"}); break; // before its step: it doesn't count
+            case 3: walk(ctx, 200); break;
+            case 4: walk(ctx, 400); break;
+            case 5: ctx.send(Died{"slime"}); break;
+            case 6: ctx.save_world("middle"); break;
+            case 7: ctx.send(Died{"slime"}); ctx.send(Died{"slime"}); break; // two in one tick
+            case 8: walk(ctx, 600); break;
+            case 9: ctx.load_world("middle"); break;
+            case 10: ctx.send(Died{"slime"}); break;
+            case 11: walk(ctx, 600); break;
+        }
+    }, "story");
+    auto world = game.run_headless(260, [](ponko::ctx& ctx) {
+        start(ctx);
+        ponko::action_map bindings;
+        bindings.button("interact", {PONKO_KEY_E});
+        ctx.set_actions(bindings);
+        ctx.set_uses(ctx.world().spawn(Hero{}, ponko::transform_at({0, 0})), "interact");
+        ctx.world().spawn(Loot{"key", 1}, ponko::transform_at({200, 0}));
+        ctx.set_usable(ctx.world().spawn(Smith{}, ponko::transform_at({400, 0})), "Talk");
+        ctx.set_usable(ctx.world().spawn(Gate{}, ponko::transform_at({600, 0})), "Open");
+    });
+    const std::string first = " The gate? Slimes sit on it.", later = " Still here?";
+    const std::vector<std::string> expected{"0.0 ", "0.0 ", "0.0 ", "1.0 ", "2.0" + first, "2.1" + later, "2.1" + later,
+                                            "3.0" + later, "4.0" + later, "2.1" + later, "3.0" + later, "4.0" + later};
+    seen.resize(std::max(seen.size(), expected.size()));
+    for (std::size_t i = 0; i < expected.size(); ++i)
+        if (seen[i] != expected[i]) std::fprintf(stderr, "visit %zu: \"%s\", expected \"%s\"\n", i, seen[i].c_str(), expected[i].c_str());
+    check(std::equal(expected.begin(), expected.end(), seen.begin()), "village: the story, and again from the save");
+    int gates = 0, keys = 0;
+    world.each([&](const Gate&) { ++gates; });
+    world.each([&](const Slot& s) { keys += s.count && std::string(s.item) == "key"; });
+    check(gates == 0 && keys == 0, "village: the gate is open and the key is used up");
+}
+} // namespace village
+
 int main() {
     wasd_moves_the_player();
     a_stick_and_keys_move_the_same_action();
@@ -2231,6 +2578,8 @@ int main() {
     three_crabs_from_one_prefab_file_share_a_speed_and_differ_in_heading();
     walking_two_hundred_pixels_takes_five_steps();
     the_cookbook_console_runs_a_native_command();
+    village::a_bag_joins_swaps_and_splits();
+    village::a_key_a_step_and_a_flag_come_back_from_a_save();
     if (failures != 0) return 1;
     std::puts("cookbook: all recipes ran");
     return 0;

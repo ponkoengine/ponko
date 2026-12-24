@@ -1,12 +1,19 @@
 //! Sprites and their materials as JSON, by the names of their files.
 
-use ponko_ecs::World;
+use std::sync::Arc;
+
+use ponko_ecs::{Entity, World};
 use ponko_macros::Describe;
 use serde::Serialize;
 use serde_json::Value;
 
+use super::hash::{HashFn, entity_words};
 use super::names::Names;
-use super::{ByFile, add_by_file, from_json, hash, registry_mut, to_json};
+use super::parts::{Part, share};
+use super::{ByFile, add_by_file, from_json, registry_mut, to_json};
+
+::inventory::submit! { Part::Shared(share::<TextureNames>) }
+::inventory::submit! { Part::Shared(share::<SpriteMaterialNames>) }
 
 /// The asset names of textures loaded from files (`Graphics::load_texture`), so
 /// sprites are saved as `"texture": "crab.png"`. A resource of the game's world.
@@ -128,5 +135,51 @@ pub(crate) fn reflect_sprite(world: &mut World) {
         &ByFile::<_, SpriteJson>::new(sprite_json, sprite_from_json),
     );
     let reg = registry_mut(world);
-    reg.hashers.entry("Sprite".into()).or_insert_with(hash::of_sprites);
+    reg.hashers.entry("Sprite".into()).or_insert_with(of_sprites);
+}
+
+/// [`HashFn`] of sprites: the texture by id, then the rest field by field.
+/// The image and the region of an animated one are its animation's: frames
+/// write them, so what it plays is hashed instead.
+fn of_sprites() -> HashFn {
+    Arc::new(|world: &World, seed: u64| {
+        let mut sum = 0u64;
+        world
+            .query_ref::<(
+                Entity,
+                &crate::d2::Sprite,
+                Option<&crate::sheet::Animation>,
+                Option<&crate::sheet::SpriteAnimator>,
+            )>()
+            .include_disabled()
+            .for_each(|(e, s, strip, animator)| {
+                if e.is_derived() {
+                    return;
+                }
+                let mut h = entity_words(seed, e);
+                // What animates it is hashed as the component it is.
+                let region = if strip.is_none() && animator.is_none() {
+                    h.word(u64::from(s.texture.id));
+                    s.region
+                } else {
+                    None
+                };
+                h.value(&s.color);
+                h.word(u64::from(s.z.to_bits()));
+                h.value(&s.pivot);
+                match region {
+                    None => h.word(0),
+                    Some(r) => {
+                        h.word(1);
+                        h.value(&r);
+                    }
+                }
+                // Only flipped sprites add a word, so unflipped worlds hash as before.
+                if s.flip_x || s.flip_y {
+                    h.word(2 | u64::from(s.flip_x) << 2 | u64::from(s.flip_y) << 3);
+                }
+                sum = sum.wrapping_add(h.finish());
+            });
+        sum
+    })
 }

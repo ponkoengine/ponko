@@ -445,6 +445,9 @@ pub(crate) struct Transitions<S> {
     pub(crate) exit: Vec<TransitionWork<S>>,
     /// The states the game's clock stands still in.
     pub(crate) pauses: Vec<S>,
+    /// The state to begin in instead of the first one: the editor's Play
+    /// wants a level ([`Game::play_from`]).
+    pub(crate) begins: Option<S>,
     /// Which of the game's state machines it is.
     index: usize,
 }
@@ -457,6 +460,7 @@ pub(crate) fn transitions<S>(index: usize) -> Shared<S> {
         enter: Vec::new(),
         exit: Vec::new(),
         pauses: Vec::new(),
+        begins: None,
         index,
     }))
 }

@@ -174,12 +174,14 @@ pub struct EntityNames {
     names: std::collections::HashMap<Entity, String>,
     /// Whether an entity with no name is written by its id even where that
     /// is somebody's name.
+    #[cfg(feature = "serde")]
     plain: bool,
     /// Whether an entity with no name is nobody: a prefab's file.
     only: bool,
 }
 
 /// How [`EntityNames`] writes an entity.
+#[cfg(feature = "serde")]
 enum Written {
     /// By its own id: it has no name.
     Id,
@@ -199,6 +201,7 @@ impl EntityNames {
     #[must_use]
     pub fn ids() -> Self {
         Self {
+            #[cfg(feature = "serde")]
             plain: true,
             ..Self::default()
         }
@@ -234,6 +237,7 @@ impl EntityNames {
         Some(f(&names))
     }
 
+    #[cfg(feature = "serde")]
     fn write(&self, e: Entity) -> Written {
         match self.names.get(&e) {
             Some(name) => name
@@ -250,6 +254,7 @@ impl EntityNames {
 
     /// `"12/3"` as written; without such a part, the nearest entity above it
     /// (`12`), so what hung off a part that is gone stays with the rest.
+    #[cfg(feature = "serde")]
     fn read(&self, name: &str) -> Option<Entity> {
         let unnamed = |id: &str| {
             let e = id.parse().ok().map(Entity::from_bits)?;

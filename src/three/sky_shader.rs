@@ -58,7 +58,7 @@ impl Graphics {
     pub fn try_load_sky_shader(&mut self, path: &str) -> Result<SkyShader, crate::error::Error> {
         let found = match self
             .asset_sources
-            .lookup(path, |origin| self.assets3d.loaded_sky_shaders.get(origin).copied())?
+            .lookup(path, |origin| self.files3d.loaded_sky_shaders.get(origin).copied())?
         {
             crate::assets::Lookup::Cached(_, shader) => return Ok(shader),
             crate::assets::Lookup::Found(found) => found,
@@ -77,7 +77,7 @@ impl Graphics {
             }
             Err(e) => return Err(e.with_path(path)),
         };
-        self.assets3d.loaded_sky_shaders.insert(origin.clone(), shader);
+        self.files3d.loaded_sky_shaders.insert(origin.clone(), shader);
         if let crate::assets::Origin::File(file) = origin {
             self.watcher
                 .watch(path, file, crate::hot_reload::Asset::SkyShader(shader.id));
@@ -142,7 +142,7 @@ impl Graphics {
         if !self.assets3d.sky_shaders_live.remove(id) {
             return;
         }
-        self.assets3d.loaded_sky_shaders.retain(|_, s| s.id != id);
+        self.files3d.loaded_sky_shaders.retain(|_, s| s.id != id);
         self.watcher
             .forget(|a| matches!(a, crate::hot_reload::Asset::SkyShader(s) if *s == id));
         if let Some(renderer) = self.renderer.as_mut()

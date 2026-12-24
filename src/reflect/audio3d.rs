@@ -7,17 +7,14 @@ use ponko_macros::Describe;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::names::Names;
+use super::audio2d::{sound_name, sound_named};
 use super::{ByFile, add_by_file};
-use crate::audio::{AudioBus, AudioEffects, AudioRolloff, Sound, SoundParams};
+use crate::audio::{AudioBus, AudioEffects, AudioRolloff, SoundParams};
 use crate::d3::{AudioSettings, AudioSource};
 use ponko_base::floats::{self, from_json};
 
 /// The reflected name.
 pub(crate) const NAME: &str = "AudioSource3D";
-
-/// The file names of the sounds loaded with `Audio::load_sound`.
-pub(crate) type SoundNames = Names<Sound>;
 
 #[derive(Describe, Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -100,7 +97,7 @@ fn source_json(world: &World, source: &AudioSource) -> Option<Result<Value, Stri
         return None;
     }
     let json = SourceJson {
-        sound: Some(world.get_resource::<SoundNames>()?.name(source.sound.id)?),
+        sound: sound_name(world, source.sound)?,
         volume: settings.sound.volume,
         speed: settings.sound.speed,
         looping: settings.sound.looping,
@@ -118,13 +115,7 @@ fn source_json(world: &World, source: &AudioSource) -> Option<Result<Value, Stri
 
 fn source_from_json(world: &World, value: Value) -> Result<AudioSource, String> {
     let json: SourceJson = from_json(value)?;
-    let name = json
-        .sound
-        .ok_or("a sound source needs \"sound\": a file in assets/, like \"wind.ogg\"")?;
-    let sound = world
-        .get_resource::<SoundNames>()
-        .and_then(|names| names.get(&name))
-        .ok_or_else(|| format!("sound \"{name}\" isn't loaded: ctx.audio.load_sound(\"{name}\") first"))?;
+    let sound = sound_named(world, json.sound)?;
     let params = SoundParams::default()
         .with_volume(json.volume)
         .with_speed(json.speed)
@@ -150,9 +141,6 @@ fn source_from_json(world: &World, value: Value) -> Result<AudioSource, String> 
 
 /// Reflects [`AudioSource3D`](AudioSource) as `"AudioSource3D"`.
 pub(crate) fn reflect_audio_source3d(world: &mut World) {
-    if world.get_resource::<SoundNames>().is_none() {
-        world.insert_resource(SoundNames::default());
-    }
     let how = ByFile::<_, SourceJson>::new(source_json, source_from_json);
     add_by_file(world, NAME, &how);
 }

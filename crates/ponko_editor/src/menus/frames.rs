@@ -274,9 +274,17 @@ pub fn same_everywhere(json: &Value) -> Vec<(tree::Path, String)> {
     all
 }
 
-/// The theme file that the game's code loads, else the only one there is.
+/// The theme file that the project's settings name, or that the game's code
+/// loads, else the only one there is.
 pub fn theme_of(project: &Project) -> Option<String> {
     let all = project.of_kind(crate::project::AssetKind::Theme);
+    let said = super::preview::json(project, crate::project::PROJECT);
+    if let Some(said) = said["theme"]
+        .as_str()
+        .filter(|said| all.iter().any(|name| name == said))
+    {
+        return Some(said.to_string());
+    }
     let in_code = |name: &&String| project.index.uses(name).iter().any(|u| u.file.ends_with(".rs"));
     let used = all.iter().find(in_code).cloned();
     used.or_else(|| all.into_iter().next())

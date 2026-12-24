@@ -264,6 +264,22 @@ impl<'a> Fields<'a> {
         true
     }
 
+    /// The fields `visit` visits are parts of `name`, which is made only for
+    /// the description.
+    fn inside(&mut self, name: impl FnOnce() -> String, visit: impl FnOnce(&mut Self)) {
+        let before = match &self.mode {
+            Mode::Describe(specs) => specs.len(),
+            _ => return visit(self),
+        };
+        visit(self);
+        if let Mode::Describe(specs) = &mut self.mode {
+            let name = name();
+            for spec in &mut specs[before..] {
+                spec.name = format!("{name}.{}", spec.name);
+            }
+        }
+    }
+
     /// One word: describe it, hand out its current value, or take the new one.
     fn word(&mut self, name: impl FnOnce() -> String, bits: u32, get: impl FnOnce() -> u32) -> Option<u32> {
         match &mut self.mode {
@@ -722,7 +738,10 @@ fn decode_quat(word: u32, n: u32) -> Quat {
 ///
 /// Fields of type `f32`, `bool`, `u8`, `u16`, `u32`, `i8`, `i16`, `i32`,
 /// `Vec2`, `Vec3`, `Quat` and [`NetId`](crate::net::NetId) work as they
-/// are; implement [`ReplicateField`] for your own (an enum, say).
+/// are, and so do your own structs and enums that derive `Replicate`, and
+/// arrays of all these (options go for each element). An enum travels as the
+/// number of its variant, in as few bits as they take; its variants have no
+/// data.
 ///
 /// ```
 /// use ponko::net::Replicate;
@@ -741,6 +760,19 @@ fn decode_quat(word: u32, n: u32) -> Quat {
 /// }
 /// // 14 bits for each part of `pos`, 12 for `vel`'s, 10 for `facing`.
 /// assert_eq!(ponko::net::replicated_bits::<Mover>(), 2 * 14 + 2 * 12 + 10);
+///
+/// #[derive(Replicate, Clone, Copy, Default, PartialEq, Debug)]
+/// enum Soup { #[default] None, Fish, Tomato }
+///
+/// #[derive(Replicate, Clone, Copy, Default, PartialEq, Debug)]
+/// struct Order {
+///     soup: Soup, // 2 bits
+///     #[replicate(min = 0.0, max = 1.0, step = 0.02)]
+///     patience: f32, // 6 bits
+/// }
+/// #[derive(Replicate, Clone, Copy, Default, PartialEq, Debug)]
+/// struct Orders { slips: [Order; 5] }
+/// assert_eq!(ponko::net::replicated_bits::<Orders>(), 5 * (2 + 6));
 /// ```
 pub trait Replicate: Clone + Default + Send + Sync + 'static {
     /// Visits every replicated field, in the same order every time, each
@@ -748,9 +780,10 @@ pub trait Replicate: Clone + Default + Send + Sync + 'static {
     fn fields(&mut self, fields: &mut Fields<'_>);
 }
 
-/// A field type [`#[derive(Replicate)]`](Replicate) knows how to send.
-/// Implement it for your own field types: an enum through
-/// [`Fields::u8`], a struct field by field.
+/// A field type [`#[derive(Replicate)]`](Replicate) knows how to send:
+/// numbers, everything that is [`Replicate`] itself, and arrays. Implement it
+/// for a type that has to travel in another way: an enum with data, say, or
+/// one that listens to the field's options.
 ///
 /// ```
 /// use ponko::net::{Fields, Quantize, Replicate, ReplicateField};
@@ -792,6 +825,35 @@ field_impl!(
 impl ReplicateField for bool {
     fn replicate_field(&mut self, name: &str, _: Quantize, fields: &mut Fields<'_>) {
         fields.bool(name, self);
+    }
+}
+
+/// A struct or an enum in another one. Its own fields say how they travel.
+impl<T: Replicate> ReplicateField for T {
+    fn replicate_field(&mut self, name: &str, quantize: Quantize, fields: &mut Fields<'_>) {
+        fields.inside(
+            || name.to_string(),
+            |fields| {
+                if quantize != Quantize::Exact && matches!(fields.mode, Mode::Describe(_)) {
+                    panic!(
+                        "replicated field `{name}`: a type that is Replicate itself takes no options here ({quantize:?}): put them on its own fields"
+                    );
+                }
+                self.fields(fields);
+            },
+        );
+    }
+}
+
+/// Every element, each with the field's options.
+impl<T: ReplicateField, const N: usize> ReplicateField for [T; N] {
+    fn replicate_field(&mut self, name: &str, quantize: Quantize, fields: &mut Fields<'_>) {
+        for (n, element) in self.iter_mut().enumerate() {
+            fields.inside(
+                || format!("[{n}]"),
+                |fields| element.replicate_field(name, quantize, fields),
+            );
+        }
     }
 }
 

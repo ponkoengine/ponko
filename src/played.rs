@@ -15,8 +15,8 @@ use crate::ctx::Ctx;
 use crate::input::{Key, MouseButton};
 use crate::window::{Monitor, WindowMode, WindowSettings};
 
-/// The level the game's first [`load_scene`](crate::ctx::Ctx::load_scene)
-/// loads instead of the one it names.
+/// The level that [`load_scene`](crate::ctx::Ctx::load_scene) loads while the
+/// game starts, instead of the one it names.
 pub(crate) const LEVEL: &str = "PONKO_LEVEL";
 /// A folder that is looked through before `assets/`.
 pub(crate) const EDITS: &str = "PONKO_EDITS";
@@ -74,9 +74,11 @@ pub(crate) fn asked(name: &str) -> Option<String> {
     value.filter(|value| !value.is_empty())
 }
 
-/// The level to load for `path`, where `first` says that none was before.
-pub(crate) fn level(first: bool, path: &str) -> std::borrow::Cow<'_, str> {
-    let other = if first { asked(LEVEL) } else { None };
+/// The level to load for `path`, where `starting` says that the game still
+/// starts: no level was loaded, or no tick is over. A game with a level
+/// behind its title loads that, and in the same tick the one to play.
+pub(crate) fn level(starting: bool, path: &str) -> std::borrow::Cow<'_, str> {
+    let other = if starting { asked(LEVEL) } else { None };
     other.map_or(path.into(), Into::into)
 }
 

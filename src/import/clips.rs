@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use super::{Sheet, file_of};
 use crate::error::{Error, ErrorKind};
 use crate::hot_reload::Asset;
+use crate::reflect::parts::{Part, share};
 use crate::sheet::{Clip, ClipSet, Cut, Images, SpriteClips, SpriteSheet, Step, time_at};
 use crate::texture::Texture;
 
@@ -73,6 +74,8 @@ fn is_aseprite(name: &str) -> bool {
 pub(crate) struct ClipFiles(std::sync::Arc<std::sync::Mutex<Known>>);
 
 type Known = HashMap<(String, Option<String>), SpriteClips>;
+
+::inventory::submit! { Part::Shared(share::<ClipFiles>) }
 
 impl ClipFiles {
     fn known(&self) -> std::sync::MutexGuard<'_, Known> {

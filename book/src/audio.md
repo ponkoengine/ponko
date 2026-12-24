@@ -80,6 +80,51 @@ device, and lists what was started: `ctx.audio.started()` (C++
 bus, volume, speed and looping, so a test can check what the game played
 (see [Headless runs](headless.md#the-pointer-sounds-and-quitting)).
 
+## Sound in a 2D world
+
+A waterfall, a humming lamp, a machine: give the entity a `d2::AudioSource`.
+It starts by itself, follows the entity and stops with it. It is as loud as
+recorded up to `near`, fades to nothing at `far` (both in pixels), and is heard
+left or right as it is seen on the screen:
+
+<div class="lang-pair">
+<div>
+
+```rust
+# let (cave, player) = (vec2(300.0, 200.0), Vec2::ZERO);
+let drip = ctx.audio.load_sound("sounds/drip.ogg");
+ctx.world.spawn((
+    ponko::d2::Transform::at(cave),
+    ponko::d2::AudioSource::looping(drip).range(80.0, 600.0).random_start(),
+));
+// The ear is the middle of the camera's view, unless you put it on the player.
+ctx.audio.set_listener2d(Some(player));
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:audio_source2d}}
+```
+
+</div>
+</div>
+
+`random_start` begins somewhere in the sound, so that ten torches with one
+recording don't hum in step. In a split screen, the camera nearest to the sound
+hears it.
+
+In a level file it needs no code at all:
+
+```json
+"Transform2D": { "position": [300.0, 200.0] },
+"AudioSource2D": { "sound": "sounds/drip.ogg", "looping": true, "near": 80.0, "far": 600.0 }
+```
+
+In the editor, *Add > Sound*, or drag a sound file into the level; the two rings
+are `near` and `far`.
+
 ## Sound in 3D
 
 With the `3d` feature, pair `d3::AudioSource` with `d3::Transform`, or play a

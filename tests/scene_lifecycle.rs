@@ -190,6 +190,10 @@ fn a_level_opens_without_its_files_and_keeps_their_names() {
         serde_json::json!({ "entity": 0, "components": { "Sprite": { "texture": "crab.png" } } }),
         serde_json::json!({ "entity": 1, "components": { "Sprite": { "texture": "no/such.png" } } }),
         serde_json::json!({ "entity": 2, "components": { "Skeleton2D": { "skeleton": "no/bones.json" } } }),
+        serde_json::json!({ "entity": 5, "components": {
+            "Text2D": { "text": "Inn", "font": "no/letters.ttf" },
+            "AudioSource2D": { "sound": "no/drip.ogg" },
+        } }),
     ];
     #[cfg(feature = "3d")]
     entities.push(serde_json::json!({ "entity": 3, "components": {
@@ -209,7 +213,13 @@ fn a_level_opens_without_its_files_and_keeps_their_names() {
         ctx.world.spawn((Tag(4),));
         ctx.load_scene(file.0).unwrap();
         let saved = ctx.world.save().unwrap().to_string();
-        for name in ["crab.png", "no/such.png", "no/bones.json"] {
+        for name in [
+            "crab.png",
+            "no/such.png",
+            "no/bones.json",
+            "no/letters.ttf",
+            "no/drip.ogg",
+        ] {
             assert!(saved.contains(name), "{name}: {saved}");
         }
         #[cfg(feature = "3d")]
@@ -221,6 +231,7 @@ fn a_level_opens_without_its_files_and_keeps_their_names() {
         // Whoever loads one by hand still hears that it isn't there.
         assert!(ctx.gfx.try_load_texture("no/such.png").is_err());
         assert!(ctx.try_load_skeleton2d("no/bones.json").is_err());
+        assert!(ctx.gfx.try_load_font("no/letters.ttf").is_err() && ctx.audio.try_load_sound("no/drip.ogg").is_err());
         #[cfg(feature = "3d")]
         assert!(ctx.gfx.try_load_mesh("no/house.glb").is_err() && ctx.audio.try_load_sound("no/wind.ogg").is_err());
         #[cfg(feature = "physics3d")]

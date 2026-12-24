@@ -1370,6 +1370,14 @@ pub(crate) const METHODS: &[(&str, &str)] = &[
         "the language the game shows and those it has, original first; changes it with language (a code; `en-XA` is the original in longer words, `ar-XB` from right to left); params: language?",
     ),
     (
+        "ui.values",
+        "the UI files on the screen, each with the values the game gave it (`{file, values}`); a list is an array of its rows, 500 at most",
+    ),
+    (
+        "ui.file",
+        "has a text stand for a UI file or a theme file, for everything on the screen that is made from it, until the file is told to count again; params: path (as the game names it), text? (without it, the file counts)",
+    ),
+    (
         "input.scenario.load",
         "start a tick-indexed input scenario (versioned JSON: input steps fed through the real input path, and checks), replacing a running one; its tick 0 is the next simulation tick; params: scenario (the object), bind_connection? (cancel it when this connection closes), keep_input_when_done? (by default the keys it holds are released when it ends; with this they stay held, owned by the scenario's owner until cancelled), max_ticks? (refuse a longer scenario before touching the running one), queue_ticks? (paused games: queue the scenario's own ticks as steps; a failed check or a cancel takes back only those that haven't run). Refused unless the game allows input injection (PONKO_INPUT_INJECTION=1 or Game::input_injection). Returns the report",
     ),
@@ -2154,6 +2162,17 @@ pub(crate) fn handle(ctx: &mut Ctx, method: &str, params: &Value) -> Result<Valu
                 }
             }
             json!({ "language": strings.language(), "languages": strings.languages() })
+        }
+        "ui.values" => Value::Array(ctx.ui.file_values()),
+        "ui.file" => {
+            let path = str_param(params, "path")?;
+            let text = match params.get("text") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(text)) => Some(text.clone()),
+                Some(_) => return Err("\"text\" is the text of the file".into()),
+            };
+            ctx.ui.give_file(path, text).map_err(|e| e.to_string())?;
+            json!({})
         }
         "input.scenario.load" => {
             let mut scenario =

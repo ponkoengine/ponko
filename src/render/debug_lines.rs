@@ -15,7 +15,7 @@
 //! layer draw the same lines, from the same buffer, each through a camera
 //! of its own. Made the first time a frame has a line.
 
-use crate::debug::{GpuLines, LineInstance};
+use super::line_lists::{GpuLines, LineInstance};
 use crate::render::shader_code::ShaderDevice as _;
 use crate::render::traffic::{MAX_WRITES, Synced, Upload};
 

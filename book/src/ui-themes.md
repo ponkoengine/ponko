@@ -24,6 +24,10 @@ ctx.ui.load_theme("ui/main.theme.json");
 # }
 ```
 
+A game with a [`project.json`](project.md) needs no code for it: `"theme":
+"ui/main.theme.json"` there does the same. The editor makes, changes and
+[shows themes](new-editor.md#colours-and-styles).
+
 That is a whole theme already. Everything it doesn't say comes from its `base`,
 the engine's `dark` or `light` look. Leave the game running and save the file
 with another `accent`: every open menu changes.
