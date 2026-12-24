@@ -389,6 +389,7 @@ impl SceneSettings {
 
     /// Every field of the preset, whoever chose it.
     pub(super) fn write_quality(&mut self, quality: GraphicsQuality) {
+        self.autotune.written = Some(quality);
         let mut written = Written::of(self);
         quality.preset().write(&mut written);
         written.put(self);
@@ -398,9 +399,17 @@ impl SceneSettings {
     /// `was` wrote them.
     #[doc(hidden)]
     pub fn move_quality(&mut self, was: GraphicsQuality, quality: GraphicsQuality) {
+        self.autotune.written = Some(quality);
         let mut written = Written::of(self);
         quality.preset().write_over(was.preset(), &mut written);
         written.put(self);
+    }
+
+    /// The preset the settings began with, also when some were changed by
+    /// hand since.
+    #[doc(hidden)]
+    pub fn quality_begun_with(&self) -> GraphicsQuality {
+        self.autotune.written.unwrap_or(GraphicsQuality::High)
     }
 
     /// Which preset the current settings are, or `None` when some setting a

@@ -784,6 +784,7 @@ bound nor listed here:
 | `Icon::parts` | [3D](3d.md#item-icons) | Not bound yet: C and C++ icons draw one mesh with its part materials |
 | `LightBakeScene::add_world`, `LightBakeScene::add_gltf`, `Graphics::keep_bake_sources`, `Unbaked` | [Baked lighting](3d.md#baked-lighting) | C and C++ components can't be listed by mesh: add each model with `ponko_light_bake_scene_add` (`light_bake_scene::add`), and leave out the ones that shouldn't bake |
 | `Graphics::set_texture_mip_limit`, `Graphics::texture_mip_limit`, `Graphics::video_memory`, `Graphics::gpu_memory` | [3D](3d.md#video-memory-on-small-gpus) | No call limits mip levels or asks the system for the card's memory; the performance report's JSON has the engine's own count (`"gpu_memory"`), and a game can ship smaller textures for small GPUs |
+| `Ctx::bake_level` | [Bake a level](3d.md#bake-a-level) | The editor bakes the light of a level with a button; a level that names its baked light shows it in C and C++ games too |
 | `BakeTexture` | [Baked lighting](3d.md#baked-lighting) | Not bound yet: give a textured model its texture's average color as its albedo |
 | `AnimationClip::with_property_tracks` | [Animated visibility and materials](3d.md#animated-visibility-and-materials) | Not bound yet: clips loaded from files play their visibility and material tracks from C, but C can't build or read them |
 | `bake_lighting_gpu` | [Baked lighting](3d.md#baked-lighting) | Not bound yet: `ponko_bake_lighting` bakes the same light on the CPU |

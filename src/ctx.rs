@@ -530,6 +530,7 @@ impl Ctx {
             crate::reflect::WorldReflect::reflect::<crate::render::LodHysteresis>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::render::LodFadeTime>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::render::ShadowOnly>(&mut world);
+            crate::reflect::WorldReflect::reflect::<crate::render::Unbaked>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::anim::SkinOf>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::anim::AttachToJoint>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::attach::Attached3D>(&mut world);
@@ -1138,6 +1139,8 @@ impl Ctx {
         // (headless frames too).
         self.place_cameras();
         self.fade_look(self.time.game_dt());
+        #[cfg(feature = "3d")]
+        self.follow_bake();
         self.events.begin_frame(self.time.frame(), self.time.sim_tick());
         self.gfx.frame = self.time.frame();
         #[cfg(feature = "3d")]

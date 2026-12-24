@@ -548,6 +548,16 @@ impl Sources {
         Ok(self.find(name)?.into_bytes()?)
     }
 
+    /// The size of asset `name` in bytes, if whoever has it can tell without
+    /// reading it.
+    #[cfg(feature = "3d")]
+    pub(crate) fn size(&self, name: &str) -> Option<u64> {
+        match self.list.iter().map(Slot::get).find(|s| s.contains(name)) {
+            Some(source) => source.size(name),
+            None => find_file(name).ok().and_then(|path| file_size(&path)),
+        }
+    }
+
     /// Where asset `name` would be found, without reading it: the first
     /// added source that [has](AssetSource::contains) it, else the default
     /// source's file. `None` if nothing has it.
@@ -887,6 +897,12 @@ impl SharedSources {
     /// As [`Sources::locate`].
     pub(crate) fn locate(&self, name: &str) -> Option<Origin> {
         self.0.borrow().locate(name)
+    }
+
+    /// As [`Sources::size`].
+    #[cfg(feature = "3d")]
+    pub(crate) fn size(&self, name: &str) -> Option<u64> {
+        self.0.borrow().size(name)
     }
 
     /// As [`Sources::files_under`].

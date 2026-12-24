@@ -51,7 +51,9 @@ pub(crate) struct ShownLook {
     on: Option<Box<On>>,
     /// What the level's camera never shows past.
     pub(crate) bounds: Option<crate::camera::Rect>,
-    problems: Vec<String>,
+    pub(super) problems: Vec<String>,
+    #[cfg(feature = "3d")]
+    pub(crate) bake: super::baked::ShownBake,
 }
 
 struct On {
@@ -820,6 +822,12 @@ impl Ctx {
             to = now.or_where(&wrote, &to);
         }
         self.look.bounds = whole.look.camera_2d.bounds;
+        #[cfg(feature = "3d")]
+        {
+            let baked = whole.look.baked.take();
+            whole.files.extend(baked.clone());
+            self.look.bake.want(baked, whole.look.baked_on);
+        }
         self.keep_look_files(whole);
         let mut on = On {
             before,

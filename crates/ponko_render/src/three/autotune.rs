@@ -333,6 +333,10 @@ pub struct AutotuneSettings {
     /// the defaults, which are `High`).
     #[doc(hidden)]
     pub level: Option<super::GraphicsQuality>,
+    /// The preset last put into these settings, whoever chose it (`None`:
+    /// the defaults, which are `High`).
+    #[doc(hidden)]
+    pub written: Option<super::GraphicsQuality>,
     /// The last `set_auto_quality` call (0: none).
     #[doc(hidden)]
     pub auto: u64,
