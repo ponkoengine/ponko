@@ -86,12 +86,12 @@ pub struct GlobeCamera {
     /// The farthest it goes. Default 1e8.
     pub max_distance: f64,
     /// The most it tilts, in degrees. Default 80.
-    pub max_tilt: f64,
+    pub max_tilt_degrees: f64,
     /// How much one scroll step zooms, as a share of the distance.
     /// Default 0.15.
     pub zoom_step: f64,
     /// Degrees of heading and tilt per pixel of a right-drag. Default 0.25.
-    pub turn_speed: f64,
+    pub turn_speed_degrees: f64,
     /// Half-life of the easing, in seconds (see
     /// [`damp`](crate::camera::damp)). 0 moves at once. Default 0.08.
     pub smoothing: f32,
@@ -117,9 +117,9 @@ impl GlobeCamera {
             tilt: 0.0,
             min_distance: 100.0,
             max_distance: 1e8,
-            max_tilt: 80.0,
+            max_tilt_degrees: 80.0,
             zoom_step: 0.15,
-            turn_speed: 0.25,
+            turn_speed_degrees: 0.25,
             smoothing: 0.08,
             current: None,
         }
@@ -134,7 +134,7 @@ impl GlobeCamera {
     /// Turns by `heading` degrees (clockwise) and tilts by `tilt` degrees.
     pub fn turn(&mut self, heading: f64, tilt: f64) {
         self.heading = (self.heading + heading).rem_euclid(360.0);
-        self.tilt = (self.tilt + tilt).clamp(0.0, self.max_tilt);
+        self.tilt = (self.tilt + tilt).clamp(0.0, self.max_tilt_degrees);
     }
 
     /// Moves the target as if the ground were dragged `pixels` across a
@@ -165,8 +165,8 @@ impl GlobeCamera {
         }
         if input.mouse_down(MouseButton::Right) || input.mouse_down(MouseButton::Middle) {
             self.turn(
-                f64::from(delta.x) * self.turn_speed,
-                -f64::from(delta.y) * self.turn_speed,
+                f64::from(delta.x) * self.turn_speed_degrees,
+                -f64::from(delta.y) * self.turn_speed_degrees,
             );
         }
         let wheel = input.mouse_wheel().y;
@@ -201,7 +201,7 @@ impl GlobeCamera {
         self.distance = self
             .distance
             .clamp(self.min_distance, self.max_distance.max(self.min_distance));
-        self.tilt = self.tilt.clamp(0.0, self.max_tilt);
+        self.tilt = self.tilt.clamp(0.0, self.max_tilt_degrees);
         let goal = (self.target, self.distance, self.heading, self.tilt, self.target_height);
         let next = match self.current {
             Some(now) if self.smoothing > 0.0 && dt.is_finite() => {

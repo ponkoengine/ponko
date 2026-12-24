@@ -64,8 +64,6 @@ pub struct Lobby {
     pub goodbye_tick: Option<u64>,
 }
 
-/// The name in the logs and for agents.
-pub const TITLE: &str = "{{project-name}}";
 /// How many ticks a second the server runs.
 pub const TICK_HZ: u32 = 30;
 /// After the goodbyes, how long the server waits for clients to leave before
@@ -75,7 +73,7 @@ pub const GOODBYE_TICKS: u64 = TICK_HZ as u64;
 /// The server around a message endpoint, ready for
 /// `run_server(ServerConfig::new())` (`src/main.rs`) or a test.
 pub fn server(endpoint: NetMessages) -> Game {
-    Game::new(TITLE, 1, 1)
+    Game::from_project(ponko::project!())
         .fixed_hz(TICK_HZ)
         .messages(endpoint)
         .sim_system(receive)

@@ -3,22 +3,34 @@
 //! the feature, its calls fail with an error naming it.
 use crate::PonkoStatus;
 
-/// Holds the 2D physics step (`paused` true) or lets it run again, while
-/// every other system keeps running and the tick counter goes on. While
-/// held, bodies keep their transforms and velocities, no collision events
-/// are sent, and ray and overlap queries see the last step's state.
+/// Holds the 2D physics step until `ponko_ctx_resume_physics`, while every
+/// other system keeps running and the tick counter goes on. While held, bodies
+/// keep their transforms and velocities, no collision events are sent, and ray
+/// and overlap queries see the last step's state.
 /// # Safety
 /// `ctx` must be null or live, outside query callbacks.
 /// ```
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_set_physics_paused(std::ptr::null_mut(), true) } as u32, 1);
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_pause_physics(std::ptr::null_mut()) } as u32, 1);
 /// ```
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_set_physics_paused(ctx: *mut crate::PonkoCtx, paused: bool) -> PonkoStatus {
+pub unsafe extern "C" fn ponko_ctx_pause_physics(ctx: *mut crate::PonkoCtx) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
-    unsafe { imp::set_paused(ctx, paused) }
+    unsafe { imp::set_paused(ctx, true) }
 }
 
-/// Whether `ponko_ctx_set_physics_paused` holds the 2D physics step.
+/// Lets the 2D physics step run again after `ponko_ctx_pause_physics`.
+/// # Safety
+/// `ctx` must be null or live, outside query callbacks.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_resume_physics(std::ptr::null_mut()) } as u32, 1);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_resume_physics(ctx: *mut crate::PonkoCtx) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe { imp::set_paused(ctx, false) }
+}
+
+/// Whether `ponko_ctx_pause_physics` holds the 2D physics step.
 /// # Safety
 /// `ctx` must be null or live, outside query callbacks; `out_paused` writable.
 /// ```
@@ -39,7 +51,11 @@ mod imp {
         // SAFETY: forwarded caller contract.
         boundary(|| unsafe {
             ctx_access(ctx, |c| {
-                c.physics.set_paused(paused);
+                if paused {
+                    c.physics.pause();
+                } else {
+                    c.physics.resume();
+                }
                 Ok(())
             })
         })
@@ -67,23 +83,36 @@ mod imp {
     }
 }
 
-/// Holds the 3D physics step (`paused` true) or lets it run again: the
-/// same call as `ponko_ctx_set_physics_paused`, on the 3D world (the
-/// `physics3d` feature). While held, bodies keep their transforms and
-/// velocities, characters keep their velocity but don't move, no collision
-/// events are sent, and queries see the last step's state.
+/// Holds the 3D physics step until `ponko_ctx_resume_physics3d`, while every
+/// other system keeps running and the tick counter goes on. While held, bodies
+/// keep their transforms and velocities, no collision events are sent, and ray
+/// and overlap queries see the last step's state.
+/// The same call as `ponko_ctx_pause_physics`, on the 3D world (the
+/// `physics3d` feature): characters keep their velocity too, but don't move.
 /// # Safety
 /// `ctx` must be null or live, outside query callbacks.
 /// ```
-/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_set_physics3d_paused(std::ptr::null_mut(), true) } as u32, 1);
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_pause_physics3d(std::ptr::null_mut()) } as u32, 1);
 /// ```
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_set_physics3d_paused(ctx: *mut crate::PonkoCtx, paused: bool) -> PonkoStatus {
+pub unsafe extern "C" fn ponko_ctx_pause_physics3d(ctx: *mut crate::PonkoCtx) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
-    unsafe { imp3d::set_paused(ctx, paused) }
+    unsafe { imp3d::set_paused(ctx, true) }
 }
 
-/// Whether `ponko_ctx_set_physics3d_paused` holds the 3D physics step.
+/// Lets the 3D physics step run again after `ponko_ctx_pause_physics3d`.
+/// # Safety
+/// `ctx` must be null or live, outside query callbacks.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_resume_physics3d(std::ptr::null_mut()) } as u32, 1);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_resume_physics3d(ctx: *mut crate::PonkoCtx) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe { imp3d::set_paused(ctx, false) }
+}
+
+/// Whether `ponko_ctx_pause_physics3d` holds the 3D physics step.
 /// # Safety
 /// `ctx` must be null or live, outside query callbacks; `out_paused` writable.
 /// ```
@@ -107,7 +136,11 @@ mod imp3d {
         // SAFETY: forwarded caller contract.
         boundary(|| unsafe {
             ctx_access(ctx, |c| {
-                c.physics3d.set_paused(paused);
+                if paused {
+                    c.physics3d.pause();
+                } else {
+                    c.physics3d.resume();
+                }
                 Ok(())
             })
         })

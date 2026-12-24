@@ -76,6 +76,18 @@ inventory::submit! {
 }
 
 inventory::submit! {
+    Command::new("view.start_here", "Start the Game from This View", icons::CAMERA, |editor| {
+        let window = editor.project.as_ref().and_then(|p| p.window);
+        if let Some(level) = editor.level_mut() {
+            level.start_here(window.unwrap_or([800.0, 600.0]).into());
+            editor.toast(crate::log::Level::Info, "The game now starts from this view");
+        }
+    })
+    .menu(Menu::View, 24)
+    .when(|editor| editor.level().is_some_and(|l| !l.doc.is_prefab()))
+}
+
+inventory::submit! {
     Command::new("view.dimension", "Switch between 2D and 3D", icons::CUBE_TRANSPARENT, |editor| {
         if let Some(level) = editor.level_mut() {
             level.camera.kind = match level.camera.kind {
@@ -125,6 +137,7 @@ switches! {
     "view.lights" "Reach of Lights" LIGHTBULB lights None, None;
     "view.colliders" "Colliders" BOUNDING_BOX colliders None, None;
     "view.navigation" "Navigation" MAP_TRIFOLD navigation None, None;
+    "view.start_camera" "Start Camera" CAMERA camera None, None;
     "view.sun" "Sun" SUN sun None, None;
 }
 

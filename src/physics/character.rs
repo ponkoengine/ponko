@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use super::one_way::{self, Dropping};
 use super::query::scratch::contact;
-use super::{Link, Physics, RigidBody, from_rp, to_rp};
+use super::{FARTHEST_MOVE, Link, Physics, RigidBody, from_rp, to_rp};
 use crate::collision::BodyKind;
 use crate::physics_links::LinkTable;
 use glam::Vec2;
@@ -187,10 +187,6 @@ const SKIN: f32 = 0.05;
 const LOOK: f32 = SKIN * 10.0;
 /// How deep it may be in a one-way platform and still stand on it.
 const LEEWAY: f32 = 0.5;
-/// A platform that moves further in one step was put somewhere else, and
-/// doesn't take the character along.
-const FARTHEST_RIDE: f32 = 64.0;
-
 /// What a cast ran into.
 #[derive(Clone, Copy)]
 struct Hit {
@@ -346,7 +342,7 @@ impl Walker<'_> {
         let now = (*body.position() * local).transform_point(was);
         let put = from_rp(now) - point;
         let ride = put + from_rp(body.velocity_at_point(now)) * dt;
-        if ride.length() <= FARTHEST_RIDE {
+        if ride.length() <= FARTHEST_MOVE {
             ride
         } else {
             Vec2::ZERO
@@ -413,7 +409,7 @@ fn meets(
     }
     // Over the lower part of a slope: above it, though not above its top.
     other.shape().as_convex_polygon().is_some()
-        && shape_contact(pose, shape, other.position(), other.shape(), FARTHEST_RIDE)
+        && shape_contact(pose, shape, other.position(), other.shape(), FARTHEST_MOVE)
             .ok()
             .flatten()
             .is_some_and(|c| c.dist >= -leeway && from_rp(c.normal2).dot(up) >= one_way::LEAN)

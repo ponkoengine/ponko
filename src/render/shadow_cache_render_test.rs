@@ -1235,7 +1235,7 @@ fn contact_hardening_shadows_from_kept_cascades_match_redrawn_ones() {
     // The far cascade is drawn every fourth frame and kept in between.
     lighting.shadow_refresh = 4;
     lighting.shadow_filter = crate::render::ShadowFilter::ContactHardening;
-    lighting.shadow_sun_size = 3.0;
+    lighting.shadow_sun_size_degrees = 3.0;
     lighting.shadow_sun_step = 1f32.to_radians();
     // The sun turns 0.1 degrees about the vertical a frame, 50 degrees
     // down: 0.064 degrees of turn a frame, past the step every 16 frames.

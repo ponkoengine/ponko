@@ -18,12 +18,13 @@ use ponko::render::Lighting;
 use ponko::{d2, d3};
 use serde_json::{Value, json};
 
-use crate::document::{self, Document, Given, Id};
+use crate::document::{self, Document, Id};
 use crate::json::nums;
+use crate::live;
 use crate::manifest;
 use crate::options::{Options, Shading};
 use crate::places::{self, Body, Outlines, Quad, Spot};
-use crate::prefabs::{self, Part, Prefabs};
+use crate::prefabs::{self, Part, Prefabs, link_to};
 use crate::shapes::{Loops, Picture, Shape};
 use crate::transform;
 use crate::view::{Camera, Kind};
@@ -153,6 +154,9 @@ const ASSET_FIELDS: [(&str, &str, AssetKind); 6] = [
     ("ShadowMesh", "mesh", AssetKind::Mesh),
 ];
 
+/// Components that put their own picture into the sprite beside them.
+const PLAY: [&str; 2] = ["Animation", "SpriteAnimator"];
+
 /// Components that change nothing in the drawn world.
 const NOT_DRAWN: [&str; 5] = [
     "Children",
@@ -174,6 +178,21 @@ struct Drawn {
     look: Look,
     around: Vec<(Id, Color)>,
 }
+
+/// What is drawn, faintly, around a prefab that is edited where it stands:
+/// the level it is in, as seen from it.
+#[derive(Clone)]
+pub struct Around {
+    /// The level, and what that itself is in, each under a name that no file
+    /// can have. The first has the others in it.
+    pub files: Vec<(String, prefabs::Made)>,
+    /// Where the origin of the first is.
+    pub flat: d2::Transform,
+    pub solid: d3::Transform,
+}
+
+/// The id the instances are kept under that are [`Around`]: no entity's.
+const AROUND: Id = Id::MAX;
 
 /// A link to a prefab, put together.
 struct Instance {
@@ -226,6 +245,7 @@ pub struct Stage {
     parts: HashMap<String, Vec<(std::ops::Range<u32>, String)>>,
     /// The sound that plays, and its file.
     heard: Option<(String, Sound, Playing)>,
+    around: Option<Around>,
 }
 
 impl Stage {
@@ -277,7 +297,41 @@ impl Stage {
             passing: 0.0,
             parts: HashMap::new(),
             heard: None,
+            around: None,
         })
+    }
+
+    /// Draws `around`, or nothing, around what the document has.
+    pub fn surround(&mut self, around: Option<Around>) {
+        for (name, _) in self.around.iter().flat_map(|a| &a.files) {
+            self.prefabs.put(name, None);
+        }
+        self.around = around;
+        for (name, made) in self.around.iter().flat_map(|a| &a.files) {
+            self.prefabs.put(name, Some(made));
+        }
+        self.surround_again();
+    }
+
+    /// Makes what is around anew: something in it changed or was loaded.
+    fn surround_again(&mut self) {
+        self.take_apart(AROUND);
+        self.frames = self.frames.max(2);
+        let Some(around) = &self.around else { return };
+        let (flat, solid) = (around.flat, around.solid);
+        let Some((name, _)) = around.files.first() else { return };
+        let (link, assets) = (link_to(name), self.assets.clone().map(Folder));
+        let read = |name: &str| read_file(assets.as_ref(), name);
+        let Ok(mut parts) = self.prefabs.assemble(&link, &read) else {
+            return;
+        };
+        for part in &mut parts {
+            fade(&mut part.components);
+        }
+        let ids = parts[1..].iter().filter_map(|_| self.new_part(AROUND)).collect();
+        let of = Arc::new(link);
+        self.instances.insert(AROUND, Instance { of, parts, ids });
+        self.place_parts(AROUND, Some(flat), Some(solid));
     }
 
     /// Why component `name` of `id` isn't shown, if something is wrong.
@@ -294,7 +348,86 @@ impl Stage {
     pub fn problems(&self) -> impl Iterator<Item = (Id, &str, &str)> {
         self.problems
             .iter()
+            .filter(|((id, _), _)| self.owners.get(id) != Some(&AROUND))
             .map(|((id, component), why)| (*id, component.as_str(), why.as_str()))
+    }
+
+    /// Everything that is there, by entity: its components, where it is and
+    /// what is wrong with it. To compare two stages.
+    #[cfg(test)]
+    pub fn contents(&mut self, doc: &Document) -> BTreeMap<String, Value> {
+        let mut names: HashMap<Id, String> = doc.ids().iter().map(|id| (*id, id.to_string())).collect();
+        for (link, instance) in &self.instances {
+            let parts = instance.ids.iter().enumerate();
+            names.extend(parts.map(|(i, id)| (*id, format!("{link} part {}", i + 1))));
+        }
+        let mut out = BTreeMap::new();
+        let world = &mut self.game.ctx().world;
+        let all: Vec<Entity> = world.query::<(Entity, &OnStage)>().iter().map(|(e, _)| e).collect();
+        for entity in all {
+            let id = entity.to_bits();
+            let name = names
+                .get(&id)
+                .cloned()
+                .unwrap_or_else(|| format!("{id}, which is gone"));
+            // The list of who hangs off it stays, empty, a probe counts how
+            // often it was taken, and colliders bring a body of their own.
+            const OWN: [&str; 8] = [
+                "Children",
+                "ReflectionProbe3D",
+                "Transform2D",
+                "Transform3D",
+                "RigidBody",
+                "RigidBody3D",
+                "Velocity",
+                "Velocity3D",
+            ];
+            for component in self.reflected.iter().filter(|c| !OWN.contains(&c.as_str())) {
+                if let Ok(value) = world.get_json(entity, component) {
+                    out.insert(format!("{name}: {component}"), value);
+                }
+            }
+        }
+        for (id, name) in &names {
+            let Some(spot) = self.spots.get(id) else { continue };
+            // Where it is drawn, and where a click finds it, if the document
+            // says where: some components bring a place of their own, also
+            // to what it hangs off, and a held item is before the camera.
+            let entity = Entity::from_bits(*id);
+            let up = |id: &Id| doc.entity(*id).and_then(|e| e.parent());
+            let line: Vec<Id> = std::iter::successors(Some(*id), up).take(99).collect();
+            let says = |place: &str| {
+                let of = |id| {
+                    self.applied
+                        .get(id)
+                        .is_some_and(|e: &Arc<document::Entity>| e.has(place) && !e.has("HeldItem"))
+                };
+                line.iter().all(of)
+            };
+            let flat = world.get::<d2::Transform>(entity).filter(|_| says("Transform2D"));
+            let solid = world.get::<d3::Transform>(entity).filter(|_| says("Transform3D"));
+            let drawn = json!({
+                "flat": flat.map(transform::write_2d),
+                "solid": solid.map(transform::write_3d),
+            });
+            out.insert(format!("{name} is drawn"), drawn);
+            let there = json!({
+                "flat": spot.flat.as_ref().map(transform::write_2d),
+                "solid": spot.solid.as_ref().map(transform::write_3d),
+                "quad": spot.quad.as_ref().map(|q| (q.corners.map(|c| c.to_array()), q.z, &q.image)),
+                "body": spot.body.as_ref().map(|b| transform::write_3d(&b.at)),
+            });
+            out.insert(format!("{name} is at"), there);
+        }
+        for ((id, component), why) in &self.problems {
+            let name = names.get(id).cloned().unwrap_or_else(|| format!("{id}, which is gone"));
+            out.insert(format!("{name}, problem with {component}"), json!(why));
+        }
+        for (id, file) in &self.missing {
+            let name = names.get(id).cloned().unwrap_or_else(|| format!("{id}, which is gone"));
+            out.insert(format!("{name} misses"), json!(file));
+        }
+        out
     }
 
     /// How many assets are loaded and asked for, while some are missing.
@@ -324,24 +457,42 @@ impl Stage {
         ids.extend(taken);
         ids.sort_unstable();
         ids.dedup();
+        // Not one of the document's.
+        if ids.pop_if(|last| *last == AROUND).is_some() {
+            self.surround_again();
+        }
         self.frames = self.frames.max(2);
         // All of them first: they may refer to each other.
         let ctx = self.game.ctx();
         for &id in &ids {
             let entity = Entity::from_bits(id);
-            if doc.entity(id).is_some() && !ctx.world.is_alive(entity) && !ctx.world.spawn_at(entity, (OnStage,)) {
+            if doc.entity(id).is_none() || ctx.world.is_alive(entity) {
+                continue;
+            }
+            // The engine may have despawned it: all of it is new now.
+            self.applied.remove(&id);
+            if !ctx.world.spawn_at(entity, (OnStage,)) {
                 let why = "the engine can't give it its id".to_string();
                 self.problems.insert((id, "EntityName".into()), why);
             }
         }
         ids.retain(|&id| {
-            let entity = doc.entity(id).cloned().filter(|_| !hidden.contains(&id));
-            match entity {
+            let entity = doc.entity(id).cloned();
+            if let Some(path) = entity.as_ref().and_then(|e| e.prefab()) {
+                // Hidden or not: what hangs off it stands where it says.
+                self.read_given(doc, path);
+            }
+            match entity.filter(|_| !hidden.contains(&id)) {
                 Some(link) if link.prefab().is_some() => self.put_together(doc, id, &link),
                 entity => {
                     self.take_apart(id);
                     let stays = self.apply(id, entity.as_ref());
-                    return !stays || !self.spots.contains_key(&id);
+                    let Some(spot) = self.spots.get(&id).filter(|_| stays) else {
+                        return true;
+                    };
+                    let (flat, solid) = (spot.flat, spot.solid);
+                    self.stand(id, flat, solid);
+                    return false;
                 }
             }
             true
@@ -363,9 +514,20 @@ impl Stage {
             }
             let spot = Spot::new(doc, id);
             let (flat, solid) = (spot.flat, spot.solid);
+            self.stand(id, flat, solid);
             self.place(id, spot);
             self.place_parts(id, flat, solid);
         }
+    }
+
+    /// Has `doc` know what prefab `path` gives its root.
+    fn read_given(&mut self, doc: &mut Document, path: &str) {
+        if doc.is_given(path) {
+            return;
+        }
+        let assets = self.assets.clone().map(Folder);
+        let read = |name: &str| read_file(assets.as_ref(), name);
+        doc.give(path, self.prefabs.given(path, &read).ok());
     }
 
     /// Makes link `id` and its parts what the prefab and the link say.
@@ -376,14 +538,6 @@ impl Stage {
         if !same {
             let assets = self.assets.clone().map(Folder);
             let read = |name: &str| read_file(assets.as_ref(), name);
-            if !doc.is_given(path) {
-                let made = self.prefabs.assemble(&link_to(path), &read).ok();
-                let given = made.map(|mut parts| Given {
-                    parts: parts.drain(1..).map(|part| (part.name, part.components)).collect(),
-                    root: parts.swap_remove(0).components,
-                });
-                doc.give(path, given);
-            }
             let made = self.prefabs.assemble(link, &read);
             self.take_apart(id);
             match made {
@@ -409,6 +563,7 @@ impl Stage {
         // Where it is, the link says, which may have moved since.
         let given = doc.given(id);
         for name in PLACES {
+            let given = given.filter(|_| !link.is_removed(name));
             let value = match (given.and_then(|given| given.get(name)), link.get(name)) {
                 (Some(given), Some(own)) => prefabs::with_changes(given, own),
                 (Some(value), None) | (None, Some(value)) => value.clone(),
@@ -459,7 +614,8 @@ impl Stage {
         const FAR: u32 = 100_000;
         let world = &mut self.game.ctx().world;
         for _ in 0..1000 {
-            self.next_part = self.next_part.max(of as u32 + FAR) + 1;
+            let after = if of == AROUND { 0 } else { of as u32 };
+            self.next_part = self.next_part.max(after.saturating_add(FAR)) + 1;
             let id = Id::from(self.next_part);
             if world.spawn_at(Entity::from_bits(id), (OnStage,)) {
                 self.owners.insert(id, of);
@@ -519,6 +675,14 @@ impl Stage {
         self.instances.get(&id).map_or(&[], |i| &i.ids)
     }
 
+    /// The parts of link `id`, each by its name in the prefab, with where it
+    /// is.
+    pub fn named_parts(&self, id: Id) -> impl Iterator<Item = (&str, &Spot)> {
+        let instance = self.instances.get(&id).into_iter();
+        let all = instance.flat_map(|i| i.parts[1..].iter().zip(&i.ids));
+        all.filter_map(|(part, id)| Some((part.name.as_str(), self.spots.get(id)?)))
+    }
+
     /// Whether `entity`, whose id is `id`, or a part of it shows
     /// `component`, be it loaded or not.
     pub fn has_picture(&self, id: Id, entity: &document::Entity, component: &str) -> bool {
@@ -539,19 +703,42 @@ impl Stage {
     /// File `name` of the project changed: looks at the prefabs that have
     /// it in them again.
     pub fn file_changed(&mut self, doc: &mut Document, name: &str) {
-        let uses = |link: &document::Entity| link.prefab().filter(|p| self.prefabs.uses(p, name)).map(str::to_string);
-        let links: Vec<(Id, String)> = doc
-            .ids()
-            .iter()
-            .filter_map(|&id| Some((id, uses(doc.entity(id)?)?)))
-            .collect();
+        let uses = |file: &str| self.prefabs.uses(file, name);
+        let mut ids = doc.ids().to_vec();
+        // Ground that didn't load may now: its file, or one that names.
+        self.shapes.retain(|_, shape| shape.is_some());
+        ids.retain(|&id| {
+            doc.entity(id).and_then(|e| e.prefab()).is_some_and(uses) || self.problem(id, "TerrainFile").is_some()
+        });
+        doc.forget_given_of(uses);
+        let around = self.around.as_ref().and_then(|a| a.files.first());
+        let around = around.is_some_and(|(around, _)| self.prefabs.uses(around, name));
         self.prefabs.forget(name);
-        for (id, path) in &links {
-            doc.give(path, None);
+        if around {
+            self.surround_again();
+        }
+        for id in &ids {
             self.take_apart(*id);
         }
-        let ids: Vec<Id> = links.into_iter().map(|(id, _)| id).collect();
         doc.touch(&ids);
+    }
+
+    /// Has entity `id` drawn at `flat` or `solid`, where the document has
+    /// it. The engine takes what is attached along with its parent, and
+    /// leaves it there when it is taken off, or its parent has no place.
+    fn stand(&mut self, id: Id, flat: Option<d2::Transform>, solid: Option<d3::Transform>) {
+        let Some(applied) = self.applied.get(&id) else { return };
+        let (entity, world) = (Entity::from_bits(id), &mut self.game.ctx().world);
+        if let Some(at) = flat.filter(|_| applied.has("Transform2D"))
+            && world.get::<d2::Transform>(entity).is_some_and(|t| *t != at)
+        {
+            world.insert(entity, at);
+        }
+        if let Some(at) = solid.filter(|_| applied.has("Transform3D"))
+            && world.get::<d3::Transform>(entity).is_some_and(|t| *t != at)
+        {
+            world.insert(entity, at);
+        }
     }
 
     /// Notes that `id` is at `spot` now, and what it shows there.
@@ -600,7 +787,9 @@ impl Stage {
 
     /// The image or model `id` should show, if that is missing.
     pub fn missing(&self) -> impl Iterator<Item = (Id, &str)> {
-        self.missing.iter().map(|(id, name)| (*id, name.as_str()))
+        let missing = self.missing.iter();
+        let missing = missing.filter(|(id, _)| self.owners.get(id) != Some(&AROUND));
+        missing.map(|(id, name)| (*id, name.as_str()))
     }
 
     /// The missing image or model of `id`.
@@ -670,7 +859,9 @@ impl Stage {
         let before = self.applied.remove(&id);
         let mut stays = before.is_some() && now.is_some();
         let before = before.unwrap_or_default();
-        let seen = |name: &String| PLACES.contains(&name.as_str()) || matches!(name.as_str(), "Sprite" | "Model");
+        let seen = |name: &String| {
+            PLACES.contains(&name.as_str()) || matches!(name.as_str(), "Sprite" | "Model" | "TerrainFile")
+        };
         let empty = Arc::default();
         let after = now.unwrap_or(&empty);
         // What failed is tried again.
@@ -695,14 +886,23 @@ impl Stage {
                 let _ = ctx.world.remove_json(entity, name);
             }
         }
+        // One that played left its last picture, in a sprite of its own if
+        // there was none.
+        let played = PLAY
+            .iter()
+            .any(|name| before.has(name) && before.get(name) != after.get(name));
+        if played && !after.has("Sprite") {
+            let _ = ctx.world.remove_json(entity, "Sprite");
+        }
         let mut held_back = Vec::new();
         for (name, value) in &after.components {
-            let same = before.get(name) == Some(value);
+            let again = failed.contains(name) || (played && name == "Sprite");
+            let same = before.get(name) == Some(value) && !again;
             stays &= same || !seen(name);
             if !self.reflected.contains(name) || NOT_DRAWN.contains(&name.as_str()) {
                 continue;
             }
-            if same && !failed.contains(name) {
+            if same {
                 continue;
             }
             // One that names no file yet: loading nothing would only fail.
@@ -716,6 +916,16 @@ impl Stage {
             if self.wants_asset(name, value) {
                 self.waiting.insert(id);
                 held_back.push(name.clone());
+                continue;
+            }
+            // The engine despawns an entity whose ground doesn't load.
+            if name == "TerrainFile"
+                && let Some(path) = value.get("path").and_then(Value::as_str)
+                && self.ground(path).is_none()
+            {
+                let _ = self.game.ctx().world.remove_json(entity, name);
+                let why = format!("no ground can be read from \"{path}\"");
+                self.problems.insert((id, name.clone()), why);
                 continue;
             }
             let ctx = self.game.ctx();
@@ -780,7 +990,13 @@ impl Stage {
             let mut applied = after.clone();
             if !held_back.is_empty() {
                 let applied = Arc::make_mut(&mut applied);
-                applied.components.retain(|name, _| !held_back.contains(name));
+                // Until then it shows what it showed, if it did.
+                for name in held_back {
+                    match before.get(&name).filter(|_| !failed.contains(&name)) {
+                        Some(shown) => drop(applied.components.insert(name, shown.clone())),
+                        None => drop(applied.components.remove(&name)),
+                    }
+                }
             }
             self.applied.insert(id, applied);
         }
@@ -905,7 +1121,9 @@ impl Stage {
         } else {
             0.0
         };
+        // Without light, colors as they were chosen.
         lighting.ambient_intensity = if unlit { 1.6 } else { usual.ambient_intensity };
+        lighting.ambient_saturation = if unlit { 0.0 } else { usual.ambient_saturation };
         let mut lights: Vec<Entity> = Vec::new();
         lights.extend(ctx.world.query::<(Entity, &d3::PointLight)>().iter().map(|(e, _)| e));
         lights.extend(ctx.world.query::<(Entity, &d3::SpotLight)>().iter().map(|(e, _)| e));
@@ -922,6 +1140,34 @@ impl Stage {
                 grid_3d(ctx, camera, look);
             }
             self.lines(camera, look);
+        }
+        let ctx = self.game.ctx();
+        ctx.views2d.clear();
+        ctx.scene3d.views.clear();
+        match look.inset {
+            Some(Inset {
+                rect,
+                eye: Eye::Flat { center, zoom },
+            }) => {
+                let mut eye = ctx.camera;
+                eye.rect = rect;
+                eye.zoom = zoom;
+                eye.look_at(center);
+                ctx.views2d.push(d2::View::new(eye).with_clear(look.background));
+            }
+            Some(Inset {
+                rect,
+                eye: Eye::Solid { position, turn, view },
+            }) => {
+                let mut eye = ctx.scene3d.camera;
+                eye.rect = rect;
+                (eye.position, eye.rotation, eye.fov_y) = (position, turn, view.to_radians());
+                eye.near = 0.05;
+                // As the game shows it: without the grid and other lines.
+                eye.debug_draw = Some(false);
+                ctx.scene3d.views.push(d3::View::new(eye));
+            }
+            None => {}
         }
         self.game.frame(std::mem::take(&mut self.passing));
         let view = self.game.view()?;
@@ -1177,9 +1423,31 @@ impl Drop for Stage {
     }
 }
 
+/// A second, small picture in the same one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Inset {
+    pub rect: ponko::camera::Viewport,
+    pub eye: Eye,
+}
+
+/// Where a camera of the game looks from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Eye {
+    /// The middle of the picture, and points per unit of the world.
+    Flat { center: Vec2, zoom: f32 },
+    Solid {
+        position: Vec3,
+        turn: Quat,
+        /// From top to bottom, in degrees.
+        view: f32,
+    },
+}
+
 /// How the views look, from the theme.
 #[derive(Clone, Copy, PartialEq)]
 pub struct Look {
+    /// What the game's camera sees when it starts, small in a corner.
+    pub inset: Option<Inset>,
     pub background: Color,
     pub options: Options,
     pub line: Color,
@@ -1255,19 +1523,41 @@ fn moved_only(before: &Arc<document::Entity>, now: &Arc<document::Entity>) -> bo
     Arc::ptr_eq(before, now) || (before.extra == now.extra && rest(before).eq(rest(now)))
 }
 
-/// A link to prefab `path`, with nothing different.
-fn link_to(path: &str) -> document::Entity {
-    let mut link = document::Entity::new(json!({}));
-    link.extra.insert("prefab".into(), path.into());
-    link
-}
-
 fn read_file(assets: Option<&Folder>, name: &str) -> Result<Vec<u8>, String> {
     let folder = assets.ok_or("no project is open")?;
-    folder.path(name).and_then(std::fs::read).map_err(|e| match e.kind() {
-        std::io::ErrorKind::NotFound => "the file is missing".to_string(),
-        _ => e.to_string(),
-    })
+    folder
+        .path(name)
+        .and_then(|path| live::read(&path))
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => "the file is missing".to_string(),
+            _ => e.to_string(),
+        })
+}
+
+/// Makes what something shows faint: it is only there for its place. What
+/// can't be seen of it isn't drawn either.
+fn fade(components: &mut prefabs::Components) {
+    const LEFT: f64 = 0.28;
+    components.retain(|name, _| !name.starts_with("Collider") && !name.starts_with("RigidBody"));
+    for (name, value) in components.iter_mut() {
+        if value.get("color").is_none() && matches!(name.as_str(), "Sprite" | "Model") {
+            value["color"] = json!({ "r": 1.0, "g": 1.0, "b": 1.0, "a": 1.0 });
+        }
+        if let Some(color) = value.get_mut("color").and_then(Value::as_object_mut)
+            && !name.contains("Light")
+        {
+            // A model stays solid, whatever its colour: dark, it is out of
+            // the way too.
+            let (parts, left): (&[&str], _) = match name.as_str() {
+                "Model" => (&["r", "g", "b"], 0.4),
+                _ => (&["a"], LEFT),
+            };
+            for part in parts {
+                let full = color.get(*part).and_then(Value::as_f64).unwrap_or(1.0);
+                color.insert((*part).into(), json!(full * left));
+            }
+        }
+    }
 }
 
 /// Something pink where a prefab is that can't be read.
@@ -1306,12 +1596,12 @@ fn pose(
     // still goes along with what it hangs off.
     let flat = match (flat, link("Attached"), own_2d) {
         (Some(on), Some(link), own) => Some(transform::hang_2d(&on, link, &own.unwrap_or_default())),
-        (on, _, Some(own)) => Some(on.or(root.0).map_or(own, |on| transform::under_2d(&on, &own))),
+        (on, _, Some(own)) => Some(on.or(root.0).map_or(own, |on| on.to_world(&own))),
         (_, _, None) => None,
     };
     let solid = match (solid, link("Attached3D"), own_3d) {
         (Some(on), Some(link), _) => Some(transform::hang_3d(&on, link)),
-        (on, _, Some(own)) => Some(on.or(root.1).map_or(own, |on| transform::under_3d(&on, &own))),
+        (on, _, Some(own)) => Some(on.or(root.1).map_or(own, |on| on.to_world(&own))),
         (_, _, None) => None,
     };
     at[i] = Some((flat, solid));

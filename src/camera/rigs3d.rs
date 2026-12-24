@@ -5,6 +5,8 @@
 use glam::{EulerRot, Quat, Vec2, Vec3};
 
 use super::damp::damp_moving;
+use crate::input::Input;
+use crate::input::look::Looked;
 use crate::three::Camera3D;
 
 /// The default lowest and highest pitch: a little short of straight down
@@ -45,6 +47,184 @@ fn clamp_range(v: f32, lo: f32, hi: f32) -> f32 {
         v.clamp(lo, hi)
     }
 }
+
+/// How fast a stick held at its edge turns a view, in radians per second:
+/// across, and up and down.
+const STICK_SPEED: Vec2 = Vec2::new(3.5, 2.5);
+/// A stick held at its edge for this long turns faster, to look behind.
+const BOOST_AFTER: f32 = 0.3;
+/// How long the speed takes to rise.
+const BOOST_RISE: f32 = 0.2;
+/// How much it rises.
+const BOOST: f32 = 0.5;
+
+/// What a rig remembers of the player's looking around: its state.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct LookState {
+    /// How long the stick has been held at its edge, in seconds.
+    pub at_edge: f32,
+    /// What is left of a kick to give back: yaw and pitch, in radians.
+    pub kicked: Vec2,
+    /// How fast it gives that back, in radians per second.
+    pub recover: Vec2,
+    /// How long ago the player last turned the view, in seconds.
+    pub still: f32,
+}
+
+impl LookState {
+    /// How much faster the stick turns over the next `dt` seconds.
+    fn boost(&mut self, edge: bool, dt: f32) -> f32 {
+        if !edge {
+            self.at_edge = 0.0;
+            return 1.0;
+        }
+        let middle = self.at_edge + dt / 2.0;
+        self.at_edge += dt;
+        1.0 + BOOST * ((middle - BOOST_AFTER) / BOOST_RISE).clamp(0.0, 1.0)
+    }
+
+    /// The player turned by `by`: against a kick, that is part of its way back.
+    fn turned(&mut self, by: Vec2) {
+        for i in 0..2 {
+            if by[i] * self.kicked[i] < 0.0 {
+                self.kicked[i] -= self.kicked[i].signum() * by[i].abs().min(self.kicked[i].abs());
+            }
+        }
+    }
+
+    /// What a kick gives back in `dt` seconds.
+    fn give_back(&mut self, dt: f32) -> Vec2 {
+        let most = self.recover.abs() * dt.max(0.0);
+        let back = self.kicked.clamp(-most, most);
+        self.kicked -= back;
+        -back
+    }
+}
+
+/// The looking around of a rig with a yaw and a pitch.
+macro_rules! looks {
+    ($rig:ident) => {
+        impl $rig {
+            /// Turns the view with whatever the player uses: the mouse, the
+            /// action `"look"` (or the right stick, without one), a finger
+            /// dragged over the screen, and the controller's gyro if the
+            /// player turned it on. Call it once a frame. This is all a game
+            /// needs:
+            ///
+            /// ```
+            /// # use ponko::prelude::*;
+            #[doc = concat!("use ponko::d3::", stringify!($rig), ";")]
+            /// # fn setup(ctx: &mut Ctx) {
+            /// ctx.input.capture_mouse(true); // once, in setup
+            /// # }
+            /// fn look(ctx: &mut Ctx) {
+            #[doc = concat!("    ctx.world.resource_mut::<", stringify!($rig), ">().look_input(&ctx.input);")]
+            /// }
+            /// ```
+            ///
+            /// The player's own speeds and inversion are in
+            /// [`Input::look`](crate::input::LookSettings), the rig's in
+            /// [`sensitivity`](Self::sensitivity) and
+            /// [`stick_speed`](Self::stick_speed). While a menu is open it
+            /// does nothing.
+            pub fn look_input(&mut self, input: &Input) {
+                self.look_by(input.looked(None));
+            }
+
+            /// [`look_input`](Self::look_input) with only the devices of
+            /// `player` (from 0), for a split screen.
+            ///
+            /// ```
+            /// # use ponko::prelude::*;
+            #[doc = concat!("# fn f(ctx: &mut Ctx, second: &mut ponko::d3::", stringify!($rig), ") {")]
+            /// second.look_input_for(&ctx.input, 1);
+            /// # }
+            /// ```
+            pub fn look_input_for(&mut self, input: &Input, player: usize) {
+                self.look_by(input.looked(Some(player)));
+            }
+
+            fn look_by(&mut self, l: Looked) {
+                let boost = self.look_state.boost(l.edge, l.dt);
+                self.turn(l.mouse * self.sensitivity + l.stick * self.stick_speed * boost * l.dt + l.gyro);
+            }
+
+            /// Turns by mouse motion `delta` (as
+            /// [`Input::mouse_motion`](crate::input::Input::mouse_motion):
+            /// right and down positive) times the
+            /// [`sensitivity`](Self::sensitivity). For games that read the
+            /// mouse their own way; a stick goes to
+            /// [`look_rate`](Self::look_rate), and
+            /// [`look_input`](Self::look_input) does both.
+            ///
+            /// ```
+            /// # use ponko::prelude::*;
+            #[doc = concat!("# fn f(ctx: &mut Ctx, rig: &mut ponko::d3::", stringify!($rig), ") {")]
+            /// rig.look(ctx.input.mouse_motion());
+            /// # }
+            /// ```
+            pub fn look(&mut self, delta: Vec2) {
+                self.turn(delta * self.sensitivity);
+            }
+
+            /// Turns for `dt` seconds at `rate` radians per second (right
+            /// and down positive): a stick, or keys.
+            ///
+            /// ```
+            #[doc = concat!("let mut rig = ponko::d3::", stringify!($rig), "::default();")]
+            /// rig.look_rate(ponko::prelude::vec2(2.0, 0.0), 0.5);
+            /// assert_eq!(rig.yaw, -1.0);
+            /// ```
+            pub fn look_rate(&mut self, rate: Vec2, dt: f32) {
+                self.turn(rate * dt);
+            }
+
+            /// Kicks the view up by `up` radians, as a shot does: half of it
+            /// comes back within `back_seconds`, the player brings back the
+            /// rest. What the player turns down meanwhile counts, so the
+            /// view doesn't end below where it began.
+            ///
+            /// ```
+            #[doc = concat!("let mut rig = ponko::d3::", stringify!($rig), "::default();")]
+            /// rig.kick(1.5f32.to_radians(), 0.2);
+            /// ```
+            pub fn kick(&mut self, up: f32, back_seconds: f32) {
+                self.kick_xy(Vec2::new(0.0, -up), back_seconds);
+            }
+
+            /// [`kick`](Self::kick) to any side: `by` is in radians, right
+            /// and down positive, as in [`look`](Self::look).
+            pub fn kick_xy(&mut self, by: Vec2, back_seconds: f32) {
+                let (before, still) = (Vec2::new(self.yaw, self.pitch), self.look_state.still);
+                self.turn(by);
+                let state = &mut self.look_state;
+                state.still = still; // that wasn't the player
+                state.kicked += (Vec2::new(self.yaw, self.pitch) - before) / 2.0;
+                state.recover = state.kicked / back_seconds.max(1e-3);
+            }
+
+            /// Turns by `by` radians, right and down positive.
+            fn turn(&mut self, by: Vec2) {
+                if by.is_finite() && by != Vec2::ZERO {
+                    self.look_state.still = 0.0;
+                    self.look_state.turned(-by);
+                    self.yaw -= by.x;
+                    self.pitch = clamp_range(self.pitch - by.y, self.min_pitch, self.max_pitch);
+                }
+            }
+
+            /// Gives back what a kick owes for `dt` seconds.
+            fn settle(&mut self, dt: f32) {
+                self.look_state.still += dt.max(0.0);
+                let back = self.look_state.give_back(dt);
+                self.yaw += back.x;
+                self.pitch = clamp_range(self.pitch + back.y, self.min_pitch, self.max_pitch);
+            }
+        }
+    };
+}
+looks!(FirstPersonCamera);
+looks!(ThirdPersonCamera);
 
 /// A camera circling a point: drag to turn around it, scroll to come
 /// closer, pan to move the point. For model viewers, strategy and
@@ -295,7 +475,7 @@ impl OrbitCamera {
 /// A first-person camera: mouse look with limits on looking up and down,
 /// at an eye position you give it every frame (the player's head).
 ///
-/// Turn it with [`look`](Self::look) (mouse motion), place it with
+/// Turn it with [`look_input`](Self::look_input), place it with
 /// [`update`](Self::update), and move the player along
 /// [`flat_forward`](Self::flat_forward) and
 /// [`flat_right`](Self::flat_right).
@@ -328,9 +508,12 @@ pub struct FirstPersonCamera {
     pub min_pitch: f32,
     /// The highest pitch. Default 1.5.
     pub max_pitch: f32,
-    /// Radians per unit of mouse motion, for [`look`](Self::look).
-    /// Default 0.0025.
+    /// Radians per unit of mouse motion. Default 0.0025. The player's own
+    /// setting multiplies it ([`LookSettings`](crate::input::LookSettings)).
     pub sensitivity: f32,
+    /// How fast a stick pushed to its edge turns the view, in radians per
+    /// second: across, and up and down. Default (3.5, 2.5).
+    pub stick_speed: Vec2,
     /// Half-life of the turning, in seconds (see
     /// [`damp`](crate::camera::damp)). Default 0: the view turns exactly
     /// with the mouse, as most players expect.
@@ -340,6 +523,8 @@ pub struct FirstPersonCamera {
     /// [`CameraTarget`](crate::camera::CameraTarget)). Default 1.6.
     /// [`update`](Self::update) takes the eye itself.
     pub height: f32,
+    /// State: the stick's and a kick's.
+    pub look_state: LookState,
     /// State: the yaw and pitch the camera is at now.
     pub current: Vec2,
     /// State: the yaw and pitch wanted at the last update.
@@ -356,6 +541,8 @@ impl Default for FirstPersonCamera {
             min_pitch: -PITCH_LIMIT,
             max_pitch: PITCH_LIMIT,
             sensitivity: 0.0025,
+            stick_speed: STICK_SPEED,
+            look_state: LookState::default(),
             smoothing: 0.0,
             height: 1.6,
             current: Vec2::ZERO,
@@ -366,23 +553,6 @@ impl Default for FirstPersonCamera {
 }
 
 impl FirstPersonCamera {
-    /// Turns by mouse motion `delta` (as
-    /// [`Input::mouse_motion`](crate::input::Input::mouse_motion): right
-    /// and down positive) times the [`sensitivity`](Self::sensitivity).
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx, eyes: &mut ponko::d3::FirstPersonCamera) {
-    /// eyes.look(ctx.input.mouse_motion());
-    /// # }
-    /// ```
-    pub fn look(&mut self, delta: Vec2) {
-        if delta.is_finite() {
-            self.yaw -= delta.x * self.sensitivity;
-            self.pitch = clamp_range(self.pitch - delta.y * self.sensitivity, self.min_pitch, self.max_pitch);
-        }
-    }
-
     /// Turns straight to the view on the next update, without
     /// [`smoothing`](Self::smoothing).
     ///
@@ -448,6 +618,7 @@ impl FirstPersonCamera {
     /// # }
     /// ```
     pub fn update(&mut self, camera: &mut Camera3D, eye: Vec3, dt: f32) {
+        self.settle(dt);
         self.pitch = clamp_range(self.pitch, self.min_pitch, self.max_pitch);
         let goal = Vec2::new(self.yaw, self.pitch);
         if !self.started || !self.current.is_finite() {
@@ -462,10 +633,136 @@ impl FirstPersonCamera {
     }
 }
 
+/// How a [`ThirdPersonCamera`] comes round behind its target by itself:
+/// its [`behind`](ThirdPersonCamera::behind). For a controller, a phone, a
+/// kart or a horse.
+///
+/// The default is for a character: gently, some time after the player last
+/// looked around, towards where it runs. A character that runs towards the
+/// camera keeps running towards it.
+///
+/// ```
+/// use ponko::d3::{Behind, ThirdPersonCamera};
+/// let mut rig = ThirdPersonCamera::default();
+/// rig.behind = Some(Behind::default());
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct Behind {
+    /// Half-life of the turn, in seconds. Default 0.6; a vehicle's 0.25.
+    pub half_life: f32,
+    /// How long after the player looked around it waits, in seconds.
+    /// Default 1.5; a vehicle's 1.
+    pub delay: f32,
+    /// How fast the target has to be, in world units per second along the
+    /// ground. Default 1; a vehicle's 2.
+    pub min_speed: f32,
+    /// It turns to where the target's front is (a vehicle) instead of to
+    /// where it moves. Backing up for a second at more than 3 units per
+    /// second it looks back. Default false.
+    pub front: bool,
+    /// The pitch it returns to, in radians. Default `None`: as the player
+    /// left it. A vehicle's -0.25.
+    pub pitch: Option<f32>,
+    /// How far ahead of the target it looks at [`top_speed`](Self::top_speed),
+    /// in world units, and less when slower. Default 0; a vehicle's 1.5.
+    pub lead: f32,
+    /// How much wider it sees at [`top_speed`](Self::top_speed), in radians,
+    /// and less when slower. Default 0; a vehicle's is 8 degrees.
+    pub fov_kick: f32,
+    /// The speed for [`lead`](Self::lead) and [`fov_kick`](Self::fov_kick),
+    /// in world units per second. Default 8; a vehicle's 30.
+    pub top_speed: f32,
+}
+
+impl Default for Behind {
+    fn default() -> Self {
+        Self {
+            half_life: 0.6,
+            delay: 1.5,
+            min_speed: 1.0,
+            front: false,
+            pitch: None,
+            lead: 0.0,
+            fov_kick: 0.0,
+            top_speed: 8.0,
+        }
+    }
+}
+
+impl Behind {
+    /// For cars, karts, boats and horses: sooner and faster, to where the
+    /// target's front is, a little ahead of it and wider at speed.
+    ///
+    /// ```
+    /// use ponko::d3::{Behind, ThirdPersonCamera};
+    /// let mut rig = ThirdPersonCamera::default();
+    /// (rig.behind, rig.distance) = (Some(Behind::vehicle()), 7.0);
+    /// ```
+    #[must_use]
+    pub fn vehicle() -> Self {
+        Self {
+            half_life: 0.25,
+            delay: 1.0,
+            min_speed: 2.0,
+            front: true,
+            pitch: Some(-0.25),
+            lead: 1.5,
+            fov_kick: 8f32.to_radians(),
+            top_speed: 30.0,
+        }
+    }
+}
+
+/// What a [`ThirdPersonCamera`] remembers of coming round: its state.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct BehindState {
+    /// How long a vehicle has been backing up, in seconds.
+    pub backing: f32,
+    /// The yaw it turned to at the last update; NaN: it didn't.
+    pub last_yaw: f32,
+    /// How far ahead of the target it looks now.
+    pub lead: Vec3,
+    /// How much wider the view is for the speed, in radians.
+    pub wider: f32,
+    /// The camera's field of view it left at the last update.
+    pub fov: f32,
+    /// Where the target was then.
+    pub last_target: Vec3,
+}
+
+/// The target is somewhere else when it is this much farther on at once.
+const JUMP: f32 = 20.0;
+/// A character that runs this close to the direction of the camera doesn't
+/// turn it: 40 degrees.
+const TOWARDS: f32 = 0.698;
+/// Up to here it turns with all its strength; from here to there with less
+/// and less.
+const AHEAD: f32 = std::f32::consts::FRAC_PI_4;
+/// Backing up faster than this for this long, a vehicle looks back.
+const BACKING_SPEED: f32 = 3.0;
+const BACKING_TIME: f32 = 1.0;
+/// Half-life of the lead and the wider view, in seconds.
+const SPEED_SMOOTHING: f32 = 0.25;
+
+/// `angle` as one from -pi to pi.
+fn wrap(angle: f32) -> f32 {
+    use std::f32::consts::{PI, TAU};
+    (angle + PI).rem_euclid(TAU) - PI
+}
+
+/// The yaw that looks along `v` on the ground.
+fn yaw_of(v: Vec3) -> f32 {
+    (-v.x).atan2(-v.z)
+}
+
 /// A third-person camera behind a character: it orbits a pivot above the
-/// character's position (turned by [`look`](Self::look)), follows it
+/// character's position (turned by [`look_input`](Self::look_input)), follows it
 /// smoothly, and comes in closer when a wall is between the camera and the
 /// character, so the character stays in view.
+///
+/// With [`behind`](Self::behind) it comes round behind the character by
+/// itself.
 ///
 /// Every frame, after the character moved, call
 /// [`update`](Self::update) (no collision),
@@ -516,9 +813,16 @@ pub struct ThirdPersonCamera {
     pub min_pitch: f32,
     /// The highest pitch. Default 0.8.
     pub max_pitch: f32,
-    /// Radians per unit of mouse motion, for [`look`](Self::look).
-    /// Default 0.0025.
+    /// Radians per unit of mouse motion. Default 0.0025. The player's own
+    /// setting multiplies it ([`LookSettings`](crate::input::LookSettings)).
     pub sensitivity: f32,
+    /// How fast a stick pushed to its edge turns the view, in radians per
+    /// second: across, and up and down. Default (3.5, 2.5).
+    pub stick_speed: Vec2,
+    /// Comes round behind the target by itself while it moves, for
+    /// [`follow`](Self::follow) and a rig the engine updates. Default
+    /// `None`: only the player turns it.
+    pub behind: Option<Behind>,
     /// Half-life of following the target, in seconds (see
     /// [`damp`](crate::camera::damp)). 0 sticks to it. Default 0.05.
     pub follow_smoothing: f32,
@@ -539,6 +843,10 @@ pub struct ThirdPersonCamera {
     /// past behind the hero doesn't move the picture.
     #[cfg(feature = "physics3d")]
     pub stopped_by_bodies: bool,
+    /// State: the stick's and a kick's.
+    pub look_state: LookState,
+    /// State: of coming round.
+    pub behind_state: BehindState,
     /// State: the pivot the camera turns around now.
     pub current_pivot: Vec3,
     /// State: how far from the pivot the camera is now (less than
@@ -564,6 +872,10 @@ impl Default for ThirdPersonCamera {
             min_pitch: -1.2,
             max_pitch: 0.8,
             sensitivity: 0.0025,
+            stick_speed: STICK_SPEED,
+            look_state: LookState::default(),
+            behind: None,
+            behind_state: BehindState::default(),
             follow_smoothing: 0.05,
             collision_radius: 0.2,
             recover_smoothing: 0.2,
@@ -586,26 +898,12 @@ impl ThirdPersonCamera {
     pub(crate) fn shift_origin(&mut self, delta: Vec3) {
         self.current_pivot -= delta;
         self.last_pivot -= delta;
+        self.behind_state.last_target -= delta;
     }
 
-    /// Turns by mouse motion `delta` (right and down positive) times the
-    /// [`sensitivity`](Self::sensitivity).
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx, rig: &mut ponko::d3::ThirdPersonCamera) {
-    /// rig.look(ctx.input.mouse_motion());
-    /// # }
-    /// ```
-    pub fn look(&mut self, delta: Vec2) {
-        if delta.is_finite() {
-            self.yaw -= delta.x * self.sensitivity;
-            self.pitch = clamp_range(self.pitch - delta.y * self.sensitivity, self.min_pitch, self.max_pitch);
-        }
-    }
-
-    /// Jumps behind the target on the next update, without following
-    /// smoothly (a respawn, a cut).
+    /// Goes to the target on the next update at once, instead of following
+    /// smoothly (a respawn, a cut). It looks the same way as before;
+    /// [`face`](Self::face) turns it as well.
     ///
     /// ```
     /// let mut rig = ponko::d3::ThirdPersonCamera::default();
@@ -751,6 +1049,7 @@ impl ThirdPersonCamera {
         dt: f32,
         mut obstacle: impl FnMut(Vec3, Vec3, f32) -> Option<f32>,
     ) {
+        self.settle(dt);
         self.pitch = clamp_range(self.pitch, self.min_pitch, self.max_pitch);
         let want_pivot = target + Vec3::Y * self.height;
         let first = !self.started || !self.current_pivot.is_finite() || !self.current_distance.is_finite();
@@ -789,6 +1088,129 @@ impl ThirdPersonCamera {
         self.started = true;
         camera.rotation = rotation;
         camera.position = pivot + back * self.current_distance;
+    }
+
+    /// Looks along `yaw` now, from right behind the target: after a door, a
+    /// respawn.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// let mut rig = ponko::d3::ThirdPersonCamera::default();
+    /// rig.face(std::f32::consts::PI);
+    /// assert!(rig.flat_forward().abs_diff_eq(Vec3::Z, 1e-6));
+    /// ```
+    pub fn face(&mut self, yaw: f32) {
+        self.yaw = yaw;
+        self.behind_state.backing = 0.0;
+        self.snap();
+    }
+
+    /// [`update`](Self::update) for a target that moves at `velocity`, and
+    /// comes round [`behind`](Self::behind) it. A target that is suddenly
+    /// more than 20 units away is cut to.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx, rig: &mut ponko::d3::ThirdPersonCamera, car: &ponko::d3::Transform, velocity: Vec3) {
+    /// rig.follow(&mut ctx.scene3d.camera, car, velocity, ctx.time.frame_dt());
+    /// # }
+    /// ```
+    pub fn follow(&mut self, camera: &mut Camera3D, target: &crate::d3::Transform, velocity: Vec3, dt: f32) {
+        self.follow_with(camera, target, velocity, dt, |_, _, _| None);
+    }
+
+    /// [`follow`](Self::follow), kept out of walls as
+    /// [`update_with`](Self::update_with) does it.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx, rig: &mut ponko::d3::ThirdPersonCamera, car: &ponko::d3::Transform, velocity: Vec3) {
+    /// let ceiling = |from: Vec3, dir: Vec3, max: f32| Some((4.0 - from.y) / dir.y).filter(|d| (0.0..max).contains(d));
+    /// rig.follow_with(&mut ctx.scene3d.camera, car, velocity, ctx.time.frame_dt(), ceiling);
+    /// # }
+    /// ```
+    pub fn follow_with(
+        &mut self,
+        camera: &mut Camera3D,
+        target: &crate::d3::Transform,
+        velocity: Vec3,
+        dt: f32,
+        obstacle: impl FnMut(Vec3, Vec3, f32) -> Option<f32>,
+    ) {
+        let at = target.position;
+        let jumped = self.started && at.distance(self.behind_state.last_target) > JUMP;
+        if jumped {
+            self.snap();
+        }
+        self.behind_state.last_target = at;
+        let flat = velocity.with_y(0.0);
+        let flat = if jumped || !flat.is_finite() { Vec3::ZERO } else { flat };
+        let behind = self.behind;
+        if let Some(b) = behind {
+            self.come_round(b, target.forward(), flat, dt);
+        }
+        let (ahead, wider) = behind.map_or((Vec3::ZERO, 0.0), |b| {
+            let part = (flat.length() / b.top_speed.max(1e-3)).min(1.0);
+            (flat.normalize_or_zero() * b.lead * part, b.fov_kick * part)
+        });
+        let first = !self.started;
+        let state = &mut self.behind_state;
+        let half_life = if first { 0.0 } else { SPEED_SMOOTHING };
+        state.lead = super::damp::damp(state.lead, ahead, half_life, dt);
+        // The game's own field of view, also when it changed it since.
+        let own = if camera.fov_y == state.fov {
+            state.fov - state.wider
+        } else {
+            camera.fov_y
+        };
+        state.wider = super::damp::damp(state.wider, wider, half_life, dt);
+        camera.fov_y = own + state.wider;
+        state.fov = camera.fov_y;
+        let ahead = state.lead;
+        self.update_with(camera, at + ahead, dt, obstacle);
+    }
+
+    /// Turns towards where `b` wants it by `dt` seconds, for a target that
+    /// faces `front` and moves at `flat` along the ground.
+    fn come_round(&mut self, b: Behind, front: Vec3, flat: Vec3, dt: f32) {
+        let last = std::mem::replace(&mut self.behind_state.last_yaw, f32::NAN);
+        let forward = flat.dot(front.with_y(0.0).normalize_or_zero());
+        let backing = &mut self.behind_state.backing;
+        if forward < -BACKING_SPEED {
+            *backing += dt.max(0.0);
+        } else if forward > -0.5 {
+            *backing = 0.0;
+        }
+        let looks_back = *backing >= BACKING_TIME;
+        if self.look_state.still < b.delay || flat.length() < b.min_speed || dt.is_nan() || dt <= 0.0 {
+            return;
+        }
+        let (want, strength) = if b.front {
+            (yaw_of(if looks_back { -front } else { front }), 1.0)
+        } else {
+            // "Back" is towards the camera, wherever that is: turning to it
+            // would never end. So the more it runs that way, the less.
+            let want = yaw_of(flat);
+            let off = wrap(want - self.yaw).abs();
+            let most = std::f32::consts::PI - TOWARDS;
+            (want, ((most - off) / (most - AHEAD)).clamp(0.0, 1.0))
+        };
+        if strength <= 0.0 {
+            return;
+        }
+        let goal = self.yaw + wrap(want - self.yaw);
+        // It turned to `last` a frame ago: the way from there to here is
+        // smoothed as the way it is, the same at every frame rate.
+        let from = if last.is_finite() {
+            goal - wrap(want - last)
+        } else {
+            goal
+        };
+        self.yaw = damp_moving(self.yaw, from, goal, b.half_life / strength, dt);
+        self.behind_state.last_yaw = want;
+        if let Some(pitch) = b.pitch {
+            self.pitch = super::damp::damp(self.pitch, pitch, b.half_life, dt);
+        }
     }
 
     /// [`update`](Self::update), keeping the camera out of the 3D physics

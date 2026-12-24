@@ -143,11 +143,13 @@ shown! { c, v;
     #[cfg(feature = "3d")]
     haze: f32 { c.scene3d.sky.haze } { c.scene3d.sky.haze = v }
     #[cfg(feature = "3d")]
-    sun_size: f32 { c.scene3d.sky.sun_size } { c.scene3d.sky.sun_size = v }
+    sun_size_degrees: f32 { c.scene3d.sky.sun_size_degrees } { c.scene3d.sky.sun_size_degrees = v }
     #[cfg(feature = "3d")]
     stars: f32 { c.scene3d.sky.stars } { c.scene3d.sky.stars = v }
     #[cfg(feature = "3d")]
     night_light: Color { c.scene3d.sky.night_light } { c.scene3d.sky.night_light = v }
+    #[cfg(feature = "3d")]
+    land: Color { c.scene3d.sky.land_color } { c.scene3d.sky.land_color = v }
     #[cfg(feature = "3d")]
     above: Color { c.scene3d.sky.sky_color } { c.scene3d.sky.sky_color = v }
     #[cfg(feature = "3d")]
@@ -547,9 +549,10 @@ impl Shown {
 
         set(&mut self.sky_light, sky.light);
         set(&mut self.haze, sky.haze);
-        set(&mut self.sun_size, sky.sun_size);
+        set(&mut self.sun_size_degrees, sky.sun_size_degrees);
         set(&mut self.stars, sky.stars);
         set(&mut self.night_light, sky.night_light);
+        set(&mut self.land, sky.land);
         set(&mut self.above, sky.above);
         set(&mut self.below, sky.below);
         if sky.around.is_some() {

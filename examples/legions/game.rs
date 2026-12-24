@@ -36,7 +36,6 @@ use std::path::{Path, PathBuf};
 pub const DEFAULT_UNITS: usize = 100_000;
 /// The map unless told otherwise.
 pub const SEED: u64 = 1;
-pub const APP_ID: &str = "dev.ponko.legions";
 pub const WINDOW: Vec2 = vec2(1280.0, 720.0);
 
 /// World units per nav cell.
@@ -476,9 +475,8 @@ pub fn world_hash(world: &World) -> u64 {
 
 /// The game in a window: rules, controls and view.
 pub fn build(units: usize, seed: u64) -> Game {
-    Game::new("Legions", WINDOW.x as u32, WINDOW.y as u32)
+    Game::from_project(ponko::project!("assets/legions/project.json"))
         .seed(seed)
-        .app_id(APP_ID)
         .plugin(Legions { units, art: true })
         .plugin(Controls)
         .plugin(View)

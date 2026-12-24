@@ -62,8 +62,13 @@ pub enum BodyKind {
     Dynamic,
     /// Never moves (walls, ground).
     Fixed,
-    /// Moved only by you (through its transform or velocity); pushes
-    /// dynamic bodies but isn't pushed back (platforms, doors).
+    /// Moved only by you (platforms, lifts, doors); pushes and carries
+    /// dynamic bodies but isn't pushed back.
+    ///
+    /// Set its transform to where it should be after the next step, or its
+    /// velocity. Both move it there, with the speed that takes. Put further
+    /// away than 64 pixels in 2D or 2 meters in 3D in one step, or turned by
+    /// more than a quarter turn, it jumps there and carries nothing.
     Kinematic,
 }
 

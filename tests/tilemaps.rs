@@ -435,6 +435,124 @@ fn objects_of_a_class_spawn_as_its_prefab_with_their_level_object() {
     assert!(coins.contains(&(vec2(48.0, 40.0), 10)));
 }
 
+/// A Tiled map with `attributes`, `tileset`'s own, and `layer` in it.
+fn odd_map(attributes: &str, tileset: &str, layer: &str) -> String {
+    format!(
+        r#"<map orientation="orthogonal" width="2" height="1" {attributes}>
+        <tileset firstgid="1" name="t" tilewidth="16" tileheight="16" {tileset}>
+        <image source="things.png" width="32" height="16"/></tileset>{layer}</map>"#
+    )
+}
+
+#[test]
+fn tiled_maps_with_odd_sizes_are_errors_that_name_the_file() {
+    let good = r#"tilewidth="16" tileheight="16""#;
+    let set = r#"tilecount="2" columns="2""#;
+    let layer =
+        |size: &str, csv: &str| format!(r#"<layer name="Ground" {size}><data encoding="csv">{csv}</data></layer>"#);
+    let chunks = |chunks: &str| {
+        format!(r#"<layer name="Ground" width="2" height="1"><data encoding="csv">{chunks}</data></layer>"#)
+    };
+    let maps = [
+        (
+            "no layer width",
+            odd_map(good, set, &layer(r#"width="0" height="1""#, "1,2")),
+        ),
+        (
+            "no layer height",
+            odd_map(good, set, &layer(r#"width="2" height="0""#, "1,2")),
+        ),
+        (
+            "a tile too few",
+            odd_map(good, set, &layer(r#"width="2" height="1""#, "1")),
+        ),
+        (
+            "a tile too many",
+            odd_map(good, set, &layer(r#"width="2" height="1""#, "1,2,1")),
+        ),
+        (
+            "no number",
+            odd_map(good, set, &layer(r#"width="nan" height="1""#, "1,2")),
+        ),
+        (
+            "a huge layer",
+            odd_map(good, set, &layer(r#"width="1e30" height="1""#, "1,2")),
+        ),
+        (
+            "no chunk width",
+            odd_map(
+                good,
+                set,
+                &chunks(r#"<chunk x="0" y="0" width="0" height="1">1,2</chunk>"#),
+            ),
+        ),
+        (
+            "chunks far apart",
+            odd_map(
+                good,
+                set,
+                &chunks(
+                    r#"<chunk x="-4000000000" y="0" width="1" height="1">1</chunk><chunk x="294967296" y="0" width="1" height="1">1</chunk>"#,
+                ),
+            ),
+        ),
+        ("no tile size", odd_map(r#"tilewidth="0" tileheight="16""#, set, "")),
+        (
+            "an endless tile size",
+            odd_map(r#"tilewidth="inf" tileheight="16""#, set, ""),
+        ),
+        (
+            "endless groups",
+            odd_map(good, set, &("<group>".repeat(500_000) + &"</group>".repeat(500_000))),
+        ),
+        (
+            "a huge tileset",
+            odd_map(good, r#"tilecount="4000000000" columns="4000000000""#, ""),
+        ),
+    ];
+    Game::new("levels", 1, 1).run_headless_with(0, move |ctx| {
+        for (what, map) in maps {
+            ctx.assets.add_source(MemorySource::new(what).with("odd.tmx", map));
+            let error = ctx.assets.load_level("odd.tmx", &LevelOptions::default());
+            let error = error.expect_err(what).to_string();
+            assert!(error.contains("odd.tmx"), "{what}: {error}");
+        }
+    });
+}
+
+#[test]
+fn odd_numbers_in_tilesets_and_objects_dont_stop_a_level() {
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::new(32, 16)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    let map = odd_map(
+        r#"tilewidth="16" tileheight="16""#,
+        r#"tilecount="2" columns="2" margin="4294967295" spacing="4294967295""#,
+        r#"<layer name="Ground" width="2" height="1"><data encoding="csv">1,2</data></layer>
+        <objectgroup name="collision">
+        <object id="1" x="nan" y="0" width="-inf" height="16"/>
+        <object id="2" gid="1" x="0" y="0" width="-16" height="1e40" rotation="nan"/>
+        <object id="3" x="0" y="0"><polygon points="0,0 nan,8 8,8"/></object></objectgroup>"#,
+    );
+    let mut world = Game::new("levels", 1, 1).run_headless_with(3, move |ctx| {
+        if ctx.world.query::<&TileMap>().iter().count() > 0 {
+            return;
+        }
+        ctx.assets.add_source(
+            MemorySource::new("maps")
+                .with("things.png", png.get_ref().clone())
+                .with("odd.tmx", map.clone()),
+        );
+        ctx.spawn_level("odd.tmx", Vec2::ZERO).unwrap();
+    });
+    let places: Vec<Vec2> = (world.query::<(&LevelObject, &Transform2D)>().iter())
+        .map(|(_, t)| t.position)
+        .collect();
+    assert_eq!(places.len(), 3);
+    assert!(places.iter().all(|p| p.is_finite()), "{places:?}");
+}
+
 #[test]
 fn a_placed_tile_brings_its_class_and_properties_to_the_object() {
     let tileset = r#"<tileset name="things" tilewidth="16" tileheight="16" tilecount="2" columns="2">

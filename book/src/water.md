@@ -60,9 +60,21 @@ A `WaterDesc` is plain data. Its presets:
 
 Spawn one with `Water::spawn(ctx, desc)` (`try_spawn` returns the error
 when the GPU can't make its textures) and add `WaterPlugin` to the game.
+`Water::new(desc)` is the component alone, for a bundle of your own; the
+plugin makes what it's drawn with on the next frame.
+
 `despawn_water(ctx, entity)` frees everything it made. So does the plugin,
 on the next frame, for water that left the world any other way: with
-`load_scene`, or a plain despawn. To change the
+`load_scene`, or a plain despawn.
+
+Water is saved with the world: its settings, glint, waves and current. Its
+place, waves and current are in the world hash too, its look isn't. What it's
+drawn with is made from those. The surface is a
+[derived entity](ecs.md#derived-entities) that the plugin keeps, so
+`Water::material()` and `Water::mesh()` give `None` until the plugin has drawn
+the water once, and a peer that joins a session gets the same sea.
+
+To change the
 quality or the reflection of running water, call
 `rebuild_water(ctx, entity, quality, reflection)`: it keeps the entity
 (see [Changing running water](#changing-running-water)); the example does
@@ -135,14 +147,14 @@ With one setting for the whole day, a glint that looks right at noon
 burns a tall, narrow column into the sea at sunrise and sunset: at a
 grazing angle the same tight highlight stretches towards the horizon.
 `WaterGlint::with_low_sun(LowSunGlint)` makes the glint follow the sun:
-below `elevation` degrees above the horizon it eases, smoothly, towards
+below `elevation_degrees` above the horizon it eases, smoothly, towards
 the low sun's `strength` and `sharpness`, reaching them with the sun on
 the horizon. Above that elevation the glint is exactly its own, so the
 setting changes nothing at midday. It is off by default.
 
 | `LowSunGlint` field | Default | What it does |
 |---|---|---|
-| `elevation` | `15.0` | the sun's height in degrees below which the glint starts to change (0: never) |
+| `elevation_degrees` | `15.0` | the sun's height in degrees below which the glint starts to change (0: never) |
 | `strength` | `0.6` | the glint's strength with the sun on the horizon |
 | `sharpness` | `60.0` | its sharpness there: about three times as wide as the default glint, and with the strength a seventeenth as bright at its peak |
 
@@ -158,7 +170,7 @@ glint (left) and `WaterGlint::default().with_low_sun(LowSunGlint::default())`
 # use ponko::prelude::*;
 # use ponko::water::{LowSunGlint, Water, WaterDesc, WaterGlint};
 # Game::new("sea", 320, 180).run_headless_with(0, |ctx| {
-let dusk = WaterGlint::default().with_low_sun(LowSunGlint::default().with_elevation(12.0));
+let dusk = WaterGlint::default().with_low_sun(LowSunGlint::default().with_elevation_degrees(12.0));
 let sea = Water::spawn_with_glint(ctx, WaterDesc::sea(0.0, vec2(-0.8, 0.5), 1.2), dusk);
 # assert_eq!(ctx.world.get::<Water>(sea).unwrap().glint(), dusk);
 # });

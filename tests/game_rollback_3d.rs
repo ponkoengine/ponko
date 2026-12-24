@@ -3,17 +3,21 @@
 //! one stretch where a peer's packets are held back long enough to force a
 //! rollback of several ticks. The peers compare world hashes every tick (no
 //! desync), and both end on the world an offline run with the same inputs
-//! has at that tick.
+//! has at that tick. Each peer also streams ground of its own around its own
+//! camera, draws a sea and plays effects, which the offline run's world has no
+//! part of.
 #![cfg(feature = "physics3d")]
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-use ponko::d3::{Collider, RigidBody, Transform};
+use ponko::d3::{Collider, ColliderFocus, ParticleSettings, RigidBody, Transform};
 use ponko::net::GameRollback;
 use ponko::prelude::*;
 use ponko::reflect::world_hash;
+use ponko::terrain::{LargeTerrain, LargeTerrainColliders, LargeTerrainDesc, TerrainRegion};
+use ponko::water::{Buoyancy, Water, WaterDesc, WaterPlugin};
 use serde::{Deserialize, Serialize};
 
 /// A copy of the body's position, so world hashes see the physics.
@@ -29,6 +33,10 @@ struct Pad {
     z: i8,
     jump: bool,
 }
+
+/// Comes and goes, so ids are freed and given out in rollbacks.
+#[derive(Component, Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
+struct Shot(u32);
 
 const DELAY: u32 = 2;
 const ACTIVE: u64 = 100;
@@ -78,6 +86,18 @@ fn setup(ctx: &mut Ctx) {
             Collider::sphere(0.5),
         ));
     }
+    // A box that rides the waves of a sea beside the floor.
+    let mut sea = WaterDesc::sea(0.0, vec2(3.0, 1.0), 1.0);
+    sea.level = -1.0;
+    Water::spawn(ctx, sea);
+    let at = vec3(60.0, 0.0, 0.0);
+    ctx.world.spawn((
+        Pos(at),
+        Transform::at(at),
+        RigidBody::dynamic(),
+        Collider::cuboid(Vec3::ONE).density(400.0),
+        Buoyancy::cuboid(Vec3::ONE),
+    ));
     // A pile of boxes the players run into.
     for i in 0..18 {
         let at = vec3((i % 3) as f32 * 0.7 - 0.7, 0.5 + (i / 3) as f32 * 1.05, 3.0);
@@ -106,6 +126,65 @@ fn steer(ctx: &mut Ctx) {
     }
 }
 
+fn shoot(ctx: &mut Ctx) {
+    let mut done = Vec::new();
+    ctx.world.query::<(Entity, &mut Shot)>().for_each(|(e, shot)| {
+        shot.0 += 1;
+        if shot.0 > 7 {
+            done.push(e);
+        }
+    });
+    for e in done {
+        ctx.world.despawn(e);
+    }
+    for pad in inputs(ctx) {
+        for _ in 0..pad.x.max(0) {
+            ctx.world.spawn((Shot(0), Transform::default()));
+        }
+    }
+}
+
+/// Ground that streams around a camera of this peer's own, which flies on
+/// every frame. Its solid tiles are far from the simulation's things.
+fn stream(terrain: &mut Option<LargeTerrain>, ctx: &mut Ctx, me: usize, frame: u64) {
+    let terrain = terrain.get_or_insert_with(|| {
+        let desc = LargeTerrainDesc::new(vec2(5_000.0, 5_000.0), 8_000.0, 5).with_max_uploads(8);
+        let hills = |region: &TerrainRegion, out: &mut [f32]| {
+            let n = region.count();
+            for (k, h) in out.iter_mut().enumerate() {
+                let p = region.point(k % n, k / n);
+                *h = ((p.x * 0.01).sin() + (p.y * 0.013).cos()) * 40.0;
+            }
+        };
+        LargeTerrain::new(desc, ctx.gfx.default_material(), hills).with_colliders(LargeTerrainColliders::default())
+    });
+    let along = 6_000.0 + frame as f32 * 30.0;
+    let camera = [vec3(along, 50.0, 6_000.0), vec3(8_000.0, 90.0, along)][me];
+    ctx.scene3d.camera.position = camera;
+    // What the ground is solid around is this peer's own too.
+    let mut focus = None;
+    ctx.world
+        .query::<(Entity, &mut Transform, &ColliderFocus)>()
+        .for_each(|(e, at, _)| {
+            at.position = camera;
+            focus = Some(e);
+        });
+    if focus.is_none() {
+        ctx.world
+            .spawn_derived((Transform::at(camera), ColliderFocus::new(600.0, 800.0)));
+    }
+    // Its tiles are built on other threads: wait, so that some come and go
+    // every few frames however fast this runs.
+    for _ in 0..30_000 {
+        terrain.update_from(ctx, camera);
+        if terrain.is_settled() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    panic!("the ground didn't settle");
+}
+
 fn follow(ctx: &mut Ctx) {
     ctx.world
         .query::<(&mut Pos, &Transform)>()
@@ -116,7 +195,9 @@ fn game(name: &str) -> Game {
     Game::new(name, 1, 1)
         .headless_frames(true)
         .physics3d(vec3(0.0, -9.81, 0.0))
+        .plugin(WaterPlugin)
         .sim_system(steer)
+        .sim_system(shoot)
         .sim_system(follow)
 }
 
@@ -175,18 +256,31 @@ struct Peer {
     rollbacks: u64,
     deepest: u32,
     desync: bool,
+    /// How many tiles of ground came or went.
+    ground: usize,
 }
 
 fn peer(me: usize, wire: Arc<Wire>) -> Peer {
     let confirmed = Arc::new(Mutex::new(BTreeMap::new()));
     let seen = Arc::clone(&confirmed);
     let result = Arc::new(Mutex::new(((0, 0), None, 0, 0, false)));
+    let ground = Arc::new(Mutex::new(0));
+    let (streamed, mut tiles, mut terrain) = (Arc::clone(&ground), Vec::new(), None);
     let out = Arc::clone(&result);
     let mut frame = 0u64;
     let mut seq = 0u64;
     let mut rng = Rng::new(40 + me as u64);
     game("peer")
         .system(move |ctx: &mut Ctx| {
+            stream(&mut terrain, ctx, me, frame);
+            // Dust that only this peer sees.
+            if frame % 7 == me as u64 {
+                let dust = ParticleSettings::default().with_rate(0.0).with_burst(3);
+                ctx.play_effect(&dust, vec3(0.0, 5.0, 0.0));
+            }
+            let before = std::mem::take(&mut tiles);
+            tiles.extend(ctx.world.query::<Entity>().iter().filter(|e| e.is_derived()));
+            *streamed.lock().unwrap() += tiles.iter().filter(|t| !before.contains(t)).count();
             let tick = ctx.time.sim_tick();
             let hash = world_hash(&ctx.world);
             let rb = ctx.net.rollback::<Pad>().expect("the session runs");
@@ -249,6 +343,7 @@ fn peer(me: usize, wire: Arc<Wire>) -> Peer {
         rollbacks,
         deepest,
         desync,
+        ground: *ground.lock().unwrap(),
     }
 }
 
@@ -273,6 +368,7 @@ fn two_peers_with_3d_physics_and_late_reordered_inputs_end_in_the_same_world() {
     for (i, peer) in peers.iter().enumerate() {
         assert!(!peer.desync, "peer {i}: the world hashes of every confirmed tick agree");
         assert!(peer.rollbacks > 0, "peer {i} rolled back");
+        assert!(peer.ground > 50, "peer {i}: ground came and went ({})", peer.ground);
         assert!(
             peer.confirmed_frame.is_some_and(|c| c > ACTIVE + u64::from(DELAY)),
             "peer {i}: every input that changed is in by the end"

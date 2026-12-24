@@ -7,7 +7,7 @@
 
 - `cargo test`: the headless tests in `tests/game.rs`. Run them after every change.
 - `cargo run` opens the window; `HEADLESS=1 cargo run` runs 600 ticks without one (`TICKS` sets how many).
-- `ponko package` builds the download players get (release build, assets, licenses, the host OS's archive) and starts it once headless; `[package.metadata.ponko]` in Cargo.toml says what goes in.
+- `ponko package` builds the download players get (release build, assets, licenses, the host OS's archive) and starts it once headless; `"package"` in `assets/project.json` can say what goes in.
 - Never open a window in tests: use `run_headless(ticks)`, which needs no
   window or GPU.
 
@@ -17,6 +17,8 @@
   hold the game logic and read no input directly, so tests and agents can
   drive them headless.
 - `src/main.rs`: starts it.
+- `assets/project.json`: title, window, gravity and the first level; the guide
+  has every key: <https://ponko.dev/guide/project.html>.
 - `assets/levels/main.json`: the level the game starts with, made in the
   editor (`ponko editor`): its entities and their components.
 - `assets/`: files the game loads by name (`settings.json` holds the numbers

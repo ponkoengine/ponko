@@ -18,15 +18,8 @@ targets = ["x86_64-unknown-linux-gnu"]
 rustdoc-args = ["--cfg", "docsrs"]
 
 # What `ponko package` puts in the server's package (the container recipe,
-# `Dockerfile` here and the guide's "Dedicated servers" chapter).
-[package.metadata.ponko]
-name = "ponko-lobby"
-id = "dev.ponko.lobby"
-files = [
-    { from = "../../LICENSE-MIT", to = "LICENSE-MIT" },
-    { from = "../../LICENSE-APACHE", to = "LICENSE-APACHE" },
-    { from = "../../NOTICE", to = "NOTICE" },
-]
+# `Dockerfile` here and the guide's "Dedicated servers" chapter) is in
+# assets/project.json.
 
 [[bin]]
 name = "ponko-lobby"

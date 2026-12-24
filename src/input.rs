@@ -42,6 +42,7 @@ pub(crate) mod glyphs;
 pub(crate) mod ime;
 pub(crate) mod joystick;
 pub(crate) mod key_labels;
+pub(crate) mod look;
 pub(crate) mod since;
 pub use backend::{DeviceKey, FakeGamepads, GamepadBackend, GamepadEvents};
 pub use controller::{
@@ -55,6 +56,7 @@ pub use joystick::{
     MAX_JOYSTICK_AXES, MAX_JOYSTICK_BUTTONS, MAX_JOYSTICK_HATS, MAX_JOYSTICKS, PeriodicForce, Vibration, hat_from_bits,
 };
 pub use key_labels::KeyLabels;
+pub use look::LookSettings;
 pub(crate) mod touch;
 mod touch_desktop;
 mod ui_seen;
@@ -610,6 +612,8 @@ pub struct Input {
     pub(super) keys: ButtonStates<{ Key::COUNT }>,
     pub(super) mouse: ButtonStates<{ MouseButton::COUNT }>,
     mouse_pos: Vec2,
+    /// The mouse is over the window.
+    pointer_inside: bool,
     moved: Since<Moved>,
     typed_text: Since<String>,
     /// Which kind of system reads now: what the queries answer with.
@@ -622,10 +626,13 @@ pub struct Input {
     /// Connected pads, sorted by slot.
     connected: Vec<Gamepad>,
     pub(crate) actions: crate::actions::ActionMap,
-    /// The cursor is hidden and held in the window (`set_cursor_locked`).
-    cursor_locked: bool,
-    /// `cursor_locked` changed since the window last applied it.
-    pub(crate) cursor_lock_changed: bool,
+    /// How the player likes to look around, for the camera rigs'
+    /// `look_input`: speeds and inversion, for an options page.
+    pub look: LookSettings,
+    /// Who has the mouse ([`capture_mouse`](Self::capture_mouse)).
+    pub(crate) capture: look::Capture,
+    /// Seconds a frame and a tick take.
+    steps: (f32, f32),
     /// Running input scenario and whether tools may start one.
     pub(crate) scenarios: crate::scenario::Scenarios,
     /// IME composition and the requests for the window system.
@@ -648,9 +655,14 @@ struct Moved {
     /// Where the pointer was when it started.
     from: Vec2,
     wheel: Vec2,
+    /// The wheel in steps to zoom by: less of a trackpad, which scrolls far.
+    steps: f32,
     /// Raw mouse movement (also while the cursor is locked).
     motion: Vec2,
 }
+
+/// How much of a step of the wheel a line scrolled by a trackpad is.
+const FINE_WHEEL: f32 = 0.25;
 
 /// While ticks are due and can't run (a lockstep peer waits for another),
 /// movement is kept for the next tick this long, in seconds. A longer wait
@@ -663,6 +675,7 @@ impl Input {
             keys: ButtonStates::new(),
             mouse: ButtonStates::new(),
             mouse_pos: Vec2::ZERO,
+            pointer_inside: false,
             moved: Default::default(),
             typed_text: Default::default(),
             reader: Reader::Frame,
@@ -671,8 +684,9 @@ impl Input {
             pads: [const { PadState::new() }; MAX_GAMEPADS],
             connected: Vec::with_capacity(MAX_GAMEPADS),
             actions: crate::actions::ActionMap::default(),
-            cursor_locked: false,
-            cursor_lock_changed: false,
+            look: LookSettings::default(),
+            capture: Default::default(),
+            steps: (0.0, 0.0),
             scenarios: Default::default(),
             ime: Default::default(),
             controllers: Default::default(),
@@ -722,6 +736,7 @@ impl Input {
             self.controllers.used(InputDevice::KeyboardMouse);
         }
         self.mouse_pos = pos;
+        self.pointer_inside |= mouse;
     }
 
     pub(crate) fn add_text(&mut self, text: &str) {
@@ -749,10 +764,36 @@ impl Input {
         if delta != Vec2::ZERO {
             self.controllers.used(InputDevice::KeyboardMouse);
         }
-        self.moved.both(|m| m.wheel += delta);
+        self.moved.both(|m| {
+            m.wheel += delta;
+            m.steps += delta.y;
+        });
+    }
+
+    /// A trackpad scrolled, or a wheel that counts in pixels.
+    pub(crate) fn add_fine_wheel(&mut self, delta: Vec2) {
+        self.add_mouse_wheel(delta);
+        self.moved.both(|m| m.steps -= delta.y * (1.0 - FINE_WHEEL));
+    }
+
+    /// How far the wheel or a trackpad turned, in steps to zoom by.
+    pub(crate) fn wheel_steps(&self) -> f32 {
+        self.moved.of(self.reader).steps
+    }
+
+    /// Whether the mouse is over the window: not before it first moved
+    /// there, nor for a finger.
+    pub(crate) fn pointer_in_window(&self) -> bool {
+        self.pointer_inside && !self.touch.pointer_is_touch && !self.capture.menu && !self.is_away()
+    }
+
+    /// The mouse left the window.
+    pub(crate) fn pointer_left(&mut self) {
+        self.pointer_inside = false;
     }
 
     pub(crate) fn add_mouse_motion(&mut self, delta: Vec2) {
+        self.record(crate::actions::InputEvent::MouseMotion(delta));
         if delta.length_squared() >= MOUSE_USE_DISTANCE * MOUSE_USE_DISTANCE {
             self.controllers.used(InputDevice::KeyboardMouse);
         }
@@ -1593,6 +1634,7 @@ impl Input {
             InputEvent::GamepadTouchpad(p, finger, contact) => self.set_gamepad_touchpad_finger(p, finger, contact),
             InputEvent::MouseMove(at) => self.set_mouse_pos(at),
             InputEvent::MouseWheel(lines) => self.add_mouse_wheel(lines),
+            InputEvent::MouseMotion(delta) => self.add_mouse_motion(delta),
             InputEvent::Touch { id, phase, position } => self.feed_touch(id, phase, position),
             InputEvent::Trackpad { gesture, phase, amount } => self.feed_trackpad(gesture, phase, amount),
         }
@@ -1614,32 +1656,6 @@ impl Input {
             GamepadStick::Right => (GamepadAxis::RightStickX, GamepadAxis::RightStickY),
         };
         Vec2::new(self.gamepad_axis(pad, x), self.gamepad_axis(pad, y))
-    }
-
-    /// Hides the cursor and holds it in the window (`true`), for mouse-look,
-    /// or shows and frees it again (`false`). Applied after the frame; read
-    /// the movement with [`mouse_motion`](Self::mouse_motion). The system
-    /// frees the cursor while the window isn't focused, and it's held again
-    /// when focus comes back. Headless runs only remember the setting.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless_with(1, |ctx| {
-    ///     ctx.input.set_cursor_locked(true);
-    ///     assert!(ctx.input.cursor_locked());
-    /// });
-    /// ```
-    pub fn set_cursor_locked(&mut self, locked: bool) {
-        if self.cursor_locked != locked {
-            self.cursor_locked = locked;
-            self.cursor_lock_changed = true;
-        }
-    }
-
-    /// Whether the cursor is locked, as set with
-    /// [`set_cursor_locked`](Self::set_cursor_locked).
-    pub fn cursor_locked(&self) -> bool {
-        self.cursor_locked
     }
 
     /// Feed committed Unicode text from a custom host or headless test. Native

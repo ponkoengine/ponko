@@ -296,7 +296,7 @@ pub fn autopilot(ctx: &mut Ctx, goal: Goal) {
         .unwrap_or(target);
     let toward = vec3(corner.x - at.x, 0.0, corner.z - at.z).normalize_or_zero();
     // The stick is relative to the view: turn the world direction into it.
-    let yaw = ctx.world.resource::<View>().yaw;
+    let yaw = ctx.world.resource::<ThirdPersonCamera>().yaw;
     let local = Quat::from_rotation_y(-yaw) * toward;
     let danger = ctx
         .world
@@ -362,7 +362,7 @@ pub fn smoke_game(game: Game) -> Game {
 
 /// [`smoke_game`] with the files in the player's data folder, like the real game.
 pub fn build_smoke() -> Game {
-    smoke_game(Game::new(TITLE, WINDOW.0, WINDOW.1).app_id(APP_ID))
+    smoke_game(project())
 }
 
 /// Asked for on the web build's address with `?smoke=walkthrough`: the

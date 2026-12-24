@@ -35,12 +35,11 @@ fn holding_right_moves_the_player_right() {
 
 #[test]
 fn a_coin_the_player_touches_is_collected() {
-    let world = game()
-        .setup(|ctx| {
-            let coin = Coin { value: 5 };
-            ctx.world.spawn((coin, ponko::d2::Transform::at(ARENA / 2.0)));
-        })
-        .run_headless(1);
+    // After the level is loaded: it would take the coin away.
+    let world = game().run_headless_with(1, |ctx| {
+        let coin = Coin { value: 5 };
+        ctx.world.spawn((coin, ponko::d2::Transform::at(ARENA / 2.0)));
+    });
     assert_eq!(world.resource::<Score>().0, 5);
 }
 

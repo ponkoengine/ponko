@@ -5,7 +5,6 @@
 //! the game through `ponko-mcp`) can run it without a window or GPU.
 
 use ponko::d3::*;
-use ponko::crash::CrashReports;
 use ponko::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -22,23 +21,11 @@ pub struct Settings {
 #[derive(Component, Serialize, Deserialize)]
 pub struct Spin;
 
-/// The level the game starts with, made in the editor (`ponko editor`).
-/// The editor's Play starts in the level it has open instead.
-pub const LEVEL: &str = "levels/main.json";
-
-/// The window title (and the name agents see).
-pub const TITLE: &str = "{{project-name}}";
-
 /// The whole game, ready to `run()` in a window or `run_headless(ticks)`.
 pub fn game() -> Game {
-    Game::new(TITLE, 1280, 720)
-        // The folder of the player's saves and crash reports: keep it once
-        // the game is out.
-        .app_id("{{project-name}}")
-        .crash_reports(CrashReports::default().game_version(env!("CARGO_PKG_VERSION")))
-        // Bodies (a `RigidBody3D` and a `Collider3D`, added in the editor)
-        // fall. The simulation runs at 50 ticks a second with it.
-        .physics3d(vec3(0.0, -9.81, 0.0))
+    // Title, window, gravity and first level are in assets/project.json.
+    // What is called here counts more than the file.
+    Game::from_project(ponko::project!())
         .sim_system(spin)
         .system(controls)
         .setup(setup)
@@ -59,11 +46,6 @@ fn setup(ctx: &mut Ctx) {
     // What agents can read and change through ponko-mcp: components that
     // derive serde by themselves, resources when they are reflected here.
     ctx.world.reflect_resource::<Settings>();
-
-    // The level brings its light, its sky and where the camera starts.
-    if let Err(error) = ctx.load_scene(LEVEL) {
-        panic!("can't load the level: {error}");
-    }
 }
 
 /// Sim system: turns every `Spin` entity.

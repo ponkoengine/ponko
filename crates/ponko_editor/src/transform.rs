@@ -116,34 +116,15 @@ pub fn hang_2d(parent: &d2::Transform, link: &Value, own: &d2::Transform) -> d2:
     let offset = Vec2::from(floats(link.get("offset"), [0.0; 2]));
     let turn = link.get("rotation").and_then(Value::as_f64).unwrap_or(0.0) as f32;
     d2::Transform {
-        position: parent.position + Vec2::from_angle(parent.rotation).rotate(offset * parent.scale),
-        rotation: parent.rotation + turn,
         scale: own.scale,
-    }
-}
-
-/// `own`, which is relative to `root`, in the world.
-pub fn under_2d(root: &d2::Transform, own: &d2::Transform) -> d2::Transform {
-    d2::Transform {
-        position: root.position + Vec2::from_angle(root.rotation).rotate(own.position * root.scale),
-        rotation: root.rotation + own.rotation,
-        scale: root.scale * own.scale,
-    }
-}
-
-/// `own`, which is relative to `root`, in the world.
-pub fn under_3d(root: &d3::Transform, own: &d3::Transform) -> d3::Transform {
-    d3::Transform {
-        position: root.position + root.rotation * (root.scale * own.position),
-        rotation: (root.rotation * own.rotation).normalize(),
-        scale: root.scale * own.scale,
+        ..parent.to_world(&d2::Transform::at(offset).rotated(turn))
     }
 }
 
 /// What hangs off `parent` by `link`, in 3D.
 pub fn hang_3d(parent: &d3::Transform, link: &Value) -> d3::Transform {
     let local = link.get("offset").map_or_else(d3::Transform::default, read_3d);
-    under_3d(parent, &local)
+    parent.to_world(&local)
 }
 
 /// How deep parents are followed; deeper is a loop.
@@ -187,10 +168,6 @@ pub fn world_3d(doc: &Document, id: Id) -> Option<d3::Transform> {
     at(doc, id, 0)
 }
 
-fn divide(a: f32, b: f32) -> f32 {
-    if b == 0.0 { a } else { a / b }
-}
-
 /// A thousandth is finer than a hand on the mouse, and shorter to read.
 fn neat(v: f32) -> f32 {
     if v.abs() < 1000.0 {
@@ -207,9 +184,8 @@ pub fn place_2d(tx: &mut Tx, id: Id, to: &d2::Transform) {
     let to = &to;
     let parent = tx.doc().entity(id).and_then(|e| e.get("Attached")?.get("to")?.as_u64());
     if let Some((up, parent)) = parent.and_then(|up| Some((up, world_2d(tx.doc(), up)?))) {
-        let offset = Vec2::from_angle(-parent.rotation).rotate(to.position - parent.position);
-        let offset = [divide(offset.x, parent.scale.x), divide(offset.y, parent.scale.y)];
-        let link = json!({ "to": up, "offset": nums(&offset), "rotation": num(to.rotation - parent.rotation) });
+        let local = parent.to_local(to);
+        let link = json!({ "to": up, "offset": nums(&local.position.to_array()), "rotation": num(local.rotation) });
         tx.set(id, "Attached", link);
     }
     set(tx, id, "Transform2D", write_2d(to));
@@ -225,16 +201,7 @@ pub fn place_3d(tx: &mut Tx, id: Id, to: &d3::Transform) {
         .entity(id)
         .and_then(|e| e.get("Attached3D")?.get("to")?.as_u64());
     if let Some((up, parent)) = parent.and_then(|up| Some((up, world_3d(tx.doc(), up)?))) {
-        let inverse = parent.rotation.inverse();
-        let by = |v: Vec3| {
-            let s = parent.scale;
-            Vec3::new(divide(v.x, s.x), divide(v.y, s.y), divide(v.z, s.z))
-        };
-        let offset = d3::Transform {
-            position: by(inverse * (to.position - parent.position)),
-            rotation: (inverse * to.rotation).normalize(),
-            scale: by(to.scale),
-        };
+        let offset = parent.to_local(to);
         tx.set(id, "Attached3D", json!({ "to": up, "offset": write_3d(&offset) }));
     }
     set(tx, id, "Transform3D", write_3d(to));

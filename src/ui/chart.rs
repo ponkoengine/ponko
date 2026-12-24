@@ -952,6 +952,7 @@ impl Ui {
     /// The language's number format or direction changed: charts write
     /// their labels again.
     pub(super) fn numbers_changed(&mut self) {
+        self.file_numbers_changed();
         for n in self.nodes.iter_mut().flatten() {
             if let Some(c) = n.extra.as_deref_mut().and_then(|e| e.chart.as_deref_mut()) {
                 c.dirty = true;

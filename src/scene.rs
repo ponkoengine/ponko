@@ -102,8 +102,8 @@ impl Ctx {
     )]
     /// | [`PrefabParts`] | Reflected: the scene's prefab trees keep their parts, for [`despawn_prefab`](Self::despawn_prefab). |
     /// | Terrain tiles from files (`TerrainFile`, with the `3d` feature) | Saved as the file and the transform's position: loading makes each tile from its file, or keeps the live tile made from the same file at the same corner. A tile made in code, with no file, isn't saved. |
-    /// | Streamed ground (`LargeTerrain`, `Planet`, `FarTerrain`, with the `3d` feature) | The game keeps these, not the world: their tiles, patches, atmosphere and colliders aren't saved. The load takes those in the world away; the ground's next `update` puts them back from what it had built, and never touches an entity of the scene. |
-    /// | Water (`Water`, with the `3d` feature) | A component that isn't saved: gone with its entity. `WaterPlugin` takes its passes (the underwater effect, the mirror camera, the ripples) out of the frame at its next update and frees what it made. |
+    /// | Streamed ground (`LargeTerrain`, `Planet`, `FarTerrain`, with the `3d` feature) | The game keeps these, not the world: their tiles, patches, atmosphere and colliders are [derived](ponko_ecs::World::spawn_derived) and aren't saved. The load takes those in the world away; the ground's next `update` puts them back from what it had built, and never touches an entity of the scene. |
+    /// | Water (`Water`, with the `3d` feature) | Reflected: the scene's, with the look, waves and current it was saved with. `WaterPlugin` makes its surface and its passes (the underwater effect, the mirror camera, the ripples) at its next update, and takes those of the old scene's water out and frees them. |
     /// | glTF scenes (`GltfRoot`, with the `3d` feature) | Their roots and nodes aren't saved: gone, and the meshes, materials and textures made for them freed. Their prefab instances are saved, with a record of each scene: spawning the file again adopts them (see `GltfRoot::spawn`). |
     /// | [`Children`](crate::hierarchy::Children) | Reflected: the scene's children lists, in their saved order. |
     /// | Assets | Textures, meshes and collision files the scene names are loaded first and stay cached. Loaded assets are never unloaded by a load. |
@@ -354,6 +354,9 @@ impl Ctx {
         }
         self.commands = self.world.commands();
         self.scene_loads += 1;
+        // The camera rigs cut to the hero of the new world, who may have the
+        // id of the old one.
+        self.world.remove_resource::<crate::camera::feed::FedTarget>();
         #[cfg(feature = "3d")]
         self.gltf_after_world_load(&save);
         // Characters are whole when this returns: the game hangs a sword in
@@ -730,11 +733,7 @@ fn compose(world: &mut ponko_ecs::World, part: Entity, parent: Entity) {
     if let Some(&p) = world.get::<T2>(parent)
         && let Some(t) = world.get_mut::<T2>(part)
     {
-        *t = T2 {
-            position: p.position + Vec2::from_angle(p.rotation).rotate(t.position * p.scale),
-            rotation: p.rotation + t.rotation,
-            scale: p.scale * t.scale,
-        };
+        *t = p.to_world(t);
     }
     #[cfg(feature = "3d")]
     if let Some(&p) = world.get::<crate::d3::Transform>(parent)
@@ -747,12 +746,7 @@ fn compose(world: &mut ponko_ecs::World, part: Entity, parent: Entity) {
 /// `t` relative to `r`: the inverse of [`compose`], exact unless a scale is
 /// zero, or non-uniform and rotated.
 fn relative2d(r: &crate::d2::Transform, t: &crate::d2::Transform) -> crate::d2::Transform {
-    let scale = Vec2::select(r.scale.cmpeq(Vec2::ZERO), Vec2::ONE, r.scale);
-    crate::d2::Transform {
-        position: Vec2::from_angle(-r.rotation).rotate(t.position - r.position) / scale,
-        rotation: t.rotation - r.rotation,
-        scale: t.scale / scale,
-    }
+    r.to_local(t)
 }
 
 /// [`relative2d`] in 3D.

@@ -178,11 +178,10 @@ change at the next frame.
 
 `set_cursor_visible(false)` hides the cursor without capturing it.
 `set_cursor_grab(CursorGrab::Confined)` keeps it inside the window,
-`CursorGrab::Locked` locks it for relative motion (mouse look; where the OS can
-only confine, it confines), `CursorGrab::None` lets it go. The existing
-`ctx.input.set_cursor_locked(...)` keeps working as before, hiding the cursor
-and locking again when the window gets focus back; if both are used in the same
-frame, the input lock is applied last.
+`CursorGrab::None` lets it out. To look around with the mouse, use
+[`ctx.input.capture_mouse(true)`](input.md#looking-around): it hides and holds the
+cursor while the game is played, and gives back what you set here while a menu is
+open.
 
 ## Clipboard
 

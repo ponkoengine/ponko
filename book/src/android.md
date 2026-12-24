@@ -79,7 +79,7 @@ to read crash reports with), and makes the apk of:
 
 | In the apk | from | |
 |---|---|---|
-| `AndroidManifest.xml` | `[package.metadata.ponko]` and the engine | below |
+| `AndroidManifest.xml` | [`assets/project.json`](project.md) and the engine | below |
 | `lib/arm64-v8a/libmain.so` | the game's program | stored on 16 KiB pages, loaded from the apk as it is |
 | `assets/assets.pack` | the files under `assets/`, [cooked](packaging.md#cooking-assets-ponko-cook) for `mobile` | stored, read from the apk as it is |
 | `assets/THIRD-PARTY-NOTICES.txt`, the licenses | the crate | |
@@ -102,7 +102,7 @@ The manifest:
 
 | It says | from | why |
 |---|---|---|
-| `package`, `android:label` | `id` (`-` becomes `_`), `name` | the app's identity |
+| `package`, `android:label` | `id` (`-` becomes `_`), `title` | the app's identity |
 | `versionCode` | the crate's version: `major * 1000000 + minor * 1000 + patch` | a later version must have a larger code |
 | `minSdkVersion` 30 | the engine | Android 11: the first with the window-inset calls the safe area and the keyboard come from |
 | `targetSdkVersion` 36 | the engine | Android 16, what it was checked on |
@@ -217,7 +217,7 @@ draw every app edge to edge); upright on the emulated Pixel 7 that leaves
 gesture bar). Turned, the cutout's inset moves to the side it is on.
 
 Turning the phone resizes the window, with no restart: the game sees a new
-`ctx.window_size()` and safe area. `orientation` in the metadata limits
+`ctx.window_size()` and safe area. `"orientation"` in the project's `"package"` limits
 which ways it turns. Tablets and foldables give the game any size,
 including split screen; Android 16 honors a game's orientation there.
 

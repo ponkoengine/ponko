@@ -35,7 +35,9 @@ Every tick, each attached entity's `d2::Transform` gets:
 - **position**: the followed entity's position plus `offset`, turned by its
   rotation and stretched by its scale (so flipping a sprite with a negative
   x scale mirrors what hangs off it);
-- **rotation**: the followed entity's rotation plus `rotation`.
+- **rotation**: the followed entity's rotation plus `rotation` (the other way
+  round under a flipped one, so a gun held at an angle keeps it when its hero
+  turns round).
 
 Its own **scale** is left alone, so a small icon stays small on a big unit.
 

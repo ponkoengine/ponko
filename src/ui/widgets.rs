@@ -1587,7 +1587,7 @@ impl Ui {
         pos.x = pos.x.min(view.x - width).max(0.0);
         let mut style = placed(pos, vec2(width, height));
         style.padding = taffy::Rect::length(pad);
-        let root = self.add(UiWidget::Menu, UiLayout::unstable_custom(style));
+        let root = self.add_for(owner, UiWidget::Menu, UiLayout::unstable_custom(style));
         if !context {
             self.with_extra(root, |e| e.role = Some(UiRole::List));
         }
@@ -2185,7 +2185,7 @@ impl Ui {
                     } else {
                         Display::None
                     };
-                    self.restyle(page, |s| s.display = display);
+                    self.refit_node(page, |s| s.display = display);
                 }
                 // The bar stays at the top whatever layout the strip gets.
                 self.restyle_node(layout, |s| s.flex_direction = FlexDirection::Column);
@@ -2204,7 +2204,7 @@ impl Ui {
             // basis hand out exactly that.
             let value = value.clamp(0.0, 1.0);
             for (pane, share) in [(first, value), (second, 1.0 - value)] {
-                self.restyle(pane, |s| {
+                self.refit_node(pane, |s| {
                     s.flex_basis = length(0.0);
                     s.flex_grow = share;
                     s.flex_shrink = 1.0;
@@ -2212,7 +2212,7 @@ impl Ui {
                     s.size = Size::auto();
                 });
             }
-            self.restyle(divider, |s| {
+            self.refit_node(divider, |s| {
                 s.flex_shrink = 0.0;
                 s.flex_grow = 0.0;
                 s.flex_basis = length(SPLIT_DIVIDER);
@@ -2223,7 +2223,7 @@ impl Ui {
     }
 
     /// Changes node `id`'s Taffy style with `f`; true if that changed it.
-    fn restyle(&mut self, id: UiId, f: impl FnOnce(&mut Style)) -> bool {
+    fn refit_node(&mut self, id: UiId, f: impl FnOnce(&mut Style)) -> bool {
         match self.node(id).map(|n| n.layout) {
             Some(layout) => self.restyle_node(layout, f),
             None => false,
@@ -2311,7 +2311,7 @@ impl Ui {
         // The rows go top to bottom (a grid's cells wrap left to right,
         // top to bottom), whatever layout the list was given. One line of
         // rows lays out cheaper than a line per row.
-        let flow = self.restyle(list, |s| {
+        let flow = self.refit_node(list, |s| {
             if s.display == Display::Grid {
                 s.display = Display::Flex;
             }
@@ -2345,7 +2345,7 @@ impl Ui {
         let mut moved = false;
         for (slot, &row) in rows.iter().enumerate() {
             if slot >= want {
-                moved |= self.restyle(row, |s| s.display = Display::None);
+                moved |= self.refit_node(row, |s| s.display = Display::None);
                 self.with_extra(row, |e| e.index = usize::MAX);
                 continue;
             }
@@ -2357,7 +2357,7 @@ impl Ui {
             let row_of_slot = (slot / columns).min(natural);
             let down = (item / columns) as f32 * row_height - row_of_slot as f32 * row_height;
             let style = row_style(down, cell, slot / columns < natural);
-            moved |= self.restyle(row, |s| *s = style);
+            moved |= self.refit_node(row, |s| *s = style);
             let Some(n) = self.node_mut(row) else { continue };
             if let Some(text) = items.get(item)
                 && n.text != *text

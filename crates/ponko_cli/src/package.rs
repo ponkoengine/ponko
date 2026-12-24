@@ -40,10 +40,11 @@ check it runs. The files under assets/ ship as one asset pack, assets.pack
 (as `ponko pack` makes it), which the game reads where its assets/ folder
 would be. The pack holds them cooked (as `ponko cook` makes them: textures
 compressed when the game reads KTX2, meshes optimized, sounds in FLAC,
-shaders checked), under the same names. What goes in comes from `[package.metadata.ponko]` in the game's
-Cargo.toml (name, id, icon, assets, files, pack, orientation, windows-dxc,
-web-page); see the guide's
-packaging chapter.
+shaders checked), under the same names. The name, id and icon come from
+the game's project file, assets/project.json (an example's from
+assets/<example>/project.json), and what goes in from its \"package\" (assets,
+files, pack, orientation, windows_dxc, web_page); see the guide's packaging
+chapter.
 
 What it makes, by platform (the host's unless --target or --web):
   Windows  a folder with the .exe and DXC, zipped         (--format zip)
@@ -462,7 +463,7 @@ fn asset_files(dir: &Path, rel: &Path, out: &mut Vec<FileCopy>) -> Result<(), St
     let path = dir.join(rel);
     let meta = std::fs::metadata(&path).map_err(|_| {
         format!(
-            "[package.metadata.ponko] assets: `{}` does not exist next to Cargo.toml",
+            "the project's package.assets: `{}` does not exist next to Cargo.toml",
             rel.display()
         )
     })?;
@@ -486,7 +487,7 @@ fn asset_files(dir: &Path, rel: &Path, out: &mut Vec<FileCopy>) -> Result<(), St
     Ok(())
 }
 
-/// The game described by its metadata, with every file it names found.
+/// The game described by its project file, with every file it names found.
 fn game(
     project: &Project,
     target: &str,
@@ -495,7 +496,15 @@ fn game(
 ) -> Result<(Game, Option<Vec<u8>>, PackMeta), String> {
     let p = &project.package;
     let dir = project.manifest.parent().unwrap_or(Path::new(".")).to_path_buf();
-    let meta = Metadata::from_cargo(&p["metadata"], example.then_some(target))?;
+    let at = layout::project_file(example.then_some(target));
+    let meta = match std::fs::read_to_string(dir.join(&at)) {
+        Ok(text) => Metadata::from_project(&text, &at)?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            notes.push(format!("no {at}: it says the game's title, id and icon"));
+            Metadata::default()
+        }
+        Err(e) => return Err(format!("{at}: {e}")),
+    };
     let package_name = p["name"].as_str().unwrap_or(target);
     let name = meta
         .name
@@ -505,11 +514,12 @@ fn game(
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| layout::slug(target));
     let id = match meta.id {
-        Some(id) => id,
-        None => {
-            let id = format!("local.{slug}");
+        Some(id) if id.contains('.') => id,
+        short => {
+            let short = short.map_or_else(|| slug.clone(), |id| layout::slug(&id));
+            let id = format!("local.{short}");
             notes.push(format!(
-                "no `id` in [package.metadata.ponko]: the app id is `{id}`; set a reverse-DNS id you own, such as `com.example.{slug}`"
+                "the app id is `{id}`; before the game is out, set \"id\" in {at} to one you own, such as `com.example.{short}`"
             ));
             id
         }
@@ -534,9 +544,7 @@ fn game(
                         to: to.into(),
                     })
                 } else {
-                    Err(format!(
-                        "[package.metadata.ponko] files: `{from}` is not a file next to Cargo.toml"
-                    ))
+                    Err(format!("{at} package.files: `{from}` is not a file next to Cargo.toml"))
                 }
             })
             .collect::<Result<Vec<_>, String>>()?,
@@ -564,17 +572,16 @@ fn game(
     };
     let icon = match &meta.icon {
         Some(icon) => {
-            let path = dir.join(icon);
-            let png =
-                std::fs::read(&path).map_err(|e| format!("[package.metadata.ponko] icon: can't read `{icon}`: {e}"))?;
-            archive::check_icon(&png).map_err(|e| format!("[package.metadata.ponko] icon `{icon}`: {e}"))?;
+            let path = dir.join("assets").join(icon);
+            let png = std::fs::read(&path).map_err(|e| format!("{at} icon: can't read `assets/{icon}`: {e}"))?;
+            archive::check_icon(&png).map_err(|e| format!("{at} icon `{icon}`: {e}"))?;
             Some((path, png))
         }
         None => None,
     };
     let web_page = match &meta.web_page {
         Some(file) => {
-            let at = format!("[package.metadata.ponko] web-page `{file}`");
+            let at = format!("{at} package.web_page `{file}`");
             let page = std::fs::read_to_string(dir.join(file)).map_err(|e| format!("{at}: can't read it: {e}"))?;
             layout::check_web_page(&page).map_err(|e| format!("{at}: {e}"))?;
             Some(page)

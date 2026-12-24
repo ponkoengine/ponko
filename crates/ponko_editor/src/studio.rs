@@ -137,6 +137,7 @@ impl Studio {
         }
         stage.sync(&mut self.doc, &std::collections::HashSet::new());
         let look = Look {
+            inset: None,
             background: job.ask.background,
             options: Options {
                 grid: false,

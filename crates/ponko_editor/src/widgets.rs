@@ -227,6 +227,48 @@ pub fn empty(ui: &mut Ui, icon: &str, title: &str, text: &str, add: impl FnOnce(
     });
 }
 
+/// A small window over everything else. Whether Escape or a click beside it
+/// asks to close it.
+pub fn modal(ctx: &egui::Context, id: &str, width: f32, add: impl FnOnce(&mut Ui)) -> bool {
+    let t = theme::of(ctx);
+    let window = ctx.content_rect();
+    let shade = egui::Area::new(egui::Id::unique((id, "shade")))
+        .order(egui::Order::Foreground)
+        .fixed_pos(window.min)
+        .show(ctx, |ui| {
+            ui.painter().rect_filled(window, 0.0, Color32::from_black_alpha(70));
+            ui.allocate_response(window.size(), Sense::click())
+        });
+    let width = width.min(window.width() - 24.0);
+    let top = window.min + Vec2::new((window.width() - width) / 2.0, (window.height() * 0.12).max(12.0));
+    let area = egui::Area::new(egui::Id::unique(id))
+        .order(egui::Order::Foreground)
+        .fixed_pos(top);
+    let shown = area.show(ctx, |ui| {
+        let frame = egui::Frame::new()
+            .fill(t.raised)
+            .stroke(Stroke::new(1.0, t.active))
+            .corner_radius(CornerRadius::same(space::ROUND_LARGE + 2))
+            .shadow(ui.visuals().window_shadow)
+            .inner_margin(egui::Margin::same(16));
+        frame.show(ui, |ui| {
+            ui.set_width(width - 32.0);
+            let room = window.bottom() - top.y - 48.0;
+            // As high as what is in it, also when that has just grown.
+            egui::ScrollArea::vertical()
+                .max_height(room)
+                .min_scrolled_height(room)
+                .show(ui, add);
+        });
+    });
+    // Nothing but a list of its own is over it.
+    let menu = egui::Popup::is_any_open(ctx);
+    if !menu {
+        ctx.move_to_top(shown.response.layer_id);
+    }
+    !menu && (shade.inner.clicked() || ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)))
+}
+
 /// The one button of a place that stands out.
 pub fn main_button(ui: &mut Ui, icon: &str, text: &str) -> Response {
     let t = theme(ui);

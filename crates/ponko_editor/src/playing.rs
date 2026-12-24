@@ -94,7 +94,7 @@ impl Editor {
             }
         };
         let level = (from != From::Beginning)
-            .then(|| self.level().map(|l| l.name.clone()))
+            .then(|| self.level_to_play().map(|l| l.name.clone()))
             .flatten();
         let options = &self.workspace.play;
         let args = options.args.iter().cloned().chain(std::iter::repeat(String::new()));
@@ -190,7 +190,17 @@ impl Editor {
 
     // The code -----------------------------------------------------------
 
-    /// Opens a place of the project in the person's code editor.
+    /// Opens the file where type `name` of the game is written.
+    pub fn open_type(&mut self, name: &str) {
+        let source = self.project.as_ref().map(|p| p.root.join("src"));
+        match source.and_then(|folder| code::find(&folder, name)) {
+            Some((file, line)) => self.open_code(&Place { file, line, column: 1 }),
+            None => self.toast(Weight::Error, format!("Found no {name} in the game's code")),
+        }
+    }
+
+    /// Opens a place of the project in the person's code editor. The first
+    /// time without one that is known, asks which program that is.
     pub fn open_code(&mut self, place: &Place) {
         let Some(root) = self.project.as_ref().map(|p| p.root.clone()) else {
             return;
@@ -200,8 +210,12 @@ impl Editor {
         }
         let first = || code::installed_once().first().map(|i| i.name.to_string());
         let done = match self.settings.code_editor.clone().or_else(first) {
+            Some(with) if with == code::SYSTEM => code::open_with_system(&place.file),
             Some(with) => code::open(&with, &root, &place.file, place.line, place.column),
-            None => code::open_with_system(&place.file),
+            None => {
+                self.code_wanted = Some(place.clone());
+                return;
+            }
         };
         if let Err(why) = done {
             self.toast(Weight::Error, why);
@@ -233,9 +247,17 @@ impl Editor {
                     ui.close();
                 }
             }
+            if ui
+                .selectable_label(now.as_deref() == Some(code::SYSTEM), code::SYSTEM)
+                .clicked()
+            {
+                chosen = Some(code::SYSTEM.to_string());
+                ui.close();
+            }
             ui.separator();
             ui.label(RichText::new("Another: its command").size(size::SMALL));
-            let known = installed.iter().any(|i| now.as_deref() == Some(i.name));
+            let known =
+                now.as_deref() == Some(code::SYSTEM) || installed.iter().any(|i| now.as_deref() == Some(i.name));
             let mut own = if known {
                 String::new()
             } else {
@@ -252,6 +274,50 @@ impl Editor {
                 self.settings.save();
             }
         });
+    }
+}
+
+/// Asks which program is for code, when none of the known ones was found.
+pub fn code_question(ctx: &egui::Context, editor: &mut Editor) {
+    let Some(place) = editor.code_wanted.take() else { return };
+    let t = theme::of(ctx);
+    let mut chosen = None;
+    let id = egui::Id::unique("own code editor");
+    let closed = widgets::modal(ctx, "code question", 440.0, |ui| {
+        ui.label(RichText::new("Which program is for code?").font(theme::medium(size::TITLE)));
+        ui.add_space(space::S);
+        let small = |text: &str| RichText::new(text).size(size::SMALL).color(t.text_dim);
+        ui.label(small(
+            "None of the usual ones was found, like VS Code, Zed or RustRover. The Log panel changes this later.",
+        ));
+        ui.add_space(space::M);
+        let mut own = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_default();
+        ui.horizontal(|ui| {
+            let edit = TextEdit::singleline(&mut own)
+                .hint_text("my-editor {file}:{line}")
+                .margin(egui::Margin::symmetric(8, 5))
+                .desired_width(ui.available_width() - 80.0);
+            ui.add(edit);
+            let ready = !own.trim().is_empty();
+            let use_it = ui
+                .add_enabled_ui(ready, |ui| widgets::main_button(ui, "", "Use it"))
+                .inner;
+            if use_it.clicked() {
+                chosen = Some(own.trim().to_string());
+            }
+        });
+        ui.data_mut(|d| d.insert_temp(id, own));
+        ui.add_space(space::S);
+        if widgets::button(ui, icons::FILE_CODE, "The system's program for such files").clicked() {
+            chosen = Some(code::SYSTEM.to_string());
+        }
+    });
+    if let Some(chosen) = chosen {
+        editor.settings.code_editor = Some(chosen);
+        editor.settings.save();
+        editor.open_code(&place);
+    } else if !closed {
+        editor.code_wanted = Some(place);
     }
 }
 

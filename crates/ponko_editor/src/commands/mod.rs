@@ -9,6 +9,7 @@ mod edit;
 mod entity;
 mod file;
 mod play;
+pub mod prefab;
 mod view;
 
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};

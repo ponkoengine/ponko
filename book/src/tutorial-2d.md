@@ -38,19 +38,13 @@ cd crab_cove
 cargo run
 ```
 
-A window opens with an orange square you can move with the arrow keys.
-This tutorial needs Ponko 0.2. For the engine's `main` branch instead, make the project with
+A window opens with a square you can move with the arrow keys, and six
+coins to collect. This tutorial needs Ponko 0.2. For the engine's `main`
+branch instead, make the project with
 `ponko new crab_cove --git https://github.com/ponkoengine/ponko`.
 
-The crab falls and collides, so turn on 2D physics in `Cargo.toml`:
-
-```toml
-[dependencies]
-ponko = { version = "0.2", features = ["physics"] }
-```
-
-(With `--git`, keep the `git = ...` the template wrote and add the
-`features`.)
+The crab falls and collides. That is 2D physics, which the template has
+already turned on in `Cargo.toml`: `features = ["physics"]`.
 
 **The art.** Copy the folder
 [`assets/tutorial_2d`](../../assets/tutorial_2d)
@@ -68,9 +62,16 @@ for f in cove.tmx cove.tsx tiles.png crab.png coin.wav flag.wav; do
 done
 ```
 
-**Start from a clean `src/lib.rs`.** The template's square, its `Settings`
-and `assets/settings.json` aren't used here: delete `src/lib.rs`'s contents
-and `assets/settings.json`. Put this at the top of the empty `src/lib.rs`:
+**Start from a clean project.** The template's own game isn't used here.
+Delete its level, its numbers and the tests about its coins (step 6 writes
+new ones):
+
+```sh
+rm -r assets/levels assets/settings.json tests/game.rs
+```
+
+Coding agents read `AGENTS.md`: take the lines about the level and
+`settings.json` out of it too. Then empty `src/lib.rs` and put this at its top:
 
 ```rust
 {{#include ../../examples/tutorial_2d/game.rs:use_level}}
@@ -92,8 +93,16 @@ will look at the end; for now, add it with only the first plugin,
 {{#include ../../examples/tutorial_2d/game.rs:game}}
 ```
 
-Like the template's, it returns a `Game` ready to `run()`; the plugins
-hold all of its setup. So
+Like the template's, it returns a `Game` ready to `run()`. Its title and the
+size of its window are in the [project file](project.md), your
+`assets/project.json` (write `ponko::project!()` for that one):
+
+```json
+{{#include ../../assets/tutorial_2d/project.json}}
+```
+
+Take out the `"start"` and `"physics"` lines that the template has there: the
+plugins load the level and set the gravity themselves. So
 `src/main.rs` stays as the template wrote it, calling `game().run()` (or
 `run_headless` without a window), and the tests in
 [step 6](#step-6-test-it) add their settings to the same `game()`.
@@ -247,7 +256,7 @@ and the plugin:
 {{#include ../../examples/tutorial_2d/game.rs:saves}}
 ```
 
-- `app_id` names the game's folder (`crab-cove`); pick it once and keep it.
+- The project's `"id"` names the folder of the saves; pick it once and keep it.
 - `ctx.storage.read_json` reads the file at startup. A missing file is a
   first run, so the default (zero) is right; `unwrap_or_default` treats a
   damaged file the same way. [Saves and settings](storage.md#reading-and-writing)
@@ -267,7 +276,7 @@ it testable in plain `cargo test` ([Headless runs and testing](headless.md)).
 `headless_frames(true)` runs frame systems and the UI as well, and an
 [input scenario](actions.md#input-scenarios) presses keys and clicks buttons
 on given ticks. Both are set on `game()` itself, which stays as it is, and
-`run_headless_scenario` runs it with them. Replace `tests/game.rs` with
+`run_headless_scenario` runs it with them. Make a new `tests/game.rs` with
 tests like these; it starts with `use crab_cove::*;` and:
 
 ```rust
@@ -302,17 +311,8 @@ in
 
 ## Step 7: package it, and put it on the web
 
-`Cargo.toml`'s `[package.metadata.ponko]` table says what players get. Give
-the game its name and an id:
-
-```toml
-[package.metadata.ponko]
-name = "Crab Cove"
-id = "com.example.crab-cove"   # a reverse-DNS id you own
-assets = ["assets"]
-```
-
-Then:
+The title and the `"id"` in `assets/project.json` name the app players get. An
+app id is a reverse-DNS name you own, such as `com.example.crab-cove`. Then:
 
 ```sh
 ponko package

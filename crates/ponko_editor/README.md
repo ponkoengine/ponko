@@ -38,11 +38,16 @@ The rest of this page is for people who work on it.
 | `level.rs` | `Level`: a document with its file, selection, camera and stage |
 | `stage.rs` | `Stage`: draws a document with the engine, and keeps where everything is |
 | `prefabs.rs` | Puts a link to a prefab together from the files: what it gives, and what is different here |
+| `overrides.rs`, `changes.rs`, `commands/prefab.rs` | What an instance has other than its prefab, taken back or given to it; making, varying, swapping and unpacking; the list of changes in the inspector |
+| `inside.rs`, `live.rs` | Editing a prefab where an instance stands; prefabs as they are before they are saved |
 | `places.rs`, `shapes.rs` | Where an entity is and what can be seen of it: a model's triangles, an image's pixels |
 | `level_view.rs`, `view.rs` | The view of a level and its camera |
 | `overlay.rs`, `marks.rs`, `options.rs` | What floats over the view; icons of lights and the like; what is shown |
 | `tools/transform.rs`, `gizmo.rs`, `handles.rs` | The tool that moves, turns and scales; the maths of its handles for 2D and 3D; how they are drawn and hit |
 | `tools/drag.rs`, `motion.rs`, `typed.rs`, `guides.rs` | A drag from start to end: how far, along what, in which steps, typed or as far as something else reaches |
+| `dots/`, `tools/dots.rs` | What of a component can be dragged in the view: a radius, the sides of a box, points, angles. `dots/table.rs` has a row per component of the engine, `dots/marks.rs` reads the marks of a game's own; `tools/dots.rs` draws them and takes the drag |
+| `order.rs`, `layers.rs`, `panels/layers.rs` | What is in front of what in 2D: finding a free `z`; the names of ranges of it, kept in the project file; the list from front to back |
+| `fit.rs` | Colliders as large as what is shown: the best shape, or one that was asked for |
 | `tools/arrange.rs`, `nudge.rs` | Lining up and spacing out; the arrow keys |
 | `entities.rs` | Adding, deleting, copying; names of copies and what they point at; the presets of the Add menu |
 | `arrange.rs`, `folders.rs` | Order, parents, groups and folders: every way to put rows of the hierarchy somewhere |
@@ -65,6 +70,7 @@ The rest of this page is for people who work on it.
 | `cargo.rs`, `problems.rs` | Running cargo; what the compiler and a panic say, with the place in the code |
 | `remote.rs` | The connection to a running game |
 | `code.rs` | Where a type is written; opening a line in the person's code editor |
+| `new_component.rs`, `new_code.rs` | The form for a new component of the game; the code it writes |
 | `dock.rs`, `settings.rs`, `recovery.rs` | Tabs and layout; what is remembered; unsaved work after a crash |
 | `about.rs` | One line of help for each of the engine's components, its group in the list to add, and what comes along with it |
 | `logo.rs` | The logo, from `assets/branding`, unchanged |
@@ -98,6 +104,13 @@ different there. `Document::given` is what the link's root has from the
 prefab, so a component is what that gives with the link's own on top. The
 parts are entities of the stage alone, put together by `prefabs.rs`; in the
 view they stand for the link, which is what a click selects.
+
+A prefab file is a document like a level, with the entity that stands for it
+first. Edited in place it belongs to the tab of the level it was entered from,
+and the stage draws that level faintly around it (`Around`). What isn't saved
+yet is in `live.rs`, so all instances show it. A step can write whole files
+(`Tx::write_file`), which undo puts back: giving a change to a prefab is one
+step of the level.
 
 ## Changes and undo
 
@@ -238,6 +251,7 @@ first. The game gets:
 | `PONKO_CONTROL=1` | Opens the engine's control endpoint |
 | `PONKO_INSTANCES_DIR` | Where the endpoint writes its address and token |
 | `PONKO_PLAY_KEYS=1` | F7, F8 and F10 work while the game has the keyboard |
+| `PONKO_END_WITH_STDIN=1` | The game ends with the editor, which holds the other end of its standard input |
 | `PONKO_WINDOW_PLACE`, `PONKO_DATA_DIR`, `PONKO_NET_LINK` | For several players: windows side by side, saves of their own, a bad connection |
 
 `runner.rs` has a thread for the build and one for each game; the editor takes

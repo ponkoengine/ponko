@@ -20,7 +20,8 @@ use crate::folders::{self, FolderId, Item, Shelves};
 use crate::level::{Framing, Level};
 use crate::palette::Palette;
 use crate::theme::{self, Theme, size, space, theme};
-use crate::{commands, components, entities, icons, level_view, similar, stage, widgets};
+use crate::view::Kind;
+use crate::{commands, entities, icons, level_view, order, overrides, similar, stage, widgets};
 
 inventory::submit! {
     PanelDef {
@@ -835,7 +836,7 @@ impl Hierarchy {
         }
         let mut look = Look::of(level, &self.shelves, item, entity.as_deref(), found);
         if let (Item::Entity(id), true) = (item, entity.as_deref().is_some_and(may_differ)) {
-            look.differs = !components::differences(&editor.catalog, &level.doc, id).is_empty();
+            look.differs = !overrides::differences(&editor.catalog, &level.doc, id).is_empty();
         }
         let (icon, color) = match &entity {
             Some(entity) => {
@@ -863,7 +864,25 @@ impl Hierarchy {
             self.rename(ui, editor, level, item, at);
             return response;
         }
-        let right = rect.right() - if hot || look.hidden || look.locked { 46.0 } else { 8.0 };
+        let mut right = rect.right() - if hot || look.hidden || look.locked { 46.0 } else { 8.0 };
+        if let Item::Entity(id) = item
+            && !hot
+            && !look.hidden
+            && !look.locked
+            && level.camera.kind == Kind::Flat
+            && let Some(z) = order::of(&level.doc, id).filter(|z| *z != 0.0)
+        {
+            // How far in front it is in 2D.
+            let small = theme::regular(size::SMALL);
+            let text = ui.painter().text(
+                egui::pos2(right - 2.0, y),
+                Align2::RIGHT_CENTER,
+                super::layers::number(z),
+                small,
+                t.text_faint,
+            );
+            right = text.left() - 6.0;
+        }
         self.texts(
             ui,
             level,
@@ -904,13 +923,7 @@ impl Hierarchy {
             if ui.input(|i| i.modifiers.alt) {
                 text.push_str(", with the numbers of its place");
             }
-            let at = ui.input(|i| i.pointer.hover_pos()).unwrap_or(rect.center());
-            let layer = egui::LayerId::new(egui::Order::Tooltip, list.with("dragged"));
-            let painter = ui.ctx().layer_painter(layer);
-            let text = painter.layout_no_wrap(text, theme::medium(size::BODY), t.text);
-            let around = Rect::from_min_size(at + Vec2::new(14.0, 4.0), text.size() + Vec2::new(12.0, 6.0));
-            painter.rect(around, round, t.raised, Stroke::new(1.0, t.line), StrokeKind::Inside);
-            painter.galley(around.min + Vec2::new(6.0, 3.0), text, t.text);
+            beside_pointer(ui, rect, text);
         }
         response
     }
@@ -1063,6 +1076,13 @@ impl Hierarchy {
                 .on_hover_text("Differs from its prefab");
             end += 14.0;
         }
+        if look.added {
+            let around = Rect::from_center_size(at(end + 11.0), Vec2::splat(14.0));
+            sign(ui, around.center(), icons::PLUS, size::SMALL - 1.0, t.accent);
+            ui.interact(around, row.id.with("added"), Sense::hover())
+                .on_hover_text("Added here: the prefab it hangs off doesn't have it");
+            end += 16.0;
+        }
         // What is switched off in the game says so, and a click ends it.
         for (switch, on, text, hint) in [
             (
@@ -1156,6 +1176,8 @@ struct Look {
     found: bool,
     /// From its prefab.
     differs: bool,
+    /// It hangs off an instance, whose prefab doesn't have it.
+    added: bool,
 }
 
 impl Look {
@@ -1168,6 +1190,7 @@ impl Look {
             off_above: false,
             found,
             differs: false,
+            added: false,
         };
         match item {
             Item::Entity(id) if entity.is_some() => {
@@ -1177,6 +1200,8 @@ impl Look {
                 look.locked = level.locked.contains(&id);
                 (look.disabled, look.unseen) = (disabled.itself, hidden.itself);
                 look.off_above = disabled.above || hidden.above;
+                let up = entity.and_then(Entity::parent).and_then(|up| level.doc.entity(up));
+                look.added = up.is_some_and(|up| up.prefab().is_some());
             }
             Item::Entity(_) => {}
             Item::Folder(id) => {
@@ -1194,13 +1219,26 @@ impl Look {
 }
 
 /// Whether an instance of a prefab has anything of its own but its place,
-/// which [`components::differences`] then looks at closely.
+/// which [`overrides::differences`] then looks at closely.
 fn may_differ(entity: &Entity) -> bool {
     let place = ["Attached", "Attached3D"];
     entity.prefab().is_some()
         && (entity.components.keys().any(|name| !place.contains(&name.as_str()))
             || entity.extra.contains_key("remove")
             || entity.extra.contains_key("parts"))
+}
+
+/// Says beside the pointer what is dragged out of the row at `rect`.
+pub fn beside_pointer(ui: &Ui, rect: Rect, text: String) {
+    let t = theme(ui);
+    let at = ui.input(|i| i.pointer.hover_pos()).unwrap_or(rect.center());
+    let layer = egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("dragged"));
+    let painter = ui.ctx().layer_painter(layer);
+    let text = painter.layout_no_wrap(text, theme::medium(size::BODY), t.text);
+    let around = Rect::from_min_size(at + Vec2::new(14.0, 4.0), text.size() + Vec2::new(12.0, 6.0));
+    let round = CornerRadius::same(space::ROUND);
+    painter.rect(around, round, t.raised, Stroke::new(1.0, t.line), StrokeKind::Inside);
+    painter.galley(around.min + Vec2::new(6.0, 3.0), text, t.text);
 }
 
 fn sign(ui: &Ui, at: Pos2, icon: &str, size: f32, color: Color32) {
@@ -1282,6 +1320,24 @@ fn similar_menu(ui: &mut Ui, editor: &mut Editor) {
 }
 
 /// What can be done with the selected entities, for a right click on them.
+/// What can be done with an instance and its prefab.
+fn prefab_menu(ui: &mut Ui, editor: &mut Editor) {
+    ui.spacing_mut().item_spacing.y = 0.0;
+    let groups: [&[&str]; 3] = [
+        &["prefab.edit", "prefab.open"],
+        &["prefab.swap", "prefab.variant"],
+        &["prefab.unpack", "prefab.unpack_all"],
+    ];
+    for (i, group) in groups.iter().enumerate() {
+        if i > 0 {
+            ui.separator();
+        }
+        for id in *group {
+            widgets::command_item(ui, editor, id);
+        }
+    }
+}
+
 /// What is added goes to `place`, or where the view looks.
 pub fn menu(ui: &mut Ui, editor: &mut Editor, place: Option<stage::Place>) {
     ui.set_max_width(260.0);
@@ -1321,6 +1377,16 @@ pub fn menu(ui: &mut Ui, editor: &mut Editor, place: Option<stage::Place>) {
         }
         for id in *group {
             widgets::command_item(ui, editor, id);
+        }
+        if i == 2 {
+            ui.separator();
+            let first = editor.level().and_then(|l| l.doc.entity(l.selection.primary()?));
+            if first.is_some_and(|e| e.prefab().is_some()) {
+                let line = widgets::sub_menu(ui, icons::PACKAGE, "Prefab");
+                egui::containers::menu::SubMenu::new().show(ui, &line, |ui| prefab_menu(ui, editor));
+            } else {
+                widgets::command_item(ui, editor, "prefab.make");
+            }
         }
         if i == 3 {
             let line = widgets::sub_menu(ui, icons::SELECTION_ALL, "Select Similar");

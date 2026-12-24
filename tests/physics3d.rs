@@ -1497,3 +1497,202 @@ fn two_characters_that_bump_into_each_other_are_reported() {
         });
     assert_eq!((touches.get(), all.get()), (1, 1));
 }
+
+/// Moved by its transform, a platform carries a crate sideways, up and down,
+/// and round as well as one that its velocity turns.
+#[test]
+fn a_platform_moved_by_its_transform_carries_a_crate() {
+    #[derive(Clone, Copy, Component)]
+    struct Platform;
+    let ride = |way: Vec3, turn: f32, by_velocity: bool| {
+        let mut world = Game::new("t", 1, 1)
+            .physics3d(GRAVITY)
+            .sim_system(move |ctx: &mut Ctx| {
+                // It rests for a second first: a sleeping crate wakes up.
+                let gone = ((ctx.time.sim_time() as f32 - 1.0) / 2.0).clamp(0.0, 1.0);
+                let turning = if gone > 0.0 && gone < 1.0 { turn / 2.0 } else { 0.0 };
+                ctx.world
+                    .query::<(&Platform, &mut Transform3D, &mut Velocity3D)>()
+                    .for_each(|(_, t, v)| {
+                        if by_velocity {
+                            v.angular.y = turning;
+                        } else {
+                            t.position = way * gone;
+                            t.rotation = Quat::from_rotation_y(turn * gone);
+                        }
+                    });
+            })
+            .run_headless_with(200, move |ctx| {
+                let platform = Collider3D::cuboid(vec3(4.0, 0.2, 4.0));
+                ctx.world
+                    .spawn((Transform3D::default(), Platform, RigidBody3D::kinematic(), platform));
+                ctx.world.spawn((
+                    Transform3D::at(vec3(1.0, 0.3, 0.0)),
+                    RigidBody3D::dynamic(),
+                    Collider3D::cuboid(Vec3::splat(0.4)),
+                ));
+            });
+        let mut found = [Vec3::ZERO; 2];
+        world
+            .query::<(&Transform3D, Option<&Platform>)>()
+            .for_each(|(t, p)| found[usize::from(p.is_none())] = t.position);
+        assert_eq!(found[0], way, "exactly where it was put");
+        found[1] - vec3(1.0, 0.3, 0.0)
+    };
+    for way in [vec3(2.0, 0.0, 0.0), vec3(0.0, 2.0, 0.0), vec3(0.0, -2.0, 0.0)] {
+        let gone = ride(way, 0.0, false);
+        assert!((gone - way).length() < 0.2, "{way}: the crate went {gone}");
+    }
+    let quarter = std::f32::consts::FRAC_PI_2;
+    let (moved, turned) = (ride(Vec3::ZERO, quarter, false), ride(Vec3::ZERO, quarter, true));
+    assert!(
+        (moved - turned).length() < 0.03,
+        "a quarter turn: {moved}, by velocity {turned}"
+    );
+    assert!(moved.z < -0.9, "{moved}");
+}
+
+/// Two seconds (100 steps) of a hero on ground that moves, from `at`; and the
+/// hero. `jumps`: after the first of them.
+fn on_moving_ground(at: Vec3, jumps: bool, ground: impl FnOnce(&mut Ctx) -> Entity + 'static) -> (World, Entity) {
+    let hero = Rc::new(Cell::new(None));
+    let setup = hero.clone();
+    let world = Game::new("t", 1, 1)
+        .physics3d(GRAVITY)
+        .sim_system(move |ctx: &mut Ctx| {
+            if let Some(&Walk(walk)) = ctx.world.get_resource::<Walk>() {
+                ctx.world.query::<&mut Character3D>().for_each(|c| c.velocity = walk);
+            }
+            if jumps && ctx.time.sim_tick() == 50 {
+                ctx.world.query::<&mut Character3D>().for_each(|c| c.velocity.y = 4.0);
+            }
+        })
+        .run_headless_with(100, move |ctx| {
+            let under = ground(ctx);
+            let hero = (Transform3D::at(at), Character3D::new(1.8, 0.3));
+            setup.set(Some(ctx.world.spawn(hero)));
+            ctx.world.insert_resource(Under(under));
+        });
+    (world, hero.get().unwrap())
+}
+
+struct Under(Entity);
+
+/// How the hero walks at every tick.
+#[derive(Clone, Copy)]
+struct Walk(Vec3);
+
+#[test]
+fn a_character_rides_what_it_stands_on() {
+    let slab = Collider3D::cuboid(vec3(8.0, 0.2, 8.0));
+    let at = vec3(1.0, 0.11, 0.0);
+    let platform = move |velocity: Velocity3D| {
+        move |ctx: &mut Ctx| {
+            ctx.world
+                .spawn((Transform3D::default(), RigidBody3D::kinematic(), slab, velocity))
+        }
+    };
+    for way in [vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.5, -1.0, 0.5)] {
+        let (mut world, hero) = on_moving_ground(at, false, platform(Velocity3D::linear(way)));
+        let gone = position(&mut world, hero) - at;
+        assert!((gone - way * 2.0).length() < 0.06, "{way}: went {gone}");
+        let c = *world.get::<Character3D>(hero).unwrap();
+        assert!(c.grounded && c.velocity.length() < 1e-3, "{c:?}");
+        assert!((c.ground_velocity - way).length() < 1e-3, "{c:?}");
+        assert_eq!(c.ground, Some(world.resource::<Under>().0));
+    }
+
+    // Walking on it adds up, whichever way it goes.
+    for walk in [vec3(-1.5, 0.0, 0.0), vec3(0.5, 0.0, 1.0)] {
+        let way = vec3(1.0, 0.5, 0.0);
+        let ground = platform(Velocity3D::linear(way));
+        let (mut world, hero) = on_moving_ground(at, false, move |ctx| {
+            ctx.world.insert_resource(Walk(walk));
+            ground(ctx)
+        });
+        let gone = position(&mut world, hero) - at;
+        assert!((gone - (way + walk) * 2.0).length() < 0.08, "{walk}: went {gone}");
+    }
+
+    // And on one that stands still.
+    let still = platform(Velocity3D::default());
+    let (mut world, hero) = on_moving_ground(at, false, move |ctx| {
+        ctx.world.insert_resource(Walk(vec3(1.0, 0.0, 0.0)));
+        still(ctx)
+    });
+    let gone = position(&mut world, hero).x - at.x;
+    assert!((gone - 2.0).abs() < 0.06, "went {gone}");
+
+    // Round with a disc: half a turn in two seconds, at the same distance.
+    let turning = Velocity3D {
+        angular: Vec3::Y * std::f32::consts::FRAC_PI_2,
+        ..Velocity3D::default()
+    };
+    let (mut world, hero) = on_moving_ground(at, false, platform(turning));
+    let there = position(&mut world, hero);
+    assert!((there - vec3(-1.0, 0.11, 0.0)).length() < 0.1, "{there}");
+
+    // On a crate that slides, and on a belt that stands still.
+    let (mut world, hero) = on_moving_ground(at, false, move |ctx| {
+        let body = RigidBody3D {
+            gravity_scale: 0.0,
+            lock_rotation: true,
+            ..RigidBody3D::dynamic()
+        };
+        let sliding = Velocity3D::linear(Vec3::X);
+        ctx.world.spawn((Transform3D::default(), body, slab, sliding))
+    });
+    let under = world.resource::<Under>().0;
+    let (crate_, there) = (position(&mut world, under), position(&mut world, hero));
+    assert!(
+        crate_.x > 1.0 && (there.x - 1.0 - crate_.x).abs() < 0.1,
+        "{crate_} {there}"
+    );
+    let (mut world, hero) = on_moving_ground(at, false, move |ctx| {
+        let belt = ponko::d3::ContactModifier::conveyor(vec3(1.5, 0.0, 0.0));
+        ctx.world
+            .spawn((Transform3D::default(), RigidBody3D::fixed(), slab, belt))
+    });
+    let there = position(&mut world, hero);
+    assert!((there.x - 4.0).abs() < 0.06, "{there}");
+
+    // It keeps the speed when it jumps off.
+    let (mut world, hero) = on_moving_ground(at, true, platform(Velocity3D::linear(vec3(2.0, 0.0, 0.0))));
+    let gone = position(&mut world, hero) - at;
+    assert!((gone.x - 4.0).abs() < 0.12, "{gone}");
+}
+
+#[test]
+fn move_character_rides_as_the_step_does() {
+    Game::new("t", 1, 1)
+        .physics3d(GRAVITY)
+        .sim_system(|ctx: &mut Ctx| {
+            // The way the last step went, worked out before it.
+            #[derive(Clone, Copy)]
+            struct Told(Vec3, Character3D);
+            let mut hero = None;
+            ctx.world
+                .query::<(Entity, &Transform3D, &Character3D)>()
+                .for_each(|(e, t, c)| hero = Some((e, t.position, *c)));
+            let (e, feet, mut c) = hero.unwrap();
+            if let Some(&Told(at, told)) = ctx.world.get_resource::<Told>() {
+                assert_eq!((feet, c), (at, told), "tick {}", ctx.time.sim_tick());
+            }
+            if ctx.time.sim_tick() > 2 {
+                let at = ctx.physics3d.move_character(e, &mut c, feet, ctx.time.dt());
+                ctx.world.insert_resource(Told(at, c));
+            }
+        })
+        .run_headless_with(60, |ctx| {
+            let round = Velocity3D {
+                linear: vec3(1.0, 0.5, 0.0),
+                angular: Vec3::Y,
+            };
+            let slab = Collider3D::cuboid(vec3(8.0, 0.2, 8.0));
+            ctx.world
+                .spawn((Transform3D::default(), RigidBody3D::kinematic(), slab, round));
+            let mut walks = Character3D::new(1.8, 0.3);
+            walks.velocity.z = 1.0;
+            ctx.world.spawn((Transform3D::at(vec3(1.0, 0.11, 0.0)), walks));
+        });
+}

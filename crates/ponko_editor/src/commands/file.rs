@@ -61,9 +61,7 @@ inventory::submit! {
 
 inventory::submit! {
     Command::new("level.save", "Save", icons::FLOPPY_DISK, |editor| {
-        if let Some(name) = editor.level().map(|l| l.name.clone()) {
-            editor.save(&name);
-        }
+        editor.save_front();
     })
     .menu(Menu::File, 40)
     .keys(Modifiers::COMMAND, Key::S)
@@ -81,7 +79,7 @@ inventory::submit! {
 
 inventory::submit! {
     Command::new("level.close", "Close Level", icons::X, |editor| {
-        if let Some(name) = editor.level().map(|l| l.name.clone()) {
+        if let Some(name) = editor.level().map(|l| editor.tab_of(&l.name)) {
             editor.leave(Leaving::Level(name));
         }
     })

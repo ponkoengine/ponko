@@ -905,7 +905,7 @@ pub const PONKO_LIGHTING_EX_VERSION: u32 = 2;
 /// `version` first), change it, and give it back with
 /// `ponko_ctx_set_lighting_ex`.
 ///
-/// Version 1: `lighting`, `shadow_sun_size`, `shadow_sun_step`. Version 2
+/// Version 1: `lighting`, `shadow_sun_size_degrees`, `shadow_sun_step`. Version 2
 /// adds `shadow_strength`; a version 1 caller leaves it as it is (1, unless
 /// Rust or a newer caller changed it).
 /// ```
@@ -913,7 +913,7 @@ pub const PONKO_LIGHTING_EX_VERSION: u32 = 2;
 /// let mut l: PonkoLightingEx = unsafe { std::mem::zeroed() };
 /// (l.struct_size, l.version) = (size_of::<PonkoLightingEx>() as u32, PONKO_LIGHTING_EX_VERSION);
 /// assert_eq!(unsafe { ponko_lighting_ex_defaults(&mut l) }, PonkoStatus::PONKO_OK);
-/// assert!((l.shadow_sun_size - 0.53).abs() < 1e-6);
+/// assert!((l.shadow_sun_size_degrees - 0.53).abs() < 1e-6);
 /// assert_eq!(l.shadow_strength, 1.0);
 /// ```
 #[repr(C)]
@@ -927,11 +927,11 @@ pub struct PonkoLightingEx {
     pub lighting: PonkoLighting,
     /// How large the sun is for its shadows' soft edges, in degrees across,
     /// 0 to 10: with the contact-hardening filter (`shadow_filter` 4) a
-    /// shadow's edge widens by about `2 * tan(shadow_sun_size / 2)` per unit
+    /// shadow's edge widens by about `2 * tan(shadow_sun_size_degrees / 2)` per unit
     /// of distance from its caster; the other filters ignore it. Default
-    /// 0.53, the real sun. Apart from `PonkoSky::sun_size`, the disc drawn
+    /// 0.53, the real sun. Apart from `PonkoSky::sun_size_degrees`, the disc drawn
     /// in the sky.
-    pub shadow_sun_size: f32,
+    pub shadow_sun_size_degrees: f32,
     /// Holds the sun's direction for its cached shadows, which then change
     /// in steps of this many radians instead of shimmering every frame
     /// (0: off, the default; 0.01 to 0.03 suits a day cycle). Lighting and
@@ -962,7 +962,7 @@ fn lighting_ex_of(l: &Lighting, sky: &Sky) -> PonkoLightingEx {
         struct_size: size_of::<PonkoLightingEx>() as u32,
         version: PONKO_LIGHTING_EX_VERSION,
         lighting: lighting_to_c(l, sky),
-        shadow_sun_size: l.shadow_sun_size,
+        shadow_sun_size_degrees: l.shadow_sun_size_degrees,
         shadow_sun_step: l.shadow_sun_step,
         shadow_strength: l.shadow_strength,
     }
@@ -1003,7 +1003,7 @@ pub unsafe extern "C" fn ponko_ctx_lighting_ex(ctx: *mut PonkoCtx, out_lighting:
 /// `shadow_filter` 1 to 6; the shadow resolutions and `light_shadow_views`
 /// must be in their ranges (see `PonkoLighting`). With `gi_enabled`,
 /// `gi_extent` and `gi_spacing` must be above zero, `gi_probes_per_frame` 1
-/// to 16 and `gi_intensity` not negative. `shadow_sun_size` is 0 to 10,
+/// to 16 and `gi_intensity` not negative. `shadow_sun_size_degrees` is 0 to 10,
 /// `shadow_sun_step` 0 or more and `shadow_strength` 0 to 1. Fields newer than the caller's version keep their current values. Nothing
 /// changes when it fails.
 /// # Safety
@@ -1024,8 +1024,8 @@ pub unsafe extern "C" fn ponko_ctx_set_lighting_ex(
             // Fields past the caller's version keep the current values.
             let current = lighting_ex_of(&c.scene3d.lighting, &c.scene3d.sky);
             let read = read_desc(lighting, current)?;
-            if !(0.0..=10.0).contains(&read.shadow_sun_size) {
-                return Err(invalid("shadow_sun_size must be 0 to 10 degrees"));
+            if !(0.0..=10.0).contains(&read.shadow_sun_size_degrees) {
+                return Err(invalid("shadow_sun_size_degrees must be 0 to 10 degrees"));
             }
             if !(read.shadow_sun_step.is_finite() && read.shadow_sun_step >= 0.0) {
                 return Err(invalid("shadow_sun_step must be 0 or more"));
@@ -1048,7 +1048,7 @@ pub unsafe extern "C" fn ponko_ctx_set_lighting_ex(
     // SAFETY: forwarded caller contract.
     boundary(|| unsafe {
         ctx_access(ctx, |c| {
-            c.scene3d.lighting.shadow_sun_size = l.shadow_sun_size;
+            c.scene3d.lighting.shadow_sun_size_degrees = l.shadow_sun_size_degrees;
             c.scene3d.lighting.shadow_sun_step = l.shadow_sun_step;
             c.scene3d.lighting.shadow_strength = l.shadow_strength;
             Ok(())

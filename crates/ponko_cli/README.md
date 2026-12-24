@@ -19,8 +19,7 @@ In a game's folder, `ponko package` makes what players download: a release
 build with its assets, licenses and third-party notices, as a Windows zip, a
 macOS app in a dmg, a Linux tar.gz or (`--web`) a folder for any static host,
 then starts the packaged copy once headless to check it runs. The game's
-`[package.metadata.ponko]` table says what goes in (name, id, icon, assets,
-files); see the guide's [packaging chapter](https://ponko.dev/guide/packaging.html).
+`assets/project.json` says what goes in (title, id, icon, assets, files); see the guide's [packaging chapter](https://ponko.dev/guide/packaging.html).
 
 ```sh
 ponko package          # for this computer

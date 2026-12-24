@@ -3,17 +3,20 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use ponko::prelude::*;
+use serde_json::json;
 
 use crate::document::{Document, Id};
 use crate::folders::{FolderId, Item};
+use crate::inside::Within;
 use crate::marks::Marks;
 use crate::placing;
 use crate::project::Project;
 use crate::recovery::{self, Offer};
 use crate::settings::{self, LevelView};
-use crate::stage::{Gpu, Place, Stage};
+use crate::stage::{Around, Gpu, Place, Stage};
 use crate::tools::motion::Motion;
 use crate::view::{Camera, Kind};
 
@@ -162,6 +165,8 @@ pub struct Level {
     /// Where a click only met something locked, and when.
     pub caught: Option<(Vec2, f64)>,
     pub camera: Camera,
+    /// How large the view is.
+    pub size: Vec2,
     pub framing: Option<Framing>,
     /// What was framed last and how it was then seen.
     framed: Option<(Vec<Id>, Camera)>,
@@ -183,6 +188,19 @@ pub struct Level {
     kept: u64,
     /// The world is drawn new: a file it uses has changed.
     stale: bool,
+    /// The prefab that is edited in its view now; see `inside.rs`.
+    pub inner: Option<String>,
+    /// For a prefab that is edited in another level's view: where.
+    pub within: Option<Within>,
+    /// The level whose tab it belongs to, if it was opened from its view.
+    pub home: Option<String>,
+    /// What the stage is to draw around it from now on.
+    pub around: Option<Option<Around>>,
+    /// For a prefab: the revision its instances show, when they got that,
+    /// and how long it took.
+    pub shared: u64,
+    pub shared_at: Option<Instant>,
+    pub sharing: Duration,
 }
 
 impl Level {
@@ -221,6 +239,7 @@ impl Level {
             again: None,
             caught: None,
             camera,
+            size: Vec2::ONE,
             framing: Some(Framing::Start),
             framed: None,
             follow: None,
@@ -232,6 +251,13 @@ impl Level {
             known: 0,
             kept: 0,
             stale: false,
+            inner: None,
+            within: None,
+            home: None,
+            around: None,
+            shared: 0,
+            shared_at: None,
+            sharing: Duration::ZERO,
         }
     }
 
@@ -246,6 +272,9 @@ impl Level {
     /// # Errors
     /// If the file can't be written, or another program changed it.
     pub fn save(&mut self) -> Result<(), String> {
+        if self.doc.is_prefab() && self.doc.is_empty() {
+            return Err(format!("{} would have nothing in it", self.name));
+        }
         // One that is gone is written again.
         let now = std::fs::read(&self.path).ok();
         let now = now.filter(|bytes| settings::hash(bytes) != self.known);
@@ -382,6 +411,12 @@ impl Level {
             }
             self.doc.forget_given();
             self.doc.touch_all();
+            if let (Some(within), None) = (&self.within, &self.around) {
+                self.around = Some(Some(within.around().clone()));
+            }
+        }
+        if let (Some(stage), Some(around)) = (&mut self.stage, self.around.take()) {
+            stage.surround(around);
         }
         let doc = &mut self.doc;
         self.selection.keep(|id| doc.entity(id).is_some());
@@ -415,6 +450,7 @@ impl Level {
     /// # Errors
     /// Says why it can't be there.
     pub fn entity_for(&mut self, project: &Project, name: &str, at: Place) -> Result<crate::document::Entity, String> {
+        crate::overrides::can_hold(self, name)?;
         let stage = self.stage.as_mut().ok_or("The level isn't there yet.")?;
         placing::entity(stage, &self.camera, project, name, at)
     }
@@ -463,6 +499,16 @@ impl Level {
             }
         }
         self.doc.touch(&ids);
+    }
+
+    /// Shows or hides `ids` alone, whatever is under them.
+    pub fn hide_these(&mut self, ids: &[Id], hide: bool) {
+        if hide {
+            self.hidden.extend(ids);
+        } else {
+            self.hidden.retain(|id| !ids.contains(id));
+        }
+        self.doc.touch(ids);
     }
 
     /// Shows only `ids` with what is under them; everything, if that is so
@@ -546,6 +592,30 @@ impl Level {
             }
         }
         boxes.into_iter().reduce(|(a, b), (c, d)| (a.min(c), b.max(d)))
+    }
+
+    /// Has the game start with the camera where this one is. `window` is the
+    /// size of the game's.
+    pub fn start_here(&mut self, window: Vec2) {
+        let camera = self.camera;
+        let mut look = self.doc.resources().get("LevelLook").cloned().unwrap_or(json!({}));
+        let near = |at: f32, steps: f32| f64::from((at * steps).round()) / f64::from(steps);
+        match camera.kind {
+            Kind::Flat => {
+                let zoom = (window / self.size.max(Vec2::ONE)).min_element() * camera.zoom;
+                // Pictures stay sharp in whole steps.
+                let zoom = if zoom >= 1.0 { zoom.round() } else { zoom };
+                look["camera_2d"]["center"] = json!([near(camera.center.x, 1.0), near(camera.center.y, 1.0)]);
+                look["camera_2d"]["zoom"] = json!(near(zoom, 100.0));
+            }
+            Kind::Solid => {
+                let (eye, to) = (camera.eye(), camera.pivot());
+                look["camera"]["position"] = json!([near(eye.x, 100.0), near(eye.y, 100.0), near(eye.z, 100.0)]);
+                look["camera"]["look_at"] = json!([near(to.x, 100.0), near(to.y, 100.0), near(to.z, 100.0)]);
+            }
+        }
+        self.doc
+            .edit("Start from This View", |tx| tx.set_resource("LevelLook", Some(look)));
     }
 
     /// Points the camera at what `framing` asks for, in a view of `size`.

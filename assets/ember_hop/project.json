@@ -1,0 +1,13 @@
+{
+  "format": "ponko-project",
+  "version": 1,
+  "title": "Ember Hop",
+  "id": "dev.ponko.ember-hop",
+  "window": {
+    "size": [960, 540]
+  },
+  "package": {
+    "assets": ["assets/ember_hop"],
+    "files": ["LICENSE-MIT", "LICENSE-APACHE", "NOTICE", "examples/ember_hop/CONTENT-NOTICES.txt", { "from": "assets/CC0-1.0.txt", "to": "CC0-1.0.txt" }, { "from": "examples/ember_hop/PACKAGE-README.txt", "to": "README.txt" }]
+  }
+}

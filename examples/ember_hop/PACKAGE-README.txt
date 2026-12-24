@@ -31,14 +31,14 @@ Your files
 ----------
 The saved run and your best results are kept in your data folder:
 
-  Windows   %APPDATA%\ember-hop\
-  macOS     ~/Library/Application Support/ember-hop/
-  Linux     $XDG_DATA_HOME/ember-hop/ (or ~/.local/share/ember-hop/)
+  Windows   %APPDATA%\dev.ponko.ember-hop\
+  macOS     ~/Library/Application Support/dev.ponko.ember-hop/
+  Linux     $XDG_DATA_HOME/dev.ponko.ember-hop/ (or ~/.local/share/dev.ponko.ember-hop/)
 
 `saves/run.json` is the run (a world save), `progress.json` the best time and
 the most sparks. Delete the folder to start over. A damaged progress file is
 set aside as `progress.json.bad`. `PONKO_DATA_DIR=/some/folder` keeps the
-files in `/some/folder/ember-hop/` instead.
+files in `/some/folder/dev.ponko.ember-hop/` instead.
 
 Check the package
 -----------------

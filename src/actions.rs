@@ -1397,6 +1397,10 @@ pub enum InputEvent {
     /// the top-left corner (`ctx.input.mouse_pos()`). A headless run's
     /// pointer starts at `(0, 0)` and stays wherever this puts it.
     MouseMove(Vec2),
+    /// The mouse moved by this much, in raw device units (+y is down):
+    /// [`Input::mouse_motion`](crate::input::Input::mouse_motion), for
+    /// looking around. The pointer stays where it is.
+    MouseMotion(Vec2),
     /// The wheel turns by this much this frame, in lines (notches): `y > 0`
     /// is away from the user (`ctx.input.mouse_wheel()`). Several in one
     /// frame add up.

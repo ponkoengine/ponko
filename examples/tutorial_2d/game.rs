@@ -22,7 +22,8 @@ pub const TITLE: &str = "Crab Cove";
 /// The whole game: one plugin per step of the tutorial, ready to `run()`
 /// in a window or `run_headless(ticks)`.
 pub fn game() -> Game {
-    Game::new(TITLE, 960, 540) // the plugins hold all of the setup
+    // Title and window size; the plugins hold the rest.
+    Game::from_project(ponko::project!("assets/tutorial_2d/project.json"))
         .plugin(Level) // step 1: sprites and a level
         .plugin(Controls) // step 2: input actions
         .plugin(Pickups) // step 3: collisions and sound
@@ -368,8 +369,6 @@ fn open(ctx: &mut Ctx, title: TitleScreen) {
 // ANCHOR_END: menu
 
 // ANCHOR: saves
-/// The game's folder in the player's data folder.
-pub const APP_ID: &str = "crab-cove";
 /// The file the progress is kept in.
 pub const PROGRESS_FILE: &str = "progress.json";
 
@@ -387,7 +386,7 @@ pub struct Saves;
 
 impl Plugin for Saves {
     fn build(&self, game: Game) -> Game {
-        game.app_id(APP_ID).system(save_progress)
+        game.system(save_progress)
     }
 
     fn setup(&self, ctx: &mut Ctx) {

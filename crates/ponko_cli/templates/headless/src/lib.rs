@@ -30,12 +30,11 @@ pub struct Walker {
 #[derive(Default, Serialize, Deserialize)]
 pub struct Bounces(pub u64);
 
-/// The name agents see.
-pub const TITLE: &str = "{{project-name}}";
-
 /// The whole simulation, ready to `run_headless(ticks)`.
 pub fn simulation() -> Game {
-    Game::new(TITLE, 1, 1).sim_system(walk).setup(setup)
+    Game::from_project(ponko::project!())
+        .sim_system(walk)
+        .setup(setup)
 }
 
 fn setup(ctx: &mut Ctx) {

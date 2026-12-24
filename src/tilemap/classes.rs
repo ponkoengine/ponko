@@ -48,7 +48,6 @@ impl LevelClasses {
     }
 
     /// Says something about a level, once however often the level spawns.
-    #[cfg(feature = "physics")]
     pub(super) fn say_once(&mut self, message: String) {
         if !self.reported.contains(&message) {
             eprintln!("ponko: {message}");

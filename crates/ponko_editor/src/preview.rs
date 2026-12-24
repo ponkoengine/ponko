@@ -436,6 +436,7 @@ impl Scene {
 
 fn look(back: Color32) -> Look {
     Look {
+        inset: None,
         background: color(back),
         options: Options {
             grid: false,
@@ -557,6 +558,7 @@ impl Sound {
             }
             // The mixer goes on with the engine's frames.
             let look = Look {
+                inset: None,
                 background: Color::BLACK,
                 options: Options::default(),
                 line: Color::BLACK,

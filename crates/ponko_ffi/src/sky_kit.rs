@@ -98,7 +98,7 @@ pub struct PonkoSkyKit {
     /// 0.75 last quarter.
     pub moon_phase: f32,
     /// Its size in the sky, degrees across. Default 2.
-    pub moon_size: f32,
+    pub moon_size_degrees: f32,
     /// How bright it is, 0 for none. Default 1.
     pub moon_brightness: f32,
 }
@@ -150,7 +150,7 @@ fn kit_to_c(kit: Option<SkyKit>) -> PonkoSkyKit {
         moon_has_direction: m.direction.is_some(),
         moon_direction: to_c(m.direction.unwrap_or(glam_neg_y())),
         moon_phase: m.phase,
-        moon_size: m.size,
+        moon_size_degrees: m.size_degrees,
         moon_brightness: m.brightness,
     }
 }
@@ -180,7 +180,7 @@ fn kit_from_c(k: &PonkoSkyKit) -> Result<Option<SkyKit>, crate::Failure> {
         k.silver_lining,
         k.shadows,
         k.moon_phase,
-        k.moon_size,
+        k.moon_size_degrees,
         k.moon_brightness,
     ];
     if finite.iter().any(|v| !v.is_finite()) {
@@ -203,7 +203,7 @@ fn kit_from_c(k: &PonkoSkyKit) -> Result<Option<SkyKit>, crate::Failure> {
         .moon_has_direction
         .then(|| to_c::<_, ponko::prelude::Vec3>(k.moon_direction));
     m.phase = k.moon_phase;
-    m.size = k.moon_size;
+    m.size_degrees = k.moon_size_degrees;
     m.brightness = k.moon_brightness;
     Ok(Some(kit))
 }

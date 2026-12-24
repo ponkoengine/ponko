@@ -81,7 +81,7 @@ impl UiId {
 /// let button = ui.add(ponko::ui::UiWidget::Button, ponko::ui::UiLayout::auto());
 /// ui.set_text(button, "Buy");
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum UiWidget {
     /// Non-focusable container.
@@ -743,8 +743,8 @@ pub(super) struct Node {
     pub access_live: super::UiLive,
     /// The name it is found by ([`Ui::find`]); empty: none.
     pub name: String,
-    /// Which of the theme's looks its paint follows.
-    pub base: super::build::BaseLook,
+    /// Which of the looks its paint follows ([`Styles`](super::theme_file::Styles)).
+    pub look: u16,
     /// Its screen opens with it focused ([`Ui::set_initial_focus`]).
     pub initial_focus: bool,
     /// Pressing it also closes its screen ([`Ui::set_closes_screen`]).
@@ -934,6 +934,8 @@ pub struct Ui {
     pub(super) key_repeat: super::navigation::KeyRepeat,
     /// The floating windows and their desks.
     pub(super) windows: super::window::Windows,
+    /// The screens made from files.
+    pub(super) files: super::file_tree::UiFiles,
     /// The colour pickers and colour buttons, and the recent colours.
     pub(super) pickers: super::color_picker::Pickers,
     pub(super) scale: f32,
@@ -957,6 +959,10 @@ pub struct Ui {
     /// Requests from assistive technology, applied by the next [`Ui::frame`].
     pub(super) access_actions: Vec<super::UiAccessAction>,
     pub(super) theme: super::UiTheme,
+    /// The named styles, and what each look is.
+    pub(super) styles: super::theme_file::Styles,
+    /// The theme of the node that is added.
+    pub(super) adding: u8,
     /// The fonts and images rich text names ([`Ui::set_inline_font`]).
     pub(super) rich_assets: super::rich::RichAssets,
     /// Scratch space for laying out rich text.
@@ -972,6 +978,8 @@ pub struct Ui {
     /// they are called) and their style. Only the screen's UI (`ctx.ui`)
     /// shows them; a `d3::UiPanel`'s tree leaves it unused.
     pub immediate: super::UiImmediate,
+    /// The inspector overlay is open.
+    pub(crate) overlay_open: bool,
     /// The mouse is over the inspector overlay.
     pub(crate) overlay_has_pointer: bool,
     /// The inspector overlay is typing (one of its text fields has the
@@ -1048,6 +1056,7 @@ impl Default for Ui {
             navigation: Default::default(),
             key_repeat: Default::default(),
             windows: Default::default(),
+            files: Default::default(),
             pickers: Default::default(),
             scale: 1.0,
             pixels: 1.0,
@@ -1061,12 +1070,15 @@ impl Default for Ui {
             used: UiUsed::default(),
             access_actions: Vec::new(),
             theme: super::UiTheme::default(),
+            styles: Default::default(),
+            adding: 0,
             rich_assets: Default::default(),
             rich_layout: Default::default(),
             layout_cache: Default::default(),
             draw_cache: Default::default(),
             names: std::collections::HashMap::new(),
             immediate: super::UiImmediate::default(),
+            overlay_open: false,
             overlay_has_pointer: false,
             overlay_wants_keyboard: false,
             owner: PointerOwner::default(),
@@ -1116,7 +1128,13 @@ impl Ui {
             .tree
             .new_leaf_with_context(layout.style, id.slot())
             .expect("valid UI layout");
-        let paint = self.theme.paint(widget);
+        let look = self.styles.find(super::theme_file::Which {
+            theme: self.adding,
+            style: super::theme_file::NONE,
+            widget,
+            base: super::theme_file::Base::Widget,
+        });
+        let paint = self.styles.look(look).paint;
         self.nodes[id.slot()] = Some(Node {
             id,
             widget,
@@ -1146,7 +1164,7 @@ impl Ui {
             access_description: String::new(),
             access_live: super::UiLive::Off,
             name: String::new(),
-            base: Default::default(),
+            look,
             initial_focus: false,
             closes_screen: false,
             action: None,
@@ -1184,13 +1202,21 @@ impl Ui {
             .node(parent)
             .expect("UI parent is freed or absent; add a live parent in this UI first")
             .layout;
-        let id = self.add(widget, layout);
+        let id = self.add_for(parent, widget, layout);
         let node = self.node_mut(id).unwrap();
         node.parent = Some(parent);
         let layout = node.layout;
         self.tree.add_child(p, layout).expect("valid UI child");
         self.node_mut(parent).unwrap().children.push(id);
         self.refit(id);
+        id
+    }
+    /// [`add`](Self::add) for something that belongs to node `owner`: it has the
+    /// theme of its screen.
+    pub(super) fn add_for(&mut self, owner: UiId, widget: UiWidget, layout: UiLayout) -> UiId {
+        self.adding = self.node(owner).map_or(0, |n| self.styles.which(n.look).theme);
+        let id = self.add(widget, layout);
+        self.adding = 0;
         id
     }
     /// Remove a subtree. Stale IDs stay invalid; removing a screen drops it.
@@ -1252,7 +1278,13 @@ impl Ui {
     /// let mut ui = ponko::ui::Ui::default(); let id = ui.add(ponko::ui::UiWidget::Panel, ponko::ui::UiLayout::auto());
     /// ui.set_layout(id, ponko::ui::UiLayout::fixed(100.0, 40.0));
     /// ```
-    pub fn set_layout(&mut self, id: UiId, layout: UiLayout) {
+    pub fn set_layout(&mut self, id: UiId, mut layout: UiLayout) {
+        // The room of its style, unless it says its own.
+        if let Some(padding) = self.node(id).and_then(|n| self.styles.look(n.look).padding)
+            && layout.style.padding == taffy::Rect::zero()
+        {
+            layout.style.padding = super::theme_file::room(padding);
+        }
         self.fit_layout(id, layout);
         self.refit_children(id);
     }
@@ -1408,7 +1440,7 @@ impl Ui {
 
     /// Shows the node's text in italics: its font slanted to the right
     /// (12 degrees from the baseline, or the angle set with
-    /// [`Graphics::set_italic_slant`](crate::gfx::Graphics::set_italic_slant)), for
+    /// [`Graphics::set_italic_slant_degrees`](crate::gfx::Graphics::set_italic_slant_degrees)), for
     /// a font that comes without an italic face. Any node with text takes it: a label, a
     /// button's caption, a toggle, a text input. The text measures a
     /// little wider than upright, for the lean of its last letter.
@@ -1899,6 +1931,15 @@ impl Ui {
                 style.size.width == Dimension::percent(1.0) && style.size.height == Dimension::percent(1.0)
             })
     }
+    /// Whether node `n` is the root of a menu that lies over another one: the
+    /// theme's panel, a little see-through, is solid there, so that the words
+    /// of two menus don't mix.
+    pub(super) fn over_a_menu(&self, n: &Node) -> bool {
+        n.parent.is_none()
+            && !n.own_background
+            && n.paint.background.a > 0.8
+            && self.screens.iter().skip(1).any(|s| s.root == n.id)
+    }
     /// Pop a screen, restoring the previous focus. Nodes remain reusable.
     /// ```
     /// use ponko::prelude::*;
@@ -1914,6 +1955,23 @@ impl Ui {
         self.hovered = None;
         self.screen_left(screen.root, screen.modal);
         Some(screen.root)
+    }
+    /// Takes screen `root` out of the stack, wherever in it it is.
+    pub(super) fn take_out_screen(&mut self, root: UiId) {
+        let Some(at) = self.screens.iter().position(|s| s.root == root) else {
+            return;
+        };
+        if at + 1 == self.screens.len() {
+            self.pop_screen();
+            return;
+        }
+        let gone = self.screens.remove(at);
+        // The one above it gives the focus back to what had it before this.
+        self.screens[at].saved_focus = gone.saved_focus;
+        self.screen_left(root, gone.modal);
+        if let Some(going) = self.motion.exiting.iter_mut().find(|e| e.root == root) {
+            going.depth = at;
+        }
     }
     /// The node's parent, or `None` for a detached root and for stale IDs.
     /// ```
@@ -2719,6 +2777,7 @@ impl Ui {
         if !again {
             self.closed.clear();
             self.consumed = false;
+            self.files_frame();
         }
         self.pointer = input.pointer;
         self.widgets.advance(if again { 0.0 } else { input.dt });

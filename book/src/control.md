@@ -59,6 +59,7 @@ the game it starts. Your own tools can use the same variables:
 | `PONKO_LEVEL=levels/cave.json` | The game's first `load_scene` loads this level instead |
 | `PONKO_EDITS=<folder>` | This folder is searched before `assets/`: levels that aren't saved yet |
 | `PONKO_PLAY_KEYS=1` | F8 ends the game, F7 pauses it, F10 goes one tick on; with Shift the keys are the game's |
+| `PONKO_END_WITH_STDIN=1` | The game ends when its standard input does: give it a pipe, and it doesn't outlive the tool that started it, even one that was killed |
 | `PONKO_WINDOW_PLACE=2/3` | The second of three windows side by side |
 
 ## Controlling a browser tab
@@ -371,6 +372,8 @@ supports, so a tool can check before sending a request that would fail:
 - `methods`: every method with `available` and, when it would be refused
   here (`screenshot` in a headless game), the same `reason` the refusal
   gives; `limited` notes calls that are accepted but do less.
+- `project`: what the [project file](project.md) says, what is wrong in it and
+  what code set to something else; `null` for a game without one.
 - `reflection`: reflected components, resources and events, each with a
   `schema`: its fields with their types, help, ranges and units, as
   [JSON Schema](reflection.md#what-tools-know-of-a-field):

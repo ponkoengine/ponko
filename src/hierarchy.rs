@@ -597,7 +597,7 @@ pub(crate) fn left_behind(world: &World) -> Option<Entity> {
         .find(|(_, a, t)| {
             let parent = world.get::<T2>(a.to).filter(|_| world.get::<Attached>(a.to).is_none());
             parent.is_some_and(|p| {
-                let at = p.position + Vec2::from_angle(p.rotation).rotate(a.offset * p.scale);
+                let at = a.place(p, t.scale).position;
                 at.distance_squared(t.position) > 1e-2
             })
         })
@@ -708,12 +708,7 @@ fn link_where_it_is(world: &World, child: Entity, parent: Entity) -> Option<Link
         return Some(Link::D3(Attached3D::to(parent).offset(offset)));
     }
     let (c, p) = (world.get::<T2>(child)?, world.get::<T2>(parent)?);
-    let divide = |a: f32, b: f32| if b == 0.0 { a } else { a / b };
-    let local = Vec2::from_angle(-p.rotation).rotate(c.position - p.position);
-    let offset = Vec2::new(divide(local.x, p.scale.x), divide(local.y, p.scale.y));
-    Some(Link::D2(
-        Attached::to(parent).offset(offset).rotated(c.rotation - p.rotation),
-    ))
+    Some(Link::D2(Attached::at(parent, p, c)))
 }
 
 /// Adds `child` at the end of `parent`'s children, unless it is there.
@@ -1578,11 +1573,7 @@ fn compute(world: &World, ids: &Ids, parent: Entity, at: &At, child: Entity) -> 
             None => *read::<T2>(world, ids.t2, parent)?,
         };
         let own = read::<T2>(world, ids.t2, child)?;
-        Placement::D2(T2 {
-            position: p.position + Vec2::from_angle(p.rotation).rotate(a.offset * p.scale),
-            rotation: p.rotation + a.rotation,
-            scale: own.scale,
-        })
+        Placement::D2(a.place(&p, own.scale))
     } else {
         compute3d(world, ids, parent, at, child)?
     };
@@ -1740,10 +1731,8 @@ fn place_flat(world: &mut World, s: &mut State) -> Flat {
             }
             let c = read::<Children>(w, ids.children, a.to)?;
             let p = c.seen.d2.filter(|_| c.moved == update)?;
-            Some((
-                p.position + Vec2::from_angle(p.rotation).rotate(a.offset * p.scale),
-                p.rotation + a.rotation,
-            ))
+            let at = a.place(&p, Vec2::ONE);
+            Some((at.position, at.rotation))
         });
     }
     if ids.t2_tracked {
@@ -1937,11 +1926,7 @@ fn place_linear(world: &mut World, s: &mut State, ids: &Ids, kids: usize) -> Opt
         .par_collect_into(&mut s.found2, |(e, a, t, list)| {
             let Some(at) = parent(e, a.to) else { return Found::No };
             let Some(p) = at.d2 else { return Found::Later(e) };
-            *t = T2 {
-                position: p.position + Vec2::from_angle(p.rotation).rotate(a.offset * p.scale),
-                rotation: p.rotation + a.rotation,
-                scale: t.scale,
-            };
+            *t = a.place(&p, t.scale);
             match list {
                 Some(c) => Found::Parent(e, c.list.len() as u32, *t),
                 None => Found::Leaf,
@@ -2223,11 +2208,7 @@ impl Blended for T2 {
     }
     fn place(&self, world: &World, parent: Entity, child: Entity) -> Option<Self> {
         let a = world.get::<Attached>(child).filter(|a| a.to == parent)?;
-        Some(Self {
-            position: self.position + Vec2::from_angle(self.rotation).rotate(a.offset * self.scale),
-            rotation: self.rotation + a.rotation,
-            ..*world.get::<Self>(child)?
-        })
+        Some(a.place(self, world.get::<Self>(child)?.scale))
     }
     put_back!();
 }

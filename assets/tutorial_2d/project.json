@@ -1,0 +1,13 @@
+{
+  "format": "ponko-project",
+  "version": 1,
+  "title": "Crab Cove",
+  "id": "dev.ponko.crab-cove",
+  "window": {
+    "size": [960, 540]
+  },
+  "package": {
+    "assets": ["assets/tutorial_2d"],
+    "files": ["LICENSE-MIT", "LICENSE-APACHE", "NOTICE"]
+  }
+}

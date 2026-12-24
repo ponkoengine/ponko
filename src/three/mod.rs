@@ -350,10 +350,49 @@ impl Transform3D {
     /// ```
     #[must_use]
     pub fn scaled(self, scale: f32) -> Self {
-        Self {
-            scale: Vec3::splat(scale),
-            ..self
-        }
+        self.stretched(Vec3::splat(scale))
+    }
+
+    /// The same, with its own `scale` along each axis; a negative one mirrors
+    /// it.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// let plank = ponko::d3::Transform::default().stretched(vec3(4.0, 0.2, 1.0));
+    /// assert_eq!(plank.scale.x, 4.0);
+    /// ```
+    #[must_use]
+    pub fn stretched(self, scale: Vec3) -> Self {
+        Self { scale, ..self }
+    }
+
+    /// `local`, given as seen from this transform, in the world: turned,
+    /// stretched and (by a negative scale) mirrored with it.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// let cart = ponko::d3::Transform::at(vec3(10.0, 0.0, 0.0)).scaled(2.0);
+    /// let lamp = cart.to_world(&ponko::d3::Transform::at(vec3(0.0, 1.0, 0.0)));
+    /// assert_eq!((lamp.position, lamp.scale), (vec3(10.0, 2.0, 0.0), Vec3::splat(2.0)));
+    /// ```
+    #[must_use]
+    pub fn to_world(&self, local: &Self) -> Self {
+        crate::attach::compose3d(self, local)
+    }
+
+    /// `world` as seen from this transform: undoes
+    /// [`to_world`](Self::to_world), exactly unless a scale is zero, or
+    /// uneven and turned.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// let cart = ponko::d3::Transform::at(vec3(10.0, 0.0, 0.0)).scaled(2.0);
+    /// let local = cart.to_local(&ponko::d3::Transform::at(vec3(10.0, 2.0, 0.0)));
+    /// assert_eq!((local.position, local.scale), (vec3(0.0, 1.0, 0.0), Vec3::splat(0.5)));
+    /// ```
+    #[must_use]
+    pub fn to_local(&self, world: &Self) -> Self {
+        crate::attach::relative3d(self, world)
     }
 
     /// For a glTF character use [`face`](Self::face): a model's front is its
@@ -1759,7 +1798,7 @@ pub(crate) fn linear_depth(depth: f32, near: f32, far: f32) -> f32 {
 /// # Defaults and cost
 ///
 /// [`Default`] is a warm sun of intensity 3 shining down and a little
-/// sideways, ambient light at the sky's own brightness, bounced light off,
+/// sideways, ambient light a little brighter and much greyer than the sky, bounced light off,
 /// and shadows on: the sun's cast out to 60 world units in 4 cascades of
 /// 2048 x 2048 texels (`4 * resolution² * cascades` bytes: 64 MiB), the
 /// far cascades refitted every 2 frames, and up to 12 point and spot light
@@ -1779,8 +1818,18 @@ pub struct Lighting {
     pub sun_intensity: f32,
     /// How bright the ambient light from the sky and the ground is: 1 is as
     /// bright as the sky makes it (or the [`Sky`]'s flat colors, without
-    /// an atmosphere). Default 1.
+    /// an atmosphere). Above 1 it brightens the shade, and what reflects
+    /// the sky still shows it as it is. Default 1.5: a picture shows less of
+    /// the difference between sun and shade than an eye sees outside.
     pub ambient_intensity: f32,
+    /// How much of the sky's color is in its light: 1 lights the shade as
+    /// blue as a clear sky really does, 0 is grey light of the same
+    /// brightness. An eye gets used to the blue and a picture doesn't, so
+    /// the default is 0.4. Only for the light worked out from the sun: the
+    /// colors of a flat sky, a sky shader, an environment map and
+    /// [`Sky::night_light`] stay as they were chosen. The sky itself looks
+    /// the same.
+    pub ambient_saturation: f32,
     /// Whether the sun casts shadows, and point and spot lights with
     /// `shadows` set too (off turns every shadow off). Default on.
     pub shadows: bool,
@@ -1883,13 +1932,13 @@ pub struct Lighting {
     /// How large the sun is for its shadows' soft edges, in degrees across
     /// (0 to 10): with [`ShadowFilter::ContactHardening`], a shadow's edge
     /// is as wide as the sun seen from the shadow's caster covers, so it
-    /// widens by about `2 × tan(shadow_sun_size / 2)` per unit of distance
+    /// widens by about `2 × tan(shadow_sun_size_degrees / 2)` per unit of distance
     /// from the caster. The other filters ignore it. Default 0.53, the real
     /// sun: the shadow of a 10-unit pole under a sun straight above has an
     /// edge about 0.09 units wide at the tip.
-    /// It is apart from [`Sky::sun_size`], which draws the disc in the sky
+    /// It is apart from [`Sky::sun_size_degrees`], which draws the disc in the sky
     /// (often larger than the real sun, so it reads on a screen).
-    pub shadow_sun_size: f32,
+    pub shadow_sun_size_degrees: f32,
     /// How dark the sun's shadows are, 0 to 1: the share of the sun's
     /// light a shadow takes away (as other engines' "shadow strength").
     /// At 1 (the default) no sunlight reaches a point in shadow; at 0.8 a
@@ -1927,7 +1976,8 @@ impl Default for Lighting {
             sun_direction: Vec3::new(-0.4, -1.0, -0.3),
             sun_color: Color::hex(0xFFF4E0),
             sun_intensity: 3.0,
-            ambient_intensity: 1.0,
+            ambient_intensity: 1.5,
+            ambient_saturation: 0.4,
             shadows: true,
             shadow_distance: 60.0,
             shadow_cascades: 4,
@@ -1937,7 +1987,7 @@ impl Default for Lighting {
             shadow_lag: false,
             shadow_sun_step: 0.0,
             shadow_filter: ShadowFilter::Softest,
-            shadow_sun_size: DEFAULT_SHADOW_SUN_SIZE,
+            shadow_sun_size_degrees: DEFAULT_SHADOW_SUN_SIZE,
             shadow_strength: 1.0,
             light_shadow_views: 12,
             light_shadow_resolution: LIGHT_SHADOW_SIZE,
@@ -1948,6 +1998,15 @@ impl Default for Lighting {
 }
 
 impl Lighting {
+    /// [`ambient_saturation`](Self::ambient_saturation) in its range (1
+    /// where it isn't a number).
+    pub(crate) fn ambient_saturation(&self) -> f32 {
+        if self.ambient_saturation.is_nan() {
+            1.0
+        } else {
+            self.ambient_saturation.clamp(0.0, 1.0)
+        }
+    }
     /// The sun's shadow map size, clamped to what the GPU can make (`limit`
     /// 0: no limit known).
     pub(crate) fn shadow_size(&self, limit: u32) -> u32 {
@@ -1988,25 +2047,25 @@ impl Lighting {
             self.shadow_strength.clamp(0.0, 1.0)
         }
     }
-    /// [`shadow_sun_size`](Self::shadow_sun_size) clamped to 0 to
+    /// [`shadow_sun_size_degrees`](Self::shadow_sun_size_degrees) clamped to 0 to
     /// [`MAX_SHADOW_SUN_SIZE`] (a NaN counts as the default). 0 for the
     /// other filters.
     pub(crate) fn penumbra_per_distance(&self) -> f32 {
         if self.shadow_filter != ShadowFilter::ContactHardening {
             return 0.0;
         }
-        let size = if self.shadow_sun_size.is_nan() {
+        let size = if self.shadow_sun_size_degrees.is_nan() {
             DEFAULT_SHADOW_SUN_SIZE
         } else {
-            self.shadow_sun_size.clamp(0.0, MAX_SHADOW_SUN_SIZE)
+            self.shadow_sun_size_degrees.clamp(0.0, MAX_SHADOW_SUN_SIZE)
         };
         2.0 * (size.to_radians() * 0.5).tan()
     }
 }
 
-/// [`Lighting::shadow_sun_size`]'s default, in degrees: the real sun.
+/// [`Lighting::shadow_sun_size_degrees`]'s default, in degrees: the real sun.
 pub(crate) const DEFAULT_SHADOW_SUN_SIZE: f32 = 0.53;
-/// The largest [`Lighting::shadow_sun_size`] drawn, in degrees.
+/// The largest [`Lighting::shadow_sun_size_degrees`] drawn, in degrees.
 pub(crate) const MAX_SHADOW_SUN_SIZE: f32 = 10.0;
 
 /// How soft the sun's shadow edges are ([`Lighting::shadow_filter`]): how
@@ -2037,7 +2096,7 @@ pub(crate) const MAX_SHADOW_SUN_SIZE: f32 = 10.0;
 /// // Shadows sharp at their caster's foot and soft further away:
 /// let mut lighting = Lighting::default();
 /// lighting.shadow_filter = ShadowFilter::ContactHardening;
-/// lighting.shadow_sun_size = 1.0; // degrees: a larger sun, softer edges
+/// lighting.shadow_sun_size_degrees = 1.0; // degrees: a larger sun, softer edges
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[non_exhaustive]
@@ -2053,7 +2112,7 @@ pub enum ShadowFilter {
     Softest = 3,
     /// Contact-hardening shadows (as "PCSS" elsewhere): sharp where a
     /// shadow meets its caster and softer the further it falls from it,
-    /// as the sun's size makes them ([`Lighting::shadow_sun_size`]). Each
+    /// as the sun's size makes them ([`Lighting::shadow_sun_size_degrees`]). Each
     /// lit pixel first looks for what casts its shadow (16 reads around
     /// it), then filters the edge with 16 lookups across the width that
     /// distance gives; pixels with nothing nearby that casts a shadow stop

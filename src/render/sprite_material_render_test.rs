@@ -428,7 +428,7 @@ fn flipped_sprites_show_their_image_mirrored_in_place() {
         .enumerate()
         .map(|(i, &(flip_x, flip_y, pivot))| {
             let at = Vec2::new(i as f32 * cell, 0.0) + pivot * cell;
-            let transform = Transform2D::at(at).scaled(Vec2::splat(4.0));
+            let transform = Transform2D::at(at).scaled(4.0);
             let sprite = Sprite::new(texture)
                 .with_pivot(pivot)
                 .with_flip_x(flip_x)

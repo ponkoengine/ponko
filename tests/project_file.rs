@@ -1,0 +1,237 @@
+//! Games that start from their project file (`Game::from_project`).
+mod common;
+
+use ponko::assets::MemorySource;
+use ponko::prelude::*;
+use ponko::project::{Project, ProjectFile};
+use serde_json::{Value, json};
+
+/// A project with these settings that is only in the program.
+fn project(settings: &str) -> Project {
+    let text = format!("{{ \"format\": \"ponko-project\", \"version\": 1,\n{settings} }}");
+    Project::built_in(text.leak(), "assets/only/in/the/program.json", "crab-cove", "1.2.3")
+}
+
+/// The files a game adds in its setup.
+fn files(game: Game, files: &[(&str, &str)]) -> Game {
+    let mut source = MemorySource::new("test");
+    for (name, text) in files {
+        source = source.with(*name, text.as_bytes());
+    }
+    game.setup(|ctx| ctx.assets.add_source(source))
+}
+
+#[derive(Component, Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
+struct Shell(u32);
+
+fn beach(shells: u32) -> String {
+    json!({ "format": "ponko-world", "version": 1, "resources": {},
+        "entities": [{ "entity": 0, "components": { "Shell": shells } }] })
+    .to_string()
+}
+
+fn shells(ctx: &mut Ctx) -> Vec<u32> {
+    ctx.world.query::<&Shell>().iter().map(|s| s.0).collect()
+}
+
+#[test]
+fn the_file_makes_the_window_and_the_ticks() {
+    let game = Game::from_project(project(
+        r#""title": "Crab Cove", "window": { "size": [640, 360], "pixel_art": [320, 180] }, "physics": { "ticks": 30 }"#,
+    ));
+    game.run_headless_with(0, |ctx| {
+        assert_eq!(ctx.window_size(), vec2(640.0, 360.0));
+        assert_eq!(ctx.time.fixed_dt(), 1.0 / 30.0);
+        assert_eq!(ctx.camera.zoom, 2.0, "640 x 360 shows 320 x 180 pixels");
+        let project = ctx.project().unwrap();
+        assert_eq!(project.file.title.as_deref(), Some("Crab Cove"));
+        assert!(
+            project.problems.is_empty() && project.set_in_code.is_empty(),
+            "{project:?}"
+        );
+    });
+    Game::new("No project", 1, 1).run_headless_with(0, |ctx| assert!(ctx.project().is_none()));
+}
+
+#[test]
+fn an_empty_project_is_a_game_too() {
+    let text = r#"{ "format": "ponko-project", "version": 1 }"#;
+    let project = Project::built_in(text, "assets/only/in/the/program.json", "crab-cove", "1.2.3");
+    Game::from_project(project).run_headless_with(1, |ctx| {
+        assert_eq!(ctx.window_size(), vec2(1280.0, 720.0));
+        assert_eq!(
+            ctx.load_start_level().unwrap_err().kind(),
+            ErrorKind::NotFound,
+            "it names no level"
+        );
+    });
+}
+
+#[test]
+fn code_has_the_last_word_and_is_told_apart() {
+    Game::from_project(project(r#""title": "Crab Cove", "window": { "size": [640, 360] }"#))
+        .title("A demo")
+        .window_size(320, 200)
+        .fullscreen(false)
+        .run_headless_with(0, |ctx| {
+            assert_eq!(ctx.window_size(), vec2(320.0, 200.0));
+            let set: Vec<(&str, &Value)> = (ctx.project().unwrap().set_in_code.iter())
+                .map(|(key, value)| (key.as_str(), value))
+                .collect();
+            assert_eq!(set, [("title", &json!("A demo")), ("window.size", &json!([320, 200]))]);
+        });
+}
+
+#[test]
+fn the_first_level_is_loaded_after_the_setups() {
+    let start = || Game::from_project(project(r#""start": "levels/beach.json""#));
+    let (beach, cave) = (beach(1), beach(2));
+    let levels = [
+        ("levels/beach.json", beach.as_str()),
+        ("levels/cave.json", cave.as_str()),
+    ];
+
+    files(start(), &levels).run_headless_with(0, |ctx| assert_eq!(shells(ctx), [1]));
+
+    // A setup that needs what is in it.
+    files(start(), &levels)
+        .try_setup(|ctx| {
+            ctx.load_start_level()?;
+            ctx.world.query::<&mut Shell>().for_each(|s| s.0 += 10);
+            Ok(())
+        })
+        .run_headless_with(0, |ctx| {
+            assert_eq!(shells(ctx), [11], "it isn't loaded twice");
+            ctx.load_start_level().unwrap();
+            assert_eq!(shells(ctx), [1], "and can begin again");
+        });
+
+    // A setup that starts somewhere else.
+    files(start(), &levels)
+        .try_setup(|ctx| ctx.load_scene("levels/cave.json"))
+        .run_headless_with(0, |ctx| assert_eq!(shells(ctx), [2]));
+
+    let lost = files(start(), &levels)
+        .setup(|ctx| drop(ctx.world.spawn((Shell(5),))))
+        .try_run_headless(1)
+        .err()
+        .unwrap();
+    assert!(
+        lost.to_string().contains("load_start_level"),
+        "not taken away in silence: {lost}"
+    );
+
+    let missing = start().try_run_headless(1).err().unwrap();
+    assert_eq!(missing.kind(), ErrorKind::NotFound);
+    assert!(missing.to_string().contains("levels/beach.json"), "{missing}");
+}
+
+#[test]
+fn a_mistake_is_told_with_its_line_and_the_rest_counts() {
+    let game = Game::from_project(project(
+        "\"title\": \"Crab Cove\",\n\"window\": { \"size\": [0, 360] },\n\"id\": \"crab cove\",\n\"input\": \"no/keys.json\",\n\"languages\": [\"xx\"]",
+    ));
+    game.run_headless_with(1, |ctx| {
+        assert_eq!(ctx.window_size(), vec2(1280.0, 720.0));
+        let project = ctx.project().unwrap();
+        assert_eq!(project.file.title.as_deref(), Some("Crab Cove"));
+        let says = |a: &str, b: &str| {
+            let found = project.problems.iter().any(|p| p.contains(a) && p.contains(b));
+            assert!(found, "{a} {b}: {:?}", project.problems);
+        };
+        says("line 3: \"window.size\"", "at least 1 x 1");
+        says("line 4: \"id\"", "letters");
+        says("\"input\"", "no/keys.json");
+        says("\"languages\"", "lang/xx.json");
+        assert_eq!(project.problems.len(), 4, "{:?}", project.problems);
+    });
+}
+
+#[cfg(all(feature = "physics", feature = "physics3d"))]
+#[test]
+fn gravity_with_two_numbers_is_2d_and_with_three_3d() {
+    let flat = project(
+        r#""physics": { "gravity": [0, 980], "layers": ["player", "coin", "wall"], "apart": [["player", "coin"]] }"#,
+    );
+    Game::from_project(flat).run_headless_with(0, |ctx| {
+        assert_eq!(ctx.physics.gravity(), vec2(0.0, 980.0));
+        assert_eq!(ctx.time.fixed_dt(), 1.0 / 60.0);
+        let layers = ctx.world.resource::<ponko::collision::CollisionLayers>();
+        assert!(!layers.touch("coin", "player") && layers.touch("player", "wall"));
+    });
+    let solid = r#""physics": { "gravity": [0, -9.81, 0], "apart": [["a", "b"]] }"#;
+    Game::from_project(project(solid)).run_headless_with(0, |ctx| {
+        assert_eq!(ctx.physics3d.gravity(), vec3(0.0, -9.81, 0.0));
+        assert_eq!(ctx.time.fixed_dt(), 1.0 / 50.0);
+        let problems = &ctx.project().unwrap().problems;
+        assert!(problems[0].starts_with("line 2: \"physics.apart\""), "{problems:?}");
+    });
+    Game::from_project(project(solid))
+        .physics3d(vec3(0.0, -3.0, 0.0))
+        .run_headless_with(0, |ctx| {
+            let set = &ctx.project().unwrap().set_in_code;
+            assert_eq!(set[..], [("physics.gravity".to_string(), json!([0.0, -3.0, 0.0]))]);
+        });
+}
+
+#[cfg(feature = "physics")]
+#[test]
+fn the_file_on_the_disk_counts_and_its_changes_do_while_it_runs() {
+    let text = |settings: &str| format!("{{ \"format\": \"ponko-project\", \"version\": 1,\n{settings} }}");
+    let file = std::env::temp_dir().join(format!("ponko-project-test-{}.json", std::process::id()));
+    std::fs::write(
+        &file,
+        text(r#""title": "On the disk", "physics": { "gravity": [0, 100] }"#),
+    )
+    .unwrap();
+    let name = file.to_str().unwrap();
+    assert!(Project::read(name).is_ok());
+
+    let old = r#"{ "format": "ponko-project", "version": 1, "title": "In the program" }"#;
+    let edited = file.clone();
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let log = seen.clone();
+    Game::from_project(Project::built_in(old, name, "crab-cove", "1.2.3"))
+        .hot_reload(true)
+        .headless_frame_duration(common::reload::FRAME)
+        .sim_system(move |ctx: &mut Ctx| {
+            let title = ctx.project().unwrap().file.title.clone().unwrap();
+            let layers = ctx.world.resource::<ponko::collision::CollisionLayers>();
+            log.borrow_mut()
+                .push((title, ctx.physics.gravity().y, layers.names().any(|n| n == "crab")));
+            if ctx.time.sim_tick() == 2 {
+                common::reload::rewrite(
+                    &edited,
+                    &text(r#""title": "Changed", "physics": { "gravity": [0, -50], "layers": ["crab"] }"#),
+                );
+            }
+        })
+        .run_headless(5);
+    let _ = std::fs::remove_file(&file);
+    let seen = seen.borrow();
+    assert_eq!(seen[0], ("On the disk".to_string(), 100.0, false));
+    assert_eq!(seen[4], ("Changed".to_string(), -50.0, true));
+}
+
+#[test]
+fn every_example_and_template_project_is_without_mistakes() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut found = 0;
+    for folder in ["assets", "crates/ponko_cli/templates"] {
+        for entry in std::fs::read_dir(root.join(folder)).unwrap() {
+            let folder = entry.unwrap().path();
+            for file in ["project.json", "assets/project.json"] {
+                let Ok(text) = std::fs::read_to_string(folder.join(file)) else {
+                    continue;
+                };
+                // What `ponko new` puts into a template.
+                let text = text.replace("{{project-name}}", "crab-cove");
+                let (project, problems) = ProjectFile::parse(&text).unwrap();
+                assert_eq!(problems, Vec::<String>::new(), "{}", folder.display());
+                assert_eq!(project.to_text(), text, "{}", folder.display());
+                found += 1;
+            }
+        }
+    }
+    assert!(found >= 9, "{found}");
+}

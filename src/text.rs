@@ -90,7 +90,7 @@ pub struct TextParams {
     pub z: f32,
     /// Slanted to the right from the baseline, for a font that comes
     /// without an italic face (by the angle of
-    /// [`Graphics::set_italic_slant`](crate::gfx::Graphics::set_italic_slant)).
+    /// [`Graphics::set_italic_slant_degrees`](crate::gfx::Graphics::set_italic_slant_degrees)).
     /// The text measures as upright; its last letter leans a little past
     /// its end. Default false.
     pub italic: bool,
@@ -224,7 +224,7 @@ pub enum TextAlign {
 
 /// How far right a slanted glyph leans for each unit above the baseline
 /// (and left below it) unless the game sets another slant
-/// ([`Text::set_italic_slant`]): the tangent of 12 degrees. Text with no
+/// ([`Text::set_italic_slant_degrees`]): the tangent of 12 degrees. Text with no
 /// italic font is slanted by it ([`Text::layout_styled`]).
 pub(crate) const ITALIC_SLANT: f32 = 0.2126;
 /// The steepest slant a game can ask for, in degrees.
@@ -436,7 +436,7 @@ impl Text {
     /// Sets the angle slanted text leans at, in degrees from upright
     /// (kept between 0 and 45). Slanted glyphs drawn before are forgotten,
     /// and text measures again ([`Text::revision`]).
-    pub fn set_italic_slant(&mut self, degrees: f32) {
+    pub fn set_italic_slant_degrees(&mut self, degrees: f32) {
         let degrees = if degrees.is_finite() {
             degrees.clamp(0.0, MAX_SLANT_DEGREES)
         } else {
@@ -1619,20 +1619,20 @@ mod tests {
         let gentle = t.placed()[0].glyph.size[0];
         let revision = t.revision();
         // The same angle again changes nothing.
-        t.set_italic_slant(12.0);
+        t.set_italic_slant_degrees(12.0);
         assert_eq!((t.glyphs.len(), t.revision()), (2, revision));
-        t.set_italic_slant(30.0);
+        t.set_italic_slant_degrees(30.0);
         assert!((t.italic_slant() - 30f32.to_radians().tan()).abs() < 1e-6);
         assert_eq!(t.glyphs.len(), 1, "only the upright glyph is kept");
         assert_eq!(t.revision(), revision + 1, "text measures again");
         t.layout_styled("l", Font::DEFAULT, 40.0, true, true);
         assert!(t.placed()[0].glyph.size[0] > gentle, "a steeper glyph is wider");
         // Out of range is brought back in; not a number is upright.
-        t.set_italic_slant(80.0);
+        t.set_italic_slant_degrees(80.0);
         assert!((t.italic_slant() - 1.0).abs() < 1e-5);
-        t.set_italic_slant(f32::NAN);
+        t.set_italic_slant_degrees(f32::NAN);
         assert_eq!(t.italic_slant(), 0.0);
-        t.set_italic_slant(-5.0);
+        t.set_italic_slant_degrees(-5.0);
         assert_eq!(t.italic_slant(), 0.0);
     }
 

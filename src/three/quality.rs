@@ -702,17 +702,17 @@ mod tests {
         l.shadow_filter = ShadowFilter::ContactHardening;
         let real = l.penumbra_per_distance();
         assert!((real - 0.00925).abs() < 1e-4, "the real sun: {real} per unit");
-        l.shadow_sun_size = 6.0;
+        l.shadow_sun_size_degrees = 6.0;
         assert!((l.penumbra_per_distance() - 2.0 * 3f32.to_radians().tan()).abs() < 1e-6);
-        l.shadow_sun_size = 90.0;
+        l.shadow_sun_size_degrees = 90.0;
         let most = l.penumbra_per_distance();
         assert!(
             (most - 2.0 * 5f32.to_radians().tan()).abs() < 1e-6,
             "clamped to 10 degrees: {most}"
         );
-        l.shadow_sun_size = -1.0;
+        l.shadow_sun_size_degrees = -1.0;
         assert_eq!(l.penumbra_per_distance(), 0.0, "no smaller than a point");
-        l.shadow_sun_size = f32::NAN;
+        l.shadow_sun_size_degrees = f32::NAN;
         assert_eq!(l.penumbra_per_distance(), real, "a NaN counts as the default");
     }
 
