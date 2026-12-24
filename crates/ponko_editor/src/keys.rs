@@ -525,6 +525,20 @@ pub fn of_tool(ctx: &Context, id: &str, solid: bool) -> Vec<(String, &'static st
             ]);
             return rows;
         }
+        crate::tools::path::PATH => {
+            rows.extend([
+                ("Click".into(), "One more point"),
+                ("Drag".into(), "Bend it there, with handles"),
+                ("Shift".into(), "Straight across, or half between"),
+                (command.to_string(), "Let go of the grid and corners"),
+                ("1 2 3".into(), "Straight, smooth, with handles"),
+                ("O".into(), "Closed, or open"),
+                ("Backspace".into(), "Take the last point back"),
+                (format!("{} drag", key("view.hand")), "Move the view"),
+                ("Enter, Esc".into(), "Done"),
+            ]);
+            return rows;
+        }
         "select" => rows.extend([
             ("Click".into(), "Select; again for what is behind"),
             ("Drag →".into(), "Select what is all inside"),

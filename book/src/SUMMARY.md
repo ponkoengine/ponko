@@ -36,6 +36,7 @@
 - [The simulation clock](sim-clock.md)
 - [Tweens: things on their way](tweens.md)
 - [Sequences: one thing after another](sequences.md)
+- [Paths: things that go along a line](paths.md)
 - [The entity hierarchy](hierarchy.md)
 - [Attachments: things that follow things](attachments.md)
 - [Handles: freeing what you made](handles.md)

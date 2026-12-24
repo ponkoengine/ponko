@@ -19,6 +19,7 @@ use crate::error::{Error, ErrorKind};
 use crate::hot_reload::Asset;
 use crate::light2d::{Occluder2D, TileShadows};
 use crate::particles2d::ParticleEmitter2D;
+use crate::path::Path;
 use crate::reflect::{NotSaved, WorldReflect};
 use crate::scene::PrefabParts;
 use crate::sheet::SpriteSheet;
@@ -1941,6 +1942,16 @@ impl Ctx {
             transform.scale = scale;
         }
         let e = self.world.spawn((transform, obj.clone(), NotSaved));
+        // Something to go along.
+        match &obj.shape {
+            ObjectShape::Polyline(points) => {
+                self.world.insert(e, Path::straight(points.iter().copied()));
+            }
+            ObjectShape::Polygon(points) => {
+                self.world.insert(e, Path::straight(points.iter().copied()).closed());
+            }
+            _ => {}
+        }
         if let Some(sprite) = sprite {
             self.world.insert(e, sprite);
             if let Some(slice) = slice {
