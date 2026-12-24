@@ -542,6 +542,7 @@ impl Ctx {
         crate::reflect::WorldReflect::reflect::<crate::timers::Lifetime>(&mut world);
         crate::reflect::reflect_sprite(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::sprite_slice::SpriteSlice>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::backdrop::Backdrop>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::sprite_mask::SpriteMask>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::sprite_mask::MaskedBy>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::tilemap::Parallax>(&mut world);
@@ -1352,7 +1353,7 @@ impl Ctx {
             )>()
             .filter::<(
                 ponko_ecs::Without<crate::tilemap::Parallax>,
-                ponko_ecs::Without<crate::sprite_slice::SpriteSlice>,
+                OneQuad,
                 ponko_ecs::Without<crate::sprite_mask::Masked>,
                 ponko_ecs::Without<crate::sprite_mask::SpriteMask>,
                 ponko_ecs::Without<crate::hierarchy::Hidden>,
@@ -1397,7 +1398,7 @@ impl Ctx {
                     Option<&SpriteMaterial>,
                 )>()
                 .filter::<(
-                    ponko_ecs::Without<crate::sprite_slice::SpriteSlice>,
+                    OneQuad,
                     ponko_ecs::Without<crate::sprite_mask::Masked>,
                     ponko_ecs::Without<crate::sprite_mask::SpriteMask>,
                     ponko_ecs::Without<crate::hierarchy::Hidden>,
@@ -1424,18 +1425,19 @@ impl Ctx {
         self.gfx.draw_list.set_views(crate::render::batch::ALL_VIEWS);
     }
 
-    /// The sprites with a [`SpriteSlice`](crate::sprite_slice::SpriteSlice),
+    /// The sprites with a [`SpriteSlice`](crate::sprite_slice::SpriteSlice), backdrops,
     /// those of masks and the masked ones, with any look: for each camera at
     /// their place for it, of slices the parts it sees. Most games have few.
     #[inline(never)]
     fn draw_sliced_sprites(&mut self) {
+        use crate::backdrop::{self, Backdrop, Seen};
         use crate::sprite_mask::{Masked, SpriteMask};
         use crate::sprite_material::{BlendMode, SpriteMaterial, style_key};
         use crate::sprite_slice::SpriteSlice;
         use crate::tilemap::Parallax;
         use ponko_ecs::{Or, With, Without};
         type Ours = (
-            Or<(With<SpriteSlice>, With<Masked>, With<SpriteMask>)>,
+            Or<(With<SpriteSlice>, With<Backdrop>, With<Masked>, With<SpriteMask>)>,
             Without<crate::hierarchy::Hidden>,
         );
         let before = self.gfx.draw_list.layers();
@@ -1443,6 +1445,12 @@ impl Ctx {
         while let Some((views, camera)) = self.view2d(index) {
             index += 1;
             let seen = camera.visible_rect();
+            let view = Seen {
+                rect: seen,
+                grid: camera.pixel(),
+                time: self.time.game_time(),
+            };
+            let (hide, in_place) = (self.gfx.backdrops.hidden, &self.gfx.backdrops.in_place);
             let (draw_list, resized) = (&mut self.gfx.draw_list, &self.gfx.resized);
             let mut query = self
                 .world
@@ -1450,7 +1458,12 @@ impl Ctx {
                     Entity,
                     &Transform2D,
                     &Sprite,
-                    (Option<&SpriteSlice>, Option<&Masked>, Option<&SpriteMask>),
+                    (
+                        Option<&SpriteSlice>,
+                        Option<&Backdrop>,
+                        Option<&Masked>,
+                        Option<&SpriteMask>,
+                    ),
                     Option<&Parallax>,
                     Option<&RenderLayers>,
                     Option<&BlendMode>,
@@ -1462,23 +1475,32 @@ impl Ctx {
             }
             draw_list.set_views(views);
             draw_list.start_tags();
-            query.for_each(|(e, t, s, (slice, masked, mask), parallax, layers, blend, material)| {
-                draw_list.tag(e);
-                if mask.is_some_and(|mask| !mask.shown) {
-                    return;
-                }
-                draw_list.set_layers(layers.map_or(before, |l| l.0));
-                draw_list.set_mask(masked.map_or(0, |m| m.chain));
-                let style = style_key(blend.copied().unwrap_or_default(), material.copied());
-                let shown = Transform2D {
-                    position: t.position + parallax.map_or(Vec2::ZERO, |p| p.shift(seen.center())),
-                    ..*t
-                };
-                match slice {
-                    Some(slice) => crate::sprite_slice::push(draw_list, resized, (&shown, s, slice), style, seen),
-                    None => draw_list.push_styled(s.texture.id, style, s.z, sprite_instance(resized, &shown, s)),
-                }
-            });
+            query.for_each(
+                |(e, t, s, (slice, scenery, masked, mask), parallax, layers, blend, material)| {
+                    draw_list.tag(e);
+                    if mask.is_some_and(|mask| !mask.shown) || (hide && scenery.is_some()) {
+                        return;
+                    }
+                    draw_list.set_layers(layers.map_or(before, |l| l.0));
+                    draw_list.set_mask(masked.map_or(0, |m| m.chain));
+                    let style = style_key(blend.copied().unwrap_or_default(), material.copied());
+                    if let Some(b) = scenery {
+                        let mut b = *b;
+                        if in_place.contains(&e) {
+                            b.parallax = Vec2::ONE;
+                        }
+                        return backdrop::push(draw_list, resized, (t, s, &b), style, &view);
+                    }
+                    let shown = Transform2D {
+                        position: t.position + parallax.map_or(Vec2::ZERO, |p| p.shift(seen.center())),
+                        ..*t
+                    };
+                    match slice {
+                        Some(slice) => crate::sprite_slice::push(draw_list, resized, (&shown, s, slice), style, seen),
+                        None => draw_list.push_styled(s.texture.id, style, s.z, sprite_instance(resized, &shown, s)),
+                    }
+                },
+            );
             drop(query);
             draw_list.end_tags(|e| Some(stands_at(&self.world, resized, e)));
             draw_list.set_layers(before);
@@ -2106,13 +2128,19 @@ fn fitted(shot: &Screenshot, max_size: u32) -> Result<image::RgbaImage, String> 
 /// few dozen, so its test of the parallel path finishes.
 const SPRITES_PARALLEL_MIN: usize = if cfg!(miri) { 48 } else { 20_000 };
 
+/// Sprites that are drawn as one quad, at their place.
+type OneQuad = (
+    ponko_ecs::Without<crate::sprite_slice::SpriteSlice>,
+    ponko_ecs::Without<crate::backdrop::Backdrop>,
+);
+
 /// The sprites that are pushed as they are.
 type PlainSprite = (
     ponko_ecs::Without<crate::sprite_material::BlendMode>,
     ponko_ecs::Without<crate::sprite_material::SpriteMaterial>,
     ponko_ecs::Without<RenderLayers>,
     ponko_ecs::Without<crate::tilemap::Parallax>,
-    ponko_ecs::Without<crate::sprite_slice::SpriteSlice>,
+    OneQuad,
     ponko_ecs::Without<crate::sprite_mask::Masked>,
     ponko_ecs::Without<crate::sprite_mask::SpriteMask>,
     ponko_ecs::Without<crate::hierarchy::Hidden>,
@@ -2126,7 +2154,7 @@ type StyledSprite = (
     )>,
     ponko_ecs::Without<RenderLayers>,
     ponko_ecs::Without<crate::tilemap::Parallax>,
-    ponko_ecs::Without<crate::sprite_slice::SpriteSlice>,
+    OneQuad,
     ponko_ecs::Without<crate::sprite_mask::Masked>,
     ponko_ecs::Without<crate::sprite_mask::SpriteMask>,
     ponko_ecs::Without<crate::hierarchy::Hidden>,

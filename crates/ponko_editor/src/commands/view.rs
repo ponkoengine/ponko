@@ -139,6 +139,7 @@ switches! {
     "view.lean" "Lean with the Slope" ANGLE lean None, None;
     "view.from_here" "Steps from Where It Stands" RULER from_here None, None;
     "view.names" "Names" TEXT_T names None, None;
+    "view.backdrops" "Backdrops" MOUNTAINS backdrops None, None;
     "view.sounds" "Sounds" SPEAKER_HIGH sounds None, None;
     "view.lights" "Reach of Lights" LIGHTBULB lights None, None;
     "view.colliders" "Colliders" BOUNDING_BOX colliders None, None;
