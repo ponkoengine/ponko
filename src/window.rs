@@ -239,8 +239,8 @@ pub enum WindowFit {
     #[default]
     ShowMore,
     /// Things grow and shrink with the window, so that all of the game's own
-    /// size is always seen. A window of another shape shows a little more at
-    /// two sides.
+    /// size is always seen. A window of another shape shows more at two sides,
+    /// or [bars](crate::Game::with_bars).
     Scale,
 }
 

@@ -835,7 +835,6 @@ static void first_room(ponko::ctx& ctx) {
 static void rooms_are_as_they_were_left_also_in_a_save() {
     const temp_folder dir("rooms");
     ponko::game game("rooms", 640, 480);
-    rooms(game);
     const auto chest_is_open = [](ponko::ctx& ctx) {
         int chests = 0, open = 0;
         ctx.world().each([&](const Crate& c) { ++chests; open += c.open; });
@@ -888,8 +887,9 @@ static void rooms_are_as_they_were_left_also_in_a_save() {
                 check(w.count<Coin>() == 5 && ponko::leave_level(ctx, twin) && !ponko::leave_level(ctx, twin), "rooms: twice at once");
             }
             now++;
-        }, "script")
-        .run_headless(25, first_room);
+        }, "script");
+    rooms(game); // after the script: it sees a key in the tick it is pressed
+    game.run_headless(25, first_room);
 }
 
 // ANCHOR: attach
@@ -1438,6 +1438,8 @@ static void add_pause_menu(ponko::game& game) {
     game.system([](ponko::ctx& ctx) {
         if (ctx.key_pressed(PONKO_KEY_ESCAPE) && ctx.state<screen>() == screen::playing) ctx.push_state(screen::paused);
     }, "pause");
+    // The world stands still under it: physics, timers, animations, sounds.
+    game.pause_in(screen::paused);
 }
 // ANCHOR_END: pause
 

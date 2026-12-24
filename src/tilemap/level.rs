@@ -17,6 +17,7 @@ use crate::ctx::Ctx;
 use crate::ecs::{Sprite, Transform2D};
 use crate::error::{Error, ErrorKind};
 use crate::hot_reload::Asset;
+use crate::light2d::{Occluder2D, TileShadows};
 use crate::particles2d::ParticleEmitter2D;
 use crate::reflect::{NotSaved, WorldReflect};
 use crate::scene::PrefabParts;
@@ -423,6 +424,7 @@ pub struct Level {
 /// let options = LevelOptions::default()
 ///     .prefab("Coin", "prefabs/coin.json") // objects of class Coin are this prefab
 ///     .solid("Walls") // and the Walls layer (or IntGrid value, or tile tag) is solid
+///     .shadows("Walls") // and throws shadows in the light of lamps
 ///     .one_way("Ledges") // and Ledges are jumped up through
 ///     .level("Level_1"); // LDtk: this level of the project
 /// ```
@@ -438,6 +440,9 @@ pub struct LevelOptions {
     /// One-way things by name: layers, LDtk IntGrid values, tile classes
     /// and tags.
     pub one_way: Vec<String>,
+    /// What blocks 2D light, by name: layers, LDtk IntGrid values, tile
+    /// classes and tags.
+    pub shadows: Vec<String>,
     /// Collision layers by what they are for: `(name, collision layer)`,
     /// the name of a layer, an LDtk IntGrid value, a tile class or a tag.
     pub collision_layers: Vec<(String, String)>,
@@ -503,6 +508,19 @@ impl LevelOptions {
     #[must_use]
     pub fn one_way(mut self, name: impl Into<String>) -> Self {
         self.one_way.push(name.into());
+        self
+    }
+    /// Layers, LDtk IntGrid values, tile classes or tile tags named `name`
+    /// (any case) block 2D light: lights with `shadows` on cast them from
+    /// there, as the boolean property `shadows` on a layer or a tile says in
+    /// the map itself. The tile maps get a
+    /// [`TileShadows`](crate::d2::TileShadows), so a wall that breaks lets the
+    /// light through; objects on such a layer an
+    /// [`Occluder`](crate::d2::Occluder) of their shape. A name the level
+    /// doesn't have is printed once.
+    #[must_use]
+    pub fn shadows(mut self, name: impl Into<String>) -> Self {
+        self.shadows.push(name.into());
         self
     }
     /// The colliders of layers, LDtk IntGrid values, tile classes or tile
@@ -617,6 +635,9 @@ impl LevelOptions {
 /// The property that puts the colliders of a layer or a tile on a collision
 /// layer.
 const COLLISION_LAYER: &str = "collision_layer";
+
+/// The property of a layer, a tile or an object that blocks 2D light.
+const SHADOWS: &str = "shadows";
 
 /// Whether `names` has `name`, in any case.
 fn has_name(names: &[String], name: &str) -> bool {
@@ -979,6 +1000,101 @@ impl Level {
                 .is_some_and(|info| info.properties.bool("one_way") == Some(true) || tile_named(&options.one_way, info))
     }
 
+    fn layer_casts(layer: &Layer, options: &LevelOptions) -> bool {
+        has_name(&options.shadows, &layer.name) || layer.properties.bool(SHADOWS) == Some(true)
+    }
+
+    /// Whether tiles like this one block light, whatever layer they are on.
+    fn tile_casts(info: &TileInfo, options: &LevelOptions) -> bool {
+        info.properties.bool(SHADOWS) == Some(true) || tile_named(&options.shadows, info)
+    }
+
+    /// What blocks light in tile layer `index`, for a map with the tiles of
+    /// `tileset`: the tiles, and the cells with such an IntGrid value.
+    pub(super) fn map_shadows(&self, layer: &Layer, tileset: u16, options: &LevelOptions) -> Option<TileShadows> {
+        if Self::layer_casts(layer, options) {
+            return Some(TileShadows::all());
+        }
+        let set = &self.tilesets[usize::from(tileset)];
+        let mut tiles = set.tiles.iter().filter(|(_, info)| Self::tile_casts(info, options));
+        let tiles: Vec<u16> = tiles.by_ref().filter_map(|(&id, _)| u16::try_from(id).ok()).collect();
+        let cells: Vec<u32> = Self::casting_values(layer, options).collect();
+        (!tiles.is_empty() || !cells.is_empty()).then(|| TileShadows::of(tiles).and_cells(cells))
+    }
+
+    /// The cells of a layer whose IntGrid value blocks light.
+    fn casting_values<'a>(layer: &'a Layer, options: &'a LevelOptions) -> impl Iterator<Item = u32> + 'a {
+        let grid = match &layer.kind {
+            LayerKind::Tiles(tiles) => Some(tiles),
+            _ => None,
+        };
+        let all = Self::layer_casts(layer, options);
+        let cells = grid
+            .into_iter()
+            .flat_map(|t| t.int_grid.iter().zip(0u32..).map(move |(v, i)| (t, v, i)));
+        cells.filter_map(move |(t, value, cell)| {
+            let named = || {
+                t.int_grid_names
+                    .get(value)
+                    .is_some_and(|n| has_name(&options.shadows, n))
+            };
+            (*value != 0 && (all || named())).then_some(cell)
+        })
+    }
+
+    /// The cells of a layer that block light and show no tile of a map: with
+    /// an IntGrid value alone, or on a hidden layer.
+    fn unseen_shadows(&self, layer: &Layer, options: &LevelOptions) -> Vec<bool> {
+        let LayerKind::Tiles(tiles) = &layer.kind else {
+            return Vec::new();
+        };
+        let mut cells = vec![false; (tiles.size.x * tiles.size.y) as usize];
+        for cell in Self::casting_values(layer, options) {
+            if let Some(casts) = cells.get_mut(cell as usize) {
+                *casts = true;
+            }
+        }
+        let all = Self::layer_casts(layer, options);
+        for t in &tiles.tiles {
+            if t.cell.x >= tiles.size.x || t.cell.y >= tiles.size.y {
+                continue;
+            }
+            let casts = || {
+                self.tile_info(t.tileset, t.id)
+                    .is_some_and(|info| Self::tile_casts(info, options))
+            };
+            let cell = (t.cell.y * tiles.size.x + t.cell.x) as usize;
+            // Shown, its map knows.
+            cells[cell] = !layer.visible && (cells[cell] || all || casts());
+        }
+        cells
+    }
+
+    /// The shape an object blocks light with, before its `scale`.
+    fn object_shadow(&self, layer: &Layer, o: &LevelObject, scale: Vec2, options: &LevelOptions) -> Option<Occluder2D> {
+        let of_tile = |(set, id, _)| {
+            self.tile_info(set, id)
+                .is_some_and(|info| Self::tile_casts(info, options))
+        };
+        if !Self::layer_casts(layer, options)
+            && o.properties.bool(SHADOWS) != Some(true)
+            && !o.tile.is_some_and(of_tile)
+        {
+            return None;
+        }
+        let half = o.size * 0.5 / scale.abs().max(Vec2::splat(1e-6));
+        Some(match &o.shape {
+            ObjectShape::Rect => Occluder2D::rect(half * 2.0),
+            ObjectShape::Ellipse => {
+                let sides = (0..24).map(|i| Vec2::from_angle(i as f32 * std::f32::consts::TAU / 24.0) * half);
+                Occluder2D::polygon(&sides.collect::<Vec<_>>())
+            }
+            ObjectShape::Polygon(points) => Occluder2D::polygon(points),
+            ObjectShape::Polyline(points) => Occluder2D::path(points),
+            ObjectShape::Point => return None,
+        })
+    }
+
     /// The collision layer of a map layer's colliders, by its property or
     /// its name in `options`.
     fn layer_collides_as<'a>(layer: &'a Layer, options: &'a LevelOptions) -> Option<&'a str> {
@@ -1035,9 +1151,9 @@ impl Level {
         })
     }
 
-    /// What to tell about names in `options` that this level has nothing for.
-    #[cfg(feature = "physics")]
-    fn unknown_names(&self, options: &LevelOptions) -> Vec<String> {
+    /// What to tell about the names in `wanted`, each with the method that
+    /// was given it, that this level has nothing for.
+    fn unknown_names<'a>(&self, wanted: impl IntoIterator<Item = (&'static str, &'a String)>) -> Vec<String> {
         let mut known: Vec<&str> = Vec::new();
         for layer in &self.layers {
             match &layer.kind {
@@ -1053,9 +1169,6 @@ impl Level {
             known.push(&info.class);
             known.extend(info.tags.iter().map(String::as_str));
         }
-        let wanted = (options.solid.iter().map(|n| ("solid", n)))
-            .chain(options.one_way.iter().map(|n| ("one_way", n)))
-            .chain(options.collision_layers.iter().map(|(n, _)| ("collision_layer", n)));
         let mut out = Vec::new();
         for (method, name) in wanted {
             if known.iter().any(|k| k.eq_ignore_ascii_case(name)) {
@@ -1063,7 +1176,7 @@ impl Level {
             }
             let image = |l: &&Layer| l.name.eq_ignore_ascii_case(name) && matches!(l.kind, LayerKind::Image(_));
             let why = if self.layers.iter().any(|l| image(&l)) {
-                "is an image layer, which has nothing to collide with".to_string()
+                "is an image layer, which has no tiles or objects".to_string()
             } else {
                 let close = crate::suggest::suggestions(name, &known);
                 let hint = close
@@ -1648,10 +1761,14 @@ impl Ctx {
                             tileset: set,
                             moved: offset != IVec2::ZERO,
                         };
-                        spawned.push(
-                            self.world
-                                .spawn((Transform2D::at(origin), map, info.clone(), of, NotSaved)),
-                        );
+                        let shadows = level.map_shadows(layer, of.tileset, options);
+                        let e = self
+                            .world
+                            .spawn((Transform2D::at(origin), map, info.clone(), of, NotSaved));
+                        spawned.push(e);
+                        if let Some(shadows) = shadows {
+                            self.world.insert(e, shadows);
+                        }
                     }
                 }
                 LayerKind::Image(image) if layer.visible => {
@@ -1686,6 +1803,10 @@ impl Ctx {
                         }
                         if let Some(e) = self.spawn_level_object(level, obj, origin, &look, options, &mut sheet)? {
                             spawned.push(e);
+                            let own = |t: &Transform2D| level.object_shadow(layer, obj, t.scale, options);
+                            if let Some(shadow) = self.world.get::<Transform2D>(e).and_then(own) {
+                                self.world.insert(e, shadow);
+                            }
                             if level.ldtk.is_some() {
                                 for (_, component) in options
                                     .reflected_entities
@@ -1713,6 +1834,19 @@ impl Ctx {
             }
         }
         self.level_classes.report_unknown(&unknown);
+        for layer in &level.layers {
+            let LayerKind::Tiles(tiles) = &layer.kind else { continue };
+            let unseen = level.unseen_shadows(layer, options);
+            if unseen.contains(&true) {
+                let around = crate::light2d::around_cells(tiles.size, tiles.cell_size, |cell| unseen[cell]);
+                let at = Transform2D::at(at + layer.offset);
+                spawned.push(self.world.spawn((at, around, NotSaved)));
+            }
+        }
+        let file = level.files.first().unwrap_or(&level.name);
+        for problem in level.unknown_names(options.shadows.iter().map(|n| ("shadows", n))) {
+            self.level_classes.say_once(format!("level {file}: {problem}"));
+        }
         #[cfg(feature = "physics")]
         if !options.no_colliders {
             self.spawn_level_colliders(level, at, options, spawned);
@@ -1861,7 +1995,10 @@ impl Ctx {
     #[cfg(feature = "physics")]
     fn spawn_level_colliders(&mut self, level: &Level, at: Vec2, options: &LevelOptions, spawned: &mut Vec<Entity>) {
         let file = level.files.first().unwrap_or(&level.name);
-        for problem in level.unknown_names(options) {
+        let wanted = (options.solid.iter().map(|n| ("solid", n)))
+            .chain(options.one_way.iter().map(|n| ("one_way", n)))
+            .chain(options.collision_layers.iter().map(|(n, _)| ("collision_layer", n)));
+        for problem in level.unknown_names(wanted) {
             self.level_classes.say_once(format!("level {file}: {problem}"));
         }
         for (transform, collider, of) in self.level_bodies(level, at, options, None) {

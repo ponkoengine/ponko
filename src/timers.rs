@@ -376,8 +376,10 @@ impl Recent {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Component)]
 #[repr(C)] // shared with C/C++ (`PonkoLifetime`)
 pub struct Lifetime {
+    /// How long it lives.
     #[field(range = 0.0..=60.0, unit = "s")]
     seconds: f32,
+    /// How long it fades out at the end of its life.
     #[serde(default)]
     #[field(range = 0.0..=10.0, unit = "s")]
     fade: f32,
@@ -452,6 +454,16 @@ pub(crate) fn tick_ran(world: &mut World) {
     }
 }
 
+/// A headless tick in which the game is paused: no time passes for them.
+pub(crate) fn tick_paused(world: &mut World) {
+    if world.get_resource::<TimerClock>().is_none() {
+        reflect(world);
+        world.insert_resource(TimerClock::default());
+    }
+    let clock = world.resource_mut::<TimerClock>();
+    clock.held += u64::from(!clock.hold);
+}
+
 pub(crate) fn held_ticks(world: &World) -> u64 {
     world.get_resource::<TimerClock>().map_or(0, |c| c.held)
 }
@@ -467,22 +479,23 @@ pub(crate) fn clock_loaded(world: &mut World, save: &serde_json::Value) {
 impl Ctx {
     /// Stops the clock of the [`timers`](crate::timers) (every
     /// [`Cooldown`], [`Repeat`], [`Recent`] and [`Lifetime`]) or lets it go
-    /// on. For a pause menu that is a state of the game: the simulation runs
-    /// under it, and without this a gun would reload while the player reads
-    /// the menu. `ctx.time.pause()` needs none of it.
+    /// on: for a state of the game under which the simulation runs, such as
+    /// the time between two waves, without the guns loading meanwhile. A pause
+    /// needs none of it: [`Game::pause_in`](crate::game::Game::pause_in) and
+    /// `ctx.time.pause()` hold them too.
     ///
-    /// Call it once when the pause begins and once when it ends, or every
-    /// tick. It goes with [`Physics::pause`](https://ponko.dev/guide/sim-clock.html),
-    /// which holds the bodies.
+    /// Call it once when the rest begins and once when it ends, or every
+    /// tick. [`ctx.physics.pause()`](https://ponko.dev/guide/sim-clock.html)
+    /// holds the bodies.
     ///
     /// ```
     /// use ponko::prelude::*;
     /// # #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-    /// # enum Screen { Playing, Paused }
+    /// # enum Screen { Wave, Shop }
     /// let game = Game::new("t", 1, 1)
-    ///     .state(Screen::Playing)
-    ///     .on_enter(Screen::Paused, |ctx| ctx.hold_timers(true))
-    ///     .on_exit(Screen::Paused, |ctx| ctx.hold_timers(false));
+    ///     .state(Screen::Wave)
+    ///     .on_enter(Screen::Shop, |ctx| ctx.hold_timers(true))
+    ///     .on_exit(Screen::Shop, |ctx| ctx.hold_timers(false));
     /// # game.run_headless(1);
     /// ```
     pub fn hold_timers(&mut self, hold: bool) {

@@ -184,7 +184,7 @@
 
 #define PONKO_MAX_GAMEPADS 8
 
-#define PONKO_LEVEL_OPTIONS_EX_VERSION 2
+#define PONKO_LEVEL_OPTIONS_EX_VERSION 1
 
 #define PONKO_LEVEL_SHAPE_RECT 0
 
@@ -2587,6 +2587,8 @@ typedef struct PonkoLevelOptionsEx {
   const struct PonkoLevelOptions *level;
   const char *const *one_way;
   size_t one_way_count;
+  const char *const *shadows;
+  size_t shadows_count;
   bool without_saved_objects;
   bool at_world_position;
   const char *const *classes;
@@ -7111,6 +7113,8 @@ enum PonkoStatus ponko_game_debug_toggle(struct PonkoGame *game, const char *tog
 
 enum PonkoStatus ponko_game_pixel_art(struct PonkoGame *game, uint32_t width, uint32_t height);
 
+enum PonkoStatus ponko_game_bars(struct PonkoGame *game, struct PonkoColor color);
+
 enum PonkoStatus ponko_game_default_texture_filter(struct PonkoGame *game, bool nearest);
 
 enum PonkoStatus ponko_game_hot_reload(struct PonkoGame *game, bool on);
@@ -7617,10 +7621,10 @@ enum PonkoStatus ponko_ctx_set_occluder2d_line(struct PonkoCtx *ctx,
                                                struct PonkoVec2 a,
                                                struct PonkoVec2 b);
 
-enum PonkoStatus ponko_ctx_set_tilemap_occluder(struct PonkoCtx *ctx,
-                                                uint64_t entity_bits,
-                                                const uint16_t *solid_tiles,
-                                                size_t count);
+enum PonkoStatus ponko_ctx_set_tile_shadows(struct PonkoCtx *ctx,
+                                            uint64_t entity_bits,
+                                            const uint16_t *tiles,
+                                            size_t count);
 
 enum PonkoStatus ponko_ctx_remove_occluder2d(struct PonkoCtx *ctx, uint64_t entity_bits);
 
@@ -8470,6 +8474,8 @@ enum PonkoStatus ponko_game_on_exit(struct PonkoGame *game,
                                     uint32_t state,
                                     PonkoSystemFn system_fn,
                                     void *user);
+
+enum PonkoStatus ponko_game_pause_in(struct PonkoGame *game, uint32_t state);
 
 enum PonkoStatus ponko_game_state_screen(struct PonkoGame *game,
                                          uint32_t state,

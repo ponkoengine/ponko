@@ -11211,10 +11211,10 @@ public:
     }
     /// Gives `e` a thin wall from `a` to `b` as its occluder (shadows on both sides), replacing any old one.
     void set_occluder2d_line(entity e, vec2 a, vec2 b) { detail::check(ponko_ctx_set_occluder2d_line(raw_, e, a, b)); }
-    /// Gives tile map `map` an occluder outlining its cells that show one of `solid` tiles (Rust
-    /// `TileMap::occluder`), replacing any old one. Call it again after the walls change.
-    void set_tilemap_occluder(entity map, const std::vector<std::uint16_t>& solid) {
-        detail::check(ponko_ctx_set_tilemap_occluder(raw_, map, solid.data(), solid.size()));
+    /// The tiles `tiles` of `map` block 2D light (Rust `d2::TileShadows`), and follow the map: a wall that breaks
+    /// lets the light through. With no tiles none does.
+    void set_tile_shadows(entity map, const std::vector<std::uint16_t>& tiles) {
+        detail::check(ponko_ctx_set_tile_shadows(raw_, map, tiles.data(), tiles.size()));
     }
     /// Takes `e`'s occluder off (fine if it has none).
     void remove_occluder2d(entity e) { detail::check(ponko_ctx_remove_occluder2d(raw_, e)); }
@@ -14552,6 +14552,9 @@ public:
     /// Pixel art drawn for `width` x `height` art pixels (Rust `Game::pixel_art`): textures are sharp, and the main
     /// 2D camera shows every art pixel as the same whole number of the display's pixels.
     game& pixel_art(std::uint32_t width, std::uint32_t height) { return check(ponko_game_pixel_art(raw_, width, height)); }
+    /// Never shows more of the 2D world than the picture that pixel_art, or else the game's own size, says, with
+    /// bars of `color` around it in a window of another shape (Rust `Game::with_bars`). The UI is laid out in the picture.
+    game& with_bars(color color) { return check(ponko_game_bars(raw_, color)); }
     /// How textures are sampled in 2D unless ctx::set_texture_filter says otherwise (Rust
     /// `Game::default_texture_filter`): smooth by default. pixel_art sets it and the camera.
     game& default_texture_filter(texture_filter f) {
@@ -14685,6 +14688,9 @@ public:
         const auto from = static_cast<std::uint32_t>(playing), to = static_cast<std::uint32_t>(paused);
         return check(ponko_game_pause_when_away(raw_, &from, &to, flags));
     }
+    /// Stops the game's clock as long as state `s` is on the stack, as ctx::pause does: all a pause menu needs
+    /// (Rust `Game::pause_in`). Call state() first.
+    template<class S> game& pause_in(S s) { return check(ponko_game_pause_in(raw_, static_cast<std::uint32_t>(s))); }
     /// Pauses the `buses` named (made if missing) while state `s` is on the stack (Rust
     /// `Game::pause_audio_in`): a pause menu pushed over play pauses the world's sound. Call state() first.
     template<class S> game& pause_audio_in(S s, const std::vector<const char*>& buses) {
@@ -15071,6 +15077,8 @@ struct level_options {
     std::vector<std::string> solid;
     /// Ledges by name, as `solid`: things jump up through them and stand on them.
     std::vector<std::string> one_way;
+    /// What blocks 2D light, by the names `solid` takes.
+    std::vector<std::string> shadows;
     /// For an LDtk project: the level (identifier or iid); empty for the first.
     std::string level;
     /// Spawn no colliders.
@@ -15099,8 +15107,8 @@ entity with_level_options(const level_options& options, bool at_world_position,
         for (const auto& s : list) out.push_back(s.c_str());
         return out;
     };
-    const auto solid = names(options.solid), one_way = names(options.one_way), forgets = names(options.forgets),
-               only_gone = names(options.remembers_only_gone);
+    const auto solid = names(options.solid), one_way = names(options.one_way), shadows = names(options.shadows),
+               forgets = names(options.forgets), only_gone = names(options.remembers_only_gone);
     for (const auto& p : options.prefabs) {
         prefab_classes.push_back(p.first.c_str());
         prefab_paths.push_back(p.second.c_str());
@@ -15119,6 +15127,8 @@ entity with_level_options(const level_options& options, bool at_world_position,
     o.level = &level;
     o.one_way = one_way.data();
     o.one_way_count = one_way.size();
+    o.shadows = shadows.data();
+    o.shadows_count = shadows.size();
     o.without_saved_objects = options.without_saved_objects;
     o.at_world_position = at_world_position;
     o.classes = classes.data();

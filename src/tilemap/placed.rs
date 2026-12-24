@@ -327,6 +327,9 @@ impl Cells {
         grid.maps
             .sort_by(|a, b| rises(world, a.1).total_cmp(&rises(world, b.1)));
         let options = world.get::<LevelRoot>(root)?.options.clone();
+        if let Some(shadows) = self.level.map_shadows(&self.level.layers[layer], tileset, &options) {
+            world.insert(e, shadows);
+        }
         for (i, (_, e)) in grid.maps.iter().enumerate() {
             if let Some(map) = world.get_mut::<TileMap>(*e) {
                 map.z = self.level.map_z(layer, &options, i);

@@ -249,13 +249,51 @@ Game::new("Crab Quest", 1280, 720)
   `ctx.gfx.set_texture_filter(portrait, TextureFilter::Linear)`.
 - **All pixels are the same size.** The main 2D camera shows each art pixel as
   the largest whole number of the display's pixels that fits, never 2.5 of them,
-  also on a display scaled by 1.5 and in a browser. A window that isn't an exact
-  multiple shows a little more of the world around the edges.
+  also on a display scaled by 1.5 and in a browser.
 - **Nothing shimmers or shakes.** The world is drawn from whole pixels of the
   display while the camera moves smoothly, so the player it follows stands still
   on the screen; `ctx.camera.position` keeps where you put it. This works with a
   `FollowCamera` and with a camera of your own.
 - **UI and text** are drawn at the display's own density and stay smooth.
+
+A window that isn't an exact multiple of the picture has room left: at
+1000 x 700 the art above is drawn 3 times as big and 333 x 233 pixels of the
+world fit. Take one of two ways:
+
+- **Show more of the world** (the default), for levels larger than the screen.
+  Paint skies and backgrounds larger than the picture, up to twice its size.
+- **Bars around exactly the picture**, for a game of rooms as large as the
+  screen, or one that hides something just outside it:
+
+<div class="lang-pair">
+<div>
+
+```rust
+Game::new("Crab Quest", 1280, 720)
+    .pixel_art(320, 180)
+    .with_bars(Color::BLACK) // never more than the picture
+#   .run_headless(0);
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:pixel_art_bars}}
+```
+
+</div>
+</div>
+
+The bars cover the world and not the UI: screens and HUDs are laid out in the
+picture, so a score in a corner is in the picture's corner. Drawing of your own
+in window pixels finds it with `ctx.camera.screen_rect()`. Split screen divides
+the picture. In a [project file](project.md) it is `"bars": "#000000"` beside
+`"pixel_art"`, and `ctx.camera.bars` changes it while the game runs.
+
+A game that isn't pixel art has the same choice. By default a larger window shows
+more of the world; `.window_fit(WindowFit::Scale)` shows the game's own size
+larger and a little more at two sides; `.with_bars(color)` shows exactly it.
 
 The engine sets `ctx.camera.zoom` at the start and when the window changes. Look
 closer with a whole multiple (`ctx.camera.zoom *= 2.0`).
@@ -265,7 +303,7 @@ A game with pixel art and cameras of its own can take the parts.
 `.default_texture_filter(ponko::texture_filter::nearest)`) is the sharpness alone.
 `d2::PixelPerfect` is the grid alone: apply it after whatever placed the camera,
 or give it to the `FollowCamera` (`with_pixel_perfect`). It also says where
-exactly the art's size is in the window, to put bars around it:
+exactly the art's size is in the window:
 
 <div class="lang-pair">
 <div>

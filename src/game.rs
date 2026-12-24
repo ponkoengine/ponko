@@ -493,6 +493,7 @@ pub struct Game {
     /// Reload asset and data files when they change (`PONKO_HOT_RELOAD` overrides).
     hot_reload: bool,
     pixel_art: Option<crate::d2::PixelPerfect>,
+    bars: Option<crate::color::Color>,
     window_fit: crate::window::WindowFit,
     resizable: bool,
     default_filter: crate::texture::TextureFilter,
@@ -536,6 +537,8 @@ pub struct Game {
     /// From `state`: each state type's on-enter and on-exit work (a
     /// `state::Shared<S>`), in registration order.
     states: Vec<(std::any::TypeId, Box<dyn std::any::Any>)>,
+    /// Applies the change each of them waits for, in a pause.
+    state_changes: Vec<SystemFn>,
     /// The plugins added, their debug toggles and control methods.
     ext: plugin::Extensions,
     console_registry: crate::console::Console,
@@ -1190,6 +1193,7 @@ impl Game {
             control: control::env_control(),
             hot_reload: cfg!(debug_assertions),
             pixel_art: None,
+            bars: None,
             window_fit: Default::default(),
             resizable: true,
             default_filter: Default::default(),
@@ -1215,6 +1219,7 @@ impl Game {
             app_id: None,
             data_dir: None,
             states: Vec::new(),
+            state_changes: Vec::new(),
             ext: plugin::Extensions::default(),
             console_registry: crate::console::Console::default(),
             console_key: crate::console::DEFAULT_KEY,
@@ -2163,9 +2168,13 @@ impl Game {
             "Game::state: the game already has a state of type `{}`; register each state type once",
             std::any::type_name::<S>()
         );
-        let shared = crate::state::transitions::<S>();
         let index = self.states.len();
+        let shared = crate::state::transitions::<S>(index);
         self.states.push((id, Box::new(shared.clone())));
+        let paused = shared.clone();
+        self.state_changes.push(Box::new(move |ctx: &mut Ctx| {
+            crate::state::apply_state(ctx, &paused, false)
+        }));
         // The resource exists before any setup callback, which may read it.
         self.setups.insert(
             index,
@@ -2260,6 +2269,46 @@ impl Game {
             .borrow_mut()
             .exit
             .push((state, hot(work)));
+        self
+    }
+
+    /// Stops the game's clock as long as `state` is on the state stack, as
+    /// [`ctx.time.pause()`](crate::time::Time::pause) does: simulation
+    /// systems, physics, timers, tweens, animations, particles and the
+    /// sounds of the world wait, while frame systems, menus and music go on.
+    /// It is all a pause menu needs, and a game over screen over the frozen
+    /// world. The guide's
+    /// [What a pause stops](https://ponko.dev/guide/sim-clock.html#what-a-pause-stops)
+    /// has the whole list.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// # #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+    /// # enum Screen { Playing, Paused }
+    /// let world = Game::new("t", 1, 1)
+    ///     .state(Screen::Playing)
+    ///     .pause_in(Screen::Paused)
+    ///     .sim_system(|ctx| {
+    ///         *ctx.world.resource_mut::<u32>() += 1;
+    ///         if ctx.time.sim_tick() == 2 {
+    ///             ctx.push_state(Screen::Paused);
+    ///         }
+    ///     })
+    ///     .run_headless_with(10, |ctx| ctx.world.insert_resource(0u32));
+    /// assert_eq!(*world.resource::<u32>(), 3);
+    /// ```
+    ///
+    /// Leave the state from a frame system or a button of its screen: no
+    /// simulation system runs that could. In a headless run the ticks are
+    /// counted on, so a test's input still comes at its time; nothing else
+    /// happens in them. In a network session, where the others play on, the
+    /// clock goes on too.
+    ///
+    /// # Panics
+    /// If the game has no state of type `S` yet: call [`state`](Self::state) first.
+    #[track_caller]
+    pub fn pause_in<S: crate::state::States>(self, state: S) -> Self {
+        self.transitions::<S>("pause_in").borrow_mut().pauses.push(state);
         self
     }
 
@@ -2925,8 +2974,9 @@ impl Game {
     ///   ([`d2::FollowCamera`](crate::d2::FollowCamera)) stands still on the
     ///   screen. `ctx.camera.position` keeps where the game put it.
     ///
-    /// A window that isn't an exact multiple shows a little more of the
-    /// world around the edges. The engine keeps `ctx.camera.zoom` right when
+    /// A window that isn't an exact multiple shows more of the world around
+    /// the edges, up to twice as much; [`with_bars`](Self::with_bars) shows
+    /// exactly the picture instead. The engine keeps `ctx.camera.zoom` right when
     /// the window changes; multiply it by a whole number to look closer.
     ///
     /// UI and text are drawn at the display's own density and stay smooth.
@@ -2945,6 +2995,34 @@ impl Game {
         pixels.snap = false;
         self.pixel_art = Some(pixels);
         self.default_filter = crate::texture::TextureFilter::Nearest;
+        self
+    }
+
+    /// Never shows more of the 2D world than the game's picture, with bars of
+    /// `color` around it in a window of another shape. For a game whose rooms
+    /// are one picture each, or that hides something just outside it.
+    ///
+    /// The picture is what [`pixel_art`](Self::pixel_art) says, or else as
+    /// large as the game's own size and grows with the window
+    /// ([`WindowFit::Scale`](crate::window::WindowFit::Scale)). The bars cover
+    /// everything but the UI. Screens and HUDs are laid out in the picture,
+    /// [`ctx.camera.screen_rect()`](crate::d2::Camera::screen_rect) says where
+    /// it is, and split screen divides it.
+    /// [`ctx.camera.bars`](crate::d2::Camera::bars) changes them while the
+    /// game runs.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("Crab Quest", 1000, 700)
+    ///     .pixel_art(320, 180)
+    ///     .with_bars(Color::BLACK)
+    ///     .run_headless_with(0, |ctx| {
+    ///         assert_eq!(ctx.camera.visible_rect().size(), vec2(320.0, 180.0));
+    ///         assert_eq!(ctx.camera.screen_rect(), Rect::new(20.0, 80.0, 960.0, 540.0));
+    ///     });
+    /// ```
+    pub fn with_bars(mut self, color: crate::color::Color) -> Self {
+        self.bars = Some(color);
         self
     }
 
@@ -3157,9 +3235,10 @@ impl Game {
         }
         ctx.gfx.vsync = self.vsync;
         ctx.gfx.default_filter = self.default_filter;
+        ctx.camera.bars = self.bars;
         if let Some(pixels) = self.pixel_art {
             ctx.camera.set_pixel_art(pixels);
-        } else if self.window_fit == crate::window::WindowFit::Scale {
+        } else if self.window_fit == crate::window::WindowFit::Scale || self.bars.is_some() {
             ctx.camera
                 .set_drawn_for(Vec2::new(self.width as f32, self.height as f32));
         }
@@ -3683,6 +3762,9 @@ impl Game {
             }
         }
         ctx.set_in_sim(false);
+        if ctx.time.is_paused() {
+            self.change_states(ctx);
+        }
         ctx.net.frame_times.frame(ctx.time.dt());
         ctx.net
             .replication_frame(&mut ctx.world, f64::from(ctx.time.fixed_alpha()));
@@ -3708,6 +3790,15 @@ impl Game {
         end_timings(ctx);
         let frame = self.systems.iter().chain(&self.late_systems).chain(&self.draw_systems);
         forget_seen_removals(ctx, self.sim_systems.iter().chain(frame));
+    }
+
+    /// The changes of state that were asked for, between two ticks: a paused
+    /// game has none that would apply them.
+    fn change_states(&mut self, ctx: &mut Ctx) {
+        for change in &mut self.state_changes {
+            change(ctx);
+            ctx.apply_commands();
+        }
     }
 
     /// One simulation tick: every sim system once, then the tick counter.
@@ -3773,6 +3864,14 @@ impl Game {
     fn run_sim_list(&mut self, ctx: &mut Ctx, tick: u64) -> bool {
         let Some(mut session) = ctx.net.rollback.take() else {
             ctx.events.hold_ticks = 0;
+            if ctx.headless && ctx.time.paused_by_state() {
+                // Headless runs count ticks, not frames.
+                ctx.wipe_before_tick();
+                self.change_states(ctx);
+                crate::timers::tick_paused(&mut ctx.world);
+                ctx.set_sim_steps(1);
+                return false;
+            }
             before_tick(ctx, tick);
             #[cfg(feature = "3d")]
             crate::three::gltf_motion::before_tick(ctx);
@@ -4296,7 +4395,7 @@ impl Game {
                     break;
                 }
                 // A paused game runs only the ticks tools ask for.
-                if ctx.time.is_paused() && !ctx.take_one_step() {
+                if ctx.time.paused_by_hand() && !ctx.take_one_step() {
                     #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
                     if self.draw_offscreen && ctx.gfx.screenshot_waits() {
                         // A picture of the world as it stands: a frame without a tick.
@@ -4325,7 +4424,8 @@ impl Game {
             }
             ran += 1;
             let tick_start = Instant::now();
-            ctx.begin_frame(timing);
+            let game = if ctx.time.paused_by_state() { 0.0 } else { timing.game };
+            ctx.begin_frame(FrameTiming { game, ..timing });
             ctx.frame_prepare_services(frame_clock.unwrap_or_else(Instant::now));
             if let (Some(now), Some(duration)) = (frame_clock, frame_duration) {
                 frame_clock = now.checked_add(duration);

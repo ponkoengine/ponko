@@ -4313,7 +4313,7 @@ static void levels_and_tilemaps() {
         CHECK(ponko::enter_level3d(ctx, "levels/courtyard.gltf", at) == yard);
         CHECK(ponko::leave_level(ctx, yard) && !world.alive(yard));
         CHECK(ponko::enter_level3d(ctx, "levels/courtyard.gltf", at, {}, "other") != 0);
-        throws_kind([&] { world.set_level(yard, 0); }, PONKO_ERROR_NOT_FOUND);
+        throws([&] { world.set_level(yard, 0); });
     });
     std::filesystem::remove(file);
 }

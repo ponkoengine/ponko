@@ -41,7 +41,7 @@ pub struct PonkoLevelOptions {
 }
 
 /// The version of `PonkoLevelOptionsEx` this header describes.
-pub const PONKO_LEVEL_OPTIONS_EX_VERSION: u32 = 2;
+pub const PONKO_LEVEL_OPTIONS_EX_VERSION: u32 = 1;
 
 /// Everything `ponko_ctx_spawn_level_ex` can be told about a level, in a
 /// layout that can grow: `PonkoLevelOptions` plus one-way ledges, saved
@@ -55,8 +55,7 @@ pub const PONKO_LEVEL_OPTIONS_EX_VERSION: u32 = 2;
 /// ponko_ctx_spawn_level_ex(ctx, "levels/cave.tmx", (PonkoVec2){0, 0}, &o, &root);
 /// ```
 ///
-/// Version 1: every field up to `mapping_count`. Version 2 adds `forgets` and
-/// `only_gone`.
+/// Version 1: every field up to `only_gone_count`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct PonkoLevelOptionsEx {
@@ -71,6 +70,11 @@ pub struct PonkoLevelOptionsEx {
     pub one_way: *const *const c_char,
     /// How many one-way names.
     pub one_way_count: usize,
+    /// What blocks 2D light by name, as `PonkoLevelOptions::solid` (Rust
+    /// `LevelOptions::shadows`).
+    pub shadows: *const *const c_char,
+    /// How many names that block light.
+    pub shadows_count: usize,
     /// Skip the objects a world save holds (those spawned as prefabs): for
     /// spawning the level again after loading a save.
     pub without_saved_objects: bool,
@@ -101,8 +105,7 @@ impl Versioned for PonkoLevelOptionsEx {
     const VERSION: u32 = PONKO_LEVEL_OPTIONS_EX_VERSION;
     fn len_of(version: u32) -> Option<usize> {
         match version {
-            1 => Some(offset_of!(Self, mapping_count) + size_of::<usize>()),
-            2 => Some(offset_of!(Self, only_gone_count) + size_of::<usize>()),
+            1 => Some(offset_of!(Self, only_gone_count) + size_of::<usize>()),
             _ => None,
         }
     }
@@ -272,6 +275,8 @@ unsafe fn options_ex(path: &str, options: *const PonkoLevelOptionsEx) -> Result<
         level: std::ptr::null(),
         one_way: null,
         one_way_count: 0,
+        shadows: null,
+        shadows_count: 0,
         without_saved_objects: false,
         at_world_position: false,
         classes: null,
@@ -294,6 +299,9 @@ unsafe fn options_ex(path: &str, options: *const PonkoLevelOptionsEx) -> Result<
         let mut level = self::options(o.level)?;
         for name in strings(o.one_way, o.one_way_count)? {
             level = level.one_way(name);
+        }
+        for name in strings(o.shadows, o.shadows_count)? {
+            level = level.shadows(name);
         }
         if o.without_saved_objects {
             level = level.without_saved_objects();

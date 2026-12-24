@@ -269,7 +269,7 @@ type ToneMappedEdge = (f32, [f32; 4], [f32; 3]);
 
 fn tone_mapped_edges(told: bool) -> Option<Vec<ToneMappedEdge>> {
     let gpu = support::gpu()?;
-    let post = crate::render::Post {
+    let post = crate::d3::Post {
         exposure: 1.0,
         saturation: 1.2,
         ..Default::default()
